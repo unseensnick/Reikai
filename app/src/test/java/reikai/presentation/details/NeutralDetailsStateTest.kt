@@ -149,6 +149,33 @@ class NeutralDetailsStateTest {
         collector.cancel()
     }
 
+    // The volume views copy the rows, so the marks are put on the rows first or the copies never show them
+    @Test
+    fun `rows shown through Only copies carry their translated names too`() = runTest {
+        val copies = listOf(1L, 2L)
+        val rows = loadedDetails(
+            items = listOf(detailsChapter(1L, "Copy one", 1.0), detailsChapter(2L, "Copy two", 1.0)),
+            duplicates = DuplicateMarks(copies = copies.associateWith { copies }, marks = emptyMap()),
+        )
+        noVolumes.setOnlyCopies(true)
+        val state = model.neutralDetailsState(
+            MutableStateFlow(rows),
+            duplicates,
+            noVolumes,
+            noTagAliases(),
+            flowOf(mapOf(1L to "Uno")),
+        ) { value, _, _ -> value }
+        val collector = backgroundScope.launch { state.collect {} }
+
+        val shown = state.first {
+            (it as? EntryDetailsScreenState.Loaded)?.volumeViews?.onlyCopies == true
+        } as EntryDetailsScreenState.Loaded
+
+        shown.volumeViews.items.orEmpty().map { (it as EntryChapterListItem.Chapter).translatedName } shouldBe
+            listOf("Uno", null)
+        collector.cancel()
+    }
+
     private companion object {
         const val KEY = "test"
     }

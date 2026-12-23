@@ -13,15 +13,54 @@ interface TranslationCacheRepository {
      */
     suspend fun put(entries: Map<String, String>, chapter: CachedChapter? = null)
 
-    /** Removes [keys], every row last stored for one of [chapters], and every row of each of [series]. */
-    suspend fun forget(
-        keys: Collection<String>,
-        chapters: Collection<CachedChapter>,
-        series: Collection<Pair<StoredType, Long>> = emptyList(),
-    )
+    /** [put] for answers an engine was paid for at [paidAt], new to a chapter given Translate again before then. */
+    suspend fun putPaid(entries: Map<String, String>, chapter: CachedChapter?, paidAt: Long) = put(entries, chapter)
 
+    /** Of [keys], the rows an engine was paid for at [since] or later; none in a cache that keeps no such time. */
+    suspend fun paidSince(keys: Collection<String>, since: Long): Map<String, String> = emptyMap()
+
+    /** Removes [keys] and every row last stored for one of [chapters]. */
+    suspend fun forget(keys: Collection<String>, chapters: Collection<CachedChapter>)
+
+    /** Clears every row, and every chapter given Translate again ([renew]). */
     suspend fun clear()
+
+    /** Marks [chapters] as given Translate again at [at], each in its language, with nothing answered since. */
+    suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) = Unit
+
+    /** When [chapter] was given Translate again, null where it is not marked; none in a cache that keeps no marks. */
+    suspend fun renewedAt(chapter: RenewedChapter): Long? = null
+
+    /** Of [ids], those [chapter] was answered since its mark. */
+    suspend fun renewedAmong(chapter: RenewedChapter, ids: Collection<String>): Set<String> = emptySet()
+
+    /** Of what [chapter] was answered since its mark, the ids starting [prefix]. */
+    suspend fun renewedWith(chapter: RenewedChapter, prefix: String): Set<String> = emptySet()
+
+    /** Whether [type]'s series row [entryId]'s chapter at [url] is marked in any language. */
+    suspend fun isRenewed(type: StoredType, entryId: Long, url: String): Boolean = false
+
+    /**
+     * Records [ids] as answered since under the mark in [language] of [type]'s series row [entryId]'s chapter at [url], or
+     * under every mark it has when null.
+     */
+    suspend fun keepRenewed(
+        type: StoredType,
+        entryId: Long,
+        url: String,
+        ids: Collection<String>,
+        language: String? = null,
+    ) = Unit
+
+    /** Ends [chapter]'s mark: translated whole into its language. */
+    suspend fun endRenewal(chapter: RenewedChapter) = Unit
+
+    /** Ends every mark of the chapters at [urls]: deleted. */
+    suspend fun endRenewals(type: StoredType, entryId: Long, urls: Collection<String>) = Unit
 }
+
+/** A chapter's Translate again mark: its content type, series row and address, and the language translated into. */
+data class RenewedChapter(val type: StoredType, val entryId: Long, val url: String, val language: String)
 
 /** The chapter a cache row was stored for, by content type, series row and chapter row. */
 data class CachedChapter(val type: StoredType, val entryId: Long, val chapterId: Long)
@@ -130,10 +169,10 @@ interface EntryTranslationSettingsRepository {
     }
 
     /**
-     * Ends the lookup of answers stored under the series' epochs, the whole series' when [urls] is null, else only the
-     * chapters' at [urls], so a translation deleted stays deleted where only the cache still holds it.
+     * Ends the lookup of answers stored under the series' epochs for its chapters at [urls], so a translation deleted
+     * stays deleted where only the cache still holds it.
      */
-    suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>?)
+    suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>)
 
     suspend fun settingsOf(type: StoredType, ids: Collection<Long>): Map<Long, EntryTranslationSettings>
 

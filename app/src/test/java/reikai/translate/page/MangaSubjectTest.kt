@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.entry.EntryId
+import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPrompt
@@ -55,7 +56,7 @@ class MangaSubjectTest {
     private val files = object : TranslationFilesStub() {
         override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) = kept
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
-        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
         override suspend fun writePage(
             chapter: TranslatedChapter,
             to: String,
@@ -83,7 +84,7 @@ class MangaSubjectTest {
     private val records = mutableMapOf<String, ByteArray>()
     private val unreadable = mutableSetOf<String>()
     private var recordReads = 0
-    private val storage = TranslationStorage(mockk(relaxed = true), files, NoPendingCarries)
+    private val storage = TranslationStorage(MemoryTranslationCache(), files, NoPendingCarries)
 
     private fun run(reader: String, shownFrom: String = "ja") = MangaPageTranslator.Plan.Run(
         chapter,
@@ -104,6 +105,8 @@ class MangaSubjectTest {
         shownFrom: String = "ja",
         source: SourceHold = SourceHold {},
         run: MangaPageTranslator.Plan.Run = run(reader, shownFrom),
+        shown: (Int, ByteArray) -> Unit = { _, _ -> },
+        shownBefore: (Int, ByteArray) -> Unit = { _, _ -> },
     ) = MangaSubject(
         run,
         emptyFlow(),
@@ -111,8 +114,9 @@ class MangaSubjectTest {
         MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), PaidRequests()),
         storage::session,
         source,
-        shown = { _, _ -> },
+        shown = shown,
         failed = {},
+        shownBefore = shownBefore,
     )
 
     private fun region(original: String, lettering: String) =
@@ -259,6 +263,24 @@ class MangaSubjectTest {
             ((redrawn as? PartRead.Ok)?.read?.recorded == true) shouldBe true
             ((ticked as? PartRead.Ok)?.read?.recorded == true) shouldBe false
         }
+
+    // A paid page is kept until its replacement exists: given Translate again, the page held before is shown, and the
+    // page still counts as not kept, so it is drawn anew
+    @Test
+    fun `a page held before Translate again is shown until it is drawn anew`() = runTest {
+        kept = KeptPage.of(byteArrayOf(1))
+        val _ = storage.renew(listOf(chapter), "en") {}
+        val shown = mutableListOf<List<Byte>>()
+        val before = mutableListOf<List<Byte>>()
+
+        val result = subject(
+            "phone",
+            shown = { _, bytes -> shown += bytes.toList() },
+            shownBefore = { _, bytes -> before += bytes.toList() },
+        ).kept(MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) })
+
+        listOf(result, shown, before) shouldBe listOf(null, emptyList<List<Byte>>(), listOf(listOf<Byte>(1)))
+    }
 
     // A page the folder cannot say it keeps is not read again, since reading it would pay for it again
     @ParameterizedTest(name = "{0}: {1}")

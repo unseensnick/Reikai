@@ -73,9 +73,9 @@ class SeriesTranslationSettingsTest {
         folder.kept[owner] shouldBe SeriesEpochs("series", mapOf("/c" to "chapter"))
     }
 
-    // Translate again and Delete translation end the old lookup in the database, which the folder's copy cannot undo
+    // Delete translation ends the old lookup in the database, which the folder's copy cannot undo
     @ParameterizedTest(name = "{0}")
-    @CsvSource("series, , ", "chapter /c, series, series/d", "chapter /d, series, ")
+    @CsvSource("chapter /c, series, series/d", "chapter /d, series, ")
     fun `a retired epoch looks nothing up, though the folder still holds it`(
         retired: String,
         seriesLooks: String?,
@@ -83,12 +83,11 @@ class SeriesTranslationSettingsTest {
     ) = runTest {
         folder.kept[owner] = SeriesEpochs("series", mapOf("/c" to "c", "/d" to "d"))
 
-        settings.retire(owner.series, if (retired == "series") null else listOf(retired.removePrefix("chapter ")))
+        settings.retire(owner.series, listOf(retired.removePrefix("chapter ")))
         val read = settings.read(owner)!!
 
         SeriesTranslationSettings.legacyEpochOf(read, "/e") shouldBe seriesLooks
         SeriesTranslationSettings.legacyEpochOf(read, "/d") shouldBe otherLooks
-        read.epoch.takeIf { it == RETIRED } shouldBe RETIRED.takeIf { retired == "series" }
     }
 
     @Test

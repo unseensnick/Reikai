@@ -77,17 +77,14 @@ class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
         stored(type)[id] = (stored(type)[id] ?: EntryTranslationSettings()).change()
     }
 
-    override suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>?) = update(type, id) {
+    override suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>) = update(type, id) {
         val retired = EntryTranslationSettingsRepository.RETIRED
-        if (urls == null) {
-            copy(epoch = retired, chapterKeyedEpochs = chapterKeyedEpochs.mapValues { retired })
-        } else {
-            copy(
-                chapterEpochs = chapterEpochs + urls.associateWith { retired },
-                chapterKeyedEpochs = chapterKeyedEpochs +
-                    chapterKeyedEpochs.filterKeys { it in urls }.mapValues { retired },
-            )
-        }
+        copy(
+            chapterEpochs = chapterEpochs + urls.associateWith { retired },
+            chapterKeyedEpochs = chapterKeyedEpochs + chapterKeyedEpochs.filterKeys {
+                it in urls
+            }.mapValues { retired },
+        )
     }
 
     override suspend fun setPrompt(type: StoredType, id: Long, promptId: String?) =
@@ -162,7 +159,7 @@ class FakeEpochFiles : TranslationFilesStub() {
 
     override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
 
-    override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+    override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
 
     override suspend fun readEpochs(series: TranslatedSeries) = if (series in kept) kept[series] else SeriesEpochs()
 
@@ -179,6 +176,9 @@ class FakeEpochFiles : TranslationFilesStub() {
 class MemoryTranslationCache : TranslationCacheRepository {
     val rows = mutableMapOf<String, String>()
     private val owners = mutableMapOf<String, CachedChapter>()
+    private val paid = mutableMapOf<String, Long>()
+    val renewed = mutableMapOf<RenewedChapter, Long>()
+    private val renewedIds = mutableMapOf<RenewedChapter, MutableSet<String>>()
 
     override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
 
@@ -187,19 +187,70 @@ class MemoryTranslationCache : TranslationCacheRepository {
         if (chapter != null) entries.keys.forEach { owners[it] = chapter }
     }
 
+    override suspend fun putPaid(entries: Map<String, String>, chapter: CachedChapter?, paidAt: Long) {
+        put(entries, chapter)
+        entries.keys.forEach { paid[it] = maxOf(paid[it] ?: 0, paidAt) }
+    }
+
+    override suspend fun paidSince(keys: Collection<String>, since: Long) =
+        rows.filterKeys { it in keys && (paid[it] ?: 0) >= since }
+
+    override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) = chapters.forEach {
+        renewed[it] = at
+        renewedIds[it] = mutableSetOf()
+    }
+
+    override suspend fun renewedAt(chapter: RenewedChapter) = renewed[chapter]
+
+    override suspend fun renewedAmong(chapter: RenewedChapter, ids: Collection<String>) =
+        renewedIds[chapter].orEmpty().filterTo(HashSet()) { it in ids }
+
+    override suspend fun renewedWith(chapter: RenewedChapter, prefix: String) =
+        renewedIds[chapter].orEmpty().filterTo(HashSet()) { it.startsWith(prefix) }
+
+    override suspend fun isRenewed(type: StoredType, entryId: Long, url: String) =
+        renewed.keys.any { it.type == type && it.entryId == entryId && it.url == url }
+
+    override suspend fun keepRenewed(
+        type: StoredType,
+        entryId: Long,
+        url: String,
+        ids: Collection<String>,
+        language: String?,
+    ) = renewed.keys
+        .filter {
+            it.type == type && it.entryId == entryId && it.url == url &&
+                (language == null || it.language == language)
+        }
+        .forEach { renewedIds.getOrPut(it, ::mutableSetOf) += ids }
+
+    override suspend fun endRenewal(chapter: RenewedChapter) {
+        renewed -= chapter
+        renewedIds -= chapter
+    }
+
+    override suspend fun endRenewals(type: StoredType, entryId: Long, urls: Collection<String>) {
+        val gone = renewed.keys.filter { it.type == type && it.entryId == entryId && it.url in urls }
+        renewed -= gone.toSet()
+        renewedIds -= gone.toSet()
+    }
+
     override suspend fun forget(
         keys: Collection<String>,
         chapters: Collection<CachedChapter>,
-        series: Collection<Pair<StoredType, Long>>,
     ) {
-        val gone = keys.toSet() + owners.filterValues { it in chapters || (it.type to it.entryId) in series }.keys
+        val gone = keys.toSet() + owners.filterValues { it in chapters }.keys
         rows -= gone
         owners -= gone
+        paid -= gone
     }
 
     override suspend fun clear() {
         rows.clear()
         owners.clear()
+        paid.clear()
+        renewed.clear()
+        renewedIds.clear()
     }
 }
 
@@ -251,13 +302,7 @@ abstract class TranslationFilesStub : TranslationFiles {
 
     override suspend fun delete(chapters: List<TranslatedChapter>): Boolean = true
 
-    override suspend fun deleteSeries(series: TranslatedSeries): Boolean = true
-
-    override suspend fun unfinish(chapters: List<TranslatedChapter>): Boolean = true
-
     override suspend fun storedKeys(chapters: List<TranslatedChapter>): Set<String> = emptySet()
-
-    override suspend fun storedKeys(series: TranslatedSeries): Set<String> = emptySet()
 
     override suspend fun move(moves: List<Pair<TranslatedChapter, TranslatedChapter>>) = true
 

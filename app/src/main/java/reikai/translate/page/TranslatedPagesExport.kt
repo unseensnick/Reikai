@@ -79,7 +79,14 @@ class TranslatedPagesExport(
             ZipOutputStream(out).use { zip ->
                 pages.forEachIndexed { at, page ->
                     val original = loader.bytesOf(page)
-                    val kept = run?.let { r -> parts[page.index]?.let { translator.kept(r, it, session) } }
+                    val part = parts[page.index]
+                    val found = run?.let { r -> part?.let { translator.kept(r, it, session) } }
+                    // Given Translate again, a page not drawn anew yet goes as its chapter held it before, by the same rules
+                    val kept = if (found == KeptPage.None && run != null && part != null) {
+                        translator.previous(run, part, session)
+                    } else {
+                        found
+                    }
                     val image = exported(kept, original)
                     if (image !== original) {
                         translated++

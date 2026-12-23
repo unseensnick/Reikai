@@ -58,6 +58,9 @@ class TranslatedPagesCbzTest {
 
     // What each page's kept file holds under the key the run named it by, and what a run draws it as from its record
     private var kept: KeptPage = KeptPage.of(byteArrayOf(9))
+
+    // The page as it was before Translate again, none where the chapter is not marked
+    private var before: KeptPage = KeptPage.None
     private var drawn: KeptPage? = null
     private var ranFor: Consent? = null
     private var ranDrawing: Boolean? = null
@@ -67,6 +70,7 @@ class TranslatedPagesCbzTest {
         every { modelsReady() } answers { modelsReady }
         coEvery { kept(any(), any(), any()) } answers
             { if (secondArg<MangaPart>().key == RUN_KEY) kept else KeptPage.None }
+        coEvery { previous(any(), any(), any()) } answers { before }
     }
 
     private val runs = mockk<DeviceChapterRuns> {
@@ -165,12 +169,34 @@ class TranslatedPagesCbzTest {
         written().first.exportedAs shouldBe expected
     }
 
+    // A paid page is kept until its replacement exists: given Translate again, a page not drawn anew yet is exported as
+    // its chapter held it before
+    @Test
+    fun `a page not drawn anew since Translate again is exported as it was before`() = runTest {
+        kept = KeptPage.None
+        before = KeptPage.of(byteArrayOf(7))
+
+        written().first.exportedAs shouldBe ExportedAs.TRANSLATION
+    }
+
+    // A page held before Translate again that was left as it was goes as its original, never as an empty file
+    @Test
+    fun `a page held before Translate again and left as it was is exported as its original`() = runTest {
+        kept = KeptPage.None
+        before = KeptPage.of(ByteArray(0))
+
+        written().second.values.all { it.isNotEmpty() } shouldBe true
+    }
+
     // Written under a temporary name, so a throw keeps an earlier export of the chapter in place of one of originals
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["a kept page", "a series folder"])
+    @ValueSource(strings = ["a kept page", "a page held before Translate again", "a series folder"])
     fun `a translation that cannot be read fails the chapter`(unreadable: String) = runTest {
         if (unreadable == "a kept page") {
             kept = KeptPage.Unknown
+        } else if (unreadable == "a page held before Translate again") {
+            kept = KeptPage.None
+            before = KeptPage.Unknown
         } else {
             plan = MangaPageTranslator.Plan.Skip(TranslationPlanning.FOLDER_UNREADABLE)
         }

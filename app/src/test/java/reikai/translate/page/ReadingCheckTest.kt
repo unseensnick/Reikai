@@ -189,7 +189,6 @@ class ReadingCheckTest {
                     override suspend fun forget(
                         keys: Collection<String>,
                         chapters: Collection<CachedChapter>,
-                        series: Collection<Pair<StoredType, Long>>,
                     ) = Unit
                     override suspend fun clear() = rows.clear()
                 },
@@ -197,6 +196,7 @@ class ReadingCheckTest {
                 NoPendingCarries,
             ).session(),
             IMAGE_CHAPTER,
+            "en",
             Long.MAX_VALUE,
             "reader",
             null,

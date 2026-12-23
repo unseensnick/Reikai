@@ -1184,7 +1184,6 @@ class PageReaderTest {
             override suspend fun forget(
                 keys: Collection<String>,
                 chapters: Collection<CachedChapter>,
-                series: Collection<Pair<StoredType, Long>>,
             ) {
                 val _ = rows.keys.removeAll(keys.toSet())
             }
@@ -1207,7 +1206,7 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, PaidRequests(), {
+                ImageAnswers(storage.session(), IMAGE_CHAPTER, "en", Long.MAX_VALUE, "reader", null, PaidRequests(), {
                     true
                 }) { true },
             ),
@@ -1346,7 +1345,6 @@ class PageReaderTest {
             override suspend fun forget(
                 keys: Collection<String>,
                 chapters: Collection<CachedChapter>,
-                series: Collection<Pair<StoredType, Long>>,
             ) = Unit
             override suspend fun clear() = rows.clear()
         }
@@ -1362,7 +1360,7 @@ class PageReaderTest {
             GatedImages(
                 engine,
                 SpendGate({ true }) { true },
-                ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, PaidRequests(), {
+                ImageAnswers(storage.session(), IMAGE_CHAPTER, "en", Long.MAX_VALUE, "reader", null, PaidRequests(), {
                     true
                 }) { true },
             ),
@@ -1388,7 +1386,6 @@ class PageReaderTest {
             override suspend fun forget(
                 keys: Collection<String>,
                 chapters: Collection<CachedChapter>,
-                series: Collection<Pair<StoredType, Long>>,
             ) {
                 val _ = rows.keys.removeAll(keys.toSet())
             }
@@ -1415,7 +1412,7 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, PaidRequests(), {
+                ImageAnswers(storage.session(), IMAGE_CHAPTER, "en", Long.MAX_VALUE, "reader", null, PaidRequests(), {
                     true
                 }) { true },
             ),
@@ -1459,7 +1456,6 @@ class PageReaderTest {
             override suspend fun forget(
                 keys: Collection<String>,
                 chapters: Collection<CachedChapter>,
-                series: Collection<Pair<StoredType, Long>>,
             ) = Unit
             override suspend fun clear() = rows.clear()
         }
@@ -1476,7 +1472,7 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, PaidRequests(), {
+                ImageAnswers(storage.session(), IMAGE_CHAPTER, "en", Long.MAX_VALUE, "reader", null, PaidRequests(), {
                     true
                 }) { true },
             ),
@@ -1541,7 +1537,6 @@ class PageReaderTest {
             override suspend fun forget(
                 keys: Collection<String>,
                 chapters: Collection<CachedChapter>,
-                series: Collection<Pair<StoredType, Long>>,
             ) {
                 val _ = rows.keys.removeAll(keys.toSet())
             }
@@ -1561,7 +1556,7 @@ class PageReaderTest {
                 SpendGate({
                     true
                 }) { true },
-                ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, PaidRequests(), {
+                ImageAnswers(storage.session(), IMAGE_CHAPTER, "en", Long.MAX_VALUE, "reader", null, PaidRequests(), {
                     true
                 }) { true },
             ),

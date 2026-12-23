@@ -4,6 +4,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import reikai.domain.entry.EntryId
+import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.merge.MergeScope
 import reikai.domain.translate.TranslationPreferences
@@ -74,8 +75,8 @@ class TranslationActions(
     }
 
     /**
-     * Queues [picked] to be translated anew, their stored answers deleted first: answers are keyed by what was sent, so
-     * one left stored would be found again rather than asked for.
+     * Queues [picked] to be translated anew, marked first ([ChapterTranslationService.renew]): nothing is deleted, and
+     * each old answer is kept until a new one replaces it.
      */
     suspend fun translateAgain(
         type: StoredType,
@@ -91,6 +92,13 @@ class TranslationActions(
     /** Deletes [picked]'s translations, taking them off the queue too; false when a file could not be deleted. */
     suspend fun delete(type: StoredType, picked: List<PickedChapter>, scope: MergeScope = MergeScope.Group): Boolean =
         forget(type, withCopies(type, picked, scope))
+
+    /**
+     * Retranslate this series: Translate again for every chapter of [series] under one mark ([TranslationStorage.renew]),
+     * so each is asked anew as it is opened or queued, its old answers kept until new ones replace them.
+     */
+    suspend fun retranslate(series: EntryId) =
+        service.renew(locate(series.storedType, subject(series.storedType).allChapters(listOf(series.rawId))))
 
     /** Deletes every translation [seriesIds]' chapters have; every copy is among them already. */
     suspend fun deleteAll(type: StoredType, seriesIds: Collection<Long>): Boolean =

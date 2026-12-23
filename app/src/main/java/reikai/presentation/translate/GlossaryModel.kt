@@ -41,6 +41,7 @@ import reikai.domain.translate.mergeNames
 import reikai.domain.translate.mergeProposals
 import reikai.translate.ChapterTranslationService
 import reikai.translate.SeriesTranslationSettings
+import reikai.translate.TranslationActions
 import reikai.translate.TranslationPlanning
 import reikai.translate.page.RegionKind
 import tachiyomi.core.common.preference.plusAssign
@@ -52,6 +53,7 @@ class GlossaryModel(
     @Assisted private val entry: EntryId,
     private val glossary: GlossaryRepository,
     private val translation: ChapterTranslationService,
+    private val actions: TranslationActions,
     private val preferences: TranslationPreferences,
     private val planning: TranslationPlanning,
     private val settings: SeriesTranslationSettings,
@@ -207,7 +209,7 @@ class GlossaryModel(
     fun export(): String = terms.value?.let(::exportNames).orEmpty()
 
     fun retranslate() {
-        appScope.launch { translation.retranslate(entry) }
+        appScope.launch { actions.retranslate(entry) }
     }
 
     private fun write(block: suspend () -> Unit) {

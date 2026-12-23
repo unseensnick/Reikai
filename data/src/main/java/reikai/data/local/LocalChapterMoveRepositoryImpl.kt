@@ -275,6 +275,7 @@ class LocalChapterMoveRepositoryImpl(
         }
         queries.moveTranslationChapter(toOwner, toUrl, type.toDbValue(), fromOwner, fromUrl)
         queries.moveTranslationFix(toOwner, toUrl, type.toDbValue(), fromOwner, fromUrl)
+        queries.moveTranslationRenewal(toOwner, toUrl, type.toDbValue(), fromOwner, fromUrl).await()
         keepKeyedAs(type, move, keyedEpoch)
         val landed = chapterIdAt(type, toOwner, toUrl)
         if (arriving != null && landed != null) {

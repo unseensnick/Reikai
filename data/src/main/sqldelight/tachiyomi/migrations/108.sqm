@@ -1,0 +1,55 @@
+-- When an engine was last paid for each answer, which a chapter given Translate again reads another chapter's answers
+-- by: an answer kept before (0, as every row here was) is one it asks anew. An answer only filed again keeps its time.
+ALTER TABLE translation_segment ADD COLUMN paid_at INTEGER NOT NULL DEFAULT 0;
+
+-- Chapters given Translate again, by content type, series row, chapter address and the language translated into, with
+-- when: each asks anew for what was answered into that language before then, until it is translated whole into it or
+-- deleted.
+CREATE TABLE translation_renewal(
+    content_type INTEGER NOT NULL,
+    entry_id INTEGER NOT NULL,
+    chapter_url TEXT NOT NULL,
+    language TEXT NOT NULL,
+    renewed_at INTEGER NOT NULL,
+    PRIMARY KEY(content_type, entry_id, chapter_url, language)
+);
+
+-- What a chapter given Translate again was answered since, by id: an answer paid for (c:key), filed into its units
+-- file (f:key), a page or a read record kept (p: and r: with the page and its key). Ids, not file times, so a carry,
+-- a coarse disk clock or a clock set back changes nothing.
+CREATE TABLE translation_renewed(
+    content_type INTEGER NOT NULL,
+    entry_id INTEGER NOT NULL,
+    chapter_url TEXT NOT NULL,
+    language TEXT NOT NULL,
+    id TEXT NOT NULL,
+    PRIMARY KEY(content_type, entry_id, chapter_url, language, id)
+);
+
+-- A deleted series takes its Translate again marks with it, and a mark for a series that is gone is ignored, as the
+-- other translation tables do.
+CREATE TRIGGER translation_renewal_manga_delete AFTER DELETE ON manga
+BEGIN
+    DELETE FROM translation_renewal WHERE content_type = 0 AND entry_id = old.id;
+    DELETE FROM translation_renewed WHERE content_type = 0 AND entry_id = old.id;
+END;
+
+CREATE TRIGGER translation_renewal_novel_delete AFTER DELETE ON novels
+BEGIN
+    DELETE FROM translation_renewal WHERE content_type = 1 AND entry_id = old._id;
+    DELETE FROM translation_renewed WHERE content_type = 1 AND entry_id = old._id;
+END;
+
+CREATE TRIGGER translation_renewal_orphan BEFORE INSERT ON translation_renewal
+WHEN (new.content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = new.entry_id))
+    OR (new.content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = new.entry_id))
+BEGIN
+    SELECT RAISE(IGNORE);
+END;
+
+CREATE TRIGGER translation_renewed_orphan BEFORE INSERT ON translation_renewed
+WHEN (new.content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = new.entry_id))
+    OR (new.content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = new.entry_id))
+BEGIN
+    SELECT RAISE(IGNORE);
+END;

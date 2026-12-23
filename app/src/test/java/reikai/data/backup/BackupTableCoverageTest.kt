@@ -153,6 +153,8 @@ class BackupTableCoverageTest {
             "novel_disproved_page_count" to "a page count a probe disproved, derived again by one probe",
             "translation_segment" to "a cache of engine answers, refilled from the storage folder or the engine",
             "translation_segment_total" to "the cache's running size, rebuilt from its rows",
+            "translation_renewal" to "a Translate again under way on this device, until its chapter is whole",
+            "translation_renewed" to "what a Translate again under way was answered since, beside the cache it reads",
             // data-and-backup.md, Decisions: a row is a disk step on the first device's storage.
             "local_file_journal" to "an in-flight file operation on this device's storage, replayed at start here only",
             "local_move_pending" to

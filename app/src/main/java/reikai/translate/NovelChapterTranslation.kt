@@ -85,6 +85,8 @@ private val REPLACEABLE = setOf(
     TranslationStatus.Reason.NOT_ASKED,
     TranslationStatus.Reason.STOPPED,
     TranslationStatus.Reason.DOWNLOADING,
+    // A model that failed may have landed since; an open asks again, as a Retry would
+    TranslationStatus.Reason.LANGUAGE_MODEL_FAILED,
 )
 
 /**

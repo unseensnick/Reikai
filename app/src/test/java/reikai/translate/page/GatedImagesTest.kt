@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
@@ -41,7 +42,6 @@ class GatedImagesTest {
             override suspend fun forget(
                 keys: Collection<String>,
                 chapters: Collection<CachedChapter>,
-                series: Collection<Pair<StoredType, Long>>,
             ) { }
             override suspend fun clear() = Unit
         }
@@ -49,6 +49,7 @@ class GatedImagesTest {
             ImageAnswers(
                 TranslationStorage(nothingStored, mockk(relaxed = true), NoPendingCarries).session(),
                 IMAGE_CHAPTER,
+                "en",
                 Long.MAX_VALUE,
                 "reader",
                 null,
@@ -76,8 +77,9 @@ class GatedImagesTest {
         }
         val answers =
             ImageAnswers(
-                TranslationStorage(mockk(relaxed = true), mockk(relaxed = true), NoPendingCarries).session(),
+                TranslationStorage(MemoryTranslationCache(), mockk(relaxed = true), NoPendingCarries).session(),
                 IMAGE_CHAPTER,
+                "en",
                 Long.MAX_VALUE,
                 "r",
                 null,
@@ -100,7 +102,6 @@ class GatedImagesTest {
             override suspend fun forget(
                 keys: Collection<String>,
                 chapters: Collection<CachedChapter>,
-                series: Collection<Pair<StoredType, Long>>,
             ) { }
             override suspend fun clear() = rows.clear()
         }
@@ -117,7 +118,9 @@ class GatedImagesTest {
         fun run() = GatedImages(
             held,
             SpendGate({ true }) { true },
-            ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, paid, { true }) { true },
+            ImageAnswers(storage.session(), IMAGE_CHAPTER, "en", Long.MAX_VALUE, "reader", null, paid, {
+                true
+            }) { true },
         )
         val first = async { run().readAboutImage(ByteArray(1), "whole page") { it } }
         runCurrent()

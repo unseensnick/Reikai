@@ -1,5 +1,6 @@
 package reikai.data.translate
 
+import app.cash.sqldelight.async.coroutines.await
 import app.cash.sqldelight.async.coroutines.awaitAsList
 import app.cash.sqldelight.async.coroutines.awaitAsOne
 import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
@@ -15,6 +16,7 @@ import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.RenewedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.carryGlossary
 import tachiyomi.core.common.util.lang.toLong
@@ -34,7 +36,57 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
         return found.associate { it.key to it.translation }
     }
 
-    override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) {
+    override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = store(
+        entries,
+        chapter,
+        paidAt = 0,
+    )
+
+    override suspend fun putPaid(entries: Map<String, String>, chapter: CachedChapter?, paidAt: Long) =
+        store(entries, chapter, paidAt)
+
+    override suspend fun paidSince(keys: Collection<String>, since: Long): Map<String, String> =
+        keys.chunked(MAX_VARIABLES).flatMap { queries.paidSince(it, since).awaitAsList() }
+            .associate { it.key to it.translation }
+
+    override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) = database.transaction {
+        chapters.forEach { queries.renew(it.type.toDbValue(), it.entryId, it.url, it.language, at).await() }
+    }
+
+    override suspend fun renewedAt(chapter: RenewedChapter): Long? =
+        queries.renewal(chapter.type.toDbValue(), chapter.entryId, chapter.url, chapter.language).awaitAsOneOrNull()
+
+    override suspend fun renewedAmong(chapter: RenewedChapter, ids: Collection<String>): Set<String> =
+        ids.chunked(MAX_VARIABLES).flatMapTo(HashSet()) {
+            queries.renewedAmong(chapter.type.toDbValue(), chapter.entryId, chapter.url, chapter.language, it)
+                .awaitAsList()
+        }
+
+    override suspend fun renewedWith(chapter: RenewedChapter, prefix: String): Set<String> =
+        queries.renewedWith(chapter.type.toDbValue(), chapter.entryId, chapter.url, chapter.language, prefix)
+            .awaitAsList().toSet()
+
+    override suspend fun isRenewed(type: StoredType, entryId: Long, url: String): Boolean =
+        queries.isRenewed(type.toDbValue(), entryId, url).awaitAsOne() > 0
+
+    override suspend fun keepRenewed(
+        type: StoredType,
+        entryId: Long,
+        url: String,
+        ids: Collection<String>,
+        language: String?,
+    ) = database.transaction { ids.forEach { queries.keepRenewed(it, type.toDbValue(), entryId, url, language) } }
+
+    override suspend fun endRenewal(chapter: RenewedChapter) = database.transaction {
+        queries.endRenewal(chapter.type.toDbValue(), chapter.entryId, chapter.url, chapter.language).await()
+    }
+
+    override suspend fun endRenewals(type: StoredType, entryId: Long, urls: Collection<String>) =
+        database.transaction {
+            urls.chunked(MAX_VARIABLES).forEach { queries.endRenewals(type.toDbValue(), entryId, it).await() }
+        }
+
+    private suspend fun store(entries: Map<String, String>, chapter: CachedChapter?, paidAt: Long) {
         if (entries.isEmpty()) return
         database.transaction {
             queries.ensureTotal()
@@ -48,6 +100,7 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
                     chapter?.type?.toDbValue(),
                     chapter?.entryId,
                     chapter?.chapterId,
+                    paidAt,
                 )
             }
             while (queries.total().awaitAsOne() > CAP_BYTES) queries.evictOldest(EVICT_BATCH)
@@ -57,7 +110,6 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
     override suspend fun forget(
         keys: Collection<String>,
         chapters: Collection<CachedChapter>,
-        series: Collection<Pair<StoredType, Long>>,
     ) = database.transaction {
         keys.chunked(MAX_VARIABLES).forEach { queries.forgetSegments(it) }
         chapters.groupBy { it.type to it.entryId }.forEach { (owner, own) ->
@@ -65,11 +117,11 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
                 queries.forgetChapterSegments(owner.first.toDbValue(), owner.second, it)
             }
         }
-        series.forEach { (type, id) -> queries.forgetSeriesSegments(type.toDbValue(), id) }
     }
 
-    override suspend fun clear() {
+    override suspend fun clear() = database.transaction {
         queries.clearSegments()
+        queries.clearRenewals().await()
     }
 
     private companion object {
@@ -162,15 +214,9 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
 
     private val queries = database.translationQueries
 
-    override suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>?) = database.transaction {
+    override suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>) = database.transaction {
         val retired = EntryTranslationSettingsRepository.RETIRED
-        if (urls == null) {
-            queries.ensureSeries(type.toDbValue(), id)
-            queries.setEpoch(retired, type.toDbValue(), id)
-            queries.retireKeyedEpochs(retired, type.toDbValue(), id)
-        } else {
-            urls.forEach { queries.retireChapterEpoch(type.toDbValue(), id, it, retired) }
-        }
+        urls.forEach { queries.retireChapterEpoch(type.toDbValue(), id, it, retired) }
     }
 
     override suspend fun setPrompt(type: StoredType, id: Long, promptId: String?) = database.transaction {

@@ -94,7 +94,6 @@ class TitleTranslatorTest {
         override suspend fun forget(
             keys: Collection<String>,
             chapters: Collection<CachedChapter>,
-            series: Collection<Pair<StoredType, Long>>,
         ) {
             val _ = rows.keys.removeAll(keys.toSet())
         }

@@ -122,12 +122,6 @@ class ChapterTranslationServiceTest {
     private class Folder : TranslationFilesStub() {
         val deleted = mutableListOf<Long>()
         val finished = mutableMapOf<Long, String?>()
-        val seriesDeleted = mutableListOf<TranslatedSeries>()
-
-        override suspend fun deleteSeries(series: TranslatedSeries): Boolean {
-            seriesDeleted += series
-            return true
-        }
 
         // As the folder does, true only when the record changed
         override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean {
@@ -142,9 +136,10 @@ class ChapterTranslationServiceTest {
         // A folder gone since (the storage location changed, or deleted in a file manager): it reads as empty, keeps
         // nothing written, and cannot tell what it kept
         var lost = false
-        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) {
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>): Boolean {
             written += entries
             if (!lost) filed[chapter.chapterId] = filed[chapter.chapterId].orEmpty() + entries.keys
+            return true
         }
         override suspend fun delete(chapters: List<TranslatedChapter>): Boolean {
             deleted += chapters.map { it.chapterId }
@@ -154,11 +149,6 @@ class ChapterTranslationServiceTest {
         }
         override suspend fun storedKeys(chapters: List<TranslatedChapter>) =
             chapters.flatMap { filed[it.chapterId].orEmpty() }.toSet()
-
-        override suspend fun unfinish(chapters: List<TranslatedChapter>): Boolean {
-            finished -= chapters.map { it.chapterId }.toSet()
-            return true
-        }
     }
 
     private val engine = Engine()
@@ -257,7 +247,6 @@ class ChapterTranslationServiceTest {
             translator,
             storage,
             novels,
-            mangas,
             languages,
             settings,
             seriesSettings,
@@ -546,24 +535,6 @@ class ChapterTranslationServiceTest {
     }
 
     @Test
-    fun `Retranslate sends a novel's stored chapter to the engine again`() = runTest {
-        val _ = translate()
-
-        service().retranslate(EntryId.Novel(novel.id))
-        val _ = translate()
-
-        engine.requests.size shouldBe 2
-        folder.seriesDeleted shouldBe listOf(TranslatedSeries(EntryId.Novel(novel.id), "src", "/n"))
-    }
-
-    @Test
-    fun `Retranslate on a manga deletes what its chapters keep`() = runTest {
-        service().retranslate(EntryId.Manga(5))
-
-        folder.seriesDeleted shouldBe listOf(TranslatedSeries(EntryId.Manga(5), "3", "/m"))
-    }
-
-    @Test
     fun `a forgotten chapter is translated again, its files deleted, while another of the same text is not`() =
         runTest {
             val other = chapter.copy(id = 11L, url = "/c2")
@@ -578,7 +549,7 @@ class ChapterTranslationServiceTest {
 
     // Answers are keyed by what was sent, so a run after it reads none kept before; they stay until new ones replace them
     @Test
-    fun `Translate again keeps a chapter's answers, drops its finished mark, and asks it again`() = runTest {
+    fun `Translate again keeps a chapter's answers and finished mark, and asks it again`() = runTest {
         val _ = translate()
         val finishedBefore = folder.finished.keys.toSet()
 
@@ -586,19 +557,32 @@ class ChapterTranslationServiceTest {
         val finishedAfter = folder.finished.keys.toSet()
         val _ = translate()
 
-        (finishedBefore to finishedAfter) shouldBe (setOf(chapter.id) to emptySet<Long>())
+        (finishedBefore to finishedAfter) shouldBe (setOf(chapter.id) to setOf(chapter.id))
         (engine.requests.size to folder.deleted) shouldBe (2 to emptyList<Long>())
+    }
+
+    // A paid chapter is kept until its replacement exists: Translate again with the engine failing shows what it held,
+    // while the line says the engine failed
+    @Test
+    fun `a chapter translated again shows its old translation while the engine fails, saying so`() = runTest {
+        val _ = translate()
+        service().renew(listOf(translatedChapter(novel, chapter)))
+        engine.fail = true
+
+        val after = translate()
+
+        (after.status as TranslationStatus.Original).reason shouldBe TranslationStatus.Reason.ENGINE_FAILED
+        after.content.text shouldContain "EN 가"
     }
 
     // Nothing is keyed by an epoch any more, so no verb writes one to the folder for the database to keep in step with
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["Translate", "Translate again", "Retranslate", "Delete translation"])
+    @ValueSource(strings = ["Translate", "Translate again", "Delete translation"])
     fun `no verb writes an epoch to the storage folder or the database`(verb: String) = runTest {
         val _ = translate()
 
         when (verb) {
             "Translate again" -> service().renew(listOf(translatedChapter(novel, chapter)))
-            "Retranslate" -> service().retranslate(EntryId.Novel(novel.id))
             "Delete translation" -> {
                 val _ = service().forgetTranslated(listOf(translatedChapter(novel, chapter)))
             }
@@ -609,21 +593,6 @@ class ChapterTranslationServiceTest {
         val held = settings.stored[novel.id]
         (listOfNotNull(held?.epoch) + held?.chapterEpochs?.values.orEmpty())
             .filter { it != EntryTranslationSettingsRepository.RETIRED } shouldBe emptyList()
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["Translate again", "Retranslate"])
-    fun `a plan begun before a renewal files nothing after it`(verb: String) = runTest {
-        val stale = storage.planStamp()
-        if (verb == "Retranslate") {
-            service().retranslate(EntryId.Novel(novel.id))
-        } else {
-            service().renew(listOf(translatedChapter(novel, chapter)))
-        }
-
-        storage.session().write(translatedChapter(novel, chapter), "en", mapOf("a" to "A"), stale)
-
-        folder.written shouldBe emptyList()
     }
 
     @Test
@@ -660,22 +629,22 @@ class ChapterTranslationServiceTest {
 
     // A reader replanning on the change writes anew, so the old files must be gone by then
     @Test
-    fun `old units files are deleted before Retranslate is announced`() = runTest {
+    fun `old units files are deleted before Delete translation is announced`() = runTest {
         val service = service()
         val deletedAtReplan = mutableListOf<Int>()
         val watching = launch(UnconfinedTestDispatcher(testScheduler)) {
-            service.replans.collect { deletedAtReplan += folder.deleted.size + folder.seriesDeleted.size }
+            service.replans.collect { deletedAtReplan += folder.deleted.size }
         }
 
-        service.retranslate(EntryId.Novel(novel.id))
+        val _ = service.forgetTranslated(listOf(translatedChapter(novel, chapter)))
         watching.cancel()
 
-        deletedAtReplan shouldBe listOf(1)
+        deletedAtReplan.distinct() shouldBe listOf(1)
     }
 
     // A caller that stays wanted through every replan (an export) is ended only by the verb's own stop
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["Translate again", "Retranslate", "Delete translation"])
+    @ValueSource(strings = ["Translate again", "Delete translation"])
     fun `a run begun before a renewal sends nothing more after it`(verb: String) = runTest {
         // The plan reads its settings on IO, here the test's own scheduler, or a real thread's timing decides the run
         mockIoDispatcher(StandardTestDispatcher(testScheduler))
@@ -691,7 +660,6 @@ class ChapterTranslationServiceTest {
             val sentBefore = engine.requests.size
 
             val _ = when (verb) {
-                "Retranslate" -> service.retranslate(EntryId.Novel(novel.id))
                 "Delete translation" -> service.forgetTranslated(listOf(translatedChapter(novel, chapter)))
                 else -> service.renew(listOf(translatedChapter(novel, chapter)))
             }
@@ -770,7 +738,7 @@ class ChapterTranslationServiceTest {
     // A folder gone lists no units file, so the cache rows go by the chapter they were stored for, and the deleted
     // translation is not served from the cache and filed again
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["Delete translation", "Translate again", "Retranslate"])
+    @ValueSource(strings = ["Delete translation", "Translate again"])
     fun `a translation ended while its folder is gone is asked for again`(verb: String) = runTest {
         folder.lost = true
         val _ = translate()
@@ -779,7 +747,6 @@ class ChapterTranslationServiceTest {
             "Delete translation" -> {
                 val _ = service().forgetTranslated(listOf(translatedChapter(novel, chapter)))
             }
-            "Retranslate" -> service().retranslate(EntryId.Novel(novel.id))
             else -> service().renew(listOf(translatedChapter(novel, chapter)))
         }
         val _ = translate()
@@ -790,7 +757,7 @@ class ChapterTranslationServiceTest {
     // An answer from before keys were made from what is sent, which only the cache holds, is found by its old key and
     // paid for nothing; once the chapter is translated again its old key is retired, so that answer is not found again
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["Delete translation", "Translate again", "Retranslate"])
+    @ValueSource(strings = ["Delete translation", "Translate again"])
     fun `an answer the cache kept under its old key is found once, and never after its chapter is ended`(verb: String) =
         runTest {
             folder.lost = true
@@ -804,7 +771,6 @@ class ChapterTranslationServiceTest {
                 "Delete translation" -> {
                     val _ = service().forgetTranslated(listOf(translatedChapter(novel, chapter)))
                 }
-                "Retranslate" -> service().retranslate(EntryId.Novel(novel.id))
                 else -> service().renew(listOf(translatedChapter(novel, chapter)))
             }
             val _ = translate()
@@ -1264,13 +1230,18 @@ class ChapterTranslationServiceTest {
         private val novel2 = setOf(Replan.Series(EntryId.Novel(2)))
         private val manga = setOf(Replan.Type(StoredType.MANGA))
 
+        private fun novelChapter(id: Long) = TranslatedSeries.novel(id, "src", "/n").chapter(id, "C", "/c")
+
+        private fun ended(id: Long) = Replan.Ended(setOf(ChapterKey(StoredType.NOVELS, id)))
+
         @JvmStatic
         fun changes() = listOf(
             Change("the target language", 1, all) { preferences.targetLanguage().set("de") },
             Change("the global prompt", 1, all) { preferences.promptId().set("mine") },
-            Change("Retranslate", 1, novel1) { service.retranslate(EntryId.Novel(1)) },
+            // It reaches the chapters it names, never every chapter of their series
+            Change("Translate again", 0, setOf(ended(1))) { service.renew(listOf(novelChapter(1))) },
             Change("a glossary term", 1, novel1) { glossary.put(StoredType.NOVELS, 1, term) },
-            Change("another novel's Retranslate", 0, novel2) { service.retranslate(EntryId.Novel(2)) },
+            Change("another novel's Translate again", 0, setOf(ended(2))) { service.renew(listOf(novelChapter(2))) },
             Change("another novel's glossary term", 0, novel2) { glossary.put(StoredType.NOVELS, 2, term) },
             Change("a manga's glossary term", 0, setOf(Replan.Series(EntryId.Manga(1)))) {
                 glossary.put(StoredType.MANGA, 1, term)
@@ -1306,12 +1277,14 @@ class ChapterTranslationServiceTest {
             },
             // Charging decides no answer, so a key that makes the engine charge restarts no running chapter; every
             // chapter is planned again by its ask rule all the same
-            Change("a key that makes the engine charge", 0, all) {
+            Change("a key that makes the engine charge", 0, setOf(Replan.Readiness)) {
                 charge()
                 preferences.deepLApiKey().set("key")
             },
             // A model decides no answer either, so neither restarts a running chapter
-            Change("a language model landing or failing", 0, all) { landModel() },
+            Change("a language model landing or failing", 0, setOf(Replan.Readiness)) { landModel() },
+            // Titles decide browse and details pages, never a chapter's answers
+            Change("Translate titles", 0, emptySet()) { preferences.translateTitles().set(true) },
             Change("the page models' download moving on", 0, manga) { movePageModels() },
             // A chapter finishing changes no plan; only a reader showing it short of translated draws it again
             Change("a chapter translated whole", 0, setOf(Replan.Finished(ChapterKey(StoredType.NOVELS, 10)))) {

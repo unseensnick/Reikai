@@ -13,6 +13,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.entry.EntryId
+import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.storage.FakeSafProvider
 import reikai.storage.FakeSafProvider.ChildListingFault
@@ -348,6 +349,36 @@ class TranslationFolderSafTest {
         folder().read(moved, "en") shouldBe mapOf("a" to "A")
     }
 
+    // Relinked onto the address of a series deleted since, whose folder stayed, an untranslated series has nothing to
+    // carry: only a rename that really began, its folder already moved, goes on in the folder it finds there
+    @Test
+    fun `a rename whose folder never moved goes on in no folder it finds at the new address`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val moved = TranslatedChapter(EntryId.Manga(1), 10, "2", "U", "C", "/d")
+        val leftover = TranslatedChapter(EntryId.Manga(9), 11, "2", "U", "Other", "/e")
+        folder().write(leftover, "en", mapOf("e" to "E"))
+
+        val carried = folder().move(listOf(chapter to moved))
+
+        carried shouldBe true
+        folder().readEpochs(moved.owner)?.keyedAs.orEmpty() shouldBe emptyMap()
+    }
+
+    // An earlier build cut off between the folder's rename and its chapters' wrote no record of the rename: the folder
+    // still holding the chapters under their old names is this rename's, so it goes on
+    @Test
+    fun `a rename an earlier build began goes on where the folder holds its chapters under their old names`() =
+        runTest {
+            FakeSafProvider.install(context, tmp.root)
+            val moved = TranslatedChapter(EntryId.Manga(1), 10, "2", "U", "C", "/d")
+            folder().write(chapter.copy(seriesUrl = "U"), "en", mapOf("a" to "A"))
+
+            val carried = folder().move(listOf(chapter to moved))
+
+            carried shouldBe true
+            folder().read(moved, "en") shouldBe mapOf("a" to "A")
+        }
+
     @Test
     fun `a move whose target folder cannot be listed answers false`() = runTest {
         FakeSafProvider.install(context, tmp.root)
@@ -374,7 +405,7 @@ class TranslationFolderSafTest {
     fun `deleting many of a series' chapters lists its folder no more often than deleting one`() = runTest {
         FakeSafProvider.install(context, tmp.root)
         val folder = folder()
-        val storage = TranslationStorage(mockk(relaxed = true), folder, NoPendingCarries)
+        val storage = TranslationStorage(MemoryTranslationCache(), folder, NoPendingCarries)
         val one = listOf(TranslatedChapter(EntryId.Manga(1), 10, "2", "A", "C", "/a/1"))
         val three = (1..3).map { TranslatedChapter(EntryId.Manga(1), 20L + it, "2", "B", "C$it", "/b/$it") }
         (one + three).forEach {

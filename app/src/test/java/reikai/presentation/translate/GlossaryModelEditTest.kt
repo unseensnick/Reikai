@@ -72,6 +72,7 @@ class GlossaryModelEditTest {
         EntryId.Manga(1),
         glossary,
         mockk(relaxed = true),
+        mockk(relaxed = true),
         TranslationPreferences(EmittingPreferenceStore()),
         mockk(relaxed = true),
         mockk(relaxed = true),

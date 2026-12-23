@@ -25,7 +25,7 @@ class FinishedChaptersTest {
         val held = mutableMapOf<String, Map<Long, String>>()
         override val finishedChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
-        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
         var unreadable = false
         override suspend fun finished(chapters: List<TranslatedChapter>, to: String) =
             held[to].orEmpty().filterKeys { id -> chapters.any { it.chapterId == id } }.takeUnless { unreadable }
@@ -37,7 +37,6 @@ class FinishedChaptersTest {
         override suspend fun forget(
             keys: Collection<String>,
             chapters: Collection<CachedChapter>,
-            series: Collection<Pair<StoredType, Long>>,
         ) { }
         override suspend fun clear() = Unit
     }

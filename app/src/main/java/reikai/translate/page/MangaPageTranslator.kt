@@ -425,12 +425,27 @@ class MangaPageTranslator(
         source: SourceHold,
         shown: (Int, ByteArray) -> Unit,
         failed: (ErrorCode?) -> Unit,
+        // A page held before Translate again, shown until drawn anew; counted apart from a page kept
+        shownBefore: (Int, ByteArray) -> Unit = shown,
     ): TranslationSubject<MangaPart, *> =
-        MangaSubject(run, parts, count, this, storage::session, source, shown, failed)
+        MangaSubject(run, parts, count, this, storage::session, source, shown, failed, shownBefore)
 
     /** [part]'s kept file under [run]; its bytes are empty for a page left as it was. */
     internal suspend fun kept(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): KeptPage =
         session.readPage(run.chapter, run.to, part.index, part.key, part.legacyKey, run.text.stamp, run.decision)
+
+    /** [kept] in the session now, for a reader serving kept pages while no model or engine is ready to read more. */
+    suspend fun keptPage(run: Plan.Run, part: MangaPart): KeptPage = kept(run, part, storage.session())
+
+    /**
+     * [part] as its chapter kept it before Translate again marked it, null where it is not marked or kept nothing: shown
+     * until the page is drawn anew, never counted as kept.
+     */
+    internal suspend fun previous(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): KeptPage =
+        session.previousPage(run.chapter, run.to, part.index, part.key, part.legacyKey)
+
+    /** [previous] in the session now, for a reader serving kept pages. */
+    suspend fun previousPage(run: Plan.Run, part: MangaPart): KeptPage = previous(run, part, storage.session())
 
     internal suspend fun read(
         run: Plan.Run,
@@ -860,6 +875,7 @@ class MangaPageTranslator(
                     ImageAnswers(
                         session,
                         run.chapter,
+                        run.to,
                         run.text.stamp,
                         run.readKey,
                         run.legacyReadKey,
@@ -975,13 +991,14 @@ class MangaPageTranslator(
             val engine = (page.result as? PartResult.Whole)?.engine?.takeIf { !run.readsWhole } ?: run.engine
             return PartResult.Whole(page.result.answers, engine)
         }
-        // Before the draw, so a page whose draw fails or is stopped is drawn again from its read, not read again; a
-        // record that could not be kept only costs a read after the next draw change
-        lettered.forEach { (i, regions) ->
+        // Before the draw, so a page whose draw fails or is stopped is drawn again from its read, not read again. A record
+        // the folder could not take fails its page as a page would: kept without it, a chapter given Translate again would
+        // end its mark with the old record under the key, and the next draw change would draw the old translation
+        val unrecorded = lettered.mapNotNull { (i, regions) ->
             val page = pages[i]
-            if (page.read.recorded) return@forEach
+            if (page.read.recorded) return@mapNotNull null
             val record = PageRecord.encode(PageRead(regions, page.read.core), page.part.width, page.part.height)
-            val _ = session.writeRecord(
+            val write = session.writeRecord(
                 run.chapter,
                 run.to,
                 page.part.index,
@@ -990,8 +1007,11 @@ class MangaPageTranslator(
                 run.decision,
                 record,
             )
-        }
-        val (drawing, blank) = lettered.partition { (_, regions) -> regions.any { it.lettering.isNotBlank() } }
+            i.takeIf { write == PageWrite.NOT_STORED }
+        }.toSet()
+        unrecorded.forEach { results[it] = PartResult.Failed(ErrorCode.STORAGE_FAILED).also { r -> failed(r.code) } }
+        val (drawing, blank) = lettered.filter { (i, _) -> i !in unrecorded }
+            .partition { (_, regions) -> regions.any { it.lettering.isNotBlank() } }
         blank.forEach { (i, _) -> results[i] = keep(i, NOTHING) }
         if (drawing.isEmpty()) return@withIOContext results.map { it!! }
         try {

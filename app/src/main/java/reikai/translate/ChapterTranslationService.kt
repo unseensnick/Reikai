@@ -37,7 +37,6 @@ import reikai.translate.page.MissedText
 import reikai.translate.page.RegionKind
 import reikai.translate.page.free.TextDetector
 import tachiyomi.core.common.util.lang.withIOContext
-import tachiyomi.domain.manga.repository.MangaRepository
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -57,7 +56,6 @@ class ChapterTranslationService(
     private val translator: ChapterTranslator,
     private val storage: TranslationStorage,
     private val novels: NovelRepository,
-    private val mangas: MangaRepository,
     private val languages: SeriesLanguage,
     private val settings: EntryTranslationSettingsRepository,
     private val seriesSettings: SeriesTranslationSettings,
@@ -72,6 +70,9 @@ class ChapterTranslationService(
     // A series' own translation settings changed
     private val seriesChanged = MutableSharedFlow<EntryId>(extraBufferCapacity = CHANGES_BUFFER)
 
+    // Chapters whose answers Translate again or Delete translation ended
+    private val ended = MutableSharedFlow<Set<ChapterKey>>(extraBufferCapacity = CHANGES_BUFFER)
+
     // A series' own change, of either type; null for one that reaches every series (a switch written for all novels)
     private val seriesChanges: Flow<EntryId?> = merge(
         seriesChanged,
@@ -85,7 +86,8 @@ class ChapterTranslationService(
 
     // The manga slot apart, since a page setting decides no novel's answers
     private val globalChanges: Flow<Unit> =
-        snapshots.map { it.copy(manga = TranslationPlanning.MangaGlobal()) }.distinctUntilChanged().drop(1).map {}
+        snapshots.map { it.copy(manga = TranslationPlanning.MangaGlobal(), translateTitles = false) }
+            .distinctUntilChanged().drop(1).map {}
     private val mangaChanges: Flow<Unit> =
         snapshots.map { it.manga.settingsOnly() }.distinctUntilChanged().drop(1).map {}
 
@@ -100,10 +102,11 @@ class ChapterTranslationService(
         globalChanges.map { Replan.All },
         mangaChanges.map { Replan.Type(StoredType.MANGA) },
         seriesChanges.map { series -> series?.let(Replan::Series) ?: Replan.All },
-        engines.modelsChanged.map { Replan.All },
-        planning.chargeChanges.map { Replan.All },
+        engines.modelsChanged.map { Replan.Readiness },
+        planning.chargeChanges.map { Replan.Readiness },
         planning.pageModelsChanges.map { Replan.Type(StoredType.MANGA) },
         runs.finished.map(Replan::Finished),
+        ended.map(Replan::Ended),
     )
 
     private val globalVersion = AtomicLong()
@@ -121,73 +124,46 @@ class ChapterTranslationService(
     }
 
     /**
-     * Ends every stored translation of [series] ([invalidate]), so each of its chapters is translated again as it is
-     * opened or queued; an open reader redraws through [replans].
-     */
-    suspend fun retranslate(series: EntryId) {
-        val owner = when (series) {
-            is EntryId.Novel -> novels.getById(series.rawId)?.let { TranslatedSeries.novel(it.id, it.source, it.url) }
-            is EntryId.Manga -> mangas.getMangaByIds(listOf(series.rawId)).firstOrNull()?.let {
-                TranslatedSeries.manga(it.id, it.source, it.url)
-            }
-        }
-        val _ = invalidate(Reach.Series(series, owner))
-    }
-
-    /**
      * Translate again for [chapters] ([TranslationStorage.renew]): each is translated anew as it is opened or queued, its
      * old answers kept until new ones replace them, and an open reader redraws through [replans].
      */
     suspend fun renew(chapters: List<TranslatedChapter>) {
         if (chapters.isEmpty()) return
-        val reach = Reach.Chapters(chapters)
-        val _ = storage.renew(chapters) { stop(reach) }
+        val reach = Reach(chapters)
+        storage.renew(chapters, planning.target()) { stop(reach) }
         announce(reach)
     }
 
     /** Deletes [chapters]' stored translations ([invalidate]); false when a file could not be deleted. */
     suspend fun forgetTranslated(chapters: List<TranslatedChapter>): Boolean {
         if (chapters.isEmpty()) return true
-        return invalidate(Reach.Chapters(chapters))
+        return invalidate(Reach(chapters))
     }
 
-    /** What [invalidate] reaches. */
-    private sealed interface Reach {
-        fun reaches(chapter: TranslatedChapter): Boolean
+    /** The chapters a verb reaches. */
+    private class Reach(val chapters: List<TranslatedChapter>) {
+        private val keys = chapters.mapTo(HashSet()) { it.key }
 
-        class Chapters(val chapters: List<TranslatedChapter>) : Reach {
-            private val keys = chapters.mapTo(HashSet()) { it.key }
-
-            override fun reaches(chapter: TranslatedChapter) = chapter.key in keys
-        }
-
-        /** A whole series, [owner] null where its row is gone and its folder cannot be found. */
-        class Series(val series: EntryId, val owner: TranslatedSeries?) : Reach {
-            override fun reaches(chapter: TranslatedChapter) = chapter.series == series
-        }
+        fun reaches(chapter: TranslatedChapter) = chapter.key in keys
     }
 
     /**
-     * The one way stored answers are deleted, for Delete translation and Retranslate: under the storage's lock, lookups under the old epochs
-     * retired, then every run planned before ended (its writes refused, its jobs and page runs stopped) and the
+     * The one way stored answers are deleted, for Delete translation: under the storage's lock, lookups under the old
+     * epochs retired, then every run planned before ended (its writes refused, its jobs and page runs stopped) and the
      * answers deleted, cache rows and files; only then the change announced, so a reader planning again finds nothing
      * of the old answers and its own are never deleted. False when a file could not be deleted.
      */
     private suspend fun invalidate(reach: Reach): Boolean {
         val stop = { stop(reach) }
-        val whole = when (reach) {
-            is Reach.Chapters -> storage.forget(
-                reach.chapters,
-                { kept ->
-                    kept.groupBy { it.series }.forEach { (series, own) ->
-                        seriesSettings.retire(series, own.map { it.chapterUrl })
-                    }
-                },
-                stop,
-            )
-            is Reach.Series ->
-                storage.forget(reach.series, reach.owner, { seriesSettings.retire(reach.series, null) }, stop)
-        }
+        val whole = storage.forget(
+            reach.chapters,
+            { kept ->
+                kept.groupBy { it.series }.forEach { (series, own) ->
+                    seriesSettings.retire(series, own.map { it.chapterUrl })
+                }
+            },
+            stop,
+        )
         announce(reach)
         return whole
     }
@@ -198,11 +174,9 @@ class ChapterTranslationService(
         runs.stop(reach::reaches)
     }
 
-    // Only once the storage is changed, so a reader planning again finds what the verb left
-    private suspend fun announce(reach: Reach) = when (reach) {
-        is Reach.Chapters -> reach.chapters.mapTo(LinkedHashSet()) { it.series }.forEach { seriesChanged.emit(it) }
-        is Reach.Series -> seriesChanged.emit(reach.series)
-    }
+    // Only once the storage is changed, so a reader planning again finds what the verb left; by name ([Replan.Ended]),
+    // since no other chapter of the series plans otherwise for it
+    private suspend fun announce(reach: Reach) = ended.emit(reach.chapters.mapTo(HashSet()) { it.key })
 
     /** [series]' own prompt, null for the global one. */
     suspend fun setPrompt(series: EntryId, promptId: String?) {
@@ -302,8 +276,8 @@ class ChapterTranslationService(
         val result = run(plan, TranslationCaller(if (plan.keptOnly) Consent.KeptOnly else consent, wanted))
         val status = TranslationPlanning.statusOf(result, plan.spec.from, plan.spec.to, plan.rewrite)
         // A stopped or failed chapter shows its original
-        if (!TranslationPlanning.shows(result) || result.translations.isEmpty()) return Translation(prepared, status)
-        val rebuilt = plan.segments.rebuild(result.translations + plan.asWritten.associateWith { it }, plan.spec.to)
+        if (!TranslationPlanning.shows(result) || result.shown.isEmpty()) return Translation(prepared, status)
+        val rebuilt = plan.segments.rebuild(result.shown + plan.asWritten.associateWith { it }, plan.spec.to)
         val title = shownName(result, TranslationSegments.lineOf(chapter.name))
         // A rewrite is still text in the reading language, so the names set for such text apply to it as shown
         val html = if (plan.rewrite) {

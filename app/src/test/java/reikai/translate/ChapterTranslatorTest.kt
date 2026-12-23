@@ -105,10 +105,11 @@ class ChapterTranslatorTest {
         // Held open, a job's closing write keeps it in its last step, where a caller may still reach it
         var writing: CompletableDeferred<Unit>? = null
 
-        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) {
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>): Boolean {
             writing?.await()
             writes++
             stored.putAll(entries)
+            return true
         }
 
         var clearing: CompletableDeferred<Unit>? = null
@@ -617,6 +618,88 @@ class ChapterTranslatorTest {
 
         result shouldBe Original(Reason.NOT_ASKED, mapOf("가" to "A", "나" to "B"))
         engine.requests.shouldBeEmpty()
+    }
+
+    // Read from what is kept alone (an export), a chapter whose old text cannot be read fails rather than show originals
+    // over what it held
+    @Test
+    fun `a chapter translated again whose file cannot be read fails when read from what is kept`() = runTest {
+        files.unreadable = true
+        val _ = storage.renew(listOf(chapter), "en") {}
+
+        val result = translator().translate(spec(), TranslationCaller(Consent.KeptOnly) { true })
+
+        (result as Original).error shouldBe TranslationResult.ErrorCode.STORAGE_FAILED
+    }
+
+    // Every line paid for since the mark but the file unreadable: finished now, nothing would be owed to the file, the mark
+    // would end and the file's old lines would later beat the paid ones
+    @Test
+    fun `a chapter translated again whose file cannot be read fails though every line was paid for since`() = runTest {
+        val _ = storage.renew(listOf(chapter), "en") {}
+        val planned = spec()
+        val _ = storage.session().put(
+            planned.units.associate { ChapterTranslator.unitKey(planned, it) to "New" },
+            chapter,
+            storage.planStamp(),
+        )
+        files.unreadable = true
+
+        val result = translator().translate(planned, always)
+
+        (engine.requests.size to (result as? Original)?.error) shouldBe
+            (0 to TranslationResult.ErrorCode.STORAGE_FAILED)
+    }
+
+    // What it held before is shown wherever it was kept: answered by the backup engine, or under a key from before keys
+    // were made from what is sent, as a chapter not opened since the upgrade holds it
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["the backup engine", "a key from before"])
+    fun `a chapter translated again shows what it held under the backup engine or an old key`(where: String) = runTest {
+        val planned = if (where == "the backup engine") withBackup() else spec().copy(legacyEpoch = "e/c")
+        val keyOf = { text: String ->
+            if (where == "the backup engine") {
+                ChapterTranslator.unitKey(planned.backup!!, text)
+            } else {
+                ChapterTranslator.legacyKey(planned, text)!!
+            }
+        }
+        cache.put(planned.units.associate { keyOf(it) to "Old" })
+        val _ = storage.renew(listOf(chapter), "en") {}
+
+        val result = translator().translate(planned, TranslationCaller(Consent.KeptOnly) { true })
+
+        result.shown shouldBe planned.units.associateWith { "Old" }
+    }
+
+    // What a chapter held before Translate again is shown, apart from what it was answered: a page's next part reads only
+    // the new answers as its lead, and nothing old counts towards whole
+    @Test
+    fun `a chapter translated again shows its old answers apart from what it is answered`() = runTest {
+        val keys = spec().units.associateWith { ChapterTranslator.unitKey(spec(), it) }
+        cache.put(keys.values.associateWith { "Old" })
+        val _ = storage.renew(listOf(chapter), "en") {}
+
+        val result = translator().translate(spec(), TranslationCaller(Consent.KeptOnly) { true })
+
+        (result.translations to result.shown.values.toSet()) shouldBe (emptyMap<String, String>() to setOf("Old"))
+    }
+
+    // A run killed under Translate again leaves its paid answers in the cache alone, its file still holding the old ones:
+    // after a restart the answer paid since is read and filed over the old, and nothing is asked again
+    @Test
+    fun `a chapter translated again reads and files what it was paid for since over its file's old answer`() = runTest {
+        val keys = spec().units.associateWith { ChapterTranslator.unitKey(spec(), it) }
+        files.stored += keys.values.associateWith { "Old" }
+        val _ = TranslationStorage(cache, files, NoPendingCarries).run {
+            val _ = renew(listOf(chapter), "en") {}
+            session().put(keys.values.associateWith { "New" }, chapter, planStamp())
+        }
+
+        val result = translator().translate(spec(), always)
+
+        result.translations.values.toSet() shouldBe setOf("New")
+        (files.stored.values.toSet() to engine.requests) shouldBe (setOf("New") to emptyList<List<String>>())
     }
 
     // A row another chapter stored again for the same text (its Translate again, a re-filing after the cache lost the

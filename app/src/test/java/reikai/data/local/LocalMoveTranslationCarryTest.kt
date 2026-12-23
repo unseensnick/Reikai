@@ -27,6 +27,7 @@ import reikai.domain.library.StoredType
 import reikai.domain.local.SeriesRename
 import reikai.domain.local.VolumeOwner
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.RenewedChapter
 import reikai.source.local.localChapterUnit
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslator
@@ -343,6 +344,47 @@ class LocalMoveTranslationCarryTest {
 
         folder.read(after, TO).orEmpty()[ChapterTranslator.legacyKey(planned, TEXT)] shouldBe "Paid for"
     }
+
+    // A chapter given Translate again is still marked where it lands, with what it was answered since, so a run there
+    // asks anew what it held before and nothing it was answered since; no file time decides it, which a copy changes
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource("MANGA, REGROUPED", "MANGA, RENAMED", "NOVEL, ORGANIZED", "NOVEL, MEMBER_RELINKED")
+    fun `a chapter translated again stays marked where a local move takes it`(type: Type, verb: Verb) = runTest {
+        type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+        val before = chapterAt(type.storedType, 2, "B", "B/c1")
+        cache.renew(listOf(RenewedChapter(type.storedType, before.series.rawId, before.chapterUrl, TO)), 5)
+        cache.keepRenewed(type.storedType, before.series.rawId, before.chapterUrl, listOf("p:0"))
+
+        verb.run(repository(), type.storedType)
+
+        val after = verb.landed(type.storedType)
+        val landed = RenewedChapter(type.storedType, after.series.rawId, after.chapterUrl, TO)
+        (cache.renewedAt(landed) to cache.renewedAmong(landed, listOf("p:0"))) shouldBe (5L to setOf("p:0"))
+    }
+
+    // Where it lands already holds a mark of its own, that mark stays with only what it was answered since: what the moved
+    // chapter was answered under its own mark never counts as new there
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("MANGA", "NOVEL")
+    fun `a chapter carried onto one translated again brings none of its own answers into that mark`(type: Type) =
+        runTest {
+            type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+            val before = chapterAt(type.storedType, 2, "B", "B/c1")
+            val landing = Verb.REGROUPED.landed(type.storedType)
+            cache.renew(
+                listOf(
+                    RenewedChapter(type.storedType, before.series.rawId, before.chapterUrl, TO),
+                    RenewedChapter(type.storedType, landing.series.rawId, landing.chapterUrl, TO),
+                ),
+                5,
+            )
+            cache.keepRenewed(type.storedType, before.series.rawId, before.chapterUrl, listOf("p:0"))
+
+            Verb.REGROUPED.run(repository(), type.storedType)
+
+            val held = RenewedChapter(type.storedType, landing.series.rawId, landing.chapterUrl, TO)
+            (cache.renewedAt(held) to cache.renewedAmong(held, listOf("p:0"))) shouldBe (5L to emptySet<String>())
+        }
 
     // The database is the owner; the folder's copy is read only where the database has lost the chapter's row
     @ParameterizedTest(name = "{0}")

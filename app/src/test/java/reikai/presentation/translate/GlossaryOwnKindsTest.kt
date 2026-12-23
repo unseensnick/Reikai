@@ -53,6 +53,7 @@ class GlossaryOwnKindsTest {
                 EntryId.of(type, 1),
                 FakeGlossaryRepository(),
                 mockk(relaxed = true),
+                mockk(relaxed = true),
                 preferences,
                 mockk(relaxed = true),
                 SeriesTranslationSettings(stored, FakeEpochFiles(), PassThroughTransactions),

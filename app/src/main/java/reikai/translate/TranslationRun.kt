@@ -109,6 +109,8 @@ sealed interface PartResult {
         override val answers: Map<String, String>,
         val reason: ChapterTranslationResult.Reason,
         override val error: ErrorCode? = null,
+        /** [ChapterTranslationResult.Original.previous], shown and never counted. */
+        val previous: Map<String, String> = emptyMap(),
     ) : PartResult
 
     data class Failed(val code: ErrorCode?) : PartResult {
@@ -121,7 +123,7 @@ sealed interface PartResult {
 /** A text job's result as one part's. */
 fun ChapterTranslationResult.toPart(): PartResult = when (this) {
     is ChapterTranslationResult.Translated -> PartResult.Whole(translations, engine)
-    is ChapterTranslationResult.Original -> PartResult.Partial(translations, reason, error)
+    is ChapterTranslationResult.Original -> PartResult.Partial(translations, reason, error, previous)
 }
 
 /**
@@ -141,7 +143,14 @@ fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTransl
     }
     val reasons = parts.mapNotNullTo(HashSet()) { (it as? PartResult.Partial)?.reason }
     val reason = SHORTFALLS.firstOrNull { it in reasons } ?: Reason.ENGINE_FAILED
-    return ChapterTranslationResult.Original(reason, answers, parts.firstNotNullOfOrNull { it.error })
+    return ChapterTranslationResult.Original(
+        reason,
+        answers,
+        parts.firstNotNullOfOrNull { it.error },
+        previous = buildMap {
+            parts.forEach { putAll((it as? PartResult.Partial)?.previous.orEmpty()) }
+        } - answers.keys,
+    )
 }
 
 // Settings changed and stopped say the chapter runs again; a part left partly blank outranks one the engine failed
@@ -349,9 +358,13 @@ class TranslationRun(
                 }
             }
         }
-        val finished = !plan.inReadingLanguage && seen.get() == subject.partCount &&
-            results.values.all { it is PartResult.Whole }
-        if (!finished) return RunResult(results, name = null)
+        val whole = seen.get() == subject.partCount && results.values.all { it is PartResult.Whole }
+        // A chapter in the reading language (a rewrite, a cleaned scanlation) records nothing finished, but made whole it
+        // ends a Translate again mark all the same, or its earlier paid rewrites would be asked again
+        if (whole && plan.inReadingLanguage && session.endRenewal(chapter, plan.text.to, plan.text.stamp)) {
+            finishes.update { it + (chapter.key to (it[chapter.key] ?: 0) + 1) }
+        }
+        if (!whole || plan.inReadingLanguage) return RunResult(results, name = null)
         val name = nameOf(plan, results.values, caller)
         // Announced only when new, or a reader drawing a finished chapter again would announce it again, and again
         if (session.finish(chapter, plan.text.to, name, plan.text.stamp)) {

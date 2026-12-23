@@ -40,6 +40,7 @@ import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
@@ -84,6 +85,9 @@ class PhoneModelLoadsTest {
     // [slowKeep]'s seam record waits for [keeping]
     private var seamLook: CompletableDeferred<Unit>? = null
     private var slowKeep: String? = null
+
+    // Page records the folder will not take
+    private val refusedRecords = mutableSetOf<String>()
     private val keeping = CompletableDeferred<Unit>()
 
     @Before
@@ -159,6 +163,7 @@ class PhoneModelLoadsTest {
         }
         coEvery { writeRecord(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             if (arg<String>(3) == slowKeep) keeping.await()
+            if (arg<String>(3) in refusedRecords) return@coAnswers PageWrite.NOT_STORED
             records[arg<Int>(2) to arg<String>(3)] = arg(6)
             PageWrite.KEPT
         }
@@ -318,6 +323,18 @@ class PhoneModelLoadsTest {
                 decoded.sorted() shouldBe listOf(0, 1, 2)
             }
         }
+
+    // A page whose read record the folder would not take fails as its draw would: kept, a chapter given Translate again
+    // would end its mark with the old record under the key, which the next draw change would draw from
+    @Test
+    fun `a page whose read record is not stored fails, the others are drawn`() = runTest {
+        countPipelineCalls()
+        refusedRecords += strip()[1].record
+
+        val results = drawStrip()
+
+        results.map { (it as? PartResult.Failed)?.code } shouldBe listOf(null, ErrorCode.STORAGE_FAILED, null)
+    }
 
     // A patch letters its crossing English as answered, as it did drawn on its own: a shorter ask refused for it
     // would fail both its pages

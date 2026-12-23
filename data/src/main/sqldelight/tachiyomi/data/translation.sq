@@ -3,7 +3,9 @@
 -- series where the engine reads a names list),
 -- so a change to any of them misses by itself. An empty translation means the unit was answered through the kernel's
 -- fallback, its pieces stored under their own keys. The chapter it was last stored for (by content type, series row
--- and chapter row, null for a title) is how Delete translation finds a row no units file lists.
+-- and chapter row, null for a title) is how Delete translation finds a row no units file lists. paid_at is when an
+-- engine was last paid for it (0 for one kept before that was kept, or only filed again), which a chapter given
+-- Translate again reads its own answers by.
 CREATE TABLE translation_segment(
     key TEXT NOT NULL PRIMARY KEY,
     translation TEXT NOT NULL,
@@ -11,7 +13,32 @@ CREATE TABLE translation_segment(
     last_used INTEGER NOT NULL,
     content_type INTEGER,
     entry_id INTEGER,
-    chapter_id INTEGER
+    chapter_id INTEGER,
+    paid_at INTEGER NOT NULL DEFAULT 0
+);
+
+-- Chapters given Translate again, by content type, series row, chapter address and the language translated into, with
+-- when: each asks anew for what was answered into that language before then, until it is translated whole into it or
+-- deleted.
+CREATE TABLE translation_renewal(
+    content_type INTEGER NOT NULL,
+    entry_id INTEGER NOT NULL,
+    chapter_url TEXT NOT NULL,
+    language TEXT NOT NULL,
+    renewed_at INTEGER NOT NULL,
+    PRIMARY KEY(content_type, entry_id, chapter_url, language)
+);
+
+-- What a chapter given Translate again was answered since, by id: an answer paid for (c:key), filed into its units
+-- file (f:key), a page or a read record kept (p: and r: with the page and its key). Ids, not file times, so a carry,
+-- a coarse disk clock or a clock set back changes nothing.
+CREATE TABLE translation_renewed(
+    content_type INTEGER NOT NULL,
+    entry_id INTEGER NOT NULL,
+    chapter_url TEXT NOT NULL,
+    language TEXT NOT NULL,
+    id TEXT NOT NULL,
+    PRIMARY KEY(content_type, entry_id, chapter_url, language, id)
 );
 
 -- The running size of translation_segment, kept by its triggers so eviction never sums the table.
@@ -148,6 +175,34 @@ BEGIN
     SELECT RAISE(IGNORE);
 END;
 
+-- A deleted series takes its Translate again marks with it, and a mark for a series that is gone is ignored, as the
+-- other translation tables do.
+CREATE TRIGGER translation_renewal_manga_delete AFTER DELETE ON manga
+BEGIN
+    DELETE FROM translation_renewal WHERE content_type = 0 AND entry_id = old.id;
+    DELETE FROM translation_renewed WHERE content_type = 0 AND entry_id = old.id;
+END;
+
+CREATE TRIGGER translation_renewal_novel_delete AFTER DELETE ON novels
+BEGIN
+    DELETE FROM translation_renewal WHERE content_type = 1 AND entry_id = old._id;
+    DELETE FROM translation_renewed WHERE content_type = 1 AND entry_id = old._id;
+END;
+
+CREATE TRIGGER translation_renewal_orphan BEFORE INSERT ON translation_renewal
+WHEN (new.content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = new.entry_id))
+    OR (new.content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = new.entry_id))
+BEGIN
+    SELECT RAISE(IGNORE);
+END;
+
+CREATE TRIGGER translation_renewed_orphan BEFORE INSERT ON translation_renewed
+WHEN (new.content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = new.entry_id))
+    OR (new.content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = new.entry_id))
+BEGIN
+    SELECT RAISE(IGNORE);
+END;
+
 CREATE INDEX translation_segment_last_used_index ON translation_segment(last_used);
 
 CREATE INDEX translation_segment_chapter_index ON translation_segment(content_type, entry_id, chapter_id);
@@ -164,15 +219,20 @@ SELECT bytes FROM translation_segment_total WHERE id = 0;
 segments:
 SELECT key, translation FROM translation_segment WHERE key IN :keys;
 
+paidSince:
+SELECT key, translation FROM translation_segment WHERE key IN :keys AND paid_at >= :since;
+
 touch:
 UPDATE translation_segment SET last_used = :now WHERE key IN :keys;
 
 -- A row stored for no chapter keeps the chapter it had, so a title never hides a chapter's row from its delete
+-- A row only filed again (:paidAt 0) keeps when it was last paid for
 putSegment:
-INSERT INTO translation_segment(key, translation, bytes, last_used, content_type, entry_id, chapter_id)
-VALUES (:key, :translation, :bytes, :now, :contentType, :entryId, :chapterId)
+INSERT INTO translation_segment(key, translation, bytes, last_used, content_type, entry_id, chapter_id, paid_at)
+VALUES (:key, :translation, :bytes, :now, :contentType, :entryId, :chapterId, :paidAt)
 ON CONFLICT(key) DO UPDATE SET
     translation = excluded.translation, bytes = excluded.bytes, last_used = excluded.last_used,
+    paid_at = max(paid_at, excluded.paid_at),
     content_type = coalesce(excluded.content_type, content_type),
     entry_id = coalesce(excluded.entry_id, entry_id),
     chapter_id = coalesce(excluded.chapter_id, chapter_id);
@@ -183,9 +243,6 @@ DELETE FROM translation_segment WHERE key IN :keys;
 forgetChapterSegments:
 DELETE FROM translation_segment
 WHERE content_type = :contentType AND entry_id = :entryId AND chapter_id IN :chapterIds;
-
-forgetSeriesSegments:
-DELETE FROM translation_segment WHERE content_type = :contentType AND entry_id = :entryId;
 
 evictOldest:
 DELETE FROM translation_segment WHERE key IN (
@@ -230,9 +287,6 @@ WHERE prompt_id IN :rewriteIds AND improve_prompt_id IS NULL;
 
 setLearnNames:
 UPDATE translation_series SET learn_names = :learnNames WHERE content_type = :contentType AND entry_id = :entryId;
-
-setEpoch:
-UPDATE translation_series SET epoch = :epoch WHERE content_type = :contentType AND entry_id = :entryId;
 
 setSourceLanguage:
 UPDATE translation_series SET source_language = :language WHERE content_type = :contentType AND entry_id = :entryId;
@@ -286,11 +340,6 @@ ON CONFLICT(content_type, entry_id, chapter_url) DO UPDATE SET
     epoch = excluded.epoch,
     keyed_epoch = CASE WHEN keyed_epoch IS NULL THEN NULL ELSE excluded.epoch END;
 
--- Ends the old lookup of every chapter of a series a local move carried in, as its own series epoch is retired.
-retireKeyedEpochs:
-UPDATE translation_chapter SET keyed_epoch = :retired
-WHERE content_type = :contentType AND entry_id = :entryId AND keyed_epoch IS NOT NULL;
-
 -- A restore fills only what the device has not set.
 restoreChapterEpoch:
 INSERT INTO translation_chapter(content_type, entry_id, chapter_url, epoch)
@@ -326,3 +375,50 @@ WHERE content_type = :contentType AND entry_id = :entryId AND scope = :scope AND
 restoreFix:
 INSERT OR IGNORE INTO translation_fix(content_type, entry_id, scope, key, fix)
 VALUES (:contentType, :entryId, :scope, :key, :fix);
+
+renew {
+    INSERT OR REPLACE INTO translation_renewal(content_type, entry_id, chapter_url, language, renewed_at)
+    VALUES (:contentType, :entryId, :url, :language, :at);
+    DELETE FROM translation_renewed
+    WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url AND language = :language;
+}
+
+renewal:
+SELECT renewed_at FROM translation_renewal
+WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url AND language = :language;
+
+renewedAmong:
+SELECT id FROM translation_renewed
+WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url AND language = :language AND id IN :ids;
+
+renewedWith:
+SELECT id FROM translation_renewed
+WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url AND language = :language
+    AND id GLOB :prefix || '*';
+
+isRenewed:
+SELECT count(*) FROM translation_renewal WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url;
+
+-- Under every language the chapter is marked in: a key names its language, so one recorded under another is never read
+keepRenewed:
+INSERT OR IGNORE INTO translation_renewed(content_type, entry_id, chapter_url, language, id)
+SELECT content_type, entry_id, chapter_url, language, :id FROM translation_renewal
+WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url
+    AND (:language IS NULL OR language = :language);
+
+endRenewal {
+    DELETE FROM translation_renewal
+    WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url AND language = :language;
+    DELETE FROM translation_renewed
+    WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url AND language = :language;
+}
+
+endRenewals {
+    DELETE FROM translation_renewal WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url IN :urls;
+    DELETE FROM translation_renewed WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url IN :urls;
+}
+
+clearRenewals {
+    DELETE FROM translation_renewal WHERE chapter_url IS NOT NULL;
+    DELETE FROM translation_renewed WHERE chapter_url IS NOT NULL;
+}
