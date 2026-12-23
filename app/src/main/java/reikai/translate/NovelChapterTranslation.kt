@@ -63,6 +63,9 @@ sealed interface TranslationStatus {
         /** The engine cannot translate between these two languages. */
         UNSUPPORTED_LANGUAGE,
 
+        /** What reads the manga's pages cannot read their language, whatever the engine translates. */
+        UNREADABLE_LANGUAGE,
+
         /** The engine left some paragraphs unanswered; the rest are shown translated. */
         INCOMPLETE,
 

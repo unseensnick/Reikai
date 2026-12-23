@@ -60,7 +60,8 @@ object Spending {
     // Whole words of the name (x-api-key, apiKey, access_token), so a model setting such as max_tokens is no credential
     private fun isCredential(name: String) = WORD_BREAK.split(name).any { it.lowercase() in CREDENTIAL_WORDS }
 
-    private fun addressCarries(address: String) =
+    /** Whether [address] names a credential among its parameters. */
+    fun addressCarries(address: String) =
         address.toHttpUrlOrNull()?.queryParameterNames?.any(::isCredential) ?: false
 
     private const val PAYEE_DIGEST = 16

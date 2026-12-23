@@ -107,6 +107,24 @@ class SettingsTranslationIndexingTest {
     }
 }
 
+/** With translation off the screen is its switch, and opening it starts nothing. */
+@RunWith(RobolectricTestRunner::class)
+class SettingsTranslationOffTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun `opening the screen with translation off restores no queue`() {
+        val queue = mockk<TranslationQueue>(relaxed = true)
+
+        val rows = translationRows(compose, ContentType.NOVELS, emptyMap(), isOn = false, queue = queue)
+
+        rows.keys shouldBe setOf("Use translation", "About translation")
+        coVerify(exactly = 0) { queue.restore() }
+    }
+}
+
 /** The queue row says what the queue screen holds, failed chapters included. */
 @RunWith(RobolectricTestRunner::class)
 class SettingsTranslationQueueSummaryTest {
@@ -172,6 +190,7 @@ private fun translationRows(
     shown: ContentType,
     others: Map<EngineRole, TranslationEngine>,
     indexing: Boolean = false,
+    isOn: Boolean = true,
     queue: TranslationQueue = mockk(relaxed = true) {
         every { queued } returns MutableStateFlow(emptyList())
         every { failed } returns MutableStateFlow(emptyList())
@@ -181,7 +200,7 @@ private fun translationRows(
     // The setup the rows read arrives on IO, which waitForIdle does not wait for, so it runs in place here
     mockIoDispatcher(UnconfinedTestDispatcher())
     try {
-        return composedRows(compose, shown, others, indexing, queue)
+        return composedRows(compose, shown, others, indexing, isOn, queue)
     } finally {
         unmockkStatic(Dispatchers::class)
     }
@@ -191,16 +210,13 @@ private fun composedRows(
     compose: ComposeContentTestRule,
     shown: ContentType,
     others: Map<EngineRole, TranslationEngine>,
-    indexing: Boolean = false,
-    queue: TranslationQueue = mockk(relaxed = true) {
-        every { queued } returns MutableStateFlow(emptyList())
-        every { failed } returns MutableStateFlow(emptyList())
-        every { paused } returns MutableStateFlow(false)
-    },
+    indexing: Boolean,
+    isOn: Boolean,
+    queue: TranslationQueue,
 ): Map<String, String?> {
     val store = EmittingPreferenceStore()
     val preferences = TranslationPreferences(store).apply {
-        enabled().set(true)
+        enabled().set(isOn)
         engineId().set(TEXT_ID)
         if (EngineRole.IMAGE_READER in others) pageReader().set(TranslationPreferences.PAGE_READER_AI)
     }

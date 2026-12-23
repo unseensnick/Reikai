@@ -1137,6 +1137,10 @@ class TranslationQueueTest {
                 failed(TranslationResult.ErrorCode.LANGUAGE_NOT_SUPPORTED),
             ),
             Arguments.of(
+                original(TranslationStatus.Reason.UNREADABLE_LANGUAGE),
+                failed(TranslationResult.ErrorCode.LANGUAGE_NOT_SUPPORTED),
+            ),
+            Arguments.of(
                 TranslationStatus.Original(
                     TranslationStatus.Reason.ENGINE_FAILED,
                     TranslationResult.ErrorCode.API_KEY_MISSING,

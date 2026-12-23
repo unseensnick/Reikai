@@ -49,7 +49,8 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
     override fun isConfigured() = isAddress(preferences.customHttpUrl().get())
 
     override fun settings() = listOf(
-        EngineSetting.Address(preferences.customHttpUrl()),
+        // A service of the user's own may take its key anywhere in either, under any name
+        EngineSetting.Address(preferences.customHttpUrl(), hidden = true),
         EngineSetting.Key(preferences.customHttpApiKey()),
         EngineSetting.Charges(preferences.customHttpCharges()) { Spending.findsCredential(this) },
         EngineSetting.Choice(
@@ -58,7 +59,7 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
             mapOf("POST" to "POST", "GET" to "GET"),
         ),
         EngineSetting.Text(preferences.customHttpHeaders(), MR.strings.pref_translation_headers, hidden = true),
-        EngineSetting.Text(preferences.customHttpTemplate(), MR.strings.pref_translation_request),
+        EngineSetting.Text(preferences.customHttpTemplate(), MR.strings.pref_translation_request, hidden = true),
         EngineSetting.Text(preferences.customHttpPath(), MR.strings.pref_translation_answer_path),
     )
 

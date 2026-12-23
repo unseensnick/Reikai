@@ -47,7 +47,6 @@ class SettingsTranslationModelListingTest {
         override val requiresApiKey = false
         override val isOffline = false
         override val tags = TagHandling.AS_WRITTEN
-        override val listsModels = true
         private var asked = 0
         override suspend fun models() = answers[asked++]()
         override suspend fun translate(request: TranslationRequest) = TranslationResult.Success(request.texts)

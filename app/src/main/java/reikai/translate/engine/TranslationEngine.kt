@@ -55,10 +55,10 @@ interface TranslationEngine {
     /** Whether this phone can run the engine at all; one that cannot is not offered. Asks the device, so off Main. */
     suspend fun isAvailable(): Boolean = true
 
-    /** Whether [models] can list the models the server offers, for picking one rather than typing it. */
-    val listsModels: Boolean get() = false
-
-    /** The models the server offers that can translate; throws [TranslationFailure] when it cannot be asked. */
+    /**
+     * The models the server offers that can translate, for an engine with an [EngineSetting.Model]; throws
+     * [TranslationFailure] when it cannot be asked.
+     */
     suspend fun models(): List<ListedModel> = emptyList()
 }
 

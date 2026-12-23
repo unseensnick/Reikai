@@ -123,8 +123,6 @@ class AiEngine(
     // refuse; kept apart from [ledByDefault] so changing one never moves the other
     private val sendsLocalSampling get() = preset == AiPreset.OLLAMA || preset == AiPreset.CUSTOM
 
-    override val listsModels = true
-
     /** A preset's address, key and model, read together so a key always goes to its own preset's address. */
     private class Endpoint(val baseUrl: String, val apiKey: String, val model: String) {
         fun request(path: String) = Request.Builder().url("$baseUrl/$path").apply {

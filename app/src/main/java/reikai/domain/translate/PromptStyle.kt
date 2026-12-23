@@ -18,18 +18,24 @@ data class PromptStyle(val tone: String = NEUTRAL, val content: String = GENERAL
     companion object {
         const val NEUTRAL = "neutral"
         const val GENERAL = "general"
+        const val FORMAL = "formal"
+        const val CASUAL = "casual"
+        const val HUMOROUS = "humorous"
+        const val LITERARY = "literary"
+        const val CONVERSATIONAL = "conversational"
+        const val POETIC = "poetic"
 
         val TONES = mapOf(
             // Each overrides keeping the original's tone, which the built-in Translate prompt asks for
-            "formal" to "Write in formal language, even where the original is casual",
-            "casual" to
+            FORMAL to "Write in formal language, even where the original is casual",
+            CASUAL to
                 "Write in casual, everyday language, as if speaking to a friend, even where the original is formal",
-            "humorous" to "Keep the original's humor and light tone wherever it has them",
+            HUMOROUS to "Keep the original's humor and light tone wherever it has them",
         )
         val CONTENTS = mapOf(
-            "literary" to "This is literary prose: keep its imagery, rhythm and flow",
-            "conversational" to "This is mostly dialogue: keep it natural, as people speak",
-            "poetic" to "This is poetry: keep its rhythm and imagery, and its rhyme where it has any",
+            LITERARY to "This is literary prose: keep its imagery, rhythm and flow",
+            CONVERSATIONAL to "This is mostly dialogue: keep it natural, as people speak",
+            POETIC to "This is poetry: keep its rhythm and imagery, and its rhyme where it has any",
         )
         const val PRESERVE = "Carefully preserve the original's style, voice and narrative techniques"
     }

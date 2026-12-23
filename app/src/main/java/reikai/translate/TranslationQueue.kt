@@ -579,7 +579,8 @@ internal fun skippedState(status: TranslationStatus): QueueState? = when (status
         TranslationStatus.Reason.MODELS_FAILED,
         -> QueueState.Held(HoldReason.MODELS)
         TranslationStatus.Reason.LANGUAGE_MODEL_FAILED -> QueueState.Failed.of(ErrorCode.MODEL_DOWNLOAD_FAILED)
-        TranslationStatus.Reason.UNSUPPORTED_LANGUAGE -> QueueState.Failed.of(ErrorCode.LANGUAGE_NOT_SUPPORTED)
+        TranslationStatus.Reason.UNSUPPORTED_LANGUAGE, TranslationStatus.Reason.UNREADABLE_LANGUAGE,
+        -> QueueState.Failed.of(ErrorCode.LANGUAGE_NOT_SUPPORTED)
         TranslationStatus.Reason.ENGINE_FAILED -> QueueState.Failed.of(status.error ?: ErrorCode.UNKNOWN)
         TranslationStatus.Reason.INCOMPLETE -> QueueState.Failed.of(status.error ?: ErrorCode.BAD_ANSWER)
         // A run's own ends, and the reader's own renderer rule, never a queue plan's; taken off, since queued again it
