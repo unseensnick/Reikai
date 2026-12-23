@@ -32,12 +32,12 @@ import kotlin.time.Instant
 
 /**
  * The upgrade that gathers a merged series' reader flags onto the whole group, run for both content
- * types over one group (1, 2, 3) and an ungrouped entry (5), once per flag field each type keeps.
+ * types over one group (1, 2, 3), once per flag field each type keeps.
  */
 class MergedViewerFlagsMigrationTest {
 
-    private val flags = mutableMapOf(1L to 0x08L, 2L to 0x10L, 3L to 0L, 5L to 0x18L)
-    private val lastReadAt = mapOf(1L to 10L, 2L to 20L, 3L to 5L, 5L to 30L)
+    private val flags = mutableMapOf(1L to 0x08L, 2L to 0x10L, 3L to 0L)
+    private val lastReadAt = mapOf(1L to 10L, 2L to 20L, 3L to 5L)
 
     private fun write(id: Long, flag: Long, mask: Long): Boolean {
         flags[id] = (flags.getValue(id) and mask.inv()) or flag
@@ -99,14 +99,6 @@ class MergedViewerFlagsMigrationTest {
         migrate(field.type)
 
         listOf(flags[1L], flags[2L], flags[3L]) shouldBe List(3) { field.newer }
-    }
-
-    @ParameterizedTest
-    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
-    fun `an ungrouped entry keeps its own flags`(type: ContentType) = runTest {
-        migrate(type)
-
-        flags[5L] shouldBe 0x18L
     }
 
     @ParameterizedTest

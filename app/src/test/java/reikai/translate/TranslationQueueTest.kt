@@ -2,7 +2,6 @@
 
 package reikai.translate
 
-import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.ints.shouldBeLessThan
@@ -335,7 +334,7 @@ class TranslationQueueTest {
     }
 
     @Test
-    fun `a running chapter taken out and queued again is still translated`() = runTest {
+    fun `a running chapter taken out and queued again carries on, each line sent once`() = runTest {
         engine.gate = CompletableDeferred()
         val queue = queue()
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
@@ -347,11 +346,9 @@ class TranslationQueueTest {
         engine.gate?.complete(Unit)
         run.join()
 
-        val translatedWhole = engine.requests.flatten().contains("10-3")
-        val stillQueued = queue.queued.value.any { it.chapterId == 10L }
-        withClue("translated whole=$translatedWhole, still queued=$stillQueued") {
-            (translatedWhole || stillQueued) shouldBe true
-        }
+        engine.requests.flatten() shouldBe listOf("10-1", "10-2", "10-3", "10-4")
+        queue.queued.value shouldBe emptyList()
+        queue.doneInRun.value shouldBe 1
     }
 
     @Test

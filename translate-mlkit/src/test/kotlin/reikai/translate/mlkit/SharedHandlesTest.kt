@@ -21,13 +21,29 @@ class SharedHandlesTest {
         SharedHandles<String, String>(scope, IDLE, open = { "$it#${++opened}" }, close = { closed += it })
 
     @Test
-    fun `a use that fails still lets its handle close once idle`() = runTest {
+    fun `a use that fails still lets its handle close once idle, and the next use opens another`() = runTest {
         val handles = handles(this)
 
         val _ = runCatching { handles.using("ja-en") { error("The model failed") } }
         advanceTimeBy(IDLE + 1)
 
         closed shouldBe listOf("ja-en#1")
+        handles.using("ja-en") { it } shouldBe "ja-en#2"
+    }
+
+    /** Delete model drops its pairs, whose files a translator left open would hold. */
+    @Test
+    fun `an idle handle that is dropped closes at once and only once, the others left open`() = runTest {
+        val handles = handles(this)
+        handles.using("ja-en") {}
+        handles.using("ko-en") {}
+
+        handles.drop { it == "ja-en" }
+        val atOnce = closed.toList()
+        advanceTimeBy(IDLE + 1)
+
+        atOnce shouldBe listOf("ja-en#1")
+        closed shouldBe listOf("ja-en#1", "ko-en#2")
     }
 
     @Test
@@ -42,7 +58,8 @@ class SharedHandlesTest {
         long.join()
         advanceTimeBy(IDLE + 1)
 
-        (whileUsed to closed) shouldBe (emptyList<String>() to listOf("ja-en#1"))
+        whileUsed shouldBe emptyList()
+        closed shouldBe listOf("ja-en#1")
     }
 
     @Test
@@ -55,7 +72,8 @@ class SharedHandlesTest {
         val whileUsed = closed.toList()
         long.join()
 
-        (whileUsed to closed) shouldBe (emptyList<String>() to listOf("ja-en#1"))
+        whileUsed shouldBe emptyList()
+        closed shouldBe listOf("ja-en#1")
     }
 
     private companion object {

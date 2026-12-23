@@ -17,9 +17,14 @@ class LibraryTranslationTest {
 
     @ParameterizedTest(name = "the delete {0}: failure reported {1}")
     @CsvSource("succeeds, false", "fails, true", "throws, true")
-    fun `deleting translations reports a delete that failed or threw`(outcome: String, reported: Boolean) = runTest {
+    fun `deleting translations covers its own type's merged series, and reports one that failed or threw`(
+        outcome: String,
+        reported: Boolean,
+    ) = runTest {
+        val deleted = mutableListOf<Long>()
         val actions = mockk<TranslationActions> {
-            coEvery { deleteAll(StoredType.MANGA, listOf(1L)) } answers {
+            coEvery { deleteAll(StoredType.MANGA, any()) } answers {
+                deleted += secondArg<Collection<Long>>()
                 if (outcome == "throws") error("disk") else outcome == "succeeds"
             }
         }
@@ -27,12 +32,13 @@ class LibraryTranslationTest {
             StoredType.MANGA,
             actions,
             CoroutineScope(StandardTestDispatcher(testScheduler)),
-        ) { it }
+        ) { ids -> ids + 9L }
         var failed = false
 
-        translation.deleteTranslations(setOf(EntryId.Manga(1L))) { failed = true }
+        translation.deleteTranslations(setOf(EntryId.Manga(1L), EntryId.Novel(2L))) { failed = true }
         advanceUntilIdle()
 
+        deleted shouldBe listOf(1L, 9L)
         failed shouldBe reported
     }
 }

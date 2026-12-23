@@ -169,12 +169,21 @@ class GlossaryNamesTest {
     }
 
     @Test
-    fun `changing a name's uses writes them to every spelling`() {
-        val old = glossaryNames(leon).single()
+    fun `changing a name's kind or uses writes it to every spelling, and only it`() {
+        // One spelling of a kind and uses of its own, so what an edit leaves alone tells the spellings apart
+        val old = glossaryNames(leon + GlossaryTerm("리온", "Leon", "person", uses = GlossaryUses.KEEP)).single()
+        val edited = { kind: String, uses: Int? ->
+            editName(old, old.target, kind, uses, old.spellings.map { it.source }, emptySet())
+                .put.associate { it.source to (it.kind to it.uses) }
+        }
 
-        val edit = editName(old, old.target, old.kind, GlossaryUses.SHOWN, old.spellings.map { it.source }, emptySet())
-
-        edit.put.map { it.uses } shouldBe listOf(GlossaryUses.SHOWN, GlossaryUses.SHOWN)
+        edited("place", old.uses) shouldBe
+            mapOf("Reon" to ("place" to 3), "레온" to ("place" to 3), "리온" to ("place" to GlossaryUses.KEEP))
+        edited(old.kind, GlossaryUses.SHOWN) shouldBe mapOf(
+            "Reon" to ("" to GlossaryUses.SHOWN),
+            "레온" to ("character" to GlossaryUses.SHOWN),
+            "리온" to ("person" to GlossaryUses.SHOWN),
+        )
     }
 
     @ParameterizedTest(name = "uses {0}, {1} turned {2}: {3}")

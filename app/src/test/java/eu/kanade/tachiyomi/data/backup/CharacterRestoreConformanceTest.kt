@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.character.CharacterRepositoryImpl
 import reikai.data.novel.NovelChapterRepositoryImpl
@@ -41,7 +42,7 @@ import tachiyomi.data.category.CategoryRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
 import reikai.domain.translate.translationBackup as newTranslationBackup
 
-/** Each type's restore hands a series' sheet to the carry, onto the series it restored. */
+/** Each type's restore hands a series' sheet, glossary and translation settings on to the series it restored. */
 class CharacterRestoreConformanceTest {
 
     private val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
@@ -51,8 +52,6 @@ class CharacterRestoreConformanceTest {
     private val translationBackup by lazy {
         newTranslationBackup(glossary, EntryTranslationSettingsRepositoryImpl(database))
     }
-
-    private val terms = listOf(BackupGlossaryTerm("레온", "Leon"))
 
     private val sheet = listOf(
         BackupCharacter("Leon", relations = listOf(BackupCharacterRelation(1, "brother"))),
@@ -73,19 +72,18 @@ class CharacterRestoreConformanceTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
-    fun `a restored series has the sheet and glossary its backup carried`(type: StoredType) = runTest {
+    fun `a restored series has the sheet its backup carried`(type: StoredType) = runTest {
         val id = when (type) {
             StoredType.MANGA -> {
-                mangaRestorer(database, characters = characters, translationBackup = translationBackup)
-                    .restore(
-                        listOf(BackupManga(source = 1L, url = "/m", title = "T", characters = sheet, glossary = terms)),
-                        emptyList(),
-                    )
+                mangaRestorer(database, characters = characters, translationBackup = translationBackup).restore(
+                    listOf(BackupManga(source = 1L, url = "/m", title = "T", characters = sheet)),
+                    emptyList(),
+                )
                 checkNotNull(MangaRepositoryImpl(database).getMangaByUrlAndSourceId("/m", 1L)).id
             }
             StoredType.NOVELS -> {
                 novelRestorer().restore(
-                    BackupNovel(source = "src", url = "/n", title = "T", characters = sheet, glossary = terms),
+                    BackupNovel(source = "src", url = "/n", title = "T", characters = sheet),
                     emptyList(),
                 )
                 checkNotNull(NovelRepositoryImpl(database).getByUrlAndSource("/n", "src")).id
@@ -96,32 +94,45 @@ class CharacterRestoreConformanceTest {
         val byId = restored.characters.associate { it.id to it.name }
         restored.relations.map { Triple(byId[it.fromId], it.label, byId[it.toId]) } shouldBe
             listOf(Triple("Leon", "brother", "Mira"))
-        glossary.terms(type, id) shouldBe listOf(GlossaryTerm("레온", "Leon"))
     }
 
-    @ParameterizedTest
-    @EnumSource(StoredType::class)
-    fun `a series whose backup carries only translation settings has them restored`(type: StoredType) = runTest {
-        val own = BackupTranslationSettings(promptId = "p", sourceLanguage = "ja")
+    // Each alone, as a restore that looks at the others first would pass one by
+    @ParameterizedTest(name = "{0}, glossary {1}")
+    @CsvSource("MANGA, true", "MANGA, false", "NOVELS, true", "NOVELS, false")
+    fun `a series whose backup carries only a glossary, or only translation settings, has it restored`(
+        type: StoredType,
+        isGlossary: Boolean,
+    ) = runTest {
+        val terms = listOf(BackupGlossaryTerm("레온", "Leon")).filter { isGlossary }
+        val own = BackupTranslationSettings(promptId = "p", sourceLanguage = "ja").takeIf { !isGlossary }
         val id = when (type) {
             StoredType.MANGA -> {
                 mangaRestorer(database, characters = characters, translationBackup = translationBackup).restore(
-                    listOf(BackupManga(source = 1L, url = "/m", title = "T", translationSettings = own)),
+                    listOf(
+                        BackupManga(
+                            source = 1L,
+                            url = "/m",
+                            title = "T",
+                            glossary = terms,
+                            translationSettings = own,
+                        ),
+                    ),
                     emptyList(),
                 )
                 checkNotNull(MangaRepositoryImpl(database).getMangaByUrlAndSourceId("/m", 1L)).id
             }
             StoredType.NOVELS -> {
                 novelRestorer().restore(
-                    BackupNovel(source = "src", url = "/n", title = "T", translationSettings = own),
+                    BackupNovel(source = "src", url = "/n", title = "T", glossary = terms, translationSettings = own),
                     emptyList(),
                 )
                 checkNotNull(NovelRepositoryImpl(database).getByUrlAndSource("/n", "src")).id
             }
         }
 
+        glossary.terms(type, id) shouldBe listOf(GlossaryTerm("레온", "Leon")).filter { isGlossary }
         EntryTranslationSettingsRepositoryImpl(database).settingsOf(type, listOf(id))[id] shouldBe
-            EntryTranslationSettings(promptId = "p", sourceLanguage = "ja")
+            EntryTranslationSettings(promptId = "p", sourceLanguage = "ja").takeIf { !isGlossary }
     }
 
     private fun novelRestorer() = NovelRestorer(

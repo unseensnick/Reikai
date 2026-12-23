@@ -170,22 +170,26 @@ class PageModelsTest {
     }
 
     @Test
-    fun `deleting the models turns off both switches that would fetch them again, and deletes them`() = runTest {
+    fun `deleting the models turns off both switches, stops a download, then deletes them`() = runTest {
         mockkObject(PageModelWorker.Companion)
         try {
-            coEvery { PageModelWorker.stop(any()) } just Runs
+            // Whether the models were still there as the download was stopped, which could write one back after them
+            val stoppedBefore = mutableListOf<Boolean>()
+            lateinit var kept: File
+            coEvery { PageModelWorker.stop(any()) } answers { stoppedBefore += kept.exists() }
             val preferences = TranslationPreferences(EmittingPreferenceStore())
             preferences.translateMangaPages().set(true)
             preferences.pageCheckReadings().set(true)
             val context = mockk<Context> { every { noBackupFilesDir } returns dir }
             val models = PageModels(context, { mockk() }, preferences)
-            val kept = models.fileOf(PageModel.entries.first()).apply { parentFile.mkdirs() }.apply { writeText("x") }
+            kept = models.fileOf(PageModel.entries.first()).apply { parentFile.mkdirs() }.apply { writeText("x") }
 
             models.delete()
 
             preferences.translateMangaPages().get() shouldBe false
             preferences.pageCheckReadings().get() shouldBe false
             kept.exists() shouldBe false
+            stoppedBefore shouldBe listOf(true)
         } finally {
             unmockkObject(PageModelWorker.Companion)
         }

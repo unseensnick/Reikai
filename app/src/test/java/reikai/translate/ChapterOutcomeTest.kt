@@ -41,6 +41,13 @@ class ChapterOutcomeTest {
         @JvmStatic
         fun runs() = listOf(
             Arguments.of("every part whole is done", listOf(whole, whole), true, ChapterOutcome.Done),
+            // Finished before the caller went, so it is not queued to be translated again
+            Arguments.of(
+                "every part whole is done though no caller wants it",
+                listOf(whole, whole),
+                false,
+                ChapterOutcome.Done,
+            ),
             Arguments.of("a part never reached fails with no reason", listOf(whole), true, ChapterOutcome.Failed(null)),
             Arguments.of(
                 "settings changed under a part is tried again",
@@ -78,6 +85,31 @@ class ChapterOutcomeTest {
                 listOf(whole, partial(Reason.NOT_ASKED)),
                 true,
                 ChapterOutcome.Stopped,
+            ),
+            // Parts ending differently, the outranked one first, so the order they ended in cannot answer
+            Arguments.of(
+                "settings changed outranks a stop",
+                listOf(partial(Reason.STOPPED), partial(Reason.SETTINGS_CHANGED)),
+                true,
+                ChapterOutcome.SettingsChanged,
+            ),
+            Arguments.of(
+                "a stop outranks a part left partly blank",
+                listOf(partial(Reason.INCOMPLETE), partial(Reason.STOPPED)),
+                true,
+                ChapterOutcome.Stopped,
+            ),
+            Arguments.of(
+                "an engine nobody agreed to pay outranks a part left partly blank",
+                listOf(partial(Reason.INCOMPLETE), partial(Reason.NOT_ASKED)),
+                true,
+                ChapterOutcome.Stopped,
+            ),
+            Arguments.of(
+                "a part left partly blank outranks one the engine failed",
+                listOf(partial(Reason.ENGINE_FAILED), partial(Reason.INCOMPLETE)),
+                true,
+                ChapterOutcome.Failed(ErrorCode.BAD_ANSWER),
             ),
         )
     }

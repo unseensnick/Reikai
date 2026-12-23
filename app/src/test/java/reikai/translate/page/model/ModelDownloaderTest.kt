@@ -16,7 +16,10 @@ import okio.ForwardingSource
 import okio.buffer
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 
 class ModelDownloaderTest {
@@ -33,14 +36,24 @@ class ModelDownloaderTest {
     private var consumed = 0L
     private var atEnd: () -> Unit = {}
 
+    /** How a server fails [model], when it does: another file's bytes, an error page, or a connection lost part way. */
+    enum class Failure(val code: Int, val atEnd: () -> Unit = {}, val bytes: (ByteArray) -> ByteArray) {
+        OTHER_BYTES(200, bytes = { it.reversedArray() }),
+        NOT_FOUND(404, bytes = { it }),
+        CONNECTION_LOST(200, atEnd = { throw IOException("connection reset") }, bytes = { it.copyOf(it.size / 2) }),
+    }
+
+    private var failure: Failure? = null
+
     private val client = OkHttpClient.Builder().addInterceptor { chain ->
         requests++
-        val body = object : ForwardingSource(Buffer().write(served)) {
+        val failing = failure.takeIf { chain.request().url.toString() == model.url }
+        val body = object : ForwardingSource(Buffer().write(failing?.bytes?.invoke(served) ?: served)) {
             override fun read(sink: Buffer, byteCount: Long): Long = super.read(sink, byteCount).also {
-                if (it < 0) atEnd() else consumed += it
+                if (it < 0) (failing?.atEnd ?: atEnd)() else consumed += it
             }
         }
-        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(failing?.code ?: 200).message("")
             .body(body.buffer().asResponseBody("application/octet-stream".toMediaType(), served.size.toLong()))
             .build()
     }.build()
@@ -55,15 +68,19 @@ class ModelDownloaderTest {
         downloader.fileOf(model).readBytes().contentEquals(content) shouldBe true
     }
 
-    @Test
-    fun `a file that does not match its hash is dropped, part file and all`() = runTest {
-        served = "something else".toByteArray()
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Failure::class)
+    fun `a file that cannot be fetched whole is dropped, part file and all, and the next one still lands`(
+        failure: Failure,
+    ) = runTest {
+        this@ModelDownloaderTest.failure = failure
+        val next = model.copy(fileName = "next.onnx")
         val downloader = ModelDownloader({ client }, dir, StandardTestDispatcher(testScheduler))
 
-        val fetched = downloader.fetch(listOf(model))
+        val fetched = downloader.fetch(listOf(model, next))
 
         fetched shouldBe false
-        dir.listFiles().orEmpty().map { it.name } shouldBe emptyList<String>()
+        dir.list().orEmpty().toList() shouldBe listOf("next.onnx")
     }
 
     @Test
@@ -84,9 +101,10 @@ class ModelDownloaderTest {
 
         val deleted = downloader.deleteAll()
 
-        listOf(held, downloader.listing().bytes, downloader.missingBytes(listOf(model))) shouldBe
-            listOf(model.bytes, 0L, model.bytes)
+        held shouldBe model.bytes
         deleted shouldBe true
+        downloader.listing().bytes shouldBe 0L
+        downloader.missingBytes(listOf(model)) shouldBe model.bytes
     }
 
     @Test
@@ -146,9 +164,12 @@ class ModelDownloaderTest {
         dir.list().orEmpty().sorted() shouldBe listOf("model.onnx", "model.onnx.part")
     }
 
-    private data class Model(override val bytes: Long, override val sha256: String) : ModelFile {
-        override val fileName = "model.onnx"
-        override val url = "https://example.invalid/model.onnx"
+    private data class Model(
+        override val bytes: Long,
+        override val sha256: String,
+        override val fileName: String = "model.onnx",
+    ) : ModelFile {
+        override val url get() = "https://example.invalid/$fileName"
     }
 
     private fun sha256(bytes: ByteArray) =

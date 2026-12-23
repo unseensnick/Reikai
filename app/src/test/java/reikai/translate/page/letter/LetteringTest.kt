@@ -96,24 +96,23 @@ class LetteringTest {
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        a caption's lines, boxes overlapping  | 0 | 106 | 14 | true
-        a caption's lines, far apart          | 0 | 260 | 14 | false
-        another size, boxes overlapping       | 0 | 106 | 30 | false""",
+        a caption's lines, boxes overlapping  | 106 | 14 | true
+        a caption's lines, far apart          | 260 | 14 | false
+        another size, boxes overlapping       | 106 | 30 | false""",
     )
     fun `two regions on the art lettered onto each other are lettered as one, the upper first`(
         case: String,
-        bubble: Int,
         lowerTop: Int,
         lowerGlyph: Double,
         joined: Boolean,
     ) {
-        val upper = Letter("Three people unseen", Box(100, 100, 300, 114), 200.0, 107.0, bubble, 0, 14.0)
+        val upper = Letter("Three people unseen", Box(100, 100, 300, 114), 200.0, 107.0, 0, 0, 14.0)
         val lower = Letter(
             "drawn along by the song",
             Box(100, lowerTop, 300, lowerTop + 14),
             200.0,
             lowerTop + 7.0,
-            if (bubble == 0) 0 else 2,
+            0,
             0,
             lowerGlyph,
         )

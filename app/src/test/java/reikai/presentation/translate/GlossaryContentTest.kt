@@ -117,7 +117,7 @@ class GlossaryContentTest {
     }
 
     @Test
-    fun `a search drops the picks, so a merge never takes a name it hides`() {
+    fun `starting a search ends the picking`() {
         show()
         compose.onNodeWithText("Kim Minsu").performTouchInput { longClick() }
         compose.onNodeWithText("Seoul").performTouchInput { longClick() }

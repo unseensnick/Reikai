@@ -75,16 +75,17 @@ class PageFillTest {
         (filled.argb[100 * size + 100] and 0xFF) shouldBe (100 * 7 + 100 * 13) % 200
     }
 
-    @ParameterizedTest(name = "paper at {0}: model asked {1} times")
-    @CsvSource("200, 0", "150, 1")
+    @ParameterizedTest(name = "paper at {0}: model asked {1} times, filled with {2}")
+    @CsvSource("200, 0, 200", "150, 1, 77")
     fun `a hole on light plain paper outside any bubble is filled from that paper, on darker paper by the model`(
         shade: Int,
         asks: Int,
+        filledWith: Int,
     ) {
         val text = { x: Int, y: Int -> x in 180 until 220 && y in 185 until 215 }
         val asked = Asked()
 
-        PageFill(asked).run(
+        val filled = PageFill(asked).run(
             page { x, y ->
                 if (text(x, y)) 20 else shade
             },
@@ -94,6 +95,7 @@ class PageFillTest {
         )
 
         asked.sizes.size shouldBe asks
+        (filled.argb[200 * size + 200] and 0xFF) shouldBe filledWith
     }
 
     @Test
