@@ -141,10 +141,10 @@ class MangaBrowseAdapter(
     override fun resetFilters() = model.resetFilters()
 
     override fun captureSearch(): SavedSearchDraft {
-        val state = model.state.value
+        val search = model.state.value.listing as? Listing.Search
         return SavedSearchDraft(
-            query = (state.listing as? Listing.Search)?.query?.takeIf { it.isNotBlank() },
-            filtersJson = savedSearchFilters.encode(state.filters),
+            query = search?.query?.takeIf { it.isNotBlank() },
+            filtersJson = search?.filters?.let(savedSearchFilters::encode),
         )
     }
 
