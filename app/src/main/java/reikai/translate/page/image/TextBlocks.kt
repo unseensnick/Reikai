@@ -65,14 +65,18 @@ object TextBlocks {
     }
 
     /**
-     * The page's speech glyph: [glyphOf] the lines left once those under [RUBY] of the larger lines' size are dropped, so
-     * furigana on a ruby-heavy page does not drag it down.
+     * The page's speech glyph: [glyphOf] its lines but its furigana, which would drag it down. Furigana is told by the
+     * line it runs along, never by its size among the page's, as speech is small beside a page's logos too.
      */
-    fun speechGlyphOf(lines: List<Box>): Int {
-        val sizes = lines.map { minOf(it.width, it.height) }.sorted()
-        if (sizes.isEmpty()) return DEFAULT_GLYPH
-        val large = sizes[3 * (sizes.size - 1) / 4]
-        return glyphOf(lines.filter { minOf(it.width, it.height) >= RUBY * large })
+    fun speechGlyphOf(lines: List<Box>): Int = glyphOf(lines.filterNot { l -> lines.any { isRuby(l, it) } })
+
+    // [line] annotates [base]: thinner, right beside it, and along part of its length
+    private fun isRuby(line: Box, base: Box): Boolean {
+        fun runsAlong(thick: Int, long: Int, baseThick: Int, baseLong: Int, apart: Int, beside: Int) =
+            thick <= long && baseThick <= baseLong && long <= baseLong && thick <= RUBY * baseThick &&
+                2 * apart <= baseThick && beside >= MOST * long
+        return runsAlong(line.width, line.height, base.width, base.height, line.gapX(base), -line.gapY(base)) ||
+            runsAlong(line.height, line.width, base.height, base.width, line.gapY(base), -line.gapX(base))
     }
 
     /** A mask of [lines], each filled to its box. */

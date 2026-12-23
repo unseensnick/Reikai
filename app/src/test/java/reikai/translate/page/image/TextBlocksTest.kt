@@ -331,6 +331,58 @@ class TextBlocksTest {
         page.blocks().single { it.box.left == 40 }.paper shouldBe Paper(Box(36, 36, 96, 144), isBalloon = false)
     }
 
+    // Columns 20 px wide, each with room round it; ruby is 10 px wide right beside one, a logo's line 60 px
+    @ParameterizedTest(name = "{0} speech, {1} ruby, {2} display: {3}")
+    @CsvSource(
+        "0, 0, 0, 20",
+        "5, 0, 0, 20",
+        "3, 7, 0, 20",
+        "6, 0, 3, 20",
+        "8, 0, 4, 20",
+        "12, 0, 5, 20",
+        "6, 10, 3, 20",
+        "0, 0, 3, 60",
+    )
+    fun `the speech glyph leaves out furigana, by the line it runs along, and no speech beside logos`(
+        speech: Int,
+        ruby: Int,
+        display: Int,
+        glyph: Int,
+    ) {
+        val columns = (0 until speech).map { Box(100 * it, 0, 100 * it + 20, 200) }
+        val beside = (0 until ruby).map {
+            Box(20, 60 * (it / speech), 30, 60 * (it / speech) + 40).right(100 * (it % speech))
+        }
+        val logos = (0 until display).map { Box(200 * it, 400, 200 * it + 60, 700) }
+
+        TextBlocks.speechGlyphOf(columns + beside + logos) shouldBe glyph
+    }
+
+    // Beside a column 20 px wide and 200 long
+    @ParameterizedTest(name = "{0}: {5}")
+    @CsvSource(
+        "along part of it, 20, 40, 30, 80, 20",
+        "nearly as thick, 20, 40, 34, 80, 17",
+        "a column's width away, 41, 40, 51, 80, 15",
+        "past its end, 20, 190, 30, 230, 15",
+        "longer than it, 20, 0, 30, 220, 15",
+        "across it, 20, 40, 60, 50, 15",
+    )
+    fun `a line is furigana only right beside a thicker one, along part of its length`(
+        case: String,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+        glyph: Int,
+    ) {
+        TextBlocks.speechGlyphOf(listOf(Box(0, 0, 20, 200), Box(left, top, right, bottom))) shouldBe glyph
+        // Lines across the page, the furigana under them
+        TextBlocks.speechGlyphOf(listOf(Box(0, 0, 200, 20), Box(top, left, bottom, right))) shouldBe glyph
+    }
+
+    private fun Box.right(by: Int) = Box(left + by, top, right + by, bottom)
+
     // A ruby-heavy page: furigana half the size of its text drags the median of all lines down, so a balloon of shouting
     // twice the size of speech would read as display lettering against it; against the page's speech it is a balloon
     @Test

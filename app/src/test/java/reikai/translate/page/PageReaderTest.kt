@@ -55,7 +55,9 @@ class PageReaderTest {
                 page
             } else {
                 readAgain++
-                left.removeFirstOrNull() ?: """{"text": "", "translation": ""}"""
+                val reply = left.removeFirstOrNull() ?: """{"text": "", "translation": ""}"""
+                if (reply.startsWith("!")) throw TranslationFailure(reply, ErrorCode.valueOf(reply.drop(1)))
+                reply
             }
     }
 
@@ -1780,6 +1782,63 @@ class PageReaderTest {
             listOf("Hola", "Hey", "Adios").zip(boxes.map { it.onPage(720, 1500) })
     }
 
+    // The middle one is a bubble's, answered as no text (so read alone where the page can be) or as its own. The join
+    // answered both captions; each read alone replies in turn, { being garbled and ! a failure
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        Latin letters, the middle one no text  | fr |     |                | Hola adios@0-2
+        Latin letters, the middle one answered | fr | Hey |                | Hola adios@0, Hey@1
+        both garbled                           | ja |     | {/イイイイ/{        | Hola adios@0, Oye@1
+        the first alone garbled                | ja |     | {/イイイイ/ウウウウ     | Hola adios@0, Oye@1
+        the second alone garbled               | ja |     | アアアア/イイイイ/{     | Hola adios@0, Oye@1
+        both declined                          | ja |     | !DECLINED/イイイイ/!DECLINED | Hola adios@0, Oye@1
+        both read as no text                   | ja |     | -/イイイイ/-        | Hola adios@0, Oye@1
+        one read as no text                    | ja |     | アアアア/イイイイ/-     | Oye@0, Oye@1
+        all garbled                            | ja |     | {/{/{          | Hola adios@0""",
+    )
+    fun `a refused join keeps its own answer, lettered once, where its blocks read alone leave one unread`(
+        case: String,
+        from: String,
+        middle: String?,
+        alone: String?,
+        regions: String,
+    ) = runTest {
+        val replies = alone.orEmpty().split('/').filter(String::isNotEmpty).map {
+            when {
+                it == "-" -> """{"text": "", "translation": ""}"""
+                it[0] in "{!" -> it
+                else -> """{"text": "$it", "translation": "Oye"}"""
+            }
+        }
+        val second = middle?.let { """"kind": "speech", "text": "イ", "translation": "$it"""" } ?: """"kind": "none""""
+
+        val read = read(
+            Numbered(captionsAround(second), *replies.toTypedArray()),
+            PageMode.RAW,
+            from = from,
+            blocks = AROUND,
+        )
+
+        val named = AROUND.mapIndexed { i, it -> it.box.onPage(720, 1500) to "$i" }.toMap()
+        read.joinToString { "${it.lettering}@${named[it.box] ?: "0-2"}" } shouldBe regions
+    }
+
+    @ParameterizedTest
+    @EnumSource(ErrorCode::class, names = ["NETWORK_ERROR", "RATE_LIMITED"])
+    fun `a refused join's block cut off by the network or a limit still fails the page, for Retry to ask`(
+        code: ErrorCode,
+    ) = runTest {
+        val engine = Numbered(captionsAround(""""kind": "none""""), "!$code")
+
+        shouldThrow<TranslationFailure> { read(engine, PageMode.RAW, blocks = AROUND) }.code shouldBe code
+    }
+
+    private fun captionsAround(second: String) =
+        """{"boxes": [{"n": 1, "with": [3], "kind": "caption", "text": "アウ", "translation": "Hola adios"}, """ +
+            """{"n": 2, $second}, {"n": 3, "with": [1], "kind": "caption", "text": "", "translation": ""}]}"""
+
     // A title the detector found a stroke of, boxed whole over the bubble beside it that no answer read
     @Test
     fun `text boxed whole over a bubble read alone keeps the part found`() = runTest {
@@ -2016,6 +2075,10 @@ class PageReaderTest {
 
         // Speech, all in one detected bubble, so no join between them is refused for crossing two
         private val BLOCKS = listOf(A, B, C, D).map { TextBlock(it, listOf(it), bubble = Box(0, 0, 720, 1500)) }
+
+        // Two captions with a bubble's text between them
+        private val AROUND = listOf(Box(100, 100, 150, 300), Box(250, 100, 300, 300), Box(400, 100, 450, 300))
+            .mapIndexed { i, it -> TextBlock(it, listOf(it), Box(240, 90, 310, 310).takeIf { i == 1 }) }
         private val NAMES = mapOf(
             "A" to A,
             "B" to B,
