@@ -75,8 +75,8 @@ class TranslationActions(
     }
 
     /**
-     * Queues [picked] to be translated anew, their stored answers deleted first: answers are keyed by what was sent, so
-     * one left stored would be found again rather than asked for.
+     * Queues [picked] to be translated anew, marked first ([ChapterTranslationService.renew]): nothing is deleted, and
+     * each old answer is kept until a new one replaces it.
      */
     suspend fun translateAgain(
         type: StoredType,
