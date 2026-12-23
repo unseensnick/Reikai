@@ -29,6 +29,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **In a merged series, a chapter that one source supplies no longer shows as missing when a filter or hide takes its row away.** The reader's chapter warning follows the same rule.
 - **One merged series whose chapter list fails to rebuild no longer keeps every other merged series from updating.**
+- **Removing a merged source from the library while merging is off now leaves the other sources their tracker.** Turning merging back on used to show the series with none.
 
 ### Downloads
 
