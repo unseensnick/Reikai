@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallExtendedFloatingActionButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.animateFloatingActionButton
@@ -70,6 +72,7 @@ fun DownloadQueueScreen() {
     }
     val hasQueue = state.cards.isNotEmpty()
     var showSortSheet by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
     // RK <--
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
@@ -142,6 +145,7 @@ fun DownloadQueueScreen() {
                 scrollBehavior = scrollBehavior,
             )
         },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }, // RK: the translation queue's Undo
         floatingActionButton = {
             // RK: one FAB pauses every running downloader, or starts every one with a queue.
             SmallExtendedFloatingActionButton(
@@ -170,7 +174,7 @@ fun DownloadQueueScreen() {
         // waiting to be translated after their download
         val layoutDirection = LocalLayoutDirection.current
         Column(Modifier.padding(top = contentPadding.calculateTopPadding())) {
-            TranslationQueueSection()
+            TranslationQueueSection(snackbarHostState)
             val listPadding = PaddingValues(
                 start = contentPadding.calculateStartPadding(layoutDirection),
                 end = contentPadding.calculateEndPadding(layoutDirection),

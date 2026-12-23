@@ -183,6 +183,9 @@ class GlossaryModel(
         glossary.edit(type, entryId, name.spellings.map { it.source }, emptyList())
     }
 
+    /** Puts back [name] as it was deleted: every spelling with its own kind, uses and lock, learned ones still learned. */
+    fun undelete(name: GlossaryName) = write { glossary.edit(type, entryId, emptyList(), name.spellings) }
+
     /** Spells every name of [from] as [into]. */
     fun merge(into: GlossaryName, from: List<GlossaryName>) =
         write { glossary.edit(type, entryId, emptyList(), mergeNames(into, from)) }

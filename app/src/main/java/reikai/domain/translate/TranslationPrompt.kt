@@ -94,6 +94,16 @@ data class PromptChoices(val prompts: List<TranslationPrompt>, val translateId: 
         copy(prompts = prompts.filter { it.id != prompt.id }).settled()
     }
 
+    /** [prompt], deleted from [before], put back in its place there and picked again wherever it was picked. */
+    fun undelete(prompt: TranslationPrompt, before: PromptChoices): PromptChoices {
+        val at = before.prompts.indexOfFirst { it.id == prompt.id }.coerceIn(0, prompts.size)
+        return copy(
+            prompts = prompts.take(at) + prompt + prompts.drop(at),
+            translateId = if (before.translateId == prompt.id) prompt.id else translateId,
+            improveId = if (before.improveId == prompt.id) prompt.id else improveId,
+        )
+    }
+
     private fun settled() = copy(
         translateId = translateId.takeIf { id -> prompts.any { it.id == id && !it.rewrite } }
             ?: TranslationPrompt.TRANSLATE,

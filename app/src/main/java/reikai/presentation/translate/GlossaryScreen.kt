@@ -21,7 +21,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +32,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +45,7 @@ import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.tachiyomi.util.system.copyToClipboard
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -55,10 +58,13 @@ import reikai.domain.translate.GlossaryName
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.MergeProposal
+import reikai.presentation.components.showUndo
 import reikai.translate.page.RegionKind
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.RadioItem
+import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
@@ -82,7 +88,9 @@ fun GlossaryScreen(entry: EntryId) {
     val ownLanguage by model.ownLanguage.collectAsState()
     val ownKinds by model.ownKinds.collectAsState()
     val label = stringResource(MR.strings.glossary_export)
-    Surface(Modifier.fillMaxSize()) {
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    Scaffold(snackbarHost = { SnackbarHost(hostState = snackbarHostState) }) {
         GlossaryContent(
             header = {
                 ownLanguage?.let { OwnLanguageRow(it, onPick = model::setSourceLanguage) }
@@ -102,7 +110,13 @@ fun GlossaryScreen(entry: EntryId) {
             query = query,
             onSearch = model::search,
             onSave = model::save,
-            onDelete = model::delete,
+            onDelete = { name ->
+                model.delete(name)
+                scope.launch {
+                    val message = context.stringResource(MR.strings.name_deleted, name.target)
+                    if (snackbarHostState.showUndo(context, message)) model.undelete(name)
+                }
+            },
             onMerge = model::merge,
             onImport = model::import,
             onExport = { context.copyToClipboard(label, model.export()) },

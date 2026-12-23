@@ -1,5 +1,6 @@
 package reikai.presentation.translate
 
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -43,7 +44,9 @@ class TranslationQueueSectionTest {
         val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
         val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
         compose.setContent {
-            ComposeTestHost(viewModels = mapOf(TranslationQueueModel::class to { model })) { TranslationQueueSection() }
+            ComposeTestHost(viewModels = mapOf(TranslationQueueModel::class to { model })) {
+                TranslationQueueSection(SnackbarHostState())
+            }
         }
 
         compose.onNodeWithText("1 chapter could not be translated").assertExists()
@@ -75,7 +78,9 @@ class TranslationQueueSectionTest {
         val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
 
         compose.setContent {
-            ComposeTestHost(viewModels = mapOf(TranslationQueueModel::class to { model })) { TranslationQueueSection() }
+            ComposeTestHost(viewModels = mapOf(TranslationQueueModel::class to { model })) {
+                TranslationQueueSection(SnackbarHostState())
+            }
         }
 
         compose.onNodeWithText("2 chapters left").assertExists()
@@ -96,7 +101,9 @@ class TranslationQueueSectionTest {
         val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
 
         compose.setContent {
-            ComposeTestHost(viewModels = mapOf(TranslationQueueModel::class to { model })) { TranslationQueueSection() }
+            ComposeTestHost(viewModels = mapOf(TranslationQueueModel::class to { model })) {
+                TranslationQueueSection(SnackbarHostState())
+            }
         }
 
         compose.onNodeWithText("The queue could not be saved, trying again").assertExists()

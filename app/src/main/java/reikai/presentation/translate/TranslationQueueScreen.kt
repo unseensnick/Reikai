@@ -10,12 +10,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +65,7 @@ import reikai.translate.listedAs
 import reikai.translate.page.model.PageModels
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 
@@ -165,6 +168,10 @@ class TranslationQueueScreenModel(
         appScope.launch { queue.clear() }
     }
 
+    fun undoClear() {
+        appScope.launch { queue.undoClear() }
+    }
+
     /** Asks to pay for [chapter], held for a charge nobody agreed to, as a Translate tap does; queued at once if free. */
     fun agree(chapter: ChapterKey) {
         // What charges is read off Main, since the planning it reads may check files
@@ -250,14 +257,19 @@ fun TranslationQueueScreen() {
     val navigator = LocalNavigator.current
     val model = metroViewModel<TranslationQueueScreenModel>()
     val state by model.state.collectAsStateWithLifecycle()
-    Surface(Modifier.fillMaxSize()) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val offerUndo = rememberQueueClearedUndo(snackbarHostState, model::undoClear)
+    Scaffold(snackbarHost = { SnackbarHost(hostState = snackbarHostState) }) {
         TranslationQueueContent(
             state = state,
             onRemove = model::remove,
             onRetry = model::retry,
             onPause = model::pause,
             onResume = model::resume,
-            onClear = model::clear,
+            onClear = {
+                model.clear()
+                offerUndo()
+            },
             onClose = navigator::pop,
             onAgree = model::agree,
             onOpenSettings = { navigator.push(SettingsTranslationScreen) },

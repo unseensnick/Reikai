@@ -143,6 +143,10 @@ class TranslationQueue(
 
     // Under [lock]: chapters that failed since the current run began, which its end tells the user about
     private var newFailures = 0
+
+    // Under [lock]: what the last [clear] took off, in its order, as [undoClear] puts it back. A chapter then being
+    // translated is kept here as its run leaves it, so one that finished meanwhile is not queued to be paid for again
+    private var cleared = emptyMap<ChapterKey, QueueEntry>()
     private var unsaved: List<QueueEntry>? = null
     private var saver: Job? = null
 
@@ -194,11 +198,14 @@ class TranslationQueue(
      */
     suspend fun wake(replan: Replan) = change { all ->
         val off = !isOn()
-        all.replaceAll { _, entry ->
-            val state = entry.state as? QueueState.Held ?: return@replaceAll entry
+        fun woken(entry: QueueEntry): QueueEntry {
+            val state = entry.state as? QueueState.Held ?: return entry
             val wakes = replan.reaches(entry.series) && !(off && state.reason == HoldReason.OFF)
-            if (wakes) entry.copy(state = QueueState.Queued) else entry
+            return if (wakes) entry.copy(state = QueueState.Queued) else entry
         }
+        all.replaceAll { _, entry -> woken(entry) }
+        // Put back still held, one this reaches would wait for a wake that has been
+        cleared = cleared.mapValues { woken(it.value) }
     }
 
     /**
@@ -225,8 +232,7 @@ class TranslationQueue(
             }
             val now = when (val state = held.state) {
                 is QueueState.Failed -> QueueState.Queued
-                // Taken off mid-run and queued again, it carries on rather than starting over
-                is QueueState.Running -> if (state.stopping) state.copy(stopping = false) else null
+                is QueueState.Running -> state.takenBack().takeIf { state.stopping }
                 // A tap on a chapter held for want of one is the ask it waited for
                 is QueueState.Held -> if (tap) QueueState.Queued else null
                 QueueState.Queued -> null
@@ -236,9 +242,37 @@ class TranslationQueue(
         }
     }
 
-    suspend fun dequeue(chapters: Collection<ChapterKey>) = edit { all -> chapters.forEach { all.drop(it) } }
+    suspend fun dequeue(chapters: Collection<ChapterKey>) = edit { all ->
+        cleared = cleared - chapters.toSet()
+        chapters.forEach { all.drop(it) }
+    }
 
-    suspend fun clear() = edit { all -> all.keys.toList().forEach { all.drop(it) } }
+    suspend fun clear() = edit { all ->
+        val taken = all.filterValues { !it.isStopping }
+        // A second tap, with nothing left to take off, leaves the first one's Undo standing
+        if (taken.isNotEmpty()) {
+            cleared = taken.mapValues { (_, entry) ->
+                if (entry.state is QueueState.Running) entry.copy(state = QueueState.Queued) else entry
+            }
+        }
+        all.keys.toList().forEach { all.drop(it) }
+    }
+
+    /**
+     * Puts back what the last [clear] took off, ahead of anything queued since, each as it was: its place, its failure
+     * or hold, and what its tap agreed to pay. One still stopping carries on, and one queued again since stays as it is.
+     */
+    suspend fun undoClear() = change { all ->
+        val since = all.toMap()
+        all.clear()
+        cleared.forEach { (key, entry) ->
+            val now = since[key]
+            val state = now?.state
+            all[key] = if (state is QueueState.Running) now.copy(state = state.takenBack()) else now ?: entry
+        }
+        since.forEach { (key, entry) -> if (key !in cleared) all[key] = entry }
+        cleared = emptyMap()
+    }
 
     /**
      * Tries [chapters] again if they failed, every failed one when null, starting a job if none runs. A language model
@@ -399,6 +433,12 @@ class TranslationQueue(
         val now = all[key]?.state as? QueueState.Running ?: return@edit
         if (now.run != (entry.state as QueueState.Running).run) return@edit
         if (translated && !now.stopping) doneInRun.value++
+        val undoable = cleared[key]
+        cleared = when {
+            undoable == null -> cleared
+            state == null -> cleared - key
+            else -> cleared + (key to undoable.copy(state = state))
+        }
         when {
             state == null || now.stopping -> all -= key
             else -> {
@@ -417,6 +457,9 @@ class TranslationQueue(
             compareBy<QueueEntry> { firstOfSeries.getValue(it.series) }.thenBy { it.sourceOrder }.thenBy { it.id },
         )
     }
+
+    // Taken off mid-run and then wanted again, it carries on rather than starting over
+    private fun QueueState.Running.takenBack() = copy(stopping = false)
 
     // A running chapter is only marked, so its run stops at its next chunk and a queuing meanwhile can take it back
     private fun MutableMap<ChapterKey, QueueEntry>.drop(key: ChapterKey) {

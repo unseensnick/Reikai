@@ -7,12 +7,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,8 +38,10 @@ import reikai.domain.library.ContentType
 import reikai.domain.library.includes
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.components.LocalShownContent
+import reikai.presentation.components.showUndo
 import reikai.translate.QueueState
 import reikai.translate.TranslationQueue
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
@@ -106,6 +111,10 @@ class TranslationQueueModel(
         appScope.launch { queue.clear() }
     }
 
+    fun undoClear() {
+        appScope.launch { queue.undoClear() }
+    }
+
     private companion object {
         const val STOP_MILLIS = 5_000L
     }
@@ -113,12 +122,15 @@ class TranslationQueueModel(
 
 /**
  * Chapters waiting to be translated after their download, with Pause or Resume and Clear, opening the queue on a tap;
- * drawn while the queue holds something, failed chapters alone included, which offer Retry.
+ * drawn while the queue holds something, failed chapters alone included, which offer Retry. Clear offers its Undo on
+ * [snackbarHostState].
  */
 @Composable
-fun TranslationQueueSection(modifier: Modifier = Modifier) {
+fun TranslationQueueSection(snackbarHostState: SnackbarHostState, modifier: Modifier = Modifier) {
     val model = metroViewModel<TranslationQueueModel>()
     val view by model.view.collectAsStateWithLifecycle()
+    // Above the return, since Clear empties the queue and the Undo it offers must outlive the row
+    val offerUndo = rememberQueueClearedUndo(snackbarHostState, model::undoClear)
     if ((view.left == 0 && view.failed == 0) || !view.isOn) return
     val navigator = LocalNavigator.current
     Row(
@@ -161,6 +173,24 @@ fun TranslationQueueSection(modifier: Modifier = Modifier) {
         } else {
             TextButton(onClick = model::pause) { Text(stringResource(MR.strings.action_pause)) }
         }
-        TextButton(onClick = model::clear) { Text(stringResource(MR.strings.action_clear)) }
+        TextButton(
+            onClick = {
+                model.clear()
+                offerUndo()
+            },
+        ) { Text(stringResource(MR.strings.action_clear)) }
+    }
+}
+
+/** What a screen calls once it cleared the queue: the snackbar whose Undo runs [onUndo]. */
+@Composable
+internal fun rememberQueueClearedUndo(snackbarHostState: SnackbarHostState, onUndo: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    return {
+        scope.launch {
+            val message = context.stringResource(MR.strings.translation_queue_cleared)
+            if (snackbarHostState.showUndo(context, message)) onUndo()
+        }
     }
 }

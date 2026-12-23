@@ -47,6 +47,7 @@ import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
+import reikai.translate.engine.TranslationResult.ErrorCode.NETWORK_ERROR
 import java.io.File
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
@@ -606,6 +607,100 @@ class TranslationQueueTest {
         queue.run()
 
         engine.requests.size shouldBe 1
+    }
+
+    @Test
+    fun `a cleared queue comes back in its order, with its failures, holds and what was agreed, ahead of later ones`() =
+        runTest {
+            saved.tasks = listOf(QueueEntry(1, 1, 30, 3, state = QueueState.Failed.of(NETWORK_ERROR)))
+            specs.heldFor = setOf(20L)
+            val queue = queue()
+            queue.enqueue(EntryId.Novel(1), listOf(20L to 2L), tap = true, agreed = agreedTo("Fake"))
+            queue.run()
+            queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
+            val queued = queue.queued.value
+            val failed = queue.failed.value
+
+            queue.clear()
+            val left = queue.queued.value + queue.failed.value
+            queue.enqueue(EntryId.Novel(1), listOf(40L to 4L))
+            queue.undoClear()
+
+            left shouldBe emptyList()
+            queue.queued.value.dropLast(1) shouldBe queued
+            queue.queued.value.last().chapterId shouldBe 40L
+            queue.failed.value shouldBe failed
+        }
+
+    enum class UndoneClear(
+        val atRequest: Int,
+        val then: suspend (TranslationQueue) -> Unit,
+        val backInQueue: List<Long>,
+    ) {
+        WHILE_STILL_STOPPING(1, { it.undoClear() }, emptyList()),
+        ONCE_STOPPED_SHORT(1, {}, listOf(10L)),
+        ONCE_IT_FINISHED(2, {}, emptyList()),
+    }
+
+    // Two requests translate the chapter, and Clear lands while one of them is out
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(UndoneClear::class)
+    fun `a chapter being translated when the queue is cleared is never paid for twice by Undo`(case: UndoneClear) =
+        runTest {
+            engine.charges = true
+            val queue = queue()
+            queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
+            val clears = mapOf<Int, suspend () -> Unit>(
+                case.atRequest to {
+                    queue.clear()
+                    case.then(queue)
+                },
+            )
+            engine.onRequest = { launch { clears[it]?.invoke() } }
+            queue.run()
+
+            queue.undoClear()
+            val back = queue.queued.value.map { it.chapterId }
+            queue.run()
+
+            back shouldBe case.backInQueue
+            engine.requests.flatten() shouldBe listOf("10-1", "10-2", "10-3", "10-4")
+            queue.queued.value shouldBe emptyList()
+        }
+
+    enum class SinceClear(val change: suspend (TranslationQueue) -> Unit, val back: List<Long>) {
+        CLEARED_AGAIN({ it.clear() }, listOf(10L)),
+        TAKEN_OFF_FOR_GOOD({ it.dequeue(listOf(ChapterKey(StoredType.NOVELS, 10L))) }, emptyList()),
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(SinceClear::class)
+    fun `Undo brings back what the last clear took, less a chapter taken off since`(case: SinceClear) = runTest {
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.clear()
+
+        case.change(queue)
+        queue.undoClear()
+
+        queue.queued.value.map { it.chapterId } shouldBe case.back
+    }
+
+    // A model that lands between Clear and Undo wakes nothing again, so the chapter must not come back held for it
+    @Test
+    fun `a chapter held when cleared is planned again if a wake reached it before the Undo`() = runTest {
+        specs.heldFor = setOf(10L)
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.run()
+        queue.clear()
+        specs.heldFor = emptySet()
+        queue.wake(Replan.All)
+
+        queue.undoClear()
+        queue.run()
+
+        engine.requests.size shouldBe 2
     }
 
     enum class Outcome(val done: Int, val arrange: TranslationQueueTest.(TestScope, TranslationQueue) -> Unit) {

@@ -47,6 +47,23 @@ class PromptChoicesTest {
         after.improveId shouldBe improveAfter
     }
 
+    // Another prompt edited in between keeps its edit, and a choice the deleted one never held stays put
+    @ParameterizedTest(name = "{0} deleted, picked ''{1}'' / ''{2}''")
+    @CsvSource("mine, mine, polish", "polish, mine, polish", "polish, translate, ''", "mine, translate, fix")
+    fun `a deleted prompt comes back in its place and picked where it was`(
+        id: String,
+        translate: String,
+        improve: String,
+    ) {
+        val before = PromptChoices(prompts + TranslationPrompt("last", "Last", "text"), translate, improve)
+        val deleted = before.prompts.first { it.id == id }
+        val edited = TranslationPrompt("last", "Last", "edited")
+
+        val after = before.delete(deleted).save(edited).undelete(deleted, before)
+
+        after shouldBe before.save(edited)
+    }
+
     // Only its kind is held: the user's own wording of a required prompt is what it says from then on
     @ParameterizedTest(name = "{0}")
     @CsvSource("translate", "fix")

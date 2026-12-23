@@ -16,17 +16,21 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -42,6 +46,7 @@ import eu.kanade.presentation.components.AppBar
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -50,7 +55,10 @@ import mihon.icons.materialsymbols.rounded.Delete
 import reikai.domain.translate.PromptChoices
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
+import reikai.presentation.components.showUndo
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import java.util.UUID
 
@@ -68,7 +76,15 @@ class PromptListModel(private val preferences: TranslationPreferences) : ViewMod
 
     fun save(prompt: TranslationPrompt) = store(choices().save(prompt))
 
-    fun delete(prompt: TranslationPrompt) = store(choices().delete(prompt))
+    /** Deletes [prompt], answering the choices as they were, which [undelete] puts it back from. */
+    fun delete(prompt: TranslationPrompt): PromptChoices {
+        val before = choices()
+        store(before.delete(prompt))
+        return before
+    }
+
+    /** A series that picked [prompt] still holds its id, so it uses it again too. */
+    fun undelete(prompt: TranslationPrompt, before: PromptChoices) = store(choices().undelete(prompt, before))
 
     private fun choices() = PromptChoices(
         preferences.prompts().get(),
@@ -88,8 +104,22 @@ fun PromptListScreen() {
     val navigator = LocalNavigator.current
     val model = metroViewModel<PromptListModel>()
     val prompts by model.prompts.collectAsState()
-    Surface(Modifier.fillMaxSize()) {
-        PromptListContent(prompts, onSave = model::save, onDelete = model::delete, onClose = navigator::pop)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    Scaffold(snackbarHost = { SnackbarHost(hostState = snackbarHostState) }) {
+        PromptListContent(
+            prompts,
+            onSave = model::save,
+            onDelete = { prompt ->
+                val before = model.delete(prompt)
+                scope.launch {
+                    val message = context.stringResource(MR.strings.name_deleted, prompt.name)
+                    if (snackbarHostState.showUndo(context, message)) model.undelete(prompt, before)
+                }
+            },
+            onClose = navigator::pop,
+        )
     }
 }
 
