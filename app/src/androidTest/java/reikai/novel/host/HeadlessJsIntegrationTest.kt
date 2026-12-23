@@ -431,7 +431,7 @@ class HeadlessJsIntegrationTest {
               parseChapter: async function () { return String(this.url); },
             };
         """.trimIndent()
-        host.load(plugin)
+        host.loadPlugin("setting-construction-test", plugin)
         host.setSetting("setting-construction-test", "url", JsonPrimitive("https://old.example"))
         host.parseChapter("setting-construction-test", "/c")
 
