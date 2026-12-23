@@ -61,7 +61,8 @@ data class ExportPicture(val bytes: ByteArray, val mime: String)
  * Writes an EPUB 3 with an EPUB 2 table of contents beside it, so older readers find the chapters too.
  * Each chapter becomes well-formed XHTML: pictures carried as `data:` or local book addresses become files
  * of their own (one per distinct picture), web pictures and other web media are dropped since a book on disk
- * cannot fetch them, SVG ones since they can hold an address or a script, and nothing that runs is kept. [includePictures] false drops every picture.
+ * cannot fetch them, SVG ones since they can hold an address or a script, and nothing that runs is kept.
+ * [includePictures] false drops every picture.
  * Design: docs/dev/subsystems/local-novels.md.
  */
 class EpubWriter(private val includePictures: Boolean = true) {
