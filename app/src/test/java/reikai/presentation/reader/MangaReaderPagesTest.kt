@@ -170,6 +170,12 @@ class MangaReaderPagesTest {
     private var redrawFails: ErrorCode? = null
     private var reads: CompletableDeferred<Unit>? = null
 
+    // The first page whose read [reads] holds
+    private var readsHeldFrom = 0
+
+    // Run once a page's file is written, before the page is shown
+    private var betweenWriteAndShow: suspend (Int) -> Unit = {}
+
     // What each part's image read again came back as
     private val readAgain = mutableListOf<List<Byte>>()
 
@@ -266,7 +272,7 @@ class MangaReaderPagesTest {
             gate.check()
             // The door: the reader's engine, charging as planned or since, asked only as a caller agreed
             gate.check(Door(chargingEngine, chargingNow || planned.payees != null))
-            reads?.await()
+            if (parts.any { it.index >= readsHeldFrom }) reads?.await()
             parts.forEach { readAgain += it.read().toList() }
             failing?.let { code ->
                 failed(code)
@@ -287,6 +293,7 @@ class MangaReaderPagesTest {
                 return@map PartResult.Failed(ErrorCode.UNKNOWN)
             }
             written[it.read] = byteArrayOf(9, it.read.toByte())
+            betweenWriteAndShow(it.read)
             shown(it.read, written.getValue(it.read))
             PartResult.Whole(emptyMap(), answeredBy)
         }
@@ -467,6 +474,192 @@ class MangaReaderPagesTest {
 
         (readAgain.size to subjectsMade) shouldBe (paidFor to 2)
         translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
+        scope.cancel()
+    }
+
+    // Every file is deleted, then only some pages are looked at. A page speaks for the tap whose run drew it, so one found
+    // gone under a later tap says nothing, and one of a run still out waits for its end, when a free engine reads the
+    // chapter again by itself
+    @ParameterizedTest(name = "pages {0} found gone {1}, engine charges {2}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+            0           | before the tap    | false | NOT_ASKED   | NOT_ASKED  | 0 | false | 6  | 12
+            0           | before the tap    | true  | NOT_ASKED   | NOT_ASKED  | 0 | false | 6  | 12
+            0,3         | before the tap    | false | NOT_ASKED   | NOT_ASKED  | 0 | false | 6  | 12
+            0,3         | before the tap    | true  | NOT_ASKED   | NOT_ASKED  | 0 | false | 6  | 12
+            0,1,2,3,4,5 | before the tap    | false | NOT_ASKED   | NOT_ASKED  | 0 | false | 6  | 12
+            0,1,2,3,4,5 | before the tap    | true  | NOT_ASKED   | NOT_ASKED  | 0 | false | 6  | 12
+            3           | after the tap     | false | in progress | translated | 0 | true  | 12 | 12
+            3           | after the tap     | true  | in progress | translated | 0 | true  | 12 | 12
+            0,3         | after the tap     | false | in progress | translated | 1 | true  | 12 | 12
+            0,3         | after the tap     | true  | in progress | translated | 1 | true  | 12 | 12
+            0,1,2,3,4,5 | after the tap     | false | in progress | translated | 1 | true  | 12 | 12
+            0,1,2,3,4,5 | after the tap     | true  | in progress | translated | 1 | true  | 12 | 12
+            0           | in its own run    | false | in progress | translated | 0 | true  | 11 | 11
+            0           | in its own run    | true  | in progress | NOT_ASKED  | 0 | false | 6  | 11
+            0,3         | in its own run    | false | in progress | translated | 0 | true  | 11 | 11
+            0,3         | in its own run    | true  | in progress | NOT_ASKED  | 0 | false | 6  | 11
+            0,1,2,3,4,5 | in its own run    | false | in progress | translated | 0 | true  | 11 | 11
+            0,1,2,3,4,5 | in its own run    | true  | in progress | NOT_ASKED  | 0 | false | 6  | 11
+            0           | after a later run | false | NOT_ASKED   | NOT_ASKED  | 0 | false | 12 | 18
+            0           | after a later run | true  | NOT_ASKED   | NOT_ASKED  | 0 | false | 12 | 18
+            0,3         | after a later run | false | NOT_ASKED   | NOT_ASKED  | 0 | false | 12 | 18
+            0,3         | after a later run | true  | NOT_ASKED   | NOT_ASKED  | 0 | false | 12 | 18
+            0,1,2,3,4,5 | after a later run | false | NOT_ASKED   | NOT_ASKED  | 0 | false | 12 | 18
+            0,1,2,3,4,5 | after a later run | true  | NOT_ASKED   | NOT_ASKED  | 0 | false | 12 | 18""",
+    )
+    fun `pages found gone speak only for the tap that drew them, and one more tap finishes the chapter`(
+        looked: String,
+        moment: String,
+        paid: Boolean,
+        lineAtOnce: String,
+        lineSettled: String,
+        lookedAtDrawn: Int,
+        wholeSettled: Boolean,
+        sentSettled: Int,
+        sentAfterATap: Int,
+    ) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translation = pages(translator(run.copy(payees = chargingPayees.takeIf { paid })), scope)
+        val chapter = chapter(pages = 6)
+        val tap = {
+            translation.ask(7)
+            translation.follow(listOf(chapter)) { Manga.create() }
+            advanceUntilIdle()
+        }
+        val whole = List(6) { listOf<Byte>(9, it.toByte()) }
+        val held = CompletableDeferred<Unit>()
+        if (moment == "in its own run") {
+            reads = held
+            readsHeldFrom = 5
+        }
+        tap()
+        if (moment == "after a later run") {
+            written.clear()
+            tap()
+        }
+        written.clear()
+        if (moment == "after the tap") {
+            reads = held
+            readsHeldFrom = 1
+            tap()
+        }
+
+        val drawnAtOnce = looked.split(",").mapNotNull { translation.image(chapter.pages!![it.toInt()]) }.size
+        val atOnce = line(translation)
+        held.complete(Unit)
+        advanceUntilIdle()
+        val settled = line(translation)
+        val sent = readAgain.size
+        val drawnWhole = drawn(translation, chapter) == whole
+        tap()
+
+        (atOnce to settled) shouldBe (lineAtOnce to lineSettled)
+        (drawnAtOnce to drawnWhole) shouldBe (lookedAtDrawn to wholeSettled)
+        (sent to readAgain.size) shouldBe (sentSettled to sentAfterATap)
+        (drawn(translation, chapter) to line(translation)) shouldBe (whole to "translated")
+        scope.cancel()
+    }
+
+    // The chapter's line: its reason, or its run's count while one is out
+    private suspend fun line(translation: MangaReaderPages) =
+        when (val status = translation.statusOf(7).first()) {
+            is TranslationStatus.Original -> status.reason.name
+            else -> if (translation.progress(7).first() != null) "in progress" else "translated"
+        }
+
+    // A new page replaces the old one's file before it is shown, so the old one, decoded between the two, has no file
+    @ParameterizedTest(name = "the old page is {0}")
+    @ValueSource(strings = ["an earlier tap's", "held before Translate again"])
+    fun `an old page decoded as its run writes the new one leaves that run going`(old: String) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translator = translator(run.copy(payees = chargingPayees))
+        val translation = pages(translator, scope)
+        val chapter = chapter(pages = 3)
+        val tap = {
+            translation.ask(7)
+            translation.follow(listOf(chapter)) { Manga.create() }
+            advanceUntilIdle()
+        }
+        if (old == "an earlier tap's") tap() else previous = mapOf(0 to byteArrayOf(5))
+        written.clear()
+        readAgain.clear()
+        val between = mutableListOf<ByteArray?>()
+        betweenWriteAndShow = { index ->
+            val kept = written.remove(index)!!
+            previous = emptyMap()
+            between += translation.image(chapter.pages!![index])
+            written[index] = kept
+        }
+
+        tap()
+
+        between shouldBe listOf(null, null, null)
+        (readAgain.size to line(translation)) shouldBe (3 to "translated")
+        drawn(translation, chapter) shouldBe List(3) { listOf<Byte>(9, it.toByte()) }
+        scope.cancel()
+    }
+
+    // The tap that paid for the page is spent though its run was still out as the page was found gone
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = ["its settings change", "the reader leaves it and returns", "its series is switched off and on"],
+    )
+    fun `a paid page gone while its run is out is not paid for again as`(then: String) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val paid = run.copy(payees = chargingPayees)
+        val translator = translator(paid)
+        val translation = pages(translator, scope)
+        val chapter = chapter(pages = 2)
+        reads = CompletableDeferred()
+        readsHeldFrom = 1
+        translation.ask(7)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        written.clear()
+        val _ = translation.image(chapter.pages!![0])
+
+        when (then) {
+            "its settings change" -> {
+                coEvery { translator.plan(any(), any()) } answers { stamped(paid.copy(engine = "Renamed")) }
+                changes.emit(Replan.All)
+            }
+            "the reader leaves it and returns" -> translation.follow(emptyList()) { Manga.create() }
+            else -> translation.reset()
+        }
+        translation.follow(listOf(chapter)) { Manga.create() }
+        reads!!.complete(Unit)
+        advanceUntilIdle()
+
+        readAgain.count { it == listOf<Byte>(0) } shouldBe 1
+        line(translation) shouldBe "NOT_ASKED"
+        scope.cancel()
+    }
+
+    // The later tap's pages wait for the models, not kept yet, as the run of the tap before it ends
+    @Test
+    fun `a run ending after another tap leaves that tap to translate the chapter once the models land`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translation = pages(translator(run.copy(payees = chargingPayees)), scope)
+        val chapter = chapter(pages = 2)
+        val tap = {
+            translation.ask(7)
+            translation.follow(listOf(chapter)) { Manga.create() }
+            advanceUntilIdle()
+        }
+        reads = CompletableDeferred()
+        tap()
+        models.value = ModelsState.MISSING
+        tap()
+
+        reads!!.complete(Unit)
+        advanceUntilIdle()
+        models.value = ModelsState.READY
+        changes.emit(Replan.Type(StoredType.MANGA))
+        advanceUntilIdle()
+
+        (readAgain.size to line(translation)) shouldBe (2 to "translated")
         scope.cancel()
     }
 
