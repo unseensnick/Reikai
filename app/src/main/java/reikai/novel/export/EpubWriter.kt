@@ -168,12 +168,7 @@ class EpubWriter(private val includePictures: Boolean = true) {
         for (element in body.getAllElements()) {
             LOADED_ADDRESSES.filter { webAddressIn(element.attr(it), it == "srcset") }.forEach(element::removeAttr)
             if (element.hasAttr("style")) {
-                element.attr(
-                    "style",
-                    CSS_URL.replace(element.attr("style")) {
-                        if (webAddressIn(it.groupValues[2])) "none" else it.value
-                    },
-                )
+                element.attr("style", withoutWebAddresses(element.attr("style"), ::isWebAddress))
             }
         }
         body.select("source, track").filter { !it.hasAttr("src") && !it.hasAttr("srcset") }
@@ -351,7 +346,7 @@ $points
          *  regex, since a picture's base64 runs to megabytes. */
         internal fun decodeDataAddress(src: String): ExportPicture? {
             if (!NovelChapterAddress.isDataAddress(src)) return null
-            val marker = src.indexOf(";base64,")
+            val marker = src.indexOf(BASE64_MARKER)
             if (marker < 0) return null
             val declared = src.substring(5, marker).substringBefore(';')
             val data = src.substring(marker + BASE64_MARKER.length)
@@ -406,20 +401,27 @@ $points
     }
 }
 
-/**
- * Whether [value] names an address on the web rather than inline `data:` or one inside the book. A scheme-less
- * `//host` counts, since a reading system served over http resolves it to the web; a [srcset] is a candidate list.
- */
-private fun webAddressIn(value: String, srcset: Boolean = false): Boolean {
-    val addresses = if (srcset) SRCSET_ADDRESS.findAll(value).map { it.groupValues[1] } else sequenceOf(value.trim())
-    return addresses.any { address ->
-        !NovelChapterAddress.isDataAddress(address) && (address.startsWith("//") || SCHEME.containsMatchIn(address))
+/** Whether [value] names an address on the web; a [srcset] holds several, each after a space or a comma. */
+private fun webAddressIn(value: String, srcset: Boolean): Boolean {
+    if (!srcset) return isWebAddress(value)
+    // An inline picture's own text has commas, so only another token is split at them
+    return value.split(WHITESPACE).any { token ->
+        !NovelChapterAddress.isDataAddress(token) && token.split(',').any(::isWebAddress)
     }
 }
 
+/**
+ * Whether [address] leads to the web rather than to inline `data:` or inside the book, read as a browser reads
+ * it: a tab or a line break counts for nothing, and a backslash is a slash. A scheme-less `//host` counts, since
+ * a reading system served over http resolves it to the web.
+ */
+private fun isWebAddress(address: String): Boolean {
+    val read = address.trim { it <= ' ' }.filterNot { it in "\t\r\n" }.replace('\\', '/')
+    return !NovelChapterAddress.isDataAddress(read) && (read.startsWith("//") || SCHEME.containsMatchIn(read))
+}
+
 private val LOADED_ADDRESSES = listOf("src", "srcset", "poster", "background")
-private val CSS_URL = Regex("""url\(\s*(['"]?)(.*?)\1\s*\)""", RegexOption.IGNORE_CASE)
-private val SRCSET_ADDRESS = Regex("""(?:^|,)\s*(\S+)""")
+private val WHITESPACE = Regex("""\s+""")
 private val SCHEME = Regex("^[a-z][a-z0-9+.-]*:", RegexOption.IGNORE_CASE)
 
 /** [this], its id left on an empty span in its place, so a link to it still lands once it is gone. */

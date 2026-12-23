@@ -52,6 +52,7 @@ import reikai.translate.ExportRun
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.Payees
 import reikai.translate.PreparedChapters
+import reikai.translate.TranslationPlanning
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
@@ -247,7 +248,8 @@ class NovelEpubExportWorker(
         // Read per chapter, since an engine switched to a paid one mid-export must not pay for the rest
         val asked = inputData.getString(KEY_ASKED)
         val agreed = asked?.let(::Payees)
-        val consent = if (exportMayPay(translation.payeesNow, agreed)) Consent.Agreed { agreed } else Consent.KeptOnly
+        val pays = TranslationPlanning.covers(agreed, translation.payeesNow)
+        val consent = if (pays) Consent.Agreed { agreed } else Consent.KeptOnly
         // As the CBZ export does, what is kept is exported while the engine's model is away, paying nothing
         return translation.translateInto(target, chapter, prepared, consent, keptWhileUnready = true) { !isStopped }
     }

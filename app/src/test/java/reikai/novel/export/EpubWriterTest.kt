@@ -116,16 +116,59 @@ class EpubWriterTest {
             "<p style=\"background-image: URL( //track.example/c.png )\">x</p>",
             "<table background=\"https://track.example/t.png\"><tr><td>x</td></tr></table>",
             "<style>p { background: url(https://track.example/s.png) }</style><p>x</p>",
+            "<picture><source srcset=\"a.png, https://track.example/x.png 2x\"><img src=\"DATA\"></picture>",
+            "<picture><source srcset=\"a.png 1x,https://track.example/x.png 2x\"><img src=\"DATA\"></picture>",
+            "<audio src=\"/\\track.example/a.mp3\"></audio>",
+            "<audio src=\"ht&#10;tps://track.example/a.mp3\"></audio>",
+            // Loaded by elements the reader's own prune drops whole
+            "<svg><image href=\"https://track.example/s.png\" xlink:href=\"https://track.example/s.png\"/></svg>",
+            "<object data=\"https://track.example/o\"></object><embed src=\"https://track.example/e\">",
+            "<iframe src=\"https://track.example/i\"></iframe>",
+            "<link rel=\"preload\" href=\"https://track.example/l.css\"><p>x</p>",
+            "<meta http-equiv=\"refresh\" content=\"0;url=https://track.example/\"><p>x</p>",
         ],
     )
     fun `a chapter keeps no web address a reader would load`(html: String) = runTest {
         firstChapter(html.replace("DATA", dataPng)) shouldNotContain_ "track.example"
     }
 
-    @Test
-    fun `an inline or in-book address in a style stays`() = runTest {
-        val style = "background:url(data:image/png;base64,AAAA), url(#grad), url(../images/a.png)"
+    // A style can spell an address, or the function that loads it, in escapes, and only a parser tells which it is.
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            """background:image-set("https://track.example/a.png" 1x)""",
+            """background:-webkit-image-set('//track.example/a.png' 1x)""",
+            """background:image-set(/* " */ "https://track.example/a.png" 1x)""",
+            """background:src("https://track.example/a.png")""",
+            """@import "https://track.example/a.css";""",
+            """background:url(https\3a //track.example/a.png)""",
+            """background:url("\68 ttps://track.example/a.png")""",
+            """background:\75 rl(https://track.example/a.png)""",
+            """background:u\52L(HtTpS://track.example/a.png)""",
+            """background:url(\/\/track.example/a.png)""",
+            """background:url("ht\a tps://track.example/a.png")""",
+            """background:url(/\\track.example/a.png)""",
+            """content:"a\"b";background:url(https://track.example/a.png)""",
+            """content:"url(";background:url(https://track.example/a.png)""",
+            """background:url("a.png" ")");background:url(https://track.example/a.png)""",
+            """/* " */background:url(https://track.example/a.png)""",
+            """background:url(data:image/png;base64,AA==),url(https://track.example/a.png)""",
+        ],
+    )
+    fun `a style keeps no web address, however it is spelled`(style: String) = runTest {
+        firstChapter("<p style=\"${style.replace("\"", "&quot;")}\">x</p>") shouldNotContain_ "track.example"
+    }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "background:url(data:image/png;base64,AAAA), url(#grad), url(../images/a.png)",
+            "background:image-set('data:image/png;base64,//8A' 1x)",
+            "background:url( 'DATA:image/svg+xml,(http://www.w3.org/2000/svg)' ) no-repeat",
+            "color:red;font-family:'Noto Serif',serif;width:calc(1px + 2em)",
+        ],
+    )
+    fun `a style naming no web address stays as written`(style: String) = runTest {
         firstChapter("<p style=\"$style\">x</p>") shouldContain style
     }
 
