@@ -106,6 +106,7 @@ class MangaSubjectTest {
         source: SourceHold = SourceHold {},
         run: MangaPageTranslator.Plan.Run = run(reader, shownFrom),
         shown: (Int, ByteArray) -> Unit = { _, _ -> },
+        shownBefore: (Int, ByteArray) -> Unit = { _, _ -> },
     ) = MangaSubject(
         run,
         emptyFlow(),
@@ -115,6 +116,7 @@ class MangaSubjectTest {
         source,
         shown = shown,
         failed = {},
+        shownBefore = shownBefore,
     )
 
     private fun region(original: String, lettering: String) =
@@ -269,11 +271,15 @@ class MangaSubjectTest {
         kept = KeptPage.of(byteArrayOf(1))
         val _ = storage.renew(listOf(chapter), "en") {}
         val shown = mutableListOf<List<Byte>>()
+        val before = mutableListOf<List<Byte>>()
 
-        val result = subject("phone", shown = { _, bytes -> shown += bytes.toList() })
-            .kept(MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) })
+        val result = subject(
+            "phone",
+            shown = { _, bytes -> shown += bytes.toList() },
+            shownBefore = { _, bytes -> before += bytes.toList() },
+        ).kept(MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) })
 
-        (result to shown) shouldBe (null to listOf(listOf<Byte>(1)))
+        listOf(result, shown, before) shouldBe listOf(null, emptyList<List<Byte>>(), listOf(listOf<Byte>(1)))
     }
 
     // A page the folder cannot say it keeps is not read again, since reading it would pay for it again

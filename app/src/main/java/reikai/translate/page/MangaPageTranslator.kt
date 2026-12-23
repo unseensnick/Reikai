@@ -425,8 +425,10 @@ class MangaPageTranslator(
         source: SourceHold,
         shown: (Int, ByteArray) -> Unit,
         failed: (ErrorCode?) -> Unit,
+        // A page held before Translate again, shown until drawn anew; counted apart from a page kept
+        shownBefore: (Int, ByteArray) -> Unit = shown,
     ): TranslationSubject<MangaPart, *> =
-        MangaSubject(run, parts, count, this, storage::session, source, shown, failed)
+        MangaSubject(run, parts, count, this, storage::session, source, shown, failed, shownBefore)
 
     /** [part]'s kept file under [run]; its bytes are empty for a page left as it was. */
     internal suspend fun kept(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): KeptPage =

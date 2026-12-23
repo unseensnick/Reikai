@@ -105,6 +105,8 @@ internal class MangaSubject(
     private val source: SourceHold,
     private val shown: (Int, ByteArray) -> Unit,
     private val failed: (ErrorCode?) -> Unit,
+    /** A page held before Translate again, shown until it is drawn anew; a reader counts it apart from a page kept. */
+    private val shownBefore: (Int, ByteArray) -> Unit = shown,
 ) : TranslationSubject<MangaPart, PageRead> {
 
     override val plan = RunPlan(
@@ -131,7 +133,7 @@ internal class MangaSubject(
         val kept = pages.kept(run, part, session())
         // Given Translate again, the page it held before is shown until it is drawn anew, and counts as no page kept
         if (kept == KeptPage.None) {
-            pages.previous(run, part, session()).fold({ if (it.isNotEmpty()) shown(part.index, it) }, {}, {})
+            pages.previous(run, part, session()).fold({ if (it.isNotEmpty()) shownBefore(part.index, it) }, {}, {})
         }
         return kept.fold(
             kept = { bytes ->

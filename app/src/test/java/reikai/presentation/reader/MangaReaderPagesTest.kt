@@ -166,6 +166,10 @@ class MangaReaderPagesTest {
     }
     private var failing: ErrorCode? = null
 
+    // Pages whose kept file the folder cannot read, and pages whose neighbour cannot be read
+    private var keptUnreadable = emptySet<Int>()
+    private var neighbourUnreadable = emptySet<Int>()
+
     // Pages a whole-page reader leaves a region of without English
     private var incomplete = emptySet<Int>()
 
@@ -212,6 +216,7 @@ class MangaReaderPagesTest {
         override fun hold() = source.take()
 
         override suspend fun kept(part: MangaPart): PartResult? {
+            if (part.index in keptUnreadable) return PartResult.Failed(ErrorCode.STORAGE_FAILED)
             val bytes = kept[part.index] ?: return null
             shown(part.index, bytes)
             return PartResult.Whole(emptyMap(), plan.engine)
@@ -255,10 +260,11 @@ class MangaReaderPagesTest {
             }
             coEvery { previousPage(any(), any()) } returns KeptPage.None
             coEvery { part(any(), any(), any(), any(), any()) } answers {
+                if (secondArg<Int>() in neighbourUnreadable) error("the page beside cannot be read")
                 partsMade += secondArg<Int>()
                 MangaPart(secondArg(), "k", "r", 1000, 1400, read = arg(3))
             }
-            every { subject(any(), any(), any(), any(), any(), any()) } answers {
+            every { subject(any(), any(), any(), any(), any(), any(), any()) } answers {
                 subjectsMade++
                 Subject(firstArg(), secondArg(), thirdArg(), arg(3), arg(4), arg(5))
             }
@@ -635,6 +641,183 @@ class MangaReaderPagesTest {
         scope.cancel()
     }
 
+    // The reason moves in place as the models do; a page found not kept after it says the new one, not the one the
+    // chapter began with, so a failed download shows Retry
+    @Test
+    fun `a page not kept after the models moved on says where they are now`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        models.value = ModelsState.DOWNLOADING
+        kept = mapOf(0 to byteArrayOf(5))
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 2).also { it.pages!![1].status = Page.State.Queue }
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        models.value = ModelsState.FAILED
+        changes.emit(Replan.Type(StoredType.MANGA))
+        advanceUntilIdle()
+
+        chapter.pages!![1].status = Page.State.Ready
+        advanceUntilIdle()
+
+        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.MODELS_FAILED)
+        scope.cancel()
+    }
+
+    // Served its kept pages, a chapter says why as soon as a page turns out not kept, though its other pages are drawn and
+    // one is still loading, through a run asking nothing as through its files alone
+    @ParameterizedTest(name = "page models here {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a chapter served its kept pages says why as soon as a page is not kept`(modelsHere: Boolean) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        if (!modelsHere) models.value = ModelsState.MISSING
+        kept = mapOf(0 to byteArrayOf(5))
+        val unready = TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
+        val translator = translator(MangaPageTranslator.Plan.Skip(unready)).also {
+            coEvery { it.plan(any(), any(), true) } returns run
+        }
+        val translation = pages(translator, scope)
+        val chapter = chapter(pages = 3).also { it.pages!![2].status = Page.State.Queue }
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        translation.statusOf(7).first() shouldBe unready
+        scope.cancel()
+    }
+
+    // A change to what decides no kept page (names, checks, the engines) runs the chapter again with its pages left drawn
+    @Test
+    fun `a change that keeps a chapter's pages runs it again with them left drawn`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        kept = mapOf(0 to byteArrayOf(5))
+        val translator = translator()
+        val translation = pages(translator, scope)
+        val arrived = mutableListOf<PageId>()
+        scope.launch { translation.arrived.collect { arrived += it } }
+        translation.follow(listOf(chapter(pages = 1))) { Manga.create() }
+        advanceUntilIdle()
+
+        coEvery { translator.plan(any(), any()) } answers { stamped(run.copy(checks = true)) }
+        changes.emit(Replan.All)
+        advanceUntilIdle()
+
+        (arrived to subjectsMade) shouldBe (listOf(PageId(7, 0)) to 2)
+        scope.cancel()
+    }
+
+    // A run asking nothing fails no chapter: a page whose kept file cannot be read leaves it saying why
+    @Test
+    fun `a run asking nothing with a page it cannot read says why rather than failed`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        kept = mapOf(0 to byteArrayOf(5))
+        keptUnreadable = setOf(1)
+        val unready = TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
+        val translator = translator(MangaPageTranslator.Plan.Skip(unready)).also {
+            coEvery { it.plan(any(), any(), true) } returns run
+        }
+        val translation = pages(translator, scope)
+
+        translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
+        advanceUntilIdle()
+
+        translation.statusOf(7).first() shouldBe unready
+        scope.cancel()
+    }
+
+    // The page models landing while the engine is still not ready lets the chapter run asking nothing
+    @Test
+    fun `the page models landing while the engine is not ready starts a run asking nothing`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        models.value = ModelsState.MISSING
+        val unready = TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
+        val translator = translator(MangaPageTranslator.Plan.Skip(unready)).also {
+            coEvery { it.plan(any(), any(), true) } answers { stamped(run) }
+        }
+        val translation = pages(translator, scope)
+        translation.follow(listOf(chapter(pages = 1))) { Manga.create() }
+        advanceUntilIdle()
+        val before = subjectsMade
+
+        models.value = ModelsState.READY
+        changes.emit(Replan.Type(StoredType.MANGA))
+        advanceUntilIdle()
+
+        (before to subjectsMade) shouldBe (0 to 1)
+        scope.cancel()
+    }
+
+    // Every page kept and drawn, the models moving on says nothing: the chapter is translated
+    @Test
+    fun `a chapter served every page kept stays translated as the models move on`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        models.value = ModelsState.MISSING
+        kept = mapOf(0 to byteArrayOf(5))
+        val translation = pages(translator(), scope)
+        translation.follow(listOf(chapter(pages = 1))) { Manga.create() }
+        advanceUntilIdle()
+
+        models.value = ModelsState.DOWNLOADING
+        changes.emit(Replan.Type(StoredType.MANGA))
+        advanceUntilIdle()
+
+        (translation.statusOf(7).first() is TranslationStatus.Translated) shouldBe true
+        scope.cancel()
+    }
+
+    // A page whose neighbour cannot be read is no page kept, as one that cannot be read itself
+    @Test
+    fun `a chapter served its kept pages with a page whose neighbour cannot be read says why`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        models.value = ModelsState.MISSING
+        kept = mapOf(0 to byteArrayOf(5), 1 to byteArrayOf(6))
+        neighbourUnreadable = setOf(1)
+        val translation = pages(translator(), scope)
+
+        translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
+        advanceUntilIdle()
+
+        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.MODELS_MISSING)
+        scope.cancel()
+    }
+
+    // A kept page drawn after one turned out not kept leaves the chapter saying why
+    @Test
+    fun `a kept page drawn after one not kept leaves the chapter saying why`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        models.value = ModelsState.MISSING
+        kept = mapOf(1 to byteArrayOf(6))
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 2).also { it.pages!![1].status = Page.State.Queue }
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        chapter.pages!![1].status = Page.State.Ready
+        advanceUntilIdle()
+
+        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.MODELS_MISSING)
+        scope.cancel()
+    }
+
+    // A page drawn anew with nothing to letter is its original: the page drawn before is no longer shown over it
+    @Test
+    fun `a page drawn anew with nothing to letter shows its original again`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        models.value = ModelsState.MISSING
+        kept = mapOf(0 to byteArrayOf(5))
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 1)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        kept = mapOf(0 to ByteArray(0))
+        models.value = ModelsState.READY
+        changes.emit(Replan.Type(StoredType.MANGA))
+        advanceUntilIdle()
+
+        drawn(translation, chapter) shouldBe listOf<List<Byte>?>(null)
+        scope.cancel()
+    }
+
     // Served its kept pages while the models were away, it goes on as any chapter once they land
     @Test
     fun `a chapter served its kept pages runs once the page models land`() = runTest {
@@ -952,7 +1135,8 @@ class MangaReaderPagesTest {
         advanceUntilIdle()
         val arrived = mutableListOf<PageId>()
         scope.launch { translation.arrived.collect { arrived += it } }
-        if (changed) coEvery { translator.plan(any(), any()) } returns run.copy(font = "Serif.ttf")
+        // A new font is a new decision, which decides every page
+        if (changed) coEvery { translator.plan(any(), any()) } returns run.copy(font = "Serif.ttf", decision = "serif")
 
         changes.emit(
             when (reached) {
