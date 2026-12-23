@@ -86,7 +86,8 @@ class ChapterTranslationService(
 
     // The manga slot apart, since a page setting decides no novel's answers
     private val globalChanges: Flow<Unit> =
-        snapshots.map { it.copy(manga = TranslationPlanning.MangaGlobal()) }.distinctUntilChanged().drop(1).map {}
+        snapshots.map { it.copy(manga = TranslationPlanning.MangaGlobal(), translateTitles = false) }
+            .distinctUntilChanged().drop(1).map {}
     private val mangaChanges: Flow<Unit> =
         snapshots.map { it.manga.settingsOnly() }.distinctUntilChanged().drop(1).map {}
 
@@ -101,8 +102,8 @@ class ChapterTranslationService(
         globalChanges.map { Replan.All },
         mangaChanges.map { Replan.Type(StoredType.MANGA) },
         seriesChanges.map { series -> series?.let(Replan::Series) ?: Replan.All },
-        engines.modelsChanged.map { Replan.All },
-        planning.chargeChanges.map { Replan.All },
+        engines.modelsChanged.map { Replan.Readiness },
+        planning.chargeChanges.map { Replan.Readiness },
         planning.pageModelsChanges.map { Replan.Type(StoredType.MANGA) },
         runs.finished.map(Replan::Finished),
         ended.map(Replan::Ended),
@@ -173,11 +174,9 @@ class ChapterTranslationService(
         runs.stop(reach::reaches)
     }
 
-    // Only once the storage is changed, so a reader planning again finds what the verb left
-    private suspend fun announce(reach: Reach) {
-        reach.chapters.mapTo(LinkedHashSet()) { it.series }.forEach { seriesChanged.emit(it) }
-        ended.emit(reach.chapters.mapTo(HashSet()) { it.key })
-    }
+    // Only once the storage is changed, so a reader planning again finds what the verb left; by name ([Replan.Ended]),
+    // since no other chapter of the series plans otherwise for it
+    private suspend fun announce(reach: Reach) = ended.emit(reach.chapters.mapTo(HashSet()) { it.key })
 
     /** [series]' own prompt, null for the global one. */
     suspend fun setPrompt(series: EntryId, promptId: String?) {

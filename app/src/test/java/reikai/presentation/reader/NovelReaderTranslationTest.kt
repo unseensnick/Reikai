@@ -3,6 +3,7 @@
 package reikai.presentation.reader
 
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
@@ -149,6 +151,44 @@ class NovelReaderTranslationTest {
 
         model.chapter.value?.translation shouldBe if (reaches) notAsked else stopped
     }
+
+    /** A change reloads the open chapter only where it could change what it shows, as the manga reader compares plans. */
+    @ParameterizedTest(name = "{0}: loaded again {1}")
+    @CsvSource(
+        "Translate again of the chapter on screen, true",
+        "Translate again of another chapter, false",
+        "a model landing over a translated chapter, false",
+        "a model landing over a chapter shown short, true",
+    )
+    fun `a change reloads the open chapter only where it could change what it shows`(change: String, again: Boolean) =
+        readerTest { harness ->
+            var loads = 0
+            val short = change.endsWith("shown short")
+            val translation = Scripted { _, _, _ ->
+                loads++
+                if (short) notAsked else translated
+            }
+            harness.translation = translation
+            val novel = harness.novel(harness.source("src"))
+            val chapter = harness.chapter(novel, 1.0)
+            val model = harness.open(novel, chapter.id)
+            advanceUntilIdle()
+            val before = loads
+
+            translation.replans.emit(
+                when (change) {
+                    "Translate again of the chapter on screen" ->
+                        Replan.Ended(setOf(ChapterKey(StoredType.NOVELS, chapter.id)))
+                    "Translate again of another chapter" ->
+                        Replan.Ended(setOf(ChapterKey(StoredType.NOVELS, chapter.id + 1)))
+                    else -> Replan.Readiness
+                },
+            )
+            advanceUntilIdle()
+
+            (loads > before) shouldBe again
+            model.chapter.value shouldNotBe null
+        }
 
     enum class QueueEvent { FINISHED_IT, QUEUED_IT_ON_A_TAP, FINISHED_ANOTHER }
 

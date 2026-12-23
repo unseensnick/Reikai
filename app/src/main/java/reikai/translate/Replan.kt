@@ -16,6 +16,15 @@ sealed interface Replan {
         override fun reaches(series: EntryId) = true
     }
 
+    /**
+     * A language model landing or failing, or an engine starting or stopping to charge: it decides no answer, only
+     * whether one may be asked, so a chapter already translated plans the same; a reader draws again only one shown
+     * short of translated.
+     */
+    data object Readiness : Replan {
+        override fun reaches(series: EntryId) = true
+    }
+
     /** A page setting or the page models, which decide no novel's plan. */
     data class Type(val type: StoredType) : Replan {
         override fun reaches(series: EntryId) = series.storedType == type

@@ -1238,11 +1238,10 @@ class ChapterTranslationServiceTest {
         fun changes() = listOf(
             Change("the target language", 1, all) { preferences.targetLanguage().set("de") },
             Change("the global prompt", 1, all) { preferences.promptId().set("mine") },
-            Change("Translate again", 1, novel1 + ended(1)) { service.renew(listOf(novelChapter(1))) },
+            // It reaches the chapters it names, never every chapter of their series
+            Change("Translate again", 0, setOf(ended(1))) { service.renew(listOf(novelChapter(1))) },
             Change("a glossary term", 1, novel1) { glossary.put(StoredType.NOVELS, 1, term) },
-            Change("another novel's Translate again", 0, novel2 + ended(2)) {
-                service.renew(listOf(novelChapter(2)))
-            },
+            Change("another novel's Translate again", 0, setOf(ended(2))) { service.renew(listOf(novelChapter(2))) },
             Change("another novel's glossary term", 0, novel2) { glossary.put(StoredType.NOVELS, 2, term) },
             Change("a manga's glossary term", 0, setOf(Replan.Series(EntryId.Manga(1)))) {
                 glossary.put(StoredType.MANGA, 1, term)
@@ -1278,12 +1277,14 @@ class ChapterTranslationServiceTest {
             },
             // Charging decides no answer, so a key that makes the engine charge restarts no running chapter; every
             // chapter is planned again by its ask rule all the same
-            Change("a key that makes the engine charge", 0, all) {
+            Change("a key that makes the engine charge", 0, setOf(Replan.Readiness)) {
                 charge()
                 preferences.deepLApiKey().set("key")
             },
             // A model decides no answer either, so neither restarts a running chapter
-            Change("a language model landing or failing", 0, all) { landModel() },
+            Change("a language model landing or failing", 0, setOf(Replan.Readiness)) { landModel() },
+            // Titles decide browse and details pages, never a chapter's answers
+            Change("Translate titles", 0, emptySet()) { preferences.translateTitles().set(true) },
             Change("the page models' download moving on", 0, manga) { movePageModels() },
             // A chapter finishing changes no plan; only a reader showing it short of translated draws it again
             Change("a chapter translated whole", 0, setOf(Replan.Finished(ChapterKey(StoredType.NOVELS, 10)))) {

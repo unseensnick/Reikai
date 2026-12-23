@@ -583,9 +583,20 @@ class NovelReaderViewModel(
         }
     }
 
-    // A translation change that reaches a novel this reader shows, a merged series' members included
+    // A translation change that reaches a novel this reader shows, a merged series' members included, and could change
+    // what it shows, as the manga reader asks of a plan: Translate again or Delete translation of a chapter on screen, a
+    // setting that decides answers, or a model or charge change while a chapter shows short of translated
     private val ownReplans: Flow<Unit> = chapterTranslation.replans
-        .filter { replan -> memberIds.any { replan.reaches(EntryId.Novel(it)) } }
+        .filter { replan ->
+            val shown = window.value.chapters + listOfNotNull(chapter.value)
+            when (replan) {
+                is Replan.Ended -> replan.chapters.any { key ->
+                    key.type == StoredType.NOVELS && shown.any { it.chapterId == key.chapterId }
+                }
+                is Replan.Readiness -> shown.any { it.translation is TranslationStatus.Original }
+                else -> memberIds.any { replan.reaches(EntryId.Novel(it)) }
+            }
+        }
         .map {}
 
     // A chapter shown short of translated that the queue finished, so its answers are kept, or that a tap queued,
