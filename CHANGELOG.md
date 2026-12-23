@@ -56,6 +56,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **An IReader novel extension whose site answers a search form with a redirect now reaches the results instead of an empty page.**
 - **Extensions from a repository added while the app starts are trusted right away, not after a restart.**
 - **A FlareSolverr reply with an unusable User-Agent no longer crashes the app on that site's later requests.**
+- **Galleries from a self-hosted archive server running a newer server version load their details again (from Komikku).**
 
 ### Backup & restore
 
