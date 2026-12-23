@@ -65,6 +65,9 @@ internal class PagePipeline(
         val shortens: Boolean = true,
     )
 
+    /** A page drawn, with its [cramped] lines as they were answered, whether or not a shorter one came for each. */
+    class Lettered(val bitmap: Bitmap, val cramped: Set<String>)
+
     // A step on the phone, its sessions closed with it: the only way a read reaches a model, so none loads per page
     private suspend fun <T> run(block: suspend (session: (PageModel) -> OrtSession) -> T): T =
         phone.step { sessions(block) }
@@ -225,14 +228,14 @@ internal class PagePipeline(
         pages: List<Drawing>,
         bytes: Long,
         shorter: (suspend (List<String>) -> List<String?>)? = null,
-    ): List<Result<Bitmap>> = phone.draw(shares, bytes) { held -> drawn(wanted, pages, held, shorter) }
+    ): List<Result<Lettered>> = phone.draw(shares, bytes) { held -> drawn(wanted, pages, held, shorter) }
 
     private suspend fun drawn(
         wanted: () -> Boolean,
         pages: List<Drawing>,
         held: PhoneLock.Held,
         shorter: (suspend (List<String>) -> List<String?>)?,
-    ): List<Result<Bitmap>> {
+    ): List<Result<Lettered>> {
         // Asked before the pages are decoded, as a draw nobody wants after waiting for the phone decodes nothing
         if (!wanted()) throw Stopped()
         // A strip's tiles each go through as a page, and are stitched back into it at the end
@@ -261,16 +264,17 @@ internal class PagePipeline(
         }
         val laid = filled.zip(erased).map { (raster, marks) -> raster.then { laidOut(it, marks.getOrThrow()) } }
         val asking = laid.filterIndexed { i, _ -> shortens[i] }
-        val shorterOf = shorter?.let { attempt { shorterLines(asking, it, held) } } ?: Result.success(emptyMap())
+        val shorterOf = shorter?.let { shorterLines(asking, it, held) }.orEmpty()
         val lettered = laid.mapIndexed { i, tile ->
-            tile.then { letter(it, if (shortens[i]) shorterOf else Result.success(emptyMap())) }
+            tile.then { Lettered(letter(it, if (shortens[i]) shorterOf else emptyMap()), it.cramped.toSet()) }
         }
         var next = 0
         return split.map { page ->
             page.then { own ->
                 val drawn = lettered.subList(next, next + own.size)
                 next += own.size
-                stitched(drawn.map { it.getOrThrow() }, own.map { it.rows })
+                val tiles = drawn.map { it.getOrThrow() }
+                Lettered(stitched(tiles.map { it.bitmap }, own.map { it.rows }), tiles.flatMap { it.cramped }.toSet())
             }
         }
     }
@@ -299,7 +303,9 @@ internal class PagePipeline(
     }
 
     // A filled tile's lettering laid out, before any cramped line is asked to be shorter
-    private class Laid(val raster: Raster, val marks: Erased, val laid: Lettering.Laid)
+    private class Laid(val raster: Raster, val marks: Erased, val laid: Lettering.Laid) {
+        val cramped = Letters.crampedEnglish(marks.letters, laid.cramped)
+    }
 
     private fun laidOut(raster: Raster, marks: Erased) = Laid(
         raster,
@@ -316,25 +322,17 @@ internal class PagePipeline(
         shorter: suspend (List<String>) -> List<String?>,
         held: PhoneLock.Held,
     ): Map<String, String> {
-        val lines = laid.mapNotNull { it.getOrNull() }
-            .flatMap { Letters.crampedEnglish(it.marks.letters, it.laid.cramped) }
-            .distinct()
+        val lines = laid.mapNotNull { it.getOrNull() }.flatMap { it.cramped }.distinct()
         if (lines.isEmpty()) return emptyMap()
         val answers = held.away { shorter(lines) }
         return lines.zip(answers).mapNotNull { (line, short) -> short?.let { line to it } }.toMap()
     }
 
-    // A tile with a cramped line fails where its request failed, so its page is drawn again rather than kept without it
-    private fun letter(tile: Laid, shorter: Result<Map<String, String>>): Bitmap {
+    // A cramped line with nothing in [shorter] is lettered as it was laid
+    private fun letter(tile: Laid, shorter: Map<String, String>): Bitmap {
         val raster = tile.raster
         val marks = tile.marks
-        val own = Letters.crampedEnglish(marks.letters, tile.laid.cramped)
-        val cramped = own.isNotEmpty()
-        val letters = if (cramped) {
-            Letters.shortened(marks.letters, tile.laid.cramped, ShorterLines.forPage(own, shorter.getOrThrow()))
-        } else {
-            marks.letters
-        }
+        val letters = Letters.shortened(marks.letters, tile.laid.cramped, shorter)
         val gray = raster.gray()
         val lines = if (letters == marks.letters) {
             tile.laid.lines

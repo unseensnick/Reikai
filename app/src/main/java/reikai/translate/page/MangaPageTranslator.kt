@@ -1163,8 +1163,8 @@ class MangaPageTranslator(
                     shortens = shorts[i] == null,
                 )
             } + bands.mapIndexed { k, band ->
-                // A patch letters its crossing English as answered, never asked shorter: a refused shorter ask
-                // ([ShorterLines.KeptOnly]) would fail both its pages for a band neither of them is
+                // A patch letters its crossing English as answered, never asked shorter: a line still to be asked would
+                // hold back both its pages for a band neither of them is
                 PagePipeline.Drawing(
                     { cuts.band(band.part, band.seam).also { cut[k] = it } },
                     band.regions,
@@ -1177,14 +1177,25 @@ class MangaPageTranslator(
                 val out = pipeline(run).draw(gate.isOpen, drawings, bytes, shorter?.let { it::of })
                 val kept = bands.mapIndexed { k, band ->
                     band.seam.key to out[drawn.size + k].fold(
-                        { runCatchingUnlessStopped { keepPatch(run, band.seam, it, cut[k]!!, session, band.kept) } },
+                        {
+                            runCatchingUnlessStopped {
+                                keepPatch(run, band.seam, it.bitmap, cut[k]!!, session, band.kept)
+                            }
+                        },
                         { Result.failure(it) },
                     )
                 }.toMap()
-                fun failedWith(e: Throwable, i: Int) = if (e is ShorterLines.KeptOnly) {
-                    PartResult.Partial(pages[i].result.answers, ChapterTranslationResult.Reason.NOT_ASKED)
-                } else {
-                    PartResult.Failed(failure(e, failed))
+
+                // How a page with a line still to be asked shorter ends, though it is lettered; null where it has none
+                fun crampedOn(i: Int, lines: Set<String>): (() -> PartResult)? {
+                    val left = shorter?.missing?.filterKeys { it in lines }?.takeIf { it.isNotEmpty() } ?: return null
+                    val why = left.values.firstNotNullOfOrNull { it }
+                    return {
+                        why?.let { PartResult.Failed(failure(it, failed)) } ?: PartResult.Partial(
+                            pages[i].result.answers,
+                            ChapterTranslationResult.Reason.NOT_ASKED,
+                        )
+                    }
                 }
                 drawn.forEachIndexed { k, (i, _) ->
                     val laying = patches.getValue(i).getOrThrow().map { patch ->
@@ -1196,14 +1207,22 @@ class MangaPageTranslator(
                     val page = out[k]
                     val seamFailure = laying.firstNotNullOfOrNull { it.second.exceptionOrNull() }
                     results[i] = when {
-                        page.isFailure -> failedWith(page.exceptionOrNull()!!, i)
-                        seamFailure != null -> failedWith(seamFailure, i).also { page.getOrThrow().recycle() }
+                        page.isFailure -> PartResult.Failed(failure(page.exceptionOrNull()!!, failed))
+                        seamFailure != null -> {
+                            page.getOrThrow().bitmap.recycle()
+                            PartResult.Failed(failure(seamFailure, failed))
+                        }
                         else -> {
+                            val (bitmap, cramped) = page.getOrThrow().let { it.bitmap to it.cramped }
                             val patched = laying.map { it.first to it.second.getOrThrow() }
-                            val bytes = encode(laid(page.getOrThrow(), patched.map { it.first to it.second.first }))
-                            val short = shorts[i]
-                                ?: unstored.takeIf { patched.any { !it.second.second } || shorter?.missed == true }
-                            short?.let { keepUnfinished(i, it, bytes) } ?: keep(i, bytes)
+                            val bytes = encode(laid(bitmap, patched.map { it.first to it.second.first }))
+                            val short = shorts[i] ?: unstored.takeIf { patched.any { !it.second.second } }
+                            val small = if (short == null) crampedOn(i, cramped) else null
+                            when {
+                                // Known short only now it is drawn, so what [staysOver] it is asked again
+                                small != null && staysOver(run, pages[i], session) -> small()
+                                else -> (short ?: small)?.let { keepUnfinished(i, it, bytes) } ?: keep(i, bytes)
+                            }
                         }
                     }
                 }

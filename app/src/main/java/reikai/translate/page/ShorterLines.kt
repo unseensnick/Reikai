@@ -13,6 +13,7 @@ import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.util.runCatchingCancellable
 
 /**
  * Shorter English for the lines the lettering found cramped, asked of [engine], one that takes a prompt, through
@@ -34,33 +35,41 @@ internal class ShorterLines(
     var unstored = false
         private set
 
-    /** Whether a line went unasked for that, laid as it is meanwhile. */
-    var missed = false
-        private set
-
-    /** A tile with a [REFUSED] line: its page waits for Translate rather than be kept cramped. */
-    class KeptOnly : Exception("Shorter lines are asked only once agreed")
+    /**
+     * The lines still to be asked, laid as they are meanwhile, so a page holding one is shown but not done: each with
+     * why its request came to nothing, or null where nobody agreed to pay for it (or [SpendGate.keptOnly] asks nothing).
+     */
+    val missing: Map<String, TranslationFailure?>
+        field = mutableMapOf<String, TranslationFailure?>()
 
     /**
-     * Each of [lines] shorter, or null where the engine's answer is no shorter, [REFUSED] where nobody agreed to pay for
-     * one (or [SpendGate.keptOnly] asks nothing), or [UNANSWERED] where the engine left it out ([forPage]). Throws
-     * [TranslationFailure] where it failed, so the pages holding the lines are drawn again rather than kept without
-     * them, and [Stopped] at a closed gate or once the engine's settings changed; what was answered is kept.
+     * Each of [lines] shorter, or null where it is laid as it is: the engine's answer is no shorter, or it is [missing].
+     * Throws [Stopped] at a closed gate or once the engine's settings changed; what was answered is kept.
      */
-    suspend fun of(lines: List<String>): List<String?> {
+    suspend fun of(lines: List<String>): List<String?> = runCatchingCancellable { shortened(lines) }.getOrElse { e ->
+        val why = e as? TranslationFailure ?: TranslationFailure(e.message.orEmpty(), ErrorCode.UNKNOWN)
+        lines.forEach { missing[it] = why }
+        lines.map { null }
+    }
+
+    private suspend fun shortened(lines: List<String>): List<String?> {
         val asks = lines.map {
             Ask(it, Hash.sha256(listOf(SHORTER, engine.cacheKey, PROMPT, to, it).joinToString("\u0000")))
         }
-        // Only the tiles holding such a line wait for Translate; the rest of the batch draws from what is kept
         if (gate.keptOnly) {
             val kept = session.get(asks.map { it.key }, chapter, to)
-            return asks.map { if (it.key in kept) shorterOf(kept[it.key], it.text) else REFUSED }
+            asks.filter { it.key !in kept }.forEach { missing[it.text] = null }
+            return asks.map { shorterOf(kept[it.key], it.text) }
         }
+        val sent = mutableSetOf<String>()
         val asked = withContext(gate) {
             paid.texts(
                 engine,
                 asks,
-                { TranslationRequest(it, to, to, prompt = PROMPT) },
+                {
+                    sent += it
+                    TranslationRequest(it, to, to, prompt = PROMPT)
+                },
                 cached = { asks ->
                     session.get(asks.map { it.key }, chapter, to).let { kept -> asks.associateWithKept(kept) }
                 },
@@ -70,19 +79,44 @@ internal class ShorterLines(
                 chapter = chapter.key,
             )
         }
-        val missing = when (val end = asked.end) {
-            is Asked.End.Failed if end.error.code == ErrorCode.STORAGE_FAILED -> {
-                unstored = true
-                missed = asks.any { it !in asked.answers }
-                null
-            }
-            is Asked.End.Failed -> throw TranslationFailure(end.error.message, end.error.code)
-            is Asked.End.Stopped -> if (end.notAgreed) REFUSED else throw Stopped()
+        val why = when (val end = asked.end) {
+            is Asked.End.Failed -> TranslationFailure(end.error.message, end.error.code)
+            is Asked.End.Stopped -> if (end.notAgreed) null else throw Stopped()
             Asked.End.SettingsChanged -> throw Stopped()
-            // A line the engine left out is no answer that the line was short enough: its pages are drawn again
-            null -> UNANSWERED
+            null -> TranslationFailure("A cramped line was left unanswered", ErrorCode.BAD_ANSWER)
         }
-        return asks.map { ask -> if (ask in asked.answers) shorterOf(asked.answers[ask], ask.text) else missing }
+        if (why?.code == ErrorCode.STORAGE_FAILED) unstored = true
+        val left = asks.filter { it !in asked.answers }
+        val replied = why?.code == ErrorCode.BAD_ANSWER || why?.code == ErrorCode.DECLINED
+        val given = if (replied) settled(left.filter { it.text in sent }) else emptySet()
+        val cause = if (unstored) {
+            TranslationFailure(
+                "The answers could not be stored",
+                ErrorCode.STORAGE_FAILED,
+            )
+        } else {
+            why
+        }
+        left.filter { it !in given }.forEach { missing[it.text] = cause }
+        return asks.map { shorterOf(asked.answers[it], it.text) }
+    }
+
+    // Of [refused], lines the engine was sent and replied to with nothing usable, those it did so to once before: kept as
+    // answered no shorter, or an engine that never shortens one would leave its page offering a paid Retry for good
+    private suspend fun settled(refused: List<Ask>): Set<Ask> {
+        if (refused.isEmpty()) return emptySet()
+        val before = session.get(refused.map { REFUSED + it.key }, chapter, to)
+        val again = refused.filterTo(mutableSetOf()) { REFUSED + it.key in before }
+        try {
+            val _ = session.put(
+                refused.associate { if (it in again) it.key to it.text else REFUSED + it.key to it.text },
+                chapter,
+                stamp,
+            )
+        } catch (_: TranslationFailure) {
+            unstored = true
+        }
+        return again
     }
 
     private fun List<Ask>.associateWithKept(kept: Map<String, String>) =
@@ -94,23 +128,8 @@ internal class ShorterLines(
     companion object {
         private const val SHORTER = "shorter"
 
-        /** A line with no shorter English kept, under [SpendGate.keptOnly]: its tile fails as [KeptOnly]. */
-        const val REFUSED = "\u0000refused"
-
-        /** A line the engine's answer left out: its tile fails, so its page is drawn again rather than kept cramped. */
-        const val UNANSWERED = "\u0000unanswered"
-
-        /**
-         * The shorter English for a page's own cramped [own] lines out of a draw's [shorter]: only a page owning a line
-         * marked [REFUSED] (it waits for Translate) or [UNANSWERED] (it is drawn again) fails, not the draw's others.
-         */
-        fun forPage(own: List<String>, shorter: Map<String, String>): Map<String, String> {
-            if (own.any { shorter[it] == REFUSED }) throw KeptOnly()
-            if (own.any { shorter[it] == UNANSWERED }) {
-                throw TranslationFailure("A cramped line was left unanswered", ErrorCode.BAD_ANSWER)
-            }
-            return shorter.filterKeys { it in own }
-        }
+        // Before a line's key in the cache: the engine replied once with no shorter English for it
+        private const val REFUSED = "refused:"
 
         const val PROMPT = "Each string is the lettering of one speech bubble in a comic, already in " +
             "{TARGET_LANG}, too long for its bubble to be read. Shorten each to about half its length or less: keep " +

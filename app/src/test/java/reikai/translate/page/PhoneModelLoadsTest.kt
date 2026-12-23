@@ -258,7 +258,7 @@ class PhoneModelLoadsTest {
                 val bitmap = Bitmap.createBitmap(raster.width, raster.height, Bitmap.Config.ARGB_8888)
                 bitmap.setPixels(raster.argb, 0, raster.width, 0, 0, raster.width, raster.height)
                 bitmap.setPixel(raster.width / 2, raster.height / 2, Color.RED)
-                Result.success(bitmap)
+                Result.success(PagePipeline.Lettered(bitmap, emptySet()))
             }
         }
         restubDefaultDispatcher()

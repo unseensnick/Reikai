@@ -100,11 +100,10 @@ class UnfinishedPageTest {
         override val takesPrompt get() = cramped.isNotEmpty()
         override val batchCount = 1
 
-        // Asked only for a cramped line's shorter English, the phone full as it answers
+        // Asked only for a cramped line's shorter English, one line a request
         override suspend fun translate(request: TranslationRequest): TranslationResult {
             asked += request.texts
-            cache.full = !online
-            return TranslationResult.Success(request.texts.map { it.take(3) })
+            return shorten(request.texts.single())
         }
 
         override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
@@ -125,8 +124,9 @@ class UnfinishedPageTest {
 
     private var charges = true
 
-    // The lines a page's lettering is too cramped for
+    // The lines a page's lettering is too cramped for, and how the engine answers one asked shorter
     private var cramped = emptyList<String>()
+    private var shorten: (String) -> TranslationResult = { TranslationResult.Success(listOf(it.take(3))) }
     private val asked = mutableListOf<String>()
     private val crops = mutableMapOf<List<Byte>, String>()
     private var online = false
@@ -250,15 +250,15 @@ class UnfinishedPageTest {
         // Each English lettered gives a page of its own shade, so two drawings of the page are told apart
         coEvery { anyConstructed<PagePipeline>().draw(any(), any(), any(), any()) } coAnswers {
             val drawings = arg<List<PagePipeline.Drawing>>(1)
-            if (cramped.isNotEmpty() && drawings.any { it.shortens }) {
-                arg<suspend (List<String>) -> List<String?>>(3)(cramped)
-            }
+            fun own(drawing: PagePipeline.Drawing) = drawing.regions.map { it.lettering }.filter { it in cramped }
+            val lines = drawings.filter { it.shortens }.flatMap(::own).distinct()
+            if (lines.isNotEmpty()) arg<suspend (List<String>) -> List<String?>>(3)(lines)
             drawings.map { drawing ->
                 lettered += drawing.regions.map { it.lettering }
                 val better = drawing.regions.count { it.lettering == "Better" }
                 val drawn = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
                 drawn.eraseColor(Color.rgb(80 * better, 0, 0))
-                Result.success(drawn)
+                Result.success(PagePipeline.Lettered(drawn, own(drawing).toSet()))
             }
         }
         restubDefaultDispatcher()
@@ -606,8 +606,176 @@ class UnfinishedPageTest {
         }
     }
 
-    private suspend fun TestScope.shortenedWithNoRoom(whole: Boolean, asks: List<String>, retried: List<String>) {
+    // A page read whole in one reply, its bubbles answered with [lines], each too cramped
+    private fun answersCramped(vararg lines: String) {
         pageAnswer = pageAnswer.replace("あ", "か")
+        listOf("One", "Two").zip(lines).forEach { (short, line) -> pageAnswer = pageAnswer.replace(short, line) }
+        cramped = lines.toList()
+    }
+
+    private fun failing(code: ErrorCode): (String) -> TranslationResult = { TranslationResult.Error("no", code) }
+
+    private val leavesOut: (String) -> TranslationResult = { TranslationResult.Success(listOf(null)) }
+
+    // Paid for whole but for one line too small to read: shown, and Retry pays for that line alone
+    private suspend fun TestScope.shownCramped(answer: (String) -> TranslationResult, code: ErrorCode) {
+        answersCramped(LONG)
+        val shortens = shorten
+        shorten = answer
+
+        run() shouldBe PartResult.Failed(code)
+        assertSoftly {
+            failures shouldBe listOf(code)
+            asked shouldBe listOf("page", LONG)
+            lettered shouldBe listOf(listOf(LONG, "Two"))
+            (shown.size to shownUnfinished.size) shouldBe (0 to 1)
+            held() shouldBe shownUnfinished.single()
+            isFinished() shouldBe false
+        }
+
+        shorten = shortens
+        (run() is PartResult.Whole) shouldBe true
+        assertSoftly {
+            asked shouldBe listOf(LONG)
+            shown.size shouldBe 1
+            held() shouldBe null
+            isFinished() shouldBe true
+        }
+    }
+
+    @Test
+    fun `a page whose shorter line the network cut off is shown, and Retry asks that line alone`() = runTest {
+        shownCramped(failing(ErrorCode.NETWORK_ERROR), ErrorCode.NETWORK_ERROR)
+    }
+
+    @Test
+    fun `a page whose shorter line met a limit is shown, and Retry asks that line alone`() = runTest {
+        shownCramped(failing(ErrorCode.RATE_LIMITED), ErrorCode.RATE_LIMITED)
+    }
+
+    @Test
+    fun `a page whose shorter line was left out is shown, and Retry asks that line alone`() = runTest {
+        shownCramped(leavesOut, ErrorCode.BAD_ANSWER)
+    }
+
+    @Test
+    fun `a page whose shorter line failed unexpectedly is shown, and Retry asks that line alone`() = runTest {
+        shownCramped({ error("broken") }, ErrorCode.UNKNOWN)
+    }
+
+    // Nothing the page before left is there to show, so what is shown is the page drawn now
+    @Test
+    fun `a page nobody agreed to pay a shorter line for is shown, and nothing is sent`() = runTest {
+        answersCramped(LONG)
+        val shortens = shorten
+        shorten = failing(ErrorCode.NETWORK_ERROR)
+        val _ = run()
+        root.root.walk().filter { it.extension == "webp" }.toList().forEach { it.delete() }
+
+        val unasked = run(mayPay = false)
+
+        assertSoftly {
+            (unasked as? PartResult.Partial)?.reason shouldBe Reason.NOT_ASKED
+            asked shouldBe emptyList()
+            failures shouldBe emptyList()
+            (shown.size to shownUnfinished.size) shouldBe (0 to 1)
+            isFinished() shouldBe false
+        }
+
+        shorten = shortens
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldBe listOf(LONG)
+    }
+
+    // An engine that replies and never shortens the line is paid for it twice at most: the page is then whole with the
+    // line as it is. One that cannot be reached said nothing about the line, so it stays asked for
+    @Test
+    fun `a page whose line the engine never shortens is whole once it has replied so twice`() = runTest {
+        val tooLong: (String) -> TranslationResult = { TranslationResult.Success(listOf("$it, and longer")) }
+        val cases = listOf(
+            Triple("still too long", tooLong, 1),
+            Triple("left out", leavesOut, 2),
+            Triple("garbled", failing(ErrorCode.BAD_ANSWER), 2),
+            Triple("declined", failing(ErrorCode.DECLINED), 2),
+            Triple("no network", failing(ErrorCode.NETWORK_ERROR), null),
+        )
+        val before = pageAnswer
+        cases.forEachIndexed { i, (case, answer, paid) ->
+            pageAnswer = before
+            answersCramped("$LONG $i")
+            shorten = answer
+            val _ = storage.forget(listOf(chapter)) {}
+            val asks = mutableListOf<Int>()
+
+            val whole = List(4) {
+                (run() is PartResult.Whole).also { asks += asked.count { it.startsWith(LONG) } }
+            }
+
+            withClue(case) {
+                whole shouldBe List(4) { paid != null && it + 1 >= paid }
+                asks shouldBe List(4) { if (paid == null || it < paid) 1 else 0 }
+            }
+        }
+    }
+
+    // One line a request: a line the garbled first reply kept from being sent was never refused by the engine
+    @Test
+    fun `a line never sent is still asked for once the engine gave up on another`() = runTest {
+        answersCramped(LONG, "Longer still")
+        shorten = { if (it == LONG) failing(ErrorCode.BAD_ANSWER)(it) else TranslationResult.Success(listOf("Short")) }
+
+        val runs = List(3) { (run() is PartResult.Whole) to asked.filter { it != "page" } }
+
+        runs shouldBe listOf(false to listOf(LONG), false to listOf(LONG), true to listOf("Longer still"))
+    }
+
+    @Test
+    fun `a page held whole before Translate again stays over one with a line left cramped`() = runTest {
+        online = true
+        val _ = run()
+        val whole = shown.single()
+        val _ = storage.renew(listOf(chapter), "en") {}
+        answersCramped(LONG)
+        shorten = failing(ErrorCode.NETWORK_ERROR)
+
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+
+        assertSoftly {
+            shownUnfinished shouldBe listOf(whole)
+            held() shouldBe whole
+            root.root.walk().filter { it.isFile && it.extension == "webp" }.count() shouldBe 1
+        }
+    }
+
+    // Both drawn in one draw, their lines asked at once
+    @Test
+    fun `a line left cramped holds back only the page it is on`() = runTest {
+        restubDefaultDispatcher()
+        cramped = listOf(LONG)
+        shorten = leavesOut
+        val spec = ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp())
+        val plan = MangaPageTranslator.Plan.Run(chapter, "ja", "en", "Engine", "", "decision", spec)
+        val subject = translator(PaidRequests()).subject(plan, flowOf(part), 1, SourceHold {}, { _, _ -> }, {})
+        val pages = listOf(LONG, "Short").mapIndexed { i, line ->
+            val region = PageRegion(PageBox(0f, 0f, 1f, 1f), "あいう$i", "", letterBox = null)
+            Answered(
+                MangaPart(i, "k$i", "r$i", WIDTH, HEIGHT) { image },
+                PageRead(listOf(region), BooleanArray(WIDTH * HEIGHT)),
+                PartResult.Whole(mapOf("あいう$i" to line), "Engine"),
+            )
+        }
+
+        val applied = (subject as MangaSubject).apply(pages, SpendGate({ true }) { true })
+
+        applied.map { it is PartResult.Whole } shouldBe listOf(false, true)
+    }
+
+    // The phone full as the engine answers the first line
+    private suspend fun TestScope.shortenedWithNoRoom(whole: Boolean, asks: List<String>, retried: List<String>) {
+        shorten = {
+            cache.full = !online
+            TranslationResult.Success(listOf(it.take(3)))
+        }
 
         run().error shouldBe ErrorCode.STORAGE_FAILED
         asked shouldBe listOf("page") + asks
@@ -621,13 +789,13 @@ class UnfinishedPageTest {
 
     @Test
     fun `a page whose shorter line could not be stored is kept with it, and Retry asks nothing`() = runTest {
-        cramped = listOf("Far too long")
+        answersCramped(LONG)
         shortenedWithNoRoom(whole = true, asks = cramped, retried = emptyList())
     }
 
     @Test
     fun `a page a shorter line went unasked for is shown, and Retry asks its lines alone`() = runTest {
-        cramped = listOf("Far too long", "Longer still")
+        answersCramped(LONG, "Longer still")
         shortenedWithNoRoom(whole = false, asks = cramped.take(1), retried = cramped)
     }
 
@@ -681,8 +849,7 @@ class UnfinishedPageTest {
 
     @Test
     fun `a page read with the database full asks no shorter line, which Retry asks alone`() = runTest {
-        pageAnswer = pageAnswer.replace("あ", "か")
-        cramped = listOf("Far too long")
+        answersCramped(LONG)
         fullDatabase(listOf("page"), cramped)
     }
 
@@ -745,6 +912,7 @@ class UnfinishedPageTest {
     }
 
     private companion object {
+        const val LONG = "Far too long"
         const val WIDTH = 400
         const val HEIGHT = 560
         val FOUND = Detection(
