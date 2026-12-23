@@ -20,6 +20,12 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Tapping a cover in its full view now closes it with the high quality renderer on.**
 
+### Downloads
+
+#### Fixed
+
+- **A novel chapter whose read mark could not be saved keeps its download, and the failure is reported.**
+
 ### Reader
 
 #### Fixed
