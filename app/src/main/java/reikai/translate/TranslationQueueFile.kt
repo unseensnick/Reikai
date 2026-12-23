@@ -25,12 +25,24 @@ class TranslationQueueFile(context: Context) : TranslationQueueStore {
     private val serializer = ListSerializer(QueueEntry.serializer())
     private val json = Json { ignoreUnknownKeys = true }
 
-    override suspend fun load(): List<QueueEntry> = withIOContext {
-        val entries = try {
-            if (file.exists()) json.parseToJsonElement(file.readText()).jsonArray else return@withIOContext emptyList()
+    override suspend fun load(): List<QueueEntry>? = withIOContext {
+        if (!file.exists()) return@withIOContext emptyList()
+        // A read that failed may pass (a storage hiccup): the file stays, and nothing is saved over it until it is read
+        val text = try {
+            file.readText()
         } catch (e: Exception) {
             logcat(LogPriority.WARN, e) { "The saved translation queue could not be read" }
-            return@withIOContext emptyList()
+            return@withIOContext null
+        }
+        val entries = try {
+            json.parseToJsonElement(text).jsonArray
+        } catch (e: Exception) {
+            // Read whole but no queue: kept aside for a look, so the queue starts again without writing over it
+            logcat(LogPriority.WARN, e) { "The saved translation queue is corrupt and was set aside" }
+            val aside = File(file.parentFile, SET_ASIDE)
+            // One set aside before goes, or the rename would fail for good and the queue never load
+            val _ = aside.delete()
+            return@withIOContext if (file.renameTo(aside)) emptyList() else null
         }
         // Entry by entry, so one this version cannot read (a type a later one added) costs only itself
         entries.mapNotNull { entry ->
@@ -43,13 +55,22 @@ class TranslationQueueFile(context: Context) : TranslationQueueStore {
         }
     }
 
-    override suspend fun save(entries: List<QueueEntry>) = withIOContext {
+    override suspend fun save(entries: List<QueueEntry>): Boolean = withIOContext {
         try {
             // Whole or not at all, since a cut-off file reads as an empty queue
-            if (entries.isEmpty()) file.delete() else file.writeTextWhole(json.encodeToString(serializer, entries))
-            Unit
+            if (entries.isEmpty()) {
+                file.delete() || !file.exists()
+            } else {
+                file.writeTextWhole(json.encodeToString(serializer, entries))
+                true
+            }
         } catch (e: Exception) {
             logcat(LogPriority.WARN, e) { "The translation queue could not be saved" }
+            false
         }
+    }
+
+    private companion object {
+        const val SET_ASIDE = "translation_queue.unreadable.json"
     }
 }

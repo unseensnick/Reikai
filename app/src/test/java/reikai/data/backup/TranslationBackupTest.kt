@@ -69,6 +69,7 @@ class TranslationBackupTest {
                 chapterFix = mapOf("/a" to true),
                 improvePromptId = "w",
                 pageKinds = "SFX",
+                chapterKeyedAs = mapOf("/a" to "/old"),
             )
         }
         val backup = type.backup()
@@ -85,23 +86,27 @@ class TranslationBackupTest {
 
         translationBackup(FakeGlossaryRepository(), device, folder)
             .restore(type.afterTheWire(backup), owner)
-        // Matched up with the folder at the series' next read, not by the restore
-        val _ = SeriesTranslationSettings(device, folder, PassThroughTransactions).matched(owner) { 0 }
+        val legacy = SeriesTranslationSettings(device, folder, PassThroughTransactions).legacyEpochs(owner)
 
         val expected = EntryTranslationSettings(
             "p",
             learnNames = false,
-            "folder's",
-            mapOf("/a" to "mine", "/c" to "folder's"),
+            null,
+            emptyMap(),
             "ja",
             fixEnglish = true,
             groupFix = mapOf("g" to true, "h" to true),
             chapterFix = mapOf("/a" to true),
             improvePromptId = "w",
             pageKinds = "SFX",
+            // Where a moved chapter was keyed is no epoch, so it comes back whatever the folder holds
+            chapterKeyedAs = mapOf("/a" to "/old"),
         )
         device.stored(type.stored)[9] shouldBe expected
-        folder.kept[owner] shouldBe SeriesEpochs(expected.epoch, expected.chapterEpochs)
+        // The folder's own epochs find what it keeps, and nothing writes them anywhere any more
+        val kept = SeriesEpochs("folder's", mapOf("/a" to "mine", "/c" to "folder's"))
+        legacy shouldBe kept.copy(keyedAs = mapOf("/a" to "/old"))
+        folder.kept[owner] shouldBe kept
     }
 
     // A reinstall: the database is empty and the storage folder still holds the series as before a retranslate it
@@ -126,10 +131,10 @@ class TranslationBackupTest {
 
         translationBackup(FakeGlossaryRepository(), device, folder)
             .restore(type.afterTheWire(backup), owner)
-        val _ = SeriesTranslationSettings(device, folder, PassThroughTransactions).matched(owner) { 0 }
+        val legacy = SeriesTranslationSettings(device, folder, PassThroughTransactions).legacyEpochs(owner)
 
-        device.stored(type.stored)[9]?.epoch shouldBe expected
-        folder.kept[owner] shouldBe SeriesEpochs(expected)
+        (device.stored(type.stored)[9]?.epoch to legacy?.epoch) shouldBe (expected to expected)
+        folder.kept[owner] shouldBe SeriesEpochs()
     }
 
     @ParameterizedTest
@@ -190,7 +195,8 @@ class TranslationBackupTest {
                 mapOf(
                     "/c" to "ce",
                 ),
-                "ja", true, mapOf("g" to true), mapOf("/c" to false), "w", true, "SPEECH",
+                "ja", true, mapOf("g" to true), mapOf("/c" to false), "w", true, "SPEECH", mapOf("/c" to "/old"),
+                mapOf("/c" to "e/c"),
             )
         }
 
@@ -201,7 +207,8 @@ class TranslationBackupTest {
                 mapOf(
                     "/c" to "ce",
                 ),
-                "ja", true, mapOf("g" to true), mapOf("/c" to false), "w", true, "SPEECH",
+                "ja", true, mapOf("g" to true), mapOf("/c" to false), "w", true, "SPEECH", mapOf("/c" to "/old"),
+                mapOf("/c" to "e/c"),
             ),
         )
     }
@@ -245,6 +252,8 @@ class TranslationBackupTest {
         @ProtoNumber(9) val improvePromptId: String,
         @ProtoNumber(10) val folderBehind: Boolean,
         @ProtoNumber(11) val pageKinds: String,
+        @ProtoNumber(12) val chapterKeyedAs: Map<String, String>,
+        @ProtoNumber(13) val chapterKeyedEpochs: Map<String, String>,
     )
 
     enum class WireType(val stored: StoredType) {

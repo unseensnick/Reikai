@@ -148,8 +148,8 @@ class PhoneModelLoadsTest {
     private val records = mutableMapOf<Pair<Int, String>, ByteArray>()
     private val files = mutableMapOf<Pair<Int, String>, ByteArray>()
     private val session = mockk<TranslationStorage.Session> {
-        coEvery { readRecord(any(), any(), any(), any()) } coAnswers {
-            val found = records[arg<Int>(2) to arg<String>(3)]?.let(KeptPage::Bytes) ?: KeptPage.None
+        coEvery { readRecord(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+            val found = records[arg<Int>(2) to arg<String>(3)]?.let(KeptPage::of) ?: KeptPage.None
             val look = seamLook?.takeIf { arg<String>(3) in seamRecords }
             if (look != null) {
                 seamLook = null
@@ -157,16 +157,16 @@ class PhoneModelLoadsTest {
             }
             found
         }
-        coEvery { writeRecord(any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { writeRecord(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             if (arg<String>(3) == slowKeep) keeping.await()
-            records[arg<Int>(2) to arg<String>(3)] = arg(5)
+            records[arg<Int>(2) to arg<String>(3)] = arg(6)
             PageWrite.KEPT
         }
-        coEvery { readPage(any(), any(), any(), any()) } answers {
-            files[arg<Int>(2) to arg<String>(3)]?.let(KeptPage::Bytes) ?: KeptPage.None
+        coEvery { readPage(any(), any(), any(), any(), any(), any(), any()) } answers {
+            files[arg<Int>(2) to arg<String>(3)]?.let(KeptPage::of) ?: KeptPage.None
         }
-        coEvery { writePage(any(), any(), any(), any(), any(), any()) } answers {
-            files[arg<Int>(2) to arg<String>(3)] = arg(5)
+        coEvery { writePage(any(), any(), any(), any(), any(), any(), any()) } answers {
+            files[arg<Int>(2) to arg<String>(3)] = arg(6)
             PageWrite.KEPT
         }
     }
@@ -181,7 +181,7 @@ class PhoneModelLoadsTest {
         "Engine",
         "",
         DECISION,
-        ChapterJobSpec(chapter, emptyList(), mockk(relaxed = true), "engine", "ja", "en", "1"),
+        ChapterJobSpec(chapter, emptyList(), mockk(relaxed = true), "engine", "ja", "en"),
     )
 
     private val gate = SpendGate({ true }, mayPay = { true })

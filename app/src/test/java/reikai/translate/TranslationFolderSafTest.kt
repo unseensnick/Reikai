@@ -2,6 +2,7 @@ package reikai.translate
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import eu.kanade.tachiyomi.util.lang.Hash
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -12,6 +13,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.entry.EntryId
+import reikai.domain.translate.NoPendingCarries
 import reikai.storage.FakeSafProvider
 import reikai.storage.FakeSafProvider.ChildListingFault
 import reikai.translate.page.Seams
@@ -51,38 +53,21 @@ class TranslationFolderSafTest {
     }
 
     @Test
-    fun `a series' epochs whose folder is still loading read as unreadable and are not written over`() = runTest {
+    fun `a series' old epochs whose folder is still loading read as unreadable`() = runTest {
         FakeSafProvider.install(context, tmp.root)
         val kept = SeriesEpochs("series", mapOf("/c" to "chapter"))
-        folder().updateEpochs(chapter.owner) { kept }
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        writeOldEpochs(tmp.root.resolve("translations"), chapter.owner, kept)
         var loading = 2
         FakeSafProvider.listingFault = { parent ->
             ChildListingFault.Loading.takeIf {
                 loading > 0 && parent.listFiles().orEmpty().any { it.name == "series.json" }
             }?.also { loading-- }
         }
-        var seen: SeriesEpochs? = SeriesEpochs()
 
-        folder().updateEpochs(chapter.owner) {
-            seen = it
-            SeriesEpochs("other")
-        }
+        val seen = folder().readEpochs(chapter.owner)
 
-        (seen to folder().keptEpochs(chapter.owner)) shouldBe (null to kept)
-    }
-
-    @Test
-    fun `a series' epochs the folder refused are not reported written`() = runTest {
-        FakeSafProvider.install(context, tmp.root)
-        folder().updateEpochs(chapter.owner) { SeriesEpochs("old") }
-        FakeSafProvider.onCall = { call, target ->
-            if (call in WRITES && target.name.startsWith("series.json")) error("write refused")
-        }
-        var written = false
-
-        folder().updateEpochs(chapter.owner, written = { written = true }) { SeriesEpochs("new") }
-
-        written shouldBe false
+        (seen to folder().readEpochs(chapter.owner)) shouldBe (null to kept)
     }
 
     @Test
@@ -105,22 +90,18 @@ class TranslationFolderSafTest {
         FakeSafProvider.install(context, tmp.root)
         val kept = SeriesEpochs("series")
         folder().write(chapter, "en", mapOf("a" to "A"))
-        folder().updateEpochs(chapter.owner) { kept }
+        writeOldEpochs(tmp.root.resolve("translations"), chapter.owner, kept)
         FakeSafProvider.failingDocuments += seriesFolder()
         val source = seriesFolder().parentFile
         FakeSafProvider.listingFault = { parent -> ChildListingFault.Loading.takeIf { parent == source } }
         val folder = folder()
-        var seen: SeriesEpochs? = SeriesEpochs()
 
         val read = folder.read(chapter, "en") to folder.readPage(chapter, "en", 0, "k")
-        folder.updateEpochs(chapter.owner) {
-            seen = it
-            SeriesEpochs("database")
-        }
+        val seen = folder.readEpochs(chapter.owner)
         FakeSafProvider.failingDocuments.clear()
         FakeSafProvider.listingFault = null
 
-        (read to (seen to folder().keptEpochs(chapter.owner))) shouldBe ((null to KeptPage.Unknown) to (null to kept))
+        (read to (seen to folder().readEpochs(chapter.owner))) shouldBe ((null to KeptPage.Unknown) to (null to kept))
     }
 
     // Another provider's lookup lists the folder, so one listing that came back short misses the series
@@ -213,8 +194,8 @@ class TranslationFolderSafTest {
         val _ = folder.writePage(chapter, "en", Seams.index(0), "k2", byteArrayOf(2)) { true }
         val _ = folder.writeRecord(chapter, "en", Seams.index(0), "r2", byteArrayOf(2)) { true }
 
-        (folder.readPage(chapter, "en", Seams.index(0), "k") as KeptPage.Bytes).bytes.toList() shouldBe listOf<Byte>(1)
-        (folder.readRecord(chapter, "en", Seams.index(0), "r") as KeptPage.Bytes).bytes.toList() shouldBe
+        folder.readPage(chapter, "en", Seams.index(0), "k").keptBytes()!!.toList() shouldBe listOf<Byte>(1)
+        folder.readRecord(chapter, "en", Seams.index(0), "r").keptBytes()!!.toList() shouldBe
             listOf<Byte>(1)
     }
 
@@ -224,20 +205,176 @@ class TranslationFolderSafTest {
         val folder = folder()
         folder.write(chapter, "en", mapOf("a" to "A"))
 
-        folder.deleteUnits(listOf(chapter))
+        folder.delete(listOf(chapter))
 
         folder.read(chapter, "en") shouldBe emptyMap()
     }
 
+    // A root the storage manager cannot hand over may still hold every file, read back once it can
+    @Test
+    fun `Clear translations is not reported done while the storage folder cannot be handed over`() = runTest {
+        val storage = mockk<StorageManager> { every { getTranslationsDirectory() } returns null }
+
+        TranslationFolder(context, storage).clearAll() shouldBe false
+    }
+
+    // A finished mark that stays shows the chapter translated in the details list though its files are gone
+    @Test
+    fun `Delete translation is not reported done while the chapter's finished mark stays`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        folder().finish(chapter, "en", "Name")
+        FakeSafProvider.onCall = { call, target ->
+            if (call in WRITES && target.name.startsWith("finished.")) error("write refused")
+        }
+
+        folder().delete(listOf(chapter)) shouldBe false
+    }
+
+    // Read as none, a record that cannot be read would clear the details list's marks with nothing to read it again
+    @Test
+    fun `a finished record that cannot be read answers that it cannot tell`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        folder().finish(chapter, "en", "Name")
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "openDocument" && target.name.startsWith("finished.")) error("read refused")
+        }
+
+        folder().finished(listOf(chapter), "en") shouldBe null
+    }
+
+    // A carry answering true is forgotten, so a file it left behind would be paid for again under the new address
+    @Test
+    fun `a move whose file could not be copied answers false and carries it on the next try`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val moved = TranslatedChapter(EntryId.Manga(2), 10, "2", "U", "C", "/c")
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "createDocument" && target.name.startsWith(hashOf("/c"))) error("copy refused")
+        }
+
+        val first = folder().move(listOf(chapter to moved))
+        FakeSafProvider.onCall = null
+        val second = folder().move(listOf(chapter to moved))
+
+        (first to second) shouldBe (false to true)
+        folder().read(moved, "en") shouldBe mapOf("a" to "A")
+    }
+
+    // A run that wrote at the new address before a replay leaves the name taken: the old file's answers and pages it
+    // lacks still move over, its own winning, rather than stay behind for good once the carry is forgotten
+    @Test
+    fun `a move onto a name a run already wrote merges what that one lacks`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val moved = TranslatedChapter(EntryId.Manga(2), 10, "2", "U", "C", "/c")
+        folder().write(chapter, "en", mapOf("a" to "Old", "b" to "B"))
+        val _ = folder().writePage(chapter, "en", 0, "k0", byteArrayOf(1)) { true }
+        val _ = folder().writePage(chapter, "en", 1, "k1", byteArrayOf(2)) { true }
+        folder().write(moved, "en", mapOf("a" to "New"))
+        val _ = folder().writePage(moved, "en", 1, "k1", byteArrayOf(3)) { true }
+
+        val carried = folder().move(listOf(chapter to moved))
+
+        carried shouldBe true
+        folder().read(moved, "en") shouldBe mapOf("a" to "New", "b" to "B")
+        listOf(0 to "k0", 1 to "k1").map { (index, key) ->
+            folder().readPage(moved, "en", index, key).keptBytes()?.toList()
+        } shouldBe listOf(listOf<Byte>(1), listOf<Byte>(3))
+        folder().read(chapter, "en") shouldBe emptyMap()
+    }
+
+    // A pages folder a kill cut off mid-copy is no folder a page kept at the new address may adopt, or the replay
+    // would find its cut-off pages there and take them for carried; Delete translation takes such a leftover too
+    @Test
+    fun `a pages folder cut off mid-copy is never adopted by a page kept at the new address`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val moved = TranslatedChapter(EntryId.Manga(2), 10, "2", "U", "C", "/c")
+        val _ = folder().writePage(chapter, "en", 0, "k0", byteArrayOf(1)) { true }
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "openDocument" && target.path.contains(hashOf("U"))) error("write cut off")
+            if (call == "deleteDocument" && target.path.contains(hashOf("U"))) error("cleanup cut off")
+        }
+        val _ = folder().move(listOf(chapter to moved))
+        FakeSafProvider.onCall = null
+
+        val _ = folder().writePage(moved, "en", 1, "k1", byteArrayOf(3)) { true }
+        val carried = folder().move(listOf(chapter to moved))
+
+        carried shouldBe true
+        folder().readPage(moved, "en", 0, "k0").keptBytes()?.toList() shouldBe listOf<Byte>(1)
+        folder().delete(listOf(moved)) shouldBe true
+        tmp.root.resolve("translations").walk().filter { it.name.startsWith(hashOf("/c")) }.toList() shouldBe
+            emptyList()
+    }
+
+    // A kill mid-copy is a copy cut off that its own cleanup never removed: it must not pass for carried on the replay,
+    // for a units file and a pages folder alike
+    @Test
+    fun `a copy cut off mid-move is carried whole on the next try`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val moved = TranslatedChapter(EntryId.Manga(2), 10, "2", "U", "C", "/c")
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        val _ = folder().writePage(chapter, "en", 0, "k", byteArrayOf(1, 2)) { true }
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "openDocument" && target.path.contains(hashOf("T"))) error("read cut off")
+            if (call == "deleteDocument" && target.path.contains(hashOf("U"))) error("cleanup cut off")
+        }
+
+        val first = folder().move(listOf(chapter to moved))
+        FakeSafProvider.onCall = null
+        val second = folder().move(listOf(chapter to moved))
+
+        (first to second) shouldBe (false to true)
+        folder().read(moved, "en") shouldBe mapOf("a" to "A")
+        folder().readPage(moved, "en", 0, "k").keptBytes()?.toList() shouldBe listOf<Byte>(1, 2)
+    }
+
+    // A series renamed whole moves its folder by one rename, then each chapter whose own address changed: cut off between,
+    // the replay finds the folder under its new name and goes on there
+    @Test
+    fun `a series rename cut off after its folder moved renames its chapters on the next try`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val moved = TranslatedChapter(EntryId.Manga(1), 10, "2", "U", "C", "/d")
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "renameDocument" && target.name.startsWith(hashOf("/d"))) error("rename cut off")
+        }
+
+        val first = folder().move(listOf(chapter to moved))
+        FakeSafProvider.onCall = null
+        val second = folder().move(listOf(chapter to moved))
+
+        (first to second) shouldBe (false to true)
+        folder().read(moved, "en") shouldBe mapOf("a" to "A")
+    }
+
+    @Test
+    fun `a move whose target folder cannot be listed answers false`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val moved = TranslatedChapter(EntryId.Manga(1), 10, "2", "U", "C", "/c")
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        folder().write(TranslatedChapter(EntryId.Manga(1), 11, "2", "U", "D", "/d"), "en", mapOf("b" to "B"))
+        val target = tmp.root.resolve("translations/manga/2").listFiles()!!.single {
+            it.listFiles().orEmpty().any { file -> file.name.startsWith(hashOf("/d")) }
+        }
+        FakeSafProvider.listingFault = { parent -> ChildListingFault.Loading.takeIf { parent == target } }
+
+        val carried = folder().move(listOf(chapter to moved))
+
+        carried shouldBe false
+    }
+
     private companion object {
         val WRITES = setOf("createDocument", "renameDocument")
+
+        fun hashOf(address: String) = Hash.sha256(address).take(16)
     }
 
     @Test
     fun `deleting many of a series' chapters lists its folder no more often than deleting one`() = runTest {
         FakeSafProvider.install(context, tmp.root)
         val folder = folder()
-        val storage = TranslationStorage(mockk(), folder)
+        val storage = TranslationStorage(mockk(relaxed = true), folder, NoPendingCarries)
         val one = listOf(TranslatedChapter(EntryId.Manga(1), 10, "2", "A", "C", "/a/1"))
         val three = (1..3).map { TranslatedChapter(EntryId.Manga(1), 20L + it, "2", "B", "C$it", "/b/$it") }
         (one + three).forEach {
@@ -250,9 +387,9 @@ class TranslationFolderSafTest {
             null
         }
 
-        storage.delete(one)
+        val _ = storage.forget(one) {}
         val forOne = listings
-        storage.delete(three)
+        val _ = storage.forget(three) {}
 
         listings - forOne shouldBe forOne
     }

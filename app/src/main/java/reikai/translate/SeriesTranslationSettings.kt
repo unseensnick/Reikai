@@ -10,14 +10,12 @@ import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository
-import java.util.concurrent.ConcurrentHashMap
+import reikai.domain.translate.EntryTranslationSettingsRepository.Companion.RETIRED
 
 /**
- * A series' own translation settings, for either content type, so every rule that reads them asks one place. Its
- * epochs are kept in its storage folder too, the copy that outlives Clear database or a reinstall beside the files
- * they key. The two are matched up key by key, the folder's epoch winning, except while the database marks the folder
- * behind: from before the database's epochs change until the folder holds them, so a crash or a failed folder write
- * between the two never lets an older epoch in the folder win back.
+ * A series' own translation settings, for either content type, so every rule that reads them asks one place. Answers
+ * are keyed by what was sent, so a plan reads no epoch; the epochs the database and the storage folder still hold
+ * only find answers keyed before that ([legacyEpochs]), and nothing writes them but a restore and a retirement.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -26,92 +24,73 @@ class SeriesTranslationSettings(
     private val files: TranslationFiles,
     private val transactions: Transactions,
 ) {
-    // Series whose folder copy was read and matched this run; one that could not be read is asked again next time
-    private val synced = ConcurrentHashMap.newKeySet<EntryId>()
-
     /** A series whose settings a restore or a carry filled, once committed, which an open reader translates again for. */
     val restored: Flow<EntryId> = settings.restored.map { (type, id) -> EntryId.of(type, id) }
 
-    /** The settings as the database holds them, for a reader that needs no epoch. */
+    /** The settings as the database holds them. */
     suspend fun of(series: EntryId): EntryTranslationSettings? =
         settings.settingsOf(series.storedType, listOf(series.rawId))[series.rawId]
 
     /**
-     * [of], once its epochs and [owner]'s folder copy have been matched up this run, for whatever keys a unit or a page,
-     * with the [stamp] taken as they were read; [Matched.FolderUnreadable] while that copy cannot be read, since its
-     * epochs may differ from the database's.
+     * What a plan of [owner] reads, the [stamp] taken first, so a forget after it ends everything the plan keeps;
+     * [Matched.FolderUnreadable] while the folder's old epochs cannot be read ([legacyEpochs]).
      */
-    suspend fun matched(owner: TranslatedSeries, stamp: () -> Long): Matched {
-        val series = owner.series
-        // By what the sync read, never [synced] again, which a restore meanwhile may have emptied
-        if (series !in synced && !sync(owner, change = null).read) return Matched.FolderUnreadable
-        // Under the writer a renewal takes, so the stamp is ordered with the epochs it reads: one taken before a
-        // renewal's read the old ones
-        return transactions.run {
-            val taken = stamp()
-            Matched.Read(of(series), taken)
-        }
+    suspend fun matched(owner: TranslatedSeries, stamp: suspend () -> Long): Matched {
+        val taken = stamp()
+        val legacy = legacyEpochs(owner) ?: return Matched.FolderUnreadable
+        return Matched.Read(of(owner.series), taken, legacy)
     }
 
     sealed interface Matched {
-        data class Read(val settings: EntryTranslationSettings?, val stamp: Long) : Matched
+        data class Read(val settings: EntryTranslationSettings?, val stamp: Long, val legacy: SeriesEpochs) : Matched
 
         data object FolderUnreadable : Matched
     }
 
     /**
-     * A new epoch for [owner], so every unit of it misses, [renewed] told while the database's writer is still held;
-     * true once its folder holds it too.
+     * The epochs [owner]'s answers were keyed under before keys were made from what is sent, as a plan matched the two
+     * copies then: the folder's, unless the database marks it behind; null while the folder's copy cannot be read,
+     * since what was paid for under it cannot be told. A retired epoch ([RETIRED]) is left out, and with it the lookup.
      */
-    suspend fun renewEpoch(owner: TranslatedSeries, renewed: () -> () -> Unit): Boolean = renewing(owner, renewed) {
-        val _ = settings.renewEpoch(owner.series.storedType, owner.series.rawId)
+    suspend fun legacyEpochs(owner: TranslatedSeries): SeriesEpochs? {
+        val series = owner.series
+        val kept = files.readEpochs(owner) ?: return null
+        val own = of(series)
+        val held = SeriesEpochs(own?.epoch, own?.chapterEpochs.orEmpty())
+        val matched = if (settings.isFolderBehind(series.storedType, series.rawId)) held over kept else kept over held
+        // The database owns where a moved chapter was keyed; nothing clears an address, so the folder's copy fills one the
+        // database lost, while its old epoch speaks only for a chapter the database has no row of, as a retirement is the
+        // database's alone
+        val rows = held.chapters.keys + own?.chapterKeyedAs.orEmpty().keys + own?.chapterKeyedEpochs.orEmpty().keys
+        val keyedAs = kept.keyedAs + own?.chapterKeyedAs.orEmpty()
+        val keyedEpochs = own?.chapterKeyedEpochs.orEmpty() + kept.keyedEpochs.filterKeys { it !in rows }
+        // A retirement is the database's alone, so it wins over the folder's copy
+        if (held.epoch == RETIRED) return SeriesEpochs(RETIRED, keyedAs = keyedAs, keyedEpochs = keyedEpochs)
+        return matched.copy(
+            chapters = matched.chapters + held.chapters.filterValues { it == RETIRED },
+            keyedAs = keyedAs,
+            keyedEpochs = keyedEpochs,
+        )
     }
 
     /**
-     * A new epoch for each of [owner]'s chapters at [urls], so every unit of theirs misses, [renewed] told while the
-     * database's writer is still held; true once its folder holds them too.
+     * Ends the lookup of [owner]'s answers keyed before keys were made from what is sent, the whole series' when [urls]
+     * is null: Delete translation, where only the cache may still hold such an answer.
      */
-    suspend fun renewChapterEpochs(
-        owner: TranslatedSeries,
-        urls: Collection<String>,
-        renewed: () -> () -> Unit,
-    ): Boolean = renewing(owner, renewed) {
-        settings.renewChapterEpochs(owner.series.storedType, owner.series.rawId, urls)
-    }
-
-    // [renewed] answers how to take the renewal back, done when the transaction fails: nothing renews inside another
-    // transaction, so a rollback always reaches here as a throw
-    private suspend fun renewing(
-        owner: TranslatedSeries,
-        renewed: () -> () -> Unit,
-        change: suspend () -> Unit,
-    ): Boolean {
-        var undo: (() -> Unit)? = null
-        try {
-            return sync(owner) {
-                change()
-                undo = renewed()
-            }.held
-        } catch (e: Throwable) {
-            undo?.invoke()
-            throw e
-        }
-    }
+    suspend fun retire(series: EntryId, urls: Collection<String>?) =
+        settings.retireEpochs(series.storedType, series.rawId, urls)
 
     /**
      * Fills what [owner] has not set from a backup's [restored] settings. Its epochs come back only for a series with
      * no database row here, and only where the folder keeps nothing of it, or keeps files with no epochs of its own
      * while the backup's [folderBehind] says its epochs were newer than its folder's (a renewal the folder never took),
-     * then marked behind so the next read writes them there. A folder's own epochs always win: they key what it keeps,
-     * and epochs are random, so a backup's cannot be told newer.
+     * then marked behind so [legacyEpochs] reads them over the folder's. A folder's own epochs always win: they key
+     * what it keeps, and epochs are random, so a backup's cannot be told newer.
      */
     suspend fun restore(owner: TranslatedSeries, restored: EntryTranslationSettings, folderBehind: Boolean) {
         val type = owner.series.storedType
         val id = owner.series.rawId
-        // Under the writer, so a translation of the series meanwhile cannot key units the epochs then replace
         transactions.run {
-            // Before the write, whose commit announces the series: a reader replanning then matches it again
-            synced -= owner.series
             val fillsEpochs = of(owner.series) == null && when (files.keepsSeries(owner)) {
                 KeptSeries.NOTHING -> true
                 KeptSeries.NO_EPOCHS -> folderBehind
@@ -126,47 +105,23 @@ class SeriesTranslationSettings(
         }
     }
 
-    // Under the folder's lock: the two copies matched up, then [change] made to the database with the folder marked
-    // behind, then the folder written; the mark is cleared only once the folder holds what the database does. The
-    // database's writer is taken before the lock, the one order every caller takes them in, or two wait on each other
-    private suspend fun sync(owner: TranslatedSeries, change: (suspend () -> Unit)?): Synced = transactions.run {
-        val series = owner.series
-        val type = series.storedType
-        var owed = false
-        var read = false
-        var held = false
-        val written: suspend () -> Unit = {
-            held = true
-            if (owed) settings.setFolderBehind(type, series.rawId, false)
-        }
-        files.updateEpochs(owner, written) { kept ->
-            if (kept != null) {
-                val held = epochsOf(series)
-                owed = settings.isFolderBehind(type, series.rawId)
-                val matched = if (owed) held over kept else kept over held
-                if (matched != held) settings.setEpochs(type, series.rawId, matched.epoch, matched.chapters)
-                synced += series
-                read = true
-            }
-            if (change != null) {
-                settings.setFolderBehind(type, series.rawId, true)
-                owed = true
-                change()
-            }
-            if (kept == null) null else epochsOf(series)
-        }
-        Synced(read, held)
-    }
-
-    /** Whether a sync could read the folder's copy, and whether the folder then held what the database does. */
-    private class Synced(val read: Boolean, val held: Boolean)
-
     // This side's epoch and chapter epochs where it has them, [other]'s where it has none
     private infix fun SeriesEpochs.over(other: SeriesEpochs) = SeriesEpochs(
         epoch ?: other.epoch,
         other.chapters + chapters,
     )
 
-    private suspend fun epochsOf(series: EntryId): SeriesEpochs =
-        of(series).let { SeriesEpochs(it?.epoch, it?.chapterEpochs.orEmpty()) }
+    companion object {
+        /**
+         * The epoch [chapterUrl]'s answers were keyed under in [epochs], as a plan built it then; null where its lookup
+         * was retired.
+         */
+        fun legacyEpochOf(epochs: SeriesEpochs, chapterUrl: String): String? {
+            // A chapter a local move carried in keeps the epoch it was keyed under where it came from, whatever its new
+            // series' own; a retirement since marks that one too
+            epochs.keyedEpochs[chapterUrl]?.let { return it.takeIf { epoch -> epoch != RETIRED } }
+            if (epochs.epoch == RETIRED) return null
+            return EntryTranslationSettingsRepository.legacyEpochOf(epochs.epoch, epochs.chapters[chapterUrl])
+        }
+    }
 }

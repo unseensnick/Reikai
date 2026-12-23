@@ -31,10 +31,10 @@ class ChapterNameTranslation(
     ): String? {
         val global = planning.global()
         val selected = global.engine ?: return null
-        val name = chapter.chapterName
+        val name = chapter.nameLine
         if (!global.isOn || name.isBlank() || ChapterTranslationService.sameLanguage(from, to)) return null
         if (TranslationPlanning.notReady(selected.engine, from, to) != null) return null
-        // A folder whose epochs cannot be read may key the name another way, so it is not paid for now
+        // A folder whose old epochs cannot be read may hold the name under them, so it is not paid for now
         val matched =
             seriesSettings.matched(chapter.owner, storage::planStamp) as? SeriesTranslationSettings.Matched.Read
                 ?: return null
@@ -46,6 +46,7 @@ class ChapterNameTranslation(
                 name,
             ),
             from, to, own, prompt, false,
+            legacy = matched.legacy,
             nameUnit = name,
         ).stamped(matched.stamp)
             .let { if (isOn) apart(it) else it }
@@ -56,12 +57,13 @@ class ChapterNameTranslation(
 
     private fun apart(spec: ChapterJobSpec): ChapterJobSpec = spec.copy(
         learnNames = false,
-        epoch = spec.epoch + NAME_EPOCH,
+        alone = true,
+        legacyEpoch = spec.legacyEpoch?.let { it + NAME_EPOCH },
         backup = spec.backup?.let(::apart),
     )
 
     private companion object {
-        // In every unit key, so a name answered beside its text is never taken for one answered alone
+        // In the old keys' epoch, which keyed a name answered alone apart from one answered beside its text
         const val NAME_EPOCH = ":name"
     }
 }

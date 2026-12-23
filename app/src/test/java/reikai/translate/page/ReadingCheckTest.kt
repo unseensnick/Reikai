@@ -9,6 +9,9 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
@@ -179,14 +182,25 @@ class ReadingCheckTest {
             TranslationStorage(
                 object : TranslationCacheRepository {
                     override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-                    override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+                    override suspend fun put(
+                        entries: Map<String, String>,
+                        chapter: CachedChapter?,
+                    ) = rows.putAll(entries)
+                    override suspend fun forget(
+                        keys: Collection<String>,
+                        chapters: Collection<CachedChapter>,
+                        series: Collection<Pair<StoredType, Long>>,
+                    ) = Unit
                     override suspend fun clear() = rows.clear()
                 },
                 mockk(relaxed = true),
+                NoPendingCarries,
             ).session(),
+            IMAGE_CHAPTER,
+            Long.MAX_VALUE,
             "reader",
-            PaidRequests(),
             null,
+            PaidRequests(),
             { true },
         ) { true },
     )

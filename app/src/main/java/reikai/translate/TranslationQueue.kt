@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -28,6 +29,8 @@ import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.engine.logTranslationFailure
 import reikai.util.mapState
 import tachiyomi.core.common.util.system.logcat
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /** A chapter in the background queue: the series it belongs to, its place in that series' reading order, and where it is. */
 @Serializable
@@ -94,9 +97,11 @@ sealed interface QueueState {
 
 /** Where the queue is kept across restarts. */
 interface TranslationQueueStore {
-    suspend fun load(): List<QueueEntry>
+    /** The saved queue, empty when there is none; null while it could not be read, so nothing may be saved over it. */
+    suspend fun load(): List<QueueEntry>?
 
-    suspend fun save(entries: List<QueueEntry>)
+    /** True once [entries] are saved whole. */
+    suspend fun save(entries: List<QueueEntry>): Boolean
 }
 
 /**
@@ -165,6 +170,10 @@ class TranslationQueue(
         entries.mapState { all -> all.values.filter { it.state is QueueState.Running }.mapTo(HashSet()) { it.key } }
 
     val paused: StateFlow<Boolean> get() = pausedFlag
+
+    /** Whether the last save of the queue failed, until one lands; it is tried again, less often each time. */
+    val notSaved: StateFlow<Boolean>
+        field = MutableStateFlow(false)
 
     /** How many chapters the current or last [run] translated whole; one removed, cleared or failed is not counted. */
     val doneInRun: StateFlow<Int>
@@ -444,7 +453,8 @@ class TranslationQueue(
             entries.value = all
             // The chapter in progress stays in the saved queue, so a run the system kills resumes it
             val now = saved(all.values)
-            if (now != before) {
+            // Not before the saved queue was read, or the save would replace a file that could not be read yet
+            if (now != before && loaded) {
                 unsaved = now
                 if (saver == null) saver = saveScope.launch { saveLatest() }
             }
@@ -459,15 +469,37 @@ class TranslationQueue(
                 if (next == null) saver = null
                 next
             } ?: return
-            store.save(latest)
+            var wait = SAVE_RETRY_FIRST
+            while (!store.save(latest)) {
+                notSaved.value = true
+                delay(wait)
+                wait = minOf(wait * 2, SAVE_RETRY_MOST)
+                // An edit meanwhile saves its own newer queue
+                if (lock.withLock { unsaved } != null) break
+            }
+            if (lock.withLock { unsaved } == null) notSaved.value = false
         }
     }
 
+    // A file that could not be read is read again at the next edit; the edits made meanwhile win over it and are saved
+    // with it once it is read
     private suspend fun load() {
         if (loaded) return
-        entries.value = saved(store.load()).associateBy { it.key }
-        nextId = entries.value.values.maxOfOrNull { it.id } ?: 0L
+        // Edits meanwhile wait unsaved, which the queue shows until the file is read and they are saved with it
+        val read = store.load() ?: run {
+            notSaved.value = true
+            return
+        }
+        val meanwhile = entries.value
+        entries.value = saved(read).associateBy { it.key } + meanwhile
+        nextId = maxOf(nextId, entries.value.values.maxOfOrNull { it.id } ?: 0L)
         loaded = true
+        if (meanwhile.isNotEmpty()) {
+            unsaved = saved(entries.value.values)
+            if (saver == null) saver = saveScope.launch { saveLatest() }
+        } else {
+            notSaved.value = false
+        }
     }
 
     private val QueueEntry.isQueued
@@ -482,6 +514,9 @@ class TranslationQueue(
     private companion object {
         // Faults that may pass on their own; any other would fail the same way again
         val RETRIED = setOf(ErrorCode.NETWORK_ERROR, ErrorCode.SERVICE_UNAVAILABLE)
+
+        val SAVE_RETRY_FIRST = 5.seconds
+        val SAVE_RETRY_MOST = 5.minutes
     }
 }
 

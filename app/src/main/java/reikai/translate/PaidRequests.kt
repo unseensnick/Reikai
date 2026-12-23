@@ -83,7 +83,7 @@ class PaidRequests {
         request: (List<String>) -> TranslationRequest,
         cached: suspend (List<Ask>) -> Map<Ask, String>,
         judge: suspend (Ask, String) -> String?,
-        store: suspend (Map<Ask, String>) -> Unit,
+        store: suspend (Map<Ask, String>) -> Boolean,
         again: (Ask, String?) -> List<Ask> = { ask, _ -> listOf(ask) },
         chapter: ChapterKey? = null,
         under: String = engine.cacheKey,
@@ -95,7 +95,7 @@ class PaidRequests {
      */
     suspend fun translate(engine: TranslationEngine, request: TranslationRequest): TranslationResult {
         val asks = request.texts.mapIndexed { i, text -> Ask(text, "${engine.cacheKey}\u0000$i\u0000$text") }
-        val asked = texts(engine, asks, { request.copy(texts = it) }, { emptyMap() }, { _, it -> it }, {})
+        val asked = texts(engine, asks, { request.copy(texts = it) }, { emptyMap() }, { _, it -> it }, { true })
         val texts = asks.map { asked.answers[it] }
         return (asked.end as? Asked.End.Failed)?.error ?: TranslationResult.Success(texts, asked.names)
     }
@@ -109,7 +109,7 @@ class PaidRequests {
         key: String,
         cached: suspend () -> String?,
         takes: (String) -> Boolean,
-        keep: suspend (String) -> Unit,
+        keep: suspend (String) -> Boolean,
         chapter: ChapterKey?,
         ask: suspend () -> String,
     ): String? {
@@ -129,8 +129,8 @@ class PaidRequests {
                         // A request the server answered and the engine then could not read still cost what it cost
                         if (returned || meter.responses > 0) record(chapter) { it.sent(meter, 1, reask = false) }
                     }
-                    if (takes(reply)) withContext(NonCancellable) { keep(reply) }
-                    answered = true
+                    // One a fence refused to keep is let go unanswered, so a waiter asks rather than read nothing
+                    answered = !takes(reply) || withContext(NonCancellable) { keep(reply) }
                     return reply
                 } finally {
                     release(own) { answered }
@@ -145,7 +145,7 @@ class PaidRequests {
      * tap always asks; null where a tap of the same engine already had it out.
      */
     suspend fun testImage(engine: ReadsImages, key: String, jpeg: ByteArray, prompt: String): String? =
-        question("$key\u0000$prompt", cached = { null }, takes = { false }, keep = {}, chapter = null) {
+        question("$key\u0000$prompt", cached = { null }, takes = { false }, keep = { false }, chapter = null) {
             engine.askAboutImage(jpeg, prompt)
         }
 
@@ -183,7 +183,7 @@ class PaidRequests {
         val request: (List<String>) -> TranslationRequest,
         val cached: suspend (List<Ask>) -> Map<Ask, String>,
         val judge: suspend (Ask, String) -> String?,
-        val store: suspend (Map<Ask, String>) -> Unit,
+        val store: suspend (Map<Ask, String>) -> Boolean,
         val again: (Ask, String?) -> List<Ask>,
         val chapter: ChapterKey?,
         val under: String,
@@ -309,11 +309,12 @@ class PaidRequests {
             }
             names += (result as TranslationResult.Success).names
             // Kept as it lands, whatever cancels the call meanwhile: a failure, a stop or a cancel after this request
-            // costs none of it, and a key is let go as answered only once its answer is kept
+            // costs none of it, and a key is let go as answered only once its answer is kept: one a fence refused (its
+            // chapter deleted or translated again meanwhile) is let go unanswered, so a waiter asks rather than read nothing
             if (landed.isNotEmpty()) {
-                withContext(NonCancellable) { store(landed) }
+                val kept = withContext(NonCancellable) { store(landed) }
                 answers += landed
-                landed.keys.forEach { owned[it.key] = true }
+                if (kept) landed.keys.forEach { owned[it.key] = true }
             }
         }
 

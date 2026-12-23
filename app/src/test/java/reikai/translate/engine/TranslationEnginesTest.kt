@@ -77,7 +77,9 @@ class TranslationEnginesTest {
     // As a chapter asks: each text as kept, and how the call ended
     private suspend fun TranslationEngine.kept(request: TranslationRequest): Pair<List<String?>, Asked.End?> {
         val asks = request.texts.map { Ask(it, it) }
-        val asked = PaidRequests().texts(this, asks, { request.copy(texts = it) }, { emptyMap() }, { _, it -> it }, {})
+        val asked = PaidRequests().texts(this, asks, {
+            request.copy(texts = it)
+        }, { emptyMap() }, { _, it -> it }, { true })
         return asks.map { asked.answers[it] } to asked.end
     }
 
@@ -776,7 +778,7 @@ class TranslationEnginesTest {
             { TranslationRequest(it, "ko", "en") },
             { emptyMap() },
             { _, answer -> answer },
-            {},
+            { true },
             chapter = chapter,
         )
 

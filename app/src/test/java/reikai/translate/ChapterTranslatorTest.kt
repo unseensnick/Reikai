@@ -27,7 +27,8 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
-import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.MemoryTranslationCache
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationFilesStub
 import reikai.translate.ChapterTranslationResult.Original
 import reikai.translate.ChapterTranslationResult.Reason
@@ -95,13 +96,6 @@ class ChapterTranslatorTest {
         }
     }
 
-    private class FakeCache : TranslationCacheRepository {
-        val rows = mutableMapOf<String, String>()
-        override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-        override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
-        override suspend fun clear() = rows.clear()
-    }
-
     private class FakeFiles : TranslationFilesStub() {
         val stored = mutableMapOf<String, String>()
         var writes = 0
@@ -127,16 +121,16 @@ class ChapterTranslatorTest {
     }
 
     private val engine = FakeEngine()
-    private val cache = FakeCache()
+    private val cache = MemoryTranslationCache()
     private val files = FakeFiles()
     private val chapter = TranslatedChapter(EntryId.Novel(1), 10, "src", "Novel", "Chapter 1", "/c1")
 
     private fun spec(units: List<String> = listOf("가", "나", "다", "라"), engine: TranslationEngine = this.engine) =
-        ChapterJobSpec(chapter, units, engine, "fake", "ko", "en", "epoch", chunkSize = 2)
+        ChapterJobSpec(chapter, units, engine, "fake", "ko", "en", chunkSize = 2)
 
     private val glossary = FakeGlossaryRepository()
 
-    private val storage = TranslationStorage(cache, files)
+    private val storage = TranslationStorage(cache, files, NoPendingCarries)
     private val paid = PaidRequests()
 
     private fun TestScope.translator() = ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, paid)
@@ -220,33 +214,114 @@ class ChapterTranslatorTest {
         val result = async { translator.translate(spec(), always) }
         runCurrent()
 
-        translator.stop(listOf(chapter.key))
+        translator.stop { it.key == chapter.key }
         engine.gate?.complete(Unit)
 
         result.await().translations shouldBe emptyMap()
         (engine.requests.size to cache.rows.size + files.stored.size) shouldBe (1 to 0)
     }
 
+    // A local move discards nothing: the chunk already on its way is kept for its text, though no more is sent
     @Test
-    fun `a job whose chapter is renewed mid-chunk files nothing of the old epoch`() = runTest {
+    fun `a job stopped as its chapter is carried away keeps the answer already on its way`() = runTest {
         val translator = translator()
         engine.gate = CompletableDeferred()
-        val result = async { translator.translate(spec().stamped(storage.planStamp()), always) }
+        val result = async { translator.translate(spec(), always) }
         runCurrent()
 
-        storage.renewed(listOf(chapter))
+        translator.stopCarried { it.key == chapter.key }
         engine.gate?.complete(Unit)
         val _ = result.await()
 
-        // Paid for, they stay in the cache, which files them again for a plan under the new epoch
-        (files.writes to cache.rows.size) shouldBe (0 to 4)
+        (engine.requests.size to cache.rows.isNotEmpty()) shouldBe (1 to true)
+    }
+
+    // Answers are keyed by what was sent, so one kept anywhere, the cache included, would be found again; a chapter's
+    // name asked alone is a job of its own, which a forget ends as well
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["its text", "its name asked alone"])
+    fun `a job whose chapter is forgotten mid-chunk keeps nothing it was answered`(job: String) = runTest {
+        val translator = translator()
+        engine.gate = CompletableDeferred()
+        val planned = if (job == "its text") spec() else spec(listOf("가")).copy(nameUnit = "가", alone = true)
+        val result = async { translator.translate(planned.stamped(storage.planStamp()), always) }
+        runCurrent()
+
+        val _ = storage.forget(listOf(chapter)) {}
+        engine.gate?.complete(Unit)
+        val _ = result.await()
+
+        (files.writes to cache.rows.size) shouldBe (0 to 0)
+    }
+
+    // Keys no longer change with Translate again, so a plan after it has the job key of the job it stopped
+    @Test
+    fun `a caller planning after a forget starts its own job rather than join the one stopped`() = runTest {
+        val translator = translator()
+        engine.gate = CompletableDeferred()
+        val stale = async { translator.translate(spec().stamped(storage.planStamp()), always) }
+        runCurrent()
+        val _ = storage.forget(listOf(chapter)) { translator.stop { it.key == chapter.key } }
+        val fresh = async { translator.translate(spec().stamped(storage.planStamp()), always) }
+        runCurrent()
+
+        engine.gate?.complete(Unit)
+        val _ = stale.await()
+
+        fresh.await().shouldBeInstanceOf<Translated>()
+    }
+
+    // Answers stored under the keys made before keys were made from what is sent hold no text, so they are found by
+    // their old key and filed under the new one: nothing paid for is asked again, and the next read needs no old key
+    @ParameterizedTest(name = "stored in {0}")
+    @ValueSource(strings = ["its file", "the cache"])
+    fun `an answer stored under its old key is found and filed under its new one`(where: String) = runTest {
+        val old = spec().copy(legacyEpoch = "e/c")
+        val stored = old.units.associate { ChapterTranslator.legacyKey(old, it)!! to "old $it" }
+        if (where == "its file") files.stored += stored else cache.rows += stored
+
+        val result = translator().translate(old, always)
+
+        engine.requests shouldBe emptyList()
+        result.translations shouldBe old.units.associateWith { "old $it" }
+        files.stored.filterKeys { it !in stored } shouldBe
+            old.units.associate { ChapterTranslator.unitKey(old, it) to "old $it" }
+        cache.rows.filterKeys { it !in stored }.keys shouldBe
+            old.units.map { ChapterTranslator.unitKey(old, it) }.toSet()
+    }
+
+    // A name was keyed as the source wrote it before it was sent as a line of the chapter's text
+    @Test
+    fun `a name stored under its old key with stray spaces is found, not asked again`() = runTest {
+        val named = chapter.copy(chapterName = " Chapter  1 ")
+        val old = spec(
+            units = listOf(named.nameLine),
+        ).copy(chapter = named, legacyEpoch = "e", nameUnit = named.nameLine)
+        files.stored += ChapterTranslator.legacyKey(old, named.chapterName)!! to "Old name"
+
+        val result = translator().translate(old, always)
+
+        engine.requests shouldBe emptyList()
+        result.translations shouldBe mapOf(named.nameLine to "Old name")
+    }
+
+    // Under another epoch, or one Translate again retired (no lookup at all), the old answer is not this chapter's now
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["another epoch", "retired"])
+    fun `an answer under an old key the chapter no longer has is not found`(case: String) = runTest {
+        val then = spec().copy(legacyEpoch = "e")
+        files.stored += then.units.associate { ChapterTranslator.legacyKey(then, it)!! to "old $it" }
+
+        val _ = translator().translate(then.copy(legacyEpoch = "e/c".takeIf { case == "another epoch" }), always)
+
+        engine.requests.flatten() shouldBe then.units
     }
 
     @Test
-    fun `a backup job from a plan begun before a renewal files nothing of the old epoch either`() = runTest {
+    fun `a backup job from a plan begun before a forget files nothing either`() = runTest {
         engine.fail = true
         val stale = withBackup().stamped(storage.planStamp())
-        storage.renewed(listOf(chapter))
+        val _ = storage.forget(listOf(chapter)) {}
 
         val _ = translator().translate(stale, always)
 
@@ -454,7 +529,7 @@ class ChapterTranslatorTest {
     fun `a backup stopped as its chapter is deleted files nothing it was sent`() = runTest {
         engine.fail = true
         val translator = translator()
-        backupEngine.onRequest = { if (backupEngine.requests.size == 2) translator.stop(listOf(chapter.key)) }
+        backupEngine.onRequest = { if (backupEngine.requests.size == 2) translator.stop { it.key == chapter.key } }
 
         val _ = translator.translate(withBackup(), always)
 
@@ -544,6 +619,18 @@ class ChapterTranslatorTest {
         engine.requests.shouldBeEmpty()
     }
 
+    // A row another chapter stored again for the same text (its Translate again, a re-filing after the cache lost the
+    // row) never hides the answer this chapter kept in its own file
+    @Test
+    fun `a chapter's own file entry wins over a cache row stored for the same text`() = runTest {
+        cache.rows[ChapterTranslator.unitKey(spec(), "가")] = "Sibling's"
+        files.stored[ChapterTranslator.unitKey(spec(), "가")] = "Own"
+
+        val result = translator().translate(spec(), TranslationCaller(Consent.KeptOnly) { true })
+
+        result.translations["가"] shouldBe "Own"
+    }
+
     @Test
     fun `a stored chapter whose name was never translated is still served whole`() = runTest {
         val units = listOf("가", "나", chapter.chapterName)
@@ -593,7 +680,8 @@ class ChapterTranslatorTest {
         clear.join()
         val _ = job.await()
 
-        (cache.rows.keys + files.stored.keys) shouldNotContain old
+        // Read once the clear is done, the unit is asked afresh, and only the engine's new answer is under its key
+        listOf(cache.rows[old], files.stored[old]) shouldNotContain "A"
     }
 
     @Test
@@ -774,7 +862,7 @@ class ChapterTranslatorTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["engine", "prompt", "from", "to", "epoch", "user term", "series", "type", "text"])
+    @ValueSource(strings = ["engine", "prompt", "from", "to", "user term", "asked alone", "text"])
     fun `a unit's cache key misses on each part that decides its answer`(part: String) {
         // Two characters, the shortest term the swap applies, so it is in the unit's key
         val base = spec().copy(terms = listOf(GlossaryTerm("가나", "A")))
@@ -783,10 +871,8 @@ class ChapterTranslatorTest {
             "prompt" -> base.copy(prompt = "Be terse")
             "from" -> base.copy(from = "ja")
             "to" -> base.copy(to = "de")
-            "epoch" -> base.copy(epoch = "renewed")
             "user term" -> base.copy(terms = listOf(GlossaryTerm("가나", "Ga")))
-            "series" -> base.copy(chapter = base.chapter.copy(seriesUrl = "/another-novel"))
-            "type" -> base.copy(chapter = base.chapter.copy(series = EntryId.Manga(1)))
+            "asked alone" -> base.copy(alone = true)
             else -> base
         }
         val text = if (part == "text") "가나다" else "가나"
@@ -800,6 +886,121 @@ class ChapterTranslatorTest {
 
         ChapterTranslator.unitKey(base.copy(terms = listOf(GlossaryTerm("가", "A", learned = true))), "가") shouldBe
             ChapterTranslator.unitKey(base, "가")
+    }
+
+    // "Kim" is never swapped inside "Kim Dokja", so the unit goes out byte for byte the same after the edit
+    @Test
+    fun `an edit to a term met only inside a longer one keeps the unit's and the job's keys`() {
+        val units = listOf("Kim Dokja smiled.")
+        val base = spec(
+            units,
+        ).copy(from = "en", terms = listOf(GlossaryTerm("Kim", "Gim"), GlossaryTerm("Kim Dokja", "Kim Dokja")))
+        val edited = base.copy(terms = listOf(GlossaryTerm("Kim", "Ghim"), GlossaryTerm("Kim Dokja", "Kim Dokja")))
+
+        ChapterTranslator.unitKey(edited, units.single()) shouldBe ChapterTranslator.unitKey(base, units.single())
+        edited.jobKey shouldBe base.jobKey
+    }
+
+    @Test
+    fun `a job with no units is still keyed by its engine`() {
+        spec(emptyList()).copy(engineKey = "other").jobKey shouldNotBe spec(emptyList()).jobKey
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["engine", "prompt", "from", "to", "user term", "chapter", "text"])
+    fun `a job's key misses on each part that misses a unit's key`(part: String) {
+        val base = spec(listOf("가나")).copy(terms = listOf(GlossaryTerm("가나", "A")))
+        val changed = when (part) {
+            "engine" -> base.copy(engineKey = "other")
+            "prompt" -> base.copy(prompt = "Be terse")
+            "from" -> base.copy(from = "ja")
+            "to" -> base.copy(to = "de")
+            "user term" -> base.copy(terms = listOf(GlossaryTerm("가나", "Ga")))
+            "chapter" -> base.copy(chapter = base.chapter.copy(chapterId = 99L))
+            else -> base.copy(units = listOf("가나다"))
+        }
+
+        changed.jobKey shouldNotBe base.jobKey
+    }
+
+    // An answer follows its text wherever its chapter moves, and nothing renews it: Translate again deletes it
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["series address", "source", "content type", "chapter", "old epoch"])
+    fun `a unit's key names no series, chapter or epoch`(part: String) {
+        val base = spec().copy(terms = listOf(GlossaryTerm("가나", "A")))
+        val changed = when (part) {
+            "series address" -> base.copy(chapter = base.chapter.copy(seriesUrl = "/another-novel"))
+            "source" -> base.copy(chapter = base.chapter.copy(source = "other"))
+            "content type" -> base.copy(chapter = base.chapter.copy(series = EntryId.Manga(1)))
+            "chapter" -> base.copy(chapter = base.chapter.copy(chapterId = 99L, chapterUrl = "/other"))
+            else -> base.copy(legacyEpoch = "renewed")
+        }
+
+        ChapterTranslator.unitKey(changed, "가나") shouldBe ChapterTranslator.unitKey(base, "가나")
+    }
+
+    // The keys answers paid for before keys were made from what is sent are stored under, which are looked up once
+    @Test
+    fun `a unit's old key is the one its answers were stored under before`() {
+        val spec = spec().copy(
+            prompt = "Be terse",
+            terms = listOf(GlossaryTerm("가나", "A"), GlossaryTerm("나다", "B")),
+            legacyEpoch = "epoch",
+        )
+        val stored = listOf(
+            "NOVELS", "src", "Novel", "fake", Hash.sha256("Be terse"), TranslationSegments.VERSION.toString(), "ko",
+            "en", Hash.sha256("가나 라"), "가나\u0002A", "epoch",
+        ).joinToString("\u0000")
+
+        ChapterTranslator.legacyKey(spec, "가나 라") shouldBe Hash.sha256(stored)
+    }
+
+    // A prompted engine is sent the user's terms a unit holds, swapped or not, so an edit to one changes what is sent
+    @ParameterizedTest(name = "prompted {0}")
+    @CsvSource("true, false", "false, true")
+    fun `an edit to a term met only inside a longer one re-asks only an engine it is listed to`(
+        prompted: Boolean,
+        kept: Boolean,
+    ) {
+        engine.takesPrompt = prompted
+        val units = listOf("Kim Dokja smiled.")
+        val base = spec(units)
+            .copy(from = "en", terms = listOf(GlossaryTerm("Kim", "Gim"), GlossaryTerm("Kim Dokja", "Kim Dokja")))
+        val edited = base.copy(terms = listOf(GlossaryTerm("Kim", "Ghim"), GlossaryTerm("Kim Dokja", "Kim Dokja")))
+
+        (ChapterTranslator.unitKey(edited, units.single()) == ChapterTranslator.unitKey(base, units.single())) shouldBe
+            kept
+    }
+
+    // Every field of the request is either in a unit's key or named here as deciding no answer, so a field added to
+    // the request cannot be sent without a decision on whether it keys an answer
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "texts, true",
+        "from, true",
+        "to, true",
+        "prompt, true",
+        "terms, true",
+        "context, false",
+        "learnNames, false",
+    )
+    fun `a unit's key reads each field of the request it is sent in`(field: String, keys: Boolean) {
+        val base = TranslationRequest(listOf("가나"), "ko", "en", prompt = "p", terms = listOf("가나" to "A"))
+        val changed = when (field) {
+            "texts" -> base.copy(texts = listOf("가다"))
+            "from" -> base.copy(from = "ja")
+            "to" -> base.copy(to = "de")
+            "prompt" -> base.copy(prompt = "q")
+            "terms" -> base.copy(terms = listOf("가나" to "B"))
+            "context" -> base.copy(context = listOf(ContextUnit("앞", "Before")))
+            else -> base.copy(learnNames = true)
+        }
+        val swap = GlossarySwap.of("가나", emptyList(), spacedSource = false)
+        fun keyOf(request: TranslationRequest) = ChapterTranslator.answerKey("e", request, swap, emptySet(), false)
+
+        TranslationRequest::class.java.declaredFields.filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+            .map { it.name }.toSet() shouldBe REQUEST_FIELDS
+        (keyOf(changed) != keyOf(base)) shouldBe keys
     }
 
     @Test
@@ -820,6 +1021,30 @@ class ChapterTranslatorTest {
         val _ = translator().translate(spec(), TranslationCaller(Consent.FREE) { wanted })
 
         files.stored.keys shouldContainAll listOf("가", "나").map { ChapterTranslator.unitKey(spec(), it) }
+    }
+
+    // An engine reading a names list may be sent a series' learned names, which stay out of the key, so its answers
+    // are kept apart by series (ruled); a moved chapter stays keyed by the series it first left; an engine reading no
+    // names list shares an answer between series
+    @ParameterizedTest(name = "names read {0}: {1}")
+    @CsvSource(
+        "true,  another series,              false",
+        "true,  moved here from this series, true",
+        "false, another series,              true",
+    )
+    fun `an answer is kept apart by series exactly where its engine reads names`(
+        readsNames: Boolean,
+        asked: String,
+        shared: Boolean,
+    ) {
+        engine.takesPrompt = readsNames
+        val other = TranslatedSeries(EntryId.Novel(2), "src", "Other").chapter(11, "Chapter 1", "/c1")
+        val askedFor = when (asked) {
+            "another series" -> spec().copy(chapter = other)
+            else -> spec().copy(chapter = other, keyedAs = chapter.seriesUrl)
+        }
+
+        (ChapterTranslator.unitKey(askedFor, "가") == ChapterTranslator.unitKey(spec(), "가")) shouldBe shared
     }
 
     @Test
@@ -874,5 +1099,7 @@ class ChapterTranslatorTest {
     companion object {
         @JvmStatic
         fun consents() = listOf(Consent.FREE, Consent.KeptOnly)
+
+        val REQUEST_FIELDS = setOf("texts", "from", "to", "prompt", "terms", "context", "learnNames")
     }
 }

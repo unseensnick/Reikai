@@ -214,7 +214,7 @@ internal class MangaCombineWorld(context: Context) : CombineWorld(StoredType.MAN
             downloadManager = mockk(relaxed = true),
             seriesLocks = locks,
         )
-        val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository)
+        val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository) { _, _ -> true }
         import = LocalImport(
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
@@ -370,7 +370,7 @@ internal class NovelCombineWorld(context: Context) : CombineWorld(StoredType.NOV
                 manualFetch = true,
             )
         }
-        val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository)
+        val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository) { _, _ -> true }
         import = LocalImport(
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,

@@ -67,16 +67,15 @@ class TranslationActions(
     ): Int {
         if (picked.isEmpty()) return 0
         subject(type).switchOn(members)
-        // A source chip's reader opens the row's own copy, so it is queued as itself
-        val queued = if (scope == MergeScope.Group) subject(type).translatedAs(picked) else picked
+        val queued = translatedIn(type, picked, scope)
         return queued.groupBy { it.seriesId }.entries.sumOf { (seriesId, own) ->
             queue.enqueue(EntryId.of(type, seriesId), own.map { it.id to it.sourceOrder }, tap = true, agreed)
         }
     }
 
     /**
-     * Queues [picked] to be translated anew. A new epoch makes every kept answer miss, so only units files no key reaches
-     * are deleted first, and a page's file is replaced only once its new one is whole, so a failed run loses nothing.
+     * Queues [picked] to be translated anew, their stored answers deleted first: answers are keyed by what was sent, so
+     * one left stored would be found again rather than asked for.
      */
     suspend fun translateAgain(
         type: StoredType,
@@ -102,10 +101,16 @@ class TranslationActions(
         return service.forgetTranslated(locate(type, chapters))
     }
 
-    // A row and the copy it is translated as in [scope], which may differ, since a translation may be kept under either;
-    // a source chip reaches only its own rows, never another source's translation
+    /**
+     * Each of [picked] as a reader in [scope] opens it, which is where its translation is kept: what Translate queues
+     * and Export translated pages writes. A source chip's reader opens the row's own copy, so there it is itself.
+     */
+    suspend fun translatedIn(type: StoredType, picked: List<PickedChapter>, scope: MergeScope): List<PickedChapter> =
+        if (scope == MergeScope.Group) subject(type).translatedAs(picked) else picked
+
+    // A row and the copy it is translated as in [scope], which may differ, since a translation may be kept under either
     private suspend fun withCopies(type: StoredType, picked: List<PickedChapter>, scope: MergeScope) =
-        if (scope == MergeScope.Group) (picked + subject(type).translatedAs(picked)).distinctBy { it.id } else picked
+        (picked + translatedIn(type, picked, scope)).distinctBy { it.id }
 
     private fun subject(type: StoredType) = subjects.getValue(type)
 

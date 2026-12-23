@@ -8,15 +8,17 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.db.PassThroughTransactions
-import reikai.domain.db.Transactions
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.translate.EntryTranslationSettings
+import reikai.domain.translate.EntryTranslationSettingsRepository.Companion.RETIRED
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
-import reikai.domain.translate.TranslationFilesStub
 
-/** A series' epochs, kept in its storage folder as well as the database, which loses them first. */
+/**
+ * A series' epochs from before answers were keyed by what was sent, which only find those answers: read from its
+ * storage folder and the database as a plan matched them then, and written by nothing but a restore and a retirement.
+ */
 class SeriesTranslationSettingsTest {
 
     private val owner = TranslatedSeries(EntryId.Manga(1), "src", "/s")
@@ -24,159 +26,69 @@ class SeriesTranslationSettingsTest {
     private val folder = FakeEpochFiles()
     private val settings = SeriesTranslationSettings(database, folder, PassThroughTransactions)
 
-    private suspend fun SeriesTranslationSettings.read(owner: TranslatedSeries) =
-        (matched(owner) { 0 } as SeriesTranslationSettings.Matched.Read).settings
+    private suspend fun SeriesTranslationSettings.read(owner: TranslatedSeries) = legacyEpochs(owner)
 
-    @Test
-    fun `a series whose database lost its epochs takes them back from its folder`() = runTest {
-        folder.kept[owner] = SeriesEpochs("series", mapOf("/c" to "chapter"))
+    // The folder's copy keyed what it keeps, so it wins, unless a restore marked it behind the database's
+    @ParameterizedTest(name = "folder {0}, database {1}, behind {2}: {3}")
+    @CsvSource(
+        "folder, , false, folder",
+        "folder, database, false, folder",
+        "folder, database, true, database",
+        ", database, false, database",
+        ", database, true, database",
+        ", , false, ",
+    )
+    fun `the old epochs are the folder's unless the database marks it behind`(
+        inFolder: String?,
+        inDatabase: String?,
+        behind: Boolean,
+        epoch: String?,
+    ) = runTest {
+        folder.kept[owner] = SeriesEpochs(inFolder)
+        inDatabase?.let {
+            database.stored(owner.series.storedType)[owner.series.rawId] =
+                EntryTranslationSettings(epoch = it)
+        }
+        if (behind) database.behind += owner.series.storedType to owner.series.rawId
 
-        val read = settings.read(owner)
-
-        (read?.epoch to read?.chapterEpochs) shouldBe ("series" to mapOf("/c" to "chapter"))
-        settings.of(owner.series)?.epoch shouldBe "series"
+        settings.read(owner)?.epoch shouldBe epoch
     }
 
     @Test
-    fun `a folder that could not be read is asked again next time`() = runTest {
+    fun `a folder that cannot be read answers no old epochs, so nothing is paid for under them`() = runTest {
         folder.kept[owner] = null
-        val first = settings.matched(owner) { 0 }
-        folder.kept[owner] = SeriesEpochs("series")
 
-        val second = settings.read(owner)?.epoch
-
-        (first to second) shouldBe (SeriesTranslationSettings.Matched.FolderUnreadable to "series")
+        settings.matched(owner) { 0 } shouldBe SeriesTranslationSettings.Matched.FolderUnreadable
     }
 
+    // C36, U221, U222's class: a plan used to copy epochs between the two owners inside a transaction
     @Test
-    fun `epochs only the database holds are written to a folder keeping none`() = runTest {
-        val epoch = database.renewEpoch(owner.series.storedType, owner.series.rawId)
-
-        val _ = settings.read(owner)
-
-        folder.kept[owner] shouldBe SeriesEpochs(epoch)
-    }
-
-    @Test
-    fun `a chapter forgotten before the database was filled keeps the folder's other epochs on both`() = runTest {
+    fun `a plan writes no epoch to either copy`() = runTest {
         folder.kept[owner] = SeriesEpochs("series", mapOf("/c" to "chapter"))
 
-        val _ = settings.renewChapterEpochs(owner, listOf("/d")) { {} }
+        val _ = settings.matched(owner) { 0 }
 
-        val kept = folder.kept.getValue(owner)!!
-        (kept.epoch to kept.chapters.keys) shouldBe ("series" to setOf("/c", "/d"))
-        settings.of(owner.series)?.chapterEpochs shouldBe kept.chapters
+        (database.stored(owner.series.storedType) to database.behind) shouldBe
+            (emptyMap<Long, Any>() to emptySet<Any>())
+        folder.kept[owner] shouldBe SeriesEpochs("series", mapOf("/c" to "chapter"))
     }
 
-    @Test
-    fun `a renew the folder could not take wins on the next read, and the folder takes it then`() = runTest {
-        folder.kept[owner] = SeriesEpochs("old")
-        val _ = settings.read(owner)
-        folder.failsWrites = true
-        val _ = settings.renewEpoch(owner) { {} }
-        val renewed = database.stored(owner.series.storedType).getValue(owner.series.rawId).epoch
-        folder.failsWrites = false
+    // Translate again and Delete translation end the old lookup in the database, which the folder's copy cannot undo
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("series, , ", "chapter /c, series, series/d", "chapter /d, series, ")
+    fun `a retired epoch looks nothing up, though the folder still holds it`(
+        retired: String,
+        seriesLooks: String?,
+        otherLooks: String?,
+    ) = runTest {
+        folder.kept[owner] = SeriesEpochs("series", mapOf("/c" to "c", "/d" to "d"))
 
-        val restarted = SeriesTranslationSettings(database, folder, PassThroughTransactions)
+        settings.retire(owner.series, if (retired == "series") null else listOf(retired.removePrefix("chapter ")))
+        val read = settings.read(owner)!!
 
-        restarted.read(owner)?.epoch shouldBe renewed
-        folder.kept[owner] shouldBe SeriesEpochs(renewed)
-        database.behind shouldBe emptySet()
-    }
-
-    @Test
-    fun `a folder holding another epoch wins over the database while nothing marks it behind`() = runTest {
-        database.setEpochs(owner.series.storedType, owner.series.rawId, "mine", mapOf("/a" to "mine", "/b" to "mine"))
-        folder.kept[owner] = SeriesEpochs("theirs", mapOf("/a" to "theirs", "/c" to "theirs"))
-
-        val read = settings.read(owner)
-
-        (read?.epoch to read?.chapterEpochs) shouldBe
-            ("theirs" to mapOf("/a" to "theirs", "/b" to "mine", "/c" to "theirs"))
-        folder.kept[owner] shouldBe SeriesEpochs(read?.epoch, read?.chapterEpochs.orEmpty())
-    }
-
-    // Every caller takes the database's writer first, so a sync holding the lock while it waited on the writer would
-    // leave both waiting for good
-    @Test
-    fun `a sync takes the database's writer before the folder's lock`() = runTest {
-        var inTransaction = false
-        val transactions = object : Transactions {
-            override suspend fun <T> run(block: suspend () -> T): T {
-                inTransaction = true
-                return try {
-                    block()
-                } finally {
-                    inTransaction = false
-                }
-            }
-        }
-        val lockedInTransaction = mutableListOf<Boolean>()
-        val files = object : TranslationFilesStub() {
-            override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
-            override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
-            override suspend fun updateEpochs(
-                series: TranslatedSeries,
-                written: suspend () -> Unit,
-                change: suspend (SeriesEpochs?) -> SeriesEpochs?,
-            ) {
-                lockedInTransaction += inTransaction
-                val _ = change(SeriesEpochs())
-            }
-        }
-        val sync = SeriesTranslationSettings(database, files, transactions)
-
-        val _ = sync.read(owner)
-        val _ = sync.renewEpoch(owner) { {} }
-
-        lockedInTransaction shouldBe listOf(true, true)
-    }
-
-    // A units write is current by its stamp, so a stamp must be ordered with the epochs it stands for
-    @Test
-    fun `a plan's stamp and a renewal's are taken under the writer that orders the epochs`() = runTest {
-        var inTransaction = false
-        val transactions = object : Transactions {
-            override suspend fun <T> run(block: suspend () -> T): T {
-                inTransaction = true
-                return try {
-                    block()
-                } finally {
-                    inTransaction = false
-                }
-            }
-        }
-        val sync = SeriesTranslationSettings(database, folder, transactions)
-        val stampedInTransaction = mutableListOf<Boolean>()
-
-        val _ = sync.matched(owner) { 0L.also { stampedInTransaction += inTransaction } }
-        val _ = sync.renewEpoch(owner) {
-            stampedInTransaction += inTransaction
-            {}
-        }
-
-        stampedInTransaction shouldBe listOf(true, true)
-    }
-
-    // Recorded under the transaction that then rolled back, the renewal would drop writes whose epochs still stand
-    @Test
-    fun `a renewal whose transaction fails is taken back`() = runTest {
-        val failing = object : Transactions {
-            override suspend fun <T> run(block: suspend () -> T): T {
-                val _ = block()
-                error("rolled back")
-            }
-        }
-        var recorded = false
-
-        val _ = runCatching {
-            SeriesTranslationSettings(database, folder, failing).renewEpoch(owner) {
-                recorded = true
-                { recorded = false }
-            }
-        }
-
-        recorded shouldBe false
+        SeriesTranslationSettings.legacyEpochOf(read, "/e") shouldBe seriesLooks
+        SeriesTranslationSettings.legacyEpochOf(read, "/d") shouldBe otherLooks
+        read.epoch.takeIf { it == RETIRED } shouldBe RETIRED.takeIf { retired == "series" }
     }
 
     @Test
@@ -200,7 +112,7 @@ class SeriesTranslationSettingsTest {
         )
 
         val read = settings.read(owner)
-        (read?.epoch to read?.chapterEpochs) shouldBe ("folder" to mapOf("/c" to "folder"))
+        (read?.epoch to read?.chapters) shouldBe ("folder" to mapOf("/c" to "folder"))
     }
 
     @Test
@@ -261,17 +173,7 @@ class SeriesTranslationSettingsTest {
         folder.keep(after)
         val read = settings.read(owner)
 
-        (read?.epoch to read?.chapterEpochs?.get("/c")) shouldBe (epoch to chapterEpoch)
-    }
-
-    @Test
-    fun `an epoch a restore fills after the series was read reaches its folder at the next read`() = runTest {
-        val _ = settings.read(owner)
-
-        settings.restore(owner, EntryTranslationSettings(epoch = "backup"), folderBehind = false)
-        val _ = settings.read(owner)
-
-        folder.kept[owner] shouldBe SeriesEpochs("backup")
+        (read?.epoch to read?.chapters?.get("/c")) shouldBe (epoch to chapterEpoch)
     }
 
     // A held copy, or none at all; [UNREADABLE] a copy that cannot be read

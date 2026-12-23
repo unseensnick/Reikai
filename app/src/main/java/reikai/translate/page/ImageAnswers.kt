@@ -1,8 +1,8 @@
 package reikai.translate.page
 
 import eu.kanade.tachiyomi.util.lang.Hash
-import reikai.translate.ChapterKey
 import reikai.translate.PaidRequests
+import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.TranslationFailure
@@ -12,14 +12,17 @@ import reikai.translate.engine.TranslationResult.ErrorCode
  * The engine's answers to questions about page images, kept in the translation cache as each comes, so a run cut short
  * by a failure or a pause pays only for what it never got an answer to, and asked through [paid], so a question out
  * for another run is waited for rather than paid for twice. [readKey] names what decides an answer beyond the image
- * and the question: the reader's engine and model, and the chapter's epoch, so Translate again asks afresh.
+ * and the question: the reader's engine and model. Kept as [chapter]'s, so Delete translation finds them
+ * (Translate again asks them anew), and only while its run, planned at [stamp], is current; [chapter] is also what their spend is counted under.
  */
 internal class ImageAnswers(
     private val session: TranslationStorage.Session,
+    private val chapter: TranslatedChapter,
+    private val stamp: Long,
     private val readKey: String,
+    /** [readKey] as answers were kept before keys were made from what is sent, null for none. */
+    private val legacyReadKey: String?,
     private val paid: PaidRequests,
-    /** The chapter the questions are asked for, which their spend is counted under. */
-    private val chapter: ChapterKey?,
     /** Whether the reader's settings are still those [readKey] was read under, without which nothing is kept. */
     private val answeredUnder: () -> Boolean,
     /** Whether a question asked again in one run may go out again ([reikai.translate.engine.Spending.mayAskAgain]). */
@@ -33,7 +36,7 @@ internal class ImageAnswers(
         // The series' names a question lists stay out of its key, so a name learned or edited since never pays again for
         // an answer already given, as a kept page is not read again for one
         val question = prompt.substringBefore(AiEngine.SPELLINGS).substringBefore(AiEngine.NAMES)
-        val key = Hash.sha256(listOf(readKey, Hash.sha256(jpeg), question).joinToString("\u0000"))
+        val key = keyOf(readKey, jpeg, question)
         // Asked again in this run, a question goes out again to a free engine, since its first answer could not be
         // used; an engine that charges is never paid twice for it, so it gets this run's answer back, read as the first
         // was
@@ -44,11 +47,12 @@ internal class ImageAnswers(
         val answer = try {
             paid.question(
                 key,
-                cached = { session.get(listOf(key))[key]?.takeIf { read(it) != null } },
+                cached = { kept(key, jpeg, question)?.takeIf { read(it) != null } },
                 takes = { read(it) != null },
-                // Asked as the reader's settings changed, the answer is under other settings, not this key's to keep
-                keep = { if (answeredUnder()) session.put(mapOf(key to it)) },
-                chapter = chapter,
+                // Asked as the reader's settings changed, the answer is under other settings, not this key's to keep; a run
+                // waiting on it is under them too, so it is told answered and pays nothing. A fence refusing it lets it go
+                keep = { !answeredUnder() || session.put(mapOf(key to it), chapter, stamp) },
+                chapter = chapter.key,
                 ask = ask,
             )
         } catch (e: TranslationFailure) {
@@ -59,4 +63,14 @@ internal class ImageAnswers(
         asked[key] = answer
         return answer?.let(read)
     }
+
+    // Under [key], else under its key from before, then kept under [key], as it was paid for
+    private suspend fun kept(key: String, jpeg: ByteArray, question: String): String? {
+        val legacy = legacyReadKey?.let { keyOf(it, jpeg, question) }
+        val found = session.get(listOfNotNull(key, legacy), chapter)
+        return found[key] ?: legacy?.let(found::get)?.also { session.refile(mapOf(key to it), chapter, stamp) }
+    }
+
+    private fun keyOf(readKey: String, jpeg: ByteArray, question: String) =
+        Hash.sha256(listOf(readKey, Hash.sha256(jpeg), question).joinToString("\u0000"))
 }

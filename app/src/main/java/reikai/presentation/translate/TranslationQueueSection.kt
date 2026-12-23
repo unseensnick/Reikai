@@ -52,6 +52,8 @@ data class TranslationQueueView(
     val failed: Int = 0,
     /** Of [left], those held until something changes, which the queue screen says what. */
     val held: Int = 0,
+    /** The queue could not be saved, so a restart would lose its latest changes until a save lands. */
+    val notSaved: Boolean = false,
 )
 
 @Inject
@@ -64,13 +66,21 @@ class TranslationQueueModel(
 ) : ViewModel() {
 
     val view: StateFlow<TranslationQueueView> =
-        combine(queue.queued, queue.failed, queue.paused, preferences.enabled().changes()) {
+        combine(queue.queued, queue.failed, queue.paused, preferences.enabled().changes(), queue.notSaved) {
                 queued,
                 failed,
                 paused,
                 isOn,
+                notSaved,
             ->
-            TranslationQueueView(queued.size, paused, isOn, failed.size, queued.count { it.state is QueueState.Held })
+            TranslationQueueView(
+                queued.size,
+                paused,
+                isOn,
+                failed.size,
+                queued.count { it.state is QueueState.Held },
+                notSaved,
+            )
         }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(STOP_MILLIS),
@@ -134,6 +144,13 @@ fun TranslationQueueSection(modifier: Modifier = Modifier) {
                     pluralStringResource(MR.plurals.translation_queue_on_hold, view.held, view.held),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (view.notSaved) {
+                Text(
+                    stringResource(MR.strings.translation_queue_not_saved),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
                 )
             }
         }

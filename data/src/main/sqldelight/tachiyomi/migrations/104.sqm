@@ -1,0 +1,2 @@
+-- Delete translation removes a chapter's or a series' rows by the chapter they were stored for.
+CREATE INDEX translation_segment_chapter_index ON translation_segment(content_type, entry_id, chapter_id);

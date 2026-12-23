@@ -276,7 +276,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
         val chapterRepository = ChapterRepositoryImpl(database)
         val tombstoneRepository = ChapterTombstoneRepositoryImpl(database)
         val journal = LocalFileJournalRepositoryImpl(database)
-        val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository)
+        val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository) { _, _ -> true }
         private val libraryPreferences = LibraryPreferences(InMemoryPreferenceStore())
         private val numberOverrides = ChapterNumberOverrideRepositoryImpl(database)
         private val copyMarks = InMemoryChapterCopyMarks()

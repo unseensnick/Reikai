@@ -1,3 +1,27 @@
+-- A chapter a local move carried whose stored translation, kept outside the database by its owner's and its own
+-- address, has still to follow it: written with the rows' move, removed once carried, so a kill between the two is
+-- carried at the next start. Replayed in the order written, as a later move may start where this one ends.
+CREATE TABLE local_move_pending(
+    _id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    content_type INTEGER NOT NULL,
+    from_owner INTEGER NOT NULL,
+    from_series TEXT NOT NULL,
+    from_url TEXT NOT NULL,
+    to_owner INTEGER NOT NULL,
+    to_series TEXT NOT NULL,
+    to_url TEXT NOT NULL
+);
+
+addPendingCarry:
+INSERT INTO local_move_pending(content_type, from_owner, from_series, from_url, to_owner, to_series, to_url)
+VALUES (:contentType, :fromOwner, :fromSeries, :fromUrl, :toOwner, :toSeries, :toUrl);
+
+pendingCarries:
+SELECT * FROM local_move_pending ORDER BY _id;
+
+forgetPendingCarries:
+DELETE FROM local_move_pending WHERE _id IN :ids;
+
 -- Moves one chapter of a local series to another series and another address, with everything keyed by
 -- the chapter's owner and address, so its read state, history and corrections stay with it. Rows keyed
 -- by the chapter's own id (sessions, words, a novel's history) follow the row without a write.
@@ -60,6 +84,27 @@ forgetMangaExtras {
 forgetNovelExtras {
     DELETE FROM novel_chapter_number_override WHERE novel_id = :ownerId AND url = :url;
     DELETE FROM novel_chapter_copy_mark WHERE novel_id = :ownerId AND url = :url;
+}
+
+-- A chapter's own translation epoch and its Fix broken English choice, keyed by owner and address as its stored
+-- files are, for either type by content_type.
+moveTranslationChapter:
+UPDATE OR IGNORE translation_chapter SET entry_id = :toOwner, chapter_url = :toUrl
+WHERE content_type = :contentType AND entry_id = :fromOwner AND chapter_url = :fromUrl;
+
+moveTranslationFix:
+UPDATE OR IGNORE translation_fix SET entry_id = :toOwner, key = :toUrl
+WHERE content_type = :contentType AND entry_id = :fromOwner AND scope = 1 AND key = :fromUrl;
+
+-- A cache row stored for the chapter names it by its series' row and its own, so it follows the chapter as its other
+-- rows do, and Delete translation where the chapter landed finds it.
+moveSegmentTags:
+UPDATE translation_segment SET entry_id = :toOwner, chapter_id = :toChapter
+WHERE content_type = :contentType AND entry_id = :fromOwner AND chapter_id = :fromChapter;
+
+forgetTranslationExtras {
+    DELETE FROM translation_chapter WHERE content_type = :contentType AND entry_id = :ownerId AND chapter_url = :url;
+    DELETE FROM translation_fix WHERE content_type = :contentType AND entry_id = :ownerId AND scope = 1 AND key = :url;
 }
 
 -- Every chapter address a local series' rows hold, read inside a rename's transaction so none is missed.

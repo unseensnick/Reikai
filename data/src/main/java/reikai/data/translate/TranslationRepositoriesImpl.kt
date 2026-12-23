@@ -10,6 +10,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.MutableSharedFlow
 import reikai.data.toDbValue
 import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
@@ -18,7 +19,6 @@ import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.carryGlossary
 import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.data.Database
-import java.util.UUID
 
 @Inject
 @SingleIn(AppScope::class)
@@ -34,16 +34,38 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
         return found.associate { it.key to it.translation }
     }
 
-    override suspend fun put(entries: Map<String, String>) {
+    override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) {
         if (entries.isEmpty()) return
         database.transaction {
             queries.ensureTotal()
             val now = System.currentTimeMillis()
             entries.forEach { (key, translation) ->
-                queries.putSegment(key, translation, (key.length + translation.toByteArray().size).toLong(), now)
+                queries.putSegment(
+                    key,
+                    translation,
+                    (key.length + translation.toByteArray().size).toLong(),
+                    now,
+                    chapter?.type?.toDbValue(),
+                    chapter?.entryId,
+                    chapter?.chapterId,
+                )
             }
             while (queries.total().awaitAsOne() > CAP_BYTES) queries.evictOldest(EVICT_BATCH)
         }
+    }
+
+    override suspend fun forget(
+        keys: Collection<String>,
+        chapters: Collection<CachedChapter>,
+        series: Collection<Pair<StoredType, Long>>,
+    ) = database.transaction {
+        keys.chunked(MAX_VARIABLES).forEach { queries.forgetSegments(it) }
+        chapters.groupBy { it.type to it.entryId }.forEach { (owner, own) ->
+            own.map { it.chapterId }.chunked(MAX_VARIABLES).forEach {
+                queries.forgetChapterSegments(owner.first.toDbValue(), owner.second, it)
+            }
+        }
+        series.forEach { (type, id) -> queries.forgetSeriesSegments(type.toDbValue(), id) }
     }
 
     override suspend fun clear() {
@@ -75,15 +97,23 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
     override suspend fun terms(type: StoredType, entryId: Long): List<GlossaryTerm> =
         termsOf(type, listOf(entryId))[entryId].orEmpty()
 
-    override suspend fun put(type: StoredType, entryId: Long, term: GlossaryTerm) =
-        edit(type, entryId, emptyList(), listOf(term))
+    override suspend fun put(type: StoredType, entryId: Long, term: GlossaryTerm) {
+        val _ = edit(type, entryId, emptyList(), listOf(term))
+    }
 
-    // Announced once the enclosing transaction commits, so a carry a restore rolls back announces nothing
-    override suspend fun edit(type: StoredType, entryId: Long, deletes: Collection<String>, puts: List<GlossaryTerm>) {
-        if (deletes.isEmpty() && puts.isEmpty()) return
+    // Announced once the enclosing transaction commits, so a carry a restore rolls back announces nothing. Every write
+    // of an entry, whoever sends it, goes through GlossaryTerm.asStored here or in learn
+    override suspend fun edit(
+        type: StoredType,
+        entryId: Long,
+        deletes: Collection<String>,
+        puts: List<GlossaryTerm>,
+    ): Boolean {
+        val stored = puts.map { it.asStored() ?: return false }
+        if (deletes.isEmpty() && stored.isEmpty()) return true
         database.transaction {
             deletes.forEach { queries.deleteTerm(type.toDbValue(), entryId, it) }
-            puts.forEach { term ->
+            stored.forEach { term ->
                 queries.putTerm(
                     type.toDbValue(),
                     entryId,
@@ -97,17 +127,20 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
             }
             afterCommit { userTermsChanged.tryEmit(type to entryId) }
         }
+        return true
     }
 
     override suspend fun learn(type: StoredType, entryId: Long, names: List<GlossaryTerm>) {
-        if (names.isEmpty()) return
+        val stored = names.filter { it.isStorable }
+        if (stored.isEmpty()) return
         database.transaction {
-            names.forEach { queries.learnTerm(type.toDbValue(), entryId, it.source, it.target, it.kind) }
+            stored.forEach { queries.learnTerm(type.toDbValue(), entryId, it.source, it.target, it.kind) }
         }
     }
 
-    override suspend fun delete(type: StoredType, entryId: Long, source: String) =
-        edit(type, entryId, listOf(source), emptyList())
+    override suspend fun delete(type: StoredType, entryId: Long, source: String) {
+        val _ = edit(type, entryId, listOf(source), emptyList())
+    }
 
     override suspend fun termsOf(type: StoredType, entryIds: Collection<Long>): Map<Long, List<GlossaryTerm>> {
         if (entryIds.isEmpty()) return emptyMap()
@@ -118,7 +151,7 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
 
     override suspend fun carry(type: StoredType, entryId: Long, terms: List<GlossaryTerm>) {
         if (terms.isEmpty()) return
-        database.transaction { edit(type, entryId, emptyList(), carryGlossary(terms, terms(type, entryId))) }
+        database.transaction { val _ = edit(type, entryId, emptyList(), carryGlossary(terms, terms(type, entryId))) }
     }
 }
 
@@ -129,17 +162,16 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
 
     private val queries = database.translationQueries
 
-    override suspend fun renewEpoch(type: StoredType, id: Long): String = database.transactionWithResult {
-        val epoch = UUID.randomUUID().toString()
-        queries.ensureSeries(type.toDbValue(), id)
-        queries.setEpoch(epoch, type.toDbValue(), id)
-        epoch
-    }
-
-    override suspend fun renewChapterEpochs(type: StoredType, id: Long, urls: Collection<String>) =
-        database.transaction {
-            urls.forEach { queries.setChapterEpoch(type.toDbValue(), id, it, UUID.randomUUID().toString()) }
+    override suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>?) = database.transaction {
+        val retired = EntryTranslationSettingsRepository.RETIRED
+        if (urls == null) {
+            queries.ensureSeries(type.toDbValue(), id)
+            queries.setEpoch(retired, type.toDbValue(), id)
+            queries.retireKeyedEpochs(retired, type.toDbValue(), id)
+        } else {
+            urls.forEach { queries.retireChapterEpoch(type.toDbValue(), id, it, retired) }
         }
+    }
 
     override suspend fun setPrompt(type: StoredType, id: Long, promptId: String?) = database.transaction {
         queries.ensureSeries(type.toDbValue(), id)
@@ -203,8 +235,17 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
                 pageKinds = row.page_kinds,
             )
         }
-        val epochsBySeries = queries.chapterEpochsOf(stored, ids).awaitAsList()
-            .groupBy({ it.entry_id }, { it.chapter_url to it.epoch }).mapValues { it.value.toMap() }
+        val chaptersBySeries = queries.chapterEpochsOf(stored, ids).awaitAsList().groupBy { it.entry_id }
+        // An empty epoch is a row kept only for where the chapter was keyed
+        val epochsBySeries = chaptersBySeries.mapValues { (_, rows) ->
+            rows.filter { it.epoch.isNotEmpty() }.associate { it.chapter_url to it.epoch }
+        }
+        val keyedBySeries = chaptersBySeries.mapValues { (_, rows) ->
+            rows.mapNotNull { row -> row.keyed_as?.let { row.chapter_url to it } }.toMap()
+        }
+        val keyedEpochsBySeries = chaptersBySeries.mapValues { (_, rows) ->
+            rows.mapNotNull { row -> row.keyed_epoch?.let { row.chapter_url to it } }.toMap()
+        }
         val fixesBySeries = queries.fixesOf(stored, ids) { seriesId, scope, key, fix ->
             Fix(seriesId, scope, key, fix == 1L)
         }.awaitAsList().groupBy { it.seriesId }
@@ -214,6 +255,8 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
         return (settings.keys + epochsBySeries.keys + fixesBySeries.keys).associateWith { id ->
             (settings[id] ?: EntryTranslationSettings()).copy(
                 chapterEpochs = epochsBySeries[id].orEmpty(),
+                chapterKeyedAs = keyedBySeries[id].orEmpty(),
+                chapterKeyedEpochs = keyedEpochsBySeries[id].orEmpty(),
                 groupFix = fixesOf(id, GROUP),
                 chapterFix = fixesOf(id, CHAPTER),
             )
@@ -227,6 +270,9 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
             afterCommit { restored.tryEmit(type to id) }
             val stored = type.toDbValue()
             settings.chapterEpochs.forEach { (url, epoch) -> queries.restoreChapterEpoch(stored, id, url, epoch) }
+            (settings.chapterKeyedAs.keys + settings.chapterKeyedEpochs.keys).forEach { url ->
+                queries.fillKeyedAs(stored, id, url, settings.chapterKeyedAs[url], settings.chapterKeyedEpochs[url])
+            }
             val fixes = settings.groupFix.map { Triple(GROUP, it.key, it.value) } +
                 settings.chapterFix.map { Triple(CHAPTER, it.key, it.value) }
             fixes.forEach { (scope, key, on) -> queries.restoreFix(stored, id, scope, key, on.toLong()) }
@@ -241,13 +287,6 @@ class EntryTranslationSettingsRepositoryImpl(private val database: Database) : E
                 settings.improvePromptId,
                 settings.pageKinds,
             )
-        }
-
-    override suspend fun setEpochs(type: StoredType, id: Long, epoch: String?, chapterEpochs: Map<String, String>) =
-        database.transaction {
-            queries.ensureSeries(type.toDbValue(), id)
-            queries.setEpoch(epoch, type.toDbValue(), id)
-            chapterEpochs.forEach { (url, chapter) -> queries.setChapterEpoch(type.toDbValue(), id, url, chapter) }
         }
 
     override suspend fun isFolderBehind(type: StoredType, id: Long): Boolean =

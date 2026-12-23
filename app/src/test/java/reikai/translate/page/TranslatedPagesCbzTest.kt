@@ -19,6 +19,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
+import reikai.domain.translate.NoPendingCarries
 import reikai.translate.ChapterJobSpec
 import reikai.translate.Consent
 import reikai.translate.ExportedAs
@@ -50,13 +51,13 @@ class TranslatedPagesCbzTest {
         "Engine",
         "",
         "decision",
-        ChapterJobSpec(translated, emptyList(), mockk(relaxed = true), "engine", "ja", "en", "1"),
+        ChapterJobSpec(translated, emptyList(), mockk(relaxed = true), "engine", "ja", "en"),
     )
     private var plan: MangaPageTranslator.Plan = run
     private var modelsReady = true
 
     // What each page's kept file holds under the key the run named it by, and what a run draws it as from its record
-    private var kept: KeptPage = KeptPage.Bytes(byteArrayOf(9))
+    private var kept: KeptPage = KeptPage.of(byteArrayOf(9))
     private var drawn: KeptPage? = null
     private var ranFor: Consent? = null
     private var ranDrawing: Boolean? = null
@@ -96,7 +97,7 @@ class TranslatedPagesCbzTest {
     private val export = TranslatedPagesExport(
         translator,
         mockk { coEvery { open(any(), any()) } answers { Loader() } },
-        TranslationStorage(mockk(), mockk()),
+        TranslationStorage(mockk(), mockk(), NoPendingCarries),
         runs,
         mockk { coEvery { getOrStub(any()) } returns mockk { every { name } returns "Source" } },
         XML.v1 {},
@@ -115,7 +116,7 @@ class TranslatedPagesCbzTest {
     @Test
     fun `pages read before are drawn again for nothing before the export reads them`() = runTest {
         kept = KeptPage.None
-        drawn = KeptPage.Bytes(byteArrayOf(9))
+        drawn = KeptPage.of(byteArrayOf(9))
 
         val (done, _) = written()
 
@@ -126,7 +127,7 @@ class TranslatedPagesCbzTest {
     @Test
     fun `with the page models away the pages kept are exported and none drawn`() = runTest {
         modelsReady = false
-        drawn = KeptPage.Bytes(ByteArray(0))
+        drawn = KeptPage.of(ByteArray(0))
 
         val (done, _) = written()
 
@@ -158,7 +159,7 @@ class TranslatedPagesCbzTest {
             "in the reading language" ->
                 plan = MangaPageTranslator.Plan.Skip(TranslationStatus.Off, inReadingLanguage = true)
             "nothing kept" -> kept = KeptPage.None
-            "left as they were" -> kept = KeptPage.Bytes(ByteArray(0))
+            "left as they were" -> kept = KeptPage.of(ByteArray(0))
         }
 
         written().first.exportedAs shouldBe expected

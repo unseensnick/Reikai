@@ -17,13 +17,18 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import reikai.domain.entry.storedType
+import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.storage.SET_ASIDE_SUFFIX
+import reikai.storage.copyVerified
 import reikai.storage.deleteFile
+import reikai.storage.deleteTree
 import reikai.storage.findOrMakeFolder
 import reikai.storage.listOrNull
 import reikai.storage.recoverSetAside
+import reikai.storage.rename
 import reikai.storage.replace
+import reikai.storage.retireMoved
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.storage.service.StorageManager
@@ -32,7 +37,7 @@ import tachiyomi.domain.storage.service.StorageManager
  * Translated chapters in the storage folder's `translations`, under the content type, the source and the series'
  * address there (hashed, so a title the source changes keeps its folder), one file per chapter and target language
  * named by the chapter's address, holding its units by cache key, beside one record per language of the chapters
- * translated whole and the series' epochs (`series.json`).
+ * translated whole and the series' epochs from before answers were keyed by what was sent (`series.json`, read only).
  * A write merges into its file and lands whole (`replace`), under a lock per series folder every writer shares. Each
  * series folder's file names are listed once and kept, once a listing is trusted.
  */
@@ -69,20 +74,11 @@ class TranslationFolder(
         writeFinished(dir, to, held + (base to shown))
     }
 
-    override suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String> =
-        perSeries(chapters, missing = emptyList(), unknown = emptyList()) { dir, own ->
-            val held = finishedIn(dir, to).orEmpty()
+    override suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String>? =
+        perSeries(chapters, missing = emptyList(), unknown = null) { dir, own ->
+            val held = finishedIn(dir, to) ?: return@perSeries null
             own.mapNotNull { chapter -> held[fileBase(chapter)]?.let { chapter.chapterId to it } }
-        }.flatten().toMap()
-
-    override suspend fun dropFinished(series: TranslatedSeries) = locked(series) {
-        val dir = seriesDir(series, make = false).dir ?: return@locked
-        namesIn(dir)?.filter(::isFinishedFile)?.forEach { name ->
-            (listedChild(dir, name) as? Lookup.Found)?.dir?.deleteListed(dir, UniFile::delete)
-            synchronized(finishedRecords) { finishedRecords.remove(recordKey(dir, languageOf(name))) }
-        }
-        finishedChanges.tryEmit(Unit)
-    }
+        }.takeIf { null !in it }?.filterNotNull()?.flatten()?.toMap()
 
     override suspend fun read(chapter: TranslatedChapter, to: String): Map<String, String>? = locked(chapter.owner) {
         when (val found = seriesDir(chapter.owner, make = false)) {
@@ -148,7 +144,7 @@ class TranslationFolder(
             Lookup.Unknown -> return@locked KeptPage.Unknown
         }
         when (val read = readListed(pages, name, "A processed page")) {
-            is Listed.Read -> KeptPage.Bytes(read.bytes)
+            is Listed.Read -> KeptPage.of(read.bytes)
             Listed.Absent -> KeptPage.None
             Listed.Unknown -> KeptPage.Unknown
         }
@@ -189,37 +185,26 @@ class TranslationFolder(
 
     override suspend fun keepsSeries(series: TranslatedSeries): KeptSeries = locked(series) {
         when (val found = seriesDir(series, make = false)) {
-            is Lookup.Found -> when (epochsIn(found.dir)) {
-                null -> KeptSeries.UNKNOWN
-                SeriesEpochs() -> KeptSeries.NO_EPOCHS
-                else -> KeptSeries.EPOCHS
+            is Lookup.Found -> {
+                val epochs = epochsIn(found.dir)
+                when {
+                    epochs == null -> KeptSeries.UNKNOWN
+                    // Where its moved chapters were keyed is no epoch
+                    epochs.epoch == null && epochs.chapters.isEmpty() -> KeptSeries.NO_EPOCHS
+                    else -> KeptSeries.EPOCHS
+                }
             }
             Lookup.Missing -> KeptSeries.NOTHING
             Lookup.Unknown -> KeptSeries.UNKNOWN
         }
     }
 
-    override suspend fun updateEpochs(
-        series: TranslatedSeries,
-        written: suspend () -> Unit,
-        change: suspend (SeriesEpochs?) -> SeriesEpochs?,
-    ) = locked(series) {
-        val found = seriesDir(series, make = false)
-        val kept = when (found) {
+    override suspend fun readEpochs(series: TranslatedSeries): SeriesEpochs? = locked(series) {
+        when (val found = seriesDir(series, make = false)) {
             is Lookup.Found -> epochsIn(found.dir)
             Lookup.Missing -> SeriesEpochs()
-            // Read as none, the database's epochs would replace the ones the files there are keyed by
             Lookup.Unknown -> null
         }
-        val next = change(kept)
-        // One there but unreadable is left: replaced, it would lose the epochs the files beside it are keyed by
-        if (kept == null || next == null) return@locked
-        if (next != kept) {
-            val dir = found.dir ?: seriesDir(series, make = true).dir ?: return@locked
-            val bytes = json.encodeToString(SeriesEpochs.serializer(), next).toByteArray()
-            if (!replaceListed(dir, EPOCHS, bytes, "A series' epochs")) return@locked
-        }
-        written()
     }
 
     /** [dir]'s epochs, none when it keeps none or the file is corrupt, null when they could not be read. */
@@ -238,8 +223,9 @@ class TranslationFolder(
 
     override suspend fun clearAll(): Boolean = withIOContext {
         val root = storageManager.getTranslationsDirectory()
-        // An unlistable folder or a file that stays is reported, since what is left is read back on the next open
-        val whole = root == null || root.listOrNull(context)?.map { it.delete() }?.all { it } == true
+        // An unlistable folder, a file that stays or a root that cannot be handed over is reported, since what is left is
+        // read back once it can be
+        val whole = root?.listOrNull(context)?.map { it.delete() }?.all { it } == true
         // Only once the files are gone, so nothing a list read meanwhile kept outlives the clear
         synchronized(dirs) { dirs.clear() }
         synchronized(absent) { absent.clear() }
@@ -255,56 +241,272 @@ class TranslationFolder(
         perSeries(chapters, missing = true, unknown = false) { dir, own ->
             val bases = own.mapTo(mutableSetOf(), ::fileBase)
             val listed = dir.listOrNull(context) ?: return@perSeries false
-            val whole = listed
-                .filter { file -> file.name?.let { name -> bases.any { isChapterFile(it, name) } } == true }
-                .map { file ->
-                    // A pages folder's kept listing goes whatever the delete answers, since one may delete in part
-                    synchronized(names) { names.remove(file.uri.toString()) }
-                    file.deleteListed(dir, UniFile::delete)
-                }
-                .all { it }
-            unfinish(dir, bases)
-            whole
+            val whole = deleteChapterFiles(
+                dir,
+                listed.filter { file ->
+                    file.name?.let { name -> bases.any { isChapterFile(it, name) } } == true
+                },
+            )
+            unfinish(dir, bases) && whole
         }.all { it }
 
-    override suspend fun deleteUnits(chapters: List<TranslatedChapter>) {
-        perSeries(chapters, missing = Unit, unknown = Unit) { dir, own ->
-            val bases = own.mapTo(mutableSetOf(), ::fileBase)
-            deleteUnitsIn(dir) { it in bases }
-        }
-    }
-
-    override suspend fun deleteUnits(series: TranslatedSeries, keeping: List<TranslatedChapter>) = locked(series) {
-        val kept = keeping.mapTo(mutableSetOf(), ::fileBase)
-        seriesDir(series, make = false).dir?.let { dir -> deleteUnitsIn(dir) { it !in kept } } ?: Unit
-    }
-
-    // Units files only: a page stays until its new one is drawn, and the records and epochs are not a chapter's
-    private fun deleteUnitsIn(dir: UniFile, ofChapter: (String) -> Boolean) {
-        val units = dir.listOrNull(context).orEmpty().filter { file ->
-            file.name?.let { UNITS_FILE.matchEntire(it) }?.groupValues?.get(1)?.let(ofChapter) == true
-        }
-        // Each file after what a write left beside it, and only once all of that went: a file deleted with its `.old`
-        // left behind would come back as the next listing recovers it
-        units.groupBy { it.name.orEmpty().substringBefore(JSON) }.values.forEach { files ->
-            val (whole, beside) = files.partition { it.name.orEmpty().endsWith(JSON) }
-            val besideGone = beside.map { it.deleteListed(dir) { file -> file.deleteFile() } }
-            if (besideGone.all { it }) whole.forEach { it.deleteListed(dir) { file -> file.deleteFile() } }
-        }
-    }
-
-    override suspend fun unfinish(chapters: List<TranslatedChapter>) {
-        perSeries(chapters, missing = Unit, unknown = Unit) { dir, own ->
+    override suspend fun unfinish(chapters: List<TranslatedChapter>): Boolean =
+        perSeries(chapters, missing = true, unknown = false) { dir, own ->
             unfinish(dir, own.mapTo(mutableSetOf(), ::fileBase))
         }
+            .all { it }
+
+    // A units file after what a write left beside it, and only once all of that went: one deleted with its `.old` left
+    // behind would come back as the next listing recovers it, and with it the answers Delete translation ended
+    private fun deleteChapterFiles(dir: UniFile, files: List<UniFile>): Boolean {
+        // A pages folder's kept listing goes whatever the delete answers, since one may delete in part
+        synchronized(names) { files.forEach { names.remove(it.uri.toString()) } }
+        val (pages, units) = files.partition { it.name.orEmpty().removeSuffix(CARRYING).endsWith(PAGES) }
+        val pagesGone = pages.map { it.deleteListed(dir, UniFile::delete) }
+        val unitsGone = units.groupBy { it.name.orEmpty().substringBefore(JSON) }.values.map { family ->
+            val (whole, beside) = family.partition { it.name.orEmpty().endsWith(JSON) }
+            beside.map { it.deleteListed(dir) { file -> file.deleteFile() } }.all { it } &&
+                whole.map { it.deleteListed(dir) { file -> file.deleteFile() } }.all { it }
+        }
+        return (pagesGone + unitsGone).all { it }
     }
 
-    // A whole set at once, since each record write lists the folder over SAF again
-    private fun unfinish(dir: UniFile, bases: Set<String>) {
-        namesIn(dir)?.filter(::isFinishedFile)?.map(::languageOf)?.forEach { to ->
-            val held = finishedIn(dir, to) ?: return@forEach
-            if (bases.any { it in held }) writeFinished(dir, to, held - bases)
+    // Every chapter's files and every finished record; the old epochs stay, as nothing is keyed under them any more
+    override suspend fun deleteSeries(series: TranslatedSeries): Boolean = locked(series) {
+        val dir = when (val found = seriesDir(series, make = false)) {
+            is Lookup.Found -> found.dir
+            Lookup.Missing -> return@locked true
+            Lookup.Unknown -> return@locked false
         }
+        val listed = dir.listOrNull(context) ?: return@locked false
+        namesIn(dir)?.filter(::isFinishedFile)?.forEach {
+            synchronized(finishedRecords) { finishedRecords.remove(recordKey(dir, languageOf(it))) }
+        }
+        val (chapterFiles, others) = listed.filter { it.name != EPOCHS }
+            .partition { file -> file.name?.let { UNITS_OR_PAGES.matches(it) } == true }
+        val whole =
+            deleteChapterFiles(dir, chapterFiles) && others.map { it.deleteListed(dir, UniFile::delete) }.all { it }
+        finishedChanges.tryEmit(Unit)
+        whole
+    }
+
+    override suspend fun storedKeys(chapters: List<TranslatedChapter>): Set<String> =
+        perSeries(chapters, missing = emptySet(), unknown = emptySet()) { dir, own ->
+            val bases = own.mapTo(mutableSetOf(), ::fileBase)
+            keysIn(dir) { it in bases }
+        }.flatten().toSet()
+
+    override suspend fun storedKeys(series: TranslatedSeries): Set<String> = locked(series) {
+        seriesDir(series, make = false).dir?.let { dir -> keysIn(dir) { true } }.orEmpty()
+    }
+
+    // Every key the units files of the chapters [ofChapter] names list, in every language
+    private fun keysIn(dir: UniFile, ofChapter: (String) -> Boolean): Set<String> =
+        namesIn(dir).orEmpty().filter { name ->
+            UNITS_FILE.matchEntire(name)?.groupValues?.get(1)?.let(ofChapter) == true && name.endsWith(JSON)
+        }.flatMap { readFile(dir, it)?.keys.orEmpty() }.toSet()
+
+    /**
+     * Per pair of folders under both their locks; a series renamed whole moves its folder by one rename. False while a
+     * folder cannot be read or made, so the move is carried again later; a series with no folder has nothing to carry.
+     */
+    override suspend fun move(moves: List<Pair<TranslatedChapter, TranslatedChapter>>): Boolean =
+        moves.groupBy { (from, to) -> from.owner to to.owner }.map { (owners, pairs) ->
+            val (from, to) = owners
+            lockedBoth(from, to) {
+                val kept = seriesDir(from, make = false)
+                // A series renamed whole whose folder took its new name before a kill: its chapters' own renames go on there
+                val resumed = kept == Lookup.Missing && from.series == to.series
+                val found = when (kept) {
+                    is Lookup.Found -> kept.dir
+                    Lookup.Missing -> when (val renamed = seriesDir(to, make = false).takeIf { resumed }) {
+                        is Lookup.Found -> renamed.dir
+                        Lookup.Unknown -> return@lockedBoth false
+                        Lookup.Missing, null -> return@lockedBoth true
+                    }
+                    Lookup.Unknown -> return@lockedBoth false
+                }
+                val places = when {
+                    lockKey(from) == lockKey(to) || resumed -> Places(found, found)
+                    from.series == to.series && seriesDir(to, make = false) == Lookup.Missing ->
+                        renamedTo(found, to)?.let { Places(it, it) } ?: return@lockedBoth false
+                    else -> Places(found, seriesDir(to, make = true).dir ?: return@lockedBoth false)
+                }
+                val bases = pairs.associate { (a, b) -> fileBase(a) to fileBase(b) }
+                // Each step is tried whatever the one before answered, so a retry finds less to carry
+                val files = places.moveFiles(bases)
+                val finished = places.moveFinished(bases)
+                val epochs = places.moveChapterEpochs(pairs)
+                finishedChanges.tryEmit(Unit)
+                files && finished && epochs
+            }
+        }.all { it }
+
+    private suspend fun <T> lockedBoth(a: TranslatedSeries, b: TranslatedSeries, block: suspend () -> T): T {
+        val (first, second) = listOf(a, b).sortedBy(::lockKey)
+        return if (lockKey(first) == lockKey(second)) locked(first, block) else locked(first) { locked(second, block) }
+    }
+
+    // Every kept listing and lookup is forgotten, since each is keyed by a folder's own address, which this changes
+    private fun renamedTo(dir: UniFile, to: TranslatedSeries): UniFile? {
+        if (!dir.rename(hashed(to.seriesUrl))) return null
+        synchronized(dirs) { dirs.clear() }
+        synchronized(absent) { absent.clear() }
+        synchronized(names) { names.clear() }
+        synchronized(finishedRecords) { finishedRecords.clear() }
+        return seriesDir(to, make = false).dir
+    }
+
+    /** The folder a move's chapters are kept in and the one they go to, the same one for a move within a series. */
+    private inner class Places(val from: UniFile, val to: UniFile) {
+        private val same = from === to
+
+        // A name the new place already holds (a run wrote there before a replay) takes what it lacks of the old one,
+        // so nothing kept on either side is lost; false while a listing cannot be read or a file did not land, so the
+        // carry is kept and tried again
+        fun moveFiles(bases: Map<String, String>): Boolean {
+            val taken = namesIn(to) ?: return false
+            val listed = from.listOrNull(context) ?: return false
+            var whole = true
+            listed.forEach { file ->
+                val name = file.name ?: return@forEach
+                // By the hash a chapter's names start with, so a long series costs one lookup per file
+                val fromBase = name.substringBefore('.').takeIf { isChapterFile(it, name) } ?: return@forEach
+                val toBase = bases[fromBase] ?: return@forEach
+                val moved = toBase + name.removePrefix(fromBase)
+                if (name.endsWith(CARRYING)) return@forEach
+                if ((same && moved == name) || (moved in taken && !mergeable(file, name))) return@forEach
+                synchronized(names) { names.remove(file.uri.toString()) }
+                val done = when {
+                    moved in taken -> runCatching { merged(file, name, moved) }
+                        .onFailure { logcat(LogPriority.ERROR, it) { "A chapter's translation could not be merged" } }
+                        .getOrDefault(false)
+                    same -> file.rename(moved)
+                    else -> runCatching { landed(to, file, moved) }
+                        .onFailure { logcat(LogPriority.ERROR, it) { "A chapter's translation could not be moved" } }
+                        .getOrNull()?.let { file.retireMoved(it) } != null
+                }
+                if (done) {
+                    namesIn(from)?.remove(name)
+                    taken += moved
+                } else {
+                    whole = false
+                }
+            }
+            return whole
+        }
+
+        // [file] copied under a landing name and renamed into place, so a kill mid-copy never leaves a cut-off file under the
+        // name a replay takes for carried; one such a kill left is cleared first. Never the in-flight name, which a lookup
+        // recovers as a rename the kill cut off, so a page kept meanwhile would adopt the cut-off copy
+        private fun landed(to: UniFile, file: UniFile, name: String): UniFile {
+            val landing = name + CARRYING
+            to.findFile(landing)?.let { check(it.deleteTree()) { "A copy cut off could not be cleared" } }
+            val copy = to.copyVerified(context, file, landing)
+            check(copy.rename(name)) { "A copy could not take its name" }
+            return to.findFile(name) ?: error("A copy is gone after taking its name")
+        }
+
+        // [file], at [name] here, into [moved], which the new place already holds: a units file's entries the new one lacks
+        // (its own win, being newer), a pages folder's files the new one lacks; then [file] goes. Only those two
+        // ([mergeable]): any other leftover of a write is left where it was
+        private fun merged(file: UniFile, name: String, moved: String): Boolean = when {
+            file.isDirectory -> {
+                val there = to.findFile(moved)?.takeIf { it.isDirectory } ?: error("$moved is no pages folder")
+                val held = namesIn(there) ?: error("$moved cannot be listed")
+                val pages = file.listOrNull(context) ?: error("$name cannot be listed")
+                pages.forEach { page ->
+                    val pageName = page.name?.takeIf { it !in held && !it.startsWith('.') && !it.endsWith(CARRYING) }
+                        ?: return@forEach
+                    val _ = landed(there, page, pageName)
+                    held += pageName
+                }
+                synchronized(names) { names.remove(file.uri.toString()) }
+                file.deleteTree()
+            }
+            else -> {
+                val old = readFile(from, name) ?: error("$name cannot be read")
+                val kept = readFile(to, moved) ?: error("$moved cannot be read")
+                val bytes = json.encodeToString(ChapterFile.serializer(), ChapterFile(old + kept)).toByteArray()
+                (kept.keys.containsAll(old.keys) || replaceListed(to, moved, bytes, "A chapter's translation")) &&
+                    file.delete().also { if (it) namesIn(from)?.remove(name) }
+            }
+        }
+
+        private fun mergeable(file: UniFile, name: String) =
+            file.isDirectory || (UNITS_FILE.matches(name) && name.endsWith(JSON))
+
+        fun moveFinished(bases: Map<String, String>): Boolean {
+            val languages = namesIn(from)?.filter(::isFinishedFile)?.map(::languageOf) ?: return false
+            return languages.map { language ->
+                val held = finishedIn(from, language) ?: return@map false
+                val moving = bases.mapNotNull { (old, new) -> held[old]?.let { new to it } }.toMap()
+                if (moving.isEmpty()) return@map true
+                val left = held - bases.keys
+                if (same) return@map writeFinished(from, language, moving + left)
+                val there = finishedIn(to, language) ?: return@map false
+                // Once the new place holds them a mark left behind only costs space, as a retry would find them there
+                writeFinished(to, language, moving + there).also { if (it) writeFinished(from, language, left) }
+            }.all { it }
+        }
+
+        // The folder's copy of each chapter's own epoch and of where it was keyed, which the move's transaction already
+        // moved or recorded in the database: a chapter leaving its series stays keyed by the address it first left
+        fun moveChapterEpochs(moves: List<Pair<TranslatedChapter, TranslatedChapter>>): Boolean {
+            val held = epochsIn(from) ?: return false
+            val urls = moves.associate { (a, b) -> a.chapterUrl to b.chapterUrl }
+            val moving = urls.mapNotNull { (old, new) -> held.chapters[old]?.let { new to it } }.toMap()
+            val keyed = moves.mapNotNull { (a, b) ->
+                (held.keyedAs[a.chapterUrl] ?: a.seriesUrl.takeIf { it != b.seriesUrl })?.let { b.chapterUrl to it }
+            }.toMap()
+            // With the epoch composed where it was keyed, since the new series' epochs key none of its old answers
+            val keyedEpochs = moves.mapNotNull { (a, b) ->
+                (
+                    held.keyedEpochs[a.chapterUrl] ?: EntryTranslationSettingsRepository.legacyEpochOf(
+                        held.epoch,
+                        held.chapters[a.chapterUrl],
+                    ).takeIf { a.seriesUrl != b.seriesUrl }
+                    )?.let { b.chapterUrl to it }
+            }.toMap()
+            if (moving.isEmpty() && keyed.isEmpty() && keyedEpochs.isEmpty()) return true
+            val left = held.copy(
+                chapters = held.chapters - urls.keys,
+                keyedAs = held.keyedAs - urls.keys,
+                keyedEpochs = held.keyedEpochs - urls.keys,
+            )
+            if (same) {
+                return writeEpochs(
+                    from,
+                    left.copy(
+                        chapters = moving + left.chapters,
+                        keyedAs = keyed + left.keyedAs,
+                        keyedEpochs = keyedEpochs + left.keyedEpochs,
+                    ),
+                )
+            }
+            val there = epochsIn(to) ?: return false
+            // What the new place already records stays, as the database keeps its own
+            val arrived = there.copy(
+                chapters = moving + there.chapters,
+                keyedAs = keyed + there.keyedAs,
+                keyedEpochs = keyedEpochs + there.keyedEpochs,
+            )
+            return writeEpochs(to, arrived).also { if (it) writeEpochs(from, left) }
+        }
+    }
+
+    private fun writeEpochs(dir: UniFile, epochs: SeriesEpochs): Boolean {
+        val bytes = json.encodeToString(SeriesEpochs.serializer(), epochs).toByteArray()
+        return replaceListed(dir, EPOCHS, bytes, "A series' epochs")
+    }
+
+    // A whole set at once, since each record write lists the folder over SAF again; false when a mark may remain
+    private fun unfinish(dir: UniFile, bases: Set<String>): Boolean {
+        val languages = namesIn(dir)?.filter(::isFinishedFile)?.map(::languageOf) ?: return false
+        return languages.map { to ->
+            val held = finishedIn(dir, to) ?: return@map false
+            bases.none { it in held } || writeFinished(dir, to, held - bases)
+        }.all { it }
     }
 
     /**
@@ -533,6 +735,9 @@ class TranslationFolder(
         private const val SET_ASIDE = ".unreadable"
         private const val HASH_LENGTH = 16
         private const val PAGES = ".pages"
+
+        // What a carry copies a file or pages folder under until it is whole
+        private const val CARRYING = ".carrying"
         private const val PAGE = ".webp"
         private const val RECORD = "read."
 
@@ -552,7 +757,8 @@ class TranslationFolder(
         /**
          * Whether [name] is one of the files of the chapter whose names start [base]: its file in a language, its folder
          * of processed pages, or what a write left beside its file (in flight, the copy stepping aside, one set aside
-         * unreadable). Another chapter's name that merely starts the same, `Chapter 1.5` beside `Chapter 1`, is not.
+         * unreadable), or a carry's copy a kill cut off. Another chapter's name that merely starts the same, `Chapter 1.5`
+         * beside `Chapter 1`, is not.
          */
         fun isChapterFile(base: String, name: String): Boolean =
             name.startsWith("$base.") && FILE_TAIL.matches(name.substring(base.length))
@@ -563,9 +769,13 @@ class TranslationFolder(
         private val UNITS_TAIL = """\.json(?:$IN_FLIGHT_SUFFIX|(?: \(\d+\))?${Regex.escape(SET_ASIDE_SUFFIX)}|""" +
             """${Regex.escape(SET_ASIDE)})?"""
 
-        private val FILE_TAIL = Regex("""$LANGUAGE_TAIL(?:$UNITS_TAIL|${Regex.escape(PAGES)})""")
+        private val FILE_TAIL =
+            Regex("""$LANGUAGE_TAIL(?:$UNITS_TAIL|${Regex.escape(PAGES)})(?:${Regex.escape(CARRYING)})?""")
 
         // Any chapter's units file in a series folder, by its hashed name
         private val UNITS_FILE = Regex("""([0-9a-fA-F]{$HASH_LENGTH})$LANGUAGE_TAIL$UNITS_TAIL""")
+
+        // Any chapter's file in a series folder: its units file, what a write left beside it, or its pages folder
+        private val UNITS_OR_PAGES = Regex("""[0-9a-fA-F]{$HASH_LENGTH}$FILE_TAIL""")
     }
 }

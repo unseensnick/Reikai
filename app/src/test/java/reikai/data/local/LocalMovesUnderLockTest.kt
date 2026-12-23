@@ -207,7 +207,7 @@ class LocalMovesUnderLockTest {
             }
         }
         val mangaAdder = mockk<MangaLibraryAdder> { coEvery { addToBatch(any(), any()) } returns AddOutcome.Added }
-        val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository)
+        val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository) { _, _ -> true }
         combine = CombineLocalVolumes(
             carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
             carryTranslation = CarryTranslation(FakeGlossaryRepository(), FakeEntryTranslationSettings()),
@@ -841,7 +841,7 @@ class LocalMovesUnderLockTest {
         val _ = runCatching { organized() }
         FakeSafProvider.onCall = null
 
-        val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database))
+        val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { _, _ -> true }
         LocalFileJournalReplay(context, journal, locks, LocalOrganizer(context, journal, moves, locks, appScope))
             .replay()
         val _ = refreshed(KEPT)

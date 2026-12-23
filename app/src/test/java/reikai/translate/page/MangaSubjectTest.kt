@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.entry.EntryId
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPrompt
 import reikai.translate.Answered
@@ -65,7 +66,10 @@ class MangaSubjectTest {
         ) = (if (isCurrent()) writes else PageWrite.SUPERSEDED).also { if (it == PageWrite.KEPT) written += index }
 
         override suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String) =
-            (records[key]?.let { KeptPage.Bytes(it) } ?: KeptPage.None).also { recordReads++ }
+            when (key) {
+                in unreadable -> KeptPage.Unknown
+                else -> records[key]?.let { KeptPage.of(it) } ?: KeptPage.None
+            }.also { recordReads++ }
 
         override suspend fun writeRecord(
             chapter: TranslatedChapter,
@@ -77,8 +81,9 @@ class MangaSubjectTest {
         ) = if (isCurrent()) PageWrite.KEPT.also { records[key] = bytes } else PageWrite.SUPERSEDED
     }
     private val records = mutableMapOf<String, ByteArray>()
+    private val unreadable = mutableSetOf<String>()
     private var recordReads = 0
-    private val storage = TranslationStorage(mockk(), files)
+    private val storage = TranslationStorage(mockk(relaxed = true), files, NoPendingCarries)
 
     private fun run(reader: String, shownFrom: String = "ja") = MangaPageTranslator.Plan.Run(
         chapter,
@@ -87,7 +92,7 @@ class MangaSubjectTest {
         "Engine",
         "",
         "decision",
-        ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en", "1"),
+        ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en"),
         reader = engine.takeIf { reader != "phone" },
         led = reader == "local",
         rewrite = TranslationPrompt(TranslationPrompt.FIX, "Fix", "fix", rewrite = true).takeIf { reader == "rewrite" },
@@ -263,7 +268,7 @@ class MangaSubjectTest {
         settled: String,
     ) = runTest {
         kept = when (case) {
-            "kept" -> KeptPage.Bytes(byteArrayOf(1))
+            "kept" -> KeptPage.of(byteArrayOf(1))
             "none" -> KeptPage.None
             else -> KeptPage.Unknown
         }
@@ -355,6 +360,36 @@ class MangaSubjectTest {
         imageRead shouldBe false
     }
 
+    // A record the folder holds but cannot hand over was paid for once; read anew, the page would be paid for again
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "its own record, r, true",
+        "its strip seam's record, seam, true",
+        "its strip seam's record with none of its own, seam, false",
+    )
+    fun `a page whose read record the folder cannot read fails rather than being read again`(
+        lost: String,
+        record: String,
+        ownKept: Boolean,
+    ) = runTest {
+        records["r"] = PageRecord.encode(PageRead(listOf(region("ダメ", "No")), BooleanArray(6)), 2, 3)
+        records -= listOfNotNull("r".takeUnless { ownKept })
+        records["seam"] = ByteArray(0)
+        unreadable += record
+        var imageRead = false
+        val seam = PageSeam(-1, "seamPatch", "seam", true, { ByteArray(0) }, 2 to 3)
+        val part = MangaPart(0, "k", "r", 2, 3, listOf(seam)) {
+            imageRead = true
+            ByteArray(0)
+        }
+
+        // A page sent to the readers fails here, which have no models
+        val read = runCatching { subject("phone").read(listOf(part), SpendGate({ true }) { true }) }
+
+        read.getOrNull()?.single() shouldBe PartRead.Failed(TranslationResult.ErrorCode.STORAGE_FAILED)
+        imageRead shouldBe false
+    }
+
     @Test
     fun `a chapter nobody may pay for or wants any more stops before any page is read, its record and image too`() =
         runTest {
@@ -398,12 +433,17 @@ class MangaSubjectTest {
     @CsvSource(
         "answered whole, true",
         "planned again since, false",
+        "renewed since, false",
         "drawn from its record, false",
         "not answered whole, false",
     )
     fun `a page answered whole keeps its read with its answers before it is drawn`(case: String, kept: Boolean) =
         runTest {
+            val planned = run("phone").let { it.copy(text = it.text.stamped(storage.planStamp())) }
             if (case == "planned again since") storage.planPages(chapter, "en", "later", storage.planStamp())
+            if (case == "renewed since") {
+                val _ = storage.forget(listOf(chapter)) {}
+            }
             val result = if (case == "not answered whole") {
                 PartResult.Partial(emptyMap(), Reason.NOT_ASKED)
             } else {
@@ -413,7 +453,7 @@ class MangaSubjectTest {
             val page = Answered(MangaPart(0, "k", "r", 2, 3) { ByteArray(0) }, read, result)
 
             // The draw itself needs the models, which are not here
-            val _ = runCatching { subject("phone").apply(listOf(page), SpendGate({ true }) { true }) }
+            val _ = runCatching { subject("phone", run = planned).apply(listOf(page), SpendGate({ true }) { true }) }
 
             records["r"]?.let { PageRecord.decode(it, 2, 3) }?.regions?.map { it.lettering } shouldBe
                 listOf("No").takeIf { kept }

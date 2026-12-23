@@ -194,7 +194,9 @@ class LocalRenameVsSyncRaceTest {
 
     private suspend fun renameVolumeOnDiskAndRows(from: String, to: String) {
         check(FakeSafProvider.picked(context, File(local, "Series")).findFile(from)!!.rename(to))
-        LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)).renameSeries(
+        LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { _, _ ->
+            true
+        }.renameSeries(
             StoredType.MANGA,
             SeriesRename(OWNER, "Series", "Series", mapOf(from to to)),
         )

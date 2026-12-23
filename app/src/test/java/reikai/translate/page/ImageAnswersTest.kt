@@ -1,13 +1,20 @@
 package reikai.translate.page
 
 import io.kotest.matchers.shouldBe
-import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.entry.EntryId
+import reikai.domain.translate.MemoryTranslationCache
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
+import reikai.domain.translate.TranslationFilesStub
 import reikai.translate.PaidRequests
+import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.TranslationFailure
@@ -15,14 +22,16 @@ import reikai.translate.engine.TranslationResult
 
 class ImageAnswersTest {
 
-    private class Cache : TranslationCacheRepository {
-        val rows = mutableMapOf<String, String>()
-        override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-        override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
-        override suspend fun clear() = rows.clear()
-    }
+    private val cache = MemoryTranslationCache()
+    private val storage = TranslationStorage(
+        cache,
+        object : TranslationFilesStub() {
+            override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
 
-    private val storage = TranslationStorage(Cache(), mockk(relaxed = true))
+            override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+        },
+        NoPendingCarries,
+    )
     private val asked = mutableListOf<String>()
 
     private suspend fun ImageAnswers.ask(prompt: String) = of(ByteArray(1), prompt, { it }) {
@@ -32,13 +41,101 @@ class ImageAnswersTest {
         }
     }
 
+    // An answer kept before keys were made from what is sent, under the reader's key with the chapter's old epoch
+    @ParameterizedTest(name = "old read key {0}: asked {1}")
+    @CsvSource("reader\u0000e, 0", "reader\u0000other, 1")
+    fun `an answer kept under the old read key is replayed and kept under the new one`(old: String, times: Int) =
+        runTest {
+            val _ = ImageAnswers(
+                storage.session(),
+                IMAGE_CHAPTER,
+                Long.MAX_VALUE,
+                old,
+                null,
+                PaidRequests(),
+                { true },
+            ) { true }
+                .ask("whole page")
+            asked.clear()
+
+            val answers = ImageAnswers(
+                storage.session(),
+                IMAGE_CHAPTER,
+                Long.MAX_VALUE,
+                "reader",
+                "reader\u0000e",
+                PaidRequests(),
+                {
+                    true
+                },
+            ) { true }
+            val _ = answers.ask("whole page")
+            val _ = ImageAnswers(
+                storage.session(),
+                IMAGE_CHAPTER,
+                Long.MAX_VALUE,
+                "reader",
+                null,
+                PaidRequests(),
+                { true },
+            ) { true }
+                .ask("whole page")
+
+            asked.size shouldBe times
+        }
+
+    // Delete translation and Translate again find a page's answers by the chapter they were kept for
+    @Test
+    fun `an answer is kept as its chapter's, so forgetting the chapter asks it again`() = runTest {
+        val _ = ImageAnswers(
+            storage.session(),
+            IMAGE_CHAPTER,
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            { true },
+        ) { true }
+            .ask("whole page")
+
+        val _ = storage.forget(listOf(IMAGE_CHAPTER)) {}
+        val _ = ImageAnswers(
+            storage.session(),
+            IMAGE_CHAPTER,
+            storage.planStamp(),
+            "reader",
+            null,
+            PaidRequests(),
+            { true },
+        ) { true }
+            .ask("whole page")
+
+        asked.size shouldBe 2
+    }
+
     @Test
     fun `a run after a failure is answered what the engine already answered, without asking it`() = runTest {
-        val _ = ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true }.ask("whole page")
+        val _ = ImageAnswers(
+            storage.session(),
+            IMAGE_CHAPTER,
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            { true },
+        ) { true }.ask("whole page")
 
-        val replayed = ImageAnswers(storage.session(), "reader", PaidRequests(), null, {
-            true
-        }) { true }.ask("whole page")
+        val replayed = ImageAnswers(
+            storage.session(),
+            IMAGE_CHAPTER,
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            {
+                true
+            },
+        ) { true }.ask("whole page")
 
         (replayed to asked) shouldBe ("answer 0" to listOf("whole page"))
     }
@@ -56,7 +153,17 @@ class ImageAnswersTest {
         readKey: String,
         times: Int,
     ) = runTest {
-        val answers = { key: String -> ImageAnswers(storage.session(), key, PaidRequests(), null, { true }) { true } }
+        val answers = { key: String ->
+            ImageAnswers(
+                storage.session(),
+                IMAGE_CHAPTER,
+                Long.MAX_VALUE,
+                key,
+                null,
+                PaidRequests(),
+                { true },
+            ) { true }
+        }
         val _ = answers("reader").of(byteArrayOf(1), "whole page", { it }) { "first".also { asked += "1" } }
 
         val _ = answers(readKey).of(byteArrayOf(image), "whole page", { it }) {
@@ -66,16 +173,55 @@ class ImageAnswersTest {
         asked.size shouldBe times
     }
 
+    // A run waiting on the question asked under the old settings is under them too: the answer was paid for once, so it
+    // gets nothing rather than paying again, and plans again under the new settings
+    @Test
+    fun `a run waiting on a question answered as the reader's settings changed pays nothing for it`() = runTest {
+        val paid = PaidRequests()
+        val held = CompletableDeferred<Unit>()
+        val owner = async {
+            ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, paid, { false }) { true }
+                .of(ByteArray(1), "whole page", { it }) { held.await().let { "answer" }.also { asked += "1" } }
+        }
+        runCurrent()
+        val waiter = async {
+            ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, paid, { false }) { true }
+                .of(ByteArray(1), "whole page", { it }) { "answer".also { asked += "2" } }
+        }
+        runCurrent()
+
+        held.complete(Unit)
+        val _ = owner.await()
+
+        (waiter.await() to asked) shouldBe (null to listOf("1"))
+    }
+
     // The reader's model switched while a question was out: its answer is the other model's, so a later run asks again
     @ParameterizedTest(name = "settings unchanged {0}: asked {1}")
     @CsvSource("true, 1", "false, 2")
     fun `an answer given as the reader's settings changed is not kept for a later run`(unchanged: Boolean, times: Int) =
         runTest {
-            val _ = ImageAnswers(storage.session(), "reader", PaidRequests(), null, {
-                unchanged
-            }) { true }.ask("whole page")
+            val _ = ImageAnswers(
+                storage.session(),
+                IMAGE_CHAPTER,
+                Long.MAX_VALUE,
+                "reader",
+                null,
+                PaidRequests(),
+                {
+                    unchanged
+                },
+            ) { true }.ask("whole page")
 
-            val _ = ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true }.ask("whole page")
+            val _ = ImageAnswers(
+                storage.session(),
+                IMAGE_CHAPTER,
+                Long.MAX_VALUE,
+                "reader",
+                null,
+                PaidRequests(),
+                { true },
+            ) { true }.ask("whole page")
 
             asked.size shouldBe times
         }
@@ -83,15 +229,31 @@ class ImageAnswersTest {
     @Test
     fun `an answer a question cannot use, kept before it judged its answers, is asked again rather than replayed`() =
         runTest {
-            val _ = ImageAnswers(storage.session(), "reader", PaidRequests(), null, {
-                true
-            }) { true }.of(ByteArray(1), "re-read", {
+            val _ = ImageAnswers(
+                storage.session(),
+                IMAGE_CHAPTER,
+                Long.MAX_VALUE,
+                "reader",
+                null,
+                PaidRequests(),
+                {
+                    true
+                },
+            ) { true }.of(ByteArray(1), "re-read", {
                 it
             }) { "" }
 
-            val again = ImageAnswers(storage.session(), "reader", PaidRequests(), null, {
-                true
-            }) { true }.of(ByteArray(1), "re-read", {
+            val again = ImageAnswers(
+                storage.session(),
+                IMAGE_CHAPTER,
+                Long.MAX_VALUE,
+                "reader",
+                null,
+                PaidRequests(),
+                {
+                    true
+                },
+            ) { true }.of(ByteArray(1), "re-read", {
                 it.takeIf(String::isNotBlank)
             }) {
                 "You"
@@ -103,11 +265,27 @@ class ImageAnswersTest {
     // A name learned on an earlier page, or one the user set since, changes the names a question lists, not the question
     @Test
     fun `a question asked again with other names listed is answered what was already paid for`() = runTest {
-        val _ = ImageAnswers(storage.session(), "reader", PaidRequests(), null, {
-            true
-        }) { true }.ask("whole page" + AiEngine.NAMES)
+        val _ = ImageAnswers(
+            storage.session(),
+            IMAGE_CHAPTER,
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            {
+                true
+            },
+        ) { true }.ask("whole page" + AiEngine.NAMES)
 
-        val replayed = ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true }
+        val replayed = ImageAnswers(
+            storage.session(),
+            IMAGE_CHAPTER,
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            { true },
+        ) { true }
             .ask("whole page" + AiEngine.spellings(listOf("상원" to "Sangwon")) + AiEngine.NAMES)
 
         (replayed to asked.size) shouldBe ("answer 0" to 1)
@@ -128,7 +306,15 @@ class ImageAnswersTest {
         second: String,
         askedTimes: Int,
     ) = runTest {
-        val answers = ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { mayAskAgain }
+        val answers = ImageAnswers(
+            storage.session(),
+            IMAGE_CHAPTER,
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            { true },
+        ) { mayAskAgain }
         val usable = { answer: String -> answer.takeIf { firstUsable || it != "answer 0" } }
         val ask =
             suspend { answers.of(ByteArray(1), "whole page", usable) { "answer ${asked.size}".also { asked += "q" } } }
@@ -143,7 +329,15 @@ class ImageAnswersTest {
     // Cut off at its cap, a reply is one nothing can be read from, so a reader's second ask is its one re-ask
     @Test
     fun `an answer the engine could not read is no answer, and a free engine is asked once more`() = runTest {
-        val answers = ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { true }
+        val answers = ImageAnswers(
+            storage.session(),
+            IMAGE_CHAPTER,
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            { true },
+        ) { true }
         val first = answers.of(ByteArray(1), "whole page", { it }) {
             asked += "q"
             throw TranslationFailure("cut off", TranslationResult.ErrorCode.BAD_ANSWER)
@@ -158,7 +352,15 @@ class ImageAnswersTest {
 
     @Test
     fun `a question an engine that charges never answered is not asked again in the run`() = runTest {
-        val answers = ImageAnswers(storage.session(), "reader", PaidRequests(), null, { true }) { false }
+        val answers = ImageAnswers(
+            storage.session(),
+            IMAGE_CHAPTER,
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            { true },
+        ) { false }
         val _ = runCatching { answers.of(ByteArray(1), "whole page", { it }) { error("server down") } }
 
         val again = runCatching { answers.of(ByteArray(1), "whole page", { it }) { "answer".also { asked += "q" } } }
@@ -167,3 +369,6 @@ class ImageAnswersTest {
         asked shouldBe emptyList()
     }
 }
+
+/** The chapter a test's image answers are kept as, which no forget reaches. */
+internal val IMAGE_CHAPTER = TranslatedChapter(EntryId.Manga(1), 1, "src", "/s", "C", "/c")

@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.onStart
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
-import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.PromptStyle
@@ -246,11 +245,14 @@ class TranslationPlanning(
         own: EntryTranslationSettings?,
         prompt: TranslationPrompt,
         rewrite: Boolean,
+        /** The series' old epochs, which keyed its answers once ([SeriesTranslationSettings.legacyEpochs]). */
+        legacy: SeriesEpochs?,
         /** The chapter's name where it rides as a unit of its own ([ChapterJobSpec.nameUnit]). */
         nameUnit: String? = null,
     ): ChapterJobSpec {
         // A rewrite's text is already in the reading language, so a name it meets is no source spelling to learn
         val learnOn = own?.learnNames != false && !rewrite
+        val legacyEpoch = legacy?.let { SeriesTranslationSettings.legacyEpochOf(it, chapter.chapterUrl) }
         val takesPrompt = selected.engine.takesPrompt
         val terms = glossary.terms(chapter.series.storedType, chapter.series.rawId)
             .filter { it.appliesTo(if (rewrite) GlossaryUses.KEEP else GlossaryUses.SWAP) }
@@ -261,7 +263,6 @@ class TranslationPlanning(
             engineKey = selected.key,
             from = from,
             to = to,
-            epoch = epochOf(own, chapter.chapterUrl),
             // Every use of the terms in a job (the swap, the AI's list, the keys) reads only these: a rewrite keeps the
             // names set to be kept by the English fix, each also as its own spelling, since its text already holds
             // that one; a translation swaps in those set to apply before it
@@ -279,6 +280,8 @@ class TranslationPlanning(
             chunkSize = chunkOf(selected.engine, global),
             contextUnits = contextOf(selected.engine, global),
             nameUnit = nameUnit,
+            legacyEpoch = legacyEpoch,
+            keyedAs = legacy?.keyedAs?.get(chapter.chapterUrl),
         )
         return spec.copy(backup = backupOf(spec, global, prompt, rewrite, learnOn))
     }
@@ -347,7 +350,10 @@ class TranslationPlanning(
         /** Between the names of engines that charge for one translation, as the ask and a translated line show them. */
         const val BILLED_TOGETHER = " + "
 
-        /** A plan whose series' epochs could not be matched with its storage folder, which nothing is paid for under. */
+        /**
+         * A plan whose series' epochs from before keys were made from what is sent could not be read from its storage
+         * folder, so what was paid for under them cannot be told and nothing is paid for.
+         */
         val FOLDER_UNREADABLE = TranslationStatus.Original(
             TranslationStatus.Reason.ENGINE_FAILED,
             TranslationResult.ErrorCode.STORAGE_FAILED,
@@ -407,13 +413,6 @@ class TranslationPlanning(
         /** Whether what [result] found is shown: all of it once answered, or what is stored where nobody may pay. */
         fun shows(result: ChapterTranslationResult) = result is ChapterTranslationResult.Translated ||
             (result as ChapterTranslationResult.Original).reason in SHOWN_ORIGINAL
-
-        // A chapter with no epoch of its own keys its units by the series' alone, as they were written before forget
-        private fun epochOf(own: EntryTranslationSettings?, chapterUrl: String): String {
-            val seriesEpoch = own?.epoch ?: EntryTranslationSettingsRepository.FIRST_EPOCH
-            val chapterEpoch = own?.chapterEpochs?.get(chapterUrl) ?: return seriesEpoch
-            return "$seriesEpoch/$chapterEpoch"
-        }
     }
 }
 

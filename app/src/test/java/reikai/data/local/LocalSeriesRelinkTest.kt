@@ -86,7 +86,9 @@ class LocalSeriesRelinkTest(private val type: StoredType) {
             novelRepository = NovelRepositoryImpl(database),
             novelChapterRepository = NovelChapterRepositoryImpl(database),
             storageManager = storage,
-            chapterMoves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)),
+            chapterMoves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { _, _ ->
+                true
+            },
             seriesLocks = LocalSeriesLocks(NoLocalVolumes).apply { open() },
             owners = LocalVolumeRepositoryImpl(database, scope),
             volumePicks = VolumePickRepositoryImpl(database, scope),

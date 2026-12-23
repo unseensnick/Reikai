@@ -5,13 +5,18 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
+import kotlin.time.Duration.Companion.seconds
 
 /** Which of a details list's chapters show as translated whole. */
 class FinishedChaptersTest {
@@ -21,13 +26,19 @@ class FinishedChaptersTest {
         override val finishedChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+        var unreadable = false
         override suspend fun finished(chapters: List<TranslatedChapter>, to: String) =
-            held[to].orEmpty().filterKeys { id -> chapters.any { it.chapterId == id } }
+            held[to].orEmpty().filterKeys { id -> chapters.any { it.chapterId == id } }.takeUnless { unreadable }
     }
 
     private object NoCache : TranslationCacheRepository {
         override suspend fun get(keys: Collection<String>) = emptyMap<String, String>()
-        override suspend fun put(entries: Map<String, String>) = Unit
+        override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = Unit
+        override suspend fun forget(
+            keys: Collection<String>,
+            chapters: Collection<CachedChapter>,
+            series: Collection<Pair<StoredType, Long>>,
+        ) { }
         override suspend fun clear() = Unit
     }
 
@@ -42,7 +53,7 @@ class FinishedChaptersTest {
     fun `a list's marks follow chapters finishing and the reading language, and go while translation is off`() =
         runTest {
             val seen = mutableListOf<Map<Long, String>>()
-            val finished = FinishedChapters(TranslationStorage(NoCache, files), preferences)
+            val finished = FinishedChapters(TranslationStorage(NoCache, files, NoPendingCarries), preferences)
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
                 finished.of(flowOf(listOf(chapter))).collect { seen += it }
             }
@@ -54,5 +65,46 @@ class FinishedChaptersTest {
             preferences.enabled().set(false)
 
             seen shouldBe listOf(emptyMap(), mapOf(7L to "One"), mapOf(7L to "Eins"), emptyMap())
+        }
+
+    @Test
+    fun `a record that cannot be read keeps the marks shown until it can be read again`() = runTest {
+        val seen = mutableListOf<Map<Long, String>>()
+        val finished = FinishedChapters(TranslationStorage(NoCache, files, NoPendingCarries), preferences)
+        files.held["en"] = mapOf(7L to "One")
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            finished.of(flowOf(listOf(chapter))).collect { seen += it }
+        }
+
+        files.unreadable = true
+        files.finishedChanges.tryEmit(Unit)
+        advanceTimeBy(20.seconds)
+        files.held["en"] = mapOf(7L to "Uno")
+        files.unreadable = false
+        advanceTimeBy(20.seconds)
+
+        seen shouldBe listOf(mapOf(7L to "One"), mapOf(7L to "Uno"))
+    }
+
+    // A record that cannot be read is no record of nothing finished: the marks shown stay, and it is asked again later;
+    // another language's marks are never shown for this one
+    @Test
+    fun `a record that cannot be read keeps the marks shown and is asked again, never another language's`() =
+        runTest {
+            val seen = mutableListOf<Map<Long, String>>()
+            val finished = FinishedChapters(TranslationStorage(NoCache, files, NoPendingCarries), preferences)
+            files.held["en"] = mapOf(7L to "One")
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                finished.of(flowOf(listOf(chapter))).collect { seen += it }
+            }
+
+            files.unreadable = true
+            files.finishedChanges.tryEmit(Unit)
+            files.held["de"] = mapOf(7L to "Eins")
+            preferences.targetLanguage().set("de")
+            files.unreadable = false
+            advanceTimeBy(6.seconds)
+
+            seen shouldBe listOf(mapOf(7L to "One"), emptyMap(), mapOf(7L to "Eins"))
         }
 }

@@ -66,21 +66,11 @@ class TranslationFolderListedFileTest(private val kind: Kind, private val vanish
             { it.write(CHAPTER, "en", mapOf("b" to "B")) },
             { it.read(CHAPTER, "en").orEmpty().keys.sorted().joinToString() },
         ),
-        EPOCHS(
-            { it == "series.json" },
-            { it.updateEpochs(CHAPTER.owner) { SeriesEpochs("old") } },
-            { it.updateEpochs(CHAPTER.owner) { kept -> kept?.copy(chapters = mapOf("/c" to "new")) } },
-            {
-                it.keptEpochs(CHAPTER.owner)?.let { kept ->
-                    listOf(kept.epoch) + kept.chapters.keys
-                }.orEmpty().joinToString()
-            },
-        ),
         FINISHED(
             { it.startsWith("finished.") },
             { val _ = it.finish(CHAPTER, "en", "One") },
             { val _ = it.finish(OTHER, "en", "Two") },
-            { it.finished(listOf(CHAPTER, OTHER), "en").values.sorted().joinToString() },
+            { it.finished(listOf(CHAPTER, OTHER), "en").orEmpty().values.sorted().joinToString() },
         ),
     }
 
@@ -93,8 +83,6 @@ class TranslationFolderListedFileTest(private val kind: Kind, private val vanish
         fun cases() = listOf(
             arrayOf<Any>(Kind.UNITS, false, "a, b"),
             arrayOf<Any>(Kind.UNITS, true, "a"),
-            arrayOf<Any>(Kind.EPOCHS, false, "old, /c"),
-            arrayOf<Any>(Kind.EPOCHS, true, "old"),
             arrayOf<Any>(Kind.FINISHED, false, "One, Two"),
             arrayOf<Any>(Kind.FINISHED, true, "One"),
         )

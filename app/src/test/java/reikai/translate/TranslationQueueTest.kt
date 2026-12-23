@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
@@ -32,7 +33,9 @@ import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
@@ -46,6 +49,7 @@ import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import java.io.File
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration.Companion.seconds
 
 /** The background queue over the real chapter job, with a fake engine, cache, folder and saved queue. */
 class TranslationQueueTest {
@@ -84,7 +88,14 @@ class TranslationQueueTest {
     private class Cache : TranslationCacheRepository {
         val rows = mutableMapOf<String, String>()
         override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-        override suspend fun put(entries: Map<String, String>) = rows.putAll(entries)
+        override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
+        override suspend fun forget(
+            keys: Collection<String>,
+            chapters: Collection<CachedChapter>,
+            series: Collection<Pair<StoredType, Long>>,
+        ) {
+            val _ = rows.keys.removeAll(keys.toSet())
+        }
         override suspend fun clear() = rows.clear()
     }
 
@@ -99,18 +110,25 @@ class TranslationQueueTest {
 
         /** Awaited by a load, which holds the queue's lock meanwhile. */
         var loading: CompletableDeferred<Unit>? = null
-        override suspend fun load(): List<QueueEntry> {
+
+        /** Whether a load cannot read the saved queue, and a save cannot write it. */
+        var unreadable = false
+        var failsSaves = false
+
+        override suspend fun load(): List<QueueEntry>? {
             loading?.await()
-            return tasks
+            return tasks.takeUnless { unreadable }
         }
 
         /** Awaited by the save that starts while it is set, as a slow disk would hold it. */
         var held: CompletableDeferred<Unit>? = null
 
-        override suspend fun save(entries: List<QueueEntry>) {
+        override suspend fun save(entries: List<QueueEntry>): Boolean {
             saves++
             held?.await()
+            if (failsSaves) return false
             this.tasks = entries
+            return true
         }
     }
 
@@ -163,7 +181,6 @@ class TranslationQueueTest {
             engineKey = engine.cacheKey,
             from = "ko",
             to = target,
-            epoch = "e",
             chunkSize = 2,
         )
     }
@@ -193,7 +210,7 @@ class TranslationQueueTest {
         specs.translator =
             ChapterTranslator(
                 scope,
-                TranslationStorage(cache, Folder()),
+                TranslationStorage(cache, Folder(), NoPendingCarries),
                 FakeGlossaryRepository(),
                 EchoedAnswers {
                     null
@@ -905,10 +922,66 @@ class TranslationQueueTest {
             runCurrent()
             file.save(saved.tasks)
 
-            val loaded = file.load()
+            val loaded = file.load()!!
             loaded.first() shouldBe failed
             loaded.drop(1).map { it.state } shouldBe List(3) { QueueState.Queued }
         }
+
+    // Read as empty, the next save would replace every chapter the file holds
+    @Test
+    fun `a saved queue that cannot be read is never saved over, says so, and its chapters join the edits meanwhile`() =
+        runTest {
+            saved.tasks = listOf(QueueEntry(1, 1, 99, 9, state = QueueState.Failed.of(null)))
+            saved.unreadable = true
+            val queue = queue()
+
+            queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+            runCurrent()
+            val whileUnreadable = saved.saves
+            val shownUnsaved = queue.notSaved.value
+            saved.unreadable = false
+            queue.enqueue(EntryId.Novel(1), listOf(20L to 2L))
+            runCurrent()
+
+            (whileUnreadable to shownUnsaved) shouldBe (0 to true)
+            saved.tasks.map { it.chapterId }.sorted() shouldBe listOf(10L, 20L, 99L)
+            queue.notSaved.value shouldBe false
+        }
+
+    // Logged and dropped, a failed save left the queue unsaved with nothing showing it or trying again
+    @Test
+    fun `a save that fails is tried again later, and the queue says so meanwhile`() = runTest {
+        saved.failsSaves = true
+        val queue = queue()
+
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        runCurrent()
+        val shown = queue.notSaved.value
+        saved.failsSaves = false
+        advanceTimeBy(6.seconds)
+
+        (shown to queue.notSaved.value) shouldBe (true to false)
+        saved.tasks.map { it.chapterId } shouldBe listOf(10L)
+    }
+
+    // A read that failed may pass, so the file stays; one read whole but corrupt is set aside, not written over
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("unreadable, true", "corrupt, false")
+    fun `a saved queue file that cannot be read is kept, and a corrupt one set aside`(
+        fault: String,
+        cannotTell: Boolean,
+        @TempDir dir: File,
+    ) = runTest {
+        val path = File(dir, "translation_queue.json")
+        // A folder where the file should be fails every read, as a storage fault does
+        if (fault == "unreadable") path.mkdir() else path.writeText("[{")
+        val file = TranslationQueueFile(mockk { every { filesDir } returns dir })
+
+        val loaded = file.load()
+
+        (loaded == null) shouldBe cannotTell
+        File(dir, "translation_queue.unreadable.json").exists() shouldBe !cannotTell
+    }
 
     @Test
     fun `one unreadable entry in the saved queue does not lose the rest`(@TempDir dir: File) = runTest {
@@ -918,7 +991,7 @@ class TranslationQueueTest {
         )
         val file = TranslationQueueFile(mockk { every { filesDir } returns dir })
 
-        file.load().map { it.chapterId } shouldBe listOf(10L)
+        file.load()?.map { it.chapterId } shouldBe listOf(10L)
     }
 
     // Older builds saved the ask as the engine's name, and before that as a flag; neither is consent now
@@ -932,7 +1005,7 @@ class TranslationQueueTest {
             .writeText("""[{"id":1,"seriesId":1,"chapterId":10,"sourceOrder":1,$oldAsk}]""")
         val file = TranslationQueueFile(mockk { every { filesDir } returns dir })
 
-        file.load().map { it.chapterId to it.asked } shouldBe listOf(10L to null)
+        file.load()?.map { it.chapterId to it.asked } shouldBe listOf(10L to null)
     }
 
     @ParameterizedTest(name = "{0}")

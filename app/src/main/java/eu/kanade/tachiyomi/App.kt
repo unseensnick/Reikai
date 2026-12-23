@@ -232,6 +232,9 @@ class App :
         scope.launchIO { cancelNotification(Notifications.ID_NOVEL_TTS) }
         // RK <--
 
+        // RK: a local move's stored translations a kill left behind its rows' move
+        scope.launchIO { graph.localChapterMoves.replayCarries() }
+
         // RK: restore persisted cover colors for cover-based theming
         val _ = graph.mangaCoverMetadata.load()
 

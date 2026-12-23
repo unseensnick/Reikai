@@ -399,8 +399,9 @@ Also add "names" to the object: the proper names the strings contain (characters
         }
 
         /**
-         * The names [answer] lists as [NAMES] asks, each kept only if its source is in [sent], a name's length, and
-         * given a spelling other than itself, as a user's own is; a malformed list costs the names and nothing else.
+         * The names [answer] lists as [NAMES] asks, each kept only if its source is in [sent], the glossary could hold
+         * it ([GlossaryTerm.isStorable]), and it is given a spelling other than itself, as a user's own is; a malformed
+         * list costs the names and nothing else.
          */
         fun learnedNames(answer: JsonObject, sent: String): List<LearnedName> = runCatching {
             answer["names"]?.jsonArray.orEmpty().mapNotNull { name ->
@@ -413,7 +414,7 @@ Also add "names" to the object: the proper names the strings contain (characters
             }
         }.getOrDefault(emptyList())
             .filter {
-                it.source.length in GlossaryTerm.MIN_SOURCE..GlossaryTerm.MAX_SOURCE && it.target.isNotEmpty() &&
+                GlossaryTerm(it.source, it.target, it.kind, learned = true).isStorable &&
                     !it.target.equals(it.source, ignoreCase = true) && it.source in sent
             }
 

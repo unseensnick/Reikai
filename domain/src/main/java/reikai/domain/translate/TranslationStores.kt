@@ -7,11 +7,24 @@ import reikai.domain.library.StoredType
 interface TranslationCacheRepository {
     suspend fun get(keys: Collection<String>): Map<String, String>
 
-    /** Stores [entries] in one transaction and evicts the least recently used past the size cap. */
-    suspend fun put(entries: Map<String, String>)
+    /**
+     * Stores [entries] in one transaction, as [chapter]'s where one is named, and evicts the least recently used past
+     * the size cap.
+     */
+    suspend fun put(entries: Map<String, String>, chapter: CachedChapter? = null)
+
+    /** Removes [keys], every row last stored for one of [chapters], and every row of each of [series]. */
+    suspend fun forget(
+        keys: Collection<String>,
+        chapters: Collection<CachedChapter>,
+        series: Collection<Pair<StoredType, Long>> = emptyList(),
+    )
 
     suspend fun clear()
 }
+
+/** The chapter a cache row was stored for, by content type, series row and chapter row. */
+data class CachedChapter(val type: StoredType, val entryId: Long, val chapterId: Long)
 
 /**
  * A glossary entry: the term in the source text and the spelling chosen for it. A learned entry the user has not
@@ -28,12 +41,40 @@ data class GlossaryTerm(
 ) {
     val isUsers get() = !learned || locked
 
+    /**
+     * Whether a name an engine learned may be held: every later prompt for the series lists it as a `source = target`
+     * line and an export as one line a name, so a field holding a line break would add lines to both, and a passage
+     * would ride along in every request.
+     */
+    val isStorable
+        get() = source.length in MIN_SOURCE..MAX_SOURCE && target.isNotBlank() && target.length <= MAX_TARGET &&
+            kind.length <= MAX_SOURCE && listOf(source, target, kind).none { field -> field.any(::breaksLine) }
+
+    /**
+     * This entry as the glossary holds it, null when it may not: the user's own takes no bound (ruled), only put on one
+     * line, and is refused only when blank, while one learned is held only if [isStorable]. The one rule every write
+     * applies.
+     */
+    fun asStored(): GlossaryTerm? = if (isUsers) {
+        copy(source = oneLine(source), target = oneLine(target), kind = oneLine(kind))
+            .takeIf { it.source.isNotEmpty() && it.target.isNotEmpty() }
+    } else {
+        takeIf { it.isStorable }
+    }
+
     companion object {
         /** The shortest source term the swap takes, since a single character matches inside too many words. */
         const val MIN_SOURCE = 2
 
         /** The longest: a name, not a passage, which would be swapped through every chapter. */
         const val MAX_SOURCE = 40
+
+        // Flat, not a multiple of the source: a two-character title can take a long spelling (魔王, the Demon King)
+        const val MAX_TARGET = 2 * MAX_SOURCE
+
+        private fun breaksLine(c: Char) = c.isISOControl() || c == '\u2028' || c == '\u2029'
+
+        private fun oneLine(field: String) = field.map { if (breaksLine(it)) ' ' else it }.joinToString("").trim()
     }
 }
 
@@ -52,9 +93,10 @@ interface GlossaryRepository {
 
     /**
      * One edit of the user's: [deletes] by source, then [puts], in one transaction announced once, so a save that
-     * renames, a merge or an import is never seen half done and readers recompute once.
+     * renames, a merge or an import is never seen half done and readers recompute once. False, and nothing written,
+     * when a put may not be held ([GlossaryTerm.asStored]), so a rename never deletes a name it then refuses.
      */
-    suspend fun edit(type: StoredType, entryId: Long, deletes: Collection<String>, puts: List<GlossaryTerm>)
+    suspend fun edit(type: StoredType, entryId: Long, deletes: Collection<String>, puts: List<GlossaryTerm>): Boolean
 
     /** Each of [entryIds]' glossary, in one query; an entry with none is absent. */
     suspend fun termsOf(type: StoredType, entryIds: Collection<Long>): Map<Long, List<GlossaryTerm>>
@@ -71,13 +113,27 @@ interface EntryTranslationSettingsRepository {
          * keys its units as they were written.
          */
         const val FIRST_EPOCH = ""
+
+        /** An epoch whose answers Translate again or Delete translation ended, so none is looked up under it. */
+        const val RETIRED = "retired"
+
+        /**
+         * The epoch a chapter's answers were keyed under before keys were made from what is sent, its series' [seriesEpoch]
+         * and its own [chapterEpoch] composed as a plan built it then; null where a retirement ended its lookup.
+         */
+        fun legacyEpochOf(seriesEpoch: String?, chapterEpoch: String?): String? {
+            val series = seriesEpoch ?: FIRST_EPOCH
+            if (series == RETIRED) return null
+            val own = chapterEpoch?.takeIf { it.isNotEmpty() } ?: return series
+            return if (own == RETIRED) null else "$series/$own"
+        }
     }
 
-    /** A new epoch, so every unit of the series misses and is translated again. */
-    suspend fun renewEpoch(type: StoredType, id: Long): String
-
-    /** A new epoch for each of the series' chapters at [urls], so every unit of theirs misses and is sent again. */
-    suspend fun renewChapterEpochs(type: StoredType, id: Long, urls: Collection<String>)
+    /**
+     * Ends the lookup of answers stored under the series' epochs, the whole series' when [urls] is null, else only the
+     * chapters' at [urls], so a translation deleted stays deleted where only the cache still holds it.
+     */
+    suspend fun retireEpochs(type: StoredType, id: Long, urls: Collection<String>?)
 
     suspend fun settingsOf(type: StoredType, ids: Collection<Long>): Map<Long, EntryTranslationSettings>
 
@@ -117,16 +173,13 @@ interface EntryTranslationSettingsRepository {
     /** A series [restore] filled, once its transaction commits, so a rolled-back restore announces nothing. */
     val restored: Flow<Pair<StoredType, Long>>
 
-    /** Sets the series' epoch and the chapter epochs in [chapterEpochs], leaving its other chapters'. */
-    suspend fun setEpochs(type: StoredType, id: Long, epoch: String?, chapterEpochs: Map<String, String>)
-
-    /** Whether the storage folder may lack the series' epochs here: from before they change until it holds them. */
+    /** Whether the storage folder may lack the series' epochs here, which a restore marks and nothing clears. */
     suspend fun isFolderBehind(type: StoredType, id: Long): Boolean
 
     /** Which of [ids] have their folder marked behind, in one query, for a backup. */
     suspend fun foldersBehind(type: StoredType, ids: Collection<Long>): Set<Long>
 
-    /** Marks the folder behind before the series' epochs change, and clears the mark once it holds them. */
+    /** Marks the folder behind, for a restore whose epochs were newer than its folder's. */
     suspend fun setFolderBehind(type: StoredType, id: Long, behind: Boolean)
 }
 
@@ -135,7 +188,7 @@ data class EntryTranslationSettings(
     val promptId: String? = null,
     val learnNames: Boolean? = null,
     val epoch: String? = null,
-    /** Chapters' own epochs, by chapter url, made as their translations were deleted. */
+    /** Chapters' own epochs by chapter url, made as their translations were deleted, before keys were what was sent. */
     val chapterEpochs: Map<String, String> = emptyMap(),
     /** The language the series is in, null to follow the global Translate from. */
     val sourceLanguage: String? = null,
@@ -152,17 +205,25 @@ data class EntryTranslationSettings(
      * follow the global Text to translate.
      */
     val pageKinds: String? = null,
+    /**
+     * The series address each chapter's answers were keyed under, by chapter url, where a local move carried it from
+     * another series: its old answers are found under it, and an AI engine's stay keyed by it.
+     */
+    val chapterKeyedAs: Map<String, String> = emptyMap(),
+    /** The epoch those answers were keyed under, composed in the series a local move carried the chapter from. */
+    val chapterKeyedEpochs: Map<String, String> = emptyMap(),
 )
 
 /**
  * The one way glossary entries move between entries (restore, migration, a local Combine): an entry [into] lacks
  * by source term is added, one it has is kept, except a learned one the user never touched, which a user's own
- * entry replaces. Returns what to write.
+ * entry replaces; a learned one it may not hold ([GlossaryTerm.asStored]) is dropped, the user's own never. Returns
+ * what to write.
  */
 fun carryGlossary(from: List<GlossaryTerm>, into: List<GlossaryTerm>): List<GlossaryTerm> {
     val held = into.associateBy { it.source }
-    return from.filter { term ->
+    return from.mapNotNull { it.asStored() }.filter { term ->
         val there = held[term.source]
-        term.source.isNotBlank() && term.target.isNotBlank() && (there == null || (!there.isUsers && term.isUsers))
+        there == null || (!there.isUsers && term.isUsers)
     }.distinctBy { it.source }
 }

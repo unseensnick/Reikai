@@ -2,9 +2,6 @@ package reikai.domain.local
 
 import reikai.domain.library.StoredType
 
-/** One chapter of a local series going to another series under another address. */
-data class ChapterMove(val fromUrl: String, val toUrl: String)
-
 /** A volume's saved order and name moving with its files, from one series' folder and key to another's. */
 data class VolumeRowMove(
     val fromSeries: String,
@@ -17,7 +14,49 @@ data class VolumeRowMove(
 /** Local series [id]'s folder renamed [fromSeries] to [toSeries], and each volume key in [volumes] (old to new). */
 data class SeriesRename(val id: Long, val fromSeries: String, val toSeries: String, val volumes: Map<String, String>)
 
+/** One chapter a local move carried: its series' row and address, and its own address, before and after. */
+data class MovedChapter(
+    val fromOwner: Long,
+    val fromSeries: String,
+    val fromUrl: String,
+    val toOwner: Long,
+    val toSeries: String,
+    val toUrl: String,
+)
+
+/**
+ * What lives outside the database keyed by a local chapter's owner and address, as its rows are (its stored
+ * translation). The move repository hands it every chapter each move carried, once that move has committed, so no
+ * verb can move the rows and leave this behind.
+ */
+fun interface MovedChapterFiles {
+    /** True once everything [moved] names is carried, false while some could not be (a folder not readable yet). */
+    suspend fun carry(type: StoredType, moved: List<MovedChapter>): Boolean
+
+    /**
+     * The epoch each chapter of local series row [owner] at [address] had its old answers keyed under, by chapter
+     * address, as lookups match the database's and the folder's copies (`RETIRED` where its lookup ended); null where
+     * that cannot be read, and the database's alone is taken.
+     */
+    suspend fun keyedEpochs(type: StoredType, owner: Long, address: String): ((String) -> String)? = null
+}
+
+/**
+ * The carries local moves recorded and have not made yet. A chapter's translation deleted at its new address must
+ * not arrive there later from an old one, so the delete drops the carries leading to it.
+ */
+fun interface PendingCarries {
+    /**
+     * Drops every pending carry leading to [type]'s chapters at [urls] of series row [owner] (every chapter of it where
+     * [urls] is null), directly or through an earlier one, and answers them, so their old files can go too.
+     */
+    suspend fun dropLeadingTo(type: StoredType, owner: Long, urls: Collection<String>?): List<MovedChapter>
+}
+
 interface LocalChapterMoveRepository {
+    /** Carries what a move recorded but did not carry, a kill between its commit and its carry having cut it off. */
+    suspend fun replayCarries()
+
     /**
      * Regroups local volumes without touching a file, in one transaction: the [remove] owner rows go and the [add]
      * ones are written, then every chapter of the [series] (address to id), a row's or a kept state's, read inside

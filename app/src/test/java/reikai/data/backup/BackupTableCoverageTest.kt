@@ -155,6 +155,8 @@ class BackupTableCoverageTest {
             "translation_segment_total" to "the cache's running size, rebuilt from its rows",
             // data-and-backup.md, Decisions: a row is a disk step on the first device's storage.
             "local_file_journal" to "an in-flight file operation on this device's storage, replayed at start here only",
+            "local_move_pending" to
+                "a local move's stored translations still to carry on this device, replayed at start",
         )
 
         /** User-set rows no backup carries yet and no doc rules out. Each is an open gap, not a decision. */
