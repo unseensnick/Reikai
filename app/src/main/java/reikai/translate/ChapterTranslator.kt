@@ -395,15 +395,27 @@ class ChapterTranslator(
 
         // Its chapter's translation was deleted: it sends nothing more, and stores nothing it was sent
         @Volatile var stopped = false
+
+        // Stopped as a local move carried its chapter away: an answer already on its way is still kept for its text
+        @Volatile var carried = false
     }
 
     /**
      * Stops the jobs of each chapter [reaches] at their next chunk, storing nothing more: it was translated again or
      * deleted. Each leaves the map at once, so a caller planning after starts its own job rather than join one stopped.
      */
-    fun stop(reaches: (TranslatedChapter) -> Boolean) = synchronized(jobs) {
+    fun stop(reaches: (TranslatedChapter) -> Boolean) = end(reaches, carried = false)
+
+    /**
+     * [stop] for the chapters a local move carried away, whose answers the user discarded nothing of: an answer already
+     * on its way is kept for its text, where the run planned at the new address finds it free.
+     */
+    fun stopCarried(reaches: (TranslatedChapter) -> Boolean) = end(reaches, carried = true)
+
+    private fun end(reaches: (TranslatedChapter) -> Boolean, carried: Boolean) = synchronized(jobs) {
         jobs.values.filter { reaches(it.spec.chapter) }.forEach {
             it.stopped = true
+            it.carried = carried
             jobs -= it.key
         }
     }
@@ -791,9 +803,10 @@ class ChapterTranslator(
             return echoes.dropFrom(mapOf(ask.text to restored), spec.from, spec.to, spec::sentAs)[ask.text]
         }
 
-        // Nothing once the chapter's translation is deleted: what it was sent is not stored
+        // Nothing once the chapter's translation is deleted: what it was sent is not stored. Carried away, the storage keeps
+        // it for its text alone ([TranslationStorage.Session.put])
         private suspend fun keep(answers: Map<Ask, String>): Boolean {
-            if (job.stopped) return false
+            if (job.stopped && !job.carried) return false
             val entries = answers.mapKeys { (ask, _) -> ask.key }
             if (!session.put(entries, spec.chapter, spec.stamp)) return false
             fresh.getOrPut(session, ::mutableMapOf) += entries

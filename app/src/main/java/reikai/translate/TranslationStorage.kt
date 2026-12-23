@@ -64,11 +64,11 @@ class TranslationStorage(
     }
 
     // By its chapter key, its series, or the address a local move carried it away from
-    private fun forgottenAt(chapter: TranslatedChapter) = maxOf(
-        forgotten[chapter.key] ?: 0,
-        forgotten[chapter.series] ?: 0,
-        forgotten[chapter.owner to chapter.chapterUrl] ?: 0,
-    )
+    private fun forgottenAt(chapter: TranslatedChapter) =
+        maxOf(endedAt(chapter), forgotten[chapter.owner to chapter.chapterUrl] ?: 0)
+
+    // By what ended its answers rather than moved them: a delete, Translate again, of the chapter or its series
+    private fun endedAt(chapter: TranslatedChapter) = maxOf(forgotten[chapter.key] ?: 0, forgotten[chapter.series] ?: 0)
 
     /** Deletes every stored translation; false when some of the storage folder's could not be deleted. */
     suspend fun clear(): Boolean = writing.withLock {
@@ -203,14 +203,24 @@ class TranslationStorage(
             (generation == since).also { if (it) cache.put(entries) }
         }
 
-        /** Stores [entries] as [chapter]'s, while its run, planned at [stamp], [isCurrent]; false when dropped. */
+        /**
+         * Stores [entries] as [chapter]'s, while its run, planned at [stamp], [isCurrent]; false when dropped. Planned
+         * before a local move carried the chapter away, and ended by nothing else, they are kept for their text alone:
+         * the user discarded nothing, and the run planned at the new address finds them free.
+         */
         suspend fun put(entries: Map<String, String>, chapter: TranslatedChapter, stamp: Long): Boolean =
             writing.withLock {
-                isCurrent(chapter, stamp).also {
-                    if (it) {
+                when {
+                    isCurrent(chapter, stamp) -> {
                         cache.put(entries, chapter.cached)
                         renewing[chapter.key]?.keep(entries.keys)
+                        true
                     }
+                    generation == since && stamp > endedAt(chapter) -> {
+                        cache.put(entries)
+                        true
+                    }
+                    else -> false
                 }
             }
 

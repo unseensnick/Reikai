@@ -181,7 +181,7 @@ class TranslationStorageTest {
         }
 
         stopped shouldBe true
-        storage.session().put(mapOf("k" to "v"), local, stamp) shouldBe false
+        storage.session().writePage(local, "en", 0, "k", stamp, "", byteArrayOf(1)) shouldBe PageWrite.SUPERSEDED
     }
 
     // Translate again deletes nothing, so a failing engine leaves the paid translation kept, but a run planned after it
@@ -241,4 +241,28 @@ class TranslationStorageTest {
 
         storage.session().get(listOf("shared"), sibling) shouldBe mapOf("shared" to "New")
     }
+
+    // A local move discards nothing: an answer a run planned before it was paid for is kept for its text, where the run
+    // at the new address finds it free, though nothing more is kept at the old address; a delete still ends it
+    @ParameterizedTest(name = "{0}: kept {1}")
+    @CsvSource("carried away, true", "carried away and deleted, false")
+    fun `an answer a run planned before its chapter was carried away is kept for its text`(
+        case: String,
+        kept: Boolean,
+    ) =
+        runTest {
+            moving.complete(Unit)
+            val local = TranslatedSeries.local(StoredType.MANGA, 1, "/old").chapter(10, "C", "/c")
+            val cache = MemoryTranslationCache()
+            val storage = TranslationStorage(cache, files, NoPendingCarries)
+            val stamp = storage.planStamp()
+            val _ = storage.carry(StoredType.MANGA, listOf(MovedChapter(1, "/old", "/c", 2, "/new", "/c"))) {}
+            if (case == "carried away and deleted") {
+                val _ = storage.forget(listOf(local)) {}
+            }
+
+            val _ = storage.session().put(mapOf("k" to "v"), local, stamp)
+
+            ("k" in cache.rows) shouldBe kept
+        }
 }

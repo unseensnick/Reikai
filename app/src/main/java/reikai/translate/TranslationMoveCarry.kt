@@ -23,7 +23,7 @@ class TranslationMoveCarry(
     private val runs: TranslationRun,
 ) : MovedChapterFiles {
     override suspend fun carry(type: StoredType, moved: List<MovedChapter>) = storage.carry(type, moved) { reaches ->
-        translator.stop(reaches)
+        translator.stopCarried(reaches)
         runs.stop(reaches)
     }
 

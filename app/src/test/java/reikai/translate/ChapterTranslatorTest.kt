@@ -221,6 +221,21 @@ class ChapterTranslatorTest {
         (engine.requests.size to cache.rows.size + files.stored.size) shouldBe (1 to 0)
     }
 
+    // A local move discards nothing: the chunk already on its way is kept for its text, though no more is sent
+    @Test
+    fun `a job stopped as its chapter is carried away keeps the answer already on its way`() = runTest {
+        val translator = translator()
+        engine.gate = CompletableDeferred()
+        val result = async { translator.translate(spec(), always) }
+        runCurrent()
+
+        translator.stopCarried { it.key == chapter.key }
+        engine.gate?.complete(Unit)
+        val _ = result.await()
+
+        (engine.requests.size to cache.rows.isNotEmpty()) shouldBe (1 to true)
+    }
+
     // Answers are keyed by what was sent, so one kept anywhere, the cache included, would be found again; a chapter's
     // name asked alone is a job of its own, which a forget ends as well
     @ParameterizedTest(name = "{0}")
