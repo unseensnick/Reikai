@@ -16,6 +16,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A series whose chapter names hold a # no longer fails to refresh (from Mihon).** Upstream: mihonapp/mihon#4107.
 - **Grouping novels by tracking status now follows a tracker login or logout at once.**
 - **Library search's score= now finds a series whose tracker scores average to the typed score at one decimal.** A mean of 7.67 is found by score=7.7.
+- **Preferred sources no longer crashes after the same source is added twice.**
 
 ### Details
 

@@ -34,6 +34,8 @@ A merged series sits in one set of categories. Every category write to a library
 
 Each group's members are ranked by `trunkOrder` in `SourceRanking.kt`: `sourcePriority` first (the member's position in the group's own order when `override_source_ranking` is on, else its source's position in the global `preferred_manga_sources` / `preferred_novel_sources` list), then the most chapters, then the lowest id. Dragging rows in Manage sources writes `source_priority` and turns the override on (`setSourceOrder`); Reset order turns it off (`clearSourceOrder`).
 
+Preferred sources shows each installed source at its first rank. Adding a source again keeps its place. Editing a saved ranking removes duplicate entries and retains the first occurrence of uninstalled sources too.
+
 Three roles come out of that ranking, and they are deliberately not the same member:
 
 - **The trunk** is the first member the stitch walks, `stitchOrder` skipping members with no chapters. Manga counts distinct recognized chapter numbers, novels count rows.

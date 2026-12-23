@@ -1,13 +1,19 @@
 package reikai.presentation.library.preferredsources
 
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.util.resetVirtualDispatchers
+import reikai.util.virtualDispatchers
 
 /** Both tabs of the preferred-sources screen edit their ranking through one editor. */
 class SourceRankingEditorTest {
@@ -16,11 +22,41 @@ class SourceRankingEditorTest {
 
     private val installed = listOf(item("1"), item("2"))
 
+    private val dispatcher = StandardTestDispatcher()
+
+    @BeforeEach
+    fun setUp() {
+        virtualDispatchers(dispatcher)
+    }
+
+    @AfterEach
+    fun tearDown() = resetVirtualDispatchers()
+
     @Test
     fun `adding a manga source stores its numeric id`() = runTest {
         mangaEditor().add("42")
 
         preferences.preferredMangaSources.get() shouldBe listOf(42L)
+    }
+
+    @Test
+    fun `adding the same source again keeps its original position`() = runTest {
+        val editor = mangaEditor()
+        editor.add("1")
+        editor.add("2")
+
+        editor.add("1")
+
+        preferences.preferredMangaSources.get() shouldBe listOf(1L, 2L)
+    }
+
+    @Test
+    fun `opening a saved ranking with duplicates shows each installed source at its first rank`() = runTest {
+        preferences.preferredMangaSources.set(listOf(2L, 9L, 1L, 2L, 9L))
+
+        val state = mangaEditor().state.filterIsInstance<PreferredSourcesState.Success>().first()
+
+        state.preferred.map { it.key } shouldBe listOf("2", "1")
     }
 
     @Test
@@ -42,12 +78,12 @@ class SourceRankingEditorTest {
     }
 
     @Test
-    fun `removing a manga source drops it from the ranking`() = runTest {
-        preferences.preferredMangaSources.set(listOf(1L, 2L))
+    fun `removing a source also repairs a saved ranking with duplicates`() = runTest {
+        preferences.preferredMangaSources.set(listOf(1L, 2L, 1L, 9L, 9L))
 
         mangaEditor().remove("1")
 
-        preferences.preferredMangaSources.get() shouldBe listOf(2L)
+        preferences.preferredMangaSources.get() shouldBe listOf(2L, 9L)
     }
 
     @Test

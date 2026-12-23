@@ -45,7 +45,7 @@ fun <K> moveRanked(ranking: List<K>, key: K, visible: Set<K>, step: Int): List<K
 /** Splits [ranking] into the installed [sources] it ranks, in order, and the rest by language then name. */
 fun preferredSourcesState(ranking: List<String>, sources: List<PreferredSourceItem>): PreferredSourcesState.Success {
     val byKey = sources.associateBy { it.key }
-    val preferred = ranking.mapNotNull { byKey[it] }
+    val preferred = ranking.distinct().mapNotNull { byKey[it] }
     val preferredKeys = preferred.mapTo(HashSet()) { it.key }
     val available = sources
         .filterNot { it.key in preferredKeys }
@@ -78,7 +78,7 @@ class SourceRankingEditor<K>(
             .flowOn(Dispatchers.IO)
             .stateIn(scope, SharingStarted.Eagerly, PreferredSourcesState.Loading)
 
-    fun add(key: String) = edit(key) { ranked, id -> ranked + id }
+    fun add(key: String) = edit(key) { ranked, id -> if (id in ranked) ranked else ranked + id }
 
     fun remove(key: String) = edit(key) { ranked, id -> ranked - id }
 
@@ -93,6 +93,8 @@ class SourceRankingEditor<K>(
 
     private inline fun edit(key: String, transform: (ranked: List<K>, id: K) -> List<K>) {
         val id = parseKey(key) ?: return
-        ranking.set(transform(ranking.get(), id))
+        val current = ranking.get()
+        val updated = transform(current.distinct(), id)
+        if (updated != current) ranking.set(updated)
     }
 }
