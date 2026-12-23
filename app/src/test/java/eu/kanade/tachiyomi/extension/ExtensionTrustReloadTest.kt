@@ -65,7 +65,7 @@ class ExtensionTrustReloadTest {
                 every { trustedExtensions } returns trusted
             },
             trustExtension = mockk(relaxed = true),
-            exhPreferences = mockk(relaxed = true),
+            exhPreferences = mockk(relaxed = true) { every { isHentaiEnabled().get() } returns false },
             extensionStoreRepository = mockk(relaxed = true) {
                 // The first scan reads no stores; by the time it lands the store has been added.
                 coEvery { getAll() } returnsMany listOf(emptyList(), listOf(store))

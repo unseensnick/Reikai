@@ -82,6 +82,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Saved searches no longer reopen with reset filters after you close the filter sheet without applying.**
 - **Browsing or searching a light-novel source no longer ends in an HTTP 404 error when the site has no more pages.**
 - **Coming back to a source's list from the WebView no longer drops the first page of its results, for manga and novels.**
+- **The Browse badge and the extension update notice no longer count an update for the extension the built-in adult sources replace.**
 
 ### Migration
 
