@@ -957,7 +957,9 @@ class ChapterTranslationServiceTest {
         engine.requiresApiKey = charges
         backup = Engine("Backup", cacheKey = "backup", id = 10L).apply { requiresApiKey = backupCharges }
 
-        service().billing shouldBe named
+        val billing = service().billing
+
+        (billing?.engine to billing?.payees) shouldBe (named to service().payeesNow)
     }
 
     // A reader's may-translate taken while off must not become permission to pay once the switch comes on

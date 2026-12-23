@@ -24,9 +24,10 @@ class AskedChapters(
     // Each own tap by when it was made
     private val asked = ConcurrentHashMap<Long, Pair<Payees, Long>>()
 
-    // A tap while nothing charges agrees to no engine, and leaves one agreed to before as it was
-    fun ask(chapterId: Long) {
-        payees()?.let { asked[chapterId] = it to deletions.now() }
+    // A tap while nothing charges agrees to no engine, and leaves one agreed to before as it was. [agreed] is what an ask
+    // that named engines was made with, since they may have changed while it waited
+    fun ask(chapterId: Long, agreed: Payees? = payees()) {
+        agreed?.let { asked[chapterId] = it to deletions.now() }
     }
 
     /** Takes back this reader's own tap on [chapterId], whose translation it paid for is gone; only another pays anew. */

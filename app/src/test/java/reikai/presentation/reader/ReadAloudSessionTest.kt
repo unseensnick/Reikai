@@ -33,6 +33,7 @@ import reikai.domain.novel.tts.TtsPlayback
 import reikai.domain.reader.ChapterProgress
 import reikai.domain.reader.PROGRESS_SAVE_DELAY
 import reikai.novel.content.NovelChapterContent
+import reikai.translate.Billing
 import reikai.translate.Consent
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.Payees
@@ -893,9 +894,10 @@ class ReadAloudSessionTest {
     }
 
     /** A translation that charges, recording what each chapter it is asked for may spend. */
-    private class Charging(override val billing: String? = "Paid") : NovelChapterTranslation {
+    private class Charging(names: String? = "Paid") : NovelChapterTranslation {
         override val readAheadIsFree = false
-        override val payees = Payees(if (billing == null) "" else "9:8591d82c8e685abe")
+        override val payees = Payees(if (names == null) "" else "9:8591d82c8e685abe")
+        override val billing = names?.let { Billing(it, payees) }
         override val replans = MutableSharedFlow<Replan>()
         val consents = mutableListOf<Pair<Long, Consent>>()
 
@@ -1125,6 +1127,67 @@ class ReadAloudSessionTest {
 
         (translation.engine.requests to translation.dropped) shouldBe (sent to dropped)
         harness.notification.last?.asking shouldBe "Engine"
+    }
+
+    /** What is set up while the ask named "Engine", and what the tap on it then sends and asks. */
+    enum class SetupChange(val change: StoredNovelTranslation.() -> Unit, val sent: Int, val asks: String?) {
+        NOTHING({}, 3, null),
+        ANOTHER_ENGINE({ picked = StoredNovelTranslation.Engine(true, "Other", "other") }, 0, "Other"),
+
+        // A model or an account changes who is paid under the same name
+        ANOTHER_MODEL({ picked = StoredNovelTranslation.Engine(true, cacheKey = "engine:large") }, 0, "Engine"),
+        A_BACKUP_THAT_CHARGES(
+            { backup = StoredNovelTranslation.Engine(true, "Backup", "backup") },
+            0,
+            "Engine + Backup",
+        ),
+
+        // The chapter after it too, which a free engine may translate ahead
+        A_FREE_ENGINE({ picked = StoredNovelTranslation.Engine(false, "Free", "free") }, 6, null),
+    }
+
+    // Changed from another screen or by a restored backup, with the ask up in the notification
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(SetupChange::class)
+    fun `Translate at read aloud's ask pays only what the ask named, and asks again for anything else`(
+        setup: SetupChange,
+    ) = sessionTest { harness ->
+        val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+        harness.translation = translation
+        val paragraphs = (1..6).map { "Line $it" }
+        closeReader(harness, reading(harness, paragraphs = paragraphs))
+        repeat(paragraphs.size - 1) { finishParagraph(harness) }
+        harness.engines.last().finishLast(true)
+        advanceTimeBy(1.minutes)
+        val named = harness.notification.last?.asking
+
+        setup.change(translation)
+        harness.notification.onTranslate()
+        advanceTimeBy(1.minutes)
+
+        val sent = setOf(translation.engine, translation.picked).sumOf { it.requests }
+        Triple(named, sent, harness.notification.last?.asking) shouldBe Triple("Engine", setup.sent, setup.asks)
+    }
+
+    @Test
+    fun `Translate at the ask made again for a changed engine pays that engine`() = sessionTest { harness ->
+        val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+        harness.translation = translation
+        val paragraphs = (1..6).map { "Line $it" }
+        closeReader(harness, reading(harness, paragraphs = paragraphs))
+        repeat(paragraphs.size - 1) { finishParagraph(harness) }
+        harness.engines.last().finishLast(true)
+        advanceTimeBy(1.minutes)
+        SetupChange.ANOTHER_ENGINE.change(translation)
+        harness.notification.onTranslate()
+        advanceTimeBy(1.minutes)
+
+        harness.notification.onTranslate()
+        advanceTimeBy(1.minutes)
+
+        val shown = harness.notification.last
+        Triple(translation.picked.requests, shown?.asking, shown?.playback) shouldBe
+            Triple(3, null, TtsPlayback.Playing)
     }
 
     /** A call's pause does not count towards the paused stop, and the ask's pause must not inherit that. */

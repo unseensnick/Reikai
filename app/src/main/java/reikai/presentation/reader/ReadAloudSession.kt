@@ -66,7 +66,9 @@ import reikai.novel.source.NovelSourceManager
 import reikai.presentation.reader.text.NovelChapterFinish
 import reikai.presentation.reader.text.chapterParagraphs
 import reikai.translate.AskedChapters
+import reikai.translate.Billing
 import reikai.translate.NovelChapterTranslation
+import reikai.translate.Payees
 import reikai.translate.TranslationDeletions
 import reikai.translate.TranslationQueue
 import reikai.translate.engine.logTranslationFailure
@@ -332,7 +334,7 @@ class ReadAloudSession(
         val spokenLanguages = ConcurrentHashMap<Long, String>()
 
         // The engines each loaded chapter waits on, shown as its original until the user agrees to pay
-        val asks = ConcurrentHashMap<Long, String>()
+        val asks = ConcurrentHashMap<Long, Billing>()
 
         var pauseReason = TtsPauseReason.User
 
@@ -569,8 +571,8 @@ class ReadAloudSession(
                 val (html, baseUrl) = loaded
                 val language = loaded.translation.spokenLanguage
                 if (language == null) spokenLanguages.remove(chapterId) else spokenLanguages[chapterId] = language
-                val engines = chapterTranslation.billing?.takeIf { loaded.translation.waitsForTranslate }
-                if (engines == null) asks.remove(chapterId) else asks[chapterId] = engines
+                val billing = chapterTranslation.billing?.takeIf { loaded.translation.waitsForTranslate }
+                if (billing == null) asks.remove(chapterId) else asks[chapterId] = billing
                 if (!incognito.of(row.novelId)) {
                     paceRepository.setLength(ContentType.NOVELS, chapterId, NovelWords.ofHtml(html))
                 }
@@ -579,10 +581,10 @@ class ReadAloudSession(
 
             override fun languageOf(chapterId: Long): String? = spokenLanguages[chapterId]
 
-            override fun asksFor(chapterId: Long): String? = asks[chapterId]
+            override fun asksFor(chapterId: Long): Billing? = asks[chapterId]
 
-            override fun agree(chapterId: Long) {
-                asked.ask(chapterId)
+            override fun agree(chapterId: Long, payees: Payees) {
+                asked.ask(chapterId, payees)
                 // A prefetch may hold it as its original, which the load after this would otherwise take
                 prefetch = null
                 prefetched = null

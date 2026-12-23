@@ -17,6 +17,8 @@ import reikai.domain.novel.tts.ReadAloudStop
 import reikai.domain.novel.tts.TtsPiece
 import reikai.domain.novel.tts.TtsPlayback
 import reikai.domain.reader.ReadAloudProgress
+import reikai.translate.Billing
+import reikai.translate.Payees
 import reikai.translate.engine.logTranslationFailure
 import reikai.translate.spokenLanguage
 import tachiyomi.core.common.util.system.logcat
@@ -50,10 +52,10 @@ interface ReadAloudNavigation {
     fun languageOf(chapterId: Long): String? = null
 
     /** The engines [chapterId] waits on, loaded as its original since they charge and no tap agreed; else null. */
-    fun asksFor(chapterId: Long): String? = null
+    fun asksFor(chapterId: Long): Billing? = null
 
-    /** The user agreed, at read aloud's ask, to pay for [chapterId]'s translation. */
-    fun agree(chapterId: Long) = Unit
+    /** The user agreed, at read aloud's ask, to pay [payees], the ones it named, for [chapterId]'s translation. */
+    fun agree(chapterId: Long, payees: Payees) = Unit
 
     /** Speech has moved on to [chapterId] by itself, which a reader of the series follows. */
     fun movedTo(chapterId: Long)
@@ -165,7 +167,7 @@ class ReadAloudController(
     private var pendingChapter: Long? = null
 
     /** The engines a chapter held at its start waits on, until a start of speech or Translate answers the ask. */
-    private var asking: String? = null
+    private var asking: Billing? = null
 
     /** The chapter Translate is loading again: spoken as loaded, a reader's copy of it being the original. */
     private var translating: Long? = null
@@ -258,10 +260,13 @@ class ReadAloudController(
         command { playAt(index.coerceIn(0, paragraphs.lastIndex)) }
     }
 
-    /** Translate at the ask: agrees to the chapter held, then loads it again, translated, and speaks it. */
+    /**
+     * Translate at the ask: agrees to the chapter held, then loads it again, translated, and speaks it. It is asked
+     * about again where the engines are no longer the ones named.
+     */
     fun translateAsked() {
-        val id = chapterId?.takeIf { asking != null } ?: return
-        navigation.agree(id)
+        val id = chapterId ?: return
+        navigation.agree(id, asking?.payees ?: return)
         translating = id
         pendingChapter = id
         setPlayback(TtsPlayback.Playing)
@@ -437,10 +442,10 @@ class ReadAloudController(
         navigation.movedTo(next)
         // An engine that charges translates only a chapter agreed to, so speech waits at its start for the ask; a
         // reader showing the chapter offers its own Translate
-        navigation.asksFor(next)?.takeIf { held == null }?.let { engines ->
+        navigation.asksFor(next)?.takeIf { held == null }?.let { billing ->
             pause()
             pendingChapter = null
-            asking = engines
+            asking = billing
             return holdAt(next, shown)
         }
         if (playback == TtsPlayback.Paused) {
@@ -661,6 +666,14 @@ class ReadAloudController(
         }
         state.value = ReadAloudState(playback, progress)
         val title = chapterId?.let(navigation::titleOf).orEmpty()
-        transport.publish(playback, chapterId, title, position?.paragraph ?: 0, paragraphs.size, stopReason, asking)
+        transport.publish(
+            playback,
+            chapterId,
+            title,
+            position?.paragraph ?: 0,
+            paragraphs.size,
+            stopReason,
+            asking?.engine,
+        )
     }
 }

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.novel.content.NovelChapterContent
+import reikai.translate.Billing
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterKey
 import reikai.translate.ChapterTranslator
@@ -26,6 +27,7 @@ import reikai.translate.TranslatedChapter
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationCaller
 import reikai.translate.TranslationPlanning
+import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
 import reikai.translate.TranslationProgress
 import reikai.translate.TranslationRun
 import reikai.translate.chapterResultOf
@@ -41,6 +43,11 @@ class StoredNovelTranslation(scope: CoroutineScope, private val counted: Counted
     NovelChapterTranslation {
 
     val engine = Engine(charges)
+
+    /** The engine set up now, [engine] until a test picks another, and its backup. */
+    var picked = engine
+    var backup: Engine? = null
+    private val charging get() = listOfNotNull(picked, backup).filter { it.chargesPerUse }
     private val storage = counted.storage
     private val translator =
         ChapterTranslator(scope, storage, FakeGlossaryRepository(), EchoedAnswers { null }, PaidRequests())
@@ -51,8 +58,10 @@ class StoredNovelTranslation(scope: CoroutineScope, private val counted: Counted
 
     override val replans = MutableSharedFlow<Replan>()
     override val readAheadIsFree = false
-    override val payees = Payees(Spending.payee(engine)).takeIf { charges }
-    override val billing = engine.name.takeIf { charges }
+    override val payees get() = charging.takeIf { it.isNotEmpty() }?.let { all ->
+        Payees(all.joinToString(BILLED_TOGETHER, transform = Spending::payee))
+    }
+    override val billing get() = payees?.let { Billing(charging.joinToString(BILLED_TOGETHER) { it.name }, it) }
 
     override fun translates(viewerFlags: Long) = true
 
@@ -67,8 +76,8 @@ class StoredNovelTranslation(scope: CoroutineScope, private val counted: Counted
         val spec = ChapterJobSpec(
             keyed(chapter.id),
             listOf("가", "나", "다").map { "$it${chapter.id}" },
-            engine,
-            engine.cacheKey,
+            picked,
+            picked.cacheKey,
             "ko",
             "en",
             chunkSize = 1,
@@ -101,13 +110,15 @@ class StoredNovelTranslation(scope: CoroutineScope, private val counted: Counted
         replans.emit(Replan.Ended(setOf<ChapterKey>(chapter.key)))
     }
 
-    class Engine(override val chargesPerUse: Boolean) : TranslationEngine {
+    class Engine(
+        override val chargesPerUse: Boolean,
+        override val name: String = "Engine",
+        override val cacheKey: String = "engine",
+    ) : TranslationEngine {
         override val id = 9L
-        override val name = "Engine"
         override val requiresApiKey = false
         override val isOffline = false
         override val tags = TagHandling.AS_WRITTEN
-        override val cacheKey = "engine"
         var requests = 0
 
         /** The request, by its number, that waits for [gate]. */

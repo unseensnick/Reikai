@@ -152,6 +152,8 @@ import reikai.novel.download.toDownloadState
 import reikai.novel.export.EpubRun
 import reikai.novel.export.EpubTextMode
 import reikai.novel.export.NovelEpubExportWorker
+import reikai.novel.export.chaptersInRun
+import reikai.novel.export.exportMayPay
 import reikai.novel.install.LnPluginInstaller
 import reikai.novel.install.RunSources
 import reikai.novel.install.unreachable
@@ -190,6 +192,7 @@ import reikai.presentation.selection.SelectionState
 import reikai.presentation.translate.ChapterTranslationVerbs
 import reikai.translate.Billing
 import reikai.translate.NovelChapterTranslation
+import reikai.translate.Payees
 import reikai.translate.TranslationActions
 import reikai.translate.toPicked
 import reikai.util.runCatchingCancellable
@@ -1752,13 +1755,20 @@ class NovelDetailsViewModel(
     /**
      * Writes the novel to [target], [run]'s chapters or, when null, all on the device. The picker's answer can
      * reach a model rebuilt after the process died, before it loads, so this reads neither the page nor the dialog.
+     * [agreed] is what the ask before the picker named, null when there was none; engines that charge now and are not
+     * among them are asked about first.
      */
-    fun exportEpub(target: Uri, includePictures: Boolean, run: EpubRun?, mode: EpubTextMode) {
+    fun exportEpub(target: Uri, includePictures: Boolean, run: EpubRun?, mode: EpubTextMode, agreed: Payees?) {
         dismissDialog()
-        // The picker is modal, so the engines billing now are the ones the ask named; a model or key changed since no
-        // longer matches them, and the export then pays for nothing
-        val asked = translationActions.billing(StoredType.NOVELS)?.payees?.joined
-            .takeIf { mode != EpubTextMode.ORIGINAL }
+        val billing = translationActions.billing(StoredType.NOVELS).takeIf { mode != EpubTextMode.ORIGINAL }
+        if (billing != null && !exportMayPay(billing.payees, agreed)) {
+            viewModelScope.launchIO {
+                val onDevice = downloadedTexts.chaptersOf(novelId, sourceScoped = false).onDisk
+                val count = (run?.let { chaptersInRun(onDevice, it, NovelChapter::id) } ?: onDevice).size
+                exportAsk.value = ExportAsk(includePictures, run, mode, count, billing, target)
+            }
+            return
+        }
         appScope.launchIO {
             NovelEpubExportWorker.start(
                 context,
@@ -1768,18 +1778,22 @@ class NovelDetailsViewModel(
                 includePictures,
                 run,
                 mode,
-                asked,
+                agreed?.joined,
             )
         }
     }
 
-    /** A translated export an engine that bills would pay for, waiting on the user's yes. */
+    /**
+     * A translated export an engine that bills would pay for, waiting on the user's yes; [target] is the file already
+     * picked, when the engines changed since an earlier yes.
+     */
     data class ExportAsk(
         val includePictures: Boolean,
         val run: EpubRun?,
         val mode: EpubTextMode,
         val count: Int,
         val billing: Billing,
+        val target: Uri? = null,
     )
 
     val exportAsk: StateFlow<ExportAsk?>

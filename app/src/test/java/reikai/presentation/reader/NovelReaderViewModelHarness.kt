@@ -118,6 +118,7 @@ import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.CountedStorage
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.QueueEntry
+import reikai.translate.TranslationActions
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationQueueStore
 import reikai.translate.engine.EngineSelection
@@ -168,6 +169,7 @@ class NovelReaderViewModelHarness private constructor(
 
     /** The translation step every model and read aloud session this builds use; off unless a case sets one. */
     var translation: NovelChapterTranslation = NovelChapterTranslation.Off
+    var translationActions: TranslationActions = mockk(relaxed = true)
 
     /** The translation storage, whose record of what was deleted the models and the queue read. */
     val translationStorage = CountedStorage()
@@ -858,7 +860,7 @@ class NovelReaderViewModelHarness private constructor(
             ),
             sourceContacts = sourceContacts,
             translation = mockk(relaxed = true),
-            translationActions = mockk(relaxed = true),
+            translationActions = translationActions,
         ).also { model ->
             track(model)
             restubDefaultDispatcher()

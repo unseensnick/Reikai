@@ -35,6 +35,7 @@ class ChapterTranslationVerbsTest {
     ) = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
         val payees = billing?.let { Payees("$it:account") }
+        var charging = billing
         val queued = mutableListOf<Triple<List<Long>, Boolean, Payees?>>()
         val verbs = ChapterTranslationVerbs<Long>(
             scope,
@@ -42,7 +43,7 @@ class ChapterTranslationVerbsTest {
             SnackbarHostState(),
             mockk(relaxed = true),
             clearSelection = {},
-            billing = { billing?.let { Billing(it, Payees("$it:account")) } },
+            billing = { charging?.let { Billing(it, Payees("$it:account")) } },
             askAbove = { 0 },
             queue = { chapters, anew, agreed ->
                 queued += Triple(chapters, anew, agreed)
@@ -56,6 +57,8 @@ class ChapterTranslationVerbsTest {
 
         val asked = verbs.asking.value != null
         val queuedFirst = queued.isNotEmpty()
+        // Changed while the ask is up, which the yes does not cover
+        charging = "DeepL"
         verbs.asking.value?.let(verbs::confirm)
         advanceUntilIdle()
 

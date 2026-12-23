@@ -83,6 +83,12 @@ class TranslationPlanning(
         /** The engines [billing] names, each as consent is bound to it ([Spending.payee]): what a tap agrees to. */
         fun payees(roles: Set<EngineRole>): Payees? = charging(roles, Spending::payee)?.let(::Payees)
 
+        /** What an ask over [roles] shows and what a yes to it agrees to, null when none charges. */
+        fun billed(roles: Set<EngineRole>): Billing? {
+            val engine = billing(roles) ?: return null
+            return Billing(engine, payees(roles) ?: return null)
+        }
+
         private fun charging(roles: Set<EngineRole>, of: (TranslationEngine) -> String) = EngineRole.entries
             .filter { it in roles }
             .mapNotNull { role -> engineFor(role)?.takeIf { it.charges }?.engine?.let(of) }

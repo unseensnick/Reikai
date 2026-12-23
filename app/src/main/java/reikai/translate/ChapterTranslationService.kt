@@ -471,7 +471,7 @@ class ChapterTranslationService(
     /** The engines that would charge for a chapter, null when none does. */
     val payeesNow: Payees? get() = planning.global().payees(EngineRole.TEXT_WITH_BACKUP)
 
-    override val billing get() = planning.global().billing(EngineRole.TEXT_WITH_BACKUP)
+    override val billing get() = planning.global().billed(EngineRole.TEXT_WITH_BACKUP)
 
     override val bilingual get() = preferences.bilingual().get()
 

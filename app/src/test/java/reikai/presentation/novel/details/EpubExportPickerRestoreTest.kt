@@ -16,6 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.novel.export.EpubRun
 import reikai.novel.export.EpubTextMode
+import reikai.translate.Payees
 
 /** The system picker's answer reaching a page rebuilt after the process died still exports the chapters picked before. */
 @RunWith(RobolectricTestRunner::class)
@@ -42,23 +43,24 @@ class EpubExportPickerRestoreTest {
     }
 
     @Test
-    fun `an answer reaching a restored page exports the chapters and text picked before`() {
+    fun `an answer reaching a restored page exports the chapters and text picked before, agreed to what was asked`() {
         val restoration = StateRestorationTester(compose)
         val exports = mutableListOf<Export>()
-        var start: ((Boolean, EpubRun?, EpubTextMode, String) -> Unit)? = null
+        var start: ((Boolean, EpubRun?, EpubTextMode, String, Payees?) -> Unit)? = null
         restoration.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {
-                start =
-                    rememberEpubExport { target, pictures, run, mode -> exports += Export(target, pictures, run, mode) }
+                start = rememberEpubExport { target, pictures, run, mode, agreed ->
+                    exports += Export(target, pictures, run, mode, agreed)
+                }
             }
         }
-        compose.runOnIdle { start!!(true, EpubRun(2, 21L, 30L), EpubTextMode.BOTH, "Series.epub") }
+        compose.runOnIdle { start!!(true, EpubRun(2, 21L, 30L), EpubTextMode.BOTH, "Series.epub", Payees("Claude")) }
 
         restoration.emulateSavedInstanceStateRestore()
         val target = Uri.parse("content://documents/Series.epub")
         compose.runOnIdle { registry.dispatchResult(launched.single(), target) }
 
-        exports shouldBe listOf(Export(target, includePictures = true, run = EpubRun(2, 21L, 30L), EpubTextMode.BOTH))
+        exports shouldBe listOf(Export(target, true, EpubRun(2, 21L, 30L), EpubTextMode.BOTH, Payees("Claude")))
     }
 
     private data class Export(
@@ -66,5 +68,6 @@ class EpubExportPickerRestoreTest {
         val includePictures: Boolean,
         val run: EpubRun?,
         val mode: EpubTextMode,
+        val agreed: Payees?,
     )
 }

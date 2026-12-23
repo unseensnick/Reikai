@@ -24,6 +24,8 @@ import reikai.domain.novel.tts.TtsPlayback
 import reikai.domain.novel.tts.TtsUtteranceSplitter
 import reikai.domain.novel.tts.TtsVoice
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.Billing
+import reikai.translate.Payees
 import reikai.translate.TranslationStatus
 import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
@@ -837,25 +839,27 @@ class ReadAloudControllerTest {
     @Test
     fun `a loaded chapter an engine charges for holds speech at its start and asks`() = runTest {
         val controller = endingOnAChapterToLoad()
-        navigation.asks[2L] = "Claude"
+        navigation.asks[2L] = CLAUDE
 
         act { navigation.complete(2L, listOf("x", "y")) }
 
         controller.state.value.playback shouldBe TtsPlayback.Paused
-        transport.asking shouldBe "Claude"
+        transport.asking shouldBe CLAUDE.engine
         engine.spoken shouldBe listOf("c")
     }
 
     @Test
     fun `Translate at the ask speaks the chapter loaded again translated`() = runTest {
         val _ = endingOnAChapterToLoad()
-        navigation.asks[2L] = "Claude"
+        navigation.asks[2L] = CLAUDE
         act { navigation.complete(2L, listOf("x", "y")) }
+        // What the chapter waits on now, which the ask on show does not name
+        navigation.asks[2L] = Billing("DeepL", Payees("DeepL"))
         meanwhile { transport.onTranslate() }
 
         act { navigation.complete(2L, listOf("X", "Y")) }
 
-        navigation.agreed shouldBe listOf(2L)
+        navigation.agreed shouldBe listOf(2L to CLAUDE.payees)
         engine.spoken shouldBe listOf("c", "X")
     }
 
@@ -863,7 +867,7 @@ class ReadAloudControllerTest {
     @Test
     fun `a chapter a reader came to hold while it loaded raises no ask`() = runTest {
         val _ = endingOnAChapterToLoad()
-        navigation.asks[2L] = "Claude"
+        navigation.asks[2L] = CLAUDE
         surface.chapters[2L] = listOf("x", "y")
 
         act { navigation.complete(2L, listOf("x", "y")) }
@@ -876,7 +880,7 @@ class ReadAloudControllerTest {
     @Test
     fun `Translate speaks the chapter as loaded even where a reader holds its original`() = runTest {
         val _ = endingOnAChapterToLoad()
-        navigation.asks[2L] = "Claude"
+        navigation.asks[2L] = CLAUDE
         act { navigation.complete(2L, listOf("x", "y")) }
         surface.chapters[2L] = listOf("x", "y")
         surface.translations[2L] = TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
@@ -892,7 +896,7 @@ class ReadAloudControllerTest {
     @Test
     fun `play at the ask speaks the original without agreeing to pay`() = runTest {
         val controller = endingOnAChapterToLoad()
-        navigation.asks[2L] = "Claude"
+        navigation.asks[2L] = CLAUDE
         act { navigation.complete(2L, listOf("x", "y")) }
 
         act { controller.play() }
@@ -1553,13 +1557,13 @@ class ReadAloudControllerTest {
         override fun languageOf(chapterId: Long) = languages[chapterId]
 
         /** The engines each chapter waits on as loaded; agreeing to one lets its next load translate it. */
-        val asks = mutableMapOf<Long, String>()
-        val agreed = mutableListOf<Long>()
+        val asks = mutableMapOf<Long, Billing>()
+        val agreed = mutableListOf<Pair<Long, Payees>>()
 
         override fun asksFor(chapterId: Long) = asks[chapterId]
 
-        override fun agree(chapterId: Long) {
-            agreed += chapterId
+        override fun agree(chapterId: Long, payees: Payees) {
+            agreed += chapterId to payees
             asks.remove(chapterId)
             loads.remove(chapterId)
         }
@@ -1626,5 +1630,7 @@ class ReadAloudControllerTest {
     private companion object {
         /** Past the page's own three-second wait for images, which a rebuilt page reports ready after. */
         const val SLOW_ANSWER_MS = 10_000L
+
+        val CLAUDE = Billing("Claude", Payees("9:claude"))
     }
 }
