@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageInfo
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.withStarted
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.tachiyomi.extension.installer.Installer
@@ -21,17 +23,23 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import reikai.domain.extension.hasSigningKey
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The installer which installs, updates and uninstalls the extensions.
@@ -48,6 +56,16 @@ class ExtensionInstaller(
 
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val activeSteps = ConcurrentHashMap<Long, MutableStateFlow<InstallStep>>()
+
+    // RK --> one Legacy install screen at a time, and the download id of the one that last opened
+    private val legacyInstalls = Mutex()
+    private val legacyScreenShown = MutableStateFlow<Long?>(null)
+
+    fun onLegacyScreenShown(downloadId: Long) {
+        legacyScreenShown.value = downloadId
+    }
+
+    // RK <--
     private val extensionInstaller = basePreferences.extensionInstaller
 
     private val httpClient: OkHttpClient by lazy { networkHelper.client }
@@ -103,7 +121,28 @@ class ExtensionInstaller(
 
                 ensureActive()
                 step.value = InstallStep.Installing
-                installApk(downloadId, tmpFile, packageInfo, isUpdateForPrivatelyInstalled)
+                // RK --> Legacy opens a system screen per install and returns at once, so Update all stacked one
+                // screen per extension; each now waits for the one before it to settle
+                if (extensionInstaller.get() == BasePreferences.ExtensionInstaller.LEGACY) {
+                    legacyInstalls.withLock {
+                        // Android drops an activity start made from the background, so each waits until Reikai is
+                        // shown, and one that still never opens fails rather than holding every later install
+                        withUIContext { ProcessLifecycleOwner.get().lifecycle.withStarted {} }
+                        legacyScreenShown.value = null
+                        installApk(downloadId, tmpFile, packageInfo, isUpdateForPrivatelyInstalled)
+                        val shown = withTimeoutOrNull(LEGACY_SCREEN_TIMEOUT) {
+                            legacyScreenShown.first { it == downloadId }
+                        }
+                        if (shown == null) {
+                            step.value = InstallStep.Error("The install screen did not open")
+                        } else {
+                            step.first { it.isCompleted() }
+                        }
+                    }
+                } else {
+                    installApk(downloadId, tmpFile, packageInfo, isUpdateForPrivatelyInstalled)
+                }
+                // RK <--
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 // RK --> the error keeps its message, logged at error level (upstream-sync.md)
@@ -219,5 +258,8 @@ class ExtensionInstaller(
     companion object {
         const val APK_MIME = "application/vnd.android.package-archive"
         const val EXTRA_DOWNLOAD_ID = "ExtensionInstaller.extra.DOWNLOAD_ID"
+
+        // RK: how long a started Legacy install screen may take to open before its install fails
+        private val LEGACY_SCREEN_TIMEOUT = 10.seconds
     }
 }

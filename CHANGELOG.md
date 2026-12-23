@@ -73,6 +73,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Open in WebView now sends a source's own user agent, keeps its headers on addresses with capital letters, and closes only itself when its page crashes (from Komikku).**
 - **An extension install the system could not confirm no longer cuts short the next extension's install in the queue (from Komikku).**
 - **The keyboard now closes after a search from a toolbar search box, in the library, Browse, global search and migration (from Komikku).**
+- **With the Legacy installer, Update all now shows one install prompt at a time instead of opening one per extension at once.** Prompts also wait until Reikai is open, instead of being dropped while it is in the background.
 
 ### Backup & restore
 
