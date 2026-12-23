@@ -211,7 +211,11 @@ class EpubWriterTest {
         <p src="https://track.example/x" href="https://track.example/x">x</p> | <p>x</p>
         <my-line id="m">x <b>y</b></my-line> | <span id="m"></span>x <b>y</b>
         <p class="c" lang="ja" align="center">x<ruby>y<rt>z</rt></ruby></p> | <p class="c" lang="ja" align="center">x<ruby>y<rt>z</rt></ruby></p>
-        <p hidden="">x</p><font color="red">y</font> | <p hidden="">x</p><font color="red">y</font>""",
+        <p hidden="">x</p><font color="red">y</font> | <p hidden="">x</p><font color="red">y</font>
+        <aside epub:type="footnote x" role="doc-footnote">n</aside> | <aside epub:type="footnote" role="doc-footnote">n</aside>
+        <a href="https://e.com/a" epub:type="noteref">1</a> | <a href="https://e.com/a" epub:type="noteref">1</a>
+        <p epub:type="chapter" role="button">x</p> | <p>x</p>
+        <i xml:lang="ja">x</i> | <i xml:lang="ja">x</i>""",
     )
     fun `a chapter keeps only the elements and attributes a book's text is made of`(
         html: String,
@@ -235,7 +239,8 @@ class EpubWriterTest {
         --u:x;background:url(var(--u));color:var(--u)             | ``
         background:image-set(attr(title) 1x)                      | ``
         background:calc(url(x));background:xcalc(1px)             | ``
-        color:r\65 d;font-family:'a(b'                            | ``""",
+        color:r\65 d;font-family:'a(b'                            | ``
+        text-align\3a u:x;font size:1px;text"x:1px;margin:0        | margin: 0""",
     )
     fun `a style keeps only text and box properties, whose values call nothing that loads`(
         style: String,
@@ -256,6 +261,42 @@ class EpubWriterTest {
 
         written(book = book.copy(chapters = listOf(chapter)))["OEBPS/images/image-1.png"]?.toList() shouldBe
             png.toList()
+    }
+
+    // An SVG can hold an address or a script, which a reader app would load or run
+    @Test
+    fun `an SVG picture is left out, the chapter's own and a local book's alike`() = runTest {
+        val svg = LocalNovelPicture("<svg/>".toByteArray(), "image/svg+xml")
+        val data = "data:image/svg+xml;base64," + Base64.getEncoder().encodeToString(svg.bytes)
+        val chapter = chapter("Local", "l", { src -> svg.takeIf { src == "local" } }) {
+            "<p>Text</p><img src=\"$data\"><img src=\"local\">"
+        }
+
+        val files = written(book = book.copy(chapters = listOf(chapter)))
+
+        files.keys.filter { "images/image-" in it } shouldBe emptyList()
+        files.chapter(0).toString(Charsets.UTF_8) shouldNotContain_ "<img"
+    }
+
+    // One such character anywhere, and a reader app refuses the file
+    @Test
+    fun `a character XML forbids is left out of every file, an emoji kept`() = runTest {
+        val bad = "A\u0000\u000B\uFFFE\uD800B😀"
+        val files = written(
+            book = book.copy(
+                title = bad,
+                author = bad,
+                artist = bad,
+                description = bad,
+                genres = listOf(bad),
+                chapters = listOf(chapter(bad, "c") { "<p>$bad</p>" }),
+            ),
+        ).filterKeys { it.endsWith(".xhtml") || it.endsWith(".opf") || it.endsWith(".ncx") }
+        val factory = DocumentBuilderFactory.newInstance()
+
+        files.filterValues { runCatching { factory.newDocumentBuilder().parse(ByteArrayInputStream(it)) }.isFailure }
+            .keys shouldBe emptySet()
+        files.filterValues { "AB😀" !in it.toString(Charsets.UTF_8) }.keys shouldBe emptySet()
     }
 
     @Test

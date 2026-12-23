@@ -132,7 +132,7 @@ class NovelEpubExportWorker(
         )
         val books = ExportRun(context.stringResource(MR.strings.export_epub_text_translated), EPUB)
         var written = 0
-        val failed = mutableListOf<Novel>()
+        val failed = LinkedHashMap<Novel, Throwable?>()
         for (novel in novels) {
             val shownTitle = if (novel.id in hidden) {
                 context.stringResource(MR.strings.export_epub_running)
@@ -142,15 +142,20 @@ class NovelEpubExportWorker(
             val fileName = books.fileName(novel.title, mode).takeIf { toFolder }
             val outcome = runCatchingCancellable { export(novel, target, fileName, writer, run, shownTitle, books) }
                 .onFailure { logcat(LogPriority.ERROR, it) { "Could not export novel ${novel.id}" } }
-            if (outcome.getOrDefault(false)) written++ else failed += novel
+            if (outcome.getOrDefault(false)) written++ else failed[novel] = outcome.exceptionOrNull()
         }
         ExportWork.EPUB.notifyResult(
             context,
             when {
                 failed.isEmpty() -> context.pluralStringResource(MR.plurals.export_epub_done, written, written)
-                failed.any { it.id in hidden } ->
+                failed.keys.any { it.id in hidden } ->
                     context.pluralStringResource(MR.plurals.export_epub_failed_count, failed.size, failed.size)
-                else -> context.stringResource(MR.strings.export_epub_failed, failed.joinToString { it.title })
+                else -> context.stringResource(
+                    MR.strings.export_epub_failed,
+                    failed.entries.joinToString {
+                        failedName(it.key.title, it.value)
+                    },
+                )
             },
             ExportWork.untranslatedLine(context, books),
         )
@@ -206,8 +211,7 @@ class NovelEpubExportWorker(
                 val sourceId = owners[chapter.novelId]?.source
                 ExportChapter(chapter.url, { imageRequests.localPicture(it, sourceId) }) {
                     // Read once: a translation prepared from this copy never fetches the chapter if it goes meanwhile
-                    val raw =
-                        downloadedTexts.storedText(chapter, owners) ?: throw IOException("Missing ${chapter.name}")
+                    val raw = storedOrNamed(chapter.name) { downloadedTexts.storedText(chapter, owners) }
                     val stored = downloadedTexts.htmlOf(raw, chapter)
                     if (mode == EpubTextMode.ORIGINAL) {
                         ExportText(stored, chapter.name)
@@ -332,6 +336,19 @@ class NovelEpubExportWorker(
  * cannot shift which ones it holds, as positions did.
  */
 data class EpubRun(val position: Int, val firstId: Long, val lastId: Long)
+
+/** A chapter whose text on the device is gone or cannot be read, so its book cannot be written whole. */
+private class UnreadChapterException(val chapter: String, cause: Throwable? = null) :
+    IOException("Could not read a chapter on the device", cause)
+
+/** What [read] finds on the device for the chapter named [chapter], a failure or nothing there naming it. */
+internal suspend fun storedOrNamed(chapter: String, read: suspend () -> String?): String =
+    runCatchingCancellable { read() }.getOrElse { throw UnreadChapterException(chapter, it) }
+        ?: throw UnreadChapterException(chapter)
+
+/** The book named [title] as the notice names it once [error] stopped it, with the chapter to look at where one did. */
+internal fun failedName(title: String, error: Throwable?): String =
+    if (error is UnreadChapterException) "$title (${error.chapter})" else title
 
 /** [chapters] from [run]'s first to its last, or none once either is off the device. */
 internal fun <T> chaptersInRun(chapters: List<T>, run: EpubRun, id: (T) -> Long): List<T> {

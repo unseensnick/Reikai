@@ -61,7 +61,7 @@ data class ExportPicture(val bytes: ByteArray, val mime: String)
  * Writes an EPUB 3 with an EPUB 2 table of contents beside it, so older readers find the chapters too.
  * Each chapter becomes well-formed XHTML: pictures carried as `data:` or local book addresses become files
  * of their own (one per distinct picture), web pictures and other web media are dropped since a book on disk
- * cannot fetch them, and nothing that runs is kept. [includePictures] false drops every picture.
+ * cannot fetch them, SVG ones since they can hold an address or a script, and nothing that runs is kept. [includePictures] false drops every picture.
  * Design: docs/dev/subsystems/local-novels.md.
  */
 class EpubWriter(private val includePictures: Boolean = true) {
@@ -176,7 +176,7 @@ class EpubWriter(private val includePictures: Boolean = true) {
             section.appendElement("h2").text(text.title)
         }
         section.insertChildren(section.childNodeSize(), body.childNodes().toList())
-        return XML_HEADER + "<!DOCTYPE html>\n" + html.outerHtml()
+        return XML_HEADER + "<!DOCTYPE html>\n" + html.outerHtml().replace(NOT_XML, "")
     }
 
     private fun nav(book: EpubExportBook, files: List<Pair<String, String>>): String {
@@ -348,20 +348,21 @@ $points
             "image/png" -> "png"
             "image/gif" -> "gif"
             "image/webp" -> "webp"
-            "image/svg+xml" -> "svg"
             else -> "jpg"
         }
 
         private fun descriptionHtml(text: String): String = text.trim().split(Regex("""\n\s*\n"""))
             .joinToString("") { paragraph -> "<p>" + escape(paragraph.trim()).replace("\n", "<br/>") + "</p>" }
 
-        private fun escape(text: String): String = NovelHtmlUtils.escapeHtml(text)
+        private fun escape(text: String): String = NovelHtmlUtils.escapeHtml(text.replace(NOT_XML, ""))
 
         private const val BASE64_MARKER = ";base64,"
         private const val FILE_HASH_LENGTH = 12
         private val NOT_ALPHANUMERIC = Regex("""[^\p{L}\p{N}]""")
-        private val PICTURE_TYPES =
-            setOf("image/jpeg", "image/png", "image/gif", "image/webp", "image/svg+xml")
+        private val PICTURE_TYPES = setOf("image/jpeg", "image/png", "image/gif", "image/webp")
+
+        // One such character anywhere, and a reader app refuses the whole file
+        private val NOT_XML = Regex("""[^\t\n\r\x20-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]""")
 
         /** BCP 47's tag for a language nobody stated, rather than guessing English. */
         private const val UNDETERMINED = "und"

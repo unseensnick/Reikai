@@ -554,7 +554,7 @@ class ReadAloudSession(
                 val loaded = try {
                     textOf(chapterId, row)
                 } catch (e: EmptyChapterException) {
-                    throw Exception(context.stringResource(MR.strings.novel_chapter_empty), e)
+                    throw Exception(context.stringResource(e.reason), e)
                 }
                 val (html, baseUrl) = loaded
                 val language = loaded.translation.spokenLanguage

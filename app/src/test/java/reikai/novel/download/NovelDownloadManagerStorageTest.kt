@@ -38,6 +38,7 @@ import reikai.util.sourceContacts
 import reikai.util.testAppScope
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.download.service.DownloadPreferences
+import tachiyomi.i18n.MR
 import kotlin.time.Instant
 
 /** A nearly full device refuses a novel chapter before fetching it, as Mihon's Downloader refuses a manga one. */
@@ -110,7 +111,8 @@ class NovelDownloadManagerStorageTest {
     fun `a downloaded chapter whose file was emptied fails to read`() {
         every { provider.readChapter(novel, chapter) } returns "\n"
 
-        shouldThrow<EmptyChapterException> { manager.getChapterText(novel, chapter) }
+        shouldThrow<EmptyChapterException> { manager.getChapterText(novel, chapter) }.reason shouldBe
+            MR.strings.novel_download_empty
     }
 
     @BeforeEach

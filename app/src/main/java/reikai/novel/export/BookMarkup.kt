@@ -6,7 +6,8 @@ import org.jsoup.nodes.Element
  * Cuts [body] to the markup a book may hold, so nothing in it loads as it opens: only what is listed here is written,
  * whatever else a chapter holds. An element unlisted goes and its text stays, an attribute unlisted goes (`xmlns` among
  * them, which turns a chapter's tags into SVG), and a style keeps the listed properties whose value names no function
- * but a colour's or `calc()`, so no `url()` or its like can be written, however it is spelled.
+ * but a colour's or `calc()`, so no `url()` or its like can be written, however it is spelled. A note's role is kept,
+ * which a reader app shows a footnote by.
  */
 internal fun keepBookMarkup(body: Element) {
     body.select(NOT_TEXT).forEach { it.keepingId().remove() }
@@ -19,6 +20,10 @@ internal fun keepBookMarkup(body: Element) {
         element.attributes().asList().map { it.key }
             .filterNot { it in ATTRIBUTES || it in OWN_ATTRIBUTES[name].orEmpty() }
             .forEach(element::removeAttr)
+        for (key in ROLES) {
+            val roles = element.attr(key).split(SPACE).filter { it in NOTE_ROLES }
+            if (roles.isEmpty()) element.removeAttr(key) else element.attr(key, roles.joinToString(" "))
+        }
         if (element.hasAttr("style")) {
             val style = bookStyle(element.attr("style"))
             if (style.isEmpty()) element.removeAttr("style") else element.attr("style", style)
@@ -40,8 +45,9 @@ private fun bookStyle(css: String): String = css.replace(COMMENT, " ").replace(S
 private fun isBookValue(value: String) = value.isNotEmpty() && value.replace(VALUE, "").isEmpty()
 
 private fun isBookProperty(name: String) =
-    name in PROPERTIES || PROPERTY_FAMILIES.any(name::startsWith)
+    PROPERTY.matches(name) && (name in PROPERTIES || PROPERTY_FAMILIES.any(name::startsWith))
 
+private val PROPERTY = Regex("[a-z-]+")
 private val COMMENT = Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL)
 private val SPACE = Regex("""\s+""")
 
@@ -63,8 +69,15 @@ private val ELEMENTS = (
     ).split(' ').toSet()
 
 private val ATTRIBUTES = (
-    "id class style title lang dir hidden align valign width height color face size bgcolor border cellpadding " +
-        "cellspacing colspan rowspan span scope start value reversed type open"
+    "id class style title lang xml:lang epub:type role dir hidden align valign width height color face size bgcolor " +
+        "border cellpadding cellspacing colspan rowspan span scope start value reversed type open"
+    ).split(' ').toSet()
+
+private val ROLES = listOf("epub:type", "role")
+
+private val NOTE_ROLES = (
+    "noteref footnote footnotes endnote endnotes rearnote rearnotes backlink " +
+        "doc-noteref doc-footnote doc-endnote doc-endnotes doc-backlink"
     ).split(' ').toSet()
 
 private val OWN_ATTRIBUTES = mapOf("a" to setOf("href"), "img" to setOf("src", "alt"))
