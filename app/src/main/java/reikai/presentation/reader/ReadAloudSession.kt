@@ -69,9 +69,9 @@ import reikai.translate.AskedChapters
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.TranslationDeletions
 import reikai.translate.TranslationQueue
-import reikai.translate.TranslationStatus
 import reikai.translate.engine.logTranslationFailure
 import reikai.translate.spokenLanguage
+import reikai.translate.waitsForTranslate
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
@@ -569,9 +569,7 @@ class ReadAloudSession(
                 val (html, baseUrl) = loaded
                 val language = loaded.translation.spokenLanguage
                 if (language == null) spokenLanguages.remove(chapterId) else spokenLanguages[chapterId] = language
-                val waits =
-                    (loaded.translation as? TranslationStatus.Original)?.reason == TranslationStatus.Reason.NOT_ASKED
-                val engines = chapterTranslation.payees?.joined?.takeIf { waits }
+                val engines = chapterTranslation.payees?.joined?.takeIf { loaded.translation.waitsForTranslate }
                 if (engines == null) asks.remove(chapterId) else asks[chapterId] = engines
                 if (!incognito.of(row.novelId)) {
                     paceRepository.setLength(ContentType.NOVELS, chapterId, NovelWords.ofHtml(html))

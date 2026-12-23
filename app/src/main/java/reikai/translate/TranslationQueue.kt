@@ -126,6 +126,8 @@ class TranslationQueue(
     private val settingsVersion: (EntryId) -> Long,
     /** How many chapters [run] translates at once, read each time it takes one. */
     private val parallel: () -> Int,
+    /** What was deleted and when, which ends what a running chapter's tap agreed to. */
+    private val deletions: TranslationDeletions,
     /** Starts the foreground job, which calls [run]. */
     private val startJob: () -> Unit,
 ) {
@@ -260,7 +262,7 @@ class TranslationQueue(
 
     /**
      * Takes back what every tap so far agreed to pay, as Clear translations does: a chapter stays queued, and waits for
-     * a new tap where its engine charges. One running stops at its next request, since nothing it is answered is kept.
+     * a new tap where its engine charges. One running stops at its next paid request.
      */
     suspend fun endTaps() = edit { all ->
         all.replaceAll { _, entry -> entry.copy(asked = null) }
@@ -374,6 +376,7 @@ class TranslationQueue(
         var retried = false
         while (true) {
             val settings = settingsVersion(entry.series)
+            val planned = deletions.now()
             var roles = emptySet<EngineRole>()
             val outcome = try {
                 when (val plan = planOf(entry)) {
@@ -384,8 +387,11 @@ class TranslationQueue(
                     is QueuePlan.Run -> {
                         roles = plan.roles
                         // Pays only the engine a tap agreed to, read at each request, so one that starts charging
-                        // mid-run is refused and the next plan holds the chapter
-                        val agreed = Consent.Agreed { entries.value[ChapterKey(entry.type, entry.chapterId)]?.agreed }
+                        // mid-run is refused and the next plan holds the chapter; a tap made since its translation was
+                        // deleted pays for the next plan alone
+                        val agreed = Consent.Agreed {
+                            entries.value[entry.key]?.agreed.takeUnless { deletions.isDeletedSince(entry.key, planned) }
+                        }
                         val caller = TranslationCaller(agreed) {
                             !pausedFlag.value && isWanted(entry) && settingsVersion(entry.series) == settings
                         }

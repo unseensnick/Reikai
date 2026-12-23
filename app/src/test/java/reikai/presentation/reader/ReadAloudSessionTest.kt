@@ -1060,6 +1060,34 @@ class ReadAloudSessionTest {
         translation.consents.filter { it.first == next }.map { it.second != Consent.KeptOnly } shouldBe listOf(!deleted)
     }
 
+    // Translate pressed at the chapter read aloud came to, its second request out as the translation is deleted
+    @ParameterizedTest(name = "{0}: sent {1}, dropped {2}")
+    @CsvSource("Clear, 2, 1", "Delete, 2, 1")
+    fun `a chapter read aloud pays for nothing more once its translation is deleted`(
+        ended: String,
+        sent: Int,
+        dropped: Int,
+    ) = sessionTest { harness ->
+        val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+        harness.translation = translation
+        val paragraphs = (1..6).map { "Line $it" }
+        val reading = reading(harness, paragraphs = paragraphs)
+        closeReader(harness, reading)
+        repeat(paragraphs.size - 1) { finishParagraph(harness) }
+        harness.engines.last().finishLast(true)
+        advanceTimeBy(1.minutes)
+        translation.engine.holds = 2
+        harness.notification.onTranslate()
+        runCurrent()
+
+        translation.delete(ended, reading.chapters[1].id)
+        translation.engine.gate.complete(Unit)
+        advanceTimeBy(1.minutes)
+
+        (translation.engine.requests to translation.dropped) shouldBe (sent to dropped)
+        harness.notification.last?.asking shouldNotBe null
+    }
+
     /** A call's pause does not count towards the paused stop, and the ask's pause must not inherit that. */
     @Test
     fun `an ask nobody answers stops read aloud in time, even after a call paused it`() = sessionTest { harness ->

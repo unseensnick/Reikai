@@ -385,7 +385,13 @@ class ChapterTranslator(
     val progress: StateFlow<Map<String, TranslationProgress>>
         field = MutableStateFlow(emptyMap())
 
-    private class Job(val spec: ChapterJobSpec, val other: ChapterJobSpec?, val key: String) {
+    private class Job(
+        val spec: ChapterJobSpec,
+        val other: ChapterJobSpec?,
+        val key: String,
+        // The storage's as it began: once Clear translations ended it, a caller starts a job of its own
+        val session: TranslationStorage.Session,
+    ) {
         val callers = mutableSetOf<TranslationCaller>()
         val result = CompletableDeferred<ChapterTranslationResult>()
 
@@ -474,7 +480,13 @@ class ChapterTranslator(
         // The other engine too, so a caller whose plan has a backup never joins a job that cannot see its answers
         val key = spec.keyWith(other)
         val job = synchronized(jobs) {
-            jobs.getOrPut(key) { Job(spec, other, key).also { start(it) } }.also {
+            val session = storage.session()
+            val joined = jobs[key]?.takeIf { it.session === session }
+                ?: Job(spec, other, key, session).also {
+                    jobs[key] = it
+                    start(it)
+                }
+            joined.also {
                 it.callers += caller
                 it.joins++
             }
@@ -559,9 +571,16 @@ class ChapterTranslator(
                 ended?.let { return stored.original(it, request.error) }
             }
             // An engine that answered some paragraphs blank left them in the original: shown as it is, never taken for a
-            // finished translation, and handed to the backup engine for those alone
+            // finished translation, and handed to the backup engine for those alone. An answer Clear translations dropped was
+            // no fault of the engine's, so the chapter waits to be asked again
             if (!stored.whole()) {
-                return stored.original(ChapterTranslationResult.Reason.INCOMPLETE)
+                return stored.original(
+                    if (job.session === storage.session()) {
+                        ChapterTranslationResult.Reason.INCOMPLETE
+                    } else {
+                        ChapterTranslationResult.Reason.NOT_ASKED
+                    },
+                )
             }
             return ChapterTranslationResult.Translated(stored.byText(), stored.answeredBy())
         } finally {

@@ -115,9 +115,9 @@ import reikai.novel.source.testChapterTextCache
 import reikai.presentation.novel.details.NovelDetailsViewModel
 import reikai.presentation.reader.text.NovelChapterFinish
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.CountedStorage
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.QueueEntry
-import reikai.translate.TranslationDeletions
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationQueueStore
 import reikai.translate.engine.EngineSelection
@@ -169,8 +169,9 @@ class NovelReaderViewModelHarness private constructor(
     /** The translation step every model and read aloud session this builds use; off unless a case sets one. */
     var translation: NovelChapterTranslation = NovelChapterTranslation.Off
 
-    /** What was deleted, as the translation storage records it. */
-    val translationDeletions = TranslationDeletions()
+    /** The translation storage, whose record of what was deleted the models and the queue read. */
+    val translationStorage = CountedStorage()
+    val translationDeletions = translationStorage.storage.deletions
 
     /** The background queue, whose chapters a tap queued the models count as asked for; it never runs here. */
     val translationQueue = TranslationQueue(
@@ -189,6 +190,7 @@ class NovelReaderViewModelHarness private constructor(
         isOn = { true },
         settingsVersion = { 0L },
         parallel = { 1 },
+        deletions = translationDeletions,
         startJob = {},
     )
 

@@ -163,10 +163,11 @@ class TranslationActionsTest {
         override fun engine(role: EngineRole) = if (role == EngineRole.IMAGE_READER) pageReader else super.engine(role)
     }
 
+    private val storage = TranslationStorage(cache, folder, NoPendingCarries)
+
     // The settings it watches bind to IO as it is built, and read there they would race what a test sets
     private val service = try {
         mockIoDispatcher(StandardTestDispatcher(scope.testScheduler))
-        val storage = TranslationStorage(cache, folder, NoPendingCarries)
         val glossary = FakeGlossaryRepository()
         val settings = FakeEntryTranslationSettings()
         val seriesSettings = SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions)
@@ -272,6 +273,7 @@ class TranslationActionsTest {
         isOn = { true },
         settingsVersion = { 0L },
         parallel = { 1 },
+        deletions = storage.deletions,
         startJob = {},
     )
 
@@ -396,6 +398,21 @@ class TranslationActionsTest {
             unmockkStatic(Dispatchers::class)
         }
     }
+
+    // What the settings screen's Clear translations calls
+    @Test
+    fun `clearing every translation ends the taps of the readers and of the queue, whose chapters stay queued`() =
+        scope.runTest {
+            cache.rows["key"] = "EN"
+            val _ = actions().translate(StoredType.NOVELS, listOf(picked(10, 2)), listOf(2L), Payees("Claude"))
+            val tapped = storage.deletions.now()
+
+            val _ = actions().clear()
+
+            storage.deletions.isDeletedSince(ChapterKey(StoredType.NOVELS, 10), tapped) shouldBe true
+            queued() shouldBe listOf(Queued(EntryId.Novel(2), 10, 10, agreed = null))
+            cache.rows shouldBe emptyMap()
+        }
 
     // Retranslate this series follows Translate again: every chapter of the series renewed, nothing deleted or queued
     @ParameterizedTest(name = "{0}")

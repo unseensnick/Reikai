@@ -222,7 +222,8 @@ class TranslationRun(
     /** Each chapter newly recorded translated whole, whichever caller ran it, for a reader showing it short of that. */
     val finished: Flow<ChapterKey> = finishes.changedKeys()
 
-    private class PartJob {
+    // [session] is the storage's as it began: once Clear translations ended it, a run starts a part of its own
+    private class PartJob(val session: TranslationStorage.Session) {
         val callers = mutableSetOf<TranslationCaller>()
 
         // Under [jobs]: how many callers joined, so a verdict on its callers knows whether one came meanwhile; and the
@@ -418,7 +419,10 @@ class TranslationRun(
         val keys = group.map { "${subject.plan.key}|${subject.partId(it)}" }
         lateinit var started: Set<String>
         val own = synchronized(jobs) {
-            val fresh = keys.filter { it !in jobs }.associateWith { PartJob() }
+            // Stopped, it starts no part, or a run planned since would join one that can only end
+            if (runningAs in stopped) return group.map { PartResult.Partial(emptyMap(), Reason.STOPPED) }
+            val session = storage.session()
+            val fresh = keys.filter { jobs[it]?.session !== session }.associateWith { PartJob(session) }
             jobs += fresh
             started = fresh.keys
             if (fresh.isNotEmpty()) {

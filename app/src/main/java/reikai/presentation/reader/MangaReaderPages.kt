@@ -453,6 +453,8 @@ class MangaReaderPages(
 
     private suspend fun watch(manga: Manga, chapter: ReaderChapter) {
         val id = chapter.chapter.id
+        // Before the plan, so a translation deleted while it is made or its pages load ends what this run may pay
+        val plannedAt = asked.now()
         val planned = planOf(manga, chapter)
         val plan = planned.plan
         plans.update { it + (id to plan) }
@@ -472,7 +474,7 @@ class MangaReaderPages(
         val onDevice = DeviceChapter { devicePages.open(chapter.chapter, manga) }.takeIf { readerLoader.isLocal }
         // Unasked under a charging engine, only its kept pages are drawn; online pages load only as the reader nears
         // them, so it waits for Translate unless every page turns out kept
-        val consent = if (servesKept != null) Consent.KeptOnly else asked.consent(id, plan.payees)
+        val consent = if (servesKept != null) Consent.KeptOnly else asked.consent(id, plan.payees, plannedAt)
         val mayPay = consent != Consent.KeptOnly
         // Each page fed, by its place, whose kept file its translation is drawn from
         val fed = ConcurrentHashMap<Int, MangaPart>()
@@ -628,12 +630,9 @@ class MangaReaderPages(
             if (current()) failedPage(id, (e as? TranslationFailure)?.code, !mayPay)
             return
         }
-        // Refused because an engine started charging that no tap agreed to: it waits for Translate like any chapter
-        // nobody asked for
-        val refused = ended.parts.values.any {
-            it is PartResult.Partial &&
-                it.reason == ChapterTranslationResult.Reason.NOT_ASKED
-        }
+        // Refused because no tap agrees to its engine any more, or a page dropped as its translation was deleted, with no
+        // replan on its way: it waits for Translate like any chapter nobody asked for
+        val refused = ended.parts.values.any { it is PartResult.Partial && it.reason in WAITS_FOR_TRANSLATE }
         if (mayPay && current() && refused) unasked.update { it + id }
         val result = chapterResultOf(ended.parts.values, pages.size)
         // Served its kept pages, a run asked nothing: a page short leaves it saying why, never failed
@@ -716,6 +715,9 @@ class MangaReaderPages(
     }
 
     private companion object {
+        val WAITS_FOR_TRANSLATE =
+            setOf(ChapterTranslationResult.Reason.NOT_ASKED, ChapterTranslationResult.Reason.SETTINGS_CHANGED)
+
         // Pages read and hashed at once, each its whole image in memory: enough to keep a run fed
         const val FEED_AT_ONCE = 3
 

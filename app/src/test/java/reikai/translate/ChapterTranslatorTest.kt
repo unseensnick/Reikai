@@ -749,6 +749,22 @@ class ChapterTranslatorTest {
     }
 
     @Test
+    fun `a caller asking after Clear translations starts its own job rather than join the one out`() = runTest {
+        val translator = translator()
+        engine.gate = CompletableDeferred()
+        val before = async { translator.translate(spec(), always) }
+        runCurrent()
+        val _ = storage.clear()
+
+        val since = async { translator.translate(spec(), always) }
+        runCurrent()
+        engine.gate!!.complete(Unit)
+
+        val _ = before.await()
+        since.await().shouldBeInstanceOf<Translated>()
+    }
+
+    @Test
     fun `a job that reads the old file while Clear translations deletes stores none of it back`() = runTest {
         val translator = translator()
         val old = ChapterTranslator.unitKey(spec(), "가")

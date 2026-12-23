@@ -55,6 +55,7 @@ import reikai.translate.ChapterTranslator
 import reikai.translate.EchoedAnswers
 import reikai.translate.KeptPage
 import reikai.translate.ModelsState
+import reikai.translate.PageWrite
 import reikai.translate.PaidRequests
 import reikai.translate.PartRead
 import reikai.translate.PartResult
@@ -120,9 +121,19 @@ class MangaReaderPagesTest {
 
     private class Folder : TranslationFilesStub() {
         val finished = mutableListOf<String?>()
+        var pagesKept = 0
         private val recorded = mutableSetOf<Long>()
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
+
+        override suspend fun writePage(
+            chapter: TranslatedChapter,
+            to: String,
+            index: Int,
+            key: String,
+            bytes: ByteArray,
+            isCurrent: () -> Boolean,
+        ) = if (isCurrent()) PageWrite.KEPT.also { pagesKept++ } else PageWrite.SUPERSEDED
 
         // As the folder does, a chapter already recorded is not recorded again
         override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean {
@@ -176,6 +187,12 @@ class MangaReaderPagesTest {
     // The first page whose read [reads] holds
     private var readsHeldFrom = 0
 
+    // Holds the draw of the page of this index until it completes
+    private var draws: Pair<Int, CompletableDeferred<Unit>>? = null
+
+    // The runs the reader last built sends its chapters through
+    private lateinit var runs: TranslationRun
+
     // Run once a page's file is written, before the page is shown
     private var betweenWriteAndShow: suspend (Int) -> Unit = {}
 
@@ -219,10 +236,9 @@ class MangaReaderPagesTest {
 
     // Subjects made, one per run started
     private var subjectsMade = 0
-    private var stamps = 0L
 
-    private fun stamped(plan: MangaPageTranslator.Plan) =
-        (plan as? MangaPageTranslator.Plan.Run)?.let { it.copy(text = it.text.stamped(++stamps)) } ?: plan
+    private suspend fun stamped(plan: MangaPageTranslator.Plan) =
+        (plan as? MangaPageTranslator.Plan.Run)?.let { it.copy(text = it.text.stamped(storage.planStamp())) } ?: plan
 
     // Whether the high quality renderer draws the pages
     private var highQuality = true
@@ -295,7 +311,15 @@ class MangaReaderPagesTest {
                 failed(ErrorCode.UNKNOWN)
                 return@map PartResult.Failed(ErrorCode.UNKNOWN)
             }
-            written[it.read] = byteArrayOf(9, it.read.toByte())
+            // Kept by the storage's rule in the session its draw began in, as a page drawn is
+            val session = storage.session()
+            draws?.takeIf { (index) -> index == it.read }?.second?.await()
+            val (stamp, bytes) = planned.text.stamp to byteArrayOf(9, it.read.toByte())
+            val write = session.writePage(planned.chapter, "en", it.read, "k", stamp, planned.decision, bytes)
+            if (write == PageWrite.SUPERSEDED) {
+                return@map PartResult.Partial(emptyMap(), ChapterTranslationResult.Reason.SETTINGS_CHANGED)
+            }
+            written[it.read] = bytes
             betweenWriteAndShow(it.read)
             shown(it.read, written.getValue(it.read))
             PartResult.Whole(emptyMap(), answeredBy)
@@ -308,7 +332,7 @@ class MangaReaderPagesTest {
     private fun TestScope.translator(planned: MangaPageTranslator.Plan = run) =
         mockk<MangaPageTranslator> {
             // Each plan takes a stamp of its own, as a real one does, so two plans of one chapter are never the same object
-            coEvery { plan(any(), any()) } answers { stamped(planned) }
+            coEvery { plan(any(), any()) } coAnswers { stamped(planned) }
             every { modelsReady() } answers { models.value == ModelsState.READY }
             every { modelsState } returns models
             coEvery { keptPage(any(), any()) } answers {
@@ -354,7 +378,7 @@ class MangaReaderPagesTest {
             translatorOfUnits,
             storage,
         )
-        val runs = TranslationRun(this, translatorOfUnits, storage, names)
+        runs = TranslationRun(this, translatorOfUnits, storage, names)
         val asked = AskedChapters(StoredType.MANGA, queuedAsks, { chargingPayees }, storage.deletions)
         // A chapter newly recorded whole arrives as the service sends it, beside the test's own changes
         val replans = merge(changes, runs.finished.map(Replan::Finished))
@@ -502,7 +526,7 @@ class MangaReaderPagesTest {
         failing = null
 
         val without = drawn(translation, chapter)
-        coEvery { translator.plan(any(), any()) } answers { stamped(paid.copy(engine = "Renamed")) }
+        coEvery { translator.plan(any(), any()) } coAnswers { stamped(paid.copy(engine = "Renamed")) }
         changes.emit(Replan.All)
         advanceUntilIdle()
 
@@ -548,7 +572,7 @@ class MangaReaderPagesTest {
         advanceUntilIdle()
         val before = translation.statusOf(7).first()
 
-        coEvery { translator.plan(any(), any()) } answers { stamped(run.copy(payees = chargingPayees)) }
+        coEvery { translator.plan(any(), any()) } coAnswers { stamped(run.copy(payees = chargingPayees)) }
         translation.retry(7)
         translation.follow(listOf(chapter)) { Manga.create() }
         advanceUntilIdle()
@@ -573,7 +597,7 @@ class MangaReaderPagesTest {
         val _ = drawn(translation, chapter)
         val paidFor = readAgain.size
 
-        coEvery { translator.plan(any(), any()) } answers { stamped(paid.copy(engine = "Renamed")) }
+        coEvery { translator.plan(any(), any()) } coAnswers { stamped(paid.copy(engine = "Renamed")) }
         changes.emit(Replan.All)
         advanceUntilIdle()
 
@@ -727,7 +751,7 @@ class MangaReaderPagesTest {
 
         when (then) {
             "its settings change" -> {
-                coEvery { translator.plan(any(), any()) } answers { stamped(paid.copy(engine = "Renamed")) }
+                coEvery { translator.plan(any(), any()) } coAnswers { stamped(paid.copy(engine = "Renamed")) }
                 changes.emit(Replan.All)
             }
             "the reader leaves it and returns" -> translation.follow(emptyList()) { Manga.create() }
@@ -789,11 +813,11 @@ class MangaReaderPagesTest {
         if (tapped == "after") tap()
         when (then) {
             "a setting changes" -> {
-                coEvery { translator.plan(any(), any()) } answers { stamped(paid.copy(engine = "Renamed")) }
+                coEvery { translator.plan(any(), any()) } coAnswers { stamped(paid.copy(engine = "Renamed")) }
                 changes.emit(Replan.All)
             }
             "a draw setting changes" -> {
-                coEvery { translator.plan(any(), any()) } answers { stamped(paid.copy(decision = "serif")) }
+                coEvery { translator.plan(any(), any()) } coAnswers { stamped(paid.copy(decision = "serif")) }
                 changes.emit(Replan.All)
             }
             "the reader leaves it and returns" -> translation.follow(emptyList()) { Manga.create() }
@@ -808,6 +832,84 @@ class MangaReaderPagesTest {
         line(translation) shouldBe line
         scope.cancel()
     }
+
+    // Four pages, one of them out as the translation is deleted: being read, or read and being drawn. A page read since
+    // Clear is kept, since only a page being drawn then was the old generation's; a free engine goes on
+    @ParameterizedTest(name = "{0}, charges {1}, page {3} being {2}, tapped again {4}: sent {5}, dropped {6}, {7}")
+    @CsvSource(
+        "Clear, true, read, 1, false, 2, 0, NOT_ASKED",
+        "Clear, true, read, 1, true, 6, 0, translated",
+        "Clear, true, drawn, 1, false, 2, 1, NOT_ASKED",
+        "Clear, true, drawn, 1, true, 6, 1, translated",
+        "Clear, true, drawn, 3, false, 4, 1, NOT_ASKED",
+        "Delete, true, read, 1, false, 2, 1, NOT_ASKED",
+        "Delete, true, read, 1, true, 6, 1, translated",
+        "Clear, false, read, 1, false, 4, 0, translated",
+        "Clear, false, drawn, 3, false, 4, 1, NOT_ASKED",
+    )
+    fun `a run whose translation is deleted sends nothing more, and a tap made since pays for its own run alone`(
+        ended: String,
+        charges: Boolean,
+        stage: String,
+        page: Int,
+        again: Boolean,
+        sent: Int,
+        dropped: Int,
+        line: String,
+    ) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translation = pages(translator(run.copy(payees = chargingPayees.takeIf { charges })), scope)
+        val chapter = chapter(pages = 4)
+        val tap = {
+            translation.ask(7)
+            translation.follow(listOf(chapter)) { Manga.create() }
+            advanceUntilIdle()
+        }
+        val held = CompletableDeferred<Unit>()
+        if (stage == "read") {
+            reads = held
+            readsHeldFrom = page
+        } else {
+            draws = page to held
+        }
+        tap()
+
+        if (ended == "Clear") storage.clear() else storage.forget(listOf(chapterKey)) { runs.stop { true } }
+        written.clear()
+        if (ended == "Delete") changes.emit(Replan.Ended(setOf(chapterKey.key)))
+        advanceUntilIdle()
+        if (again) tap()
+        held.complete(Unit)
+        advanceUntilIdle()
+
+        Triple(readAgain.size, readAgain.size - folder.pagesKept, line(translation)) shouldBe
+            Triple(sent, dropped, line)
+        scope.cancel()
+    }
+
+    // The tap lands in the queue once the translation is deleted, before the chapter's pages are there
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Clear", "Delete"])
+    fun `a run planned before its translation was deleted sends nothing under a tap made since`(ended: String) =
+        runTest {
+            val scope = CoroutineScope(coroutineContext + Job())
+            val translation = pages(translator(run.copy(payees = chargingPayees)), scope)
+            val chapter = chapter(pages = 4)
+            val loaded = chapter.state
+            chapter.state = ReaderChapter.State.Loading
+            translation.follow(listOf(chapter)) { Manga.create() }
+            advanceUntilIdle()
+
+            if (ended == "Clear") storage.clear() else storage.forget(listOf(chapterKey)) { runs.stop { true } }
+            queuedAsks.value = mapOf(chapterKey.key to chargingPayees)
+            advanceUntilIdle()
+            chapter.state = loaded
+            advanceUntilIdle()
+
+            Triple(readAgain.size, readAgain.size - folder.pagesKept, line(translation)) shouldBe
+                Triple(0, 0, "NOT_ASKED")
+            scope.cancel()
+        }
 
     // The later tap's pages wait for the models, not kept yet, as the run of the tap before it ends
     @Test
@@ -1348,7 +1450,7 @@ class MangaReaderPagesTest {
         translation.follow(listOf(chapter(pages = 1))) { Manga.create() }
         advanceUntilIdle()
 
-        coEvery { translator.plan(any(), any()) } answers { stamped(run.copy(checks = true)) }
+        coEvery { translator.plan(any(), any()) } coAnswers { stamped(run.copy(checks = true)) }
         changes.emit(Replan.All)
         advanceUntilIdle()
 
@@ -1382,7 +1484,7 @@ class MangaReaderPagesTest {
         models.value = ModelsState.MISSING
         val unready = TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
         val translator = translator(MangaPageTranslator.Plan.Skip(unready)).also {
-            coEvery { it.plan(any(), any(), true) } answers { stamped(run) }
+            coEvery { it.plan(any(), any(), true) } coAnswers { stamped(run) }
         }
         val translation = pages(translator, scope)
         translation.follow(listOf(chapter(pages = 1))) { Manga.create() }
@@ -1688,7 +1790,7 @@ class MangaReaderPagesTest {
         translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
         advanceUntilIdle()
 
-        coEvery { translator.plan(any(), any()) } answers { stamped(run.copy(checks = true)) }
+        coEvery { translator.plan(any(), any()) } coAnswers { stamped(run.copy(checks = true)) }
         changes.emit(Replan.Readiness)
         advanceUntilIdle()
 

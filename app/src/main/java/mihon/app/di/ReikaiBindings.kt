@@ -100,6 +100,7 @@ object ReikaiBindings {
         translation: ChapterTranslationService,
         engines: TranslationEngines,
         planning: TranslationPlanning,
+        deletions: TranslationDeletions,
         context: Context,
         @AppCoroutineScope scope: CoroutineScope,
     ): TranslationQueue {
@@ -115,6 +116,7 @@ object ReikaiBindings {
             isOn = { preferences.enabled().get() },
             settingsVersion = translation::settingsVersion,
             parallel = { preferences.parallelChapters().get() },
+            deletions,
         ) { TranslationJob.start(context) }
         // What a held chapter waits on: a changed setting, any change of where a language model or the page models
         // stand (a failed download too), or an engine starting or stopping to charge with no setting changed; a chapter

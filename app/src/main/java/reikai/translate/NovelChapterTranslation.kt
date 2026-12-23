@@ -93,6 +93,14 @@ val TranslationStatus.isReplaceable: Boolean
     get() = this is TranslationStatus.Original &&
         reason in REPLACEABLE
 
+/**
+ * Shown as its original as nobody agreed to pay, or wanted it to its end, so a tap translates it. Not a model not ready,
+ * which a tap does not bring sooner.
+ */
+val TranslationStatus.waitsForTranslate: Boolean
+    get() = this is TranslationStatus.Original &&
+        (reason == TranslationStatus.Reason.NOT_ASKED || reason == TranslationStatus.Reason.STOPPED)
+
 private val REPLACEABLE = setOf(
     TranslationStatus.Reason.NOT_ASKED,
     TranslationStatus.Reason.STOPPED,

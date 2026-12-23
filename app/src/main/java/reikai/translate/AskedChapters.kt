@@ -21,8 +21,7 @@ class AskedChapters(
     private val payees: () -> Payees?,
     private val deletions: TranslationDeletions,
 ) {
-    // Each own tap by when it was made. One whose translation was deleted since starts no run, but stays for a run already
-    // out under it to end by
+    // Each own tap by when it was made
     private val asked = ConcurrentHashMap<Long, Pair<Payees, Long>>()
 
     // A tap while nothing charges agrees to no engine, and leaves one agreed to before as it was
@@ -39,16 +38,21 @@ class AskedChapters(
     fun mayTranslate(chapterId: Long, needed: Payees?) = TranslationPlanning.covers(standing(chapterId), needed) ||
         TranslationPlanning.covers(queued.value[ChapterKey(type, chapterId)], needed)
 
+    /** The moment a run about to be planned is bound to, for its [consent]. */
+    fun now(): Long = deletions.now()
+
     /**
      * What a run of [chapterId] may spend: nothing beyond what is kept while [needed] is not agreed to now, else the
-     * engines this reader's taps and the queue's agreed to, read again at each request.
+     * engines this reader's taps and the queue's agreed to, read again at each request. It ends for good once the
+     * chapter's translation is deleted after [planned], a tap made since paying only for a run planned since.
      */
-    fun consent(chapterId: Long, needed: Payees?): Consent {
-        val own = { asked[chapterId]?.first }
-        val queue = { queued.value[ChapterKey(type, chapterId)] }
+    fun consent(chapterId: Long, needed: Payees?, planned: Long = now()): Consent {
+        val key = ChapterKey(type, chapterId)
+        val own = { standing(chapterId)?.takeUnless { deletions.isDeletedSince(key, planned) } }
+        val queue = { queued.value[key]?.takeUnless { deletions.isDeletedSince(key, planned) } }
         // The ask that covered the plan, read again at each request; two asks are never added up into one
         return when {
-            TranslationPlanning.covers(standing(chapterId), needed) -> Consent.Agreed(own)
+            TranslationPlanning.covers(own(), needed) -> Consent.Agreed(own)
             TranslationPlanning.covers(queue(), needed) -> Consent.Agreed(queue)
             else -> Consent.KeptOnly
         }

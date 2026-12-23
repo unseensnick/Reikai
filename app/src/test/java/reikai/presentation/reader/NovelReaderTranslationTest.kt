@@ -225,6 +225,50 @@ class NovelReaderTranslationTest {
         model.chapter.value?.chapterId shouldBe chapter.id
     }
 
+    // The first request is kept, the second out as the translation is deleted, whose answer alone may be lost
+    @ParameterizedTest(name = "{0}, charges {1}, out {2}, tapped again {3}: sent {4}, dropped {5}, {6}")
+    @CsvSource(
+        "Clear, true, 2, false, 2, 1, NOT_ASKED",
+        "Clear, true, 2, true, 5, 1, translated",
+        "Clear, true, 3, false, 3, 1, NOT_ASKED",
+        "Delete, true, 2, false, 2, 1, NOT_ASKED",
+        "Delete, true, 2, true, 5, 1, translated",
+        "Clear, false, 2, false, 3, 1, NOT_ASKED",
+        "Clear, false, 2, true, 5, 1, translated",
+    )
+    fun `a run whose translation is deleted sends nothing more, and a tap made since pays for its own run alone`(
+        ended: String,
+        charges: Boolean,
+        out: Int,
+        again: Boolean,
+        sent: Int,
+        dropped: Int,
+        line: String,
+    ) = readerTest { harness ->
+        val translation = StoredNovelTranslation(this, harness.translationStorage, charges)
+        harness.translation = translation
+        val novel = harness.novel(harness.source("src"))
+        val chapter = harness.chapter(novel, 1.0)
+        translation.engine.holds = out
+        val model = harness.open(novel, chapter.id)
+        advanceUntilIdle()
+        // A free engine is out already
+        if (charges) model.retryTranslation()
+        advanceUntilIdle()
+
+        translation.delete(ended, chapter.id)
+        if (again) model.retryTranslation()
+        advanceUntilIdle()
+        translation.engine.gate.complete(Unit)
+        advanceUntilIdle()
+
+        val shown = when (val status = model.chapter.value?.translation) {
+            is TranslationStatus.Original -> status.reason.name
+            else -> "translated".takeIf { status is TranslationStatus.Translated }
+        }
+        Triple(translation.engine.requests, translation.dropped, shown) shouldBe Triple(sent, dropped, line)
+    }
+
     /** A key typed mid-read stops the paid run; the reader plans again only for a change that reaches its novel. */
     @ParameterizedTest(name = "the change reaches the novel {0}")
     @ValueSource(booleans = [true, false])
