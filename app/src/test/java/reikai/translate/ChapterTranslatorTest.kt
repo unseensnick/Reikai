@@ -620,6 +620,27 @@ class ChapterTranslatorTest {
         engine.requests.shouldBeEmpty()
     }
 
+    // What it held before is shown wherever it was kept: answered by the backup engine, or under a key from before keys
+    // were made from what is sent, as a chapter not opened since the upgrade holds it
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["the backup engine", "a key from before"])
+    fun `a chapter translated again shows what it held under the backup engine or an old key`(where: String) = runTest {
+        val planned = if (where == "the backup engine") withBackup() else spec().copy(legacyEpoch = "e/c")
+        val keyOf = { text: String ->
+            if (where == "the backup engine") {
+                ChapterTranslator.unitKey(planned.backup!!, text)
+            } else {
+                ChapterTranslator.legacyKey(planned, text)!!
+            }
+        }
+        cache.put(planned.units.associate { keyOf(it) to "Old" })
+        val _ = storage.renew(listOf(chapter), "en") {}
+
+        val result = translator().translate(planned, TranslationCaller(Consent.KeptOnly) { true })
+
+        result.shown shouldBe planned.units.associateWith { "Old" }
+    }
+
     // What a chapter held before Translate again is shown, apart from what it was answered: a page's next part reads only
     // the new answers as its lead, and nothing old counts towards whole
     @Test

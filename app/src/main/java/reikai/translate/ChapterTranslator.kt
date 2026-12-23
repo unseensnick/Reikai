@@ -643,7 +643,11 @@ class ChapterTranslator(
             found += own + others
             fromOther += others.keys
             // Given Translate again, what it held before is shown until each line is answered anew, never counted as answered
-            previous = answers(session.previous(byKey.keys, spec.chapter, spec.to), byKey, spec)
+            // under the other engine's keys too, and under a key from before keys were made from what is sent
+            val before = session.previous(byKey.keys + byOtherKey.keys + legacyKeys.keys, spec.chapter, spec.to)
+            val now = before +
+                legacyKeys.mapNotNull { (old, key) -> before[old]?.takeIf { key !in before }?.let { key to it } }
+            previous = (other?.let { answers(now, byOtherKey, it) }.orEmpty() + answers(now, byKey, spec))
                 .filter { (text, answer) -> TranslationSegments.accepts(text, answer) }
         }
 
