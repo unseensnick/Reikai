@@ -14,6 +14,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Stopping a gallery update now really stops it, with no false failure notice.**
 - **A series whose chapter names hold a # no longer fails to refresh (from Mihon).** Upstream: mihonapp/mihon#4107.
+- **Grouping novels by tracking status now follows a tracker login or logout at once.**
 
 ### Details
 
