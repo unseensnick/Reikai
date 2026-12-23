@@ -78,15 +78,22 @@ class BrowseTitlesModel(
                 // Once a batch, off Main: the first read builds the engines
                 val engine = withIOContext { translator.freeEngine() } ?: return@launch
                 // The latest first, so rows on screen are asked before older ones a failing engine left behind
-                val waiting = shown.filterKeys { it !in titles.value && tries.getOrDefault(it, 0) < MAX_TRIES }
-                val rows = waiting.entries.toList().takeLast(MAX_BATCH).associate { it.key to it.value }
+                val untitled = shown.filterKeys { it !in titles.value && tries.getOrDefault(it, 0) < MAX_TRIES }
+                // Rows with nothing to translate take no place in a batch
+                val languages = withIOContext {
+                    untitled.values.map { it.source }.distinct().associateWith { translator.languageOf(it) }
+                        .filterValues { translator.translates(it, engine) }
+                }
+                val waiting = untitled.entries.filter { it.value.source in languages }
+                val rows = waiting.takeLast(MAX_BATCH).associate { it.key to it.value }
                 if (rows.isEmpty()) continue
                 rows.keys.forEach { tries[it] = tries.getOrDefault(it, 0) + 1 }
                 val asked = settingsChanges
-                val byLanguage = withIOContext { rows.entries.groupBy { translator.languageOf(it.value.source) } }
-                for ((from, group) in byLanguage) {
-                    val answers =
-                        withIOContext { translator.translate(group.map { it.value.title }, from, engine).translations }
+                var failed = false
+                for ((from, group) in rows.entries.groupBy { languages.getValue(it.value.source) }) {
+                    val (answers, error) =
+                        withIOContext { translator.translate(group.map { it.value.title }, from, engine) }
+                    if (error != null) failed = true
                     // Asked under the settings before, so its answers would stay in that language or engine's
                     if (asked != settingsChanges) break
                     // Only to a row still showing the title asked about; one renamed meanwhile is asked again
@@ -95,9 +102,9 @@ class BrowseTitlesModel(
                             .mapNotNull { (key, row) -> answers[row.title]?.let { key to it } }
                     }
                 }
-                // The rows over the cap follow by themselves, unless the engine answered none: one that is down is
-                // left until a row or a setting asks again
-                if (waiting.size > rows.size && rows.keys.any { it in titles.value }) asking = true
+                // The rows over the cap follow by themselves, unless the engine failed: one that is down is left until
+                // a row or a setting asks again
+                if (waiting.size > rows.size && !failed) asking = true
             }
         }
     }

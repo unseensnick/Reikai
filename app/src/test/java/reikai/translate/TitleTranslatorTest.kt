@@ -345,6 +345,32 @@ class TitleTranslatorTest {
         engine.requests.map { it.size } shouldBe listOf(60)
     }
 
+    // The latest sixty rows need nothing, so they take no place in a batch from the rows before them
+    @Test
+    fun `rows already in the reading language leave the batch to the rows that are not`() = runTest {
+        val model = BrowseTitlesModel(translatorFor("ko", mapOf("en-source" to "en")))
+        (1..20).forEach { model.shown(KO, "$it", "가$it") }
+        (21..80).forEach { model.shown(SourceKey.Novel("en-source"), "$it", "Title $it") }
+
+        // One batch's wait and no second
+        advanceTimeBy(400)
+
+        engine.requests.map { it.size } shouldBe listOf(20)
+        model.titles.value.size shouldBe 20
+    }
+
+    // An engine that hands every title of a batch back is working, unlike one that failed
+    @Test
+    fun `a batch answered with no translation does not hold back the rows over the cap`() = runTest {
+        val model = BrowseTitlesModel(translatorFor("ko"))
+        engine.echoes = (11..70).map { "가$it" }.toSet()
+
+        (1..70).forEach { model.shown(KO, "$it", "가$it") }
+        advanceUntilIdle()
+
+        model.titles.value.keys shouldBe (1..10).map { "$it" }.toSet()
+    }
+
     // A rotation runs the open dialog's ask again; the model outlives the dialog, so closing it has to forget
     @Test
     fun `a dialog asking the same again asks nothing, and one opened after a close starts afresh`() = runTest {
