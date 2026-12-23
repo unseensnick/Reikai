@@ -130,15 +130,35 @@ class LedPageReaderTest {
         engine.asked shouldBe 1
     }
 
-    // A block no reply came back for at all would leave its bubble unlettered on a page kept as done
+    // Kept as done, the page would leave the block's bubble as drawn for good; failed, it would hide the other's text
     @Test
-    fun `a block no reply came back for twice fails the page, and Retry asks it again`() = runTest {
-        val engine = Turns(null, null, "お前")
+    fun `a block no reply came back for twice is left unanswered beside the other's text, and Retry asks it alone`() =
+        runTest {
+            val two = Detection(found.core, found.lines + Box(60, 160, 140, 180), emptyList())
+            page.argb[60 * 200 + 60] = 0
+            val engine = Turns("お前", null, null, "だれ")
+            suspend fun read() = reader(engine, checks = false).read(page, two).read
 
-        val first = runCatching { read(engine) }
-        val retry = read(engine)
+            val first = read()
+            val retry = read()
 
-        (first.exceptionOrNull() as? TranslationFailure)?.code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
-        retry shouldBe listOf("お前")
+            first.regions.map { it.original to it.unread } shouldBe listOf("お前" to false, "" to true)
+            first.refused?.code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+            retry.regions.map { it.original to it.unread } shouldBe listOf("お前" to false, "だれ" to false)
+            engine.asked shouldBe 4
+        }
+
+    // A limit or a refused key meets every later block too
+    @Test
+    fun `a block that meets a limit fails the page`() = runTest {
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.PIXELS
+
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) =
+                throw TranslationFailure("limit", TranslationResult.ErrorCode.RATE_LIMITED)
+        }
+
+        runCatching { read(engine) }.exceptionOrNull().let { (it as? TranslationFailure)?.code } shouldBe
+            TranslationResult.ErrorCode.RATE_LIMITED
     }
 }

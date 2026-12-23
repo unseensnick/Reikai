@@ -14,9 +14,8 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.StoredType
-import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
-import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
@@ -29,19 +28,6 @@ import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 
 class ShorterLinesTest {
-
-    private class Cache : TranslationCacheRepository {
-        val rows = mutableMapOf<String, String>()
-        override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-        override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
-        override suspend fun forget(
-            keys: Collection<String>,
-            chapters: Collection<CachedChapter>,
-        ) {
-            val _ = rows.keys.removeAll(keys.toSet())
-        }
-        override suspend fun clear() = rows.clear()
-    }
 
     private val asked = mutableListOf<List<String>>()
 
@@ -65,7 +51,8 @@ class ShorterLinesTest {
             }
         }
 
-    private val storage = TranslationStorage(Cache(), mockk(relaxed = true), NoPendingCarries)
+    private val cache = MemoryTranslationCache()
+    private val storage = TranslationStorage(cache, mockk(relaxed = true), NoPendingCarries)
     private val paid = PaidRequests()
 
     private fun lines(
@@ -194,6 +181,16 @@ class ShorterLinesTest {
 
         failure.code shouldBe TranslationResult.ErrorCode.NETWORK_ERROR
         again shouldBe listOf("Where?")
+    }
+
+    @Test
+    fun `a line answered with the phone full is used, and says nothing more is to be asked`() = runTest {
+        cache.full = true
+        val lines = lines(engine())
+
+        lines.of(listOf("Where did everyone go")) shouldBe listOf("Where")
+
+        (lines.unstored to lines.missed) shouldBe (true to false)
     }
 
     @Test

@@ -1,7 +1,6 @@
 package reikai.translate.page
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -10,11 +9,9 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import reikai.translate.TargetScripts
-import reikai.translate.TranslationRun
 import reikai.translate.engine.AiEngine
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.LearnedName
-import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.stringOrNull
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.TextBlock
@@ -57,10 +54,9 @@ data class PageRegion(
      */
     val kind: RegionKind? = null,
     /**
-     * Text the page read found that nothing has answered yet, not even with its original: it counts as unanswered, so
-     * Retry asks. No record holds it, as none is kept of a read with one.
+     * Text no read has answered: it is left as drawn and counts as unanswered, so Retry asks. A record holds one only
+     * of a kind left as drawn, asked once that kind is lettered.
      */
-    @Transient
     val unread: Boolean = false,
 )
 
@@ -225,9 +221,6 @@ class PageReader(
         val speechGlyph = TextBlocks.speechGlyphOf(blocks.flatMap { it.lines })
         val joins = joined(blocks, answers, 2 * pageGlyph, splitsBubbles = written)
         val inJoins = joins.flatMapTo(HashSet()) { it.blocks }
-        // Blocks an answer lists as holding part of its text
-        val named = answers.values.filter { it.text("kind") != NO_TEXT }
-            .flatMapTo(HashSet()) { a -> a.numbers("with").map { it - 1 } }
 
         // What the page read answered for [ids], joined
         fun answered(ids: List<Int>): PageRegion {
@@ -239,7 +232,7 @@ class PageReader(
             // A partner can repeat its own part of the text the first box answered whole
             // A part with no text written out holds every other's blank text, so it cannot stand for them all
             val whole = parts.filter { it.text("text").isNotBlank() }
-                .firstOrNull { p -> parts.all { bare(p.text("text")).contains(bare(it.text("text"))) } }
+                .firstOrNull { p -> parts.all { holds(p.text("text"), it.text("text")) } }
             val used = whole?.let(::listOf) ?: parts
             val original = used.joinToString("") { it.text("text").trim() }
             return PageRegion(
@@ -269,8 +262,8 @@ class PageReader(
             val region = answered(join.blocks).let {
                 if (join.refused == null) it else it.copy(original = "", lettering = "", drawing = false)
             }
-            val found = join.refused != null ||
-                join.blocks.any { i -> answers[i]?.let { it.text("kind") != NO_TEXT } ?: (i in named) }
+            // Left out is no verdict: only a listed block or a detected bubble left out is read at all ([joined])
+            val found = join.blocks.any { answers[it]?.text("kind") != NO_TEXT }
             Read(region, glyph, others, onArt, join.refused, join.blocks.first(), found)
         }
         // The model can answer a block the detector found over the art with a neighbour's whole text (懇請 lettered
@@ -343,6 +336,7 @@ class PageReader(
             when (o) {
                 in unchecked -> o.takeUnless { MissedText.unanswered(it, to) }
                 in checkable -> confirmed(page, o, 2 * pageGlyph, target)
+                    ?.takeUnless { isStroke(it.original) && MissedText.unanswered(it, to) }
                 else -> o
             }
         }
@@ -359,18 +353,27 @@ class PageReader(
             val asked = (((blank || untranscribed) && written) || unanswered(region)) && region !in askedAlone
             val source = read.firstOrNull { it.region === region }
             val refused = source?.refused
-            val alone = if (asked) reread(page, region, 2 * pageGlyph, target, refused != null) else null
-            val own = alone ?: region
+            val found = source?.found == true
+            // Answered as no text, or as a stroke over the art: nothing but text of its own makes it any
+            val noise = if (blank) !found else source?.onArt == true && isStroke(region.original)
+            val alone = if (asked) {
+                reread(page, region, 2 * pageGlyph, target, noise)
+            } else {
+                null
+            }
+            val own = if (alone?.settled == true) alone.region else region
             // A bubble of long vowel marks (ーー!) is lettering drawn in the original still, so it keeps its English
             // and is erased under it; handed back as it was, the erase leaves it as drawn
-            val kept = own.takeUnless {
-                (asked && isForeignMark(it.original, pageScripts)) ||
+            val kept = own?.takeUnless {
+                (noise && MissedText.unanswered(it, to)) || (asked && isForeignMark(it.original, pageScripts)) ||
                     (it.original.isBlank() && it.lettering.isBlank()) ||
                     (written && !MissedText.isLettering(it.original) && !(untranscribed && soundUntranscribed(it)))
             }
-            // Asked and unsettled, a block the page read found keeps its place unanswered, or its text would go unseen
-            val unread = blank && kept == null && asked && alone == null && source?.found == true
-            Piece(region, kept, blank || untranscribed, refused, source?.block, settled = alone != null, unread)
+            // Asked and unsettled, a block found to hold text, by the page read or its own, keeps its place unanswered,
+            // or its text would go unseen
+            val unread = region.copy(original = alone?.heard.orEmpty(), unread = true)
+                .takeIf { blank && kept == null && alone?.settled == false && (found || alone.heard != null) }
+            Piece(region, kept, blank || untranscribed, refused, source?.block, alone?.madeOut == true, unread)
         }
         val translated = answers.filterValues { it.text("translation").isNotBlank() }.keys
         val standing = pieces.mapNotNull { it.refused }.distinct().mapNotNull { refused ->
@@ -380,7 +383,7 @@ class PageReader(
             if (usable) joinedAnswer(refused, whole, pieces, translated, page.bounds, written) else null
         }
         val regions = pieces.mapNotNull { piece ->
-            val answer = standing.firstOrNull { piece in it.covers }
+            val answer = standing.firstOrNull { piece in it.covers || piece === it.at }
             when {
                 answer == null -> piece.region?.let { it to piece.blank }
                 piece === answer.at -> answer.region?.let { it to false }
@@ -388,10 +391,10 @@ class PageReader(
             }
         }
         val joinAnswers = standing.mapNotNull { it.region }
-        // The network's own failure leaves the page unfinished already, lettered from what it has
+        // A question cut off leaves the page unfinished already, lettered from what it has
         val unread = pieces.takeIf { second.cutOff == null }.orEmpty()
-            .filter { it.unread && standing.none { answer -> it in answer.covers } }
-            .map { PageRegion(it.asked.box, "", "", letterBox = null, unread = true) }
+            .filter { standing.none { answer -> it in answer.covers } }
+            .mapNotNull { it.unread }
         // Strokes of stylised lettering the detector boxed apart, read alone, come back as junk (アハ on a logo, 渡
         // under a title) or as the whole text again: a block answered blank goes where it reads as a few characters
         // with its box mostly inside another region's, or as the text of a region its box meets (the first of two
@@ -569,6 +572,7 @@ class PageReader(
         // was, unsettled, so Retry asks again rather than replaying it
         val alone = askAlone(page, region, margin, target) { reply ->
             when {
+                reply == null -> null
                 // Long vowel marks read alone keep a region of marks, lettering with no original to answer; a reading
                 // with letters the read alone did not find (ハーッ read as ーー) goes as before
                 reply.verdict == RegionAnswer.NO_TEXT ->
@@ -578,6 +582,7 @@ class PageReader(
                         },
                     )
                 keepsOwn && !unanswered(region) -> Alone(region)
+                unanswered(region) && isStroke(region.original) && isStroke(reply.original) -> Alone(null)
                 else -> reply.accepted?.let { Alone(region.answeredBy(it)) }
             }
         } ?: return region
@@ -600,6 +605,7 @@ class PageReader(
         // A read that rightly finds nothing is kept, so it is not paid for again
         val alone = askAlone(page, region, margin, target, missedPrompt(target, MARKS)) { reply ->
             when {
+                reply == null -> null
                 !MissedText.isLettering(reply.original) -> Alone(null)
                 // ーー or ・・・ is lettering of no script, so no page's scripts can call it foreign: it keeps a block of
                 // marks, never a reading with letters it lacks (a squiggle read as ハーッ)
@@ -641,6 +647,29 @@ class PageReader(
     // [text] is [of] listed again: long enough to be no sound effect drawn twice, and as like it as difflib's ratio says
     private fun repeats(text: String, of: String) = ReadingVote.normalized(text).size >= REPEAT_LEAST &&
         of.isNotBlank() && ReadingVote.similarity(text, of) >= REPEAT
+
+    /**
+     * [text] less [part] of it, both as the vote compares them, or null where it does not hold it: found as it is, or
+     * as like it as [repeats] asks, since one line read twice can come back a mark or a kana apart.
+     */
+    private fun without(text: String, part: String): String? {
+        val all = ReadingVote.normalized(text)
+        val own = ReadingVote.normalized(part)
+        fun run(from: Int, size: Int) = String(all, from, size)
+        if (own.isEmpty()) return run(0, all.size).takeIf { bare(part) in bare(text) }
+        // One length more takes a character the text has over; one less would leave a misread one as text of its own
+        val (from, size) = listOf(own.size, own.size + 1).map { minOf(it, all.size) }.distinct()
+            .flatMap { size -> (0..all.size - size).map { it to size } }
+            .maxByOrNull { (from, size) -> ReadingVote.similarity(run(from, size), part) } ?: return null
+        val found = run(from, size)
+        if (!repeats(part, found) && ReadingVote.similarity(found, part) < 1) return null
+        return run(0, from) + run(from + size, all.size - from - size)
+    }
+
+    private fun holds(text: String, part: String) = without(text, part) != null
+
+    // One character at most: a stroke, or a mark, that a read alone hands back as text
+    private fun isStroke(text: String) = ReadingVote.normalized(text).size <= 1
 
     // [text] holds all of [part], long enough to be no sound effect drawn twice
     private fun holdsAll(text: String, part: String) = ReadingVote.normalized(part).size.let {
@@ -726,7 +755,7 @@ class PageReader(
 
     /**
      * What a region came to once [asked] about alone, null where it goes; [settled] where a read alone
-     * said so, [unread] where none did and the page read found text there.
+     * said so, [unread] as it is left unanswered where none did and it holds text.
      */
     private class Piece(
         val asked: PageRegion,
@@ -735,7 +764,7 @@ class PageReader(
         val refused: Refused?,
         val block: Int?,
         val settled: Boolean,
-        val unread: Boolean,
+        val unread: PageRegion?,
     )
 
     /** A refused join's own answer, lettered as [region] in the place of [at], for the blocks it [covers]. */
@@ -757,15 +786,22 @@ class PageReader(
         val (own, others) = pieces.partition { it.refused === refused }
         val open = own.filter { it.region == null }
         if (open.isEmpty()) return null
+        // Text a block read as its own and the join's lacks is still unanswered
+        val answered = open.filter { p ->
+            p.unread?.original.isNullOrEmpty() || holds(whole.original, p.unread.original)
+        }
         // Lettered already as another region's
         if (others.any { it.region != null && repeats(whole.original, it.region.original) }) {
-            return JoinedAnswer(null, open.first(), open)
+            return JoinedAnswer(null, open.first(), answered)
         }
-        val text = bare(whole.original)
-        val held = own.filter { p -> p.region?.let { bare(it.original) }.let { !it.isNullOrEmpty() && it in text } }
-        val rest = held.fold(text) { left, it -> left.replaceFirst(bare(it.region!!.original), "") }
+        val (held, rest) = own.filter {
+            it.region != null
+        }.fold(emptyList<Piece>() to whole.original) { (held, left), p ->
+            without(left, p.region!!.original)?.takeIf { bare(p.region.original).isNotEmpty() }?.let { held + p to it }
+                ?: (held to left)
+        }
         if (held.isNotEmpty() && !MissedText.isLettering(rest)) return null
-        val covers = own.filter { it in open || it in held }
+        val covers = answered + held
         // Boxed round all its blocks only where that crosses no other text, a block no read could make out included
         val around = whole.box.inPixels(page.width, page.height)
         val crosses = refused.apart || pieces.any { o ->
@@ -773,7 +809,7 @@ class PageReader(
             o !in covers && beside != null && beside.box.inPixels(page.width, page.height).overlaps(around)
         }
         // Else on the block that answered for them, where that one has no other answer
-        val at = covers.firstOrNull { it.block in translated } ?: covers.first()
+        val at = covers.firstOrNull { it.block in translated } ?: covers.firstOrNull() ?: open.first()
         return JoinedAnswer(whole.copy(box = if (crosses) at.asked.box else whole.box), at, covers)
     }
 
@@ -854,31 +890,49 @@ class PageReader(
     }
 
     /**
-     * [region] read again alone in a crop [margin] wider, null when the answer cannot be used. One [spared] has an
-     * answer to fall back on, so a failure of its own leaves it unread; one that would end the run still fails
-     * the page, as Retry then asks only this.
+     * What a region [reread] alone came to: [region], null where it goes, once [settled], which keeps the reply for a
+     * later run; else asked again, with the text it was [heard] as where the reply held some. [madeOut] where the reply
+     * could be read at all.
+     */
+    private class Reread(
+        val region: PageRegion?,
+        val settled: Boolean = true,
+        val madeOut: Boolean = true,
+        val heard: String? = null,
+    )
+
+    /**
+     * [region] read again alone in a crop [margin] wider. Only an accepted answer is taken; a region with no original may
+     * also rightly read as nothing. Text left untranslated is asked again on Retry, as is a garbled reply, unless the
+     * region is [noise], which nothing but text of its own makes any. A stroke handed back is no text either, for a
+     * region of noise or a blank one ([markChecked]).
      */
     private suspend fun reread(
         page: PageImage,
         region: PageRegion,
         margin: Int,
         target: String,
-        spared: Boolean,
-    ): PageRegion? = try {
-        // Only an accepted answer is taken; a region with no original may also rightly read as nothing, which is kept so
-        // it is not paid for again. Anything else, garbled or unanswered, is asked again on Retry, not replayed
-        askAlone(page, region, margin, target) { reply ->
-            reply.accepted?.let(region::answeredBy)
-                ?: region.takeIf { reply.verdict == RegionAnswer.NO_TEXT && !MissedText.hasOriginal(region.original) }
-        }
-    } catch (e: TranslationFailure) {
-        if (!spared || e.code in TranslationRun.FATAL) throw e
-        null
+        noise: Boolean,
+    ): Reread {
+        var heard: String? = null
+        return askAlone(page, region, margin, target) { reply ->
+            when {
+                reply == null -> Reread(null, madeOut = false).takeIf { noise }
+                reply.accepted != null -> Reread(region.answeredBy(reply.accepted))
+                reply.verdict == RegionAnswer.NO_TEXT -> Reread(region).takeIf {
+                    !MissedText.hasOriginal(region.original)
+                }
+                isStroke(reply.original) && (noise || region.original.isBlank()) ->
+                    Reread(region.takeIf { it.lettering.isNotBlank() })
+                else -> null.also { heard = reply.original }
+            }
+        } ?: Reread(region, settled = false, madeOut = false, heard)
     }
 
     /**
      * [region] asked about alone, boxed in a crop [margin] wider, its reply read as every region's is ([RegionReply]);
-     * null where [settles] makes nothing of it, and only a reply it settles on is kept for a later run.
+     * null where [settles] makes nothing of it, and only a reply it settles on is kept for a later run. A garbled one
+     * is read as null.
      */
     private suspend fun <T : Any> askAlone(
         page: PageImage,
@@ -886,14 +940,14 @@ class PageReader(
         margin: Int,
         target: String,
         prompt: String = missedPrompt(target),
-        settles: (RegionReply) -> T?,
+        settles: (RegionReply?) -> T?,
     ): T? {
         val w = page.width
         val h = page.height
         val box = region.box.inPixels(w, h)
         val (left, top, right, bottom) = box.grown(margin, within = page.bounds)
         val crop = page.part(left, top, right, bottom, CROP_SIDE, outlines = listOf(box))
-        return second.readAboutImage(crop.jpeg, prompt) { reply -> RegionReply.of(reply, to)?.let(settles) }
+        return second.readAboutImage(crop.jpeg, prompt) { reply -> settles(RegionReply.of(reply, to)) }
     }
 
     private suspend fun closeUp(page: PageImage, region: PageRegion): PageRegion {
@@ -912,8 +966,7 @@ class PageReader(
         val cy1 = min(h.toFloat(), y1 + py).toInt()
         if (cx1 <= cx0 || cy1 <= cy0) return region
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE)
-        // an unreadable answer costs only the lettering's own box, since the first read's box still serves; a failed
-        // request (a key refused, a rate limit) fails the page, as the next region's would fail too
+        // an unreadable answer costs only the lettering's own box, since the first read's box still serves
         val inCrop =
             second.readAboutImage(crop.jpeg, closeUpPrompt(crop)) { AiEngine.answerObjectOrNull(it)?.boxIn(crop) }
                 ?: return region

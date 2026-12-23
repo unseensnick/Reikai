@@ -58,7 +58,12 @@ internal object StripTiles {
             read.regions.map { region -> region.alongY { (over.first + it * over.count()) / height } }
                 .filter { middleRow(it, height) in rows }
         }
-        return PageRead(regions, core, cutOff = reads.firstNotNullOfOrNull { it.cutOff })
+        return PageRead(
+            regions,
+            core,
+            cutOff = reads.firstNotNullOfOrNull { it.cutOff },
+            refused = reads.firstNotNullOfOrNull { it.refused },
+        )
     }
 
     /** [page], read as [regions] with [core], as its tiles, cut where no region's rows are where the page allows. */

@@ -30,6 +30,14 @@ internal class ShorterLines(
     /** The stamp its run was planned at: a line answered after Translate again or Delete translation is not kept. */
     private val stamp: Long,
 ) {
+    /** Whether an answer could be kept nowhere, as the phone is full: it is used, and nothing more is to be asked. */
+    var unstored = false
+        private set
+
+    /** Whether a line went unasked for that, laid as it is meanwhile. */
+    var missed = false
+        private set
+
     /** A tile with a [REFUSED] line: its page waits for Translate rather than be kept cramped. */
     class KeptOnly : Exception("Shorter lines are asked only once agreed")
 
@@ -63,6 +71,11 @@ internal class ShorterLines(
             )
         }
         val missing = when (val end = asked.end) {
+            is Asked.End.Failed if end.error.code == ErrorCode.STORAGE_FAILED -> {
+                unstored = true
+                missed = asks.any { it !in asked.answers }
+                null
+            }
             is Asked.End.Failed -> throw TranslationFailure(end.error.message, end.error.code)
             is Asked.End.Stopped -> if (end.notAgreed) REFUSED else throw Stopped()
             Asked.End.SettingsChanged -> throw Stopped()

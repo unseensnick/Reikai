@@ -23,6 +23,9 @@ interface ImageQuestions {
      * and what is taken are one reading and cannot drift apart.
      */
     suspend fun <T : Any> readAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?): T?
+
+    /** [readAboutImage] from an answer kept before alone, null where there is none: nothing is asked. */
+    suspend fun <T : Any> keptAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? = null
 }
 
 /**
@@ -42,4 +45,7 @@ internal class GatedImages(
         gate.check()
         return answers.of(jpeg, prompt, read) { withContext(gate) { engine.askAboutImage(jpeg, prompt) } }
     }
+
+    override suspend fun <T : Any> keptAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?) =
+        answers.kept(jpeg, prompt, read)
 }

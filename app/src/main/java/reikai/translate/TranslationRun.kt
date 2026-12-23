@@ -71,6 +71,9 @@ interface TranslationSubject<P, R> {
      */
     suspend fun kept(part: P): PartResult?
 
+    /** Takes [part] as [by], the run that made it, has it where nothing could store it; false where it has none. */
+    fun handed(part: P, by: TranslationSubject<*, *>): Boolean = false
+
     /** One read per part, in order; a read that costs checks [gate] first. */
     suspend fun read(parts: List<P>, gate: SpendGate): List<PartRead<R>>
 
@@ -84,11 +87,15 @@ interface TranslationSubject<P, R> {
     suspend fun apply(parts: List<Answered<P, R>>, gate: SpendGate): List<PartResult>
 }
 
-/** A part read, with what its units' answers came to. */
-class Answered<P, R>(val part: P, val read: R, val result: PartResult)
+/** A part read, with what its units' answers came to, and what [ends] the run after it ([PartRead.Ok.ends]). */
+class Answered<P, R>(val part: P, val read: R, val result: PartResult, val ends: ErrorCode? = null)
 
 sealed interface PartRead<out R> {
-    data class Ok<R>(val read: R) : PartRead<R>
+    /**
+     * [read], and why nothing more should be read after it: what cut it short, or an answer nothing could store, would
+     * end every later part.
+     */
+    data class Ok<R>(val read: R, val ends: ErrorCode? = null) : PartRead<R>
 
     data class Failed(val code: ErrorCode?) : PartRead<Nothing>
 
@@ -222,7 +229,8 @@ class TranslationRun(
     /** Each chapter newly recorded translated whole, whichever caller ran it, for a reader showing it short of that. */
     val finished: Flow<ChapterKey> = finishes.changedKeys()
 
-    private class PartJob {
+    // [by] is the run that started it
+    private class PartJob(val by: TranslationSubject<*, *>) {
         val callers = mutableSetOf<TranslationCaller>()
 
         // Under [jobs]: how many callers joined, so a verdict on its callers knows whether one came meanwhile; and the
@@ -418,7 +426,7 @@ class TranslationRun(
         val keys = group.map { "${subject.plan.key}|${subject.partId(it)}" }
         lateinit var started: Set<String>
         val own = synchronized(jobs) {
-            val fresh = keys.filter { it !in jobs }.associateWith { PartJob() }
+            val fresh = keys.filter { it !in jobs }.associateWith { PartJob(subject) }
             jobs += fresh
             started = fresh.keys
             if (fresh.isNotEmpty()) {
@@ -457,9 +465,9 @@ class TranslationRun(
                 }
             }
         }
-        // A part joined was made through the run that started it, so this subject takes its output as kept
+        // A part joined was made through the run that started it, so this subject takes its output, whole or not
         group.forEachIndexed { i, part ->
-            if (keys[i] !in started && results[i] is PartResult.Whole) subject.kept(part)
+            if (keys[i] !in started && !subject.handed(part, own[i].by)) subject.kept(part)
         }
         return results
     }
@@ -548,17 +556,30 @@ class TranslationRun(
             return parts.map { PartResult.Partial(emptyMap(), reason) }
         }
         // One part at a time, so each reads the answers of the part before it; only its lines are held, not its read,
-        // which for a page holds a mask of the whole page
+        // which for a page holds a mask of the whole page. Nothing is asked after an answer nothing could store
+        var full = false
         val answered = parts.zip(reads).mapNotNull { (part, read) ->
             (read as? PartRead.Ok)?.let {
+                full = full || it.ends == ErrorCode.STORAGE_FAILED
+                val ends = if (full) ErrorCode.STORAGE_FAILED else it.ends
+                val asker = if (full) TranslationCaller(Consent.KeptOnly, caller.wanted) else caller
                 val lead = previous.get()?.takeIf { (before) -> subject.follows(before, part) }?.second.orEmpty()
                 val units = subject.units(it.read)
-                Answered(part, it.read, text(subject.plan, units, lead, subject.from(it.read), caller, backup()))
-                    .also { answered -> previous.set(part to leadOf(units, answered.result)) }
+                val result = text(subject.plan, units, lead, subject.from(it.read), asker, backup()).let { result ->
+                    // Unasked for that alone, so it ends the run as that
+                    if (full && (result as? PartResult.Partial)?.reason == Reason.NOT_ASKED) {
+                        PartResult.Partial(result.answers, Reason.ENGINE_FAILED, ErrorCode.STORAGE_FAILED)
+                    } else {
+                        result
+                    }
+                }
+                full = full || result.error == ErrorCode.STORAGE_FAILED
+                previous.set(part to leadOf(units, result))
+                Answered(part, it.read, result, ends)
             }
         }
         read(
-            reads.any { it is PartRead.Failed && it.code in FATAL } ||
+            reads.any { (it as? PartRead.Failed)?.code in FATAL || (it as? PartRead.Ok)?.ends in FATAL } ||
                 answered.any { fatalOf(it.result) != null },
         )
         val applied = subject.apply(answered, gate).iterator()

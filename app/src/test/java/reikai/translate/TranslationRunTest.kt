@@ -119,6 +119,8 @@ class TranslationRunTest {
         private val held: (String) -> Boolean = { true },
         // Parts whose apply fails, as a page the folder cannot keep
         private val applyFailures: Map<String, ErrorCode> = emptyMap(),
+        // What ends the run after a part's read, as an answer nothing could store
+        private val ends: Map<String, ErrorCode> = emptyMap(),
         // A part's own language, as a manga page read on no one language shows by its script
         private val ownFrom: Map<String, String> = emptyMap(),
         // When its plan began, as a plan is stamped before it reads the settings
@@ -167,7 +169,7 @@ class TranslationRunTest {
             if (gate.keptOnly) return parts.map { PartRead.NotAsked }
             readFails?.let { throw it }
             reads += parts
-            return parts.map { failures[it]?.let { code -> PartRead.Failed(code) } ?: PartRead.Ok(it) }
+            return parts.map { failures[it]?.let { code -> PartRead.Failed(code) } ?: PartRead.Ok(it, ends[it]) }
         }
         override fun units(read: String) = listOf("$read-1", "$read-2")
 
@@ -619,6 +621,18 @@ class TranslationRunTest {
         second.await()
 
         (joiner.reads to joiner.shown) shouldBe (emptyList<List<String>>() to listOf("a"))
+    }
+
+    // Whatever is asked after an answer nothing could store is billed and lost the same way
+    @ParameterizedTest(name = "the {0}: asked {1}")
+    @CsvSource("read's answer, 0", "text's answer, 1")
+    fun `no part's text is asked once an answer could be kept nowhere`(unstored: String, requests: Int) = runTest {
+        cache.full = true
+        val ends = if (unstored == "read's answer") mapOf("a" to ErrorCode.STORAGE_FAILED) else emptyMap()
+
+        val _ = runs().run(Subject(listOf("a", "b", "c"), batch = 2, ends = ends), always)
+
+        engine.requests.size shouldBe requests
     }
 
     // A run whose plan names a backup joins the part a run without one started, and its backup fills what that left

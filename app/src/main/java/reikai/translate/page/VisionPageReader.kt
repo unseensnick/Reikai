@@ -35,7 +35,7 @@ internal class VisionPageReader(
         val reader = PageReader(engine, { found.lines }, blocks, terms, learn, to, instructions, found.bubbles)
         val regions = reader.read(image, mode, from, target)
         val second = reader.second
-        val read = PageRead(regions, found.core, cutOff = second.cutOff)
+        val read = PageRead(regions, found.core, cutOff = second.cutOff, refused = second.refused)
         if (!checks || regions.none(ReadingCheck::isChecked)) return Checking.done(read)
         val lines = found.lines
         return object : Checking {
@@ -62,7 +62,7 @@ internal class VisionPageReader(
                 val checked = ReadingCheck.checkedRegions(regions, raster.width, raster.height, votes::getValue) {
                     ReadingCheck.retranslate(second, image, it, target, to, terms, instructions)
                 }
-                return PageRead(checked, read.core, cutOff = second.cutOff)
+                return PageRead(checked, read.core, cutOff = second.cutOff, refused = second.refused)
             }
         }
     }

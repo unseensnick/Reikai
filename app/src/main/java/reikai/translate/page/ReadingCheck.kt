@@ -160,7 +160,7 @@ internal class ReadingCheck(
         /** The engine's second transcription of [box], or null when it reads no original text there ([orNull]). */
         suspend fun transcribe(engine: SecondReadings, image: PageImage, box: Box): String? = orNull {
             // Kept only where it reads an original, so a refusal is asked again on Retry rather than ending the check
-            engine.readAboutImage(closeCrop(image, box).jpeg, TRANSCRIBE) { reply ->
+            engine.opinion(closeCrop(image, box).jpeg, TRANSCRIBE) { reply ->
                 MissedText.oneLine(reply).takeIf { MissedText.hasOriginal(it) }
             }
         }
@@ -179,7 +179,7 @@ internal class ReadingCheck(
             instructions: String = "",
         ): AcceptedAnswer? = orNull {
             val prompt = retranslate(target, terms, instructions)
-            engine.readAboutImage(closeCrop(image, box).jpeg, prompt) { reply ->
+            engine.opinion(closeCrop(image, box).jpeg, prompt) { reply ->
                 RegionReply.of(reply, to, "original", MissedText::oneLine)
                     ?.takeIf { it.accepted != null || it.verdict == RegionAnswer.NO_TEXT }
             }?.accepted

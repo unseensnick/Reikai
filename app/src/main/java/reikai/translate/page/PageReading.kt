@@ -7,9 +7,10 @@ import java.lang.Character.UnicodeScript
 
 /**
  * A page's regions, and the detector's mask of where its lettering is, which the erase reads; [recorded] when taken
- * from its read record, its regions lettered with their answers already. One [cutOff] by the network in a second reading
- * is its first reading's: lettered and shown, its record never kept, so it is read again. [bands] holds the masks of its
- * seams' bands read so, by the record each has none of.
+ * from its read record, its regions lettered with their answers already. One [cutOff] in a second reading (the network,
+ * a limit) is its first reading's: lettered and shown, its record never kept, so it is read again. [refused] is why the
+ * engine left text of it unanswered, where it said. [bands] holds the masks of its seams' bands kept no record of, by
+ * the record each has none of.
  */
 class PageRead(
     val regions: List<PageRegion>,
@@ -17,6 +18,7 @@ class PageRead(
     val recorded: Boolean = false,
     val cutOff: TranslationFailure? = null,
     val bands: Map<String, BooleanArray> = emptyMap(),
+    val refused: TranslationFailure? = null,
 )
 
 /**

@@ -15,6 +15,7 @@ import reikai.translate.TranslationStorage
 import reikai.translate.TranslationSubject
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.fold
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A manga page as a part of a run: its place, the keys its kept file and its read record are named by, its image read
@@ -109,6 +110,9 @@ internal class MangaSubject(
     private val shownBefore: (Int, ByteArray) -> Unit = shown,
 ) : TranslationSubject<MangaPart, PageRead> {
 
+    // The pages drawn that the folder could not take, for a run that joined them
+    private val unkept = ConcurrentHashMap<String, ByteArray>()
+
     override val plan = RunPlan(
         text = run.text,
         inReadingLanguage = run.mode == PageMode.OVERLAID,
@@ -147,6 +151,12 @@ internal class MangaSubject(
         )
     }
 
+    override fun handed(part: MangaPart, by: TranslationSubject<*, *>): Boolean {
+        val bytes = (by as? MangaSubject)?.unkept?.get(partId(part)) ?: return false
+        shownBefore(part.index, bytes)
+        return true
+    }
+
     override suspend fun read(parts: List<MangaPart>, gate: SpendGate): List<PartRead<PageRead>> =
         pages.read(run, parts, session(), gate, failed)
 
@@ -175,5 +185,7 @@ internal class MangaSubject(
     }
 
     override suspend fun apply(parts: List<Answered<MangaPart, PageRead>>, gate: SpendGate): List<PartResult> =
-        pages.draw(run, parts, session(), gate, shown, shownBefore, failed)
+        pages.draw(run, parts, session(), gate, shown, shownBefore, { part, bytes ->
+            unkept[partId(part)] = bytes
+        }, failed)
 }
