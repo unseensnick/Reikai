@@ -14,6 +14,10 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Settings -> Browse can now shrink the Latest button on Browse -> Sources rows to a clock icon, leaving more room for names.** It replaces the switch that hid the button, and hiding it is still a choice.
 
+#### Changed
+
+- **Novel rows in Browse -> Sources now name the format (JS, APK or IReader) before the language, so it stays readable on a narrow screen.**
+
 #### Fixed
 
 - **Manga extensions that run a site's JavaScript now work instead of failing (thanks [@UnTamed-Fury](https://github.com/UnTamed-Fury)).** [unseensnick/Reikai#130](https://github.com/unseensnick/Reikai/pull/130)

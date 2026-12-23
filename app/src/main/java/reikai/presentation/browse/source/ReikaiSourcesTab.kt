@@ -42,7 +42,6 @@ import reikai.presentation.browse.components.BrowseSectionHeader
 import reikai.presentation.browse.components.ContentWarningBadge
 import reikai.presentation.browse.components.NovelSourceRow
 import reikai.presentation.browse.components.formatLabel
-import reikai.presentation.browse.components.sourceDetail
 import reikai.presentation.browse.globalsearch.EntryGlobalSearchScreen
 import reikai.presentation.browse.sourceLanguageLabel
 import reikai.presentation.components.ContentTypeBadge
@@ -233,7 +232,7 @@ private fun SourceRow(
     onLongClickItem: (BrowseSourceRow) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val languageLabel = sourceLanguageLabel(row.lang, LocalContext.current)
+    val detail = sourceLanguageLabel(row.lang, formatLabel(row.format, showsFormat), LocalContext.current)
     val badge: @Composable () -> Unit = {
         if (showContentType) ContentTypeBadge(row.key.contentType)
         ContentWarningBadge(row.contentWarning)
@@ -244,7 +243,7 @@ private fun SourceRow(
                 modifier = modifier,
                 source = row.source as Source,
                 title = row.title,
-                languageLabel = languageLabel,
+                languageLabel = detail,
                 latestButton = latestButton,
                 onClickItem = { _, listing -> onClickItem(row, listing == Listing.Latest) },
                 onLongClickItem = { onLongClickItem(row) },
@@ -257,10 +256,7 @@ private fun SourceRow(
             NovelSourceRow(
                 modifier = modifier,
                 name = row.title,
-                subtitle = sourceDetail(
-                    language = languageLabel,
-                    format = formatLabel(row.format, showsFormat),
-                ),
+                subtitle = detail.ifEmpty { null },
                 iconUrl = source.iconUrl,
                 onClickItem = { onClickItem(row, false) },
                 onLongClickItem = { onLongClickItem(row) },
