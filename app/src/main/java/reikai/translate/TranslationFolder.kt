@@ -261,7 +261,7 @@ class TranslationFolder(
     private fun deleteChapterFiles(dir: UniFile, files: List<UniFile>): Boolean {
         // A pages folder's kept listing goes whatever the delete answers, since one may delete in part
         synchronized(names) { files.forEach { names.remove(it.uri.toString()) } }
-        val (pages, units) = files.partition { it.name.orEmpty().endsWith(PAGES) }
+        val (pages, units) = files.partition { it.name.orEmpty().removeSuffix(CARRYING).endsWith(PAGES) }
         val pagesGone = pages.map { it.deleteListed(dir, UniFile::delete) }
         val unitsGone = units.groupBy { it.name.orEmpty().substringBefore(JSON) }.values.map { family ->
             val (whole, beside) = family.partition { it.name.orEmpty().endsWith(JSON) }
@@ -374,6 +374,7 @@ class TranslationFolder(
                 val fromBase = name.substringBefore('.').takeIf { isChapterFile(it, name) } ?: return@forEach
                 val toBase = bases[fromBase] ?: return@forEach
                 val moved = toBase + name.removePrefix(fromBase)
+                if (name.endsWith(CARRYING)) return@forEach
                 if ((same && moved == name) || (moved in taken && !mergeable(file, name))) return@forEach
                 synchronized(names) { names.remove(file.uri.toString()) }
                 val done = when {
@@ -395,10 +396,11 @@ class TranslationFolder(
             return whole
         }
 
-        // [file] copied under an in-flight name and renamed into place, so a kill mid-copy never leaves a cut-off file under
-        // the name a replay takes for carried; one such a kill left is cleared first
+        // [file] copied under a landing name and renamed into place, so a kill mid-copy never leaves a cut-off file under the
+        // name a replay takes for carried; one such a kill left is cleared first. Never the in-flight name, which a lookup
+        // recovers as a rename the kill cut off, so a page kept meanwhile would adopt the cut-off copy
         private fun landed(to: UniFile, file: UniFile, name: String): UniFile {
-            val landing = name + IN_FLIGHT_SUFFIX
+            val landing = name + CARRYING
             to.findFile(landing)?.let { check(it.deleteTree()) { "A copy cut off could not be cleared" } }
             val copy = to.copyVerified(context, file, landing)
             check(copy.rename(name)) { "A copy could not take its name" }
@@ -414,7 +416,8 @@ class TranslationFolder(
                 val held = namesIn(there) ?: error("$moved cannot be listed")
                 val pages = file.listOrNull(context) ?: error("$name cannot be listed")
                 pages.forEach { page ->
-                    val pageName = page.name?.takeIf { it !in held && !it.startsWith('.') } ?: return@forEach
+                    val pageName = page.name?.takeIf { it !in held && !it.startsWith('.') && !it.endsWith(CARRYING) }
+                        ?: return@forEach
                     val _ = landed(there, page, pageName)
                     held += pageName
                 }
@@ -732,6 +735,9 @@ class TranslationFolder(
         private const val SET_ASIDE = ".unreadable"
         private const val HASH_LENGTH = 16
         private const val PAGES = ".pages"
+
+        // What a carry copies a file or pages folder under until it is whole
+        private const val CARRYING = ".carrying"
         private const val PAGE = ".webp"
         private const val RECORD = "read."
 
@@ -751,7 +757,8 @@ class TranslationFolder(
         /**
          * Whether [name] is one of the files of the chapter whose names start [base]: its file in a language, its folder
          * of processed pages, or what a write left beside its file (in flight, the copy stepping aside, one set aside
-         * unreadable). Another chapter's name that merely starts the same, `Chapter 1.5` beside `Chapter 1`, is not.
+         * unreadable), or a carry's copy a kill cut off. Another chapter's name that merely starts the same, `Chapter 1.5`
+         * beside `Chapter 1`, is not.
          */
         fun isChapterFile(base: String, name: String): Boolean =
             name.startsWith("$base.") && FILE_TAIL.matches(name.substring(base.length))
@@ -762,7 +769,8 @@ class TranslationFolder(
         private val UNITS_TAIL = """\.json(?:$IN_FLIGHT_SUFFIX|(?: \(\d+\))?${Regex.escape(SET_ASIDE_SUFFIX)}|""" +
             """${Regex.escape(SET_ASIDE)})?"""
 
-        private val FILE_TAIL = Regex("""$LANGUAGE_TAIL(?:$UNITS_TAIL|${Regex.escape(PAGES)})""")
+        private val FILE_TAIL =
+            Regex("""$LANGUAGE_TAIL(?:$UNITS_TAIL|${Regex.escape(PAGES)})(?:${Regex.escape(CARRYING)})?""")
 
         // Any chapter's units file in a series folder, by its hashed name
         private val UNITS_FILE = Regex("""([0-9a-fA-F]{$HASH_LENGTH})$LANGUAGE_TAIL$UNITS_TAIL""")

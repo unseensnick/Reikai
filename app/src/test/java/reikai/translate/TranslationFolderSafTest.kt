@@ -283,6 +283,30 @@ class TranslationFolderSafTest {
         folder().read(chapter, "en") shouldBe emptyMap()
     }
 
+    // A pages folder a kill cut off mid-copy is no folder a page kept at the new address may adopt, or the replay
+    // would find its cut-off pages there and take them for carried; Delete translation takes such a leftover too
+    @Test
+    fun `a pages folder cut off mid-copy is never adopted by a page kept at the new address`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val moved = TranslatedChapter(EntryId.Manga(2), 10, "2", "U", "C", "/c")
+        val _ = folder().writePage(chapter, "en", 0, "k0", byteArrayOf(1)) { true }
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "openDocument" && target.path.contains(hashOf("U"))) error("write cut off")
+            if (call == "deleteDocument" && target.path.contains(hashOf("U"))) error("cleanup cut off")
+        }
+        val _ = folder().move(listOf(chapter to moved))
+        FakeSafProvider.onCall = null
+
+        val _ = folder().writePage(moved, "en", 1, "k1", byteArrayOf(3)) { true }
+        val carried = folder().move(listOf(chapter to moved))
+
+        carried shouldBe true
+        folder().readPage(moved, "en", 0, "k0").keptBytes()?.toList() shouldBe listOf<Byte>(1)
+        folder().delete(listOf(moved)) shouldBe true
+        tmp.root.resolve("translations").walk().filter { it.name.startsWith(hashOf("/c")) }.toList() shouldBe
+            emptyList()
+    }
+
     // A kill mid-copy is a copy cut off that its own cleanup never removed: it must not pass for carried on the replay,
     // for a units file and a pages folder alike
     @Test
