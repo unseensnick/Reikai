@@ -92,6 +92,23 @@ class GlossaryModelEditTest {
         model.terms.value shouldBe spellings
     }
 
+    // One an engine learned in between gives way, as it does to any spelling of the user's
+    @Test
+    fun `an Undo leaves a spelling the user entered again since`() = runTest {
+        val glossary = FakeGlossaryRepository().apply {
+            stored[StoredType.MANGA to 1L] =
+                listOf(GlossaryTerm("레온", "Lyon"), GlossaryTerm("레온이", "Lyon", learned = true))
+        }
+        val model = model(glossary, this)
+        advanceUntilIdle()
+
+        model.undelete(name)
+        advanceUntilIdle()
+
+        glossary.terms(StoredType.MANGA, 1).associate { it.source to it.target } shouldBe
+            mapOf("레온" to "Lyon", "레온이" to "Leon")
+    }
+
     private fun model(glossary: FakeGlossaryRepository, scope: TestScope) = GlossaryModel(
         EntryId.Manga(1),
         glossary,
