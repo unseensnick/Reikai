@@ -253,9 +253,11 @@ clearSegments:
 DELETE FROM translation_segment WHERE key IS NOT NULL;
 
 
+-- In one order each time, since a page is told only the first names of a long list
 glossaryOf:
 SELECT entry_id, source, target, kind, origin, locked, uses FROM translation_glossary
-WHERE content_type = :contentType AND entry_id IN :entryIds;
+WHERE content_type = :contentType AND entry_id IN :entryIds
+ORDER BY entry_id, source;
 
 putTerm:
 INSERT INTO translation_glossary(content_type, entry_id, source, target, kind, origin, locked, uses)
