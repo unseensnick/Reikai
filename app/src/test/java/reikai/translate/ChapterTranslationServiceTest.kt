@@ -709,22 +709,27 @@ class ChapterTranslationServiceTest {
     // Its first chunk's answer reached the cache, though no file yet, so only a new epoch makes it miss
     @Test
     fun `a chapter deleted while its first translation runs is sent whole when translated again`() = runTest {
-        preferences.chunkSize().set(1)
-        val service = service(ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, PaidRequests()))
-        val held = CompletableDeferred<Unit>()
-        engine.stop = { engine.gate = held }
-        val first = launch { val _ = service.translate(chapter, html("<p>가</p><p>나</p>"), Consent.FREE) { true } }
-        runCurrent()
-        val _ = service.forgetTranslated(listOf(translatedChapter(novel, chapter)))
-        engine.stop = {}
-        engine.gate = null
-        held.complete(Unit)
-        first.join()
-        engine.requests.clear()
+        mockIoDispatcher(StandardTestDispatcher(testScheduler))
+        try {
+            preferences.chunkSize().set(1)
+            val service = service(ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, PaidRequests()))
+            val held = CompletableDeferred<Unit>()
+            engine.stop = { engine.gate = held }
+            val first = launch { val _ = service.translate(chapter, html("<p>가</p><p>나</p>"), Consent.FREE) { true } }
+            runCurrent()
+            val _ = service.forgetTranslated(listOf(translatedChapter(novel, chapter)))
+            engine.stop = {}
+            engine.gate = null
+            held.complete(Unit)
+            first.join()
+            engine.requests.clear()
 
-        val _ = service.translate(chapter, html("<p>가</p><p>나</p>"), Consent.FREE) { true }
+            val _ = service.translate(chapter, html("<p>가</p><p>나</p>"), Consent.FREE) { true }
 
-        engine.requests.flatten() shouldContain "가"
+            engine.requests.flatten() shouldContain "가"
+        } finally {
+            unmockkStatic(Dispatchers::class)
+        }
     }
 
     // A local move into this series recorded where the chapter's answers were keyed, which its plan keys them by
