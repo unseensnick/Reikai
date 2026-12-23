@@ -59,6 +59,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Extensions from a repository added while the app starts are trusted right away, not after a restart.**
 - **A FlareSolverr reply with an unusable User-Agent no longer crashes the app on that site's later requests.**
 - **Galleries from a self-hosted archive server running a newer server version load their details again (from Komikku).**
+- **Novel plugin sources that use pictures addressed from the site root with // now load their covers and chapter images.**
+- **Passing a site check in a novel plugin source's web view now unblocks that source for plugins that set their own picture user agent.**
 
 ### Backup & restore
 
