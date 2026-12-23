@@ -1,7 +1,5 @@
 package reikai.domain.source
 
-import androidx.paging.PagingState
-
 /** How a source marks the end of its catalogue. */
 sealed interface CatalogueEnd {
 
@@ -40,10 +38,8 @@ class CataloguePaging<T>(private val keyOf: (T) -> String) {
     }
 }
 
-/** Where a catalogue reloads from: the key beside the page the reader was last looking at. */
-fun <T : Any> PagingState<Long, T>.catalogueRefreshKey(): Long? {
-    return anchorPosition?.let { anchorPosition ->
-        val anchorPage = closestPageToPosition(anchorPosition)
-        anchorPage?.prevKey ?: anchorPage?.nextKey
-    }
-}
+/**
+ * Where a catalogue reloads from: its first page. A catalogue only pages forward, so upstream's rule, the key after
+ * the page being looked at, dropped that page and every one before it.
+ */
+val CATALOGUE_REFRESH_KEY: Long? = null

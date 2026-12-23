@@ -2,8 +2,8 @@ package reikai.novel.source
 
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
+import reikai.domain.source.CATALOGUE_REFRESH_KEY
 import reikai.domain.source.CataloguePaging
-import reikai.domain.source.catalogueRefreshKey
 import reikai.novel.host.NovelItem
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.withIOContext
@@ -47,5 +47,5 @@ abstract class BaseNovelPagingSource(
         }.getOrElse { LoadResult.Error(it) }
     }
 
-    override fun getRefreshKey(state: PagingState<Long, NovelItem>): Long? = state.catalogueRefreshKey()
+    override fun getRefreshKey(state: PagingState<Long, NovelItem>): Long? = CATALOGUE_REFRESH_KEY
 }
