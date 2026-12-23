@@ -361,7 +361,11 @@ class PageReaderTest {
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        the same text listed again       | アイウエオカキ | アイウエオカク | ダメ | Hola
+        the same text listed again       | アイウエオカキ | アイウエオカキ | ダメ | Hola
+        a near copy, nothing alone       | アイウエオカキ | アイウエオカク | ''   | Hola
+        a line one character apart, ja   | 第101号室です  | 第102号室です  | 第102号室です | Hola, Nope
+        a line one character apart, zh   | 我可以相信你   | 我不可以相信你 | 我不可以相信你 | Hola, Nope
+        a line one character apart, ko   | 나는 할 수 있다 | 나는 할 수 없다 | 나는 할 수 없다 | Hola, Nope
         an invented text, nothing alone  | ア             | ダメ           | ''   | Hola
         a real text, read alone          | ア             | ダメ           | ダメ | Hola, Nope
         a close read that cannot be read | ア             | ダメ           | {    | Hola, Nope
@@ -377,10 +381,14 @@ class PageReaderTest {
         alone: String,
         lettering: String,
     ) = runTest {
+        val reply = if (alone == "{") "{" else """{"text": "$alone", "translation": "No"}"""
+        // A block's long text is first asked for its whole box, twice, which this reply gives none of
         val engine = Numbered(
             """{"boxes": [{"n": 1, "text": "$boxed", "translation": "Hola"}], """ +
                 """"outside": [{"box": [500, 600, 700, 700], "text": "$outside", "translation": "Nope"}]}""",
-            if (alone == "{") "{" else """{"text": "$alone", "translation": "No"}""",
+            reply,
+            reply,
+            reply,
         )
 
         val read = read(engine, PageMode.RAW, blocks = BLOCKS.take(1))
@@ -475,6 +483,7 @@ class PageReaderTest {
         delimiter = '|',
         textBlock = """
         a copy in a box far too short for it | 懇請大家持續給予支持 | 400, 400, 460, 420 | 100, 100, 300, 300 | 20 | '' | Please | 0
+        a line one character apart in a box too short | 懇請大家持續給予支援 | 400, 400, 460, 420 | 100, 100, 300, 300 | 20 | 懇請大家持續給予支援 | Please, Please | 3
         a copy read alone as the same line | 懇請大家持續給予支持 | 400, 400, 800, 440 | 100, 100, 300, 300 | 40 | 懇請大家持續給予支持 | Please, Please | 2
         a copy read alone as nothing | 懇請大家持續給予支持 | 400, 400, 800, 440 | 100, 100, 300, 300 | 40 | '' | Please | 2
         a copy read alone as its own text | 懇請大家持續給予支持 | 400, 400, 800, 440 | 100, 100, 300, 300 | 40 | 快點 | Please, Hurry | 2
@@ -1050,7 +1059,9 @@ class PageReaderTest {
         other text inside it                  | 300, 105, 330, 145 | 國軍投入花蓮地震 | true
         a few characters mostly outside it    | 480, 105, 560, 145 | 渡               | true
         the title again, apart from it        | 100, 300, 130, 340 | 攜手同心共渡難關 | true
-        the title again, across its edge      | 480, 105, 560, 145 | 攜手同心共渡難關 | false""",
+        the title again, across its edge      | 480, 105, 560, 145 | 攜手同心共渡難關 | false
+        the title misread inside it           | 300, 105, 330, 145 | 攜手同心共渡難問 | false
+        a line one character apart, across it | 480, 105, 560, 145 | 攜手同心共渡難問 | true""",
     )
     fun `a block read alone as a stroke of another region's lettering is no region`(
         case: String,
@@ -2059,9 +2070,13 @@ class PageReaderTest {
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        a near copy of a block's                   | アアアアイ | アアアアウ/イイイイ/{   | Two,One
+        a near copy of a block's                   | アアアアイ | アアアアウ/イイイイ/{   | Two,One,Hola
         a block's in full-width marks              | アアアア！ | アアアア!/イイイイ/{   | Two,One
-        a block's near copy and more                | アアアアイウウウウ | アアアアエ/イイイイ/{ | Two,Hola
+        a block's near copy and more                | アアアアイウウウウ | アアアアエ/イイイイ/{ | One,Two,Hola
+        a line one character apart and more, ja     | 第101号室ですはい | {/イイイイ/第102号室です | Two,Three,Hola
+        a line one character apart and more, zh     | 我可以相信你好的 | {/イイイイ/我不可以相信你 | Two,Three,Hola
+        a line one character apart and more, ko     | 나는 할 수 있다 정말 | {/イイイイ/나는 할 수 없다 | Two,Three,Hola
+        another block's line one character apart    | 나는 할 수 있다 | {/나는 할 수 없다/{ | Two,Hola
         lettered already by another block           | アアアアイ | {/アアアアイ/{          | Two""",
     )
     fun `a refused join's own answer is lettered once`(case: String, text: String, alone: String, lettered: String) =
@@ -2074,6 +2089,101 @@ class PageReaderTest {
 
             read.map { it.lettering }.filter(String::isNotEmpty).sorted() shouldBe lettered.split(',').sorted()
         }
+
+    // One reply's two texts are two lines, however alike: read as one, a line saying the opposite is lost unseen
+    @ParameterizedTest(name = "{0}: {1} and {2}, the join refused {3}")
+    @CsvSource(
+        "ja, 第101号室です, 第102号室です, false",
+        "zh, 我可以相信你, 我不可以相信你, false",
+        "zh, 我不可以相信你, 我可以相信你, false",
+        "ko, 나는 할 수 있다, 나는 할 수 없다, false",
+        "ja, ビル, ビール, false",
+        "ja, 行く？, 行く。, false",
+        "ja, 第101号室です, 第102号室です, true",
+        "zh, 我可以相信你, 我不可以相信你, true",
+        "ko, 나는 할 수 있다, 나는 할 수 없다, true",
+    )
+    fun `two joined blocks one character apart are both lettered`(
+        from: String,
+        first: String,
+        second: String,
+        refused: Boolean,
+    ) = runTest {
+        val partner = if (refused) 3 else 2
+        val between = if (refused) """{"n": 2, "kind": "none"}, """ else ""
+        val page = """{"boxes": [""" +
+            """{"n": 1, "with": [$partner], "kind": "caption", "text": "$first", "translation": "One"}, """ + between +
+            """{"n": $partner, "with": [1], "kind": "caption", "text": "$second", "translation": "Two"}]}"""
+
+        val read = read(
+            Numbered(page, "{", "{", "{"),
+            PageMode.RAW,
+            from = from,
+            blocks = if (refused) AROUND else BLOCKS.take(2),
+        )
+
+        read.map { it.original to it.lettering } shouldBe listOf(first + second to "One Two")
+    }
+
+    // Found by its own read and left untranslated, it is no part of the join's answer, which says otherwise
+    @Test
+    fun `text read alone one character apart from a refused join's stays asked for`() = runTest {
+        val replies = arrayOf("{", """{"text": "", "translation": ""}""", alone("?나는 할 수 없다", ""))
+
+        val read = read(
+            Numbered(captionsAround(""""kind": "none"""", "나는 할 수 있다", "Hola"), *replies),
+            PageMode.RAW,
+            from = "ko",
+            blocks = AROUND,
+        )
+
+        read.filter { it.lettering.isBlank() }.map { it.original to it.unread } shouldBe
+            listOf("나는 할 수 없다" to true)
+    }
+
+    // One character the page read wrote out itself: a line where it calls it one, else a stroke of the art
+    @ParameterizedTest(name = "{0} as {1}, outside every block {2}: read alone {3}, {4} left to ask")
+    @CsvSource(
+        "え, speech, false, , 1",
+        "네, speech, false, , 1",
+        "嗯, speech, false, , 1",
+        "え, caption, false, , 1",
+        "え, sfx, false, , 0",
+        "一, sign, false, , 0",
+        "え, speech, true, , 1",
+        "네, speech, true, , 1",
+        "嗯, speech, true, , 1",
+        "嗯, caption, true, , 1",
+        "え, sfx, true, , 0",
+        "一, sign, true, , 0",
+        "え, speech, true, Eh, 0",
+        "え, speech, false, Eh, 0",
+    )
+    fun `a line of one character without a translation is asked for again, a stroke is not`(
+        text: String,
+        kind: String,
+        outside: Boolean,
+        alone: String?,
+        left: Int,
+    ) = runTest {
+        val own = """"kind": "$kind", "text": "$text", "translation": """""
+        val first = """{"n": 1, "kind": "speech", "text": "ダメダメ", "translation": "Hola"}"""
+        val page = if (outside) {
+            """{"boxes": [$first], "outside": [{"box": [500, 600, 700, 700], $own}]}"""
+        } else {
+            """{"boxes": [$first, {"n": 2, $own}]}"""
+        }
+        val far = Box(400, 900, 450, 1100)
+        val blocks = listOf(BLOCKS[0]) + listOf(TextBlock(far, listOf(far))).filter { !outside }
+        val reply = """{"text": "$text", "translation": "${alone.orEmpty()}"}"""
+
+        val read = read(Numbered(page, reply, reply), PageMode.RAW, blocks = blocks)
+
+        withClue(read) {
+            read.count { MissedText.unanswered(it, "es") } shouldBe left
+            read.map { it.lettering }.filter(String::isNotEmpty) shouldBe listOfNotNull("Hola", alone)
+        }
+    }
 
     // Left unanswered it would keep the page from being lettered at all, which the network's failure does not
     @Test
@@ -2460,9 +2570,9 @@ class PageReaderTest {
                 answer(2, "イ", "hey"),
             ),
             case(
-                "a partner repeating its part one kana apart",
+                "a partner's text one kana apart from part of the first's, two lines",
                 "ja",
-                "Hola hey@AB",
+                "Hola hey hey@AB",
                 answer(1, "アアアアイイイイウ", "Hola hey", with = listOf(2)),
                 answer(2, "イイイイエ", "hey"),
             ),

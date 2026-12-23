@@ -16,6 +16,7 @@ import reikai.translate.engine.stringOrNull
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.TextBlock
 import reikai.translate.page.image.TextBlocks
+import java.text.Normalizer
 import kotlin.math.max
 import kotlin.math.min
 
@@ -229,7 +230,8 @@ class PageReader(
                 it.text("text").isNotBlank() ||
                     soundUntranscribed(it)
             }
-            // A partner can repeat its own part of the text the first box answered whole
+            // A partner can repeat its own part of the text the first box answered whole, to the letter: both texts come
+            // from one reply, so one that differs is a line of its own
             // A part with no text written out holds every other's blank text, so it cannot stand for them all
             val whole = parts.filter { it.text("text").isNotBlank() }
                 .firstOrNull { p -> parts.all { holds(p.text("text"), it.text("text")) } }
@@ -267,11 +269,11 @@ class PageReader(
             Read(region, glyph, others, onArt, join.refused, join.blocks.first(), found)
         }
         // The model can answer a block the detector found over the art with a neighbour's whole text (懇請 lettered
-        // twice): a near copy, in a box far too short for it, of a region whose box holds that text goes before anything
+        // twice): a copy, in a box far too short for it, of a region whose box holds that text goes before anything
         // more is asked about it, so the art under it is not erased
         val kept = read.filterNot { r ->
             holdsLittle(r.region, r.glyph, w, h) && read.any { o ->
-                o !== r && repeats(r.region.original, o.region.original) && !holdsLittle(o.region, o.glyph, w, h)
+                o !== r && isCopy(r.region.original, o.region.original) && !holdsLittle(o.region, o.glyph, w, h)
             }
         }
         // Where both boxes could hold it, each copy is read alone and keeps what it reads there: nothing over texture
@@ -324,10 +326,10 @@ class PageReader(
             }
         }
         // The model can list a bubble's text a second time outside the boxes (懇請 for 籲請), boxed over the art, or
-        // invent one over a mark (a squiggle read as 끄응): a near copy goes, and the rest are read again alone from
+        // invent one over a mark (a squiggle read as 끄응): a copy goes, and the rest are read again alone from
         // their own box, where an invented one reads as nothing. A short one is only read again: a sound effect drawn
         // twice, one copy boxed, is no copy of a block's text
-        val unrepeated = outside.filter { o -> numbered.none { repeats(o.original, it.original) } }.distinct()
+        val unrepeated = outside.filter { o -> numbered.none { isCopy(o.original, it.original) } }.distinct()
         val checkable = unrepeated.filter { written && MissedText.isLettering(it.original) }
         // Past the cap a text keeps the page's own answer, and nothing below asks about it either. One with no answer
         // goes, as the draw waits for every region's and this one would never get one, on Retry either
@@ -336,7 +338,7 @@ class PageReader(
             when (o) {
                 in unchecked -> o.takeUnless { MissedText.unanswered(it, to) }
                 in checkable -> confirmed(page, o, 2 * pageGlyph, target)
-                    ?.takeUnless { isStroke(it.original) && MissedText.unanswered(it, to) }
+                    ?.takeUnless { isMark(it) && MissedText.unanswered(it, to) }
                 else -> o
             }
         }
@@ -355,7 +357,7 @@ class PageReader(
             val refused = source?.refused
             val found = source?.found == true
             // Answered as no text, or as a stroke over the art: nothing but text of its own makes it any
-            val noise = if (blank) !found else source?.onArt == true && isStroke(region.original)
+            val noise = if (blank) !found else source?.onArt == true && isMark(region)
             val alone = if (asked) {
                 reread(page, region, 2 * pageGlyph, target, noise)
             } else {
@@ -398,15 +400,21 @@ class PageReader(
         // Strokes of stylised lettering the detector boxed apart, read alone, come back as junk (アハ on a logo, 渡
         // under a title) or as the whole text again: a block answered blank goes where it reads as a few characters
         // with its box mostly inside another region's, or as the text of a region its box meets (the first of two
-        // such blocks stays)
+        // such blocks stays), near enough only where mostly inside: beside it, one character apart is another line
         val strokesGone = regions.filterIndexed { i, (r, blank) ->
             val box = r.box.inPixels(w, h)
             !blank || regions.withIndex().none { (j, other) ->
                 val (o, alsoBlank) = other
                 val at = o.box.inPixels(w, h)
                 j != i && (
-                    (box.shareIn(at) > FRAGMENT_INSIDE && ReadingVote.normalized(r.original).size < REPEAT_LEAST) ||
-                        ((!alsoBlank || j < i) && box.overlaps(at) && repeats(r.original, o.original))
+                    (box.shareIn(at) > FRAGMENT_INSIDE && isShort(r.original)) ||
+                        (
+                            (!alsoBlank || j < i) && box.overlaps(at) &&
+                                (
+                                    isCopy(r.original, o.original) ||
+                                        (box.shareIn(at) > FRAGMENT_INSIDE && repeats(r.original, o.original))
+                                    )
+                            )
                     )
             }
         }
@@ -582,7 +590,7 @@ class PageReader(
                         },
                     )
                 keepsOwn && !unanswered(region) -> Alone(region)
-                unanswered(region) && isStroke(region.original) && isStroke(reply.original) -> Alone(null)
+                unanswered(region) && isMark(region) && isStroke(reply.original) -> Alone(null)
                 else -> reply.accepted?.let { Alone(region.answeredBy(it)) }
             }
         } ?: return region
@@ -648,28 +656,27 @@ class PageReader(
     private fun repeats(text: String, of: String) = ReadingVote.normalized(text).size >= REPEAT_LEAST &&
         of.isNotBlank() && ReadingVote.similarity(text, of) >= REPEAT
 
+    // As [repeats], to the letter: what goes with nothing asked, since a near copy can be a line saying the opposite
+    // (할 수 있다, 할 수 없다)
+    private fun isCopy(text: String, of: String) = !isShort(text) && bare(text) == bare(of)
+
     /**
-     * [text] less [part] of it, both as the vote compares them, or null where it does not hold it: found as it is, or
-     * as like it as [repeats] asks, since one line read twice can come back a mark or a kana apart.
+     * [text] less [part] of it, or null where it does not hold it to the letter: one line read twice can come back a kana
+     * apart, but so can two lines, and text lettered twice costs less than text lost.
      */
     private fun without(text: String, part: String): String? {
-        val all = ReadingVote.normalized(text)
-        val own = ReadingVote.normalized(part)
-        fun run(from: Int, size: Int) = String(all, from, size)
-        if (own.isEmpty()) return run(0, all.size).takeIf { bare(part) in bare(text) }
-        // One length more takes a character the text has over; one less would leave a misread one as text of its own
-        val (from, size) = listOf(own.size, own.size + 1).map { minOf(it, all.size) }.distinct()
-            .flatMap { size -> (0..all.size - size).map { it to size } }
-            .maxByOrNull { (from, size) -> ReadingVote.similarity(run(from, size), part) } ?: return null
-        val found = run(from, size)
-        if (!repeats(part, found) && ReadingVote.similarity(found, part) < 1) return null
-        return run(0, from) + run(from + size, all.size - from - size)
+        val (all, own) = bare(text) to bare(part)
+        return if (own in all) all.replaceFirst(own, "") else null
     }
 
     private fun holds(text: String, part: String) = without(text, part) != null
 
     // One character at most: a stroke, or a mark, that a read alone hands back as text
     private fun isStroke(text: String) = ReadingVote.normalized(text).size <= 1
+
+    // A stroke the page read took for no line: speech or a caption of one character (え, 네, 嗯) is text
+    private fun isMark(region: PageRegion) =
+        isStroke(region.original) && region.kind != RegionKind.SPEECH && region.kind != RegionKind.CAPTION
 
     // [text] holds all of [part], long enough to be no sound effect drawn twice
     private fun holdsAll(text: String, part: String) = ReadingVote.normalized(part).size.let {
@@ -791,7 +798,7 @@ class PageReader(
             p.unread?.original.isNullOrEmpty() || holds(whole.original, p.unread.original)
         }
         // Lettered already as another region's
-        if (others.any { it.region != null && repeats(whole.original, it.region.original) }) {
+        if (others.any { it.region != null && isCopy(whole.original, it.region.original) }) {
             return JoinedAnswer(null, open.first(), answered)
         }
         val (held, rest) = own.filter {
@@ -828,7 +835,8 @@ class PageReader(
     private fun soundUntranscribed(answer: JsonObject) = answer.text("kind") == RegionKind.SFX.name.lowercase() &&
         answer.text("text").isBlank() && answer.text("translation").isNotBlank()
 
-    private fun bare(text: String) = text.filterNot(Char::isWhitespace)
+    private fun bare(text: String) =
+        Normalizer.normalize(text, Normalizer.Form.NFKC).filterNot(Char::isWhitespace)
 
     private fun gap(a: Box, b: Box) = maxOf(a.gapX(b), a.gapY(b), 0)
 
