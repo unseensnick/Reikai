@@ -19,6 +19,7 @@ import reikai.translate.engine.Meter
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationHttp
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
@@ -311,9 +312,16 @@ class PaidRequests {
             // Kept as it lands, whatever cancels the call meanwhile: a failure, a stop or a cancel after this request
             // costs none of it, and a key is let go as answered only once its answer is kept: one a fence refused (its
             // chapter deleted or translated again meanwhile) is let go unanswered, so a waiter asks rather than read nothing
+            // Kept nowhere, as the phone is full, they still serve this call, which sends nothing more, and a waiter
+            // is told answered, or it would pay with nowhere to keep it either
             if (landed.isNotEmpty()) {
-                val kept = withContext(NonCancellable) { store(landed) }
                 answers += landed
+                val kept = try {
+                    withContext(NonCancellable) { store(landed) }
+                } catch (e: TranslationFailure) {
+                    end = Asked.End.Failed(TranslationResult.Error(e.message.orEmpty(), e.code))
+                    true
+                }
                 if (kept) landed.keys.forEach { owned[it.key] = true }
             }
         }

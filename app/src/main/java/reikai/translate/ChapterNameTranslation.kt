@@ -54,13 +54,14 @@ class ChapterNameTranslation(
         // A reader runs a chapter many times under one tap, and a name no engine answered is stored nowhere
         val now = if (tap != null && spec.jobKey in tap.unanswered) Consent.KeptOnly else consent
         val result = translator.translate(spec, TranslationCaller(now, wanted))
-        if (result is ChapterTranslationResult.Original && result.wasAsked) tap?.unanswered?.add(spec.jobKey)
-        return (result as? ChapterTranslationResult.Translated)?.translations?.get(name)
-            ?.takeIf { it.isNotBlank() && it != name }
+        if (result is ChapterTranslationResult.Original && (result.wasAsked || name in result.translations)) {
+            tap?.unanswered?.add(spec.jobKey)
+        }
+        return result.translations[name]?.takeIf { it.isNotBlank() && it != name }
     }
 
     // Asked, and by the backup too where there is one: a run stopped or not agreed to, or a folder that cannot be read,
-    // may have sent nothing
+    // may have sent nothing. One answered but kept nowhere, as the phone is full, was asked too
     private val ChapterTranslationResult.Original.wasAsked
         get() = reason == ChapterTranslationResult.Reason.INCOMPLETE ||
             (

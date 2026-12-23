@@ -89,8 +89,12 @@ class TranslationQueueTest {
 
     private class Cache : TranslationCacheRepository {
         val rows = mutableMapOf<String, String>()
+        var full = false
         override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-        override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
+        override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) {
+            check(!full) { "database or disk is full" }
+            rows.putAll(entries)
+        }
         override suspend fun forget(
             keys: Collection<String>,
             chapters: Collection<CachedChapter>,
@@ -364,6 +368,25 @@ class TranslationQueueTest {
         queue.run()
 
         engine.requests.shouldNotBeEmpty()
+    }
+
+    // Every chapter after it would be paid for with nowhere to keep it either; a free engine loses nothing by going on
+    @ParameterizedTest(name = "charges {0}: {1} chapters asked, paused {2}")
+    @CsvSource("true, 1, true", "false, 2, false")
+    fun `a chapter that could not be stored pauses the queue only where the next would be paid for`(
+        charges: Boolean,
+        chapters: Int,
+        pauses: Boolean,
+    ) = runTest {
+        engine.charges = charges
+        cache.full = true
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L, 11L to 2L), tap = true, agreed = agreedTo("Fake"))
+
+        queue.run()
+
+        engine.requests.map { it.first().substringBefore('-') }.distinct().size shouldBe chapters
+        paused.value shouldBe pauses
     }
 
     // Planned past the hold, a chapter runs and leaves the queue; held, it stays queued with nothing sent. A tap agrees

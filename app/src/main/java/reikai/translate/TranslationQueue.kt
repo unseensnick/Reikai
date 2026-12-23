@@ -405,7 +405,10 @@ class TranslationQueue(
                         retried = true
                         continue
                     }
-                    return settle(entry, QueueState.Failed.of(outcome.code.takeUnless { outcome.partlyBlank }))
+                    settle(entry, QueueState.Failed.of(outcome.code.takeUnless { outcome.partlyBlank }))
+                    // The next chapters would each be paid for with nowhere to keep them
+                    if (outcome.code == ErrorCode.STORAGE_FAILED && payees(roles) != null) pause()
+                    return
                 }
                 ChapterOutcome.Stopped -> {
                     if (pausedFlag.value) return settle(entry, QueueState.Queued)

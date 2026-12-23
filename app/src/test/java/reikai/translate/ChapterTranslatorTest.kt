@@ -26,6 +26,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
@@ -649,6 +650,39 @@ class ChapterTranslatorTest {
 
         (engine.requests.size to (result as? Original)?.error) shouldBe
             (0 to TranslationResult.ErrorCode.STORAGE_FAILED)
+    }
+
+    // The chunk in hand is used and filed, and the next one, which could be kept nowhere either, is not sent
+    @Test
+    fun `a chapter translated with the database full keeps the answers it has and asks no more`() = runTest {
+        cache.full = true
+
+        val result = translator().translate(withBackup(), always)
+
+        (result as Original).error shouldBe TranslationResult.ErrorCode.STORAGE_FAILED
+        result.translations shouldBe mapOf("가" to "EN 가", "나" to "EN 나")
+        (engine.requests to backupEngine.requests.size) shouldBe (listOf(listOf("가", "나")) to 0)
+
+        cache.full = false
+        engine.requests.clear()
+        val again = translator().translate(withBackup(), always)
+
+        (again is ChapterTranslationResult.Translated) shouldBe true
+        engine.requests shouldBe listOf(listOf("다", "라"))
+    }
+
+    @Test
+    fun `names that cannot be stored cost a chapter none of its text`() = runTest {
+        engine.takesPrompt = true
+        engine.names = listOf(LearnedName("나", "Na", "person"))
+        val full = object : GlossaryRepository by glossary {
+            override suspend fun learn(type: StoredType, entryId: Long, names: List<GlossaryTerm>) = error("full")
+        }
+
+        val result = ChapterTranslator(this, storage, full, EchoedAnswers { null }, paid)
+            .translate(spec().copy(learnNames = true), always)
+
+        (result is ChapterTranslationResult.Translated) shouldBe true
     }
 
     // What it held before is shown wherever it was kept: answered by the backup engine, or under a key from before keys

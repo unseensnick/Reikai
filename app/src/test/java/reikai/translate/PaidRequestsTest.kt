@@ -131,6 +131,23 @@ class PaidRequestsTest {
             paid.spend.value[chapter] shouldBe Spend(requests = 1, units = 1, promptTokens = 10, answerTokens = 5)
         }
 
+    // The phone is full: the answer in hand is used, and paying for more would keep none of it
+    @Test
+    fun `an answer nothing could store is used, and no later text is sent`() = runTest {
+        val engine = Engine()
+
+        val asked = PaidRequests().ask(
+            engine,
+            "가",
+            "나",
+            store = { throw TranslationFailure("full", ErrorCode.STORAGE_FAILED) },
+        )
+
+        engine.requests shouldBe listOf(listOf("가"))
+        asked.answers.mapKeys { it.key.text } shouldBe mapOf("가" to "EN 가")
+        (asked.end as Asked.End.Failed).error.code shouldBe ErrorCode.STORAGE_FAILED
+    }
+
     /** How the call that owns a text's claim ends while a second call waits on it. */
     enum class OwnerEnd(val waiterAsks: Boolean) {
         ANSWERED(false),
