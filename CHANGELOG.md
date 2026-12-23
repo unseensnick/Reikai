@@ -8,6 +8,12 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 ## [Unreleased]
 
+### Library
+
+#### Fixed
+
+- **Stopping a gallery update now really stops it, with no false failure notice.**
+
 ### Browse & sources
 
 #### Added
