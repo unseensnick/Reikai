@@ -296,6 +296,16 @@ class UnfinishedPageTest {
             (asked.size to shown.size) shouldBe (0 to 1)
         }
 
+    @Test
+    fun `a page whose untranslated text was cut off says the network failed it`() = runTest {
+        pageAnswer = """{"boxes": [{"n": 1, "kind": "speech", "text": "あいうえお", "translation": "One"}, """ +
+            """{"n": 2, "kind": "speech", "text": "あやゆよわ", "translation": ""}]}"""
+        cutCrop = "again 1"
+
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+        shownUnfinished shouldBe emptyList()
+    }
+
     // A region that is cut off every time still leaves the page lettered, each run asking it alone
     @Test
     fun `a page whose one question is cut off every time stays shown and asks that one alone each run`() = runTest {

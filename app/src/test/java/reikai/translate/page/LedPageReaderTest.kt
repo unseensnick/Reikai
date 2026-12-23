@@ -3,6 +3,7 @@
 package reikai.translate.page
 
 import io.kotest.matchers.shouldBe
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -60,7 +61,10 @@ class LedPageReaderTest {
     private val page = Raster(200, 200, IntArray(200 * 200) { -1 })
     private val found = Detection(BooleanArray(200 * 200), listOf(Box(60, 60, 140, 80)), emptyList())
 
-    private suspend fun read(engine: ReadsImages) = LedPageReader(
+    private suspend fun read(engine: ReadsImages) = reader(engine, checks = false)
+        .read(page, found).read.regions.map { it.original }
+
+    private fun reader(engine: ReadsImages, checks: Boolean) = LedPageReader(
         GatedImages(
             engine,
             SpendGate({
@@ -70,8 +74,27 @@ class LedPageReaderTest {
                 true
             }) { true },
         ),
-        checks = false,
-    ).read(page, found).read.regions.map { it.original }
+        checks = checks,
+    )
+
+    @Test
+    fun `a doubted block the network cuts off keeps its first text on a page cut off`() = runTest {
+        val offline = TranslationFailure("offline", TranslationResult.ErrorCode.NETWORK_ERROR)
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.PIXELS
+
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) =
+                if (prompt == LedPageReader.PROMPT) "お前" else throw offline
+        }
+        val check = mockk<ReadingCheck> { every { vote(any(), any(), any(), any(), any()) } returns { 1 } }
+
+        val checking = reader(engine, checks = true).read(page, found)
+        checking.vote(page) { check }
+        val read = checking.checked(page)
+
+        read.regions.map { it.original } shouldBe listOf("お前")
+        read.cutOff?.code shouldBe TranslationResult.ErrorCode.NETWORK_ERROR
+    }
 
     // The prompt asks for nothing where the box holds no text, so a refusal is off its spec: not kept, asked again at once
     @Test

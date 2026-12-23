@@ -393,6 +393,17 @@ class PhoneModelLoadsTest {
         shortens.distinct() shouldBe listOf(false)
     }
 
+    // A cleaned page's names are respelled as it is read
+    @Test
+    fun `a cleaned strip whose seam was cut off is cut off too`() = runTest {
+        countPipelineCalls()
+        cutsBands = true
+
+        val read = translator().read(run.copy(mode = PageMode.OVERLAID), strip(), session, gate) {}
+
+        read.map { (it as PartRead.Ok).read.cutOff?.code } shouldBe List(3) { ErrorCode.NETWORK_ERROR }
+    }
+
     // The reader and the queue reading two pages of one strip at once: the seam between them is read by one of them
     // and taken by the other, whichever comes to it first, so a paid engine is asked for its band once
     @Test

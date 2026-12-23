@@ -4,6 +4,8 @@ import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.image.Raster
 import kotlin.math.roundToInt
 
@@ -74,6 +76,14 @@ class StripTilesTest {
 
         page.regions.map { pixelRows(it) } shouldBe listOf(100..150, 190..210, 180..230, 250..300)
         page.core.indices.filter { page.core[it] } shouldBe listOf(5, (175 + 60) * 100)
+    }
+
+    @Test
+    fun `a strip with one tile cut off by the network is cut off`() {
+        val offline = TranslationFailure("offline", ErrorCode.NETWORK_ERROR)
+        val reads = listOf(PageRead(emptyList(), core(225, 5)), PageRead(emptyList(), core(225, 5), cutOff = offline))
+
+        StripTiles.joined(reads, listOf(0 until 200, 200 until 400), 100, 400).cutOff shouldBe offline
     }
 
     @Test
