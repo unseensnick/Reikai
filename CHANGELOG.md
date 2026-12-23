@@ -14,6 +14,12 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Stopping a gallery update now really stops it, with no false failure notice.**
 
+### Reader
+
+#### Fixed
+
+- **Tapping a novel's text in Native text mode with Select text by long press on no longer moves the page.**
+
 ### Browse & sources
 
 #### Added
