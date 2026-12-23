@@ -5,14 +5,15 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.tts.NovelTtsEngine
@@ -68,7 +69,7 @@ class ReadAloudControllerTest {
         advanceUntilIdle()
     }
 
-    /** [act] for a step taken while the next chapter loads, which leaves its timeout waiting. */
+    /** [act] for a step taken while the next chapter loads, which leaves the clock where it is. */
     private fun TestScope.meanwhile(block: () -> Unit) {
         block()
         runCurrent()
@@ -888,20 +889,6 @@ class ReadAloudControllerTest {
         engine.spokenIn.last() shouldBe "en"
     }
 
-    /** A whole chapter on a paid engine can take longer than a fetch is given, and is paid for as it goes. */
-    @Test
-    fun `Translate waits on the translation past the wait a fetch gets`() = runTest {
-        val _ = endingOnAChapterToLoad()
-        navigation.asks[2L] = "Claude"
-        act { navigation.complete(2L, listOf("x", "y")) }
-        meanwhile { transport.onTranslate() }
-        act { }
-
-        act { navigation.complete(2L, listOf("X", "Y")) }
-
-        engine.spoken shouldBe listOf("c", "X")
-    }
-
     @Test
     fun `play at the ask speaks the original without agreeing to pay`() = runTest {
         val controller = endingOnAChapterToLoad()
@@ -1053,9 +1040,10 @@ class ReadAloudControllerTest {
 
     @Test
     fun `a chapter that takes too long to load stops playback and says so`() = runTest {
-        val _ = endingOnAChapterToLoad()
+        navigation.sourceHangs = true
 
-        act { advanceTimeBy(91.seconds) }
+        val _ = endingOnAChapterToLoad()
+        act { }
 
         (transport.published to transport.stopReason) shouldBe (TtsPlayback.Stopped to ReadAloudStop.LoadTimedOut)
     }
@@ -1535,10 +1523,14 @@ class ReadAloudControllerTest {
         /** What [finished] held when each chapter was loaded. */
         val finishedBeforeLoad = mutableListOf<Long>()
 
+        /** The source never answers, so the session gives up on it. */
+        var sourceHangs = false
+
         /** Waits for a test to [complete] or [fail] the chapter, as a source fetch does. */
         override suspend fun loadParagraphs(chapterId: Long): List<String> {
             finishedBeforeLoad += finished
             loaded += chapterId
+            if (sourceHangs) withTimeout(1.seconds) { awaitCancellation() }
             return loads.getOrPut(chapterId) { CompletableDeferred() }.await()
         }
 

@@ -292,9 +292,10 @@ class ChapterTranslationService(
             else -> listOfNotNull(plan.spec.engine.name, plan.spec.backup?.engine?.name).distinct()
                 .joinToString(TranslationPlanning.BILLED_TOGETHER)
         }
+        val mostlyIn = plan.spec.to.takeIf { rebuilt.isMostlyTranslated && !plan.rewrite }
         return Translation(
             NovelChapterContent(html, isPlainText = false),
-            status,
+            if (status is TranslationStatus.Original) status.copy(mostlyIn = mostlyIn) else status,
             rebuilt.originals,
             title,
             answeredBy = answeredBy,

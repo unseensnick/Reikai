@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -89,6 +90,8 @@ class ReadAloudSessionTest {
         privateSource: Boolean = false,
         /** Chapter 2's text as the source answers it, set before the reader warms it. */
         secondChapter: String? = null,
+        /** Chapter 2's source never answers, the reader's own warm of it included. */
+        secondHangs: Boolean = false,
         savedState: SavedStateHandle = SavedStateHandle(),
         /** Chapter 1 as the page shows it, and the paragraph read aloud starts on. */
         paragraphs: List<String> = listOf("One", "Two"),
@@ -106,6 +109,7 @@ class ReadAloudSessionTest {
             harness.chapter(novel, it.toDouble(), name = if (merged) "Chapter $it - Part $it" else "Chapter $it.0")
         }
         secondChapter?.let { source.texts[chapters[1].url] = it }
+        if (secondHangs) source.holding[chapters[1].url] = CompletableDeferred()
         if (merged) {
             val other = harness.novel(harness.source("other"), title = "Other")
             partnerCopy = harness.chapter(other, 1.0, name = "Chapter 1 - Part 1").id
@@ -937,6 +941,36 @@ class ReadAloudSessionTest {
         repeat(paragraphs.size) { finishParagraph(harness) }
 
         translation.consents.filter { it.first == next }.map { it.second != Consent.KeptOnly } shouldBe listOf(queued)
+    }
+
+    // A free engine slower than a fetch is given, or a queued paid chapter, would else be cut off part way
+    @ParameterizedTest(name = "waiting on its {0}: {1}")
+    @CsvSource("translation, Playing", "source, Stopped")
+    fun `the chapter speech moves on to is given up on for a slow source, never for a slow translation`(
+        slow: String,
+        after: TtsPlayback,
+    ) = sessionTest { harness ->
+        val answered = CompletableDeferred<Unit>()
+        harness.translation = object : NovelChapterTranslation by Charging() {
+            override suspend fun translate(
+                chapter: NovelChapter,
+                prepared: NovelChapterContent,
+                consent: Consent,
+                wanted: () -> Boolean,
+            ): NovelChapterTranslation.Translation {
+                if (slow == "translation" && chapter.chapterNumber == 2.0) answered.await()
+                return NovelChapterTranslation.Translation(prepared, TranslationStatus.Off)
+            }
+        }
+        val paragraphs = (1..6).map { "Line $it" }
+        val reading = reading(harness, paragraphs = paragraphs, secondHangs = slow == "source")
+        closeReader(harness, reading)
+        repeat(paragraphs.size) { harness.engines.last().finishLast(true).also { runCurrent() } }
+
+        advanceTimeBy(5.minutes)
+        runCurrent()
+
+        harness.readAloudSession.state.value.speech.playback shouldBe after
     }
 
     /** Near the end the next chapter is prefetched as its original, which the load after Translate must not take. */

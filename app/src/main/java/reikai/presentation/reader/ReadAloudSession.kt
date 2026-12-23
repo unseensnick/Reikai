@@ -80,6 +80,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.TimeSource
 
@@ -481,7 +482,7 @@ class ReadAloudSession(
                 val next = navigation.chapterAfter(at.chapterId) ?: error("No chapter after ${at.chapterId}")
                 withIOContext {
                     val row = chapterRepo.getById(next) ?: error("Chapter not found: $next")
-                    textLoader.load(row, ownMode.await(), consent = consent(next))
+                    textLoader.load(row, ownMode.await(), consent = consent(next), fetchWithin = FETCH_TIMEOUT)
                 }.also { prefetched = next }
             }
         }
@@ -497,7 +498,7 @@ class ReadAloudSession(
                 if (text != null && prefetched == chapterId) return text
             }
             // A chapter's stored translation is read; an engine that charges translates nothing not asked for
-            return textLoader.load(row, ownMode.await(), consent = consent(chapterId))
+            return textLoader.load(row, ownMode.await(), consent = consent(chapterId), fetchWithin = FETCH_TIMEOUT)
         }
 
         /** History and the reading log for the time heard since the last write, kept through a process kill. */
@@ -660,6 +661,9 @@ class ReadAloudSession(
     private companion object {
         /** How long a paused session waits for someone to come back to it. */
         val PAUSED_STOP = 30.minutes
+
+        /** How long speech waits on the next chapter's text, which is a network fetch and a plugin starting. */
+        val FETCH_TIMEOUT = 90.seconds
 
         /** How near a chapter's end, in paragraphs, the next chapter is fetched. */
         const val PREFETCH_PARAGRAPHS = 3

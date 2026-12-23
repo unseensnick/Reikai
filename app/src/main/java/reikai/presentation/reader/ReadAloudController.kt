@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 import logcat.LogPriority
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.text.NovelWords
@@ -22,7 +21,6 @@ import reikai.translate.engine.logTranslationFailure
 import reikai.translate.spokenLanguage
 import tachiyomi.core.common.util.system.logcat
 import kotlin.math.abs
-import kotlin.time.Duration.Companion.seconds
 
 /** [progress] is where speech is in its chapter, null before a chapter is taken up. */
 data class ReadAloudState(
@@ -42,7 +40,10 @@ interface ReadAloudNavigation {
     /** Speech has reached [chapterId]'s end, which finishes it as reading to the end does. */
     fun finishChapter(chapterId: Long)
 
-    /** [chapterId]'s paragraphs with no renderer to ask, read as the reader reads them; throws when it cannot. */
+    /**
+     * [chapterId]'s paragraphs with no renderer to ask, read as the reader reads them. Throws when it cannot, a
+     * [TimeoutCancellationException] when its source takes too long; its translation is waited for as long as it runs.
+     */
     suspend fun loadParagraphs(chapterId: Long): List<String>
 
     /** The language [chapterId] was translated into when it was loaded, null for a chapter in its original. */
@@ -418,16 +419,9 @@ class ReadAloudController(
      * paragraph rather than cancelling the load. A renderer that came to hold it meanwhile is spoken from.
      */
     private suspend fun loadNext(next: Long) {
-        // A paid translation of a whole chapter can outlast the wait a fetch gets, and is paid for as it goes
         val translated = translating == next
         val loaded = try {
-            if (translated) {
-                navigation.loadParagraphs(next)
-            } else {
-                withTimeout(LOAD_TIMEOUT) {
-                    navigation.loadParagraphs(next)
-                }
-            }
+            navigation.loadParagraphs(next)
         } catch (e: TimeoutCancellationException) {
             return stop(ReadAloudStop.LoadTimedOut)
         } catch (e: CancellationException) {
@@ -628,9 +622,6 @@ class ReadAloudController(
 
         /** Paragraphs the voice may end unsaid in a row before the engine is taken for gone quiet. */
         const val SILENT_PARAGRAPHS = 3
-
-        /** How long speech waits on the next chapter, which is a network fetch and a plugin starting. */
-        val LOAD_TIMEOUT = 90.seconds
     }
 
     // [asLoaded] for paragraphs loaded while a renderer holds the chapter too, as Translate's are

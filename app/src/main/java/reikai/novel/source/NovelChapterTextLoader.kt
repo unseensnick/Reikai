@@ -5,6 +5,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeout
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRenderingMode
 import reikai.domain.novel.NovelRepository
@@ -25,6 +26,7 @@ import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import java.util.Collections
+import kotlin.time.Duration
 
 /**
  * Fetches a chapter's text and resolves the source it came from, for one reading session.
@@ -76,19 +78,24 @@ class NovelChapterTextLoader(
     /**
      * The downloaded copy (self-contained, images inlined, null base URL), then [textCache], else the
      * source parsed live, with its site as the base URL so relative image URLs resolve.
-     *
      * What comes back is pipeline output, never raw source markup, so a renderer must not process it
      * again. The target follows the rendering mode, [own] else the setting, which decides whether embedded CSS and
      * JS survive; the result names the mode, so text processed for one renderer is never drawn by the other.
+     * [fetchWithin] bounds the source's part alone and throws once it passes; a translation takes as long as it needs.
      */
     suspend fun load(
         chapter: NovelChapter,
         own: NovelRenderingMode?,
         fromSource: Boolean = false,
         consent: Consent = Consent.FREE,
+        fetchWithin: Duration? = null,
         wanted: () -> Boolean = { true },
     ): NovelChapterText {
-        val prepared = prepared(chapter, own, fromSource)
+        val prepared = if (fetchWithin == null) {
+            prepared(chapter, own, fromSource)
+        } else {
+            withTimeout(fetchWithin) { prepared(chapter, own, fromSource) }
+        }
         val config = prepared.config
         val coroutine = currentCoroutineContext()
         // Raw-HTML mode shows the source's markup, so it is never translated

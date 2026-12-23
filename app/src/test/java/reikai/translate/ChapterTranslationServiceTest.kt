@@ -522,7 +522,7 @@ class ChapterTranslationServiceTest {
             Consent.FREE,
         ) { true }
 
-        (result.status to engine.requests.size) shouldBe (TranslationStatus.Original(Reason.NOT_ASKED) to 1)
+        ((result.status as TranslationStatus.Original).reason to engine.requests.size) shouldBe (Reason.NOT_ASKED to 1)
     }
 
     @ParameterizedTest(name = "global {0}, own {1}: translated {2}")
@@ -1077,6 +1077,17 @@ class ChapterTranslationServiceTest {
 
         result.status shouldBe TranslationStatus.Original(Reason.INCOMPLETE)
         result.content.text shouldContain "EN 가"
+    }
+
+    @Test
+    fun `read aloud speaks a chapter in the language most of it is shown in`() = runTest {
+        engine.blanks = setOf("나")
+
+        val spoken = listOf("<p>가</p><p>나</p>", "<p>가</p><p>나</p><p>다</p>").map {
+            translate(html(it)).status.spokenLanguage
+        }
+
+        spoken shouldBe listOf(null, "en")
     }
 
     @ParameterizedTest(name = "names apart {0}, named \"{1}\"")

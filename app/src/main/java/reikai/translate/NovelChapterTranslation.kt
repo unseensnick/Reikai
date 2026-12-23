@@ -27,8 +27,13 @@ sealed interface TranslationStatus {
     data class Polished(val engine: String) : TranslationStatus
 
     /** Shown as its original, for [reason]; never final, so a Retry or a settings change asks again. [error] is why
-     *  the engine failed, for [Reason.ENGINE_FAILED], null where it did not say. */
-    data class Original(val reason: Reason, val error: TranslationResult.ErrorCode? = null) : TranslationStatus
+     *  the engine failed, for [Reason.ENGINE_FAILED], null where it did not say. [mostlyIn] is the language most of its
+     *  text is shown translated into, null while most of it is the original. */
+    data class Original(
+        val reason: Reason,
+        val error: TranslationResult.ErrorCode? = null,
+        val mostlyIn: String? = null,
+    ) : TranslationStatus
 
     enum class Reason {
         /** The engine answered with an error. */
@@ -72,9 +77,13 @@ fun interface ChapterLanguage {
     suspend fun identify(text: String): String?
 }
 
-/** The language read aloud speaks a chapter in: its translation's, null for one in its original. */
+/** The language read aloud speaks a chapter in: its translation's, null for one that is mostly its original. */
 val TranslationStatus.spokenLanguage: String?
-    get() = (this as? TranslationStatus.Translated)?.to?.takeIf { it.isNotEmpty() }
+    get() = when (this) {
+        is TranslationStatus.Translated -> to
+        is TranslationStatus.Original -> mostlyIn
+        else -> null
+    }?.takeIf { it.isNotEmpty() }
 
 /** Shown as its original only because nobody paid, waited or had the model yet, so an explicit open asks again. */
 val TranslationStatus.isReplaceable: Boolean
