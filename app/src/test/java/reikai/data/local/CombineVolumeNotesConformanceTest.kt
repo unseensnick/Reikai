@@ -17,6 +17,7 @@ import reikai.domain.chapter.LocalVolume
 import reikai.domain.chapter.LooseFiles
 import reikai.domain.library.StoredType
 import reikai.domain.local.VolumeOwner
+import reikai.domain.translate.GlossaryTerm
 import reikai.util.resetVirtualDispatchers
 import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
@@ -271,18 +272,21 @@ class CombineVolumeNotesConformanceTest(private val type: StoredType) {
     }
 
     @Test
-    fun `a combine carries the absorbed series' character sheet onto the kept one`() = runTest {
+    fun `a combine carries the absorbed series' character sheet and glossary onto the kept one`() = runTest {
         combined()
 
         world.characters.carried shouldBe listOf(KEPT to world.characters.stored.value.toPortable())
+        world.glossary.terms(type, KEPT) shouldBe listOf(GlossaryTerm("레온", "Leon"))
     }
 
     @Test
-    fun `a restore that lends a series whole carries its character sheet onto the one listing it`() = runTest {
-        restoreOwnerRow()
+    fun `a restore that lends a series whole carries its character sheet and glossary onto the one listing it`() =
+        runTest {
+            restoreOwnerRow()
 
-        world.characters.carried shouldBe listOf(KEPT to world.characters.stored.value.toPortable())
-    }
+            world.characters.carried shouldBe listOf(KEPT to world.characters.stored.value.toPortable())
+            world.glossary.terms(type, KEPT) shouldBe listOf(GlossaryTerm("레온", "Leon"))
+        }
 
     private suspend fun combined() =
         world.onApp { world.combine.combine(type, world.series(KEPT), listOf(world.series(OTHER))) }

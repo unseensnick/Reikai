@@ -69,19 +69,13 @@ class TranslationRepositoriesTest {
             val gone = RenewedChapter(type, 2, "/c", "en")
             cache.renew(listOf(kept, gone), 5)
             cache.keepRenewed(type, 1, "/c", listOf("p:0"))
-            val before = cache.renewedAt(kept) to cache.renewedAmong(kept, listOf("p:0"))
+            cache.renewedAt(kept) shouldBe 5L
+            cache.renewedAmong(kept, listOf("p:0")) shouldBe setOf("p:0")
+            cache.renewedAt(gone) shouldBe null
 
-            val row = if (type ==
-                StoredType.MANGA
-            ) {
-                "DELETE FROM manga WHERE id = 1"
-            } else {
-                "DELETE FROM novels WHERE _id = 1"
-            }
-            val _ = driver.execute(null, row, 0).await()
+            val _ = driver.execute(null, "DELETE FROM ${SERIES_ROW.getValue(type)}", 0).await()
 
-            before shouldBe (5L to setOf("p:0"))
-            listOf(cache.renewedAt(kept), cache.renewedAt(gone)) shouldBe listOf(null, null)
+            cache.renewedAt(kept) shouldBe null
             cache.renewedAmong(kept, listOf("p:0")) shouldBe emptySet()
         }
 
@@ -153,8 +147,8 @@ class TranslationRepositoriesTest {
         glossary.edit(StoredType.NOVELS, 1, listOf("레온"), listOf(GlossaryTerm("미라", "Mira"), GlossaryTerm("카이", "Kai")))
         glossary.carry(StoredType.NOVELS, 1, listOf(GlossaryTerm("하나", "Hana"), GlossaryTerm("두리", "Duri")))
 
-        (announced to glossary.terms(StoredType.NOVELS, 1).map { it.source }.sorted()) shouldBe
-            (listOf(StoredType.NOVELS to 1L, StoredType.NOVELS to 1L) to listOf("두리", "미라", "카이", "하나"))
+        glossary.terms(StoredType.NOVELS, 1).map { it.source } shouldBe listOf("두리", "미라", "카이", "하나")
+        announced shouldBe listOf(StoredType.NOVELS to 1L, StoredType.NOVELS to 1L)
     }
 
     @Test
@@ -220,8 +214,33 @@ class TranslationRepositoriesTest {
         settings.retireEpochs(type, 1, listOf("/a"))
 
         val chapters = settings.settingsOf(type, listOf(1L)).getValue(1L)
-        (chapters.epoch to chapters.chapterEpochs) shouldBe ("old" to mapOf("/a" to RETIRED, "/b" to "b"))
+        chapters.chapterEpochs shouldBe mapOf("/a" to RETIRED, "/b" to "b")
+        chapters.epoch shouldBe "old"
     }
+
+    // The mark of a series whose storage folder still holds an older epoch, which must not win over the database's
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a folder marked behind is read as behind for that series alone, until the mark is cleared`(type: StoredType) =
+        runTest {
+            val settings = EntryTranslationSettingsRepositoryImpl(database)
+            val other = StoredType.entries.single { it != type }
+            // A row already there is marked too, not only a new one
+            settings.setPrompt(type, 1, "p")
+            settings.setPrompt(other, 1, "p")
+
+            settings.setFolderBehind(type, 1, true)
+
+            settings.isFolderBehind(type, 1) shouldBe true
+            settings.foldersBehind(type, listOf(1L)) shouldBe setOf(1L)
+            settings.isFolderBehind(other, 1) shouldBe false
+            settings.foldersBehind(other, listOf(1L)) shouldBe emptySet()
+
+            settings.setFolderBehind(type, 1, false)
+
+            settings.isFolderBehind(type, 1) shouldBe false
+            settings.foldersBehind(type, listOf(1L)) shouldBe emptySet()
+        }
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
@@ -255,8 +274,8 @@ class TranslationRepositoriesTest {
             settings.retireEpochs(type, 1, listOf("/a"))
 
             val after = settings.settingsOf(type, listOf(1L)).getValue(1L)
-            (after.chapterKeyedAs to after.chapterKeyedEpochs) shouldBe
-                (mapOf("/a" to "/old") to mapOf("/a" to RETIRED))
+            after.chapterKeyedAs shouldBe mapOf("/a" to "/old")
+            after.chapterKeyedEpochs shouldBe mapOf("/a" to RETIRED)
         }
 
     // Where a moved chapter was keyed rides its own row: filled where the device has none, beside an epoch either way,
@@ -332,7 +351,8 @@ class TranslationRepositoriesTest {
 
         val stored = settings.settingsOf(type, listOf(1L)).getValue(1L)
 
-        (stored.promptId to stored.improvePromptId) shouldBe ("q" to "w")
+        stored.promptId shouldBe "q"
+        stored.improvePromptId shouldBe "w"
     }
 
     @ParameterizedTest
@@ -357,7 +377,8 @@ class TranslationRepositoriesTest {
         settings.moveImprovePrompts(listOf("w"))
 
         val stored = settings.settingsOf(StoredType.NOVELS, listOf(1L)).getValue(1L)
-        (stored.promptId to stored.improvePromptId) shouldBe (expectedPrompt to expectedImprove)
+        stored.promptId shouldBe expectedPrompt
+        stored.improvePromptId shouldBe expectedImprove
     }
 
     @ParameterizedTest
@@ -377,11 +398,12 @@ class TranslationRepositoriesTest {
 
         driver.execute(null, "DELETE FROM ${SERIES_ROW.getValue(type)}", 0).await()
 
-        (glossary.termsOf(type, listOf(1L)) to settings.settingsOf(type, listOf(1L))) shouldBe
-            (emptyMap<Long, List<GlossaryTerm>>() to emptyMap())
+        glossary.termsOf(type, listOf(1L)) shouldBe emptyMap()
+        settings.settingsOf(type, listOf(1L)) shouldBe emptyMap()
         glossary.terms(other, 1).size shouldBe 1
-        settings.settingsOf(other, listOf(1L)).getValue(1L).let { it.chapterEpochs.size to it.groupFix.size } shouldBe
-            (1 to 1)
+        val kept = settings.settingsOf(other, listOf(1L)).getValue(1L)
+        kept.chapterEpochs.size shouldBe 1
+        kept.groupFix.size shouldBe 1
     }
 
     @ParameterizedTest
