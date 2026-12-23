@@ -291,16 +291,23 @@ class TranslationStorage(
             }
 
         /**
-         * True when the record changed; false when its run is no longer [isCurrent], so Delete translation or Translate
-         * again during the name's request is not undone by the run they stopped.
+         * True when the record changed or a Translate again mark in [to] ended, either being news to a reader showing the
+         * chapter short; false when its run is no longer [isCurrent], so Delete translation or Translate again during the
+         * name's request is not undone by the run they stopped.
          */
         suspend fun finish(chapter: TranslatedChapter, to: String, name: String?, stamp: Long): Boolean =
             writing.withLock {
-                isCurrent(chapter, stamp) &&
-                    files.finish(chapter, to, name).also {
-                        if (chapter.key !in unfiled) cache.endRenewal(chapter.renewedIn(to))
-                    }
+                if (!isCurrent(chapter, stamp)) return@withLock false
+                val changed = files.finish(chapter, to, name)
+                endRenewal(chapter, to) || changed
             }
+
+        // Ends [chapter]'s mark in [to] as it is whole again, unless its file could not take a run's answers; true when one ended
+        private suspend fun endRenewal(chapter: TranslatedChapter, to: String): Boolean {
+            if (chapter.key in unfiled || renewal(chapter, to) == null) return false
+            cache.endRenewal(chapter.renewedIn(to))
+            return true
+        }
 
         /**
          * Page [index] of [chapter] kept under [key], else under [legacy], its key from before pages were keyed by what

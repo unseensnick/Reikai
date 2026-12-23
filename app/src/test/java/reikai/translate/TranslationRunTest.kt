@@ -29,6 +29,7 @@ import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
@@ -79,19 +80,6 @@ class TranslationRunTest {
             if (request.texts.any { it in failing }) return TranslationResult.Error("down")
             return TranslationResult.Success(request.texts.map { if (it in blanks) "" else "EN $it" })
         }
-    }
-
-    private class Cache : TranslationCacheRepository {
-        val rows = mutableMapOf<String, String>()
-        override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-        override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
-        override suspend fun forget(
-            keys: Collection<String>,
-            chapters: Collection<CachedChapter>,
-        ) {
-            val _ = rows.keys.removeAll(keys.toSet())
-        }
-        override suspend fun clear() = rows.clear()
     }
 
     private class Folder : TranslationFilesStub() {
@@ -194,7 +182,7 @@ class TranslationRunTest {
     }
 
     private val engine = Engine()
-    private val cache = Cache()
+    private val cache = MemoryTranslationCache()
 
     // The parts kept by any run, as a manga page's file is
     private val stored = mutableSetOf<String>()
@@ -294,9 +282,10 @@ class TranslationRunTest {
         announced shouldBe chapters.map { it.key }.toSet()
     }
 
-    // Translate again drops its finished mark, so the chapter's next whole run records it anew
+    // Translate again keeps the finished record, so the run that makes the chapter whole again changes no record: it is
+    // announced as the mark ends, or an open reader showing the chapter short would never draw it again
     @Test
-    fun `a chapter recorded finished again after its mark was dropped is announced again`() = runTest {
+    fun `a chapter translated again is announced when its run makes it whole again`() = runTest {
         val runs = runs()
         val announced = mutableListOf<ChapterKey>()
         backgroundScope.launch { runs.finished.collect { announced += it } }
@@ -304,7 +293,7 @@ class TranslationRunTest {
 
         val _ = runs.run(Subject(listOf("a")), always)
         runCurrent()
-        folder.finished.clear()
+        val _ = storage.renew(listOf(chapter), "en") {}
         val _ = runs.run(Subject(listOf("a")), always)
         runCurrent()
 
