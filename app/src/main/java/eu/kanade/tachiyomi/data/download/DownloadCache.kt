@@ -110,6 +110,9 @@ class DownloadCache(
                         val diskCache = diskCacheFile.openRead().use {
                             ProtoBuf.decodeFromByteArray<RootDirectory>(it.readBytes())
                         }
+                        // RK: the index saves a folder several source ids share once per id, so they are linked
+                        //     to one entry again, as renewCache links them, or a change through one id misses the other
+                        diskCache.sourceDirs = diskCache.sourceDirs.linkedByFolder { it.dir?.uri }
                         rootDownloadsDir = diskCache
                         // RK --> take the persisted scan time rather than treating a restore as a
                         // fresh scan. Upstream sets this to now, which restarts the renew window on
@@ -490,6 +493,12 @@ class DownloadCache(
             }
         }
     }
+}
+
+// RK: entries naming one folder become its first entry's instance; one naming no folder stays as it is
+internal fun <K, V : Any> Map<K, V>.linkedByFolder(folderOf: (V) -> Any?): Map<K, V> {
+    val first = HashMap<Any, V>()
+    return mapValues { (_, value) -> folderOf(value)?.let { first.getOrPut(it) { value } } ?: value }
 }
 
 /**
