@@ -17,6 +17,7 @@ import mihon.core.navigation.ExtensionStoresRoute
 import mihon.core.navigation.LocalNavigator
 import mihon.domain.extension.model.ContentWarning
 import reikai.domain.library.ContentType
+import reikai.domain.source.SourceLatestButtonStyle
 import reikai.presentation.components.LocalShownContent
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
@@ -77,10 +78,10 @@ data object SettingsBrowseScreen : SearchableSettings {
                         title = stringResource(MR.strings.pref_hide_in_library_items),
                     ),
                     // RK -->
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = reikaiSourcePreferences.hideSourceLatestButton,
-                        title = stringResource(MR.strings.pref_hide_source_latest_button),
-                        subtitle = stringResource(MR.strings.pref_hide_source_latest_button_summary),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = reikaiSourcePreferences.sourceLatestButton,
+                        entries = SourceLatestButtonStyle.entries.associateWith { stringResource(it.titleRes) },
+                        title = stringResource(MR.strings.pref_source_latest_button),
                     ),
                     Preference.PreferenceItem.SliderPreference(
                         preference = uiPreferences.previewsRowCount,

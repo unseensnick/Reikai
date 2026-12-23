@@ -4,15 +4,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults.rememberTooltipPositionProvider
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import eu.kanade.presentation.browse.components.BaseSourceItem
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceViewModel.Listing
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Keep
+import mihon.icons.materialsymbols.rounded.Schedule
 import mihon.icons.materialsymbols.roundedfilled.Keep
+import reikai.domain.source.SourceLatestButtonStyle
 import tachiyomi.domain.source.model.Pin
 import tachiyomi.domain.source.model.Source
 import tachiyomi.i18n.MR
@@ -31,11 +38,11 @@ fun SourceItem(
     onLongClickItem: (Source) -> Unit,
     onClickPin: (Source) -> Unit,
     modifier: Modifier = Modifier,
-    // RK --> the shared list's badges, its row title and language line, and its Latest switch
+    // RK --> the shared list's badges, its row title and language line, and how it draws Latest
     badge: @Composable () -> Unit = {},
     title: String = source.name,
     languageLabel: String? = null,
-    showLatest: Boolean = true,
+    latestButton: SourceLatestButtonStyle = SourceLatestButtonStyle.TEXT,
     // RK <--
 ) {
     BaseSourceItem(
@@ -49,8 +56,9 @@ fun SourceItem(
         languageLabel = languageLabel,
         // RK <--
         action = {
-            if (source.supportsLatest /* RK */ && showLatest) {
-                SourceLatestButton(onClick = { onClickItem(source, Listing.Latest) }) // RK: shared with novel rows
+            if (source.supportsLatest) {
+                // RK: shared with novel rows
+                SourceLatestButton(latestButton, onClick = { onClickItem(source, Listing.Latest) })
             }
             SourcePinButton(
                 isPinned = Pin.Pinned in source.pin,
@@ -62,14 +70,32 @@ fun SourceItem(
 
 // RK --> SourceItem's Latest button, lifted out so the novel source row draws the same one
 @Composable
-fun SourceLatestButton(onClick: () -> Unit) {
-    TextButton(onClick = onClick) {
-        Text(
-            text = stringResource(MR.strings.latest),
-            style = LocalTextStyle.current.copy(
-                color = MaterialTheme.colorScheme.primary,
-            ),
-        )
+fun SourceLatestButton(style: SourceLatestButtonStyle, onClick: () -> Unit) {
+    val label = stringResource(MR.strings.latest)
+    when (style) {
+        SourceLatestButtonStyle.TEXT -> TextButton(onClick = onClick) {
+            Text(
+                text = label,
+                style = LocalTextStyle.current.copy(
+                    color = MaterialTheme.colorScheme.primary,
+                ),
+            )
+        }
+        SourceLatestButtonStyle.ICON -> TooltipBox(
+            positionProvider = rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+            tooltip = { PlainTooltip { Text(label) } },
+            state = rememberTooltipState(),
+            focusable = false,
+        ) {
+            IconButton(onClick = onClick) {
+                Icon(
+                    imageVector = MaterialSymbols.Rounded.Schedule,
+                    tint = MaterialTheme.colorScheme.primary,
+                    contentDescription = label,
+                )
+            }
+        }
+        SourceLatestButtonStyle.HIDDEN -> Unit
     }
 }
 // RK <--

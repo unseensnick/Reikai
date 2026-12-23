@@ -47,9 +47,15 @@ fun browseLanguageLabel(lang: String, context: Context): String =
 fun sourceLanguageName(lang: String, context: Context): String? =
     lang.takeIf { it.isNotBlank() }?.let { browseLanguageLabel(it, context) }
 
-/** The language line under a Sources row, led by its flag; left blank for a source declaring none. */
-fun sourceLanguageLabel(lang: String, context: Context): String =
-    sourceLanguageName(lang, context)?.let { "${FlagEmoji.getEmojiLangFlag(lang)} $it" }.orEmpty()
+/**
+ * The language line under a Sources row, led by its flag; blank for a source declaring nothing to show.
+ * The [format] comes before the language because the line is cut from its end when the badges beside it
+ * leave little room, and the flag still tells the language.
+ */
+fun sourceLanguageLabel(lang: String, format: String?, context: Context): String {
+    val language = sourceLanguageName(lang, context) ?: return format.orEmpty()
+    return "${FlagEmoji.getEmojiLangFlag(lang)} ${listOfNotNull(format, language).joinToString(" • ")}"
+}
 
 /**
  * The sources filter's language order, both content types' halves of the one screen: languages switched on
