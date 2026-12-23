@@ -56,6 +56,7 @@ import reikai.util.changedKeys
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.Manga
 import java.io.FileNotFoundException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.CoroutineContext
 
 /** A page by its chapter and its place in it. */
@@ -95,10 +96,11 @@ class MangaReaderPages(
     private val unasked = MutableStateFlow<Set<Long>>(emptySet())
     private val failures = MutableStateFlow<Map<Long, TranslationStatus>>(emptyMap())
 
-    // Chapters served only their kept pages while no model or engine is ready to read more, each with why, and those of
-    // them with a page not kept, which show that why
-    private val keptOnly = HashMap<Long, TranslationStatus>()
+    // Each chapter's plan as watched, and of those served only their kept pages, the ones showing why: until a kept page
+    // is drawn, and again once a page turns out not kept or cannot be read
+    private val planneds = HashMap<Long, Planned>()
     private val short = MutableStateFlow<Map<Long, TranslationStatus>>(emptyMap())
+    private val notKept: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
     // The engines a finished run's pages were answered by, a backup's included, which the plan alone cannot name
     private val answeredBy = MutableStateFlow<Map<Long, String>>(emptyMap())
@@ -122,7 +124,7 @@ class MangaReaderPages(
     fun follow(chapters: List<ReaderChapter>, mangaOf: (ReaderChapter) -> Manga) {
         val ids = chapters.map { it.chapter.id }.toSet()
         // A chapter out of reach is let go: its run stops at its next paid call, and its translations are dropped
-        watching.keys.filter { it !in ids }.forEach { forget(it, redraw = false) }
+        watching.keys.filter { it !in ids }.forEach { forget(it, Pages.DROP) }
         for (chapter in chapters) {
             val id = chapter.chapter.id
             if (id in watching) continue
@@ -141,7 +143,8 @@ class MangaReaderPages(
         unasked.value = emptySet()
         failures.value = emptyMap()
         answeredBy.value = emptyMap()
-        keptOnly.clear()
+        planneds.clear()
+        notKept.clear()
         short.value = emptyMap()
         images.update { all -> all.drawnAgain { true } }
     }
@@ -156,9 +159,9 @@ class MangaReaderPages(
 
     /** What [chapterId] shows as: translated, or why it is not. */
     fun statusOf(chapterId: Long): Flow<TranslationStatus> =
-        combine(plans, unasked, failures, answeredBy, short) { all, waiting, failed, engines, notKept ->
+        combine(plans, unasked, failures, answeredBy, short) { all, waiting, failed, engines, whyShort ->
             failed[chapterId]?.let { return@combine it }
-            notKept[chapterId]?.let { return@combine it }
+            whyShort[chapterId]?.let { return@combine it }
             when (val plan = all[chapterId]) {
                 is MangaPageTranslator.Plan.Run -> if (chapterId in waiting) {
                     TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
@@ -191,7 +194,8 @@ class MangaReaderPages(
     fun ask(chapterId: Long) {
         asked.ask(chapterId)
         unasked.update { it - chapterId }
-        keptOnly -= chapterId
+        planneds -= chapterId
+        notKept -= chapterId
         short.update { it - chapterId }
         failures.update { it - chapterId }
         answeredBy.update { it - chapterId }
@@ -203,43 +207,63 @@ class MangaReaderPages(
     private fun Map<PageId, Shown>.drawnAgain(pages: (PageId) -> Boolean) =
         mapValues { (page, shown) -> if (pages(page) && shown.bytes != null) Shown(null) else shown }
 
-    // A chapter run again draws its originals at once; one let go out of reach drops its translations quietly, as the
-    // viewer draws them again only when it decodes the page again
-    private fun forget(id: Long, redraw: Boolean) {
+    // A chapter run again draws its originals at once, unless its pages stay as they are drawn while its run fills the
+    // rest ([Pages.KEEP]); one let go out of reach drops its translations quietly, as the viewer draws them again only
+    // when it decodes the page again
+    private fun forget(id: Long, pages: Pages) {
         watching.remove(id)?.cancel()
         followed -= id
         plans.update { it - id }
         unasked.update { it - id }
         failures.update { it - id }
         answeredBy.update { it - id }
-        keptOnly -= id
+        planneds -= id
+        notKept -= id
         short.update { it - id }
         images.update { all ->
-            if (redraw) {
-                all.drawnAgain { it.chapterId == id }
-            } else {
-                all.filterKeys { it.chapterId != id }
+            when (pages) {
+                Pages.REDRAW -> all.drawnAgain { it.chapterId == id }
+                Pages.DROP -> all.filterKeys { it.chapterId != id }
+                Pages.KEEP -> all
             }
         }
     }
 
-    // A chapter whose plan a change left alone keeps its pages; one it changed draws its originals and runs again. Only
-    // the chapters the change reaches are planned: each under its own member, as it was followed
+    private enum class Pages { REDRAW, DROP, KEEP }
+
+    // A chapter whose pages a change left alone keeps them, its plan's stamp aside: only the reason a chapter served its
+    // kept pages gives may move, in place; one ready again to read more runs with its drawn pages still shown; one whose
+    // pages it changed draws its originals and runs again. Only the chapters the change reaches are planned, each under
+    // its own member; Translate again and Delete translation reach the chapters they name ([Replan.Ended])
     private fun replan(change: Replan) {
         if (change is Replan.Finished) {
             if (change.chapter.type == StoredType.MANGA) rerunIfShort(change.chapter.chapterId)
+            return
+        }
+        if (change is Replan.Ended) {
+            change.chapters.filter { it.type == StoredType.MANGA }.forEach { key ->
+                val (chapter, manga) = followed[key.chapterId] ?: return@forEach
+                rerun(key.chapterId, chapter, manga, Pages.REDRAW)
+            }
             return
         }
         for ((id, followedChapter) in followed.toList()) {
             val (chapter, manga) = followedChapter
             if (!change.reaches(EntryId.Manga(manga.id))) continue
             scope.launch {
-                if (planOf(manga, chapter) == Planned(plans.value[id], keptOnly[id]) ||
-                    followed[id]?.first !== chapter
-                ) {
-                    return@launch
+                val planned = planOf(manga, chapter)
+                val held = planneds[id]
+                if (followed[id]?.first !== chapter || planned == held) return@launch
+                when {
+                    held == null || !planned.samePages(held) -> rerun(id, chapter, manga, Pages.REDRAW)
+                    planned.draws != held.draws || (planned.keptOnly == null) != (held.keptOnly == null) ->
+                        rerun(id, chapter, manga, Pages.KEEP)
+                    else -> {
+                        planneds[id] = planned
+                        val why = planned.keptOnly ?: return@launch
+                        short.update { if (id in it) it + (id to why) else it }
+                    }
                 }
-                rerun(id, chapter, manga)
             }
         }
     }
@@ -251,15 +275,26 @@ class MangaReaderPages(
         if (id in unasked.value || id in failures.value) rerun(id, chapter, manga)
     }
 
-    private fun rerun(id: Long, chapter: ReaderChapter, manga: Manga) {
-        forget(id, redraw = true)
+    private fun rerun(id: Long, chapter: ReaderChapter, manga: Manga, pages: Pages = Pages.REDRAW) {
+        forget(id, pages)
         followed[id] = chapter to manga
         watching[id] = scope.launch { watch(manga, chapter) }
     }
 
     // A plan, and why it may only serve what is kept: the page models or the engine not ready to read more. Its pages
-    // kept whole are drawn all the same, since drawing a finished page needs neither, and nothing is asked or paid for
-    private data class Planned(val plan: MangaPageTranslator.Plan?, val keptOnly: TranslationStatus? = null)
+    // kept whole are drawn all the same, since drawing a finished page needs neither, and nothing is asked or paid for;
+    // with the page models here ([draws]) a page a draw change outdated is drawn again from its record, for free
+    private data class Planned(
+        val plan: MangaPageTranslator.Plan,
+        val keptOnly: TranslationStatus? = null,
+        val draws: Boolean = true,
+    ) {
+        // Whether [other] decides the same pages, the stamp each plan takes aside, which no two plans share
+        fun samePages(other: Planned) = settled(plan) == settled(other.plan)
+
+        private fun settled(plan: MangaPageTranslator.Plan) =
+            (plan as? MangaPageTranslator.Plan.Run)?.let { it.copy(text = it.text.stamped(0)) } ?: plan
+    }
 
     private suspend fun planOf(manga: Manga, chapter: ReaderChapter): Planned {
         val planned = translator.plan(manga, chapter.chapter)
@@ -276,24 +311,27 @@ class MangaReaderPages(
                 MangaPageTranslator.Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.CLASSIC_RENDERER)),
             )
         }
-        if (unready != null) return Planned(run, unready)
         // The readiness check reads each model file's length, so it stays off the main thread the reader plans on
-        if (withContext(io) { translator.modelsReady() }) return Planned(run)
+        val ready = withContext(io) { translator.modelsReady() }
+        if (unready != null) return Planned(run, unready, draws = ready)
+        if (ready) return Planned(run)
         val reason = when (translator.modelsState.first()) {
             ModelsState.MISSING -> TranslationStatus.Reason.MODELS_MISSING
             ModelsState.FAILED -> TranslationStatus.Reason.MODELS_FAILED
             ModelsState.DOWNLOADING, ModelsState.READY -> TranslationStatus.Reason.DOWNLOADING
         }
-        return Planned(run, TranslationStatus.Original(reason))
+        return Planned(run, TranslationStatus.Original(reason), draws = false)
     }
 
     private suspend fun watch(manga: Manga, chapter: ReaderChapter) {
         val id = chapter.chapter.id
         val planned = planOf(manga, chapter)
-        val plan = planned.plan ?: return
+        val plan = planned.plan
         plans.update { it + (id to plan) }
+        planneds[id] = planned
         val servesKept = planned.keptOnly
-        if (servesKept != null) keptOnly[id] = servesKept else keptOnly -= id
+        // Shown until a kept page is drawn, so a reader with nothing kept sees why at once
+        if (servesKept != null) short.update { it + (id to servesKept) }
         if (plan !is MangaPageTranslator.Plan.Run) return
         val pages = (chapter.stateFlow.first { it is ReaderChapter.State.Loaded } as ReaderChapter.State.Loaded).pages
         if (pages.isEmpty()) return
@@ -312,8 +350,9 @@ class MangaReaderPages(
         val parts = Channel<MangaPart>(Channel.UNLIMITED)
         val source = SourceHold { onDevice?.recycle() }
         val release = source.take()
-        // Serving kept pages only, it runs nothing: each page is drawn from its kept file, so no model or engine is asked
-        val run = if (servesKept != null) {
+        // Served its kept pages with the page models away, it runs nothing: each is drawn from its kept file. With them here
+        // it runs asking nothing, so a page a draw change outdated is drawn again from its record, for free
+        val run = if (servesKept != null && !planned.draws) {
             null
         } else {
             val subject = translator.subject(
@@ -322,7 +361,7 @@ class MangaReaderPages(
                 pages.size,
                 source,
                 // A run a reset or a replan stopped part way lands nothing after it; one a key typed stopped still draws
-                shown = { index, bytes -> if (current()) show(id, index, bytes) },
+                shown = { index, bytes -> if (current()) drawn(id, index, bytes) },
                 failed = { code -> if (current()) failures.update { it + (id to failure(code)) } },
             )
             appScope.async { runs.run(subject, caller) }.also { it.invokeOnCompletion { release() } }
@@ -338,8 +377,8 @@ class MangaReaderPages(
                 translator.previousPage(plan, part)?.let { show(id, part.index, it) }
             }
             kept.fold(
-                kept = { if (current()) show(id, part.index, it) },
-                none = { if (current()) short.update { it + (id to why) } },
+                kept = { if (current()) drawn(id, part.index, it) },
+                none = { if (current()) shortOf(id, why) },
                 unknown = { if (current()) failures.update { it + (id to TranslationPlanning.FOLDER_UNREADABLE) } },
             )
         }
@@ -384,6 +423,7 @@ class MangaReaderPages(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 logcat(LogPriority.WARN, e) { "A page to translate could not be read" }
+                if (servesKept != null && current()) shortOf(id, servesKept)
                 return
             }
             // Nor is one whose neighbour cannot be read, rather than kept with half of a bubble their seam cuts
@@ -392,9 +432,10 @@ class MangaReaderPages(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 logcat(LogPriority.WARN, e) { "A page beside one to translate could not be read" }
+                if (servesKept != null && current()) shortOf(id, servesKept)
                 return
             }
-            if (servesKept != null) serveKept(part, servesKept) else parts.send(part)
+            if (run == null && servesKept != null) serveKept(part, servesKept) else parts.send(part)
         }
         try {
             coroutineScope {
@@ -427,6 +468,8 @@ class MangaReaderPages(
         }
         if (mayPay && current() && refused) unasked.update { it + id }
         val result = chapterResultOf(ended.parts.values, pages.size)
+        // Served its kept pages, a page not kept leaves it saying why
+        if (servesKept != null && result !is ChapterTranslationResult.Translated && current()) shortOf(id, servesKept)
         if (result is ChapterTranslationResult.Translated) {
             unasked.update { it - id }
             if (current()) answeredBy.update { it + (id to result.engine) }
@@ -443,7 +486,21 @@ class MangaReaderPages(
 
     private fun show(chapterId: Long, index: Int, bytes: ByteArray) {
         if (bytes.isEmpty()) return
-        images.update { it + (PageId(chapterId, index) to Shown(bytes)) }
+        val page = PageId(chapterId, index)
+        // The same bytes drawn again would draw the page again for nothing, as a run after the models land re-shows a page
+        if (images.value[page]?.bytes?.contentEquals(bytes) == true) return
+        images.update { it + (page to Shown(bytes)) }
+    }
+
+    // A kept page drawn: a chapter served its kept pages stops saying why, unless a page already turned out not kept
+    private fun drawn(chapterId: Long, index: Int, bytes: ByteArray) {
+        show(chapterId, index, bytes)
+        if (chapterId !in notKept) short.update { it - chapterId }
+    }
+
+    private fun shortOf(chapterId: Long, why: TranslationStatus) {
+        notKept += chapterId
+        short.update { it + (chapterId to why) }
     }
 
     private companion object {

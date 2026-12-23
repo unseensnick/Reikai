@@ -33,4 +33,12 @@ sealed interface Replan {
     data class Finished(val chapter: ChapterKey) : Replan {
         override fun reaches(series: EntryId) = false
     }
+
+    /**
+     * Translate again or Delete translation ended [chapters]' answers. It changes no plan, so it reaches none; a reader
+     * showing one draws its originals and runs it again, as no stamp or epoch marks the change any more.
+     */
+    data class Ended(val chapters: Set<ChapterKey>) : Replan {
+        override fun reaches(series: EntryId) = false
+    }
 }

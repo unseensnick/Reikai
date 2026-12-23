@@ -638,7 +638,7 @@ class ChapterTranslationServiceTest {
         val _ = service.forgetTranslated(listOf(translatedChapter(novel, chapter)))
         watching.cancel()
 
-        deletedAtReplan shouldBe listOf(1)
+        deletedAtReplan.distinct() shouldBe listOf(1)
     }
 
     // A caller that stays wanted through every replan (an export) is ended only by the verb's own stop
@@ -1226,13 +1226,17 @@ class ChapterTranslationServiceTest {
 
         private fun novelChapter(id: Long) = TranslatedSeries.novel(id, "src", "/n").chapter(id, "C", "/c")
 
+        private fun ended(id: Long) = Replan.Ended(setOf(ChapterKey(StoredType.NOVELS, id)))
+
         @JvmStatic
         fun changes() = listOf(
             Change("the target language", 1, all) { preferences.targetLanguage().set("de") },
             Change("the global prompt", 1, all) { preferences.promptId().set("mine") },
-            Change("Translate again", 1, novel1) { service.renew(listOf(novelChapter(1))) },
+            Change("Translate again", 1, novel1 + ended(1)) { service.renew(listOf(novelChapter(1))) },
             Change("a glossary term", 1, novel1) { glossary.put(StoredType.NOVELS, 1, term) },
-            Change("another novel's Translate again", 0, novel2) { service.renew(listOf(novelChapter(2))) },
+            Change("another novel's Translate again", 0, novel2 + ended(2)) {
+                service.renew(listOf(novelChapter(2)))
+            },
             Change("another novel's glossary term", 0, novel2) { glossary.put(StoredType.NOVELS, 2, term) },
             Change("a manga's glossary term", 0, setOf(Replan.Series(EntryId.Manga(1)))) {
                 glossary.put(StoredType.MANGA, 1, term)

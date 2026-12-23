@@ -70,6 +70,9 @@ class ChapterTranslationService(
     // A series' own translation settings changed
     private val seriesChanged = MutableSharedFlow<EntryId>(extraBufferCapacity = CHANGES_BUFFER)
 
+    // Chapters whose answers Translate again or Delete translation ended
+    private val ended = MutableSharedFlow<Set<ChapterKey>>(extraBufferCapacity = CHANGES_BUFFER)
+
     // A series' own change, of either type; null for one that reaches every series (a switch written for all novels)
     private val seriesChanges: Flow<EntryId?> = merge(
         seriesChanged,
@@ -102,6 +105,7 @@ class ChapterTranslationService(
         planning.chargeChanges.map { Replan.All },
         planning.pageModelsChanges.map { Replan.Type(StoredType.MANGA) },
         runs.finished.map(Replan::Finished),
+        ended.map(Replan::Ended),
     )
 
     private val globalVersion = AtomicLong()
@@ -170,8 +174,10 @@ class ChapterTranslationService(
     }
 
     // Only once the storage is changed, so a reader planning again finds what the verb left
-    private suspend fun announce(reach: Reach) =
+    private suspend fun announce(reach: Reach) {
         reach.chapters.mapTo(LinkedHashSet()) { it.series }.forEach { seriesChanged.emit(it) }
+        ended.emit(reach.chapters.mapTo(HashSet()) { it.key })
+    }
 
     /** [series]' own prompt, null for the global one. */
     suspend fun setPrompt(series: EntryId, promptId: String?) {
