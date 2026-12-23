@@ -76,6 +76,13 @@ Both one-off defects, no spike needed. **Done.** The key leak is fixed where req
 
 Root cause 21's tests, then the one-off defects not reached above. Then step 28, the replay harness.
 
+**Reconciled 2026-12-23 against `196dde70f8`** (read-only agents, each open item re-checked on `wave/3-data`): of cause 21's 59 tests, 55 open, 3 fixed, 1 moot; of the 107 one-off defects, 101 open, 4 fixed, 1 fixed by wave 3 (the units file deleted before its `.old` sibling), 1 moot. Ticked below. Items are named by their position in each list (T for cause 21, O for the one-off list), counted from the top.
+
+Work list, one group a commit, in this order:
+- **P1, data and paid guards, first:** O104 (the queue's whole-file write never syncs before its rename), O23 with O88 (a prompt, a glossary name, or the whole queue removed by one tap with no confirm or undo), O26 (a restored charges flag lands without its private address, so the paid ask is off), O37 (the numbered read's outside list is uncapped and each entry is a paid check), O106 (the page cap's 100 names come from an unordered read, so the list sent, and the key, can change). Check O97 (a region read alone asked again) on a charging engine.
+- **Tests:** T-A storage, backup and migration pins (T5, T7, T8, T26, T27, T36, T57, T58, after wave 3); T-B queue, run and verbs (T2 with T13, T6, T9, T17, T46 to T49); T-C library and migration flags (T10, T11, T33); T-D reader (T1, T12, T38, T39, T40); T-E glossary (T14, T28, T41, T42); T-F settings and the task banner (T15, T16, T31, T32, T34, T35, T43, T44, T45); T-G page pipeline (T4, T20 to T25, T50, T53 to T56); T-H engines (T3, T18, T29, T30, T59).
+- **Defects:** queue (O6 and its sibling in `TranslationQueue`, O32, O44, O72 with O83, O96, O107); page reading (O1, O9, O24, O92, O95, O97, O100); erase and lettering (O5, O22, O90, O102, and the duplication O19, O20, O38, O75 with O76, O77, O78, O79); reader UI, both types (O10, O16, O25, O28, O29, O36, O64, O65, O89, O91); novel text and bilingual (O11, O17, O27, O70, O98, O105); read aloud (O3, O101); settings (O14, O31, O60, O93, O94, O99); glossary (O8, O30, O39, O57 with O58); browse titles and details dialogs (O4, O15, O85); export (O81 first, a privacy leak, then O13, O42); storage (O12, measure first; O103); engines (O18, O34, O35, O45, O69, O71, O82); dead code and duplication (O21, O43's `rereads` half, O47 to O49, O51 to O56, O59, O61 to O63, O66 to O68, O73, O74, O84); build and docs (O40, O80, O86, O87).
+
 ### Device checks
 
 Each wave ends with one A22 pass over the checks its causes list (the spikes name 30, none run yet): the reader paths on Test Pages JA, KO and ZH and the murim chapter, the novel paths on the Syosetu chapter, and the queue, export and delete paths, on a benchmark build.
@@ -387,7 +394,7 @@ The 244 confirmed findings (110 from the audit, 134 of its 246 unverified lows t
 - [ ] The secrets test claims a key never shows on screen, but nothing pins how the settings row displays a saved key or hidden header `app/src/test/java/reikai/presentation/translate/SettingsTranslationSecretsTest.kt:33`
 - [ ] No test pins that a chapter translated whole counts as Done even when its caller no longer wants it `app/src/main/java/reikai/translate/QueueSubject.kt:133`
 - [ ] Gemini Nano's 'fetch ended' signal, and its merge into the engine set, have no test, though ML Kit's twin rule is pinned `app/src/main/java/reikai/translate/engine/GeminiNanoEngine.kt:122`
-- [ ] The planPages wiring test checks only the call count, so a wrong decision argument that discards every paid page stays green `app/src/test/java/reikai/translate/page/MangaPageTranslatorTest.kt:173`
+- [x] The planPages wiring test checks only the call count, so a wrong decision argument that discards every paid page stays green `app/src/test/java/reikai/translate/page/MangaPageTranslatorTest.kt:173` (fixed, f9223d0418)
 - [ ] No test pins that a draw which throws or is stopped gives the phone back, so a lost unlock would freeze every later page read `app/src/main/java/reikai/translate/page/PhoneLock.kt:50`
 - [ ] The record-or-read test's negative cases pass on any exception, and its 'image never read' check holds only because the mocked translator crashes `app/src/test/java/reikai/translate/page/MangaSubjectTest.kt:349`
 - [ ] The Erase around text test cannot fail on its Normal row and does not pin Less `app/src/test/java/reikai/translate/page/erase/PageEraseTest.kt:200`
@@ -405,7 +412,7 @@ The 244 confirmed findings (110 from the audit, 134 of its 246 unverified lows t
 - [ ] The test named 'translation shows last' runs translation alone, so the banner's priority order below restore is unpinned `app/src/test/java/reikai/data/task/AppTaskProgressTest.kt:39`
 - [ ] The manga+novel 'one percent' test cannot tell summed counts from averaged fractions `app/src/test/java/reikai/data/task/AppTaskProgressTest.kt:27`
 - [ ] Nothing pins that the translation carry runs inside the migration swap's transaction `app/src/test/java/reikai/domain/migration/MigrateEngineConformanceTest.kt:245`
-- [ ] The canTranslateSelection test name says 'every selected type', but its body selects only one type `app/src/test/java/reikai/presentation/library/LibraryEngineTest.kt:733`
+- [x] The canTranslateSelection test name says 'every selected type', but its body selects only one type `app/src/test/java/reikai/presentation/library/LibraryEngineTest.kt:733` (moot, 10a5d9fd82 removed it)
 - [ ] The menu tests check that Spell as hands over the selected word, but not that it follows the translation switch `app/src/test/java/reikai/presentation/reader/text/ChapterTextSelectionTest.kt:74`
 - [ ] ReaderLoadingDialogTest runs three tests that ignore canWithdraw once for each canWithdraw value `app/src/test/java/reikai/presentation/reader/ReaderLoadingDialogTest.kt:62`
 - [ ] The Improve English button on a polished chapter has no test `app/src/test/java/reikai/presentation/reader/ReaderTranslationLineTest.kt:136`
@@ -419,8 +426,8 @@ The 244 confirmed findings (110 from the audit, 134 of its 246 unverified lows t
 - [ ] FinishedChaptersTest packs four separate facts into one listOf assertion `app/src/test/java/reikai/translate/FinishedChaptersTest.kt:56`
 - [ ] Queue test for a running chapter dequeued then requeued passes even if the chapter is left untranslated `app/src/test/java/reikai/translate/TranslationQueueTest.kt:332`
 - [ ] Erase and bubble-shape tests break testing.md's rules on ifs and on packed assertions `app/src/test/java/reikai/translate/page/erase/PageEraseTest.kt:874`
-- [ ] Reading order for a stretch that mixes columns and rows is unpinned `app/src/test/java/reikai/translate/page/free/TextRecogniserTest.kt:57`
-- [ ] Merging a tall strip's tile cores back onto the page is pinned by no test `app/src/main/java/reikai/translate/page/free/TextDetector.kt:32`
+- [x] Reading order for a stretch that mixes columns and rows is unpinned `app/src/test/java/reikai/translate/page/free/TextRecogniserTest.kt:57` (fixed, c858a9a8ac)
+- [x] Merging a tall strip's tile cores back onto the page is pinned by no test `app/src/main/java/reikai/translate/page/free/TextDetector.kt:32` (fixed, StripTiles.joined)
 - [ ] The plain-paper fill test name says the hole is 'filled from that paper' but checks only how often the model was asked `app/src/test/java/reikai/translate/page/fill/PageFillTest.kt:96`
 - [ ] ModelDownloader's network-failure and partial-success paths are unpinned `app/src/main/java/reikai/translate/page/model/ModelDownloader.kt:73`
 - [ ] LetteringTest's join case has a bubble column that is always 0, so the in-bubble branch is dead `app/src/test/java/reikai/translate/page/letter/LetteringTest.kt:96`
@@ -442,12 +449,12 @@ The 244 confirmed findings (110 from the audit, 134 of its 246 unverified lows t
 ### One-off defects
 
 - [ ] A Check readings re-read that fails for the network is only logged, and the page is drawn and the chapter counted done without it, with no sign to the user (found on the A22 after a restart) `app/src/main/java/reikai/translate/page/ReadingCheck.kt`
-- [ ] ONNX Runtime's telemetry ContentProvider runs on every cold start, in every build including FOSS, before any translation is asked for `app/src/main/AndroidManifest.xml:877`
+- [x] ONNX Runtime's telemetry ContentProvider runs on every cold start, in every build including FOSS, before any translation is asked for `app/src/main/AndroidManifest.xml:877` (fixed, 693c38fca4)
 - [ ] Read aloud's 90-second next-chapter timeout cuts off translations by free engines and queued paid chapters `app/src/main/java/reikai/presentation/reader/ReadAloudController.kt:421`
 - [ ] Browse title batches stop after one capped batch, so rows past the first 60, or every row after a settings change, stay untranslated `app/src/main/java/reikai/presentation/translate/BrowseTitlesModel.kt:82`
 - [ ] Erase input filter cuts any region's English that ends with another region's English, so lettered lines lose words `app/src/main/java/reikai/translate/page/erase/PageErase.kt:1073`
 - [ ] The queue reports a partly blank chapter as an unreadable answer, while the reader says part of it wasn't translated `app/src/main/java/reikai/translate/QueueSubject.kt:138`
-- [ ] An API key with one stray character is written to logcat, and from there into shared crash logs, when a page fails `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:867`
+- [x] An API key with one stray character is written to logcat, and from there into shared crash logs, when a page fails `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:867` (fixed, 693c38fca4)
 - [ ] A manga series' Translation page hides Prompt and Learn names whenever the text engine takes no prompt, though an AI page reader still learns names and reads the series' prompt `app/src/main/java/reikai/presentation/translate/GlossaryModel.kt:166`
 - [ ] isDrawn still measures text against a page glyph that furigana pulls down, the same flaw f8854c8c7e fixed only in TextBlocks `app/src/main/java/reikai/translate/page/PageReader.kt:703`
 - [ ] The original dialog cannot scroll, so a long original or a multi-stretch selection is cut off `app/src/main/java/reikai/presentation/reader/ReaderTranslationLine.kt:199`
@@ -481,16 +488,16 @@ The 244 confirmed findings (110 from the audit, 134 of its 246 unverified lows t
 - [ ] Orphan comment with no code under it in PageErase `app/src/main/java/reikai/translate/page/erase/PageErase.kt:1051`
 - [ ] A name whose spellings differ in uses shows as 'all uses' and cannot be saved as all uses `domain/src/main/java/reikai/domain/translate/GlossaryNames.kt:42`
 - [ ] The FOSS stand-in sources compile only in the release workflow, so a mismatch with the ML Kit API first breaks the build at release time `translate-mlkit/build.gradle.kts:17`
-- [ ] translated() switches on the same status twice: answeredBy is computed by one when and only used inside a branch of the next `app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt:301`
+- [x] translated() switches on the same status twice: answeredBy is computed by one when and only used inside a branch of the next `app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt:301` (moot, moved into TranslatedExport)
 - [ ] decodeDataAddress searches a hard-coded ";base64," literal beside the BASE64_MARKER constant it then uses for the offset `app/src/main/java/reikai/novel/export/EpubWriter.kt:349`
 - [ ] Billing.rereads and TranslationFiles.updateEpochs(written) carry defaults that only tests use `app/src/main/java/reikai/translate/TranslationActions.kt:127`
 - [ ] TranslationJob combines queue.running into the progress notification and then discards it `app/src/main/java/reikai/translate/TranslationJob.kt:48`
 - [ ] ML Kit stores each failed model download's error message, and nothing ever reads it `app/src/main/java/reikai/translate/engine/MlKitEngine.kt:102`
-- [ ] LedPageReader passes `checks` to ReadingCheck.openIf where it is always true `app/src/main/java/reikai/translate/page/LedPageReader.kt:158`
+- [x] LedPageReader passes `checks` to ReadingCheck.openIf where it is always true `app/src/main/java/reikai/translate/page/LedPageReader.kt:158` (fixed, 885e511c30)
 - [ ] MangaPageTranslator.part's `neighbour` default `{ null }` is never used `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:356`
 - [ ] RegionAnswer.GARBLED and judge's nullable answer are unreachable in production, and readable's KDoc claims a link that does not exist `app/src/main/java/reikai/translate/page/RegionAnswer.kt:24`
 - [ ] The sound-effect wording comment above PageReader.regionList belongs to soundEffects and is orphaned `app/src/main/java/reikai/translate/page/PageReader.kt:975`
-- [ ] ReadingCheck.openIf's checks flag is always true at both of its production callers `app/src/main/java/reikai/translate/page/VisionPageReader.kt:53`
+- [x] ReadingCheck.openIf's checks flag is always true at both of its production callers `app/src/main/java/reikai/translate/page/VisionPageReader.kt:53` (fixed, 885e511c30)
 - [ ] VisionPageReader's instructions default of empty string is never used `app/src/main/java/reikai/translate/page/VisionPageReader.kt:34`
 - [ ] Onnx.outputs(count) is a leftover generalisation: its only caller asks for one output since SAM was deleted `app/src/main/java/reikai/translate/page/free/Onnx.kt:37`
 - [ ] Field.toPage() is used only by a test `app/src/main/java/reikai/translate/page/image/Mask.kt:126`
