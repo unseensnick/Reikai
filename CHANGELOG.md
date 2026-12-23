@@ -60,6 +60,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Restoring App settings no longer forgets the names of novel sources you have uninstalled.** The device's own records are kept and the backup only adds ones it lacks.
 - **A restore that runs out of memory now shows an error instead of stopping without a word.**
 - **Picking a damaged backup file now says it is invalid instead of showing a raw error.**
+- **Backups with Source settings now carry the settings of enhanced sources too.** Before, those sources' settings were left out of every backup.
 
 ## [0.5.1]
 
