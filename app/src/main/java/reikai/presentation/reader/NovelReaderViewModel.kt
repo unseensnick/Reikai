@@ -151,6 +151,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import java.io.ByteArrayInputStream
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -594,15 +595,17 @@ class NovelReaderViewModel(
         .map {}
 
     // Whether [replan] could change [chapterId], prepared or shown as [translation] (null while it is being opened):
-    // Translate again or Delete translation of it, or a model or a charge change while it is short of translated
+    // Translate again or Delete translation of it, or a model or a charge change while it waits on one. Not one that
+    // failed or came back short, which waits for Retry, or a model landing would ask a paid engine again under an earlier tap
     private fun changes(replan: Replan, chapterId: Long, translation: TranslationStatus?) = when (replan) {
         is Replan.Ended -> replan.chapters.any { it.type == StoredType.NOVELS && it.chapterId == chapterId }
-        is Replan.Readiness -> translation == null || translation is TranslationStatus.Original
+        is Replan.Readiness -> translation == null || translation.isReplaceable
         else -> false
     }
 
     // Of [ownReplans]' narrow kin, one reaching a chapter on screen or being opened reloads what is shown; one reaching only
-    // a prepared chapter drops it and prepares it again, leaving the screen alone
+    // a prepared chapter drops it and prepares it again, leaving the screen alone. One Translate again or Delete translation
+    // reached is prepared from what is kept alone until it is opened ([awaitingOpen]), as those ask anew only on an open
     private val chapterChanges: Flow<Unit> = chapterTranslation.replans
         .filter { it is Replan.Ended || it is Replan.Readiness }
         .filter { replan ->
@@ -613,10 +616,14 @@ class NovelReaderViewModel(
                 htmlCache.filter { (id, text) -> changes(replan, id, text.translation) }.keys.toList()
                     .onEach { htmlCache.remove(it) }
             }
-            if (dropped.isNotEmpty()) settleNeighbours(chapterNeighbours.value)
+            if (replan is Replan.Ended) awaitingOpen += dropped
+            if (dropped.isNotEmpty()) lane.withLock { settleNeighbours(chapterNeighbours.value) }
             false
         }
         .map {}
+
+    // Prepared chapters Translate again or Delete translation reached, warmed from what is kept alone until opened
+    private val awaitingOpen: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
     // The chapter an open under way is reaching, before it is shown, the first load's included
     private fun beingOpened(): Long? =
@@ -1273,7 +1280,7 @@ class NovelReaderViewModel(
         window.value = recentred
         // Warmed as its original because it was not the next chapter; once it may be translated it opens again
         // where the reader is, as Retry does. One warmed while a model downloaded was dropped and warmed again as it
-        // landed ([chapterChanges]), or is crossed into as its original and opened again here.
+        // landed ([chapterChanges]); one still waiting on its model is left as it is.
         val reason = (arriving.translation as? TranslationStatus.Original)?.reason
         if (reason in REOPENED_ON_ARRIVAL && askedChapters.mayTranslate(target, chapterTranslation.payees)) {
             reloadChapter(fromSource = false)
@@ -1353,6 +1360,8 @@ class NovelReaderViewModel(
                 // stuck on the very site check the page was saved past.
                 val registered = !readsSaved
                 if (registered) while (!warmsInFlight.begin(row.id)) warmsInFlight.awaitIdle(row.id)
+                // Opened, so a chapter Translate again reached asks anew now
+                awaitingOpen -= row.id
                 val text = try {
                     htmlCache[row.id]?.takeUnless { it.translation.isReplaceable } ?: loadChapterHtml(
                         row,
@@ -1869,7 +1878,11 @@ class NovelReaderViewModel(
      */
     private fun warmNeighbour(chapterId: Long?, translates: Boolean) {
         val id = chapterId ?: return
-        val consent = if (translates) askedChapters.consent(id, chapterTranslation.payees) else Consent.KeptOnly
+        val consent = if (translates && id !in awaitingOpen) {
+            askedChapters.consent(id, chapterTranslation.payees)
+        } else {
+            Consent.KeptOnly
+        }
         val mayTranslate = consent != Consent.KeptOnly
         // A chapter warmed without paying is warmed again once it may pay, as when it becomes the next one
         val held = htmlCache[id]
@@ -2076,13 +2089,12 @@ private const val SAVED_VIEW = "novel_reader_view"
  *  keep a session's reading in memory. */
 private const val MAX_CACHED_CHAPTERS = 5
 
-/** Why a chapter crossed into as its original is opened again: nobody could pay when it was warmed, nobody wanted it,
- *  or its model was still downloading or failed, which a model landing since may have changed. */
+/** Why a chapter crossed into as its original is opened again: nobody could pay when it was warmed, or nobody wanted it.
+ *  Not a model not ready: one landing since re-prepared it ([NovelReaderViewModel.chapterChanges]), and one that cannot
+ *  arrive (offline, Wi-Fi only on mobile data) would reload the reader at every seam for nothing. */
 private val REOPENED_ON_ARRIVAL = setOf(
     TranslationStatus.Reason.NOT_ASKED,
     TranslationStatus.Reason.STOPPED,
-    TranslationStatus.Reason.DOWNLOADING,
-    TranslationStatus.Reason.LANGUAGE_MODEL_FAILED,
 )
 
 /** A reload [NovelReaderViewModel.reloadChapter] turned away. Two for one chapter keep the most either asked:

@@ -1026,6 +1026,25 @@ class MangaReaderPagesTest {
         scope.cancel()
     }
 
+    // A backup's model landing (a plan that changes) must not ask the paid engine again for a page it already failed on:
+    // that waits for Retry
+    @Test
+    fun `a model landing leaves a failed chapter for Retry rather than asking its pages again`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        failing = ErrorCode.NETWORK_ERROR
+        val translator = translator()
+        val translation = pages(translator, scope)
+        translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
+        advanceUntilIdle()
+
+        coEvery { translator.plan(any(), any()) } answers { stamped(run.copy(checks = true)) }
+        changes.emit(Replan.Readiness)
+        advanceUntilIdle()
+
+        subjectsMade shouldBe 1
+        scope.cancel()
+    }
+
     @Test
     fun `a chapter the backup engine helped translate names both engines once its run ends`() = runTest {
         val scope = CoroutineScope(coroutineContext + Job())

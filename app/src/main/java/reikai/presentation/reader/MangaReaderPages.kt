@@ -261,6 +261,9 @@ class MangaReaderPages(
                 val planned = planOf(manga, chapter)
                 val held = planneds[id]
                 if (followed[id]?.first !== chapter || planned == held) return@launch
+                // A model landing or a charge change decides no answer: a chapter whose run ended failed or short, not held back
+                // by it, keeps its Retry, or its pages would be asked again under an earlier tap without a new one
+                if (change is Replan.Readiness && held != null && endedShort(id, held)) return@launch
                 when {
                     held == null || !planned.samePages(held) -> rerun(id, chapter, manga, Pages.REDRAW)
                     !planned.sameRun(held) || planned.draws != held.draws ||
@@ -273,6 +276,10 @@ class MangaReaderPages(
             }
         }
     }
+
+    // Whether [id], planned as [held], ended failed or short with nothing a model or charge change moves holding it back
+    private fun endedShort(id: Long, held: Planned) =
+        id in failures.value && held.keptOnly == null && held.draws && id !in unasked.value
 
     // A chapter shown short of translated, waiting for Translate or failed, runs again: the queue finished it, so its
     // pages are kept, or a tap queued it, which it now counts as asked
