@@ -364,6 +364,21 @@ class TranslationFolderSafTest {
         folder().readEpochs(moved.owner)?.keyedAs.orEmpty() shouldBe emptyMap()
     }
 
+    // An earlier build cut off between the folder's rename and its chapters' wrote no record of the rename: the folder
+    // still holding the chapters under their old names is this rename's, so it goes on
+    @Test
+    fun `a rename an earlier build began goes on where the folder holds its chapters under their old names`() =
+        runTest {
+            FakeSafProvider.install(context, tmp.root)
+            val moved = TranslatedChapter(EntryId.Manga(1), 10, "2", "U", "C", "/d")
+            folder().write(chapter.copy(seriesUrl = "U"), "en", mapOf("a" to "A"))
+
+            val carried = folder().move(listOf(chapter to moved))
+
+            carried shouldBe true
+            folder().read(moved, "en") shouldBe mapOf("a" to "A")
+        }
+
     @Test
     fun `a move whose target folder cannot be listed answers false`() = runTest {
         FakeSafProvider.install(context, tmp.root)

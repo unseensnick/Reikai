@@ -300,6 +300,10 @@ class TranslationFolder(
                         is Lookup.Found -> when (renamedFrom(renamed.dir)) {
                             null -> return@lockedBoth false
                             hashed(from.seriesUrl) -> renamed.dir
+                            // A rename an earlier build began wrote no record: it is this one where the folder still holds the
+                            // chapters under the names they had before it
+                            "" -> renamed.dir.takeIf { holdsAny(it, pairs.map { (a, _) -> fileBase(a) }) }
+                                ?: return@lockedBoth true
                             else -> return@lockedBoth true
                         }
                         Lookup.Unknown -> return@lockedBoth false
@@ -337,6 +341,9 @@ class TranslationFolder(
             Listed.Absent -> ""
             Listed.Unknown -> null
         }
+
+    private fun holdsAny(dir: UniFile, bases: List<String>): Boolean =
+        namesIn(dir).orEmpty().any { name -> bases.any { isChapterFile(it, name) } }
 
     // True once [dir] no longer says a rename of it is under way
     private fun renameEnded(dir: UniFile): Boolean {
