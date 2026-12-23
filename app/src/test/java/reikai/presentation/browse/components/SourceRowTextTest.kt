@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.width
 import eu.kanade.presentation.browse.SourceLatestButton
 import eu.kanade.presentation.browse.SourcePinButton
@@ -17,6 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import reikai.domain.library.ContentType
+import reikai.domain.source.SourceLatestButtonStyle
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.components.ContentTypeBadge
 
@@ -51,9 +54,21 @@ class SourceRowTextTest {
         nameWidth(BADGED) shouldBe nameWidth(PLAIN)
     }
 
+    @Test
+    fun `the Latest icon is labelled and opens Latest`() {
+        var opened = false
+        compose.setContent {
+            ComposeTestHost { SourceLatestButton(SourceLatestButtonStyle.ICON, onClick = { opened = true }) }
+        }
+
+        compose.onNodeWithContentDescription("Recientes").performClick()
+
+        opened shouldBe true
+    }
+
     @Composable
     private fun Actions() {
-        SourceLatestButton(onClick = {})
+        SourceLatestButton(SourceLatestButtonStyle.TEXT, onClick = {})
         SourcePinButton(isPinned = false, onClick = {})
     }
 

@@ -143,7 +143,7 @@ A screen not listed here can stop rendering, or lose a button's wiring, with the
 | Migration list | `EntryMigrationListTest`, `MigrationListDialogsTest` | back and up ask before stopping; each dialog renders |
 | Browse long-press dialogs | `EntryAddDialogsTest` | remove, categories, add anyway and group add reach the flow, for manga and novels |
 | Saved search chips | `SavedSearchChipTest` | a tap applies, a long press offers deletion |
-| Source rows | `SourceRowTextTest` | the badges take no width from the name |
+| Source rows | `SourceRowTextTest` | the badges take no width from the name; the Latest icon is labelled and opens Latest |
 | Recents selection bar | `RecentsToolbarTest` | select all, inverse and cancel reach their handlers |
 
 Not covered yet, among the larger surfaces: details, the library grid and lists, the recents rows, the downloads queue, the browse grids, Statistics, settings, and tracking. The reader's page rendering is View-based and stays on a device.

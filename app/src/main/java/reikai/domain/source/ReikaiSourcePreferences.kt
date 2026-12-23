@@ -43,9 +43,18 @@ class ReikaiSourcePreferences(
     val downloadQueueOrder: Preference<String> =
         preferenceStore.getString("download_queue_order", "")
 
-    /** Leave the Latest button off Sources rows, since a catalogue's own chip switches to Latest. */
-    val hideSourceLatestButton: Preference<Boolean> =
-        preferenceStore.getBoolean("reikai_hide_source_latest_button", false)
+    /**
+     * How Sources rows draw their Latest button. Until one is picked, the on/off switch this replaced
+     * decides, so a reader who had hidden the button keeps it hidden.
+     */
+    val sourceLatestButton: Preference<SourceLatestButtonStyle> = preferenceStore.getEnum(
+        "reikai_source_latest_button",
+        if (preferenceStore.getBoolean("reikai_hide_source_latest_button", false).get()) {
+            SourceLatestButtonStyle.HIDDEN
+        } else {
+            SourceLatestButtonStyle.TEXT
+        },
+    )
 
     // region Feed
 
