@@ -75,6 +75,12 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The keyboard now closes after a search from a toolbar search box, in the library, Browse, global search and migration (from Komikku).**
 - **With the Legacy installer, Update all now shows one install prompt at a time instead of opening one per extension at once.** Prompts also wait until Reikai is open, instead of being dropped while it is in the background.
 
+### Migration
+
+#### Fixed
+
+- **Novel migration keeps the original in your library, with its downloads, when the new source has no chapters.**
+
 ### Backup & restore
 
 #### Fixed

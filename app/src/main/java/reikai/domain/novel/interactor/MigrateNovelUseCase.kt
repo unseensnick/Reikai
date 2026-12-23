@@ -30,6 +30,7 @@ import reikai.domain.track.source.SourceTrackerDispatcher
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.source.NovelSourceManager
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.chapter.model.NoChaptersException
 import tachiyomi.domain.library.service.LibraryPreferences
 import kotlin.time.Clock
 
@@ -110,9 +111,11 @@ class MigrateNovelUseCase(
                 )
             }
 
+            val targetChapters = novelChapterRepository.getByNovelId(target.id)
+            if (targetChapters.isEmpty()) throw NoChaptersException()
+
             if (NovelMigrationFlag.CHAPTER in flags) {
                 val currentChapters = novelChapterRepository.getByNovelId(current.id)
-                val targetChapters = novelChapterRepository.getByNovelId(target.id)
                 val carried = computeChapterMigration(currentChapters, targetChapters)
                 // One transaction, the twin of the manga carry's repository write, and checked: a
                 // half-carried read state is exactly what the Failed row + retry exist to prevent. The
