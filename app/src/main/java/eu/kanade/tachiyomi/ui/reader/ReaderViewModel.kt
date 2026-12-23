@@ -1111,7 +1111,7 @@ class ReaderViewModel(
         updateChapter.awaitAll(duplicateUnreadChapters.map { ChapterUpdate(it.id) { read = true } })
         // The chapters held too, as a sheet mark does: every resume gate reads them, so a pick of the
         // copy would otherwise reopen it at its old page instead of its start.
-        chapterCopies(duplicateUnreadChapters.mapTo(HashSet()) { it.id }).forEach { copy ->
+        duplicateUnreadChapters.flatMap { chapterCopies(it.id) }.forEach { copy ->
             copy.update { it.copy(read = true) }
         }
         sourceTracker.readStateWritten(

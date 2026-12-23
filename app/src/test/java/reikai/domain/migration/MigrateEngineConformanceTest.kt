@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.runTest
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.migration.usecases.MigrateMangaUseCase
 import mihon.domain.source.interactor.UpdateMangaFromRemote
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.chapter.NoChapterNumberOverrides
@@ -49,6 +50,7 @@ import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.chapter.model.NoChaptersException
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.UpsertHistory
@@ -106,6 +108,19 @@ class MigrateEngineConformanceTest {
         val outcome = engine.migrate(Setup(), replace = true, skipTargetRefresh = false)
 
         outcome.error.shouldBeInstanceOf<Injected>()
+    }
+
+    @Test
+    fun `a novel migration to a target with no chapters preserves the original and its downloads`() = runTest {
+        val outcome = NovelEngine().migrate(
+            Setup(targetChapters = emptyList()),
+            replace = true,
+            flags = setOf(Flag.REMOVE_DOWNLOAD),
+        )
+
+        outcome.error.shouldBeInstanceOf<NoChaptersException>()
+        outcome.swap shouldBe null
+        outcome.downloadsDeleted shouldBe emptyList()
     }
 
     // The favorite swap
@@ -517,7 +532,7 @@ data class Hist(val chapterId: Long, val readAt: Long, val duration: Long)
 /** What the stored world looks like before the migration, and which write to break. */
 data class Setup(
     val sourceChapters: List<Ch> = emptyList(),
-    val targetChapters: List<Ch> = emptyList(),
+    val targetChapters: List<Ch> = listOf(Ch(10, 1.0)),
     /** Stored history rows, on either entry's chapters. */
     val history: List<Hist> = emptyList(),
     val group: LongArray = longArrayOf(),

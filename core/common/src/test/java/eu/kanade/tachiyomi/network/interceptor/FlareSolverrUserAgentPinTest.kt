@@ -91,7 +91,7 @@ class FlareSolverrUserAgentPinTest {
     fun `a User-Agent no header can carry is never pinned`() {
         val client = solver(enabled = true, url = SOLVER_URL).apply { pin("a.example", "Mozilla/5.0é") }
 
-        client.pinnedUserAgentFor(GET_A).shouldBeNull()
+        client.pinnedUserAgentFor("a.example").shouldBeNull()
     }
 
     // Seeded through the constructor: an in-memory preference cannot be written afterwards.

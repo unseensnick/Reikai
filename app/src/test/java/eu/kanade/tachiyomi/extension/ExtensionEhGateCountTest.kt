@@ -26,7 +26,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import reikai.domain.library.ContentType
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
@@ -71,7 +70,7 @@ class ExtensionEhGateCountTest {
     @Test
     fun `the hidden stock E-Hentai extension's update is not counted`() = runTest(dispatcher) {
         exhPreferences.isHentaiEnabled().set(true)
-        val _ = manager()
+        manager()
         advanceUntilIdle()
 
         updatesCount.get() shouldBe 0
@@ -79,7 +78,7 @@ class ExtensionEhGateCountTest {
 
     @Test
     fun `turning built-in EH on drops the stock extension's update from the count`() = runTest(dispatcher) {
-        val _ = manager()
+        manager()
         advanceUntilIdle()
         updatesCount.get() shouldBe 1
 
@@ -107,6 +106,5 @@ class ExtensionEhGateCountTest {
         installer = mockk(relaxed = true),
         extensionUpdateNotifier = mockk(relaxed = true),
         novelPreferences = mockk(relaxed = true),
-        },
     )
 }

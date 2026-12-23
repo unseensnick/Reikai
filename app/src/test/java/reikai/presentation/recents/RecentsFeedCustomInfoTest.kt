@@ -34,6 +34,7 @@ import reikai.novel.download.NovelDownloadCache
 import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.history.NovelHistoryViewModel
 import reikai.presentation.updates.NovelUpdatesViewModel
+import reikai.util.testAppScope
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -168,6 +169,7 @@ class RecentsFeedCustomInfoTest {
                     },
                     removeHistory = mockk(),
                     reikaiSourcePreferences = preferences,
+                    appScope = testAppScope(),
                 ),
             ).state.map { state -> state.list.orEmpty().map { it.title } }
         }
@@ -191,6 +193,7 @@ class RecentsFeedCustomInfoTest {
                     },
                     removeNovelHistory = mockk(),
                     sourcePreferences = preferences,
+                    appScope = testAppScope(),
                 ),
             ).state.map { state -> state.list.orEmpty().map { it.title } }
         }

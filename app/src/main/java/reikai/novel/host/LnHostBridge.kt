@@ -214,3 +214,8 @@ private class WithPluginCookies(private val jar: CookieJar, header: String) : Co
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = jar.saveFromResponse(url, cookies)
 }
+
+/** [url] without its query and fragment, which can hold a signed-in user's token, for a log line. */
+internal fun loggableUrl(url: String): String =
+    url.toHttpUrlOrNull()?.newBuilder()?.query(null)?.fragment(null)?.build()?.toString()
+        ?: url.substringBefore('?').substringBefore('#')

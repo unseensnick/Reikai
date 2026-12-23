@@ -12,6 +12,7 @@ import mihon.domain.extension.repository.ExtensionStoreRepository
 import org.junit.jupiter.api.Test
 import reikai.novel.install.LnPluginInstaller
 import reikai.novel.registry.LnRegistryEntry
+import java.io.IOException
 
 /** After a restore: the repos the user trusted, and the backup's apps that did not come back. */
 class RestoreExtensionInstallerTest {
@@ -25,13 +26,17 @@ class RestoreExtensionInstallerTest {
         liveKey: String,
         sources: RestoreInstallSources = mockk(),
         pluginInstaller: LnPluginInstaller = mockk(),
+        pluginReposReachable: Boolean = true,
     ) = RestoreExtensionInstaller(
         sources = sources,
         storeService = mockk<ExtensionStoreService> {
             coEvery { fetch(URL) } returns Result.success(store(liveKey))
         },
         storeRepository = storeRepository,
-        pluginRepos = mockk(),
+        pluginRepos = mockk {
+            coEvery { add(any()) } returns
+                if (pluginReposReachable) Result.success(mockk()) else Result.failure(IOException())
+        },
         extensionManager = mockk(),
         pluginInstaller = pluginInstaller,
     )
@@ -48,6 +53,14 @@ class RestoreExtensionInstallerTest {
         installer(liveKey = "other").addTrusted(ApprovedRepos(apps = mapOf(URL to KEY)))
 
         stored.shouldBeEmpty()
+    }
+
+    // The restore log is shared in bug reports, and a private repo's query can carry a token.
+    @Test
+    fun `a reported repo is named without its query`() = runTest {
+        installer(liveKey = KEY, pluginReposReachable = false)
+            .addTrusted(ApprovedRepos(plugins = setOf("https://plugins.example/index.json?token=secret"))) shouldBe
+            listOf("Repo not added (unreachable): https://plugins.example/index.json")
     }
 
     @Test

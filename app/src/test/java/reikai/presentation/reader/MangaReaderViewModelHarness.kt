@@ -88,6 +88,10 @@ class MangaReaderViewModelHarness private constructor(
     private val history = HistoryRepositoryImpl(database)
     private val titles = mutableMapOf<Long, String>()
 
+    /** What the open model saves for a process-death restore. */
+    var savedState: SavedStateHandle? = null
+        private set
+
     /** Stores a manga under a chosen [id], so a test can name its chapters' owners. */
     suspend fun manga(id: Long, source: Long, title: String, chapterFlags: Long = 0L): Manga {
         driver.execute(
@@ -113,13 +117,14 @@ class MangaReaderViewModelHarness private constructor(
         scanlator: String? = null,
         read: Boolean = false,
         order: Long = (1_000 - number * 10).toLong(),
+        name: String = "$id",
     ): Chapter {
         val scanlatorValue = scanlator?.let { "'$it'" } ?: "NULL"
         driver.execute(
             null,
             "INSERT INTO chapter(id, manga_id, remote_url, remote_name, remote_scanlator, user_read, " +
                 "user_bookmark, user_last_page_read, remote_chapter_number, remote_order, state_date_fetch, " +
-                "remote_date_upload, remote_memo) VALUES ($id, ${manga.id}, '/$id', '$id', $scanlatorValue, " +
+                "remote_date_upload, remote_memo) VALUES ($id, ${manga.id}, '/$id', '$name', $scanlatorValue, " +
                 "${if (read) 1 else 0}, 0, 0, $number, $order, 0, 0, '{}')",
             0,
         ).await()
@@ -165,6 +170,7 @@ class MangaReaderViewModelHarness private constructor(
         missingSources: Set<Long> = emptySet(),
         wifi: Boolean = false,
         allowInitError: Boolean = false,
+        launchPage: Int? = null,
         onDownload: (List<Chapter>) -> Unit = {},
         onDelete: (List<Chapter>) -> Unit = {},
         onEnqueueDelete: (List<Chapter>) -> Unit = {},
@@ -214,8 +220,13 @@ class MangaReaderViewModelHarness private constructor(
             val model = ReaderViewModel(
                 appScope = testAppScope(),
                 savedState = SavedStateHandle(
-                    mapOf("manga" to manga.id, "chapter" to chapterId, "source_scoped" to sourceScoped),
-                ),
+                    mapOf(
+                        "manga" to manga.id,
+                        "chapter" to chapterId,
+                        "source_scoped" to sourceScoped,
+                        "launch_page" to launchPage,
+                    ),
+                ).also { savedState = it },
                 context = mockk<Context>(relaxed = true),
                 sourceManager = sourceManager,
                 downloadManager = downloadManager,

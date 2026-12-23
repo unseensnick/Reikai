@@ -227,8 +227,8 @@ open class EntryMergeManager(
      *  are skipped. The hand-out reads the stored group, not [computeRelatedIds], so the switch is ignored. */
     suspend fun unmerge(targetIds: List<Long>) {
         targetIds.distinct().forEach { targetId ->
-            val members = favoriteMembersOf(targetId) ?: return@forEach
-            onBeforeDissolve(members)
+            val groupId = repository.getGroupId(contentType, targetId) ?: return@forEach
+            onBeforeDissolve(repository.getFavoriteMembers(contentType, groupId))
             repository.dissolve(contentType, targetId)
         }
     }
