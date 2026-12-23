@@ -1,0 +1,13 @@
+-- When an engine was last paid for each answer, which a chapter given Translate again reads its own answers by: an
+-- answer kept before (0, as every row here was) is one it asks anew. An answer only filed again keeps its time.
+ALTER TABLE translation_segment ADD COLUMN paid_at INTEGER NOT NULL DEFAULT 0;
+
+-- Chapters given Translate again, by content type, series row and chapter address, with when: each asks anew for
+-- what was answered before then, until it is translated whole or deleted.
+CREATE TABLE translation_renewal(
+    content_type INTEGER NOT NULL,
+    entry_id INTEGER NOT NULL,
+    chapter_url TEXT NOT NULL,
+    renewed_at INTEGER NOT NULL,
+    PRIMARY KEY(content_type, entry_id, chapter_url)
+);

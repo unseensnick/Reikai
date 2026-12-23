@@ -3,7 +3,9 @@
 -- series where the engine reads a names list),
 -- so a change to any of them misses by itself. An empty translation means the unit was answered through the kernel's
 -- fallback, its pieces stored under their own keys. The chapter it was last stored for (by content type, series row
--- and chapter row, null for a title) is how Delete translation finds a row no units file lists.
+-- and chapter row, null for a title) is how Delete translation finds a row no units file lists. paid_at is when an
+-- engine was last paid for it (0 for one kept before that was kept, or only filed again), which a chapter given
+-- Translate again reads its own answers by.
 CREATE TABLE translation_segment(
     key TEXT NOT NULL PRIMARY KEY,
     translation TEXT NOT NULL,
@@ -11,7 +13,18 @@ CREATE TABLE translation_segment(
     last_used INTEGER NOT NULL,
     content_type INTEGER,
     entry_id INTEGER,
-    chapter_id INTEGER
+    chapter_id INTEGER,
+    paid_at INTEGER NOT NULL DEFAULT 0
+);
+
+-- Chapters given Translate again, by content type, series row and chapter address, with when: each asks anew for
+-- what was answered before then, until it is translated whole or deleted.
+CREATE TABLE translation_renewal(
+    content_type INTEGER NOT NULL,
+    entry_id INTEGER NOT NULL,
+    chapter_url TEXT NOT NULL,
+    renewed_at INTEGER NOT NULL,
+    PRIMARY KEY(content_type, entry_id, chapter_url)
 );
 
 -- The running size of translation_segment, kept by its triggers so eviction never sums the table.
@@ -164,15 +177,20 @@ SELECT bytes FROM translation_segment_total WHERE id = 0;
 segments:
 SELECT key, translation FROM translation_segment WHERE key IN :keys;
 
+paidSince:
+SELECT key, translation FROM translation_segment WHERE key IN :keys AND paid_at >= :since;
+
 touch:
 UPDATE translation_segment SET last_used = :now WHERE key IN :keys;
 
 -- A row stored for no chapter keeps the chapter it had, so a title never hides a chapter's row from its delete
+-- A row only filed again (:paidAt 0) keeps when it was last paid for
 putSegment:
-INSERT INTO translation_segment(key, translation, bytes, last_used, content_type, entry_id, chapter_id)
-VALUES (:key, :translation, :bytes, :now, :contentType, :entryId, :chapterId)
+INSERT INTO translation_segment(key, translation, bytes, last_used, content_type, entry_id, chapter_id, paid_at)
+VALUES (:key, :translation, :bytes, :now, :contentType, :entryId, :chapterId, :paidAt)
 ON CONFLICT(key) DO UPDATE SET
     translation = excluded.translation, bytes = excluded.bytes, last_used = excluded.last_used,
+    paid_at = max(paid_at, excluded.paid_at),
     content_type = coalesce(excluded.content_type, content_type),
     entry_id = coalesce(excluded.entry_id, entry_id),
     chapter_id = coalesce(excluded.chapter_id, chapter_id);
@@ -315,3 +333,16 @@ WHERE content_type = :contentType AND entry_id = :entryId AND scope = :scope AND
 restoreFix:
 INSERT OR IGNORE INTO translation_fix(content_type, entry_id, scope, key, fix)
 VALUES (:contentType, :entryId, :scope, :key, :fix);
+
+renew:
+INSERT OR REPLACE INTO translation_renewal(content_type, entry_id, chapter_url, renewed_at)
+VALUES (:contentType, :entryId, :url, :at);
+
+renewals:
+SELECT chapter_url, renewed_at FROM translation_renewal WHERE content_type = :contentType AND entry_id = :entryId;
+
+endRenewals:
+DELETE FROM translation_renewal WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url IN :urls;
+
+clearRenewals:
+DELETE FROM translation_renewal WHERE chapter_url IS NOT NULL;

@@ -56,6 +56,12 @@ class TranslationStorageTest {
         override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
             if (key == "old") KeptPage.of(byteArrayOf(1)) else KeptPage.None
 
+        // When the page under the old key was last written: long before any test began, until [writePage]
+        var oldWrittenAt = 0L
+
+        override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String, since: Long) =
+            if (oldWrittenAt >= since) readPage(chapter, to, index, key) else KeptPage.None
+
         override suspend fun writePage(
             chapter: TranslatedChapter,
             to: String,
@@ -66,6 +72,7 @@ class TranslationStorageTest {
         ): PageWrite {
             if (!isCurrent()) return PageWrite.SUPERSEDED
             calls += "kept under $key"
+            if (key == "old") oldWrittenAt = System.currentTimeMillis()
             return PageWrite.KEPT
         }
     }
@@ -284,5 +291,20 @@ class TranslationStorageTest {
         }
 
         ("shared" in session.get(listOf("shared"), chapter)) shouldBe read
+    }
+
+    // The mark is the database's, so a restart keeps it: what the chapter was paid for since stays its own, and nothing it
+    // held before counts, until it finishes whole
+    @Test
+    fun `a chapter translated again keeps its mark and its new answers through a restart`() = runTest {
+        val cache = MemoryTranslationCache()
+        cache.put(mapOf("old" to "Old"))
+        val before = TranslationStorage(cache, files, NoPendingCarries)
+        val _ = before.renew(listOf(chapter)) {}
+        val _ = before.session().put(mapOf("new" to "New"), chapter, before.planStamp())
+
+        val restarted = TranslationStorage(cache, files, NoPendingCarries)
+
+        restarted.session().get(listOf("old", "new"), chapter) shouldBe mapOf("new" to "New")
     }
 }

@@ -95,6 +95,10 @@ interface TranslationFiles {
     /** A manga chapter's processed page [index] whose pixels [key] decided, in [to]. */
     suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage
 
+    /** [readPage], none where its file was written before [since], as a chapter given Translate again reads it. */
+    suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String, since: Long): KeptPage =
+        readPage(chapter, to, index, key)
+
     /**
      * Keeps a processed page in place of the page's earlier files, which a change of engine, prompt or language left
      * under another key; unless [isCurrent] holds, asked under the series' lock, nothing is written or deleted and it
@@ -111,6 +115,10 @@ interface TranslationFiles {
 
     /** A manga chapter's read record of page [index] whose read [key] decided, in [to], kept beside its pages. */
     suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage
+
+    /** [readRecord], none where its file was written before [since], as [readPage] with a time. */
+    suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String, since: Long): KeptPage =
+        readRecord(chapter, to, index, key)
 
     /** Keeps a page's read record in place of its earlier ones, by [writePage]'s rules. */
     suspend fun writeRecord(

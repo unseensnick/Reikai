@@ -34,7 +34,31 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
         return found.associate { it.key to it.translation }
     }
 
-    override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) {
+    override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = store(
+        entries,
+        chapter,
+        paidAt = 0,
+    )
+
+    override suspend fun putPaid(entries: Map<String, String>, chapter: CachedChapter?, paidAt: Long) =
+        store(entries, chapter, paidAt)
+
+    override suspend fun paidSince(keys: Collection<String>, since: Long): Map<String, String> =
+        keys.chunked(MAX_VARIABLES).flatMap { queries.paidSince(it, since).awaitAsList() }
+            .associate { it.key to it.translation }
+
+    override suspend fun renew(type: StoredType, entryId: Long, urls: Collection<String>, at: Long) =
+        database.transaction { urls.forEach { queries.renew(type.toDbValue(), entryId, it, at) } }
+
+    override suspend fun renewals(type: StoredType, entryId: Long): Map<String, Long> =
+        queries.renewals(type.toDbValue(), entryId).awaitAsList().associate { it.chapter_url to it.renewed_at }
+
+    override suspend fun endRenewals(type: StoredType, entryId: Long, urls: Collection<String>) =
+        database.transaction {
+            urls.chunked(MAX_VARIABLES).forEach { queries.endRenewals(type.toDbValue(), entryId, it) }
+        }
+
+    private suspend fun store(entries: Map<String, String>, chapter: CachedChapter?, paidAt: Long) {
         if (entries.isEmpty()) return
         database.transaction {
             queries.ensureTotal()
@@ -48,6 +72,7 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
                     chapter?.type?.toDbValue(),
                     chapter?.entryId,
                     chapter?.chapterId,
+                    paidAt,
                 )
             }
             while (queries.total().awaitAsOne() > CAP_BYTES) queries.evictOldest(EVICT_BATCH)
@@ -66,8 +91,9 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
         }
     }
 
-    override suspend fun clear() {
+    override suspend fun clear() = database.transaction {
         queries.clearSegments()
+        queries.clearRenewals()
     }
 
     private companion object {

@@ -59,6 +59,28 @@ class AnswerKeysMigrationTest {
         database.local_moveQueries.pendingCarries().awaitAsList() shouldBe emptyList()
     }
 
+    // 108.sqm: an answer cached before has no time it was paid for, so a chapter given Translate again after the upgrade
+    // asks it anew, and one paid for after the mark counts; a refiling keeps the row's time
+    @Test
+    fun `an answer cached before 108 counts as paid for before any Translate again`() = runTest {
+        val database = DatabaseBindings.providesDatabase(driver)
+        database.transaction { Database.Schema.migrate(driver, 43, 103).await() }
+        driver.execute(null, "INSERT INTO translation_segment_total(id, bytes) VALUES (0, 0)", 0).await()
+        driver.execute(
+            null,
+            "INSERT INTO translation_segment(key, translation, bytes, last_used) VALUES ('old', 'A', 2, 0)",
+            0,
+        ).await()
+
+        database.transaction { Database.Schema.migrate(driver, 103, Database.Schema.version).await() }
+        val cache = TranslationCacheRepositoryImpl(database)
+        cache.putPaid(mapOf("new" to "B"), null, 10)
+        cache.put(mapOf("new" to "B"), null)
+
+        cache.paidSince(listOf("old", "new"), 1) shouldBe mapOf("new" to "B")
+        cache.renewals(StoredType.MANGA, 1) shouldBe emptyMap()
+    }
+
     // 106.sqm adds where a moved chapter was keyed beside its epoch: a chapter epoch written before keeps its value and
     // names no keyed address, so its old answers are still looked up under its own series
     @Test

@@ -176,12 +176,32 @@ class FakeEpochFiles : TranslationFilesStub() {
 class MemoryTranslationCache : TranslationCacheRepository {
     val rows = mutableMapOf<String, String>()
     private val owners = mutableMapOf<String, CachedChapter>()
+    private val paid = mutableMapOf<String, Long>()
+    val renewed = mutableMapOf<Triple<StoredType, Long, String>, Long>()
 
     override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
 
     override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) {
         rows += entries
         if (chapter != null) entries.keys.forEach { owners[it] = chapter }
+    }
+
+    override suspend fun putPaid(entries: Map<String, String>, chapter: CachedChapter?, paidAt: Long) {
+        put(entries, chapter)
+        entries.keys.forEach { paid[it] = maxOf(paid[it] ?: 0, paidAt) }
+    }
+
+    override suspend fun paidSince(keys: Collection<String>, since: Long) =
+        rows.filterKeys { it in keys && (paid[it] ?: 0) >= since }
+
+    override suspend fun renew(type: StoredType, entryId: Long, urls: Collection<String>, at: Long) =
+        urls.forEach { renewed[Triple(type, entryId, it)] = at }
+
+    override suspend fun renewals(type: StoredType, entryId: Long) =
+        renewed.filterKeys { it.first == type && it.second == entryId }.mapKeys { it.key.third }
+
+    override suspend fun endRenewals(type: StoredType, entryId: Long, urls: Collection<String>) {
+        renewed -= urls.map { Triple(type, entryId, it) }.toSet()
     }
 
     override suspend fun forget(
@@ -191,11 +211,14 @@ class MemoryTranslationCache : TranslationCacheRepository {
         val gone = keys.toSet() + owners.filterValues { it in chapters }.keys
         rows -= gone
         owners -= gone
+        paid -= gone
     }
 
     override suspend fun clear() {
         rows.clear()
         owners.clear()
+        paid.clear()
+        renewed.clear()
     }
 }
 

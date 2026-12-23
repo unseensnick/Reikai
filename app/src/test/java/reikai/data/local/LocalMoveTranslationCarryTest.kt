@@ -344,6 +344,20 @@ class LocalMoveTranslationCarryTest {
         folder.read(after, TO).orEmpty()[ChapterTranslator.legacyKey(planned, TEXT)] shouldBe "Paid for"
     }
 
+    // A chapter given Translate again is still marked where it lands, so a run there asks anew what it held before
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource("MANGA, REGROUPED", "MANGA, RENAMED", "NOVEL, ORGANIZED", "NOVEL, MEMBER_RELINKED")
+    fun `a chapter translated again stays marked where a local move takes it`(type: Type, verb: Verb) = runTest {
+        type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+        val before = chapterAt(type.storedType, 2, "B", "B/c1")
+        cache.renew(type.storedType, before.series.rawId, listOf(before.chapterUrl), 5)
+
+        verb.run(repository(), type.storedType)
+
+        val after = verb.landed(type.storedType)
+        cache.renewals(type.storedType, after.series.rawId)[after.chapterUrl] shouldBe 5
+    }
+
     // The database is the owner; the folder's copy is read only where the database has lost the chapter's row
     @ParameterizedTest(name = "{0}")
     @CsvSource("MANGA", "NOVEL")

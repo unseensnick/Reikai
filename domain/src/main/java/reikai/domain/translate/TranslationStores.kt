@@ -13,10 +13,26 @@ interface TranslationCacheRepository {
      */
     suspend fun put(entries: Map<String, String>, chapter: CachedChapter? = null)
 
+    /** [put] for answers an engine was paid for at [paidAt], new to a chapter given Translate again before then. */
+    suspend fun putPaid(entries: Map<String, String>, chapter: CachedChapter?, paidAt: Long) = put(entries, chapter)
+
+    /** Of [keys], the rows an engine was paid for at [since] or later; none in a cache that keeps no such time. */
+    suspend fun paidSince(keys: Collection<String>, since: Long): Map<String, String> = emptyMap()
+
     /** Removes [keys] and every row last stored for one of [chapters]. */
     suspend fun forget(keys: Collection<String>, chapters: Collection<CachedChapter>)
 
+    /** Clears every row, and every chapter given Translate again ([renew]). */
     suspend fun clear()
+
+    /** Marks the chapters of [type]'s series row [entryId] at [urls] as given Translate again at [at]. */
+    suspend fun renew(type: StoredType, entryId: Long, urls: Collection<String>, at: Long) = Unit
+
+    /** The chapters of the series row given Translate again, by address, each with when. */
+    suspend fun renewals(type: StoredType, entryId: Long): Map<String, Long> = emptyMap()
+
+    /** Ends Translate again for the chapters at [urls]: translated whole, or deleted. */
+    suspend fun endRenewals(type: StoredType, entryId: Long, urls: Collection<String>) = Unit
 }
 
 /** The chapter a cache row was stored for, by content type, series row and chapter row. */
