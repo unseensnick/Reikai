@@ -167,13 +167,41 @@ class TranslationSegmentsTest {
             "<p><span data-rk-src=\"0\">A</span></p><p>나</p>"
     }
 
-    // As a line in a foreign script, a symbol run or a paragraph already in the reading language comes back
-    @Test
-    fun `a stretch answered with its own words is left as it was, with no mark and no original`() {
-        val rebuilt = segments("<p><i>가</i></p><p>나</p>").rebuild(mapOf("가" to "가", "나" to "B"), "en")
+    // As a line in a foreign script, a symbol run or a paragraph already in the reading language comes back; one
+    // word split in two is an improvement, not the same words
+    @ParameterizedTest(name = "{0} answered {2}: left {3}")
+    @CsvSource(
+        "<i>a b</i>, a b, a b, true",
+        "a b, a b, ' a \u00a0b\n', true",
+        "a  b, a b, a b, true",
+        "a <b>b</b> c, a <b1>b</b1> c, a <b1>b</b1>  c, true",
+        "a <b>b</b> c, a b c, a b  c, true",
+        "a <b>b</b> c, a <b1>b</b1> c, a c <b1>b</b1>, false",
+        "alot, alot, a lot, false",
+    )
+    fun `a stretch answered with its own words is left as it was, with no mark and no original`(
+        original: String,
+        asked: String,
+        answer: String,
+        left: Boolean,
+    ) {
+        val rebuilt = segments("<p>$original</p><p>나</p>").rebuild(mapOf(asked to answer, "나" to "B"), "en")
 
-        (rebuilt.html to rebuilt.originals) shouldBe
-            ("<p><i>가</i></p><p><span data-rk-src=\"0\">B</span></p>" to listOf("나"))
+        rebuilt.html.startsWith("<p>$original</p>") shouldBe left
+        rebuilt.originals.size shouldBe if (left) 1 else 2
+        rebuilt.isMostlyTranslated shouldBe true
+    }
+
+    // A script with no spaces joins its pieces with none, which is no change of words either
+    @Test
+    fun `a long stretch whose every piece comes back is left as it was in an unspaced language`() {
+        val long = "One sentence. ".repeat(100).trim()
+        val chapter = segments("<p>$long</p>")
+
+        val rebuilt = chapter.rebuild(chapter.texts.associateWith { "$it " }, "ja")
+
+        (chapter.texts.size > 1) shouldBe true
+        (rebuilt.html to rebuilt.originals) shouldBe ("<p>$long</p>" to emptyList<String>())
     }
 
     // A chapter with no tags of its own is cut into paragraphs at blank lines, which would leave half with no original

@@ -25,19 +25,22 @@ class TranslationSegments private constructor(
 ) {
     /**
      * The chapter with every stretch whose units [translations] answers translated; one gap keeps a stretch whole. A
-     * stretch answered with its own words is left as it was, unmarked, since it has no other original to show.
+     * stretch answered with its own words, its spacing or formatting aside, is left as it was, unmarked, since it has
+     * no other original to show.
      */
     fun rebuild(translations: Map<String, String>, targetLanguage: String): Rebuilt {
         val spaced = isSpaced(targetLanguage)
         val originals = mutableListOf<String>()
         var untranslated = 0
         runs.forEach { run ->
-            if (run.pieces.all { translations[it] == it }) return@forEach
             val built = run.pieces.mapNotNull { built(it, run.tags, translations, spaced) }
             if (built.size < run.pieces.size) {
                 untranslated += run.text.length
                 return@forEach
             }
+            // By piece, since pieces are joined by the reading language's rule and not as the original had them
+            val sameWords = run.pieces.zip(built).all { (piece, nodes) -> wordsOf(plainOf(piece)) == wordsOf(nodes) }
+            if (sameWords) return@forEach
             val joined = built.flatMapIndexed { i, nodes ->
                 if (i == 0) nodes else listOf(TextNode(if (spaced) " " else "")) + nodes
             }
@@ -88,6 +91,9 @@ class TranslationSegments private constructor(
         private val letter = Regex("\\p{L}")
         private val space = Regex("\\s+")
         private val blankLine = Regex("\\n\\s*\\n")
+
+        // Unlike [space], a non-breaking or wide space too
+        private val anySpace = Regex("[\\s\\p{Z}]+")
         private val edges = setOf("br", "img", "hr")
         private val untouched = setOf("style", "script", "pre", "textarea", "code", "noscript")
         private val formatting = setOf("b", "strong", "i", "em", "u", "s", "a", "small", "mark", "sup", "sub")
@@ -111,6 +117,13 @@ class TranslationSegments private constructor(
 
         /** [text] as a segment's text is written: each run of whitespace one space, the ends trimmed. */
         fun lineOf(text: String): String = text.replace(space, " ").trim()
+
+        // [text] as its words are compared, whatever its spacing
+        private fun wordsOf(text: String) = text.replace(anySpace, " ").trim()
+
+        private fun wordsOf(nodes: List<Node>) = wordsOf(
+            nodes.joinToString("") { if (it is TextNode) it.wholeText else (it as Element).wholeText() },
+        )
 
         /** Whether [answer] answers [text] at all: a blank answer to words would erase them and stay cached. */
         fun answers(text: String, answer: String): Boolean = answer.isNotBlank() || !letter.containsMatchIn(text)
