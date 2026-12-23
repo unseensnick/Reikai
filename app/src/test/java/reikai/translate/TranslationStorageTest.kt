@@ -265,4 +265,24 @@ class TranslationStorageTest {
 
             ("k" in cache.rows) shouldBe kept
         }
+
+    // A chapter given Translate again waiting on another chapter's question for the same text reads its answer, paid
+    // for after the mark; one the other chapter only filed again from what it kept is old
+    @ParameterizedTest(name = "{0}: read {1}")
+    @CsvSource("paid, true", "filed again, false")
+    fun `an answer another chapter keeps after Translate again is new to the marked chapter only if paid`(
+        how: String,
+        read: Boolean,
+    ) = runTest {
+        val sibling = chapter.copy(chapterId = 11, chapterUrl = "/d")
+        val _ = storage.renew(listOf(chapter)) {}
+        val session = storage.session()
+
+        val _ = when (how) {
+            "paid" -> session.put(mapOf("shared" to "New"), sibling, storage.planStamp())
+            else -> session.refile(mapOf("shared" to "Old"), sibling, storage.planStamp())
+        }
+
+        ("shared" in session.get(listOf("shared"), chapter)) shouldBe read
+    }
 }

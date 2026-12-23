@@ -613,7 +613,7 @@ class ChapterTranslator(
             if (fromFile.isNotEmpty() ||
                 upgraded.isNotEmpty()
             ) {
-                session.put(fromFile + upgraded, spec.chapter, spec.stamp)
+                session.refile(fromFile + upgraded, spec.chapter, spec.stamp)
             }
             val all = cached + filed
             val own = answers(all, byKey, spec)

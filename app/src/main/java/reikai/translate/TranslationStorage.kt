@@ -206,23 +206,37 @@ class TranslationStorage(
         /**
          * Stores [entries] as [chapter]'s, while its run, planned at [stamp], [isCurrent]; false when dropped. Planned
          * before a local move carried the chapter away, and ended by nothing else, they are kept for their text alone:
-         * the user discarded nothing, and the run planned at the new address finds them free.
+         * the user discarded nothing, and the run planned at the new address finds them free. Answered after Translate
+         * again, they are new to every chapter it marked, which a run waiting on the same text reads.
          */
         suspend fun put(entries: Map<String, String>, chapter: TranslatedChapter, stamp: Long): Boolean =
-            writing.withLock {
-                when {
-                    isCurrent(chapter, stamp) -> {
-                        cache.put(entries, chapter.cached)
-                        renewing[chapter.key]?.keep(entries.keys)
-                        true
-                    }
-                    generation == since && stamp > endedAt(chapter) -> {
-                        cache.put(entries)
-                        true
-                    }
-                    else -> false
+            store(entries, chapter, stamp, paid = true)
+
+        /** [put] for answers found kept elsewhere (a file, an old key): new to no chapter Translate again marked. */
+        suspend fun refile(entries: Map<String, String>, chapter: TranslatedChapter, stamp: Long): Boolean =
+            store(entries, chapter, stamp, paid = false)
+
+        private suspend fun store(
+            entries: Map<String, String>,
+            chapter: TranslatedChapter,
+            stamp: Long,
+            paid: Boolean,
+        ) = writing.withLock {
+            val kept = when {
+                isCurrent(chapter, stamp) -> {
+                    cache.put(entries, chapter.cached)
+                    renewing[chapter.key]?.keep(entries.keys)
+                    true
                 }
+                generation == since && stamp > endedAt(chapter) -> {
+                    cache.put(entries)
+                    true
+                }
+                else -> false
             }
+            if (kept && paid) renewing.values.forEach { it.keep(entries.keys) }
+            kept
+        }
 
         /** Merges [entries] into [chapter]'s file while its run [isCurrent]. */
         suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>, stamp: Long) =

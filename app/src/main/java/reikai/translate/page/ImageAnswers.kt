@@ -68,7 +68,7 @@ internal class ImageAnswers(
     private suspend fun kept(key: String, jpeg: ByteArray, question: String): String? {
         val legacy = legacyReadKey?.let { keyOf(it, jpeg, question) }
         val found = session.get(listOfNotNull(key, legacy), chapter)
-        return found[key] ?: legacy?.let(found::get)?.also { session.put(mapOf(key to it), chapter, stamp) }
+        return found[key] ?: legacy?.let(found::get)?.also { session.refile(mapOf(key to it), chapter, stamp) }
     }
 
     private fun keyOf(readKey: String, jpeg: ByteArray, question: String) =
