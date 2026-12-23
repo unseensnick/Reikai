@@ -148,11 +148,6 @@ class ChapterTranslationServiceTest {
         }
         override suspend fun storedKeys(chapters: List<TranslatedChapter>) =
             chapters.flatMap { filed[it.chapterId].orEmpty() }.toSet()
-
-        override suspend fun unfinish(chapters: List<TranslatedChapter>): Boolean {
-            finished -= chapters.map { it.chapterId }.toSet()
-            return true
-        }
     }
 
     private val engine = Engine()
@@ -553,7 +548,7 @@ class ChapterTranslationServiceTest {
 
     // Answers are keyed by what was sent, so a run after it reads none kept before; they stay until new ones replace them
     @Test
-    fun `Translate again keeps a chapter's answers, drops its finished mark, and asks it again`() = runTest {
+    fun `Translate again keeps a chapter's answers and finished mark, and asks it again`() = runTest {
         val _ = translate()
         val finishedBefore = folder.finished.keys.toSet()
 
@@ -561,8 +556,22 @@ class ChapterTranslationServiceTest {
         val finishedAfter = folder.finished.keys.toSet()
         val _ = translate()
 
-        (finishedBefore to finishedAfter) shouldBe (setOf(chapter.id) to emptySet<Long>())
+        (finishedBefore to finishedAfter) shouldBe (setOf(chapter.id) to setOf(chapter.id))
         (engine.requests.size to folder.deleted) shouldBe (2 to emptyList<Long>())
+    }
+
+    // A paid chapter is kept until its replacement exists: Translate again with the engine failing shows what it held,
+    // while the line says the engine failed
+    @Test
+    fun `a chapter translated again shows its old translation while the engine fails, saying so`() = runTest {
+        val _ = translate()
+        service().renew(listOf(translatedChapter(novel, chapter)))
+        engine.fail = true
+
+        val after = translate()
+
+        (after.status as TranslationStatus.Original).reason shouldBe TranslationStatus.Reason.ENGINE_FAILED
+        after.content.text shouldContain "EN 가"
     }
 
     // Nothing is keyed by an epoch any more, so no verb writes one to the folder for the database to keep in step with

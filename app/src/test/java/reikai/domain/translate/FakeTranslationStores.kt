@@ -285,8 +285,6 @@ abstract class TranslationFilesStub : TranslationFiles {
 
     override suspend fun delete(chapters: List<TranslatedChapter>): Boolean = true
 
-    override suspend fun unfinish(chapters: List<TranslatedChapter>): Boolean = true
-
     override suspend fun storedKeys(chapters: List<TranslatedChapter>): Set<String> = emptySet()
 
     override suspend fun move(moves: List<Pair<TranslatedChapter, TranslatedChapter>>) = true

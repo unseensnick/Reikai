@@ -105,6 +105,7 @@ class MangaSubjectTest {
         shownFrom: String = "ja",
         source: SourceHold = SourceHold {},
         run: MangaPageTranslator.Plan.Run = run(reader, shownFrom),
+        shown: (Int, ByteArray) -> Unit = { _, _ -> },
     ) = MangaSubject(
         run,
         emptyFlow(),
@@ -112,7 +113,7 @@ class MangaSubjectTest {
         MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), PaidRequests()),
         storage::session,
         source,
-        shown = { _, _ -> },
+        shown = shown,
         failed = {},
     )
 
@@ -260,6 +261,20 @@ class MangaSubjectTest {
             ((redrawn as? PartRead.Ok)?.read?.recorded == true) shouldBe true
             ((ticked as? PartRead.Ok)?.read?.recorded == true) shouldBe false
         }
+
+    // A paid page is kept until its replacement exists: given Translate again, the page held before is shown, and the
+    // page still counts as not kept, so it is drawn anew
+    @Test
+    fun `a page held before Translate again is shown until it is drawn anew`() = runTest {
+        kept = KeptPage.of(byteArrayOf(1))
+        val _ = storage.renew(listOf(chapter), "en") {}
+        val shown = mutableListOf<List<Byte>>()
+
+        val result = subject("phone", shown = { _, bytes -> shown += bytes.toList() })
+            .kept(MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) })
+
+        (result to shown) shouldBe (null to listOf(listOf<Byte>(1)))
+    }
 
     // A page the folder cannot say it keeps is not read again, since reading it would pay for it again
     @ParameterizedTest(name = "{0}: {1}")

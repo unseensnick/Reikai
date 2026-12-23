@@ -127,15 +127,20 @@ internal class MangaSubject(
 
     override fun hold() = source.take()
 
-    override suspend fun kept(part: MangaPart): PartResult? = pages.kept(run, part, session()).fold(
-        kept = { bytes ->
-            shown(part.index, bytes)
-            PartResult.Whole(emptyMap(), plan.engine)
-        },
-        none = { null },
-        // Not told to [failed]: a part another run made is asked again only to be shown, and its result stands
-        unknown = { PartResult.Failed(ErrorCode.STORAGE_FAILED) },
-    )
+    override suspend fun kept(part: MangaPart): PartResult? {
+        val kept = pages.kept(run, part, session())
+        // Given Translate again, the page it held before is shown until it is drawn anew, and counts as no page kept
+        if (kept == KeptPage.None) pages.previous(run, part, session())?.let { shown(part.index, it) }
+        return kept.fold(
+            kept = { bytes ->
+                shown(part.index, bytes)
+                PartResult.Whole(emptyMap(), plan.engine)
+            },
+            none = { null },
+            // Not told to [failed]: a part another run made is asked again only to be shown, and its result stands
+            unknown = { PartResult.Failed(ErrorCode.STORAGE_FAILED) },
+        )
+    }
 
     override suspend fun read(parts: List<MangaPart>, gate: SpendGate): List<PartRead<PageRead>> =
         pages.read(run, parts, session(), gate, failed)

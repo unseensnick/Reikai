@@ -125,7 +125,7 @@ class ChapterTranslationService(
     suspend fun renew(chapters: List<TranslatedChapter>) {
         if (chapters.isEmpty()) return
         val reach = Reach(chapters)
-        val _ = storage.renew(chapters, planning.target()) { stop(reach) }
+        storage.renew(chapters, planning.target()) { stop(reach) }
         announce(reach)
     }
 

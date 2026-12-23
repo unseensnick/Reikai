@@ -78,19 +78,17 @@ class TranslationStorage(
     }
 
     /**
-     * Translate again for [chapters] into [to]: every run planned before keeps nothing more, [stop] is told under the same
-     * lock, and their finished marks go. Nothing is deleted: the database marks each chapter in [to], one transaction
-     * however many, and until it finishes whole into [to] or is deleted its runs read only what it was answered since
-     * (by id, [renewal]) and answers any chapter paid for since, so it asks anew for every line and page, each new
-     * answer replacing the old one as it lands. A restart keeps the mark. False when a finished mark stays.
+     * Translate again for [chapters] into [to]: every run planned before keeps nothing more, and [stop] is told under the
+     * same lock. Nothing is deleted, not even a finished mark: the database marks each chapter in [to], one transaction
+     * however many, and until it finishes whole into [to] or is deleted its runs count only what it was answered since
+     * (by id, [renewal]) and answers any chapter paid for since, so it asks anew for every line and page, while what it
+     * held before stays shown ([previous]) until each new answer replaces it. A restart keeps the mark.
      */
-    suspend fun renew(chapters: List<TranslatedChapter>, to: String, stop: () -> Unit): Boolean = writing.withLock {
+    suspend fun renew(chapters: List<TranslatedChapter>, to: String, stop: () -> Unit) = writing.withLock {
         stop()
         cache.renew(chapters.map { it.renewedIn(to) }, System.currentTimeMillis())
-        files.unfinish(chapters).also {
-            val stamp = planStamps.incrementAndGet()
-            chapters.forEach { forgotten[it.key] = stamp }
-        }
+        val stamp = planStamps.incrementAndGet()
+        chapters.forEach { forgotten[it.key] = stamp }
     }
 
     /**
@@ -206,6 +204,29 @@ class TranslationStorage(
             val file = files.read(chapter, to) ?: return null
             val paid = paidSince(file.keys, renewal)
             return file.filterKeys { key -> paid[key]?.let { it == file[key] } ?: (FILED + key in renewal.ids) }
+        }
+
+        /**
+         * What [chapter] held of [keys] before Translate again marked it in [to], cache and file, empty where it is not
+         * marked: shown until each is answered anew, never counted as answered, so a failing engine leaves it readable.
+         */
+        suspend fun previous(keys: Collection<String>, chapter: TranslatedChapter, to: String): Map<String, String> {
+            if (renewal(chapter, to) == null) return emptyMap()
+            return cache.get(keys) + files.read(chapter, to).orEmpty().filterKeys { it in keys }
+        }
+
+        /** Page [index] as [chapter] kept it before Translate again marked it in [to], as [previous] reads a line. */
+        suspend fun previousPage(
+            chapter: TranslatedChapter,
+            to: String,
+            index: Int,
+            key: String,
+            legacy: String?,
+        ): ByteArray? {
+            if (renewal(chapter, to) == null) return null
+            val bytes = { page: KeptPage -> page.fold({ it }, { null }, { null }) }
+            return bytes(files.readPage(chapter, to, index, key))
+                ?: legacy?.let { bytes(files.readPage(chapter, to, index, it)) }
         }
 
         /** Stores [entries] no chapter owns (a title), dropped after Clear translations; false when dropped. */

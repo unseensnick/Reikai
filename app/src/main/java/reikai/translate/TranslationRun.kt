@@ -109,6 +109,8 @@ sealed interface PartResult {
         override val answers: Map<String, String>,
         val reason: ChapterTranslationResult.Reason,
         override val error: ErrorCode? = null,
+        /** [ChapterTranslationResult.Original.keptShown]. */
+        val keptShown: Boolean = false,
     ) : PartResult
 
     data class Failed(val code: ErrorCode?) : PartResult {
@@ -121,7 +123,7 @@ sealed interface PartResult {
 /** A text job's result as one part's. */
 fun ChapterTranslationResult.toPart(): PartResult = when (this) {
     is ChapterTranslationResult.Translated -> PartResult.Whole(translations, engine)
-    is ChapterTranslationResult.Original -> PartResult.Partial(translations, reason, error)
+    is ChapterTranslationResult.Original -> PartResult.Partial(translations, reason, error, keptShown)
 }
 
 /**
@@ -141,7 +143,12 @@ fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTransl
     }
     val reasons = parts.mapNotNullTo(HashSet()) { (it as? PartResult.Partial)?.reason }
     val reason = SHORTFALLS.firstOrNull { it in reasons } ?: Reason.ENGINE_FAILED
-    return ChapterTranslationResult.Original(reason, answers, parts.firstNotNullOfOrNull { it.error })
+    return ChapterTranslationResult.Original(
+        reason,
+        answers,
+        parts.firstNotNullOfOrNull { it.error },
+        keptShown = parts.any { (it as? PartResult.Partial)?.keptShown == true },
+    )
 }
 
 // Settings changed and stopped say the chapter runs again; a part left partly blank outranks one the engine failed

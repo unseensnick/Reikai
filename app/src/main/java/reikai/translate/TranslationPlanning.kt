@@ -412,7 +412,7 @@ class TranslationPlanning(
 
         /** Whether what [result] found is shown: all of it once answered, or what is stored where nobody may pay. */
         fun shows(result: ChapterTranslationResult) = result is ChapterTranslationResult.Translated ||
-            (result as ChapterTranslationResult.Original).reason in SHOWN_ORIGINAL
+            (result as ChapterTranslationResult.Original).let { it.reason in SHOWN_ORIGINAL || it.keptShown }
     }
 }
 

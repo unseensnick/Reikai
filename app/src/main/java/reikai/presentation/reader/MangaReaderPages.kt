@@ -31,6 +31,7 @@ import reikai.translate.AskedChapters
 import reikai.translate.ChapterKey
 import reikai.translate.ChapterTranslationResult
 import reikai.translate.Consent
+import reikai.translate.KeptPage
 import reikai.translate.ModelsState
 import reikai.translate.PartResult
 import reikai.translate.Replan
@@ -329,7 +330,14 @@ class MangaReaderPages(
 
         // A page not kept shows why the chapter is short; a folder that cannot tell fails it, as a run would
         suspend fun serveKept(part: MangaPart, why: TranslationStatus) {
-            translator.keptPage(plan, part).fold(
+            val kept = translator.keptPage(plan, part)
+            // Given Translate again, the page it held before is shown until it is drawn anew, still counted as not kept
+            if (kept == KeptPage.None &&
+                current()
+            ) {
+                translator.previousPage(plan, part)?.let { show(id, part.index, it) }
+            }
+            kept.fold(
                 kept = { if (current()) show(id, part.index, it) },
                 none = { if (current()) short.update { it + (id to why) } },
                 unknown = { if (current()) failures.update { it + (id to TranslationPlanning.FOLDER_UNREADABLE) } },
