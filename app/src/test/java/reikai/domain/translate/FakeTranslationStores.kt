@@ -211,9 +211,18 @@ class MemoryTranslationCache : TranslationCacheRepository {
     override suspend fun isRenewed(type: StoredType, entryId: Long, url: String) =
         renewed.keys.any { it.type == type && it.entryId == entryId && it.url == url }
 
-    override suspend fun keepRenewed(type: StoredType, entryId: Long, url: String, ids: Collection<String>) =
-        renewed.keys.filter { it.type == type && it.entryId == entryId && it.url == url }
-            .forEach { renewedIds.getOrPut(it, ::mutableSetOf) += ids }
+    override suspend fun keepRenewed(
+        type: StoredType,
+        entryId: Long,
+        url: String,
+        ids: Collection<String>,
+        language: String?,
+    ) = renewed.keys
+        .filter {
+            it.type == type && it.entryId == entryId && it.url == url &&
+                (language == null || it.language == language)
+        }
+        .forEach { renewedIds.getOrPut(it, ::mutableSetOf) += ids }
 
     override suspend fun endRenewal(chapter: RenewedChapter) {
         renewed -= chapter

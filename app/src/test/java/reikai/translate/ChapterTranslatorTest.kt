@@ -632,6 +632,25 @@ class ChapterTranslatorTest {
         (result as Original).error shouldBe TranslationResult.ErrorCode.STORAGE_FAILED
     }
 
+    // Every line paid for since the mark but the file unreadable: finished now, nothing would be owed to the file, the mark
+    // would end and the file's old lines would later beat the paid ones
+    @Test
+    fun `a chapter translated again whose file cannot be read fails though every line was paid for since`() = runTest {
+        val _ = storage.renew(listOf(chapter), "en") {}
+        val planned = spec()
+        val _ = storage.session().put(
+            planned.units.associate { ChapterTranslator.unitKey(planned, it) to "New" },
+            chapter,
+            storage.planStamp(),
+        )
+        files.unreadable = true
+
+        val result = translator().translate(planned, always)
+
+        (engine.requests.size to (result as? Original)?.error) shouldBe
+            (0 to TranslationResult.ErrorCode.STORAGE_FAILED)
+    }
+
     // What it held before is shown wherever it was kept: answered by the backup engine, or under a key from before keys
     // were made from what is sent, as a chapter not opened since the upgrade holds it
     @ParameterizedTest(name = "{0}")

@@ -120,10 +120,11 @@ class TranslationStorage(
             cache.endRenewals(series.storedType, series.rawId, own.map { it.chapterUrl })
         }
 
-    // Records [ids] as answered since under every mark [chapter] has, asking first whether it has one, as most have none
-    private suspend fun keepRenewed(chapter: TranslatedChapter, ids: Collection<String>) {
+    // Records [ids] as answered since under [chapter]'s mark in [to], or every mark it has when null, asking first whether it
+    // has one, as most have none. A file's debts are its language's alone: under another, finishing one would clear them
+    private suspend fun keepRenewed(chapter: TranslatedChapter, ids: Collection<String>, to: String? = null) {
         val (type, entryId, url) = Triple(chapter.series.storedType, chapter.series.rawId, chapter.chapterUrl)
-        if (ids.isNotEmpty() && cache.isRenewed(type, entryId, url)) cache.keepRenewed(type, entryId, url, ids)
+        if (ids.isNotEmpty() && cache.isRenewed(type, entryId, url)) cache.keepRenewed(type, entryId, url, ids, to)
     }
 
     // The chapters local moves were still to carry into [owner]'s chapters at [urls], whose files are deleted with theirs,
@@ -289,8 +290,8 @@ class TranslationStorage(
                 if (isCurrent(chapter, stamp)) {
                     // Noted as owed to the file before the write and filed once it holds them, so a mark ends only once every
                     // write since landed ([endRenewal]), a failed one and one a kill cut short included
-                    keepRenewed(chapter, entries.keys.map { WRITING + it })
-                    if (files.write(chapter, to, entries)) keepRenewed(chapter, entries.keys.map { FILED + it })
+                    keepRenewed(chapter, entries.keys.map { WRITING + it }, to)
+                    if (files.write(chapter, to, entries)) keepRenewed(chapter, entries.keys.map { FILED + it }, to)
                 }
             }
 
@@ -326,7 +327,7 @@ class TranslationStorage(
             if (owed.isNotEmpty()) {
                 val rows = cache.get(owed)
                 if (rows.size < owed.size || !files.write(chapter, to, rows)) return false
-                keepRenewed(chapter, rows.keys.map { FILED + it })
+                keepRenewed(chapter, rows.keys.map { FILED + it }, to)
             }
             cache.endRenewal(marked)
             return true

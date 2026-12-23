@@ -403,7 +403,8 @@ SELECT count(*) FROM translation_renewal WHERE content_type = :contentType AND e
 keepRenewed:
 INSERT OR IGNORE INTO translation_renewed(content_type, entry_id, chapter_url, language, id)
 SELECT content_type, entry_id, chapter_url, language, :id FROM translation_renewal
-WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url;
+WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url
+    AND (:language IS NULL OR language = :language);
 
 endRenewal {
     DELETE FROM translation_renewal

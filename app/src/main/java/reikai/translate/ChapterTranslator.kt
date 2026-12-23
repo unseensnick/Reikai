@@ -525,6 +525,14 @@ class ChapterTranslator(
         val fresh = mutableMapOf<TranslationStorage.Session, MutableMap<String, String>>()
         try {
             stored.load()
+            // Given Translate again, a file that cannot be read may hold old lines that would beat the paid ones once the mark
+            // ended, as finishing with nothing known to be owed to it would
+            if (stored.previousUnreadable) {
+                return stored.original(
+                    ChapterTranslationResult.Reason.ENGINE_FAILED,
+                    TranslationResult.ErrorCode.STORAGE_FAILED,
+                )
+            }
             val missing = spec.units.filter { !stored.has(it) }
             paid.found(spec.chapter.key, spec.units.size - missing.size)
             // The folder may hold what the cache lost, so nothing is sent while it cannot be read

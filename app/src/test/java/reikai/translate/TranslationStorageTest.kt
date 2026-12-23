@@ -391,12 +391,48 @@ class TranslationStorageTest {
         cache.renewedAt(RenewedChapter(StoredType.MANGA, 1, "/c", "en")) shouldBe null
     }
 
+    // A write owed to one language's file is that language's debt alone: finishing the chapter in another neither files
+    // it there nor clears it
+    @Test
+    fun `a write owed in one language is neither filed nor cleared by finishing another`() = runTest {
+        val cache = MemoryTranslationCache()
+        val written = mutableListOf<Pair<String, Set<String>>>()
+        val files = object : TranslationFilesStub() {
+            override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+
+            override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>): Boolean {
+                written += to to entries.keys
+                return to != "fr"
+            }
+        }
+        val storage = TranslationStorage(cache, files, NoPendingCarries)
+        val _ = storage.renew(listOf(chapter), "en") {}
+        val _ = storage.renew(listOf(chapter), "fr") {}
+        val stamp = storage.planStamp()
+        val _ = storage.session().put(mapOf("k" to "Nouveau"), chapter, stamp)
+        storage.session().write(chapter, "fr", mapOf("k" to "Nouveau"), stamp)
+
+        val _ = storage.session().finish(chapter, "en", null, stamp)
+
+        (
+            written.filter { it.first == "en" } to
+                (cache.renewedAt(RenewedChapter(StoredType.MANGA, 1, "/c", "fr")) != null)
+            ) shouldBe
+            (emptyList<Pair<String, Set<String>>>() to true)
+    }
+
     // Most chapters carry no mark: what they keep records nothing, one question for the chapter rather than one per answer
     @Test
     fun `an unmarked chapter's answers record nothing as answered since a mark`() = runTest {
         var recorded = 0
         val cache = object : TranslationCacheRepository by MemoryTranslationCache() {
-            override suspend fun keepRenewed(type: StoredType, entryId: Long, url: String, ids: Collection<String>) {
+            override suspend fun keepRenewed(
+                type: StoredType,
+                entryId: Long,
+                url: String,
+                ids: Collection<String>,
+                language: String?,
+            ) {
                 recorded++
             }
         }
