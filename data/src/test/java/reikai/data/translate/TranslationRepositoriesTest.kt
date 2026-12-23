@@ -24,7 +24,6 @@ import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository.Companion.RETIRED
 import reikai.domain.translate.GlossaryTerm
-import reikai.domain.translate.Renewal
 import reikai.domain.translate.RenewedChapter
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
@@ -70,7 +69,7 @@ class TranslationRepositoriesTest {
             val gone = RenewedChapter(type, 2, "/c", "en")
             cache.renew(listOf(kept, gone), 5)
             cache.keepRenewed(type, 1, "/c", listOf("p:0"))
-            val before = cache.renewal(kept)
+            val before = cache.renewedAt(kept) to cache.renewedAmong(kept, listOf("p:0"))
 
             val row = if (type ==
                 StoredType.MANGA
@@ -81,9 +80,9 @@ class TranslationRepositoriesTest {
             }
             val _ = driver.execute(null, row, 0).await()
 
-            listOf(before, cache.renewal(kept), cache.renewal(gone)) shouldBe
-                listOf(Renewal(5, setOf("p:0")), null, null)
-            database.translationQueries.renewedIds(type.toDbValue(), 1, "/c", "en").awaitAsList() shouldBe emptyList()
+            before shouldBe (5L to setOf("p:0"))
+            listOf(cache.renewedAt(kept), cache.renewedAt(gone)) shouldBe listOf(null, null)
+            cache.renewedAmong(kept, listOf("p:0")) shouldBe emptySet()
         }
 
     @ParameterizedTest

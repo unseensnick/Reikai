@@ -28,8 +28,14 @@ interface TranslationCacheRepository {
     /** Marks [chapters] as given Translate again at [at], each in its language, with nothing answered since. */
     suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) = Unit
 
-    /** [chapter]'s mark, null where it has none; none in a cache that keeps no marks. */
-    suspend fun renewal(chapter: RenewedChapter): Renewal? = null
+    /** When [chapter] was given Translate again, null where it is not marked; none in a cache that keeps no marks. */
+    suspend fun renewedAt(chapter: RenewedChapter): Long? = null
+
+    /** Of [ids], those [chapter] was answered since its mark. */
+    suspend fun renewedAmong(chapter: RenewedChapter, ids: Collection<String>): Set<String> = emptySet()
+
+    /** Whether [type]'s series row [entryId]'s chapter at [url] is marked in any language. */
+    suspend fun isRenewed(type: StoredType, entryId: Long, url: String): Boolean = false
 
     /** Records [ids] as answered since under every mark of [type]'s series row [entryId]'s chapter at [url]. */
     suspend fun keepRenewed(type: StoredType, entryId: Long, url: String, ids: Collection<String>) = Unit
@@ -43,9 +49,6 @@ interface TranslationCacheRepository {
 
 /** A chapter's Translate again mark: its content type, series row and address, and the language translated into. */
 data class RenewedChapter(val type: StoredType, val entryId: Long, val url: String, val language: String)
-
-/** When a chapter was given Translate again ([at]), and the [ids] it was answered since. */
-data class Renewal(val at: Long, val ids: Set<String>)
 
 /** The chapter a cache row was stored for, by content type, series row and chapter row. */
 data class CachedChapter(val type: StoredType, val entryId: Long, val chapterId: Long)

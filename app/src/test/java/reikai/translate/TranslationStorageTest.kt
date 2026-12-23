@@ -15,6 +15,7 @@ import reikai.domain.local.MovedChapter
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.RenewedChapter
+import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 
 class TranslationStorageTest {
@@ -355,6 +356,22 @@ class TranslationStorageTest {
         storage.session().write(chapter, "en", mapOf("k" to "New"), stamp)
         val _ = storage.session().finish(chapter, "en", null, stamp)
 
-        (cache.renewal(RenewedChapter(StoredType.MANGA, 1, "/c", "en")) != null) shouldBe marked
+        (cache.renewedAt(RenewedChapter(StoredType.MANGA, 1, "/c", "en")) != null) shouldBe marked
+    }
+
+    // Most chapters carry no mark: what they keep records nothing, one question for the chapter rather than one per answer
+    @Test
+    fun `an unmarked chapter's answers record nothing as answered since a mark`() = runTest {
+        var recorded = 0
+        val cache = object : TranslationCacheRepository by MemoryTranslationCache() {
+            override suspend fun keepRenewed(type: StoredType, entryId: Long, url: String, ids: Collection<String>) {
+                recorded++
+            }
+        }
+        val storage = TranslationStorage(cache, files, NoPendingCarries)
+
+        val _ = storage.session().put(mapOf("a" to "A", "b" to "B"), chapter, storage.planStamp())
+
+        recorded shouldBe 0
     }
 }

@@ -312,7 +312,7 @@ class TranslationRunTest {
         val _ = runs.run(Subject(listOf("a"), inReadingLanguage = true), always)
         runCurrent()
 
-        cache.renewal(
+        cache.renewedAt(
             RenewedChapter(chapter.series.storedType, chapter.series.rawId, chapter.chapterUrl, "en"),
         ) shouldBe
             null

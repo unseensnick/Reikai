@@ -81,7 +81,7 @@ class AnswerKeysMigrationTest {
         cache.put(mapOf("new" to "B"), null)
 
         cache.paidSince(listOf("old", "new"), 1) shouldBe mapOf("new" to "B")
-        cache.renewal(RenewedChapter(StoredType.MANGA, 1, "/c", "en")) shouldBe null
+        cache.renewedAt(RenewedChapter(StoredType.MANGA, 1, "/c", "en")) shouldBe null
     }
 
     // 106.sqm adds where a moved chapter was keyed beside its epoch: a chapter epoch written before keeps its value and

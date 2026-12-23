@@ -9,7 +9,6 @@ import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
 import reikai.domain.local.PendingCarries
-import reikai.domain.translate.Renewal
 import reikai.domain.translate.RenewedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import java.util.concurrent.ConcurrentHashMap
@@ -115,17 +114,20 @@ class TranslationStorage(
         files.delete(chapters + carried)
     }
 
-    // [chapter]'s Translate again mark in [to], read from the database each time, so none read before a mark is kept over it
-    private suspend fun renewal(chapter: TranslatedChapter, to: String) = cache.renewal(chapter.renewedIn(to))
+    // When [chapter] was given Translate again in [to], read from the database each time, so none read before a mark is
+    // kept over it; what it was answered since is asked for by id, never loaded whole
+    private suspend fun renewedAt(chapter: TranslatedChapter, to: String) = cache.renewedAt(chapter.renewedIn(to))
 
     private suspend fun endRenewals(chapters: List<TranslatedChapter>) =
         chapters.groupBy { it.series }.forEach { (series, own) ->
             cache.endRenewals(series.storedType, series.rawId, own.map { it.chapterUrl })
         }
 
-    // Records [ids] as answered since under every mark [chapter] has
-    private suspend fun keepRenewed(chapter: TranslatedChapter, ids: Collection<String>) =
-        cache.keepRenewed(chapter.series.storedType, chapter.series.rawId, chapter.chapterUrl, ids)
+    // Records [ids] as answered since under every mark [chapter] has, asking first whether it has one, as most have none
+    private suspend fun keepRenewed(chapter: TranslatedChapter, ids: Collection<String>) {
+        val (type, entryId, url) = Triple(chapter.series.storedType, chapter.series.rawId, chapter.chapterUrl)
+        if (ids.isNotEmpty() && cache.isRenewed(type, entryId, url)) cache.keepRenewed(type, entryId, url, ids)
+    }
 
     // The chapters local moves were still to carry into [owner]'s chapters at [urls], whose files are deleted with theirs,
     // or a later replay would bring the deleted translation back
@@ -194,20 +196,28 @@ class TranslationStorage(
          * ([renew]) and those any chapter paid for since.
          */
         suspend fun get(keys: Collection<String>, chapter: TranslatedChapter, to: String): Map<String, String> {
-            val renewal = renewal(chapter, to) ?: return cache.get(keys)
-            return paidSince(keys, renewal)
+            val at = renewedAt(chapter, to) ?: return cache.get(keys)
+            return paidSince(keys, chapter, to, at)
         }
 
-        private suspend fun paidSince(keys: Collection<String>, renewal: Renewal) =
-            cache.paidSince(keys, renewal.at) + cache.get(keys.filter { PAID + it in renewal.ids })
+        private suspend fun paidSince(
+            keys: Collection<String>,
+            chapter: TranslatedChapter,
+            to: String,
+            at: Long,
+        ): Map<String, String> {
+            val own = cache.renewedAmong(chapter.renewedIn(to), keys.map { PAID + it }).map { it.removePrefix(PAID) }
+            return cache.paidSince(keys, at) + cache.get(own)
+        }
 
         // Given Translate again, a file entry counts only where it was filed since and no answer paid since differs, so
         // an answer paid since replaces the one filed, and a run killed before its file was written loses nothing
         suspend fun read(chapter: TranslatedChapter, to: String): Map<String, String>? {
-            val renewal = renewal(chapter, to) ?: return files.read(chapter, to)
+            val at = renewedAt(chapter, to) ?: return files.read(chapter, to)
             val file = files.read(chapter, to) ?: return null
-            val paid = paidSince(file.keys, renewal)
-            return file.filterKeys { key -> paid[key]?.let { it == file[key] } ?: (FILED + key in renewal.ids) }
+            val paid = paidSince(file.keys, chapter, to, at)
+            val filed = cache.renewedAmong(chapter.renewedIn(to), file.keys.map { FILED + it })
+            return file.filterKeys { key -> paid[key]?.let { it == file[key] } ?: (FILED + key in filed) }
         }
 
         /**
@@ -215,7 +225,7 @@ class TranslationStorage(
          * marked: shown until each is answered anew, never counted as answered, so a failing engine leaves it readable.
          */
         suspend fun previous(keys: Collection<String>, chapter: TranslatedChapter, to: String): Map<String, String>? {
-            if (renewal(chapter, to) == null) return emptyMap()
+            if (renewedAt(chapter, to) == null) return emptyMap()
             // Null while its file cannot be read, so nothing paid for passes for missing
             val file = files.read(chapter, to) ?: return null
             return cache.get(keys) + file.filterKeys { it in keys }
@@ -232,7 +242,7 @@ class TranslationStorage(
             key: String,
             legacy: String?,
         ): KeptPage {
-            if (renewal(chapter, to) == null) return KeptPage.None
+            if (renewedAt(chapter, to) == null) return KeptPage.None
             val page = files.readPage(chapter, to, index, key)
             return if (page == KeptPage.None && legacy != null) files.readPage(chapter, to, index, legacy) else page
         }
@@ -308,7 +318,7 @@ class TranslationStorage(
 
         // Ends [chapter]'s mark in [to] as it is whole again, unless its file could not take a run's answers; true when one ended
         private suspend fun endRenewal(chapter: TranslatedChapter, to: String): Boolean {
-            if (chapter.key in unfiled || renewal(chapter, to) == null) return false
+            if (chapter.key in unfiled || renewedAt(chapter, to) == null) return false
             cache.endRenewal(chapter.renewedIn(to))
             return true
         }
@@ -420,7 +430,10 @@ class TranslationStorage(
             to: String,
             id: String,
             read: suspend () -> KeptPage,
-        ): KeptPage? = renewal(chapter, to)?.let { if (id in it.ids) read() else KeptPage.None }
+        ): KeptPage? {
+            renewedAt(chapter, to) ?: return null
+            return if (cache.renewedAmong(chapter.renewedIn(to), listOf(id)).isEmpty()) KeptPage.None else read()
+        }
 
         private fun pageId(index: Int, key: String) = "$PAGE$index\u0000$key"
 

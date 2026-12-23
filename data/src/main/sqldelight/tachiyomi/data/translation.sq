@@ -387,9 +387,12 @@ renewal:
 SELECT renewed_at FROM translation_renewal
 WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url AND language = :language;
 
-renewedIds:
+renewedAmong:
 SELECT id FROM translation_renewed
-WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url AND language = :language;
+WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url AND language = :language AND id IN :ids;
+
+isRenewed:
+SELECT count(*) FROM translation_renewal WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url;
 
 -- Under every language the chapter is marked in: a key names its language, so one recorded under another is never read
 keepRenewed:

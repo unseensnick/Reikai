@@ -16,7 +16,6 @@ import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
-import reikai.domain.translate.Renewal
 import reikai.domain.translate.RenewedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.carryGlossary
@@ -54,11 +53,17 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
         chapters.forEach { queries.renew(it.type.toDbValue(), it.entryId, it.url, it.language, at).await() }
     }
 
-    override suspend fun renewal(chapter: RenewedChapter): Renewal? {
-        val (type, entryId, url, language) = chapter
-        val at = queries.renewal(type.toDbValue(), entryId, url, language).awaitAsOneOrNull() ?: return null
-        return Renewal(at, queries.renewedIds(type.toDbValue(), entryId, url, language).awaitAsList().toSet())
-    }
+    override suspend fun renewedAt(chapter: RenewedChapter): Long? =
+        queries.renewal(chapter.type.toDbValue(), chapter.entryId, chapter.url, chapter.language).awaitAsOneOrNull()
+
+    override suspend fun renewedAmong(chapter: RenewedChapter, ids: Collection<String>): Set<String> =
+        ids.chunked(MAX_VARIABLES).flatMapTo(HashSet()) {
+            queries.renewedAmong(chapter.type.toDbValue(), chapter.entryId, chapter.url, chapter.language, it)
+                .awaitAsList()
+        }
+
+    override suspend fun isRenewed(type: StoredType, entryId: Long, url: String): Boolean =
+        queries.isRenewed(type.toDbValue(), entryId, url).awaitAsOne() > 0
 
     override suspend fun keepRenewed(type: StoredType, entryId: Long, url: String, ids: Collection<String>) =
         database.transaction { ids.forEach { queries.keepRenewed(it, type.toDbValue(), entryId, url) } }
