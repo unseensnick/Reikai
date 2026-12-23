@@ -93,14 +93,18 @@ UPDATE OR IGNORE translation_chapter SET entry_id = :toOwner, chapter_url = :toU
 WHERE content_type = :contentType AND entry_id = :fromOwner AND chapter_url = :fromUrl;
 
 -- A chapter given Translate again stays so where it lands, with what it was answered since; one the new place already
--- holds keeps the mark it has
+-- holds keeps the mark it has, and with it only what it was answered since, so nothing from before counts as new
 moveTranslationRenewal {
+    UPDATE OR IGNORE translation_renewed SET entry_id = :toOwner, chapter_url = :toUrl
+    WHERE content_type = :contentType AND entry_id = :fromOwner AND chapter_url = :fromUrl AND NOT EXISTS (
+        SELECT 1 FROM translation_renewal AS held
+        WHERE held.content_type = :contentType AND held.entry_id = :toOwner AND held.chapter_url = :toUrl
+            AND held.language = translation_renewed.language
+    );
+    DELETE FROM translation_renewed WHERE content_type = :contentType AND entry_id = :fromOwner AND chapter_url = :fromUrl;
     UPDATE OR IGNORE translation_renewal SET entry_id = :toOwner, chapter_url = :toUrl
     WHERE content_type = :contentType AND entry_id = :fromOwner AND chapter_url = :fromUrl;
     DELETE FROM translation_renewal WHERE content_type = :contentType AND entry_id = :fromOwner AND chapter_url = :fromUrl;
-    UPDATE OR IGNORE translation_renewed SET entry_id = :toOwner, chapter_url = :toUrl
-    WHERE content_type = :contentType AND entry_id = :fromOwner AND chapter_url = :fromUrl;
-    DELETE FROM translation_renewed WHERE content_type = :contentType AND entry_id = :fromOwner AND chapter_url = :fromUrl;
 }
 
 moveTranslationFix:
