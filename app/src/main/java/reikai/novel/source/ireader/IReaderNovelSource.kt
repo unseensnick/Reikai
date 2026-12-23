@@ -87,13 +87,13 @@ class IReaderNovelSource(
                 NovelListing.Popular -> listings.firstOrNull()
                 NovelListing.Latest -> listings.getOrNull(1)
             }
-            listingOrFailedFetch { source.getMangaList(chosen, page).toPage() }
+            listingOrFailedFetch(page) { source.getMangaList(chosen, page).toPage() }
         }
 
     override suspend fun search(query: String, page: Int, filters: NovelFilterState?): NovelItemsPage =
         appSourceCall {
             val picked = (filters as? NovelFilterState.Filters)?.list ?: toMihonFilters(source.getFilters())
-            listingOrFailedFetch { source.getMangaList(toIReaderFilters(picked, query), page).toPage() }
+            listingOrFailedFetch(page) { source.getMangaList(toIReaderFilters(picked, query), page).toPage() }
         }
 
     override suspend fun parseNovel(novelPath: String): SourceNovel = appSourceCall {

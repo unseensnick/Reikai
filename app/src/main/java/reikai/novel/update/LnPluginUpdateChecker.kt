@@ -15,6 +15,7 @@ import reikai.novel.registry.LnRepoResult
 import reikai.novel.registry.byPluginUrl
 import reikai.novel.registry.fetchEach
 import reikai.novel.registry.listedPlugins
+import reikai.novel.registry.newestListing
 import reikai.novel.registry.unlistedRepos
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
@@ -123,7 +124,7 @@ fun findPluginUpdates(
             val listings = byId[record.pluginId].orEmpty()
             val entry = listings.byPluginUrl(url)
                 ?: if (record.repoUrl?.let { it !in unreachable } ?: unreachable.isEmpty()) {
-                    listings.maxWithOrNull { a, b -> LnPluginVersion.compare(a.version, b.version) }
+                    listings.newestListing()
                 } else {
                     undecided += record.pluginId
                     null

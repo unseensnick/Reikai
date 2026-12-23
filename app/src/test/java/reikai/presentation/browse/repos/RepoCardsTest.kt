@@ -12,6 +12,8 @@ import reikai.domain.extension.RepoStatus
 import reikai.domain.extension.toRepoStatus
 import reikai.domain.library.ContentType
 import reikai.network.RepositoryIndexTooLargeException
+import reikai.novel.registry.LnRepoInfo
+import reikai.novel.registry.LnRepoResult
 import java.io.IOException
 
 class RepoCardsTest {
@@ -40,7 +42,7 @@ class RepoCardsTest {
             listOf(STORE),
             storeStatuses = mapOf(STORE.indexUrl to RepoStatus.Reached(manga = 1, novels = 0)),
             pluginRepos = emptySet(),
-            pluginStatuses = null,
+            pluginResults = null,
             oversizedStoreMetadata = setOf(STORE.indexUrl),
         ).single().status shouldBe RepoStatus.IndexTooLarge
     }
@@ -52,14 +54,14 @@ class RepoCardsTest {
             listOf(STORE),
             storeStatuses = mapOf(STORE.indexUrl to refusal),
             pluginRepos = emptySet(),
-            pluginStatuses = null,
+            pluginResults = null,
             oversizedStoreMetadata = setOf(STORE.indexUrl),
         ).single().status shouldBe refusal
     }
 
     @Test
     fun `a repo the last fetch did not cover reads as checking`() {
-        repoCards(listOf(STORE), storeStatuses = emptyMap(), pluginRepos = emptySet(), pluginStatuses = null)
+        repoCards(listOf(STORE), storeStatuses = emptyMap(), pluginRepos = emptySet(), pluginResults = null)
             .single().status shouldBe RepoStatus.Checking
     }
 
@@ -73,6 +75,14 @@ class RepoCardsTest {
     fun `a store's own icon reaches its card and a plugin repo shows none`() {
         repoCards(listOf(STORE.copy(iconUrl = "https://example.org/icon.png")), null, setOf(LN_REPO), null)
             .map { it.iconUrl } shouldBe listOf("https://example.org/icon.png", null)
+    }
+
+    @Test
+    fun `a plugin repo's own name, website and icon reach its card`() {
+        val info = LnRepoInfo("My plugins", "https://example.org", "https://example.org/icon.png")
+
+        repoCards(emptyList(), null, setOf(LN_REPO), mapOf(LN_REPO to LnRepoResult.Reached(emptyList(), info)))
+            .single().let { LnRepoInfo(it.name, it.website, it.iconUrl) } shouldBe info
     }
 
     @Test

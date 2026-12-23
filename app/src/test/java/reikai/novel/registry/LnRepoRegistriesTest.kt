@@ -90,6 +90,55 @@ class LnRepoRegistriesTest {
     }
 
     @Test
+    fun `a repo that goes down keeps its own name and icon`() = runTest {
+        var down = false
+        val registry = LnRepoRegistries(
+            object : LnRegistryFetcher {
+                override suspend fun fetchRepo(repoJsonUrl: String) = if (down) error("HTTP 500") else listOf(ENTRY)
+                override suspend fun fetchInfo(repoJsonUrl: String) = INFO
+            },
+            prefs,
+        )
+        prefs.addedRepoUrls().set(setOf(REPO))
+        registry.results.first()
+
+        down = true
+        registry.refresh()
+
+        registry.results.first().getValue(REPO) shouldBe
+            LnRepoResult.Unreachable("HTTP 500", lastGood = listOf(ENTRY), info = INFO)
+    }
+
+    @Test
+    fun `a refresh that cannot read a repo's details keeps the ones it had`() = runTest {
+        var info: LnRepoInfo? = INFO
+        val registry = LnRepoRegistries(
+            object : LnRegistryFetcher {
+                override suspend fun fetchRepo(repoJsonUrl: String) = listOf(ENTRY)
+                override suspend fun fetchInfo(repoJsonUrl: String) = info ?: error("timeout")
+            },
+            prefs,
+        )
+        prefs.addedRepoUrls().set(setOf(REPO))
+        registry.results.first()
+
+        info = null
+        registry.refresh()
+
+        registry.results.first().getValue(REPO).info shouldBe INFO
+    }
+
+    @Test
+    fun `a repo whose own details cannot be read still lists its plugins`() = runTest {
+        val fetcher = object : LnRegistryFetcher {
+            override suspend fun fetchRepo(repoJsonUrl: String) = listOf(ENTRY)
+            override suspend fun fetchInfo(repoJsonUrl: String): LnRepoInfo = error("HTTP 404")
+        }
+
+        fetcher.read(REPO) shouldBe LnRepoResult.Reached(listOf(ENTRY))
+    }
+
+    @Test
     fun `a refresh downloads every repo again`() = runTest {
         prefs.addedRepoUrls().set(setOf(REPO, OTHER_REPO))
         registries.results.first()
@@ -138,6 +187,7 @@ class LnRepoRegistriesTest {
     }
 
     private companion object {
+        val INFO = LnRepoInfo("My plugins", iconUrl = "https://example.org/icon.png")
         const val REPO = "https://example.org/plugins.json"
         const val OTHER_REPO = "https://example.net/plugins.json"
         const val DOWN_REPO = "https://example.com/plugins.json"

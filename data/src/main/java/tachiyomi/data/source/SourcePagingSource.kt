@@ -8,9 +8,9 @@ import eu.kanade.tachiyomi.source.model.MetadataMangasPage
 import exh.metadata.metadata.RaisedSearchMetadata
 import kotlinx.coroutines.CancellationException
 import mihon.domain.manga.model.toDomainManga
+import reikai.domain.source.CATALOGUE_REFRESH_KEY
 import reikai.domain.source.CatalogueEnd
 import reikai.domain.source.CataloguePaging
-import reikai.domain.source.catalogueRefreshKey
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
@@ -103,7 +103,7 @@ abstract class BaseSourcePagingSource(
 
     // RK: the paired element type load() pages, reloading where CataloguePaging says
     override fun getRefreshKey(state: PagingState<Long, Pair<Manga, RaisedSearchMetadata?>>): Long? {
-        return state.catalogueRefreshKey()
+        return CATALOGUE_REFRESH_KEY
     }
 }
 

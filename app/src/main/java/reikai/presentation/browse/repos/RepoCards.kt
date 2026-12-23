@@ -2,12 +2,14 @@ package reikai.presentation.browse.repos
 
 import mihon.domain.extension.model.ExtensionStore
 import reikai.domain.extension.RepoStatus
-import reikai.domain.extension.repoNameFromAddress
 import reikai.domain.extension.shownSigningKey
+import reikai.domain.extension.toRepoStatus
 import reikai.domain.library.ContentType
 import reikai.domain.library.includes
 import reikai.domain.library.mixesContentTypes
 import reikai.network.RepositoryIndexTooLargeException
+import reikai.novel.registry.LnRepoResult
+import reikai.novel.registry.repoNameAndWebsite
 import java.io.IOException
 
 enum class RepoFormat { STORE, PLUGINS }
@@ -21,7 +23,7 @@ data class RepoCardUi(
     val discord: String?,
     val signingKey: String?,
     val status: RepoStatus,
-    /** The icon a store names in its index; a plugin repo's format has none. */
+    /** The icon a store names in its index, or a plugin repo in its own details. */
     val iconUrl: String? = null,
 ) {
     /** What the repo serves, as far as its last fetch showed; a plugin repo only ever serves novels. */
@@ -48,7 +50,7 @@ fun repoCards(
     stores: List<ExtensionStore>,
     storeStatuses: Map<String, RepoStatus>?,
     pluginRepos: Set<String>,
-    pluginStatuses: Map<String, RepoStatus>?,
+    pluginResults: Map<String, LnRepoResult>?,
     oversizedStoreMetadata: Set<String> = emptySet(),
 ): List<RepoCardUi> {
     val storeCards = stores.map { store ->
@@ -71,7 +73,8 @@ fun repoCards(
         )
     }
     val pluginCards = pluginRepos.map { url ->
-        val (name, website) = repoNameFromAddress(url)
+        val result = pluginResults?.get(url)
+        val (name, website) = repoNameAndWebsite(url, result?.info)
         RepoCardUi(
             address = url,
             format = RepoFormat.PLUGINS,
@@ -79,7 +82,8 @@ fun repoCards(
             website = website,
             discord = null,
             signingKey = null,
-            status = pluginStatuses?.get(url) ?: RepoStatus.Checking,
+            status = result?.toRepoStatus() ?: RepoStatus.Checking,
+            iconUrl = result?.info?.iconUrl,
         )
     }
     return (storeCards + pluginCards).sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })

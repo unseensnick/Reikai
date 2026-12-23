@@ -127,6 +127,18 @@ class NovelSourceConformanceTest {
         shouldThrow<HttpException> { failing(kind).search("query", page = 1, filters = null) }.code shouldBe 521
     }
 
+    // An app catalogue's awaitSuccess fails the call on any failed request, as manga's does.
+    @ParameterizedTest
+    @EnumSource(Kind::class, names = ["PLUGIN", "IREADER"])
+    fun `a listing and a search end at a page the site answers 404 for`(kind: Kind) = runTest {
+        val gone = failing(kind, code = 404)
+
+        listOf(
+            gone.browse(NovelListing.Popular, page = 2, filters = null),
+            gone.search("query", page = 2, filters = null),
+        ).flatMap { it.items } shouldBe emptyList()
+    }
+
     @ParameterizedTest
     @EnumSource(Kind::class)
     fun `a novel whose request failed reports the failure, not an empty chapter list`(kind: Kind) = runTest {
@@ -358,10 +370,11 @@ class NovelSourceConformanceTest {
         Kind.IREADER -> IReaderNovelSource(iReaderCatalogue(), app(Extension.Kind.IREADER))
     }
 
-    // Each kind's transport reporting a 521: the plugin host and the IReader client record it on the call,
+    // Each kind's transport reporting [code]: the plugin host and the IReader client record it on the call,
     // an app catalogue throws it from awaitSuccess. [finding] answers with one novel all the same.
-    private fun failing(kind: Kind, finding: Boolean = false): NovelSource {
+    private fun failing(kind: Kind, finding: Boolean = false, code: Int = 521): NovelSource {
         val found = if (finding) 1 else 0
+        suspend fun <T> failed(answer: () -> T): T = failed(code, answer)
         return when (kind) {
             Kind.PLUGIN -> LnPluginSource(
                 mockk<LnPluginHost> {
@@ -387,10 +400,10 @@ class NovelSourceConformanceTest {
             )
             Kind.APP -> TachiyomiNovelSource(
                 catalogue().also {
-                    coEvery { it.getPopularManga(any()) } throws HttpException(521)
-                    coEvery { it.getSearchManga(any(), any(), any()) } throws HttpException(521)
-                    coEvery { it.getMangaUpdate(any(), any(), any(), any()) } throws HttpException(521)
-                    coEvery { it.getPageList(any()) } throws HttpException(521)
+                    coEvery { it.getPopularManga(any()) } throws HttpException(code)
+                    coEvery { it.getSearchManga(any(), any(), any()) } throws HttpException(code)
+                    coEvery { it.getMangaUpdate(any(), any(), any(), any()) } throws HttpException(code)
+                    coEvery { it.getPageList(any()) } throws HttpException(code)
                 },
                 app(),
             )
@@ -398,8 +411,8 @@ class NovelSourceConformanceTest {
     }
 
     // The call's FetchFailures must be there to record into, or the source never installed it.
-    private suspend fun <T> failed(answer: () -> T): T {
-        currentCoroutineContext()[FetchFailures]!!.record(HttpException(521))
+    private suspend fun <T> failed(code: Int, answer: () -> T): T {
+        currentCoroutineContext()[FetchFailures]!!.record(HttpException(code))
         return answer()
     }
 

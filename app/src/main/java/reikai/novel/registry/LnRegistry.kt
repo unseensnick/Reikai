@@ -2,8 +2,11 @@ package reikai.novel.registry
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import reikai.domain.extension.repoNameFromAddress
 import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.novel.install.canonicalizePluginUrl
+import reikai.novel.update.LnPluginVersion
 
 /**
  * One entry from an lnreader plugin registry's `plugins.min.json` (or `plugins.json`). The user pastes
@@ -28,9 +31,27 @@ data class LnRegistryEntry(
     val customCSS: String? = null,
 )
 
+/** What a repo says about itself in the optional `repo.json` beside its plugin list, which LNReader's format lacks. */
+@Serializable
+data class LnRepoInfo(
+    val name: String,
+    val website: String? = null,
+    val iconUrl: String? = null,
+)
+
+/** A repo's name and website: its own where it gives them, else what its address says. */
+fun repoNameAndWebsite(repoUrl: String, info: LnRepoInfo?): Pair<String, String?> {
+    val (name, website) = repoNameFromAddress(repoUrl)
+    return (info?.name ?: name) to (info?.website ?: website)
+}
+
 /** The entry whose script is [canonicalUrl], compared canonical to canonical, as every plugin lookup compares them. */
 fun List<LnRegistryEntry>.byPluginUrl(canonicalUrl: String): LnRegistryEntry? =
     firstOrNull { canonicalizePluginUrl(it.url) == canonicalUrl }
+
+/** The highest version of one plugin's [this] listings, a tie going to the earlier repo; null when there are none. */
+fun List<LnRegistryEntry>.newestListing(): LnRegistryEntry? =
+    maxWithOrNull { a, b -> LnPluginVersion.compare(a.version, b.version) }
 
 /** The record an install from this entry stores, so a later load knows its icon, language and stylesheet. */
 fun LnRegistryEntry.toMetadata() = LnInstalledPluginMetadata(
@@ -59,4 +80,13 @@ object LnRegistry {
      */
     fun parse(jsonText: String): List<LnRegistryEntry> =
         json.decodeFromString(jsonText)
+
+    /** Reads a `repo.json`, dropping a blank name and any link that is not a web address. */
+    fun parseInfo(jsonText: String): LnRepoInfo? {
+        val info = json.decodeFromString<LnRepoInfo>(jsonText)
+        return info.takeIf { it.name.isNotBlank() }?.copy(
+            website = info.website?.takeIf { it.toHttpUrlOrNull() != null },
+            iconUrl = info.iconUrl?.takeIf { it.toHttpUrlOrNull() != null },
+        )
+    }
 }

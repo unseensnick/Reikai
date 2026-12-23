@@ -6,6 +6,7 @@ import io.mockk.mockk
 import org.junit.jupiter.api.Test
 import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.novel.registry.LnRegistryEntry
+import reikai.novel.registry.LnRepoInfo
 import reikai.novel.registry.LnRepoResult
 import reikai.novel.source.NovelSource
 
@@ -48,6 +49,13 @@ class NovelPluginDetailsTest {
         val details = novelPluginDetails(plugin, installed, mapOf(GITHUB_REPO to listing(SCRIPT)), isIncognito = false)
         (details.repoName to details.repoWebsite) shouldBe
             ("LNReader" to "https://github.com/LNReader/lnreader-plugins")
+    }
+
+    @Test
+    fun `a repo that names itself shows that name, linking to its address when it gives no website`() {
+        val repos = mapOf(REPO to listing(SCRIPT).copy(info = LnRepoInfo("My plugins")))
+        val details = novelPluginDetails(plugin, installed, repos, isIncognito = false)
+        (details.repoName to details.repoWebsite) shouldBe ("My plugins" to "https://repo.example")
     }
 
     @Test
