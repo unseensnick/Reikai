@@ -2,6 +2,10 @@ package reikai.translate.page.image
 
 import kotlin.math.abs
 
+// A detected line, which holds a glyph's core alone, out to the whole glyph
+private fun Box.toWholeGlyph(width: Int, height: Int) =
+    grown((0.35f * minOf(this.width, this.height)).toInt() + 4, within = Box(0, 0, width, height))
+
 /**
  * Text to read as one, a bubble's or a caption's: its box, its own lines' boxes, and the detected [bubble] it is in,
  * null for text the bubble detector found no bubble round. [paper] is the walled light paper the rest sits on, if any,
@@ -26,7 +30,7 @@ data class TextBlock(
     fun crops(width: Int, height: Int): List<Box> {
         if (lines.isEmpty()) return emptyList()
         val grown = Box.inReadingOrder(lines).map {
-            it.grown((0.35f * minOf(it.width, it.height)).toInt() + 4, within = Box(0, 0, width, height))
+            it.toWholeGlyph(width, height)
         }
         val sizes = lines.map { minOf(it.width, it.height) }
         if (lines.size > MAX_LINES_TOGETHER || sizes.max() > 1.4f * sizes.min()) return grown
@@ -247,7 +251,7 @@ object TextBlocks {
         val ink =
             coreOf(
                 allLines.map {
-                    it.grown((0.35f * minOf(it.width, it.height)).toInt() + 4, within = Box(0, 0, width, height))
+                    it.toWholeGlyph(width, height)
                 },
                 width,
                 height,

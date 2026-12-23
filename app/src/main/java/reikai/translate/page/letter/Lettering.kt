@@ -30,7 +30,12 @@ data class LetterLine(
     val caption: Boolean = false,
 ) {
     /** The outline's width, a little under an eighth of the size, as the spike drew it. */
-    val outline: Int get() = if (outlined || light) maxOf(2, size / 8) else 0
+    val outline: Int get() = if (outlined || light) outlineAt(size) else 0
+
+    companion object {
+        /** The outline's width on a line of [size]. */
+        fun outlineAt(size: Int) = maxOf(2, size / 8)
+    }
 }
 
 /**
@@ -188,14 +193,13 @@ class Lettering(private val measure: Measure, private val captionMeasure: Measur
         fun boxOf(bubble: Int): Box? = boxes.getOrNull(bubble)
     }
 
-    private fun plan(i: Int, letters: List<Letter>, page: Page): Plan? {
+    private fun plan(i: Int, letters: List<Letter>, page: Page): Plan {
         val l = letters[i]
-        val shape = if (l.bubble != 0) splitShape(i, letters, page) ?: return null else null
-        var (area, centreY) = if (shape != null) {
-            shapeArea(shape, margin(shape) ?: return null, page, l.centreX) ?: return null
-        } else {
-            captionArea(l.textBox)
-        }
+        val cut = if (l.bubble != 0) splitShape(i, letters, page) else null
+        val inside = cut?.let { s -> margin(s)?.let { shapeArea(s, it, page, l.centreX) } }
+        // Its original is erased, so a bubble with no room inside its margin is lettered on its own box, as a caption is
+        val shape = cut.takeIf { inside != null }
+        var (area, centreY) = inside ?: captionArea(l.textBox)
         var (one, fit) = fits(l, area, centreY)
         // A drawing kept in the bubble, or a joined neighbour's strip, can narrow its middle: lettering there under most
         // of the original's size, or opening on a lone word over a far wider line, goes where it letters best

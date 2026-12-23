@@ -117,7 +117,7 @@ object ShapeOps {
             val from = maxOf(r - dx, 0) - r
             val to = minOf(r + dx + 1, k) - r
             // The row's window, columns from..to-1 relative to the pixel; rows of equal width share one pass
-            val across = runs.getOrPut(from to to) { window(mask, width, height, from, to) }
+            val across = runs.getOrPut(from to to) { MaskOps.dilateRows(mask, width, height, from, to) }
             for (y in 0 until height) {
                 val sy = y + dy
                 if (sy < 0 || sy >= height) continue
@@ -211,21 +211,6 @@ object ShapeOps {
         val low = floor(at).toInt()
         val high = minOf(low + 1, sorted.size - 1)
         return sorted[low] + (at - low) * (sorted[high] - sorted[low])
-    }
-
-    private fun window(mask: BooleanArray, width: Int, height: Int, from: Int, to: Int): BooleanArray {
-        val out = BooleanArray(mask.size)
-        val counts = IntArray(width + 1)
-        for (y in 0 until height) {
-            val row = y * width
-            for (x in 0 until width) counts[x + 1] = counts[x] + if (mask[row + x]) 1 else 0
-            for (x in 0 until width) {
-                val lo = (x + from).coerceIn(0, width)
-                val hi = (x + to).coerceIn(0, width)
-                out[row + x] = lo < hi && counts[hi] - counts[lo] > 0
-            }
-        }
-        return out
     }
 
     private fun complement(mask: BooleanArray) = BooleanArray(mask.size) { !mask[it] }

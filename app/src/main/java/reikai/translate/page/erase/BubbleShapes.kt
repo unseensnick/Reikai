@@ -126,20 +126,12 @@ class BubbleShapes(
         if (g(seed) < minBrightness) return Mask.empty(width, height)
         val level = maxOf(DARKEST_PAPER, g(seed) - spread)
         fun isText(k: Int) = text[(win.top + k / w) * width + win.left + k % w]
-        val reach = BooleanArray(w * h)
-        fill(w, h, reach, intArrayOf(seed)) { g(it) >= level }
+        val light = MaskOps.components(Mask.page(w, h, BooleanArray(w * h) { g(it) >= level }), eight = false)
+        val own = light.label(seed)
+        val reach = BooleanArray(w * h) { light.label(it) == own }
         val inside = if (bubble) sealed(reach, w, h, ::isText) else reach
         // What the window's edge reaches round the paper is outside; everything else, the lettering included, is in
-        val outside = BooleanArray(w * h)
-        val edge = IntArray(2 * (w + h))
-        var n = 0
-        for (k in 0 until w * h) {
-            val ex = k % w
-            val ey = k / w
-            if ((ex == 0 || ey == 0 || ex == w - 1 || ey == h - 1) && !inside[k]) edge[n++] = k
-        }
-        fill(w, h, outside, edge.copyOf(n)) { !inside[it] }
-        val shape = BooleanArray(w * h) { !outside[it] }
+        val shape = ShapeOps.fillHoles(Mask.page(w, h, inside)).toPage()
         // A drawing in the bubble (a small figure, an icon) is a hole that holds no text, a quarter of the bubble's shorter
         // side or more each way, far larger than a glyph the text detector missed: left out, it is kept and lettered round
         if (bubble) {
@@ -198,31 +190,6 @@ class BubbleShapes(
         val out = near(true)
         val kept = near(false)
         return BooleanArray(w * h) { reach[it] && !(out[it] && !kept[it]) }
-    }
-
-    // Marks every pixel 4-joined to [seeds] that [joins] takes, on a [w] by [h] window
-    private fun fill(w: Int, h: Int, marked: BooleanArray, seeds: IntArray, joins: (Int) -> Boolean) {
-        val stack = IntArray(w * h)
-        var n = 0
-        for (s in seeds) {
-            marked[s] = true
-            stack[n++] = s
-        }
-        fun visit(next: Int) {
-            if (!marked[next] && joins(next)) {
-                marked[next] = true
-                stack[n++] = next
-            }
-        }
-        while (n > 0) {
-            val k = stack[--n]
-            val kx = k % w
-            val ky = k / w
-            if (kx > 0) visit(k - 1)
-            if (kx < w - 1) visit(k + 1)
-            if (ky > 0) visit(k - w)
-            if (ky < h - 1) visit(k + w)
-        }
     }
 
     private companion object {

@@ -45,6 +45,33 @@ class LetteringTest {
         lines.count { it.top + it.size * 1.12 > caption.textBox.top - 6 } shouldBe 0
     }
 
+    /** Its original is already erased, so English left out here would leave a blank bubble on a page kept as whole. */
+    @ParameterizedTest(name = "a shape {0} px high")
+    @CsvSource("0", "3", "200")
+    fun `a bubble's English is lettered even where its shape leaves no room for it`(high: Int) {
+        val labels = IntArray(size * size) {
+            if (it / size in 200 until 200 + high &&
+                it % size in 100 until 300
+            ) {
+                1
+            } else {
+                0
+            }
+        }
+        val letter = Letter("Hello there", Box(150, 190, 250, 210), 200.0, 200.0, 1, 0, 20.0)
+
+        val lines = lettering.lay(
+            listOf(letter),
+            labels,
+            BooleanArray(size * size),
+            IntArray(size * size) { 255 },
+            size,
+            size,
+        )
+
+        lines.joinToString(" ") { it.text } shouldBe "Hello there"
+    }
+
     // Two parts of one caption on the art laid onto each other, one upright and one lying: lettered as one, in the
     // reading order every stage takes (Box.inReadingOrder): columns right to left as half of them stand upright, so
     // the lying part, further right, goes first though it starts lower
