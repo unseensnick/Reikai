@@ -9,6 +9,8 @@ import io.mockk.mockk
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -147,7 +149,13 @@ class TranslationActionsTest {
 
     private fun masked(flags: Long, set: Long, mask: Long) = (flags and mask.inv()) or (set and mask)
 
+    // How often a tap gave the engines' failed models another try
+    private var retried = 0
     private val engines = object : EngineSelection {
+        override fun retryModels() {
+            retried++
+        }
+
         override fun selected() = engine
 
         override fun backup() = backup
@@ -359,7 +367,7 @@ class TranslationActionsTest {
 
     @ParameterizedTest(name = "{0}, again {1}")
     @CsvSource("NOVELS, true", "NOVELS, false", "MANGA, true", "MANGA, false")
-    fun `a details page's Translate again renews the chapter before queuing it, its Translate only queues it`(
+    fun `a details page's Translate again renews the chapter and queues it, its Translate only queues it`(
         type: StoredType,
         again: Boolean,
     ) = scope.runTest {
@@ -392,9 +400,17 @@ class TranslationActionsTest {
     // Retranslate this series follows Translate again: every chapter of the series renewed, nothing deleted or queued
     @ParameterizedTest(name = "{0}")
     @EnumSource(StoredType::class)
-    fun `Retranslate renews every chapter of the series, deleting and queuing nothing`(type: StoredType) =
+    fun `Retranslate renews every chapter of the series at once, deleting and queuing nothing`(type: StoredType) =
         scope.runTest {
+            val replans = mutableListOf<Replan>()
+            backgroundScope.launch { service.replans.toList(replans) }
+            runCurrent()
+
             actions().retranslate(EntryId.of(type, 2))
+            runCurrent()
+
+            // Once for the whole series, so an open reader draws again once
+            replans shouldBe listOf(Replan.Ended(setOf(ChapterKey(type, 40), ChapterKey(type, 42))))
 
             cache.renewed.keys shouldBe
                 setOf(RenewedChapter(type, 2, "/c40", "en"), RenewedChapter(type, 2, "/c42", "en"))
@@ -464,6 +480,8 @@ class TranslationActionsTest {
         advanceUntilIdle()
 
         queued() shouldBe listOf(Queued(EntryId.of(type, seriesId), 10, 10, agreed = null)).filter { queued }
+        // A download finishing is no tap, which alone gives a failed model another try
+        retried shouldBe 0
     }
 
     @Test

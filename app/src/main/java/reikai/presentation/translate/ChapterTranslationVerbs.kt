@@ -36,8 +36,8 @@ class ChapterTranslationVerbs<C>(
     /** Above how many chapters a Translate asks first even where nothing charges; 0 never. */
     private val askAbove: () -> Int,
     /**
-     * Queues the chapters, deleting their translations first when again, agreeing to pay the engine named, null when
-     * none was asked about; how many were added.
+     * Queues the chapters, to be asked anew when again, agreeing to pay the engine named, null when none was asked
+     * about; how many were added.
      */
     private val queue: suspend (chapters: List<C>, again: Boolean, agreed: Payees?) -> Int,
     /** Deletes the chapters' translations; false when a file could not be deleted. */
@@ -58,8 +58,9 @@ class ChapterTranslationVerbs<C>(
         field = MutableStateFlow<Ask<C>?>(null)
 
     /**
-     * Queues [chapters], deleting their translations first when [again]; [left] more were picked but cannot be queued
-     * (a manga chapter not downloaded, whose pages the queue reads from its download), which the snackbar counts.
+     * Queues [chapters], to be asked anew when [again], their old answers kept until then; [left] more were picked but
+     * cannot be queued (a manga chapter not downloaded, whose pages the queue reads from its download), which the
+     * snackbar counts.
      */
     fun translate(chapters: List<C>, again: Boolean, left: Int = 0) {
         clearSelection()

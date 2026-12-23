@@ -228,11 +228,13 @@ class TranslationRepositoriesTest {
             // A row already there is marked too, not only a new one
             settings.setPrompt(type, 1, "p")
             settings.setPrompt(other, 1, "p")
+            settings.setPrompt(type, 2, "p")
 
             settings.setFolderBehind(type, 1, true)
 
             settings.isFolderBehind(type, 1) shouldBe true
-            settings.foldersBehind(type, listOf(1L)) shouldBe setOf(1L)
+            settings.foldersBehind(type, listOf(1L, 2L)) shouldBe setOf(1L)
+            settings.isFolderBehind(type, 2) shouldBe false
             settings.isFolderBehind(other, 1) shouldBe false
             settings.foldersBehind(other, listOf(1L)) shouldBe emptySet()
 
