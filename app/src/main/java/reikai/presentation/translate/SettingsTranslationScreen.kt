@@ -64,6 +64,8 @@ import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.engine.shownAddress
+import reikai.translate.engine.wordsOf
 import reikai.translate.page.ImageCheck
 import reikai.translate.page.RegionKind
 import tachiyomi.core.common.i18n.stringResource
@@ -438,7 +440,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                 } catch (e: TranslationFailure) {
                     "${reasons.getValue(e.code)}\n${e.message}"
                 } catch (e: Exception) {
-                    "${reasons.getValue(ErrorCode.UNKNOWN)}\n${e.message ?: e.javaClass.simpleName}"
+                    "${reasons.getValue(ErrorCode.UNKNOWN)}\n${engine.wordsOf(e)}"
                 }
                 withUIContext {
                     result = answer
@@ -555,15 +557,16 @@ data object SettingsTranslationScreen : SearchableSettings {
         )
         is EngineSetting.Address -> {
             val address by preference.collectAsState()
+            val shown = if (address == default) address else shownAddress(address)
             Preference.PreferenceItem.EditTextPreference(
                 preference = preference,
                 title = stringResource(MR.strings.pref_translation_server_address),
                 subtitle = when {
                     address.isBlank() -> defaultOf(default).escaped()
-                    hidden -> stringResource(MR.strings.translation_set)
-                    else -> address.escaped()
+                    shown == null -> stringResource(MR.strings.translation_set)
+                    else -> shown.escaped()
                 },
-                isSecret = hidden,
+                isSecret = masked || (address.isNotBlank() && address.removeSuffix("/") != shown?.removeSuffix("/")),
                 canClear = true,
             )
         }

@@ -24,6 +24,7 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.engine.AiEngine
 import reikai.translate.engine.CustomHttpEngine
 import reikai.translate.engine.DeepLEngine
 import reikai.translate.engine.LibreTranslateEngine
@@ -75,7 +76,7 @@ class SettingsTranslationSecretsTest(private val case: Case) {
         val shown: String,
         val engine: (TranslationPreferences) -> TranslationEngine,
     ) {
-        override fun toString() = row
+        override fun toString() = "$row shown as $shown, masked $masked"
     }
 
     companion object {
@@ -96,23 +97,35 @@ class SettingsTranslationSecretsTest(private val case: Case) {
                 it.customHttpTemplate().set("""{"q": {text}, "pass": "abcd-1234-wxyz"}""")
                 CustomHttpEngine(http, it)
             },
-            Case("Server address", masked = true, shown = "Set") {
+            Case("Server address", masked = true, shown = "https://mt.example") {
                 it.customHttpUrl().set("https://mt.example/abcd-1234-wxyz/translate")
                 CustomHttpEngine(http, it)
             },
-            Case("Server address", masked = true, shown = "Set") {
-                it.libreTranslateUrl().set("https://mt.example?api_key=abcd-1234-wxyz")
-                LibreTranslateEngine(http, it)
+            Case("Server address", masked = true, shown = "https://api.openai.com") {
+                it.aiBaseUrl("OPENAI").set("https://api.openai.com/abcd-1234-wxyz")
+                AiEngine(http, it)
             },
-            Case("Server address", masked = false, shown = "https://mt.example") {
-                it.libreTranslateUrl().set("https://mt.example")
-                LibreTranslateEngine(http, it)
+            Case("Server address", masked = false, shown = "https://api.openai.com/v1") {
+                it.aiBaseUrl("OPENAI").set("https://api.openai.com/v1")
+                AiEngine(http, it)
             },
+            libre("https://mt.example?api_key=abcd-1234-wxyz", masked = true, shown = "https://mt.example"),
+            libre("https://user:abcd-1234-wxyz@mt.example:8443", masked = true, shown = "https://mt.example:8443"),
+            libre("https://mt.example/#abcd-1234-wxyz", masked = true, shown = "https://mt.example"),
+            libre("user:abcd-1234-wxyz@mt.example", masked = true, shown = "Set"),
+            libre("mt.example/v1?api_key=abcd-1234-wxyz", masked = true, shown = "Set"),
+            libre("https://mt.example/", masked = false, shown = "https://mt.example"),
+            libre("http://192.168.1.20:5000", masked = false, shown = "http://192.168.1.20:5000"),
             Case("Translations in the answer", masked = false, shown = "data.text") {
                 it.customHttpPath().set("data.text")
                 CustomHttpEngine(http, it)
             },
         ).map { arrayOf<Any>(it) }
+
+        private fun libre(address: String, masked: Boolean, shown: String) = Case("Server address", masked, shown) {
+            it.libreTranslateUrl().set(address)
+            LibreTranslateEngine(http, it)
+        }
     }
 }
 

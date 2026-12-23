@@ -56,7 +56,7 @@ abstract class NetworkTranslationEngine(protected val http: TranslationHttp) : T
             TranslationResult.Error(e.message.orEmpty(), e.code)
         } catch (e: IllegalArgumentException) {
             // A SerializationException too, which is one
-            TranslationResult.Error(e.message.orEmpty(), ErrorCode.BAD_ANSWER)
+            TranslationResult.Error(wordsOf(e), ErrorCode.BAD_ANSWER)
         }
     }
 

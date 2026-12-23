@@ -3,6 +3,8 @@
 package reikai.translate.engine
 
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import okhttp3.Interceptor
@@ -18,6 +20,9 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.translate.TranslationPreferences
+import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
 import kotlin.coroutines.EmptyCoroutineContext
@@ -145,6 +150,65 @@ class TranslationHttpTest {
 
         requests shouldBe sent
         (outcome.exceptionOrNull() as? Stopped)?.notAgreed shouldBe refused.takeIf { it }
+    }
+
+    // The Settings check row and the models picker show an engine's own words, which can quote where it was asked
+    @ParameterizedTest(name = "{0}, answered {1}")
+    @CsvSource(
+        "https://mt.example/sk-secret/v1, 404: no route /sk-secret/v1",
+        "https://mt.example?sk=sk-secret, 400: sk-secret is not a key",
+        "https://mt.example?sk-abcdef, 400: sk-abcdef is not a parameter",
+        "https://user:sk-secret@mt.example, 400: for user:sk-secret",
+        "https://mt.example/sk%2Dsecret, 404: no route /sk-secret",
+        "https://mt.example/sk-secret%2F, 404: at %2Fsk-secret%252F",
+        "https://mt.example/sk-secret, 200: [sk-secret",
+        "https://mt.example/sk-secret, 400: LONGsk-secret",
+        "https://mt.example/sk-secret, 200: CUTsk-secretLONG",
+    )
+    fun `a failure never quotes what the address asked holds beyond its host`(address: String, answer: String) =
+        runTest {
+            val (code, body) = answer.split(": ")
+            val engine =
+                libreAnswering(
+                    address,
+                    code.toInt(),
+                    body.replace("LONG", "x".repeat(292)).replace("CUT", "x".repeat(26)),
+                )
+
+            val failure = engine.translate(TranslationRequest(listOf("a"), "ko", "en")) as TranslationResult.Error
+
+            failure.message shouldNotContain "sk-"
+        }
+
+    @Test
+    fun `a failure keeps the server's words where they quote no address`() = runTest {
+        val engine = libreAnswering("https://mt.example/v1", 400, "The model is not loaded at mt.example")
+
+        val failure = engine.translate(TranslationRequest(listOf("a"), "ko", "en")) as TranslationResult.Error
+
+        failure.message shouldBe "HTTP 400: The model is not loaded at mt.example"
+    }
+
+    // OkHttp refuses such an address with a message quoting it
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["sk-secret", "user:sk-secret@mt.example", "mt.example/v1?api_key=sk-secret"])
+    fun `listing the models of an address no request can be sent to never quotes it`(address: String) = runTest {
+        val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { aiBaseUrl("OPENAI").set(address) }
+        val engine = AiEngine(TranslationHttp(OkHttpClient(), { Duration.ZERO }), preferences)
+
+        val failure = runCatching { engine.models() }.exceptionOrNull()
+
+        (failure is TranslationFailure) shouldBe true
+        failure!!.message!! shouldNotContain "sk-"
+    }
+
+    private fun TestScope.libreAnswering(address: String, code: Int, body: String): LibreTranslateEngine {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("")
+                .body(body.toResponseBody()).build()
+        }.build()
+        val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { libreTranslateUrl().set(address) }
+        return LibreTranslateEngine(TranslationHttp(client, { Duration.ZERO }, testScheduler.timeSource), preferences)
     }
 
     @ParameterizedTest(name = "{0}")

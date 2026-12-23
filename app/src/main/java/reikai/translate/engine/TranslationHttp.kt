@@ -85,14 +85,19 @@ class TranslationHttp(
                     }
                 }
             } catch (e: IOException) {
-                throw TranslationFailure(e.message ?: "Network error", ErrorCode.NETWORK_ERROR)
+                throw TranslationFailure(
+                    engine.withoutTyped(e.message ?: "Network error"),
+                    ErrorCode.NETWORK_ERROR,
+                )
             }
             if (code in 200..299) return body
             val error = errorOf(code)
             val asked = retryAfter?.trim()?.toLongOrNull()?.seconds
             // A server asking for longer than a minute will not clear by the next try: failing now spares the wait
             if (attempt >= RETRIES || (code != 429 && code < 500) || (asked != null && asked > MAX_RETRY_AFTER)) {
-                throw TranslationFailure(listOfNotNull("HTTP $code", serverMessage(body)).joinToString(": "), error)
+                // Cut only once clean, or a key across the cut would leave its start
+                val reason = serverMessage(body)?.let(engine::withoutTyped)?.take(MESSAGE_LENGTH)
+                throw TranslationFailure(listOfNotNull("HTTP $code", reason).joinToString(": "), error)
             }
             delay(maxOf(BACKOFF * (1 shl attempt), asked ?: Duration.ZERO))
             attempt++
@@ -131,7 +136,7 @@ class TranslationHttp(
             val error = json?.get("error")
             val field = (error as? JsonObject)?.get("message") ?: error ?: json?.get("message") ?: json?.get("detail")
             val text = (field as? JsonPrimitive)?.contentOrNull ?: body.takeIf { json == null && '<' !in it }
-            return text?.trim()?.take(MESSAGE_LENGTH)?.ifBlank { null }
+            return text?.trim()?.ifBlank { null }
         }
 
         fun errorOf(status: Int): ErrorCode = when (status) {

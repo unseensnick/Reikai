@@ -20,7 +20,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.domain.translate.CHARACTER_KIND
 import reikai.domain.translate.GlossaryTerm
@@ -92,7 +91,8 @@ class AiEngine(
     override val credentials get() = endpoint().let {
         Credentials(
             key = it.apiKey,
-            address = it.baseUrl,
+            // As typed, since a preset's own address holds nothing to keep off the screen
+            address = preferences.aiBaseUrl(preset.name).get(),
             declared = preset == AiPreset.CUSTOM && preferences.aiCharges(preset.name).get(),
         )
     }
@@ -125,7 +125,7 @@ class AiEngine(
 
     /** A preset's address, key and model, read together so a key always goes to its own preset's address. */
     private class Endpoint(val baseUrl: String, val apiKey: String, val model: String) {
-        fun request(path: String) = Request.Builder().url("$baseUrl/$path").apply {
+        fun request(path: String) = requestTo("$baseUrl/$path").apply {
             apiKey.takeIf { it.isNotBlank() }?.let { userHeader("Authorization", "Bearer $it") }
         }
     }
