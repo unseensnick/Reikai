@@ -205,6 +205,9 @@ class MemoryTranslationCache : TranslationCacheRepository {
     override suspend fun renewedAmong(chapter: RenewedChapter, ids: Collection<String>) =
         renewedIds[chapter].orEmpty().filterTo(HashSet()) { it in ids }
 
+    override suspend fun renewedWith(chapter: RenewedChapter, prefix: String) =
+        renewedIds[chapter].orEmpty().filterTo(HashSet()) { it.startsWith(prefix) }
+
     override suspend fun isRenewed(type: StoredType, entryId: Long, url: String) =
         renewed.keys.any { it.type == type && it.entryId == entryId && it.url == url }
 

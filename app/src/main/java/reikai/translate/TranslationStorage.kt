@@ -45,9 +45,6 @@ class TranslationStorage(
     // address, by its owner and chapter address
     private val forgotten = ConcurrentHashMap<Any, Long>()
 
-    // Chapters whose units file could not take what a run filed: a Translate again mark of theirs outlasts their finish
-    private val unfiled: MutableSet<ChapterKey> = ConcurrentHashMap.newKeySet()
-
     fun session() = current
 
     /**
@@ -182,6 +179,7 @@ class TranslationStorage(
         const val FILED = "f:"
         const val PAGE = "p:"
         const val RECORD = "r:"
+        const val WRITING = "w:"
     }
 
     inner class Session internal constructor(private val since: Int) {
@@ -289,14 +287,10 @@ class TranslationStorage(
         suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>, stamp: Long) =
             writing.withLock {
                 if (isCurrent(chapter, stamp)) {
-                    // Filed only once the file holds them, and the mark kept while it does not, or the file's old entries
-                    // would beat the answers paid since once the mark ended
-                    if (files.write(chapter, to, entries)) {
-                        unfiled -= chapter.key
-                        keepRenewed(chapter, entries.keys.map { FILED + it })
-                    } else {
-                        unfiled += chapter.key
-                    }
+                    // Noted as owed to the file before the write and filed once it holds them, so a mark ends only once every
+                    // write since landed ([endRenewal]), a failed one and one a kill cut short included
+                    keepRenewed(chapter, entries.keys.map { WRITING + it })
+                    if (files.write(chapter, to, entries)) keepRenewed(chapter, entries.keys.map { FILED + it })
                 }
             }
 
@@ -316,10 +310,25 @@ class TranslationStorage(
         suspend fun endRenewal(chapter: TranslatedChapter, to: String, stamp: Long): Boolean =
             writing.withLock { isCurrent(chapter, stamp) && endRenewal(chapter, to) }
 
-        // Ends [chapter]'s mark in [to] as it is whole again, unless its file could not take a run's answers; true when one ended
+        /**
+         * Ends [chapter]'s mark in [to] as it is whole again, true when one ended. Only once every answer a run since wrote
+         * to its units file, its own and another chapter's it read, is there: one not filed yet (the write failed, a kill cut
+         * it short, or its name's write or another page's landed after) is filed from the cache first, or the file's old
+         * lines would beat it once the mark ended. Kept while one cannot be filed, or the cache lost it, so the next run tries
+         * again. Held in the database, so a restart keeps the debt.
+         */
         private suspend fun endRenewal(chapter: TranslatedChapter, to: String): Boolean {
-            if (chapter.key in unfiled || renewedAt(chapter, to) == null) return false
-            cache.endRenewal(chapter.renewedIn(to))
+            if (renewedAt(chapter, to) == null) return false
+            val marked = chapter.renewedIn(to)
+            val given = cache.renewedWith(marked, WRITING).map { it.removePrefix(WRITING) }
+            val filed = cache.renewedAmong(marked, given.map { FILED + it }).mapTo(HashSet()) { it.removePrefix(FILED) }
+            val owed = given.filter { it !in filed }
+            if (owed.isNotEmpty()) {
+                val rows = cache.get(owed)
+                if (rows.size < owed.size || !files.write(chapter, to, rows)) return false
+                keepRenewed(chapter, rows.keys.map { FILED + it })
+            }
+            cache.endRenewal(marked)
             return true
         }
 

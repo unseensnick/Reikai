@@ -62,6 +62,10 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
                 .awaitAsList()
         }
 
+    override suspend fun renewedWith(chapter: RenewedChapter, prefix: String): Set<String> =
+        queries.renewedWith(chapter.type.toDbValue(), chapter.entryId, chapter.url, chapter.language, prefix)
+            .awaitAsList().toSet()
+
     override suspend fun isRenewed(type: StoredType, entryId: Long, url: String): Boolean =
         queries.isRenewed(type.toDbValue(), entryId, url).awaitAsOne() > 0
 

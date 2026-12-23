@@ -353,10 +353,42 @@ class TranslationStorageTest {
         val _ = storage.renew(listOf(chapter), "en") {}
         val stamp = storage.planStamp()
 
+        val _ = storage.session().put(mapOf("k" to "New"), chapter, stamp)
         storage.session().write(chapter, "en", mapOf("k" to "New"), stamp)
         val _ = storage.session().finish(chapter, "en", null, stamp)
 
         (cache.renewedAt(RenewedChapter(StoredType.MANGA, 1, "/c", "en")) != null) shouldBe marked
+    }
+
+    // The units write that failed is not saved by a later one for the chapter (its name, another page): finishing files
+    // every answer written since from the cache first, its own and another chapter's it read, after a restart too
+    @Test
+    fun `a chapter translated again files every answer written since before its mark ends`() = runTest {
+        val cache = MemoryTranslationCache()
+        val filed = mutableMapOf<String, String>()
+        var fails = true
+        val files = object : TranslationFilesStub() {
+            override suspend fun read(chapter: TranslatedChapter, to: String) = filed.toMap()
+
+            override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>): Boolean {
+                if (fails && "k" in entries) return false.also { fails = false }
+                filed += entries
+                return true
+            }
+        }
+        val sibling = chapter.copy(chapterId = 11, chapterUrl = "/d")
+        val storage = TranslationStorage(cache, files, NoPendingCarries)
+        val _ = storage.renew(listOf(chapter), "en") {}
+        val stamp = storage.planStamp()
+        val _ = storage.session().put(mapOf("k" to "New"), chapter, stamp)
+        val _ = storage.session().put(mapOf("shared" to "Shared"), sibling, stamp)
+        storage.session().write(chapter, "en", mapOf("k" to "New", "shared" to "Shared"), stamp)
+        storage.session().write(chapter, "en", mapOf("name" to "Name"), stamp)
+
+        val _ = TranslationStorage(cache, files, NoPendingCarries).session().finish(chapter, "en", null, stamp)
+
+        filed shouldBe mapOf("name" to "Name", "k" to "New", "shared" to "Shared")
+        cache.renewedAt(RenewedChapter(StoredType.MANGA, 1, "/c", "en")) shouldBe null
     }
 
     // Most chapters carry no mark: what they keep records nothing, one question for the chapter rather than one per answer

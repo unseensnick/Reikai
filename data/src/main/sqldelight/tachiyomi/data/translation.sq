@@ -391,6 +391,11 @@ renewedAmong:
 SELECT id FROM translation_renewed
 WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url AND language = :language AND id IN :ids;
 
+renewedWith:
+SELECT id FROM translation_renewed
+WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url AND language = :language
+    AND id GLOB :prefix || '*';
+
 isRenewed:
 SELECT count(*) FROM translation_renewal WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url;
 

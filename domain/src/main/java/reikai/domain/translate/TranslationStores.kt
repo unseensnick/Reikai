@@ -34,6 +34,9 @@ interface TranslationCacheRepository {
     /** Of [ids], those [chapter] was answered since its mark. */
     suspend fun renewedAmong(chapter: RenewedChapter, ids: Collection<String>): Set<String> = emptySet()
 
+    /** Of what [chapter] was answered since its mark, the ids starting [prefix]. */
+    suspend fun renewedWith(chapter: RenewedChapter, prefix: String): Set<String> = emptySet()
+
     /** Whether [type]'s series row [entryId]'s chapter at [url] is marked in any language. */
     suspend fun isRenewed(type: StoredType, entryId: Long, url: String): Boolean = false
 
