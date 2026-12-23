@@ -4,6 +4,7 @@ package reikai.presentation.reader
 
 import androidx.lifecycle.SavedStateHandle
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
@@ -972,6 +973,25 @@ class ReadAloudSessionTest {
 
         harness.readAloudSession.state.value.speech.playback shouldBe after
     }
+
+    // The prefetch started while the last paragraphs were spoken, so its limit runs out soon after speech gets there
+    @Test
+    fun `speech reaching a chapter late in a stuck prefetch waits for it as long as for any fetch`() =
+        sessionTest { harness ->
+            val paragraphs = (1..6).map { "Line $it" }
+            val reading = reading(harness, paragraphs = paragraphs, secondHangs = true)
+            closeReader(harness, reading)
+            repeat(paragraphs.size - 1) { harness.engines.last().finishLast(true).also { runCurrent() } }
+            advanceTimeBy(80.seconds)
+
+            harness.engines.last().finishLast(true)
+            advanceTimeBy(80.seconds)
+            val waiting = harness.readAloudSession.state.value.speech.playback
+            advanceTimeBy(5.minutes)
+
+            waiting shouldNotBe TtsPlayback.Stopped
+            harness.readAloudSession.state.value.speech.playback shouldBe TtsPlayback.Stopped
+        }
 
     /** Near the end the next chapter is prefetched as its original, which the load after Translate must not take. */
     @Test
