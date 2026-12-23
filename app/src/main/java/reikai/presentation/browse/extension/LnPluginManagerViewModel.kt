@@ -25,7 +25,6 @@ import kotlinx.coroutines.flow.update
 import mihon.core.metro.AppCoroutineScope
 import reikai.data.extension.ExtensionUpdateRun
 import reikai.data.extension.ExtensionUpdateTask
-import reikai.domain.extension.repoNameFromAddress
 import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.source.ReikaiSourcePreferences
@@ -38,6 +37,7 @@ import reikai.novel.registry.LnRepoRegistries
 import reikai.novel.registry.LnRepoResult
 import reikai.novel.registry.listedPlugins
 import reikai.novel.registry.pluginRepos
+import reikai.novel.registry.repoNameAndWebsite
 import reikai.novel.registry.toMetadata
 import reikai.novel.source.LnPluginSource
 import reikai.novel.source.NovelSource
@@ -136,7 +136,9 @@ class LnPluginManagerViewModel(
         // Merge in repo order, so first-write-wins on URL collisions matches the install/check surfaces.
         val byUrl = LinkedHashMap<String, LnRegistryEntry>()
         results.listedPlugins().forEach { entry -> byUrl.putIfAbsent(canonicalizePluginUrl(entry.url), entry) }
-        val repoByUrl = pluginRepos(results).mapValues { repoNameFromAddress(it.value).first }
+        val repoByUrl = pluginRepos(results).mapValues { (_, repo) ->
+            repoNameAndWebsite(repo, results[repo]?.info).first
+        }
         return RepoFetch(
             hasRepos = results.isNotEmpty(),
             // The novel sources' language filter narrows what is offered, as manga's does for extensions.

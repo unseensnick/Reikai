@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import mihon.core.metro.AppCoroutineScope
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import reikai.domain.extension.repoNameFromAddress
 import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.source.SourceKey
@@ -36,6 +35,7 @@ import reikai.novel.install.canonicalizePluginUrl
 import reikai.novel.registry.LnRepoRegistries
 import reikai.novel.registry.LnRepoResult
 import reikai.novel.registry.pluginRepos
+import reikai.novel.registry.repoNameAndWebsite
 import reikai.novel.source.LnPluginSource
 import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
@@ -133,7 +133,8 @@ internal fun novelPluginDetails(
     isIncognito: Boolean,
 ): NovelPluginDetailsViewModel.State.Success {
     val record = installed.entries.firstOrNull { it.value.pluginId == plugin.id }
-    val repo = record?.let { pluginRepos(repos)[canonicalizePluginUrl(it.key)] }?.let(::repoNameFromAddress)
+    val repo = record?.let { pluginRepos(repos)[canonicalizePluginUrl(it.key)] }
+        ?.let { repoNameAndWebsite(it, repos[it]?.info) }
     return NovelPluginDetailsViewModel.State.Success(
         plugin = plugin,
         version = record?.value?.version ?: plugin.version,

@@ -472,6 +472,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Light-novel plugins that fall back to a hidden browser page now load chapters from sites that check visitors first (partly from LNReader).** Downloads read them the same way, and a site that refuses the page shows an error, not an empty chapter. Upstream: LNReader/lnreader#2128.
 - **Adding a repo at a plain http:// address now warns that anyone on your network can change what it serves.**
 - **Light-novel plugin filters that take a list of typed words, such as tags, now show in the filter sheet and suggest tags as you type where the plugin offers them (from LNReader).** Upstream: LNReader/lnreader#2137, LNReader/lnreader#2098, LNReader/lnreader#2147.
+- **A light-novel plugin repo can now give its own name, website and icon for the Repos screen.** Browse -> Extensions shows the name too. The repo publishes them in a `repo.json` beside its plugin list.
 - **A light-novel plugin's page now has Clear cookies in its ⋮ menu and its own Incognito mode switch, as an extension's page does.**
 - **The Repos screen now shows a store's own icon when the store provides one (from Mihon).** Upstream: mihonapp/mihon#4368.
 
@@ -479,6 +480,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **An extension you trusted by hand now stays trusted through its updates while the same key signs them.** A new signing key asks again.
 - **Extension settings now use the app's own look (from Mihon).** Upstream: mihon ced89e3ae.
+- **A light-novel plugin repo hosted on Forgejo or Gitea now shows the repo's name instead of the server's address, and its website link opens the repo.**
 - **Uninstalling a private extension or a light-novel plugin now asks in a prompt showing its icon and name, from its own page too (partly from Mihon).** Upstream: mihon 994a09539.
 - **Browse -> Filter now lists manga and novel languages and sources in one order, switched-off ones last.**
 - **Novel screens open sooner after a restart when many novel plugins are installed.**

@@ -28,6 +28,8 @@ import reikai.novel.registry.byPluginUrl
 import reikai.novel.registry.fetchEach
 import reikai.novel.registry.listedPlugins
 import reikai.novel.registry.newestListing
+import reikai.novel.registry.read
+import reikai.novel.registry.repoNameAndWebsite
 import reikai.util.runCatchingCancellable
 
 /** A backup's extension app or light-novel plugin that this device lacks, as a restore installs it. */
@@ -187,8 +189,7 @@ class RestoreInstallSources(
                 .map { async { it.name to readStore(it) } } +
                 pluginRepos.map { url ->
                     async {
-                        val name = repoNameFromAddress(url).first
-                        name to readPluginRepo(url, name)
+                        repoNameFromAddress(url).first to readPluginRepo(url)
                     }
                 }
             // Nothing missing needs no listings of the device's repos, which are read over the network.
@@ -208,9 +209,10 @@ class RestoreInstallSources(
             RepoListings(apps = apps)
     }
 
-    private suspend fun readPluginRepo(url: String, name: String): Pair<BackupRepo, RepoListings>? {
-        val entries = runCatchingCancellable { registryFetcher.fetchRepo(url) }.getOrNull() ?: return null
-        return BackupRepo(url, name, isPluginRepo = true, signingKey = null) to RepoListings(plugins = entries)
+    private suspend fun readPluginRepo(url: String): Pair<BackupRepo, RepoListings>? {
+        val repo = runCatchingCancellable { registryFetcher.read(url) }.getOrNull() ?: return null
+        val name = repoNameAndWebsite(url, repo.info).first
+        return BackupRepo(url, name, isPluginRepo = true, signingKey = null) to RepoListings(plugins = repo.entries)
     }
 }
 
