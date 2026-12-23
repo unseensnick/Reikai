@@ -19,15 +19,15 @@ class AskedChapters(
     /** The engines that would charge for a chapter of [type] now, null when none would. */
     private val payees: () -> Payees?,
 ) {
-    private val asked = ConcurrentHashMap<Long, Payees>()
+    private val asked = ConcurrentHashMap<Long, Pair<Payees, Tap>>()
 
     // A tap while nothing charges agrees to no engine, and leaves one agreed to before as it was
     fun ask(chapterId: Long) {
-        payees()?.let { asked[chapterId] = it }
+        payees()?.let { asked[chapterId] = it to Tap() }
     }
 
     /** Whether [chapterId] may be sent to the engine: always while nothing charges, else only to the one agreed to. */
-    fun mayTranslate(chapterId: Long, needed: Payees?) = TranslationPlanning.covers(asked[chapterId], needed) ||
+    fun mayTranslate(chapterId: Long, needed: Payees?) = TranslationPlanning.covers(asked[chapterId]?.first, needed) ||
         TranslationPlanning.covers(queued.value[ChapterKey(type, chapterId)], needed)
 
     /**
@@ -35,12 +35,12 @@ class AskedChapters(
      * engines this reader's taps and the queue's agreed to, read again at each request.
      */
     fun consent(chapterId: Long, needed: Payees?): Consent {
-        val own = { asked[chapterId] }
+        val own = { asked[chapterId]?.first }
         val queue = { queued.value[ChapterKey(type, chapterId)] }
         // The ask that covered the plan, read again at each request; two asks are never added up into one
         return when {
-            TranslationPlanning.covers(own(), needed) -> Consent.Agreed(own)
-            TranslationPlanning.covers(queue(), needed) -> Consent.Agreed(queue)
+            TranslationPlanning.covers(own(), needed) -> Consent.Agreed(asked[chapterId]?.second, own)
+            TranslationPlanning.covers(queue(), needed) -> Consent.Agreed(engines = queue)
             else -> Consent.KeptOnly
         }
     }

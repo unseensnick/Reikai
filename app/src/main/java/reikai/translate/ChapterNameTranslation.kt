@@ -4,6 +4,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import reikai.domain.translate.TranslationPreferences
+import reikai.translate.engine.TranslationResult
 
 /**
  * A chapter's name translated in a request of its own, as a manga chapter's always is and a novel chapter's with
@@ -49,10 +50,23 @@ class ChapterNameTranslation(
             legacy = matched.legacy,
         ).stamped(matched.stamp)
             .let { if (isOn) apart(it) else it }
-        val result = translator.translate(spec, TranslationCaller(consent, wanted))
+        val tap = (consent as? Consent.Agreed)?.tap
+        // A reader runs a chapter many times under one tap, and a name no engine answered is stored nowhere
+        val now = if (tap != null && spec.jobKey in tap.unanswered) Consent.KeptOnly else consent
+        val result = translator.translate(spec, TranslationCaller(now, wanted))
+        if (result is ChapterTranslationResult.Original && result.wasAsked) tap?.unanswered?.add(spec.jobKey)
         return (result as? ChapterTranslationResult.Translated)?.translations?.get(name)
             ?.takeIf { it.isNotBlank() && it != name }
     }
+
+    // Asked, and by the backup too where there is one: a run stopped or not agreed to, or a folder that cannot be read,
+    // may have sent nothing
+    private val ChapterTranslationResult.Original.wasAsked
+        get() = reason == ChapterTranslationResult.Reason.INCOMPLETE ||
+            (
+                reason == ChapterTranslationResult.Reason.ENGINE_FAILED &&
+                    error != TranslationResult.ErrorCode.STORAGE_FAILED
+                )
 
     private fun apart(spec: ChapterJobSpec): ChapterJobSpec = spec.copy(
         learnNames = false,

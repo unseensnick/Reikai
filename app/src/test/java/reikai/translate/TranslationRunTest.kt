@@ -41,6 +41,7 @@ import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.engine.ContextUnit
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.EngineTransport
+import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
@@ -58,6 +59,7 @@ class TranslationRunTest {
         override val tags = TagHandling.AS_WRITTEN
         override val cacheKey = name.lowercase()
         val requests = mutableListOf<List<String>>()
+        override var chargesPerUse = false
         var blanks = emptySet<String>()
         var failing = emptySet<String>()
 
@@ -342,6 +344,36 @@ class TranslationRunTest {
         backup = Engine("Backup")
 
         runs().run(Subject(listOf("a"), namesApart = true), always).name shouldBe "EN ${chapter.nameLine}"
+    }
+
+    // A reader runs a chapter again each time it draws it anew, and no engine's blank is stored
+    @ParameterizedTest(name = "main {0}, tapped again {1}: asked {2} times each")
+    @CsvSource("blank, false, 1", "blank, true, 2", "failing, false, 1", "blank with a failing backup, false, 1")
+    fun `a name no engine answers is asked of each engine once under one tap`(
+        main: String,
+        tappedAgain: Boolean,
+        times: Int,
+    ) = runTest {
+        if (main == "failing") engine.failing = setOf(chapter.nameLine) else engine.blanks = setOf(chapter.nameLine)
+        val second = Engine("Backup").apply {
+            if ("backup" in main) failing = setOf(chapter.nameLine) else blanks = setOf(chapter.nameLine)
+        }
+        backup = second
+        listOf(engine, second).forEach { it.chargesPerUse = true }
+        val agreed =
+            Payees(
+                listOf(engine, second).joinToString(TranslationPlanning.BILLED_TOGETHER, transform = Spending::payee),
+            )
+        val runs = runs()
+        val tap = Tap()
+
+        listOf(tap, if (tappedAgain) Tap() else tap).forEach {
+            val caller = TranslationCaller(Consent.Agreed(it) { agreed }) { true }
+            val _ = runs.run(Subject(listOf("a"), namesApart = true), caller)
+        }
+
+        listOf(engine, second).map { asked -> asked.requests.count { it == listOf(chapter.nameLine) } }
+            .distinct() shouldBe listOf(times)
     }
 
     @Test

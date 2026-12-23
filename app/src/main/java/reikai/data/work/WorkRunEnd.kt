@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import androidx.work.ListenableWorker
 import androidx.work.WorkInfo
 import androidx.work.WorkInfo.Companion.STOP_REASON_FOREGROUND_SERVICE_TIMEOUT
-import androidx.work.WorkInfo.Companion.STOP_REASON_UNKNOWN
 
 /**
  * Whether a run that ended, [stopped] or not, is done with the files it was started on: WorkManager runs one
@@ -20,10 +19,10 @@ fun ListenableWorker.runIsOver(): Boolean = runIsOver(isStopped, stopReason)
 
 /**
  * Whether the system stopped a run at the daily time limit it gives a foreground service, past which a rerun could
- * start none. Android before 12 names no reason, so a stop there counts as one.
+ * start none. WorkManager names that reason itself on every Android version, where any other stop may come unnamed.
  */
 fun stoppedAtTimeLimit(stopped: Boolean, stopReason: Int): Boolean =
-    stopped && (stopReason == STOP_REASON_FOREGROUND_SERVICE_TIMEOUT || stopReason == STOP_REASON_UNKNOWN)
+    stopped && stopReason == STOP_REASON_FOREGROUND_SERVICE_TIMEOUT
 
 @SuppressLint("NewApi")
 fun ListenableWorker.stoppedAtTimeLimit(): Boolean = stoppedAtTimeLimit(isStopped, stopReason)

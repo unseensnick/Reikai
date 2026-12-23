@@ -71,6 +71,8 @@ class TranslatedPagesExport(
         val loader = devicePages.open(chapter, manga) ?: return null
         try {
             val pages = loader.getPages()
+            // A download emptied since has no book to write
+            if (pages.isEmpty()) return null
             // The run's own parts, so a page is read under the key it was kept under
             val parts = ran?.parts.orEmpty().associateBy { it.index }
             val session = storage.session()

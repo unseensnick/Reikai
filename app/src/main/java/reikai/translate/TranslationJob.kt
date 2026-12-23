@@ -58,7 +58,7 @@ class TranslationJob(private val context: Context, params: WorkerParameters) : C
                         .collect { (done, left) -> tasks.report(AppTask.TRANSLATION, done, done + left) }
                 }
                 try {
-                    queue.run()
+                    queue.run(::stoppedAtTimeLimit)
                 } finally {
                     counted.cancel()
                 }

@@ -576,17 +576,21 @@ class TranslationQueueTest {
     }
 
     @Test
-    fun `a run stopped at the time limit pauses the queue`() = runTest {
+    fun `a job stopped at the time limit before its run pauses the queue`() = runTest {
         val queue = queue()
 
-        queue.onRunStopped(atTimeLimit = true, ran = true)
+        queue.onRunStopped(atTimeLimit = true, ran = false)
 
         paused.value shouldBe true
     }
 
     // WorkManager starts a job the system stopped again at once, while the stopped one may still be ending a page
-    @Test
-    fun `a run the system stops leaves the queue to its rerun, which waits for it and takes every chapter left`() =
+    @ParameterizedTest(name = "at the time limit {0}: {1} chapters left")
+    @CsvSource("false, 0", "true, 1")
+    fun `a run the system stops leaves the queue to the rerun waiting for it, unless its time ran out`(
+        atLimit: Boolean,
+        left: Int,
+    ) =
         runTest {
             val queue = queue()
             queue.enqueue(EntryId.Manga(1), listOf(10L to 1L, 20L to 2L))
@@ -596,18 +600,17 @@ class TranslationQueueTest {
                 if (ran++ == 0) withContext(NonCancellable) { ending.await() }
                 ChapterOutcome.Done
             }
-            val stopped = launch { queue.run() }
+            val stopped = launch { queue.run { atLimit } }
             runCurrent()
             stopped.cancel()
-            queue.onRunStopped(atTimeLimit = false, ran = true)
 
             val rerun = launch { queue.run() }
             runCurrent()
             ending.complete(Unit)
             rerun.join()
 
-            queue.queued.value shouldBe emptyList()
-            paused.value shouldBe false
+            queue.queued.value.size shouldBe left
+            paused.value shouldBe atLimit
         }
 
     @Test

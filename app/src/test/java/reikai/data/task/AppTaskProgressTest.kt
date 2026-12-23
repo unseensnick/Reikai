@@ -95,6 +95,27 @@ class AppTaskProgressTest {
         }
     }
 
+    // WorkManager starts a stopped job again while the stopped run may still be ending
+    @Test
+    fun `a run ending while its rerun is under way leaves the rerun's count, and the last to end takes it`() = runTest {
+        val progress = AppTaskProgress()
+        val ending = CompletableDeferred<Unit>()
+        val rerun = CompletableDeferred<Unit>()
+        val first = launch { progress.during(AppTask.TRANSLATION) { ending.await() } }
+        val second = launch { progress.during(AppTask.TRANSLATION) { rerun.await() } }
+        runCurrent()
+
+        ending.complete(Unit)
+        first.join()
+        progress.report(AppTask.TRANSLATION, 1, 4)
+        val during = progress.running.value
+        rerun.complete(Unit)
+        second.join()
+
+        during shouldBe mapOf(AppTask.TRANSLATION to TaskCount(1, 4))
+        progress.running.value shouldBe emptyMap()
+    }
+
     @Test
     fun `a job shorter than the delay never shows`() = runTest {
         val progress = AppTaskProgress()

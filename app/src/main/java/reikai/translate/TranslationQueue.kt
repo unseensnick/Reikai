@@ -296,22 +296,22 @@ class TranslationQueue(
     }
 
     /**
-     * The foreground job's end: one stopped at the time limit pauses the queue, so it holds no service until asked,
-     * and one stopped for anything else leaves it running, for WorkManager to start the job again.
-     * A job that never reached [run] lets the next change start one again; a run that ended has done so itself, and a
-     * change since may already have started the next.
+     * The end of a job that never reached [run], which lets the next change start one again. A [run] that ended has
+     * settled all of this itself, and a change since may already have started the next.
      */
     suspend fun onRunStopped(atTimeLimit: Boolean, ran: Boolean) {
+        if (ran) return
         if (atTimeLimit) pause()
-        if (!ran) lock.withLock { jobDue = false }
+        lock.withLock { jobDue = false }
     }
 
     /**
      * Translates chapters, up to [parallel] at once, until none is runnable (the queue empty, held or paused) and none
      * is running. A second call waits for the first to end, then takes what is left: WorkManager starts a job the
-     * system stopped again at once, while the stopped one may still be ending a page.
+     * system stopped again at once, while the stopped one may still be ending a page. Stopped [atTimeLimit] it pauses
+     * the queue, so it holds no service until asked; stopped for anything else it leaves the queue to that rerun.
      */
-    suspend fun run() {
+    suspend fun run(atTimeLimit: () -> Boolean = { false }) {
         runner.lock()
         // Inside the try, so a run cancelled while it waits for the queue's lock still lets the runner go
         try {
@@ -357,6 +357,8 @@ class TranslationQueue(
         } finally {
             // A run cancelled mid-chapter takes no more entries, so the next change starts a job again
             withContext(NonCancellable) { lock.withLock { jobDue = false } }
+            // Before a run waiting for this one can take a chapter
+            if (atTimeLimit()) pause()
             runner.unlock()
         }
     }
@@ -531,7 +533,8 @@ class TranslationQueue(
     private suspend fun load() {
         if (loaded) return
         // Edits meanwhile wait unsaved, which the queue shows until the file is read and they are saved with it
-        val read = store.load() ?: run {
+        val read = store.load()
+        if (read == null) {
             notSaved.value = true
             return
         }

@@ -2,6 +2,7 @@ package reikai.translate
 
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.library.StoredType
@@ -41,6 +42,20 @@ class AskedChaptersTest {
         }
 
         chapters.mayTranslate(7, billing?.let(::Payees)) shouldBe translates
+    }
+
+    // What one tap already asked is remembered by it, so its runs must share it and another tap must not
+    @Test
+    fun `every run under one tap is that tap's, and another tap's its own`() {
+        val chapters = AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap())) { Payees("Claude") }
+        fun tap() = (chapters.consent(7, Payees("Claude")) as Consent.Agreed).tap
+
+        chapters.ask(7)
+        val runs = List(2) { tap() }
+        chapters.ask(7)
+
+        (runs + tap()).distinct().size shouldBe 2
+        runs.distinct().size shouldBe 1
     }
 
     // The reader agreed to Claude, the queue to DeepL; the plan billed Claude, then DeepL starts charging too

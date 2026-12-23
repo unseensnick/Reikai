@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 
 /** A background job the app-state banner can show. The manga and novel updates are one library update there. */
 enum class AppTask { MANGA_UPDATE, NOVEL_UPDATE, RESTORE, EXTENSION_UPDATE, TRANSLATION }
@@ -39,12 +40,17 @@ class AppTaskProgress {
     val running: StateFlow<Map<AppTask, TaskCount>>
         field = MutableStateFlow<Map<AppTask, TaskCount>>(emptyMap())
 
+    // How many runs of each job are under way: one stopped may still be ending while its rerun has begun
+    private val runs = MutableStateFlow<Map<AppTask, Int>>(emptyMap())
+
     suspend fun <T> during(task: AppTask, block: suspend () -> T): T {
+        runs.update { it + (task to (it[task] ?: 0) + 1) }
         running.update { it + (task to TaskCount(0, 0)) }
         try {
             return block()
         } finally {
-            running.update { it - task }
+            val left = runs.updateAndGet { it + (task to it.getValue(task) - 1) }.getValue(task)
+            if (left == 0) running.update { it - task }
         }
     }
 

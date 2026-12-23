@@ -63,6 +63,7 @@ class TranslatedPagesCbzTest {
     private var before: KeptPage = KeptPage.None
     private var drawn: KeptPage? = null
     private var ranFor: Consent? = null
+    private var onDevice = 2
     private var ranDrawing: Boolean? = null
 
     private val translator = mockk<MangaPageTranslator> {
@@ -83,9 +84,9 @@ class TranslatedPagesCbzTest {
         }
     }
 
-    private class Loader : PageLoader() {
+    private class Loader(count: Int) : PageLoader() {
         override var isLocal = true
-        private val list = List(2) { ReaderPage(it, stream = { byteArrayOf(it.toByte()).inputStream() }) }
+        private val list = List(count) { ReaderPage(it, stream = { byteArrayOf(it.toByte()).inputStream() }) }
         override suspend fun getPages() = list
     }
 
@@ -100,7 +101,7 @@ class TranslatedPagesCbzTest {
 
     private val export = TranslatedPagesExport(
         translator,
-        mockk { coEvery { open(any(), any()) } answers { Loader() } },
+        mockk { coEvery { open(any(), any()) } answers { Loader(onDevice) } },
         TranslationStorage(mockk(), mockk(), NoPendingCarries),
         runs,
         mockk { coEvery { getOrStub(any()) } returns mockk { every { name } returns "Source" } },
@@ -125,6 +126,13 @@ class TranslatedPagesCbzTest {
         val (done, _) = written()
 
         (done.translated to ranFor) shouldBe (2 to Consent.KeptOnly)
+    }
+
+    @Test
+    fun `a download emptied since is not exported as an empty book`() = runTest {
+        onDevice = 0
+
+        export.write(manga, chapter, ByteArrayOutputStream()) { true } shouldBe null
     }
 
     // The reader would not draw with its page models away, so nothing is drawn, but what was kept is still exported
