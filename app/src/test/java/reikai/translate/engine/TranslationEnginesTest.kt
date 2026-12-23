@@ -2,13 +2,17 @@
 
 package reikai.translate.engine
 
+import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
@@ -40,6 +44,7 @@ import reikai.translate.Asked
 import reikai.translate.ChapterKey
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
+import reikai.translate.mlkit.NanoStatus
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -135,6 +140,35 @@ class TranslationEnginesTest {
         (engines.inUse() != null) shouldBe inUse
     }
 
+    /** A chapter waiting on either engine's model hears of it only through the engines together. */
+    @ParameterizedTest(name = "engine {0}")
+    @ValueSource(longs = [MlKitEngine.ID, GeminiNanoEngine.ID])
+    fun `an on-device engine's model landing is announced for the chapters waiting on it`(id: Long) = runTest {
+        val engines = TranslationEngines(
+            { mockk(relaxed = true) },
+            preferences,
+            mockk(relaxed = true) {
+                every { included } returns true
+                every { supports(any()) } returns true
+            },
+            mockk(relaxed = true) {
+                every { included } returns true
+                coEvery { status() } returns NanoStatus.DOWNLOADING
+                coEvery { download() } returns true
+            },
+            mockk(),
+            backgroundScope,
+        )
+        var announced = 0
+        backgroundScope.launch { engines.modelsChanged.collect { announced++ } }
+        runCurrent()
+
+        val _ = engines.all.first { it.id == id }.readiness("ko", "en")
+        runCurrent()
+
+        announced shouldBeGreaterThan 0
+    }
+
     @ParameterizedTest(name = "on-device code in the build: {0}")
     @ValueSource(booleans = [true, false])
     fun `About translation leaves out the on-device engines a build has no code for`(included: Boolean) = runTest {
@@ -178,12 +212,16 @@ class TranslationEnginesTest {
                 .asked(request("가", "나").copy(context = listOf(ContextUnit("앞"))))
 
             val call = sent.single()
-            val body = call.text()
+            val body = engineJson.parseToJsonElement(call.text()).jsonObject
+            val turn = body.getValue("messages").jsonArray.single().jsonObject
             result shouldBe TranslationResult.Success(listOf("A", "B"))
-            (call.header("x-api-key") to call.header("anthropic-version")) shouldBe ("ck" to "2026-10-21")
-            body shouldContain AiEngine.CONTRACT.trim().lines().first().replace("\"", "\\\"")
-            body shouldContain AiEngine.CONTEXT_LEAD.replace("\n", "\\n") + "앞"
-            body shouldNotContain "temperature"
+            call.header("x-api-key") shouldBe "ck"
+            call.header("anthropic-version") shouldBe "2026-10-21"
+            body.getValue("system").jsonPrimitive.content shouldContain AiEngine.CONTRACT.trim()
+            turn.getValue("role").jsonPrimitive.content shouldBe "user"
+            turn.getValue("content").jsonArray.map { it.jsonObject.getValue("text").jsonPrimitive.content } shouldBe
+                listOf(AiEngine.CONTEXT_LEAD + "앞", """{"1":"가","2":"나"}""")
+            body.keys shouldBe setOf("model", "max_tokens", "system", "messages", "output_config")
         }
 
     @Test

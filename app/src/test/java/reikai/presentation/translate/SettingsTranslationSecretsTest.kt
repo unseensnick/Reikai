@@ -30,7 +30,10 @@ import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationHttp
 import kotlin.time.Duration
 
-/** A key or a hidden header is edited masked, so the screen and the keyboard never show or learn it. */
+/**
+ * A key or a hidden header is never on show: its row says a key's last four characters, or only that a header is set,
+ * and it is edited masked, so the keyboard never learns it.
+ */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 class SettingsTranslationSecretsTest(private val case: Case) {
 
@@ -38,7 +41,7 @@ class SettingsTranslationSecretsTest(private val case: Case) {
     val compose = createComposeRule()
 
     @Test
-    fun `a secret is edited masked, other text as written`() {
+    fun `a saved secret is hidden on its row and edited masked, other text as written`() {
         val preferences = TranslationPreferences(EmittingPreferenceStore())
         val engine = case.engine(preferences)
         val screenModel = listingModel()
@@ -54,6 +57,7 @@ class SettingsTranslationSecretsTest(private val case: Case) {
             }
         }
 
+        compose.onNodeWithText(case.shown).assertExists()
         compose.onNodeWithText(case.row).performClick()
         compose.waitForIdle()
 
@@ -63,7 +67,13 @@ class SettingsTranslationSecretsTest(private val case: Case) {
         compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().size shouldBe 1
     }
 
-    class Case(val row: String, val masked: Boolean, val engine: (TranslationPreferences) -> TranslationEngine) {
+    /** An engine's [row] with a value saved, and what the row then says. */
+    class Case(
+        val row: String,
+        val masked: Boolean,
+        val shown: String,
+        val engine: (TranslationPreferences) -> TranslationEngine,
+    ) {
         override fun toString() = row
     }
 
@@ -73,9 +83,18 @@ class SettingsTranslationSecretsTest(private val case: Case) {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun cases() = listOf(
-            Case("API key", masked = true) { DeepLEngine(http, it) },
-            Case("Headers", masked = true) { CustomHttpEngine(http, it) },
-            Case("Request", masked = false) { CustomHttpEngine(http, it) },
+            Case("API key", masked = true, shown = "••••wxyz") {
+                it.deepLApiKey().set("abcd-1234-wxyz")
+                DeepLEngine(http, it)
+            },
+            Case("Headers", masked = true, shown = "Set") {
+                it.customHttpHeaders().set("X-Token: abcd-1234-wxyz")
+                CustomHttpEngine(http, it)
+            },
+            Case("Request", masked = false, shown = "q={text}") {
+                it.customHttpTemplate().set("q={text}")
+                CustomHttpEngine(http, it)
+            },
         ).map { arrayOf<Any>(it) }
     }
 }

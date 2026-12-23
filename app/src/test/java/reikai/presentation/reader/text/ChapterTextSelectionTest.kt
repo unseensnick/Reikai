@@ -32,8 +32,12 @@ class ChapterTextSelectionTest {
         Selection.setSelection(text as Spannable, 2, 11)
     }
     private val added = slot<Int>()
+    private val offered = mutableListOf<String>()
     private val menu = mockk<Menu> {
-        every { add(any<Int>(), capture(added), any<Int>(), any<CharSequence>()) } returns mockk()
+        every { add(any<Int>(), capture(added), any<Int>(), any<CharSequence>()) } answers {
+            offered += arg<CharSequence>(3).toString()
+            mockk()
+        }
     }
     private val mode = mockk<ActionMode>(relaxUnitFun = true)
 
@@ -73,16 +77,16 @@ class ChapterTextSelectionTest {
 
     /** The callback is built with the viewport, so the switch is read as each menu opens, not as it is built. */
     @Test
-    fun `Translate is offered once translation is switched on with the reader open`() {
+    fun `Translate and Spell as are offered once translation is switched on with the reader open`() {
         var on = false
-        val callback = ChapterTextSelection(view, onTranslate = {}, translationOn = { on })
+        val callback = ChapterTextSelection(view, onTranslate = {}, onSpell = {}, translationOn = { on })
         callback.onCreateActionMode(mode, menu)
-        val offeredOff = added.isCaptured
+        val offeredOff = offered.toList()
 
         on = true
         callback.onCreateActionMode(mode, menu)
 
-        (offeredOff to added.isCaptured) shouldBe (false to true)
+        (offeredOff to offered) shouldBe (emptyList<String>() to listOf("Translate", "Spell as"))
     }
 
     @Test

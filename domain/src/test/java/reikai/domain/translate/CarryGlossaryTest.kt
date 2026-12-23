@@ -2,31 +2,39 @@ package reikai.domain.translate
 
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 class CarryGlossaryTest {
 
     @Test
-    fun `an entry the glossary lacks is added and one it has is kept`() {
-        carryGlossary(
-            from = listOf(GlossaryTerm("레온", "Reon"), GlossaryTerm("미라", "Mira")),
-            into = listOf(GlossaryTerm("레온", "Leon")),
-        ) shouldBe listOf(GlossaryTerm("미라", "Mira"))
+    fun `an entry the glossary lacks is added, a learned one too`() {
+        val from = listOf(GlossaryTerm("레온", "Leon"), GlossaryTerm("미라", "Mira", learned = true))
+
+        carryGlossary(from, into = emptyList()) shouldBe from
     }
 
-    @Test
-    fun `the user's own entry replaces a learned one nobody touched`() {
-        carryGlossary(
-            from = listOf(GlossaryTerm("레온", "Leon")),
-            into = listOf(GlossaryTerm("레온", "Reon", learned = true)),
-        ) shouldBe listOf(GlossaryTerm("레온", "Leon"))
-    }
+    // Only a learned entry nobody locked gives way, and only to one the user wrote or locked
+    @ParameterizedTest(name = "held {0} (locked {1}), carried {2} (locked {3}): replaced {4}")
+    @CsvSource(
+        "user, false, user, false, false",
+        "user, false, learned, true, false",
+        "learned, true, user, false, false",
+        "learned, false, learned, false, false",
+        "learned, false, user, false, true",
+        "learned, false, learned, true, true",
+    )
+    fun `a held entry gives way only when it is learned and unlocked and the carried one is the user's`(
+        held: String,
+        heldLocked: Boolean,
+        carried: String,
+        carriedLocked: Boolean,
+        replaced: Boolean,
+    ) {
+        val there = GlossaryTerm("레온", "Leon", learned = held == "learned", locked = heldLocked)
+        val term = GlossaryTerm("레온", "Reon", learned = carried == "learned", locked = carriedLocked)
 
-    @Test
-    fun `a learned entry never replaces one the user locked`() {
-        carryGlossary(
-            from = listOf(GlossaryTerm("레온", "Reon", learned = true)),
-            into = listOf(GlossaryTerm("레온", "Leon", learned = true, locked = true)),
-        ) shouldBe emptyList()
+        carryGlossary(from = listOf(term), into = listOf(there)) shouldBe listOf(term).filter { replaced }
     }
 
     @Test

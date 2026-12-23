@@ -54,24 +54,34 @@ import reikai.util.mockIoDispatcher
 
 /** The queue, its pace and its parallel chapters are the whole queue's, so they show whatever Show leaves out. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
-class SettingsTranslationKernelRowsTest(private val shown: ContentType) {
+class SettingsTranslationKernelRowsTest(
+    private val shown: ContentType,
+    private val offlineReader: Boolean,
+    private val pacing: List<String>,
+) {
 
     @get:Rule
     val compose = createComposeRule()
 
     @Test
-    fun `the queue's own rows show for either content type, paced while the page reader is a network one`() {
-        // The text engine on the phone, the page reader on a server
-        val rows = translationRows(compose, shown, mapOf(EngineRole.IMAGE_READER to engine(offline = false)))
+    fun `the queue's own rows show for either content type, its pace only beside a page reader on a server`() {
+        // The text engine is on the phone
+        val rows = translationRows(compose, shown, mapOf(EngineRole.IMAGE_READER to engine(offlineReader)))
 
-        rows.keys shouldContainAll
-            listOf("Translation queue", "Chapters translated at once", "Delay between requests", "Wait for an answer")
+        rows.keys shouldContainAll listOf("Translation queue", "Chapters translated at once")
+        rows.keys.filter { it in PACING } shouldBe pacing
     }
 
     companion object {
         @JvmStatic
-        @ParameterizedRobolectricTestRunner.Parameters(name = "Show {0}")
-        fun cases() = listOf(ContentType.MANGA, ContentType.NOVELS).map { arrayOf<Any>(it) }
+        @ParameterizedRobolectricTestRunner.Parameters(name = "Show {0}, page reader on the phone {1}")
+        fun cases() = listOf(
+            arrayOf(ContentType.MANGA, false, PACING),
+            arrayOf(ContentType.NOVELS, false, PACING),
+            arrayOf(ContentType.MANGA, true, emptyList<String>()),
+        )
+
+        private val PACING = listOf("Delay between requests", "Wait for an answer")
     }
 }
 
@@ -108,7 +118,6 @@ class SettingsTranslationQueueSummaryTest {
     fun `a queue holding only chapters that failed says so rather than nothing waiting`() {
         val queue = mockk<TranslationQueue>(relaxed = true) {
             every { queued } returns MutableStateFlow(emptyList())
-            every { failed } returns MutableStateFlow(emptyList())
             every { paused } returns MutableStateFlow(false)
             every { failed } returns MutableStateFlow(listOf(QueueEntry(1, 1, 10, 10)))
         }

@@ -102,7 +102,7 @@ Work list, one group a commit, in this order:
   - *O37:* a named cap on how many outside texts of one page are read again alone, the largest boxes first; what is past it keeps the page's own answer. Take the number from the captured runs, so none of the test pages or the webtoon chapter changes.
   - *O106:* `glossaryOf` gets an `ORDER BY`, so the names under `MAX_PAGE_TERMS` are the same ones each time; a query change, no migration.
   - *O97:* `confirmed` on a region already in `askedAlone`: show with a test whether a charging engine is asked twice or the kept answer is read back, and fix only the first.
-- **Tests:** T-A storage, backup and migration pins (T5, T7, T8, T26, T27, T36, T57, T58, after wave 3); T-B queue, run and verbs (T2 with T13, T6, T9, T17, T46 to T49); T-C library and migration flags (T10, T11, T33); T-D reader (T1, T12, T38, T39, T40); T-E glossary (T14, T28, T41, T42); T-F settings and the task banner (T15, T16, T31, T32, T34, T35, T43, T44, T45); T-G page pipeline (T4, T20 to T25, T50, T53 to T56); T-H engines (T3, T18, T29, T30, T59).
+- **Tests, done (2026-12-23), merged from `wave/5-tests`:** all 55 open items, no app code changed and no bug found by them. One skeptic: it found a lost check that a finished download is no tap (it would have given a failed model another try with each saved chapter), now restored, and three names or cases that claimed more than they showed, fixed. The groups were T-A storage, backup and migration pins (T5, T7, T8, T26, T27, T36, T57, T58, after wave 3); T-B queue, run and verbs (T2 with T13, T6, T9, T17, T46 to T49); T-C library and migration flags (T10, T11, T33); T-D reader (T1, T12, T38, T39, T40); T-E glossary (T14, T28, T41, T42); T-F settings and the task banner (T15, T16, T31, T32, T34, T35, T43, T44, T45); T-G page pipeline (T4, T20 to T25, T50, T53 to T56); T-H engines (T3, T18, T29, T30, T59).
 - **Defects:** queue (O6 and its sibling in `TranslationQueue`, O32, O44, O72 with O83, O96, O107); page reading (O1, O9, O24, O92, O95, O97, O100); erase and lettering (O5, O22, O90, O102, and the duplication O19, O20, O38, O75 with O76, O77, O78, O79); reader UI, both types (O10, O16, O25, O28, O29, O36, O64, O65, O89, O91); novel text and bilingual (O11, O17, O27, O70, O98, O105); read aloud (O3, O101); settings (O14, O31, O60, O93, O94, O99); glossary (O8, O30, O39, O57 with O58); browse titles and details dialogs (O4, O15, O85); export (O81 first, a privacy leak, then O13, O42); storage (O12, measure first; O103); engines (O18, O34, O35, O45, O69, O71, O82); dead code and duplication (O21, O43's `rereads` half, O47 to O49, O51 to O56, O59, O61 to O63, O66 to O68, O73, O74, O84); build and docs (O40, O80, O86, O87).
 
 ### Device checks
@@ -398,65 +398,65 @@ The 244 confirmed findings (110 from the audit, 134 of its 246 unverified lows t
 
 **Band-aid to avoid.** Adding one test per finding in the same mock-and-verify style.
 
-- [ ] No test covers the line's Retry for a failed language model, though the button test claims every status `app/src/test/java/reikai/presentation/reader/ReaderTranslationLineButtonTest.kt:17`
-- [ ] No test pins that Delete translation asks before deleting `app/src/main/java/reikai/presentation/translate/ChapterTranslationVerbs.kt:89`
-- [ ] Claude's request test claims 'system prompt, context and units in one turn' but checks only substrings, and never the units `app/src/test/java/reikai/translate/engine/TranslationEnginesTest.kt:153`
-- [ ] The delete test stubs PageModelWorker.stop but never checks it ran, so Delete can lose the stop with no test going red `app/src/test/java/reikai/translate/page/model/PageModelsTest.kt:116`
-- [ ] The real folder_behind SQL (setFolderBehind, isFolderBehind, foldersBehind) is pinned by no test, so the guard against an older epoch winning back can break with the suite green `data/src/main/java/reikai/data/translate/TranslationRepositoriesImpl.kt:253`
-- [ ] TranslationActionsTest pins its outcomes by checking which mocks of Reikai's own final classes were called `app/src/test/java/reikai/translate/TranslationActionsTest.kt:171`
-- [ ] No test pins that a manga backup carrying only a glossary gets it restored; the restore gate's glossary clause can be deleted with every test green `app/src/main/java/reikai/data/backup/TranslationBackup.kt:37`
-- [ ] No test pins that combining local series carries the glossary and translation settings, so deleting that carry stays green `app/src/test/java/reikai/data/local/CombineWorlds.kt:247`
-- [ ] The translator test hands the writer a constant list, so it cannot catch translatedBy being read before the chapters are written `app/src/test/java/reikai/novel/export/EpubWriterTest.kt:192`
-- [ ] No test checks that the library's Delete with 'Translated chapters' ticked reaches the translation delete, or that it stays limited to entries still selected `app/src/main/java/reikai/presentation/library/LibraryEngine.kt:876`
-- [ ] EntryLibraryTranslationTest cannot catch a lost content-type filter or a lost merged-member expansion on Delete translations `app/src/test/java/reikai/presentation/library/EntryLibraryTranslationTest.kt:28`
-- [ ] The engine's translation-progress tests cannot tell which chapter's progress is shown `app/src/test/java/reikai/presentation/reader/ReaderEngineTest.kt:344`
-- [ ] Translate again's `again` flag reaches the queue untested `app/src/main/java/reikai/presentation/translate/ChapterTranslationVerbs.kt:95`
-- [ ] GlossaryModelEditTest counts announcements only, so what delete, keepApart and merge store is unpinned `app/src/test/java/reikai/presentation/translate/GlossaryModelEditTest.kt:68`
-- [ ] The page-models ask tests never check the size or wording the dialog shows, so a swapped byte count or text stays green `app/src/test/java/reikai/presentation/translate/SettingsMangaPagesTest.kt:233`
-- [ ] The secrets test claims a key never shows on screen, but nothing pins how the settings row displays a saved key or hidden header `app/src/test/java/reikai/presentation/translate/SettingsTranslationSecretsTest.kt:33`
-- [ ] No test pins that a chapter translated whole counts as Done even when its caller no longer wants it `app/src/main/java/reikai/translate/QueueSubject.kt:133`
-- [ ] Gemini Nano's 'fetch ended' signal, and its merge into the engine set, have no test, though ML Kit's twin rule is pinned `app/src/main/java/reikai/translate/engine/GeminiNanoEngine.kt:122`
+- [x] No test covers the line's Retry for a failed language model, though the button test claims every status `app/src/test/java/reikai/presentation/reader/ReaderTranslationLineButtonTest.kt:17`
+- [x] No test pins that Delete translation asks before deleting `app/src/main/java/reikai/presentation/translate/ChapterTranslationVerbs.kt:89`
+- [x] Claude's request test claims 'system prompt, context and units in one turn' but checks only substrings, and never the units `app/src/test/java/reikai/translate/engine/TranslationEnginesTest.kt:153`
+- [x] The delete test stubs PageModelWorker.stop but never checks it ran, so Delete can lose the stop with no test going red `app/src/test/java/reikai/translate/page/model/PageModelsTest.kt:116`
+- [x] The real folder_behind SQL (setFolderBehind, isFolderBehind, foldersBehind) is pinned by no test, so the guard against an older epoch winning back can break with the suite green `data/src/main/java/reikai/data/translate/TranslationRepositoriesImpl.kt:253`
+- [x] TranslationActionsTest pins its outcomes by checking which mocks of Reikai's own final classes were called `app/src/test/java/reikai/translate/TranslationActionsTest.kt:171`
+- [x] No test pins that a manga backup carrying only a glossary gets it restored; the restore gate's glossary clause can be deleted with every test green `app/src/main/java/reikai/data/backup/TranslationBackup.kt:37`
+- [x] No test pins that combining local series carries the glossary and translation settings, so deleting that carry stays green `app/src/test/java/reikai/data/local/CombineWorlds.kt:247`
+- [x] The translator test hands the writer a constant list, so it cannot catch translatedBy being read before the chapters are written `app/src/test/java/reikai/novel/export/EpubWriterTest.kt:192`
+- [x] No test checks that the library's Delete with 'Translated chapters' ticked reaches the translation delete, or that it stays limited to entries still selected `app/src/main/java/reikai/presentation/library/LibraryEngine.kt:876`
+- [x] EntryLibraryTranslationTest cannot catch a lost content-type filter or a lost merged-member expansion on Delete translations `app/src/test/java/reikai/presentation/library/EntryLibraryTranslationTest.kt:28`
+- [x] The engine's translation-progress tests cannot tell which chapter's progress is shown `app/src/test/java/reikai/presentation/reader/ReaderEngineTest.kt:344`
+- [x] Translate again's `again` flag reaches the queue untested `app/src/main/java/reikai/presentation/translate/ChapterTranslationVerbs.kt:95`
+- [x] GlossaryModelEditTest counts announcements only, so what delete, keepApart and merge store is unpinned `app/src/test/java/reikai/presentation/translate/GlossaryModelEditTest.kt:68`
+- [x] The page-models ask tests never check the size or wording the dialog shows, so a swapped byte count or text stays green `app/src/test/java/reikai/presentation/translate/SettingsMangaPagesTest.kt:233`
+- [x] The secrets test claims a key never shows on screen, but nothing pins how the settings row displays a saved key or hidden header `app/src/test/java/reikai/presentation/translate/SettingsTranslationSecretsTest.kt:33`
+- [x] No test pins that a chapter translated whole counts as Done even when its caller no longer wants it `app/src/main/java/reikai/translate/QueueSubject.kt:133`
+- [x] Gemini Nano's 'fetch ended' signal, and its merge into the engine set, have no test, though ML Kit's twin rule is pinned `app/src/main/java/reikai/translate/engine/GeminiNanoEngine.kt:122`
 - [x] The planPages wiring test checks only the call count, so a wrong decision argument that discards every paid page stays green `app/src/test/java/reikai/translate/page/MangaPageTranslatorTest.kt:173` (fixed, f9223d0418)
-- [ ] No test pins that a draw which throws or is stopped gives the phone back, so a lost unlock would freeze every later page read `app/src/main/java/reikai/translate/page/PhoneLock.kt:50`
-- [ ] The record-or-read test's negative cases pass on any exception, and its 'image never read' check holds only because the mocked translator crashes `app/src/test/java/reikai/translate/page/MangaSubjectTest.kt:349`
-- [ ] The Erase around text test cannot fail on its Normal row and does not pin Less `app/src/test/java/reikai/translate/page/erase/PageEraseTest.kt:200`
-- [ ] The resize filter each phone model was trained with is pinned for the recogniser only; the bubble detector, manga-ocr and text detector inputs are tested on flat images `app/src/test/java/reikai/translate/page/free/BubbleDetectorTest.kt:52`
-- [ ] The Find text test cannot tell Less from Normal, so a broken Less setting stays green `app/src/test/java/reikai/translate/page/free/TextDetectorTest.kt:12`
-- [ ] DrawnStyleTest cannot tell the sampled rim from the page's ground, so sampling the wrong ring stays green `app/src/test/java/reikai/translate/page/letter/DrawnStyleTest.kt:46`
-- [ ] No test checks that a novel delete clears its translation rows on an upgraded database, and the manga half is pinned only through the glossary `data/src/test/java/reikai/data/migration/TranslationTablesMigrationTest.kt:63`
-- [ ] The 'never replaces one the user locked' carry test passes with the lock rule deleted `domain/src/test/java/reikai/domain/translate/CarryGlossaryTest.kt:25`
-- [ ] No test changes a name's kind, so editName's kindChanged branch is unpinned `domain/src/test/java/reikai/domain/translate/GlossaryNamesTest.kt:65`
-- [ ] No test pins that an idle-closed translator leaves the map, so a later use could get a closed translator `translate-mlkit/src/main/kotlin/reikai/translate/mlkit/SharedHandles.kt:62`
-- [ ] Dropping an idle translator (Delete model) is never tested: only the in-use drop path is `translate-mlkit/src/test/kotlin/reikai/translate/mlkit/SharedHandlesTest.kt:54`
-- [ ] TranslationPreferencesResetTest re-asserts defaults that its own reflection tests already cover `app/src/test/java/reikai/domain/translate/TranslationPreferencesResetTest.kt:27`
-- [ ] Dead duplicate stub and a branching global logger install in translation tests `app/src/test/java/reikai/presentation/translate/SettingsTranslationRowsTest.kt:110`
-- [ ] "An ungrouped entry keeps its own flags" cannot fail under any mutation of the gather `app/src/test/java/mihon/core/migration/migrations/MergedViewerFlagsMigrationTest.kt:106`
-- [ ] The test named 'translation shows last' runs translation alone, so the banner's priority order below restore is unpinned `app/src/test/java/reikai/data/task/AppTaskProgressTest.kt:39`
-- [ ] The manga+novel 'one percent' test cannot tell summed counts from averaged fractions `app/src/test/java/reikai/data/task/AppTaskProgressTest.kt:27`
-- [ ] Nothing pins that the translation carry runs inside the migration swap's transaction `app/src/test/java/reikai/domain/migration/MigrateEngineConformanceTest.kt:245`
+- [x] No test pins that a draw which throws or is stopped gives the phone back, so a lost unlock would freeze every later page read `app/src/main/java/reikai/translate/page/PhoneLock.kt:50`
+- [x] The record-or-read test's negative cases pass on any exception, and its 'image never read' check holds only because the mocked translator crashes `app/src/test/java/reikai/translate/page/MangaSubjectTest.kt:349`
+- [x] The Erase around text test cannot fail on its Normal row and does not pin Less `app/src/test/java/reikai/translate/page/erase/PageEraseTest.kt:200`
+- [x] The resize filter each phone model was trained with is pinned for the recogniser only; the bubble detector, manga-ocr and text detector inputs are tested on flat images `app/src/test/java/reikai/translate/page/free/BubbleDetectorTest.kt:52`
+- [x] The Find text test cannot tell Less from Normal, so a broken Less setting stays green `app/src/test/java/reikai/translate/page/free/TextDetectorTest.kt:12`
+- [x] DrawnStyleTest cannot tell the sampled rim from the page's ground, so sampling the wrong ring stays green `app/src/test/java/reikai/translate/page/letter/DrawnStyleTest.kt:46`
+- [x] No test checks that a novel delete clears its translation rows on an upgraded database, and the manga half is pinned only through the glossary `data/src/test/java/reikai/data/migration/TranslationTablesMigrationTest.kt:63`
+- [x] The 'never replaces one the user locked' carry test passes with the lock rule deleted `domain/src/test/java/reikai/domain/translate/CarryGlossaryTest.kt:25`
+- [x] No test changes a name's kind, so editName's kindChanged branch is unpinned `domain/src/test/java/reikai/domain/translate/GlossaryNamesTest.kt:65`
+- [x] No test pins that an idle-closed translator leaves the map, so a later use could get a closed translator `translate-mlkit/src/main/kotlin/reikai/translate/mlkit/SharedHandles.kt:62`
+- [x] Dropping an idle translator (Delete model) is never tested: only the in-use drop path is `translate-mlkit/src/test/kotlin/reikai/translate/mlkit/SharedHandlesTest.kt:54`
+- [x] TranslationPreferencesResetTest re-asserts defaults that its own reflection tests already cover `app/src/test/java/reikai/domain/translate/TranslationPreferencesResetTest.kt:27`
+- [x] Dead duplicate stub and a branching global logger install in translation tests `app/src/test/java/reikai/presentation/translate/SettingsTranslationRowsTest.kt:110`
+- [x] "An ungrouped entry keeps its own flags" cannot fail under any mutation of the gather `app/src/test/java/mihon/core/migration/migrations/MergedViewerFlagsMigrationTest.kt:106`
+- [x] The test named 'translation shows last' runs translation alone, so the banner's priority order below restore is unpinned `app/src/test/java/reikai/data/task/AppTaskProgressTest.kt:39`
+- [x] The manga+novel 'one percent' test cannot tell summed counts from averaged fractions `app/src/test/java/reikai/data/task/AppTaskProgressTest.kt:27`
+- [x] Nothing pins that the translation carry runs inside the migration swap's transaction `app/src/test/java/reikai/domain/migration/MigrateEngineConformanceTest.kt:245`
 - [x] The canTranslateSelection test name says 'every selected type', but its body selects only one type `app/src/test/java/reikai/presentation/library/LibraryEngineTest.kt:733` (moot, 10a5d9fd82 removed it)
-- [ ] The menu tests check that Spell as hands over the selected word, but not that it follows the translation switch `app/src/test/java/reikai/presentation/reader/text/ChapterTextSelectionTest.kt:74`
-- [ ] ReaderLoadingDialogTest runs three tests that ignore canWithdraw once for each canWithdraw value `app/src/test/java/reikai/presentation/reader/ReaderLoadingDialogTest.kt:62`
-- [ ] The Improve English button on a polished chapter has no test `app/src/test/java/reikai/presentation/reader/ReaderTranslationLineTest.kt:136`
-- [ ] The search test's name credits the wrong clause for keeping hidden names out of a merge `app/src/test/java/reikai/presentation/translate/GlossaryContentTest.kt:120`
-- [ ] The model's handling of character offers is untested: sheet insert and per-series dismissal `app/src/main/java/reikai/presentation/translate/GlossaryModel.kt:193`
-- [ ] The model picker radio test cannot catch every row being marked as in use `app/src/test/java/reikai/presentation/translate/ModelPickerDialogTest.kt:51`
-- [ ] The kernel-rows test name claims pacing follows a network engine, but only the network side is pinned `app/src/test/java/reikai/presentation/translate/SettingsTranslationRowsTest.kt:191`
-- [ ] No row of TranslationRowsShownTest reaches the type guards on the downloads note and the page-bubbles row `app/src/test/java/reikai/presentation/translate/TranslationRowsShownTest.kt:16`
-- [ ] 'each chapter is removed by its own button' taps only the first Remove button `app/src/test/java/reikai/presentation/translate/TranslationQueueScreenTest.kt:103`
-- [ ] The ranking of shortfall reasons when parts end differently is never tested `app/src/main/java/reikai/translate/TranslationRun.kt:151`
-- [ ] FinishedChaptersTest packs four separate facts into one listOf assertion `app/src/test/java/reikai/translate/FinishedChaptersTest.kt:56`
-- [ ] Queue test for a running chapter dequeued then requeued passes even if the chapter is left untranslated `app/src/test/java/reikai/translate/TranslationQueueTest.kt:332`
-- [ ] Erase and bubble-shape tests break testing.md's rules on ifs and on packed assertions `app/src/test/java/reikai/translate/page/erase/PageEraseTest.kt:874`
+- [x] The menu tests check that Spell as hands over the selected word, but not that it follows the translation switch `app/src/test/java/reikai/presentation/reader/text/ChapterTextSelectionTest.kt:74`
+- [x] ReaderLoadingDialogTest runs three tests that ignore canWithdraw once for each canWithdraw value `app/src/test/java/reikai/presentation/reader/ReaderLoadingDialogTest.kt:62`
+- [x] The Improve English button on a polished chapter has no test `app/src/test/java/reikai/presentation/reader/ReaderTranslationLineTest.kt:136`
+- [x] The search test's name credits the wrong clause for keeping hidden names out of a merge `app/src/test/java/reikai/presentation/translate/GlossaryContentTest.kt:120`
+- [x] The model's handling of character offers is untested: sheet insert and per-series dismissal `app/src/main/java/reikai/presentation/translate/GlossaryModel.kt:193`
+- [x] The model picker radio test cannot catch every row being marked as in use `app/src/test/java/reikai/presentation/translate/ModelPickerDialogTest.kt:51`
+- [x] The kernel-rows test name claims pacing follows a network engine, but only the network side is pinned `app/src/test/java/reikai/presentation/translate/SettingsTranslationRowsTest.kt:191`
+- [x] No row of TranslationRowsShownTest reaches the type guards on the downloads note and the page-bubbles row `app/src/test/java/reikai/presentation/translate/TranslationRowsShownTest.kt:16`
+- [x] 'each chapter is removed by its own button' taps only the first Remove button `app/src/test/java/reikai/presentation/translate/TranslationQueueScreenTest.kt:103`
+- [x] The ranking of shortfall reasons when parts end differently is never tested `app/src/main/java/reikai/translate/TranslationRun.kt:151`
+- [x] FinishedChaptersTest packs four separate facts into one listOf assertion `app/src/test/java/reikai/translate/FinishedChaptersTest.kt:56`
+- [x] Queue test for a running chapter dequeued then requeued passes even if the chapter is left untranslated `app/src/test/java/reikai/translate/TranslationQueueTest.kt:332`
+- [x] Erase and bubble-shape tests break testing.md's rules on ifs and on packed assertions `app/src/test/java/reikai/translate/page/erase/PageEraseTest.kt:874`
 - [x] Reading order for a stretch that mixes columns and rows is unpinned `app/src/test/java/reikai/translate/page/free/TextRecogniserTest.kt:57` (fixed, c858a9a8ac)
 - [x] Merging a tall strip's tile cores back onto the page is pinned by no test `app/src/main/java/reikai/translate/page/free/TextDetector.kt:32` (fixed, StripTiles.joined)
-- [ ] The plain-paper fill test name says the hole is 'filled from that paper' but checks only how often the model was asked `app/src/test/java/reikai/translate/page/fill/PageFillTest.kt:96`
-- [ ] ModelDownloader's network-failure and partial-success paths are unpinned `app/src/main/java/reikai/translate/page/model/ModelDownloader.kt:73`
-- [ ] LetteringTest's join case has a bubble column that is always 0, so the in-bubble branch is dead `app/src/test/java/reikai/translate/page/letter/LetteringTest.kt:96`
-- [ ] Several facts packed into one listOf assertion, against testing.md `app/src/test/java/reikai/translate/page/model/ModelDownloaderTest.kt:87`
-- [ ] Two repository tests pack separate facts into one pair `shouldBe`, against testing.md's one-fact-per-assertion rule `data/src/test/java/reikai/data/translate/TranslationRepositoriesTest.kt:100`
-- [ ] Learned-over-learned carry rule (`&& term.isUsers`) is pinned by no test `domain/src/test/java/reikai/domain/translate/CarryGlossaryTest.kt:17`
-- [ ] Two tests pack several facts into one Pair shouldBe, so a failure does not say which fact broke `translate-mlkit/src/test/kotlin/reikai/translate/mlkit/SharedHandlesTest.kt:45`
+- [x] The plain-paper fill test name says the hole is 'filled from that paper' but checks only how often the model was asked `app/src/test/java/reikai/translate/page/fill/PageFillTest.kt:96`
+- [x] ModelDownloader's network-failure and partial-success paths are unpinned `app/src/main/java/reikai/translate/page/model/ModelDownloader.kt:73`
+- [x] LetteringTest's join case has a bubble column that is always 0, so the in-bubble branch is dead `app/src/test/java/reikai/translate/page/letter/LetteringTest.kt:96`
+- [x] Several facts packed into one listOf assertion, against testing.md `app/src/test/java/reikai/translate/page/model/ModelDownloaderTest.kt:87`
+- [x] Two repository tests pack separate facts into one pair `shouldBe`, against testing.md's one-fact-per-assertion rule `data/src/test/java/reikai/data/translate/TranslationRepositoriesTest.kt:100`
+- [x] Learned-over-learned carry rule (`&& term.isUsers`) is pinned by no test `domain/src/test/java/reikai/domain/translate/CarryGlossaryTest.kt:17`
+- [x] Two tests pack several facts into one Pair shouldBe, so a failure does not say which fact broke `translate-mlkit/src/test/kotlin/reikai/translate/mlkit/SharedHandlesTest.kt:45`
 
 ### 22. A batch answer is an unkeyed list, so one merged sentence makes the whole answer unattributable (found on the A22)
 

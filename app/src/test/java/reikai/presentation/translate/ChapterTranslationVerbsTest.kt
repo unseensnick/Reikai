@@ -22,15 +22,20 @@ import reikai.translate.Payees
  */
 class ChapterTranslationVerbsTest {
 
-    @ParameterizedTest(name = "billing {0}: asks {1}")
-    @CsvSource(nullValues = ["null"], value = ["Claude, true", "null, false"])
+    // Translate again rides along on both paths, as only it makes the queue pass over what is already kept
+    @ParameterizedTest(name = "billing {0}, again {1}: asks {2}")
+    @CsvSource(
+        nullValues = ["null"],
+        value = ["Claude, true, true", "Claude, false, true", "null, true, false", "null, false, false"],
+    )
     fun `one chapter is asked about first on an engine that charges, and queued at once on a free one`(
         billing: String?,
+        again: Boolean,
         asks: Boolean,
     ) = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
         val payees = billing?.let { Payees("$it:account") }
-        val queued = mutableListOf<Pair<List<Long>, Payees?>>()
+        val queued = mutableListOf<Triple<List<Long>, Boolean, Payees?>>()
         val verbs = ChapterTranslationVerbs<Long>(
             scope,
             scope,
@@ -39,14 +44,14 @@ class ChapterTranslationVerbsTest {
             clearSelection = {},
             billing = { billing?.let { Billing(it, Payees("$it:account")) } },
             askAbove = { 0 },
-            queue = { chapters, _, agreed ->
-                queued += chapters to agreed
+            queue = { chapters, anew, agreed ->
+                queued += Triple(chapters, anew, agreed)
                 chapters.size
             },
             forget = { true },
         )
 
-        verbs.translate(listOf(7L), again = false)
+        verbs.translate(listOf(7L), again)
         advanceUntilIdle()
 
         val asked = verbs.asking.value != null
@@ -55,7 +60,7 @@ class ChapterTranslationVerbsTest {
         advanceUntilIdle()
 
         (asked to queuedFirst) shouldBe (asks to !asks)
-        queued shouldBe listOf(listOf(7L) to payees)
+        queued shouldBe listOf(Triple(listOf(7L), again, payees))
         scope.cancel()
     }
 
@@ -85,13 +90,17 @@ class ChapterTranslationVerbsTest {
 
     @ParameterizedTest(name = "the delete {0}: failure shown {1}")
     @CsvSource("succeeds, false", "fails, true", "throws, true")
-    fun `a delete that fails or throws says it failed`(outcome: String, shown: Boolean) = runTest {
+    fun `a delete asks before deleting anything, and says so when it fails or throws`(
+        outcome: String,
+        shown: Boolean,
+    ) = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
         // An app scope like the real one, whose failure is logged rather than failing the test
         val appScope = CoroutineScope(
             SupervisorJob() + StandardTestDispatcher(testScheduler) + CoroutineExceptionHandler { _, _ -> },
         )
         val snackbar = SnackbarHostState()
+        val deleted = mutableListOf<Long>()
         val verbs = ChapterTranslationVerbs<Long>(
             scope,
             appScope,
@@ -102,6 +111,7 @@ class ChapterTranslationVerbsTest {
             askAbove = { 0 },
             queue = { _, _, _ -> 0 },
             forget = {
+                deleted += it
                 when (outcome) {
                     "throws" -> error("disk")
                     else -> outcome == "succeeds"
@@ -110,9 +120,13 @@ class ChapterTranslationVerbsTest {
         )
 
         verbs.delete(listOf(7L))
-        verbs.asking.value?.let(verbs::confirm)
+        advanceUntilIdle()
+        deleted shouldBe emptyList()
+
+        verbs.confirm(checkNotNull(verbs.asking.value))
         advanceUntilIdle()
 
+        deleted shouldBe listOf(7L)
         (snackbar.currentSnackbarData != null) shouldBe shown
         scope.cancel()
     }

@@ -2,12 +2,15 @@ package reikai.translate.page
 
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
+import java.io.IOException
 
 /** The phone's models shared between reads and draws, reads first. */
 class PhoneLockTest {
@@ -62,6 +65,29 @@ class PhoneLockTest {
             runCurrent()
 
             order shouldBe listOf("read", "draw")
+        }
+
+    internal enum class Ending(val end: (drawing: Job, answer: CompletableDeferred<Unit>) -> Unit) {
+        THROWS({ _, answer -> answer.completeExceptionally(IOException("no answer")) }),
+        STOPPED({ drawing, _ -> drawing.cancel() }),
+    }
+
+    /** A phone never given back would leave every later page waiting for it until the app is closed. */
+    @ParameterizedTest(name = "a draw that {0}")
+    @EnumSource(Ending::class)
+    internal fun `a draw that fails or is stopped gives the phone and its heap to the next page`(ending: Ending) =
+        runTest {
+            val answer = CompletableDeferred<Unit>()
+            val drawing = launch { runCatching { phone.draw(shares, 100) { answer.await() } } }
+            runCurrent()
+
+            ending.end(drawing, answer)
+            var read = false
+            // Off the test's own scope, so a phone still held fails the assertion rather than hangs the test
+            backgroundScope.launch { shares.taking(100) { phone.step { read = true } } }
+            runCurrent()
+
+            read shouldBe true
         }
 
     @Test

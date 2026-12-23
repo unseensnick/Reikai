@@ -75,6 +75,7 @@ class SettingsMangaPagesTest {
         turnOn()
         // The switch's own answer: false keeps it off until the dialog's
         compose.waitUntil { answered != null }
+        compose.onNodeWithText("About 390 MB, to read and letter pages on this device").assertExists()
         compose.onNodeWithText("Download").performClick()
         compose.waitForIdle()
 
@@ -171,6 +172,7 @@ class SettingsMangaPagesTest {
 
         turnOn()
         compose.waitUntil { answered != null }
+        compose.onNodeWithText("About 133 MB, to read speech bubbles again on this device").assertExists()
         compose.onNodeWithText("Download").performClick()
         compose.waitForIdle()
 

@@ -5,6 +5,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -16,7 +17,11 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.domain.character.CharacterRepository
+import reikai.domain.character.CharacterText
+import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.entry.EntryId
+import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryName
@@ -36,38 +41,75 @@ class GlossaryModelEditTest {
         val _ = virtualDispatchers()
     }
 
-    private var model: GlossaryModel? = null
+    private val models = mutableListOf<GlossaryModel>()
 
     // Ended with its test, so nothing it started reports into the next one
     @AfterEach
     fun resetMain() {
-        model?.viewModelScope?.cancel()
+        models.forEach { it.viewModelScope.cancel() }
         resetVirtualDispatchers()
     }
 
-    private val name = GlossaryName("Leon", listOf(GlossaryTerm("레온", "Leon"), GlossaryTerm("레온이", "Leon")))
-
-    enum class Action(val act: (GlossaryModel, GlossaryName) -> Unit) {
-        DELETE_A_NAME_OF_TWO_SPELLINGS({ model, name -> model.delete(name) }),
-        KEEP_A_NAME_OF_TWO_SPELLINGS_APART({ model, name -> model.keepApart(name) }),
-        MERGE_TWO_SPELLINGS({ model, name -> model.merge(name, listOf(GlossaryName("Reon", name.spellings))) }),
-        IMPORT_TWO_NAMES({ model, _ -> model.import("Mira = 미라\nKai = 카이") }),
+    /** What the user does to a glossary of Leon, matched by two spellings, and Reon, and the terms it leaves. */
+    enum class Action(val act: (GlossaryModel) -> Unit, val left: List<GlossaryTerm>) {
+        DELETE_A_NAME_OF_TWO_SPELLINGS({ it.delete(leon) }, reon.spellings),
+        KEEP_A_NAME_OF_TWO_SPELLINGS_APART(
+            { it.keepApart(leon) },
+            reon.spellings + leon.spellings.map { it.copy(locked = true) },
+        ),
+        MERGE_A_NAME_OF_TWO_SPELLINGS(
+            { it.merge(reon, listOf(leon)) },
+            reon.spellings + leon.spellings.map { it.copy(target = "Reon") },
+        ),
+        IMPORT_TWO_NAMES(
+            { it.import("Mira = 미라\nKai = 카이") },
+            leon.spellings + reon.spellings + GlossaryTerm("미라", "Mira") + GlossaryTerm("카이", "Kai"),
+        ),
     }
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Action::class)
     fun `one glossary action is one write, announced once`(action: Action) = runTest {
         val glossary = FakeGlossaryRepository().apply {
-            stored[StoredType.MANGA to 1L] = name.spellings
+            stored[StoredType.MANGA to 1L] = leon.spellings + reon.spellings
         }
         val model = model(glossary, this)
         advanceUntilIdle()
         val before = glossary.announced
 
-        action.act(model, name)
+        action.act(model)
         advanceUntilIdle()
 
         (glossary.announced - before) shouldBe 1
+        glossary.terms(StoredType.MANGA, 1) shouldBe action.left
+        model.terms.value shouldBe action.left
+    }
+
+    /** A dismissal is kept with those of every series, so one turned down here is still offered by another series. */
+    @Test
+    fun `an answered character goes on the sheet or is turned down for its series alone`() = runTest {
+        val learned = listOf("미라" to "Mira", "레아" to "Rhea")
+            .map { (source, target) -> GlossaryTerm(source, target, "character", learned = true) }
+        val series = listOf(EntryId.Manga(1), EntryId.Manga(2), EntryId.Novel(1))
+        val glossary = FakeGlossaryRepository().apply {
+            series.forEach { stored[it.storedType to it.rawId] = learned }
+        }
+        val sheet = FakeCharacterRepository()
+        val preferences = TranslationPreferences(EmittingPreferenceStore())
+        val offers = series.associateWith { entry ->
+            model(glossary, this, entry, preferences, sheet).characterOffers
+                .also { offered -> backgroundScope.launch { offered.collect {} } }
+        }
+        advanceUntilIdle()
+        val (mira, rhea) = checkNotNull(offers.getValue(series.first()).value)
+
+        models.first().answerCharacterOffers(listOf(mira, rhea), add = listOf(mira))
+        advanceUntilIdle()
+
+        sheet.characters.map { it.text } shouldBe listOf(CharacterText("Mira", "미라", ""))
+        // Mira is on the one sheet this fake keeps for them all
+        offers.mapValues { (_, offered) -> offered.value } shouldBe
+            mapOf(series[0] to emptyList(), series[1] to listOf(rhea), series[2] to listOf(rhea))
     }
 
     @Test
@@ -102,22 +144,33 @@ class GlossaryModelEditTest {
         val model = model(glossary, this)
         advanceUntilIdle()
 
-        model.undelete(name)
+        model.undelete(leon)
         advanceUntilIdle()
 
         glossary.terms(StoredType.MANGA, 1).associate { it.source to it.target } shouldBe
             mapOf("레온" to "Lyon", "레온이" to "Leon")
     }
 
-    private fun model(glossary: FakeGlossaryRepository, scope: TestScope) = GlossaryModel(
-        EntryId.Manga(1),
+    private fun model(
+        glossary: FakeGlossaryRepository,
+        scope: TestScope,
+        entry: EntryId = EntryId.Manga(1),
+        preferences: TranslationPreferences = TranslationPreferences(EmittingPreferenceStore()),
+        characters: CharacterRepository = FakeCharacterRepository(),
+    ) = GlossaryModel(
+        entry,
         glossary,
         mockk(relaxed = true),
         mockk(relaxed = true),
-        TranslationPreferences(EmittingPreferenceStore()),
+        preferences,
         mockk(relaxed = true),
         mockk(relaxed = true),
-        mockk(relaxed = true),
+        characters,
         scope,
-    ).also { model = it }
+    ).also { models += it }
+
+    private companion object {
+        val leon = GlossaryName("Leon", listOf(GlossaryTerm("레온", "Leon"), GlossaryTerm("레온이", "Leon")))
+        val reon = GlossaryName("Reon", listOf(GlossaryTerm("리온", "Reon")))
+    }
 }

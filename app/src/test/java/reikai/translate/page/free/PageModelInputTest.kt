@@ -1,5 +1,6 @@
 package reikai.translate.page.free
 
+import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.collections.shouldContainOnly
 import io.kotest.matchers.floats.plusOrMinus
 import io.kotest.matchers.shouldBe
@@ -60,6 +61,25 @@ class PageModelInputTest {
         MangaOcr.input(gray, 20, crop).toList() shouldContainOnly listOf(1f)
     }
 
+    /**
+     * Four columns to one, only the first of each four white, so a filter that averages them gives a quarter and one
+     * that blends the two nearest gives none: each model is as good as it was trained to be only on its own filter.
+     */
+    @Test
+    fun `each model's page is shrunk by the filter the model was trained with`() {
+        val striped = { width: Int -> IntArray(width) { if (it % 4 == 0) 255 else 0 } }
+        val page = { width: Int -> Raster(width, 1, striped(width).map { it * 0x010101 }.toIntArray()) }
+        val crop = Box(0, 0, MangaOcr.SIZE * 4, 1)
+        val quarter = 64 / 255f
+
+        assertSoftly {
+            BubbleDetector.input(page(BubbleDetector.SIDE * 4))[SECOND] shouldBe (quarter plusOrMinus 1e-5f)
+            MangaOcr.input(striped(crop.width), crop.width, crop)[SECOND] shouldBe
+                (quarter * 2 - 1 plusOrMinus 1e-5f)
+            TextDetector.input(page(128), 32, 32)[SECOND] shouldBe ((0f - 0.485f) / 0.229f plusOrMinus 1e-5f)
+        }
+    }
+
     @Test
     fun `LaMa reads each colour plane in its order, 0 to 1`() {
         val planes = arrayOf(intArrayOf(255, 0), intArrayOf(51, 102), intArrayOf(0, 255))
@@ -72,5 +92,10 @@ class PageModelInputTest {
         val vocab = listOf("[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]", "ダ", "メ", " ", "…")
 
         MangaOcr.text(vocab, listOf(2, 5, 7, 6, 8, 1)) shouldBe "ダメ..."
+    }
+
+    private companion object {
+        // Clear of the edge, where a filter has fewer columns to read
+        const val SECOND = 1
     }
 }

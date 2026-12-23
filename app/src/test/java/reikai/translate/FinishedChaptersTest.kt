@@ -1,5 +1,6 @@
 package reikai.translate
 
+import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
@@ -51,19 +52,23 @@ class FinishedChaptersTest {
     @Test
     fun `a list's marks follow chapters finishing and the reading language, and go while translation is off`() =
         runTest {
-            val seen = mutableListOf<Map<Long, String>>()
+            var shown: Map<Long, String>? = null
             val finished = FinishedChapters(TranslationStorage(NoCache, files, NoPendingCarries), preferences)
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                finished.of(flowOf(listOf(chapter))).collect { seen += it }
+                finished.of(flowOf(listOf(chapter))).collect { shown = it }
             }
+            withClue("nothing finished") { shown shouldBe emptyMap() }
 
             files.held["en"] = mapOf(7L to "One")
             files.finishedChanges.tryEmit(Unit)
+            withClue("a chapter finished") { shown shouldBe mapOf(7L to "One") }
+
             files.held["de"] = mapOf(7L to "Eins")
             preferences.targetLanguage().set("de")
-            preferences.enabled().set(false)
+            withClue("the reading language changed") { shown shouldBe mapOf(7L to "Eins") }
 
-            seen shouldBe listOf(emptyMap(), mapOf(7L to "One"), mapOf(7L to "Eins"), emptyMap())
+            preferences.enabled().set(false)
+            withClue("translation switched off") { shown shouldBe emptyMap() }
         }
 
     @Test

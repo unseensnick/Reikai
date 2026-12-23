@@ -9,6 +9,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import java.io.File
@@ -55,14 +57,30 @@ class TranslationTablesMigrationTest {
     }
 
     @Test
-    fun `the per-type tables are gone and a deleted series still takes its rows with it`() = runTest {
+    fun `the per-type tables are gone`() = runTest {
         migrate()
-
-        driver.execute(null, "DELETE FROM manga WHERE id = 1", 0).await()
 
         rows("SELECT name FROM sqlite_master WHERE name LIKE 'manga_translation%' OR name LIKE 'novel_%translation%'")
             .shouldBeEmpty()
-        rows("SELECT DISTINCT content_type FROM translation_glossary") shouldBe listOf("1")
+    }
+
+    @ParameterizedTest(name = "{0} leaves only content type {1}")
+    @CsvSource("manga WHERE id = 1, 1", "novels WHERE _id = 1, 0")
+    fun `a series deleted after the move takes its rows from every table, leaving the other type's`(
+        series: String,
+        left: String,
+    ) = runTest {
+        migrate()
+
+        driver.execute(null, "DELETE FROM $series", 0).await()
+
+        rows(
+            "SELECT 'glossary', content_type FROM translation_glossary UNION ALL " +
+                "SELECT 'series', content_type FROM translation_series UNION ALL " +
+                "SELECT 'chapter', content_type FROM translation_chapter UNION ALL " +
+                "SELECT 'fix', content_type FROM translation_fix",
+            columns = 2,
+        ) shouldBe listOf("glossary|$left", "series|$left", "chapter|$left", "fix|$left")
     }
 
     /** One transaction, as the production driver migrates. Returns what the foreign-key check reports. */

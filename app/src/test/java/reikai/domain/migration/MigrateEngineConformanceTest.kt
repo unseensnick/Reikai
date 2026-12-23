@@ -74,6 +74,7 @@ import reikai.domain.translate.CarryTranslation
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.source.NovelSource
@@ -318,13 +319,20 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
-    fun `the group rewrite and the swap share one transaction, swap last`(engine: MigrateEngine) = runTest {
+    fun `the glossary carry, the group rewrite and the swap share one transaction, swap last`(
+        engine: MigrateEngine,
+    ) = runTest {
         // Two transactions let a cancelled batch commit the swap and never reach the rewrite; swap
-        // first and the departing member is unfavorited before the group dissolves.
-        val outcome = engine.migrate(Setup(group = longArrayOf(SOURCE, 7L)), replace = true)
+        // first and the departing member is unfavorited before the group dissolves. A carry outside
+        // leaves a failed swap's target with the source's glossary.
+        val outcome = engine.migrate(
+            Setup(group = longArrayOf(SOURCE, 7L)),
+            replace = true,
+            flags = setOf(Flag.NOTES),
+        )
 
-        (outcome.writeOrder to outcome.transactionsCompleted) shouldBe
-            (listOf("replace $SOURCE->$TARGET in tx", "swap in tx") to 1)
+        outcome.writeOrder shouldBe listOf("glossary in tx", "replace $SOURCE->$TARGET in tx", "swap in tx")
+        outcome.transactionsCompleted shouldBe 1
     }
 
     // A write that catches its own failure still rolls the transaction back, which plain run() does in silence.
@@ -836,7 +844,15 @@ private class Recorder(private val type: StoredType) : Transactions {
     private val translationSettings = FakeEntryTranslationSettings().apply {
         stored(type)[MigrateEngineConformanceTest.SOURCE] = MigrateEngineConformanceTest.TRANSLATION
     }
-    val carryTranslation = CarryTranslation(glossary, translationSettings)
+    val carryTranslation = CarryTranslation(
+        object : GlossaryRepository by glossary {
+            override suspend fun carry(type: StoredType, entryId: Long, terms: List<GlossaryTerm>) {
+                writeOrder += if (inside) "glossary in tx" else "glossary"
+                glossary.carry(type, entryId, terms)
+            }
+        },
+        translationSettings,
+    )
     val coverDir: File = Files.createTempDirectory("migrate-covers").toFile().apply { deleteOnExit() }
 
     override suspend fun <T> run(block: suspend () -> T): T {

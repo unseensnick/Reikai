@@ -136,11 +136,24 @@ class ReaderTranslationLineTest {
 
     @Test
     fun `a chapter in the reading language improves its scanlation group from the line`() {
+        improvedFrom(TranslationStatus.AsWritten, row = 1) shouldBe
+            listOf(ImproveEnglish.Scope.Group("Asura") to true)
+    }
+
+    /** One already improved keeps the way to its settings, or it could never be turned off again from the reader. */
+    @Test
+    fun `an improved chapter still sets its own from the line`() {
+        improvedFrom(TranslationStatus.Polished("Claude"), row = 0) shouldBe
+            listOf(ImproveEnglish.Scope.Chapter("/c") to true)
+    }
+
+    /** What the line's Improve English sets for a chapter at [status], On tapped in its dialog's [row]. */
+    private fun improvedFrom(status: TranslationStatus, row: Int): List<Pair<ImproveEnglish.Scope, Boolean?>> {
         val set = mutableListOf<Pair<ImproveEnglish.Scope, Boolean?>>()
         compose.setContent {
             ComposeTestHost {
                 ReaderTranslationLine(
-                    status = TranslationStatus.AsWritten,
+                    status = status,
                     ownTranslation = null,
                     targetLanguage = "en",
                     onPickLanguage = {},
@@ -154,8 +167,7 @@ class ReaderTranslationLineTest {
         }
 
         compose.onNodeWithText("Improve English").performClick()
-        compose.onAllNodesWithText("On")[1].performClick()
-
-        set shouldBe listOf(ImproveEnglish.Scope.Group("Asura") to true)
+        compose.onAllNodesWithText("On")[row].performClick()
+        return set
     }
 }

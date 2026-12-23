@@ -48,6 +48,7 @@ import reikai.domain.novel.model.NovelUpdate
 import reikai.domain.translate.CarryTranslation
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.GlossaryTerm
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.local.epub.opf
@@ -114,6 +115,9 @@ internal abstract class CombineWorld(val type: StoredType, protected val context
     // The absorbed series' own (the tests' OTHER), so a sheet read off the wrong series carries nothing
     val characters =
         FakeCharacterRepository(CharacterSheet(listOf(SheetCharacter(1, "Leon", "", "")), emptyList()), owner = 2L)
+
+    // The absorbed series' own too
+    val glossary = FakeGlossaryRepository().apply { stored[type to 2L] = listOf(GlossaryTerm("레온", "Leon")) }
     lateinit var import: LocalImport
 
     /** Builds the world with series [ids] (id to folder), each with its first volume, listed. */
@@ -244,7 +248,7 @@ internal class MangaCombineWorld(context: Context) : CombineWorld(StoredType.MAN
         )
         combine = CombineLocalVolumes(
             carryCharacterSheet = CarryCharacterSheet(characters),
-            carryTranslation = CarryTranslation(FakeGlossaryRepository(), FakeEntryTranslationSettings()),
+            carryTranslation = CarryTranslation(glossary, FakeEntryTranslationSettings()),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
             mangaRepository = mangaRepository,
@@ -400,7 +404,7 @@ internal class NovelCombineWorld(context: Context) : CombineWorld(StoredType.NOV
         )
         combine = CombineLocalVolumes(
             carryCharacterSheet = CarryCharacterSheet(characters),
-            carryTranslation = CarryTranslation(FakeGlossaryRepository(), FakeEntryTranslationSettings()),
+            carryTranslation = CarryTranslation(glossary, FakeEntryTranslationSettings()),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
             mangaRepository = mockk(),

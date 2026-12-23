@@ -10,6 +10,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -77,15 +78,19 @@ class GeminiNanoEngineTest {
     }
 
     @Test
-    fun `a download AICore could not finish reads failed rather than fetching again, until asked`() = runTest {
+    fun `a download AICore could not finish is announced and reads failed, not fetched again until asked`() = runTest {
         val nano = mockk<GeminiNano> {
             coEvery { status() } returns NanoStatus.DOWNLOADABLE
             coEvery { download() } returns false
         }
         val engine = GeminiNanoEngine(nano, this, {}) { testScheduler.currentTime }
+        val announced = mutableListOf<ModelsState>()
+        backgroundScope.launch { engine.modelsChanged.collect { announced += engine.models.value } }
+        runCurrent()
 
         val _ = engine.readiness("ko", "en")
         runCurrent()
+        announced shouldBe listOf(ModelsState.FAILED)
         val failed = engine.readiness("ko", "en")
         engine.retryModels()
         val asked = engine.readiness("ko", "en")

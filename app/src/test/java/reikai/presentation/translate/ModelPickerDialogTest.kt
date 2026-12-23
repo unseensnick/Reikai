@@ -4,13 +4,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isNotSelected
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import io.kotest.matchers.shouldBe
 import org.junit.Rule
@@ -49,6 +52,8 @@ class ModelPickerDialogTest {
         // Fast Model in view twice, under Recommended and All models, each a radio button in use
         val radio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
         compose.onAllNodes(radio and isSelected() and hasText("Fast Model")).assertCountEquals(2)
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Strong Model"))
+        compose.onAllNodes(radio and isNotSelected() and hasText("Strong Model")).assertCountEquals(1)
     }
 
     @Test

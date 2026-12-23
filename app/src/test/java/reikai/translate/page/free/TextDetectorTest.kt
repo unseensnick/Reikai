@@ -12,13 +12,14 @@ import reikai.translate.page.image.Raster
 
 class TextDetectorTest {
 
-    /** A pixel the model is a quarter sure of is text only when Find text is set to More. */
-    @ParameterizedTest(name = "{0}: text {1}")
-    @CsvSource("less, false", "normal, false", "more, true")
-    fun `Find text decides how sure the model must be that a pixel is lettering`(choice: String, text: Boolean) {
-        val threshold = TranslationPlanning.FIND_TEXT.getValue(choice)
+    @ParameterizedTest(name = "{0}: lettering from {1} sure")
+    @CsvSource("less, 0.45", "normal, 0.35", "more, 0.25")
+    fun `Find text decides how sure the model must be that a pixel is lettering`(choice: String, faintest: Float) {
+        val sure = floatArrayOf(0.15f, 0.25f, 0.35f, 0.45f)
 
-        TextDetector.core(floatArrayOf(0.25f), 1, 1, 1, 1, threshold).single() shouldBe text
+        val core = TextDetector.core(sure, 4, 1, 4, 1, TranslationPlanning.FIND_TEXT.getValue(choice))
+
+        sure.filterIndexed { at, _ -> core[at] }.min() shouldBe faintest
     }
 
     /**

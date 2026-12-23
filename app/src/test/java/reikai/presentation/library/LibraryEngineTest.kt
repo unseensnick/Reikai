@@ -620,8 +620,15 @@ class LibraryEngineTest {
      * so a confirm is held to what the selection still holds. Without it an entry the library dropped
      * while the dialog sat open is deleted anyway, which is the one outcome nobody can undo.
      */
-    @Test
-    fun `a confirm acts only on entries the selection still holds`() {
+    @ParameterizedTest(name = "Delete translations ticked {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a confirm acts only on entries the selection still holds, and on translations only when ticked`(
+        ticked: Boolean,
+    ) {
+        val untranslated = mutableListOf<Set<EntryId>>()
+        every { manga.translation } returns mockk {
+            every { deleteTranslations(any(), any()) } answers { untranslated += firstArg<Set<EntryId>>() }
+        }
         engine.toggleSelection(bucket, m1)
 
         engine.deleteEntries(
@@ -629,10 +636,11 @@ class LibraryEngineTest {
             deleteFromLibrary = true,
             deleteDownloads = false,
             removeGroupedSources = false,
-            deleteTranslations = false,
+            deleteTranslations = ticked,
         )
 
         verify { manga.deleteEntries(setOf(m1), true, false, false) }
+        untranslated shouldBe if (ticked) listOf(setOf(m1)) else emptyList()
     }
 
     @Test

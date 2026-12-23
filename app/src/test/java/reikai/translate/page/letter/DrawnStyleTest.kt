@@ -1,6 +1,5 @@
 package reikai.translate.page.letter
 
-import io.kotest.matchers.doubles.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -10,13 +9,13 @@ class DrawnStyleTest {
     private val width = 40
     private val height = 40
 
-    // A bar of [glyph] down the middle, rimmed two pixels wide in [rim], on a [ground] page; its ink, as the detector's
-    // mask does, takes in a pixel of rim each side
+    // A bar of [glyph] down the middle, rimmed in [rim] as far out as the rim is sampled, on a [ground] page; its ink,
+    // as the detector's mask does, takes in a pixel of rim each side
     private fun page(glyph: Int, rim: Int, ground: Int): Pair<IntArray, IntArray> {
         val argb = IntArray(width * height) { ground }
         val ink = mutableListOf<Int>()
-        for (y in 5 until 35) {
-            for (x in 16 until 24) {
+        for (y in 4 until 36) {
+            for (x in 14 until 26) {
                 val p = y * width + x
                 argb[p] = if (x in 18 until 22 && y in 7 until 33) glyph else rim
                 if (x in 17 until 23 && y in 7 until 33) ink += p
@@ -27,24 +26,22 @@ class DrawnStyleTest {
 
     @ParameterizedTest(name = "{0}")
     @CsvSource(
-        "dark glyphs rimmed light, 281C14, F0E0D0, 808080, 281C14, true",
-        "light glyphs rimmed dark, F0E0D0, 281C14, 808080, F0E0D0, false",
+        "dark glyphs rimmed light, 281C14, F0E0D0, 808080",
+        "light glyphs rimmed dark, F0E0D0, 281C14, 808080",
     )
-    fun `drawn lettering's fill is its glyphs' colour and its rim the ring round them`(
+    fun `drawn lettering's fill is its glyphs' colour, its rim the ring round them and its glow the page past it`(
         case: String,
         glyph: String,
         rim: String,
         ground: String,
-        fill: String,
-        rimLighter: Boolean,
     ) {
         val (argb, ink) = page(glyph.toInt(16), rim.toInt(16), ground.toInt(16))
 
         val style = DrawnStyle.of(argb, width, height, ink)
 
-        style.fill shouldBe fill.toInt(16)
-        (DrawnStyle.luminance(style.rim) > DrawnStyle.luminance(style.fill)) shouldBe rimLighter
-        DrawnStyle.contrast(style.fill, style.rim) shouldBeGreaterThan DrawnStyle.MIN_CONTRAST
+        style.fill shouldBe glyph.toInt(16)
+        style.rim shouldBe rim.toInt(16)
+        style.glow shouldBe ground.toInt(16)
     }
 
     @ParameterizedTest(name = "{0}")

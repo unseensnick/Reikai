@@ -16,63 +16,46 @@ class AppTaskProgressTest {
 
     private fun banner(
         vararg running: Pair<AppTask, TaskCount>,
-        updating: Boolean = true,
-        restoring: Boolean = true,
-        extensions: Boolean = true,
-        translating: Boolean = true,
-    ) = bannerTask(running.toMap(), BannerShown(updating, restoring, extensions, translating))
+        shown: BannerShown = BannerShown(true, true, true, true),
+    ) = bannerTask(running.toMap(), shown)
 
     @Test
-    fun `the manga and novel updates show as one percent`() {
-        banner(AppTask.MANGA_UPDATE to TaskCount(1, 4), AppTask.NOVEL_UPDATE to TaskCount(3, 4)) shouldBe
-            BannerTask.Updating(0.5f)
-    }
-
-    @Test
-    fun `an update shows before a restore`() {
-        banner(AppTask.RESTORE to TaskCount(1, 2), AppTask.NOVEL_UPDATE to TaskCount(1, 4)) shouldBe
+    fun `the manga and novel updates show as one percent of all their series`() {
+        banner(AppTask.MANGA_UPDATE to TaskCount(1, 2), AppTask.NOVEL_UPDATE to TaskCount(1, 6)) shouldBe
             BannerTask.Updating(0.25f)
     }
 
-    @ParameterizedTest(name = "shown {0}: {1}")
-    @CsvSource("true, 0.25", "false, ")
-    fun `the background translation shows last, behind its own setting`(shown: Boolean, progress: Float?) {
-        val task = banner(AppTask.TRANSLATION to TaskCount(1, 4), translating = shown)
+    // Every job runs, each a different way along; each switched off in turn gives way to the next
+    @ParameterizedTest(name = "update {0}, restore {1}, extensions {2}, translation {3}: {4} at {5}")
+    @CsvSource(
+        "true, true, true, true, Updating, 0.1",
+        "false, true, true, true, Restoring, 0.2",
+        "false, false, true, true, UpdatingExtensions, 0.3",
+        "false, false, false, true, Translating, 0.4",
+        "false, false, false, false, , ",
+    )
+    fun `the banner shows the first job its settings let through, at its own percent, translation last`(
+        updating: Boolean,
+        restoring: Boolean,
+        extensions: Boolean,
+        translating: Boolean,
+        name: String?,
+        progress: Float?,
+    ) {
+        val task = banner(
+            AppTask.TRANSLATION to TaskCount(4, 10),
+            AppTask.EXTENSION_UPDATE to TaskCount(3, 10),
+            AppTask.RESTORE to TaskCount(2, 10),
+            AppTask.NOVEL_UPDATE to TaskCount(1, 10),
+            shown = BannerShown(updating, restoring, extensions, translating),
+        )
 
-        task shouldBe progress?.let { BannerTask.Translating(it) }
-    }
-
-    @Test
-    fun `a restore shows its own percent`() {
-        banner(AppTask.RESTORE to TaskCount(1, 2)) shouldBe BannerTask.Restoring(0.5f)
+        (task?.let { it::class.simpleName } to task?.progress) shouldBe (name to progress)
     }
 
     @Test
     fun `a job that has not counted its work shows no percent`() {
         banner(AppTask.MANGA_UPDATE to TaskCount(0, 0)) shouldBe BannerTask.Updating(null)
-    }
-
-    @Test
-    fun `a hidden update gives way to a restore`() {
-        banner(AppTask.MANGA_UPDATE to TaskCount(1, 4), AppTask.RESTORE to TaskCount(1, 2), updating = false) shouldBe
-            BannerTask.Restoring(0.5f)
-    }
-
-    @Test
-    fun `an extension update shows on its own and stays out of the library update's percent`() {
-        banner(AppTask.EXTENSION_UPDATE to TaskCount(1, 4)) shouldBe BannerTask.UpdatingExtensions(0.25f)
-        banner(AppTask.MANGA_UPDATE to TaskCount(1, 2), AppTask.EXTENSION_UPDATE to TaskCount(0, 8)) shouldBe
-            BannerTask.Updating(0.5f)
-    }
-
-    @Test
-    fun `a hidden extension update shows nothing`() {
-        banner(AppTask.EXTENSION_UPDATE to TaskCount(1, 4), extensions = false) shouldBe null
-    }
-
-    @Test
-    fun `a hidden restore shows nothing`() {
-        banner(AppTask.RESTORE to TaskCount(1, 2), restoring = false) shouldBe null
     }
 
     @Test

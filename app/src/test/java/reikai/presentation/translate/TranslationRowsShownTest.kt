@@ -18,6 +18,8 @@ class TranslationRowsShownTest {
         "true, false, false, NOVELS, 'paged=false bubbles=false note=true'",
         "false, true, false, MANGA, 'paged=true bubbles=false note=true'",
         "false, true, true, none, 'paged=true bubbles=true note=false'",
+        "false, true, false, NOVELS, 'paged=true bubbles=false note=false'",
+        "true, false, true, none, 'paged=false bubbles=false note=false'",
         "true, true, false, none, 'paged=true bubbles=false note=false'",
     )
     fun `rows show by what Show leaves in, and downloads note a type's own charge`(

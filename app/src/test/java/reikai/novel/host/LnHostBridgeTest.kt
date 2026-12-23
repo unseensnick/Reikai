@@ -8,8 +8,6 @@ import io.mockk.mockk
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import logcat.LogPriority
-import logcat.LogcatLogger
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -24,6 +22,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.NullSource
 import org.junit.jupiter.params.provider.ValueSource
+import reikai.util.messagesLogged
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -118,23 +117,13 @@ class LnHostBridgeTest {
 
     @Test
     fun `a failed fetch is logged without its query or fragment`() {
-        val logged = mutableListOf<String>()
-        val logger = object : LogcatLogger {
-            override fun log(priority: LogPriority, tag: String, message: String) {
-                logged += message
-            }
-        }
-        if (!LogcatLogger.isInstalled) LogcatLogger.install()
-        LogcatLogger.loggers += logger
         val failing = LnHostBridge(
             preferenceStore = mockk(relaxed = true),
             client = OkHttpClient.Builder().addInterceptor { throw IOException("offline") }.build(),
         ) { "agent" }
 
-        try {
+        val logged = messagesLogged {
             val _ = failing.runFetch("https://example.org/search?q=private+terms&token=abc#top", "{}") {}
-        } finally {
-            LogcatLogger.loggers -= logger
         }
 
         logged.single { it.startsWith("fetch(") }.lines().first() shouldBe "fetch(https://example.org/search) failed"
