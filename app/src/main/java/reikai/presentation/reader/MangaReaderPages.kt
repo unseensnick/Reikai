@@ -65,10 +65,13 @@ import kotlin.coroutines.CoroutineContext
 data class PageId(val chapterId: Long, val index: Int)
 
 // Equal only to itself, so a page shown again reads as changed to [MangaReaderPages.arrived] whatever its image; null
-// [kept] is its original drawn again, kept as a new value so a collector that missed the translation still redraws it.
-// The image is read from its kept file as it is drawn, since three long strip chapters of them held here fill the heap;
+// [source] is its original drawn again, kept as a new value so a collector that missed the translation still redraws it.
 // [mark] tells one image from another.
-private class Shown(@Volatile var kept: (suspend () -> KeptPage)?, val mark: Pair<Int, Int>? = null)
+private class Shown(@Volatile var source: Source?, val mark: Pair<Int, Int>? = null)
+
+// Where a shown page's image comes from: its [file], read as it is drawn, since three long strip chapters held here fill
+// the heap; or the bytes [held] while no file is known to have them.
+private class Source(val file: suspend () -> KeptPage, @Volatile var held: ByteArray?)
 
 // The last few images read, shared by the pages read at once, each with the two beside it
 private class NearbyImages {
@@ -173,27 +176,47 @@ class MangaReaderPages(
         missing.clear()
         drawnAny.clear()
         short.value = emptyMap()
-        images.update { all -> all.drawnAgain { true } }
+        synchronized(images) { images.update { all -> all.drawnAgain { true } } }
     }
 
     /** What [page]'s translation is shown as, another value each time that changes; null while it shows its original. */
-    fun shown(page: ReaderPage): Any? = images.value[idOf(page)]?.takeIf { it.kept != null }
+    fun shown(page: ReaderPage): Any? = images.value[idOf(page)]?.takeIf { it.source != null }
 
     /** [page]'s translated image, or null to draw its original. A split page's second half is its parent's. */
     suspend fun image(page: ReaderPage): ByteArray? {
         val id = idOf(page)
-        val kept = images.value[id]?.kept?.invoke() ?: return null
-        return kept.fold(
-            kept = { bytes -> bytes.takeIf { it.isNotEmpty() } },
-            none = { null },
-            // Drawn as its original saying why, with Retry, never as a page that was not translated
-            unknown = {
-                if (id.chapterId in plans.value) {
-                    failures.update { it + (id.chapterId to TranslationPlanning.FOLDER_UNREADABLE) }
-                }
-                null
-            },
-        )
+        val shown = images.value[id] ?: return null
+        val source = shown.source ?: return null
+        source.held?.let { return it }
+        val file = source.file()
+        file.fold({ it }, { null }, { null })?.takeIf { it.isNotEmpty() }?.let { return it }
+        // Another image, or another file of this one, took the page while its file was read
+        if (!drawnAsOriginal(id, shown, source)) return image(page)
+        if (id.chapterId in plans.value) {
+            file.fold(
+                kept = {},
+                none = { gone(id) },
+                // Says why, with Retry, never as a page that was not translated
+                unknown = { failures.update { it + (id.chapterId to TranslationPlanning.FOLDER_UNREADABLE) } },
+            )
+        }
+        return null
+    }
+
+    // [page] draws its original from now on, so its translation arriving again, the same image even, is drawn; false
+    // where what was drawn is no longer [shown] from [source]
+    private fun drawnAsOriginal(page: PageId, shown: Shown, source: Source) = synchronized(images) {
+        (images.value[page] === shown && shown.source === source).also { current ->
+            if (current) images.update { it + (page to Shown(null)) }
+        }
+    }
+
+    // Its file was deleted (Clear translations, another folder, outside the app): not translated, and offered as any such
+    // chapter is. The tap that paid for it is spent, or the next replan or visit would pay for the page again
+    private fun gone(page: PageId) {
+        notKept(page.chapterId, page.index)
+        asked.withdraw(page.chapterId)
+        unasked.update { it + page.chapterId }
     }
 
     fun idOf(page: ReaderPage): PageId {
@@ -250,7 +273,7 @@ class MangaReaderPages(
 
     // Each of [pages] shown translated drawn as its original again, by a new value its collectors cannot miss
     private fun Map<PageId, Shown>.drawnAgain(pages: (PageId) -> Boolean) =
-        mapValues { (page, shown) -> if (pages(page) && shown.kept != null) Shown(null) else shown }
+        mapValues { (page, shown) -> if (pages(page) && shown.source != null) Shown(null) else shown }
 
     // A chapter run again draws its originals at once, unless its pages stay as they are drawn while its run fills the
     // rest ([Pages.KEEP]); one let go out of reach drops its translations quietly, as the viewer draws them again only
@@ -266,11 +289,13 @@ class MangaReaderPages(
         missing -= id
         drawnAny -= id
         short.update { it - id }
-        images.update { all ->
-            when (pages) {
-                Pages.REDRAW -> all.drawnAgain { it.chapterId == id }
-                Pages.DROP -> all.filterKeys { it.chapterId != id }
-                Pages.KEEP -> all
+        synchronized(images) {
+            images.update { all ->
+                when (pages) {
+                    Pages.REDRAW -> all.drawnAgain { it.chapterId == id }
+                    Pages.DROP -> all.filterKeys { it.chapterId != id }
+                    Pages.KEEP -> all
+                }
             }
         }
     }
@@ -409,9 +434,18 @@ class MangaReaderPages(
         val mayPay = consent != Consent.KeptOnly
         // Each page fed, by its place, whose kept file its translation is drawn from
         val fed = ConcurrentHashMap<Int, MangaPart>()
-        fun show(index: Int, bytes: ByteArray) {
+        fun show(index: Int, bytes: ByteArray, held: ByteArray? = null) {
             val part = fed[index] ?: return
-            show(id, index, bytes) { shownFile(plan, part) }
+            show(id, index, bytes, Source({ shownFile(plan, part) }, held))
+        }
+
+        // A page the run counts as not kept may be in no file, its write failed: its bytes are held unless one has them
+        fun showUnkept(index: Int, bytes: ByteArray) {
+            show(index, bytes, held = bytes)
+            val source = images.value[PageId(id, index)]?.source ?: return
+            scope.launch {
+                source.file().fold({ if (it.contentEquals(bytes)) source.held = null }, {}, {})
+            }
         }
         fun drawn(index: Int, bytes: ByteArray) {
             show(index, bytes)
@@ -436,7 +470,7 @@ class MangaReaderPages(
                 // A run a reset or a replan stopped part way lands nothing after it; one a key typed stopped still draws
                 shown = { index, bytes -> if (current()) drawn(index, bytes) },
                 // A page held before Translate again is shown as it was, counted as no page kept
-                shownBefore = { index, bytes -> if (current()) show(index, bytes) },
+                shownBefore = { index, bytes -> if (current()) showUnkept(index, bytes) },
                 failed = { code -> if (current()) failedPage(id, code, !mayPay) },
             )
             appScope.async { runs.run(subject, caller) }.also { it.invokeOnCompletion { release() } }
@@ -563,7 +597,8 @@ class MangaReaderPages(
             return
         }
         if (result is ChapterTranslationResult.Translated) {
-            unasked.update { it - id }
+            // A page gone since the run kept it still waits for Translate; -1 names no page
+            if (missing[id].orEmpty().none { it >= 0 }) unasked.update { it - id }
             if (current()) answeredBy.update { it + (id to result.engine) }
         }
         // Ends as the queue would end it: a page left partly blank or failed shows Retry, a failure seen live stands
@@ -583,19 +618,19 @@ class MangaReaderPages(
     private suspend fun shownFile(plan: MangaPageTranslator.Plan.Run, part: MangaPart): KeptPage =
         translator.keptPage(plan, part).let { if (it == KeptPage.None) translator.previousPage(plan, part) else it }
 
-    private fun show(chapterId: Long, index: Int, bytes: ByteArray, kept: suspend () -> KeptPage) {
+    private fun show(chapterId: Long, index: Int, bytes: ByteArray, source: Source) = synchronized(images) {
         val page = PageId(chapterId, index)
         // A page left as it was is its original: one drawn translated before, an old page held before Translate again, is
         // drawn as its original again
         if (bytes.isEmpty()) {
-            if (images.value[page]?.kept != null) images.update { it + (page to Shown(null)) }
-            return
+            if (images.value[page]?.source != null) images.update { it + (page to Shown(null)) }
+            return@synchronized
         }
         val mark = bytes.size to bytes.contentHashCode()
-        val held = images.value[page]
+        val shown = images.value[page]
         // The same image drawn again would draw the page again for nothing, as a run after the models land re-shows a
-        // page; only the file it is read from may have changed
-        if (held?.mark == mark) held.kept = kept else images.update { it + (page to Shown(kept, mark)) }
+        // page; only where it is read from may have changed
+        if (shown?.mark == mark) shown.source = source else images.update { it + (page to Shown(source, mark)) }
     }
 
     // A kept page drawn, which a chapter served its kept pages counts: it says why only while a page is not kept

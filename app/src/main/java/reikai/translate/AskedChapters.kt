@@ -26,6 +26,11 @@ class AskedChapters(
         payees()?.let { asked[chapterId] = it }
     }
 
+    /** Takes back this reader's own tap on [chapterId], whose translation it paid for is gone; only another pays anew. */
+    fun withdraw(chapterId: Long) {
+        asked -= chapterId
+    }
+
     /** Whether [chapterId] may be sent to the engine: always while nothing charges, else only to the one agreed to. */
     fun mayTranslate(chapterId: Long, needed: Payees?) = TranslationPlanning.covers(asked[chapterId], needed) ||
         TranslationPlanning.covers(queued.value[ChapterKey(type, chapterId)], needed)

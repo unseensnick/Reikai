@@ -76,7 +76,7 @@ The next chapter of a novel, or of a manga you downloaded, is translated in adva
 
 ## Translating chapters ahead
 
-From a manga's or novel's details page, select chapters and use the ⋮ menu: **Translate** queues them, **Translate again** deletes their translation and queues them again, and **Delete translation** removes it. From the library, select series and choose **Translate** to queue their downloaded chapters.
+From a manga's or novel's details page, select chapters and use the ⋮ menu: **Translate** queues them, **Translate again** queues them to be translated anew, keeping the old translation until the new one replaces it, and **Delete translation** removes it. From the library, select series and choose **Translate** to queue their downloaded chapters.
 
 Queued chapters are translated in the background, and a banner shows how far it has got. **Translation queue** in the settings lists what is waiting. A chapter that could not be translated stays there with the reason and a **Retry** button, and a notification says how many failed once the queue finishes; with an engine that does not charge, a network fault is tried once more on its own first. With **Translate downloaded chapters** on, every chapter you download for a translated series is queued too.
 
