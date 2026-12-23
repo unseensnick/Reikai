@@ -150,17 +150,6 @@ class MigrateNovelUseCase(
                 getNovelTracks.await(current.id).map { it.copy(novelId = target.id) },
             )
 
-            // Delete the old source's downloaded chapters (parity with manga's REMOVE_DOWNLOAD). The
-            // file delete is a no-op when nothing is downloaded. Downloads are never auto re-fetched
-            // onto the target: parity with manga, and a silent re-download costs metered data.
-            if (NovelMigrationFlag.REMOVE_DOWNLOAD in flags) {
-                // The whole entry, not its downloaded chapters: filtering by the disk cache misses
-                // everything still queued, which then keeps downloading into the source being left,
-                // and misses everything on disk when the cache has not warmed up yet. Awaited, unlike
-                // manga's detached delete, so a failure can fail the row.
-                novelDownloadManager.awaitDeleteNovel(current)
-            }
-
             if (NovelMigrationFlag.COVER in flags && current.hasCustomCover(coverCache)) {
                 coverCache.getCustomCoverFile(EntryId.Novel(current.id)).inputStream().use { input ->
                     coverCache.setCustomCoverToCache(EntryId.Novel(target.id), input)
@@ -210,6 +199,21 @@ class MigrateNovelUseCase(
                 replace,
                 carriedChapters = NovelMigrationFlag.CHAPTER in flags,
             )
+            // Delete the old source's downloads (parity with manga's REMOVE_DOWNLOAD), last, so a migration that
+            // fails or is stopped keeps them with the original. Never auto re-fetched onto the target: parity
+            // with manga, and a silent re-download costs metered data.
+            if (NovelMigrationFlag.REMOVE_DOWNLOAD in flags) {
+                // The whole entry, not its downloaded chapters: filtering by the disk cache misses everything
+                // still queued, and everything on disk when the cache has not warmed up yet. A failure is only
+                // logged, since the entry has already moved and a Retry would migrate it again.
+                try {
+                    novelDownloadManager.awaitDeleteNovel(current)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logcat(LogPriority.ERROR, e) { "Failed to delete the downloads of migrated novel ${current.id}" }
+                }
+            }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             // Rethrown after logging, matching manga migration: a caller that shows per-row outcomes

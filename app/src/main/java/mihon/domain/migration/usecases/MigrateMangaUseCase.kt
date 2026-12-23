@@ -195,14 +195,6 @@ class MigrateMangaUseCase(
                 .takeIf { it.isNotEmpty() }
                 ?.let { upsertTrack.awaitAll(it) }
 
-            // Delete downloaded
-            // RK: through the stub, which names the same folder, so a source whose extension is uninstalled,
-            // the usual reason to migrate, loses its downloads too, as a novel's does
-            if (MigrationFlag.REMOVE_DOWNLOAD in flags) {
-                // Not awaited, so a slow storage delete doesn't hold up the migration
-                scope.launch { downloadManager.deleteManga(current, sourceManager.getOrStub(current.source)) }
-            }
-
             // Update custom cover (recheck if custom cover exists)
             // RK: pass the injected cache rather than letting hasCustomCover resolve its own from
             // Injekt. Same singleton in production, but it was the one dependency this use case did
@@ -255,6 +247,14 @@ class MigrateMangaUseCase(
                 replace,
                 carriedChapters = MigrationFlag.CHAPTER in flags,
             )
+            // Delete downloaded, last: upstream deletes before the swap, so a migration that then failed or was
+            // stopped left the original in the library without its downloads. Through the stub, which names the
+            // same folder, so a source whose extension is uninstalled, the usual reason to migrate, loses its
+            // downloads too, as a novel's does
+            if (MigrationFlag.REMOVE_DOWNLOAD in flags) {
+                // Not awaited, so a slow storage delete doesn't hold up the migration
+                scope.launch { downloadManager.deleteManga(current, sourceManager.getOrStub(current.source)) }
+            }
             // RK <--
         } catch (e: Throwable) {
             if (e is CancellationException) {

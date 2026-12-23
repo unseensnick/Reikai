@@ -137,8 +137,11 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
-    fun `a failed favorite swap fails the row`(engine: MigrateEngine) = runTest {
-        engine.migrate(Setup(swapFails = true), replace = true).error.shouldBeInstanceOf<IllegalStateException>()
+    fun `a failed favorite swap fails the row and keeps the original downloads`(engine: MigrateEngine) = runTest {
+        val outcome = engine.migrate(Setup(swapFails = true), replace = true, flags = setOf(Flag.REMOVE_DOWNLOAD))
+
+        outcome.error.shouldBeInstanceOf<IllegalStateException>()
+        outcome.downloadsDeleted shouldBe emptyList()
     }
 
     @ParameterizedTest(name = "{0}")
