@@ -432,6 +432,9 @@ class MangaPageTranslator(
     internal suspend fun kept(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): KeptPage =
         session.readPage(run.chapter, run.to, part.index, part.key, part.legacyKey, run.text.stamp, run.decision)
 
+    /** [kept] in the session now, for a reader serving kept pages while no model or engine is ready to read more. */
+    suspend fun keptPage(run: Plan.Run, part: MangaPart): KeptPage = kept(run, part, storage.session())
+
     internal suspend fun read(
         run: Plan.Run,
         parts: List<MangaPart>,

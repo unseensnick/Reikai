@@ -49,6 +49,7 @@ import reikai.translate.ChapterNameTranslation
 import reikai.translate.ChapterTranslationResult
 import reikai.translate.ChapterTranslator
 import reikai.translate.EchoedAnswers
+import reikai.translate.KeptPage
 import reikai.translate.ModelsState
 import reikai.translate.PaidRequests
 import reikai.translate.PartRead
@@ -241,6 +242,9 @@ class MangaReaderPagesTest {
             coEvery { plan(any(), any()) } returns planned
             every { modelsReady() } answers { models.value == ModelsState.READY }
             every { modelsState } returns models
+            coEvery { keptPage(any(), any()) } answers {
+                kept[secondArg<MangaPart>().index]?.let(KeptPage::of) ?: KeptPage.None
+            }
             coEvery { part(any(), any(), any(), any(), any()) } answers {
                 partsMade += secondArg<Int>()
                 MangaPart(secondArg(), "k", "r", 1000, 1400, read = arg(3))
@@ -486,18 +490,74 @@ class MangaReaderPagesTest {
 
     @ParameterizedTest(name = "models {0}: {1}")
     @CsvSource("DOWNLOADING, DOWNLOADING", "MISSING, MODELS_MISSING", "FAILED, MODELS_FAILED")
-    fun `with the page models missing the chapter says where their download stands and no page is read`(
+    fun `with the page models missing a page not kept says where their download stands and none is read`(
         state: ModelsState,
         reason: TranslationStatus.Reason,
     ) = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
         models.value = state
         val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 1)
 
-        translation.follow(listOf(chapter(pages = 1))) { Manga.create() }
+        translation.follow(listOf(chapter)) { Manga.create() }
         advanceUntilIdle()
 
-        (translation.statusOf(7).first() to partsMade) shouldBe (TranslationStatus.Original(reason) to emptyList<Int>())
+        translation.statusOf(7).first() shouldBe TranslationStatus.Original(reason)
+        (drawn(translation, chapter) to readAgain) shouldBe (listOf<List<Byte>?>(null) to emptyList<List<Byte>>())
+        scope.cancel()
+    }
+
+    // Drawing a finished page needs no model nor engine: a clean install whose folder holds a translated chapter shows
+    // it at once, asking and paying nothing, and says why only where a page is not kept
+    @ParameterizedTest(name = "{0}, every page kept {1}")
+    @CsvSource(
+        "page models missing, true",
+        "page models missing, false",
+        "engine not ready, true",
+        "engine not ready, false",
+    )
+    fun `with no model or engine ready the pages kept whole are drawn and nothing is read`(
+        why: String,
+        allKept: Boolean,
+    ) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        kept = if (allKept) mapOf(0 to byteArrayOf(5), 1 to byteArrayOf(6)) else mapOf(0 to byteArrayOf(5))
+        val unready = TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
+        val translator = if (why == "engine not ready") {
+            translator(MangaPageTranslator.Plan.Skip(unready)).also {
+                coEvery { it.plan(any(), any(), true) } returns run
+            }
+        } else {
+            models.value = ModelsState.MISSING
+            translator()
+        }
+        val translation = pages(translator, scope)
+        val chapter = chapter(pages = 2)
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        drawn(translation, chapter) shouldBe listOf(listOf<Byte>(5), listOf<Byte>(6).takeIf { allKept })
+        (translation.statusOf(7).first() is TranslationStatus.Original) shouldBe !allKept
+        readAgain shouldBe emptyList<List<Byte>>()
+        scope.cancel()
+    }
+
+    // Served its kept pages while the models were away, it goes on as any chapter once they land
+    @Test
+    fun `a chapter served its kept pages runs once the page models land`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        models.value = ModelsState.MISSING
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 1)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        models.value = ModelsState.READY
+        changes.emit(Replan.Type(StoredType.MANGA))
+        advanceUntilIdle()
+
+        drawn(translation, chapter) shouldBe listOf(listOf<Byte>(9, 0))
         scope.cancel()
     }
 

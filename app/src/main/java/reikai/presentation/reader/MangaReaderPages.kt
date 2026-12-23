@@ -44,6 +44,7 @@ import reikai.translate.chapterResultOf
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.engine.logTranslationFailure
+import reikai.translate.fold
 import reikai.translate.page.DeviceChapter
 import reikai.translate.page.DevicePages
 import reikai.translate.page.MangaPageTranslator
@@ -93,6 +94,11 @@ class MangaReaderPages(
     private val unasked = MutableStateFlow<Set<Long>>(emptySet())
     private val failures = MutableStateFlow<Map<Long, TranslationStatus>>(emptyMap())
 
+    // Chapters served only their kept pages while no model or engine is ready to read more, each with why, and those of
+    // them with a page not kept, which show that why
+    private val keptOnly = HashMap<Long, TranslationStatus>()
+    private val short = MutableStateFlow<Map<Long, TranslationStatus>>(emptyMap())
+
     // The engines a finished run's pages were answered by, a backup's included, which the plan alone cannot name
     private val answeredBy = MutableStateFlow<Map<Long, String>>(emptyMap())
     private val images = MutableStateFlow(emptyMap<PageId, Shown>())
@@ -134,6 +140,8 @@ class MangaReaderPages(
         unasked.value = emptySet()
         failures.value = emptyMap()
         answeredBy.value = emptyMap()
+        keptOnly.clear()
+        short.value = emptyMap()
         images.update { all -> all.drawnAgain { true } }
     }
 
@@ -147,8 +155,9 @@ class MangaReaderPages(
 
     /** What [chapterId] shows as: translated, or why it is not. */
     fun statusOf(chapterId: Long): Flow<TranslationStatus> =
-        combine(plans, unasked, failures, answeredBy) { all, waiting, failed, engines ->
+        combine(plans, unasked, failures, answeredBy, short) { all, waiting, failed, engines, notKept ->
             failed[chapterId]?.let { return@combine it }
+            notKept[chapterId]?.let { return@combine it }
             when (val plan = all[chapterId]) {
                 is MangaPageTranslator.Plan.Run -> if (chapterId in waiting) {
                     TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
@@ -181,6 +190,8 @@ class MangaReaderPages(
     fun ask(chapterId: Long) {
         asked.ask(chapterId)
         unasked.update { it - chapterId }
+        keptOnly -= chapterId
+        short.update { it - chapterId }
         failures.update { it - chapterId }
         answeredBy.update { it - chapterId }
         watching.remove(chapterId)?.cancel()
@@ -200,6 +211,8 @@ class MangaReaderPages(
         unasked.update { it - id }
         failures.update { it - id }
         answeredBy.update { it - id }
+        keptOnly -= id
+        short.update { it - id }
         images.update { all ->
             if (redraw) {
                 all.drawnAgain { it.chapterId == id }
@@ -220,7 +233,11 @@ class MangaReaderPages(
             val (chapter, manga) = followedChapter
             if (!change.reaches(EntryId.Manga(manga.id))) continue
             scope.launch {
-                if (planOf(manga, chapter) == plans.value[id] || followed[id]?.first !== chapter) return@launch
+                if (planOf(manga, chapter) == Planned(plans.value[id], keptOnly[id]) ||
+                    followed[id]?.first !== chapter
+                ) {
+                    return@launch
+                }
                 rerun(id, chapter, manga)
             }
         }
@@ -239,27 +256,43 @@ class MangaReaderPages(
         watching[id] = scope.launch { watch(manga, chapter) }
     }
 
-    // Shown as waiting on the page models, by where their download stands, until they are on the device
-    private suspend fun planOf(manga: Manga, chapter: ReaderChapter): MangaPageTranslator.Plan {
+    // A plan, and why it may only serve what is kept: the page models or the engine not ready to read more. Its pages
+    // kept whole are drawn all the same, since drawing a finished page needs neither, and nothing is asked or paid for
+    private data class Planned(val plan: MangaPageTranslator.Plan?, val keptOnly: TranslationStatus? = null)
+
+    private suspend fun planOf(manga: Manga, chapter: ReaderChapter): Planned {
         val planned = translator.plan(manga, chapter.chapter)
+        val unready = (planned as? MangaPageTranslator.Plan.Skip)?.status
+            ?.takeIf { it is TranslationStatus.Original && it.reason in ENGINE_UNREADY }
+        val run = when {
+            planned is MangaPageTranslator.Plan.Run -> planned
+            unready != null -> translator.plan(manga, chapter.chapter, keptOnly = true) as? MangaPageTranslator.Plan.Run
+            else -> null
+        } ?: return Planned(planned)
         // The classic renderer would never show what a run paid for; a chapter the queue was given still translates
-        if (planned is MangaPageTranslator.Plan.Run && !highQuality()) {
-            return MangaPageTranslator.Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.CLASSIC_RENDERER))
+        if (!highQuality()) {
+            return Planned(
+                MangaPageTranslator.Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.CLASSIC_RENDERER)),
+            )
         }
+        if (unready != null) return Planned(run, unready)
         // The readiness check reads each model file's length, so it stays off the main thread the reader plans on
-        if (planned !is MangaPageTranslator.Plan.Run || withContext(io) { translator.modelsReady() }) return planned
+        if (withContext(io) { translator.modelsReady() }) return Planned(run)
         val reason = when (translator.modelsState.first()) {
             ModelsState.MISSING -> TranslationStatus.Reason.MODELS_MISSING
             ModelsState.FAILED -> TranslationStatus.Reason.MODELS_FAILED
             ModelsState.DOWNLOADING, ModelsState.READY -> TranslationStatus.Reason.DOWNLOADING
         }
-        return MangaPageTranslator.Plan.Skip(TranslationStatus.Original(reason))
+        return Planned(run, TranslationStatus.Original(reason))
     }
 
     private suspend fun watch(manga: Manga, chapter: ReaderChapter) {
         val id = chapter.chapter.id
-        val plan = planOf(manga, chapter)
+        val planned = planOf(manga, chapter)
+        val plan = planned.plan ?: return
         plans.update { it + (id to plan) }
+        val servesKept = planned.keptOnly
+        if (servesKept != null) keptOnly[id] = servesKept else keptOnly -= id
         if (plan !is MangaPageTranslator.Plan.Run) return
         val pages = (chapter.stateFlow.first { it is ReaderChapter.State.Loaded } as ReaderChapter.State.Loaded).pages
         if (pages.isEmpty()) return
@@ -270,25 +303,38 @@ class MangaReaderPages(
         val onDevice = DeviceChapter { devicePages.open(chapter.chapter, manga) }.takeIf { readerLoader.isLocal }
         // Unasked under a charging engine, only its kept pages are drawn; online pages load only as the reader nears
         // them, so it waits for Translate unless every page turns out kept
-        val consent = asked.consent(id, plan.payees)
+        val consent = if (servesKept != null) Consent.KeptOnly else asked.consent(id, plan.payees)
         val mayPay = consent != Consent.KeptOnly
-        if (!mayPay) unasked.update { it + id }
+        if (!mayPay && servesKept == null) unasked.update { it + id }
         val current = { scope.isActive && plans.value[id] === plan }
         val caller = TranslationCaller(consent, current)
         val parts = Channel<MangaPart>(Channel.UNLIMITED)
         val source = SourceHold { onDevice?.recycle() }
         val release = source.take()
-        val subject = translator.subject(
-            plan,
-            parts.consumeAsFlow(),
-            pages.size,
-            source,
-            // A run a reset or a replan stopped part way lands nothing after it; one a key typed stopped still draws
-            shown = { index, bytes -> if (current()) show(id, index, bytes) },
-            failed = { code -> if (current()) failures.update { it + (id to failure(code)) } },
-        )
-        val run = appScope.async { runs.run(subject, caller) }
-        run.invokeOnCompletion { release() }
+        // Serving kept pages only, it runs nothing: each page is drawn from its kept file, so no model or engine is asked
+        val run = if (servesKept != null) {
+            null
+        } else {
+            val subject = translator.subject(
+                plan,
+                parts.consumeAsFlow(),
+                pages.size,
+                source,
+                // A run a reset or a replan stopped part way lands nothing after it; one a key typed stopped still draws
+                shown = { index, bytes -> if (current()) show(id, index, bytes) },
+                failed = { code -> if (current()) failures.update { it + (id to failure(code)) } },
+            )
+            appScope.async { runs.run(subject, caller) }.also { it.invokeOnCompletion { release() } }
+        }
+
+        // A page not kept shows why the chapter is short; a folder that cannot tell fails it, as a run would
+        suspend fun serveKept(part: MangaPart, why: TranslationStatus) {
+            translator.keptPage(plan, part).fold(
+                kept = { if (current()) show(id, part.index, it) },
+                none = { if (current()) short.update { it + (id to why) } },
+                unknown = { if (current()) failures.update { it + (id to TranslationPlanning.FOLDER_UNREADABLE) } },
+            )
+        }
         fun reading(page: ReaderPage): (suspend () -> ByteArray)? {
             // On the device a page is read by its index, whether the viewer loaded it or not
             if (onDevice != null) {
@@ -340,7 +386,7 @@ class MangaReaderPages(
                 logcat(LogPriority.WARN, e) { "A page beside one to translate could not be read" }
                 return
             }
-            parts.send(part)
+            if (servesKept != null) serveKept(part, servesKept) else parts.send(part)
         }
         try {
             coroutineScope {
@@ -353,7 +399,9 @@ class MangaReaderPages(
             }
         } finally {
             parts.close()
+            if (run == null) release()
         }
+        if (run == null) return
         val ended = try {
             run.await()
         } catch (e: CancellationException) {
@@ -393,6 +441,10 @@ class MangaReaderPages(
     private companion object {
         // Pages read and hashed at once, each its whole image in memory: enough to keep a run fed
         const val FEED_AT_ONCE = 3
+
+        // The engine's own model not ready to read more ([TranslationPlanning.notReady]), whose kept pages are still drawn
+        val ENGINE_UNREADY =
+            setOf(TranslationStatus.Reason.DOWNLOADING, TranslationStatus.Reason.LANGUAGE_MODEL_FAILED)
 
         // The run's ends the queue fails; stopped and not asked are shown through [unasked], a settings change replans
         val SHOWN_FAILED = setOf(TranslationStatus.Reason.ENGINE_FAILED, TranslationStatus.Reason.INCOMPLETE)
