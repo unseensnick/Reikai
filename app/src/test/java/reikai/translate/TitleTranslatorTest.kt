@@ -59,6 +59,9 @@ class TitleTranslatorTest {
 
         // The title whose request fails, each title then sent alone, as a later batch failing does
         var failsFrom: String? = null
+
+        // The language the engine does not translate
+        var refuses: String? = null
         override val batchCount get() = if (failsFrom != null) 1 else Int.MAX_VALUE
         var echoes = emptySet<String>()
         var blanks = emptySet<String>()
@@ -75,7 +78,7 @@ class TitleTranslatorTest {
             froms += request.from
             gate?.await()
             switchedTo?.let { cacheKey = it }
-            if (fail || failsFrom in request.texts) return TranslationResult.Error("down")
+            if (fail || failsFrom in request.texts || request.from == refuses) return TranslationResult.Error("down")
             val answers = request.texts.map {
                 when (it) {
                     in echoes -> it
@@ -369,6 +372,45 @@ class TitleTranslatorTest {
         advanceUntilIdle()
 
         model.titles.value.keys shouldBe (1..10).map { "$it" }.toSet()
+    }
+
+    @ParameterizedTest(name = "the row the engine refuses came on screen {0}")
+    @CsvSource("first, 1", "last, 100")
+    fun `one refused language does not hold back the rows of the others`(order: String, refused: Int) = runTest {
+        val model = BrowseTitlesModel(translatorFor("ko", mapOf("th-source" to "th")))
+        engine.refuses = "th"
+
+        (1..100).forEach { model.shown(if (it == refused) SourceKey.Novel("th-source") else KO, "$it", "가$it") }
+        advanceUntilIdle()
+
+        model.titles.value.keys shouldBe ((1..100) - refused).map { "$it" }.toSet()
+        // Tried twice at most, so a refused row never keeps the batches coming
+        (engine.froms.count { it == "th" } <= 2) shouldBe true
+    }
+
+    @Test
+    fun `an engine let go while a batch looks up its languages leaves no title of its on a row`() = runTest {
+        val lookup = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val engines = object : EngineSelection {
+            override fun selected() = engine.takeIf { engineSetUp }
+        }
+        val sources = mockk<NovelSourceManager> {
+            io.mockk.coEvery { langOf(any()) } coAnswers {
+                lookup.await()
+                "ko"
+            }
+        }
+        val model = BrowseTitlesModel(translatorOver(engines, sources))
+        model.shown(KO, "a", "가")
+        advanceTimeBy(1_000)
+
+        engineSetUp = false
+        preferences.deepLApiKey().set("")
+        runCurrent()
+        lookup.complete(Unit)
+        advanceUntilIdle()
+
+        model.titles.value shouldBe emptyMap()
     }
 
     // A rotation runs the open dialog's ask again; the model outlives the dialog, so closing it has to forget

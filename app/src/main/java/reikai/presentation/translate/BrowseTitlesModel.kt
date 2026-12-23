@@ -75,8 +75,10 @@ class BrowseTitlesModel(
             while (asking) {
                 asking = false
                 delay(BATCH_WINDOW_MS)
-                // Once a batch, off Main: the first read builds the engines
-                val engine = withIOContext { translator.freeEngine() } ?: return@launch
+                // With the engine, before anything waits, so a change made meanwhile leaves nothing of that engine's
+                val asked = settingsChanges
+                // Once a batch, off Main: the first read builds the engines. A change made meanwhile may bring one
+                val engine = withIOContext { translator.freeEngine() } ?: continue
                 // The latest first, so rows on screen are asked before older ones a failing engine left behind
                 val untitled = shown.filterKeys { it !in titles.value && tries.getOrDefault(it, 0) < MAX_TRIES }
                 // Rows with nothing to translate take no place in a batch
@@ -87,13 +89,16 @@ class BrowseTitlesModel(
                 val waiting = untitled.entries.filter { it.value.source in languages }
                 val rows = waiting.takeLast(MAX_BATCH).associate { it.key to it.value }
                 if (rows.isEmpty()) continue
+                // Its own ask follows, with the rows' tries counted afresh
+                if (asked != settingsChanges) continue
                 rows.keys.forEach { tries[it] = tries.getOrDefault(it, 0) + 1 }
-                val asked = settingsChanges
                 var failed = false
+                var answered = false
                 for ((from, group) in rows.entries.groupBy { languages.getValue(it.value.source) }) {
                     val (answers, error) =
                         withIOContext { translator.translate(group.map { it.value.title }, from, engine) }
                     if (error != null) failed = true
+                    if (answers.isNotEmpty()) answered = true
                     // Asked under the settings before, so its answers would stay in that language or engine's
                     if (asked != settingsChanges) break
                     // Only to a row still showing the title asked about; one renamed meanwhile is asked again
@@ -102,9 +107,9 @@ class BrowseTitlesModel(
                             .mapNotNull { (key, row) -> answers[row.title]?.let { key to it } }
                     }
                 }
-                // The rows over the cap follow by themselves, unless the engine failed: one that is down is left until
-                // a row or a setting asks again
-                if (waiting.size > rows.size && !failed) asking = true
+                // The rows over the cap follow by themselves, unless the engine is down, answering none of a batch: then
+                // they wait until a row or a setting asks again. One language it refuses holds back no other
+                if (waiting.size > rows.size && (answered || !failed)) asking = true
             }
         }
     }
