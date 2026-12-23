@@ -35,6 +35,7 @@ import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.ChapterTranslator
 import reikai.translate.Consent
 import reikai.translate.EchoedAnswers
+import reikai.translate.KeptPage
 import reikai.translate.PageWrite
 import reikai.translate.PaidRequests
 import reikai.translate.PartResult
@@ -78,13 +79,13 @@ class UnfinishedPageTest {
     @get:Rule
     val root = TemporaryFolder()
 
-    /** An engine that charges, answering the page with two doubted bubbles; the second one's re-read may be cut off. */
+    /** An engine that charges unless told otherwise, answering the page with two doubted bubbles; the second one's re-read may be cut off. */
     private inner class Engine : TranslationEngine, ReadsImages {
         override val id = 1L
         override val name = "Engine"
         override val requiresApiKey = false
         override val isOffline = false
-        override val chargesPerUse = true
+        override val chargesPerUse get() = charges
         override val cacheKey = "engine"
         override val tags = TagHandling.NONE
         override val boxes = BoxStyle.XY_1000
@@ -104,6 +105,7 @@ class UnfinishedPageTest {
         }
     }
 
+    private var charges = true
     private val asked = mutableListOf<String>()
     private val crops = mutableMapOf<List<Byte>, String>()
     private var online = false
@@ -115,7 +117,10 @@ class UnfinishedPageTest {
     private val engine = Engine()
     private val chapter = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
     private val cache = MemoryTranslationCache()
-    private var refusesUnfinished = false
+    private var refuses = emptySet<Refused>()
+    private var unreadable = false
+
+    private enum class Refused { RECORD, PAGE, UNFINISHED }
 
     // As the app starts: nothing in memory but what the database and the folder hold
     private fun started(): TranslationStorage {
@@ -134,10 +139,39 @@ class UnfinishedPageTest {
                 key: String,
                 bytes: ByteArray,
                 isCurrent: () -> Boolean,
-            ) = if (refusesUnfinished) {
+            ) = if (Refused.UNFINISHED in refuses) {
                 PageWrite.NOT_STORED
             } else {
                 folder.writeUnfinishedPage(chapter, to, index, key, bytes, isCurrent)
+            }
+
+            override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
+                if (unreadable) KeptPage.Unknown else folder.readPage(chapter, to, index, key)
+
+            override suspend fun writePage(
+                chapter: TranslatedChapter,
+                to: String,
+                index: Int,
+                key: String,
+                bytes: ByteArray,
+                isCurrent: () -> Boolean,
+            ) = if (Refused.PAGE in refuses) {
+                PageWrite.NOT_STORED
+            } else {
+                folder.writePage(chapter, to, index, key, bytes, isCurrent)
+            }
+
+            override suspend fun writeRecord(
+                chapter: TranslatedChapter,
+                to: String,
+                index: Int,
+                key: String,
+                bytes: ByteArray,
+                isCurrent: () -> Boolean,
+            ) = if (Refused.RECORD in refuses) {
+                PageWrite.NOT_STORED
+            } else {
+                folder.writeRecord(chapter, to, index, key, bytes, isCurrent)
             }
         }
         return TranslationStorage(cache, files, NoPendingCarries)
@@ -340,16 +374,85 @@ class UnfinishedPageTest {
         run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
     }
 
-    // The folder full, nothing is kept, but what was paid for is still seen while the reader is open
-    @Test
-    fun `an unfinished page the folder cannot take is shown all the same, and the network named`() = runTest {
-        refusesUnfinished = true
-
+    // The folder full, nothing is kept, but what was paid for is seen while the reader is open; its answers are in the
+    // database, so Retry pays for none of them again
+    private suspend fun TestScope.shownThoughRefused(refused: Set<Refused>, unanswered: List<String>) {
+        online = unanswered.isEmpty()
+        refuses = refused
         val result = run()
+        assertSoftly {
+            result shouldBe PartResult.Failed(ErrorCode.STORAGE_FAILED)
+            failures shouldBe listOf(ErrorCode.STORAGE_FAILED)
+            (shownUnfinished.size to shown.size) shouldBe (1 to 0)
+            held() shouldBe null
+            isFinished() shouldBe false
+        }
 
-        result shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+        val _ = run(mayPay = false)
+        asked shouldBe emptyList()
+        isFinished() shouldBe false
+
+        refuses = emptySet()
+        online = true
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldBe unanswered
+        isFinished() shouldBe true
+    }
+
+    @Test
+    fun `a finished page the folder cannot take is shown, and Retry asks a charging engine nothing`() = runTest {
+        shownThoughRefused(setOf(Refused.PAGE), emptyList())
+    }
+
+    @Test
+    fun `a finished page the folder cannot take is shown, and Retry asks a free engine nothing`() = runTest {
+        charges = false
+        shownThoughRefused(setOf(Refused.PAGE), emptyList())
+    }
+
+    @Test
+    fun `a finished page a full folder can take no file of is shown, and Retry asks nothing`() = runTest {
+        shownThoughRefused(Refused.entries.toSet(), emptyList())
+    }
+
+    @Test
+    fun `a first reading the folder cannot take is shown, and Retry asks a charging engine the rest`() = runTest {
+        shownThoughRefused(Refused.entries.toSet(), listOf("again 2"))
+    }
+
+    @Test
+    fun `a first reading the folder cannot take is shown, and Retry asks a free engine the rest`() = runTest {
+        charges = false
+        shownThoughRefused(Refused.entries.toSet(), listOf("again 2"))
+    }
+
+    // Whether a page read whole is held from before cannot be told, and no page paid for is hidden for that
+    @Test
+    fun `a first reading is shown though the folder went away while it was read`() = runTest {
+        onAsk = {
+            unreadable = true
+            refuses = Refused.entries.toSet()
+        }
+
+        run() shouldBe PartResult.Failed(ErrorCode.STORAGE_FAILED)
+
         shownUnfinished.size shouldBe 1
-        held() shouldBe null
+    }
+
+    // It is worth more than the page from before Translate again, which stays the one kept
+    @Test
+    fun `a page read whole the folder cannot take is shown over the one held before Translate again`() = runTest {
+        online = true
+        val _ = run()
+        val before = shown.single()
+        val _ = storage.renew(listOf(chapter), "en") {}
+        refuses = Refused.entries.toSet()
+
+        run() shouldBe PartResult.Failed(ErrorCode.STORAGE_FAILED)
+
+        // The one held, then the one read now
+        shownUnfinished.size shouldBe 2
+        held() shouldBe before
     }
 
     // Kept as a page left as it was, it would show its original for good and hide why

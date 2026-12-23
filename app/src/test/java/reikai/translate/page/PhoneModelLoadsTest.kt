@@ -95,8 +95,10 @@ class PhoneModelLoadsTest {
     private var seamLook: CompletableDeferred<Unit>? = null
     private var slowKeep: String? = null
 
-    // Page records the folder will not take
+    // Records and pages the folder will not take, by key
     private val refusedRecords = mutableSetOf<String>()
+    private val refusedPages = mutableSetOf<String>()
+    private val shownOnly = mutableListOf<Int>()
     private val keeping = CompletableDeferred<Unit>()
 
     @Before
@@ -179,7 +181,9 @@ class PhoneModelLoadsTest {
         coEvery { readPage(any(), any(), any(), any(), any(), any(), any()) } answers {
             files[arg<Int>(2) to arg<String>(3)]?.let(KeptPage::of) ?: KeptPage.None
         }
+        coEvery { writeUnfinishedPage(any(), any(), any(), any(), any(), any(), any()) } returns PageWrite.NOT_STORED
         coEvery { writePage(any(), any(), any(), any(), any(), any(), any()) } answers {
+            if (arg<String>(3) in refusedPages) return@answers PageWrite.NOT_STORED
             files[arg<Int>(2) to arg<String>(3)] = arg(6)
             PageWrite.KEPT
         }
@@ -336,7 +340,7 @@ class PhoneModelLoadsTest {
                 PartResult.Whole(mapOf(WORD to "Hello"), "Engine"),
             )
         }
-        return translator().draw(run, pages, session, gate, { _, _ -> }) {}
+        return translator().draw(run, pages, session, gate, { _, _ -> }, { i, _ -> shownOnly += i }) {}
     }
 
     @Test
@@ -353,16 +357,53 @@ class PhoneModelLoadsTest {
             }
         }
 
-    // A page whose read record the folder would not take fails as its draw would: kept, a chapter given Translate again
-    // would end its mark with the old record under the key, which the next draw change would draw from
+    // A page whose read record the folder would not take is not kept: kept, a chapter given Translate again would end
+    // its mark with the old record under the key, which the next draw change would draw from
     @Test
-    fun `a page whose read record is not stored fails, the others are drawn`() = runTest {
+    fun `a page whose read record is not stored is shown but not kept, the others are`() = runTest {
         countPipelineCalls()
         refusedRecords += strip()[1].record
 
         val results = drawStrip()
 
         results.map { (it as? PartResult.Failed)?.code } shouldBe listOf(null, ErrorCode.STORAGE_FAILED, null)
+        shownOnly shouldBe listOf(1)
+        (strip()[1].index to strip()[1].key in files) shouldBe false
+    }
+
+    // Kept, the page would hold a patch the page across the seam cannot find, and draws again its own way
+    @Test
+    fun `a seam's patch that is not stored leaves both its pages shown but not kept`() = runTest {
+        countPipelineCalls()
+        refusedPages += strip()[0].seams.single().key
+
+        val results = drawStrip()
+
+        results.map { (it as? PartResult.Failed)?.code } shouldBe
+            listOf(ErrorCode.STORAGE_FAILED, ErrorCode.STORAGE_FAILED, null)
+        shownOnly shouldBe listOf(0, 1)
+    }
+
+    // Shown over the pages held from before Translate again, since these were read whole
+    @Test
+    fun `a seam whose reading is not stored leaves both its pages shown but not kept`() = runTest {
+        countPipelineCalls()
+        val parts = strip()
+        refusedRecords += parts[0].seams.single().record
+        coEvery { session.wholePage(any(), any(), any(), any(), any()) } returns KeptPage.of(byteArrayOf(1))
+        restubDefaultDispatcher()
+
+        val pages = translator().read(run, parts, session, gate) {}.mapIndexed { i, read ->
+            val own = PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.5f), WORD, "", null)
+            val ok = (read as PartRead.Ok).read
+            val lettered = PageRead(ok.regions + own, ok.core, cutOff = ok.cutOff, bands = ok.bands)
+            Answered(parts[i], lettered, PartResult.Whole(mapOf(WORD to "Hello"), "Engine"))
+        }
+        val results = translator().draw(run, pages, session, gate, { _, _ -> }, { i, _ -> shownOnly += i }) {}
+
+        results.map { (it as? PartResult.Failed)?.code } shouldBe
+            listOf(ErrorCode.STORAGE_FAILED, ErrorCode.STORAGE_FAILED, null)
+        shownOnly shouldBe listOf(0, 1)
     }
 
     // A patch letters its crossing English as answered, as it did drawn on its own: a shorter ask refused for it

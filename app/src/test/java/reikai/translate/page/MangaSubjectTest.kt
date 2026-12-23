@@ -54,6 +54,7 @@ class MangaSubjectTest {
     private val engine = mockk<TranslationEngine>(relaxed = true)
     private val written = mutableListOf<Int>()
     private var writes = PageWrite.KEPT
+    private var record = PageWrite.KEPT
     private var kept: KeptPage = KeptPage.None
     private val files = object : TranslationFilesStub() {
         override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) = kept
@@ -81,7 +82,7 @@ class MangaSubjectTest {
             key: String,
             bytes: ByteArray,
             isCurrent: () -> Boolean,
-        ) = if (isCurrent()) PageWrite.KEPT.also { records[key] = bytes } else PageWrite.SUPERSEDED
+        ) = (if (isCurrent()) record else PageWrite.SUPERSEDED).also { if (it == PageWrite.KEPT) records[key] = bytes }
     }
     private val records = mutableMapOf<String, ByteArray>()
     private val unreadable = mutableSetOf<String>()
@@ -349,6 +350,30 @@ class MangaSubjectTest {
             PageWrite.SUPERSEDED -> PartResult.Partial(emptyMap(), Reason.SETTINGS_CHANGED)
             PageWrite.NOT_STORED -> PartResult.Failed(TranslationResult.ErrorCode.STORAGE_FAILED)
         }
+    }
+
+    // Handed over as nothing, a page with no lettering would take away what is shown; kept with no record, it would
+    // never be read again
+    @ParameterizedTest(name = "page {0}, record {1}")
+    @CsvSource("NOT_STORED, KEPT", "KEPT, NOT_STORED")
+    fun `a page with nothing to letter the folder cannot take is not done and changes nothing shown`(
+        page: PageWrite,
+        read: PageWrite,
+    ) = runTest {
+        writes = page
+        record = read
+        val given = mutableListOf<Int>()
+        val blank = Answered(
+            MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) },
+            PageRead(emptyList(), BooleanArray(0)),
+            PartResult.Whole(emptyMap(), "Engine"),
+        )
+
+        val applied = subject("phone", shown = { i, _ -> given += i }, shownBefore = { i, _ -> given += i })
+            .apply(listOf(blank), SpendGate({ true }) { true }).single()
+
+        applied shouldBe PartResult.Failed(TranslationResult.ErrorCode.STORAGE_FAILED)
+        given shouldBe emptyList()
     }
 
     @ParameterizedTest(name = "{0}: from its record {1}, null for read anew")

@@ -490,8 +490,8 @@ class MangaPageTranslator(
      * [parts] read as one batch with the bands of their seams not yet kept ([Seams]), each band once though both its
      * pages are in the batch, so the models load once for all of it. Each part's read then carries its seams' crossing
      * regions, placed past its edge, less the halves of them it read alone, so no engine answers them; a seam that
-     * cannot be read or kept fails its page, since a page drawn without it would letter a bubble's half. One cut off in
-     * a second reading is kept no record of, and leaves its pages cut off with it ([PageRead.cutOff]).
+     * cannot be read fails its page, since a page drawn without it would letter a bubble's half. One cut off in
+     * a second reading, or not stored, is kept no record of and leaves its pages cut off with it ([PageRead.cutOff]).
      */
     private suspend fun readPages(
         run: Plan.Run,
@@ -670,8 +670,8 @@ class MangaPageTranslator(
             ?.let { Crossing(it.regions) }
 
     // A band's [read] kept as its seam's record, unless another run kept one first, whose regions it takes, so both
-    // pages letter one reading; one cut off is handed on unkept. Null where it was not read or could not be kept, a
-    // failure of its pages alone
+    // pages letter one reading; one cut off is handed on unkept, as is one the folder could not take. Null where it
+    // was not read or its run ended, a failure of its pages alone
     private suspend fun keepSeam(
         run: Plan.Run,
         part: MangaPart,
@@ -687,8 +687,12 @@ class MangaPageTranslator(
             keptSeam(run, part, seam, session) ?: Crossing(regions, read.read.takeIf { it.cutOff != null }).takeIf {
                 if (it.cutOff != null || regions.any(PageRegion::unread)) return@takeIf true
                 val stamp = run.text.stamp
-                session.writeRecord(run.chapter, run.to, seam.index, seam.record, stamp, run.decision, record) ==
-                    PageWrite.KEPT
+                val write =
+                    session.writeRecord(run.chapter, run.to, seam.index, seam.record, stamp, run.decision, record)
+                if (write == PageWrite.NOT_STORED) {
+                    return@withLock Crossing(regions, PageRead(regions, read.read.core, cutOff = notStored()))
+                }
+                write == PageWrite.KEPT
             }
         }
     }
@@ -736,7 +740,8 @@ class MangaPageTranslator(
     }
 
     // The band's [drawn] copy kept as its seam's patch, its changed pixels alone, unless another run kept one first,
-    // which it takes, so both pages lay one drawing; held encoded until each page lays it, and one not [keeps] only held
+    // which it takes, so both pages lay one drawing; held encoded until each page lays it, and one not [keeps] only held.
+    // False beside one the folder could not take, whose pages are shown but not kept
     private suspend fun keepPatch(
         run: Plan.Run,
         seam: PageSeam,
@@ -744,23 +749,19 @@ class MangaPageTranslator(
         band: Raster,
         session: TranslationStorage.Session,
         keeps: Boolean,
-    ): ByteArray {
+    ): Pair<ByteArray, Boolean> {
         val patch = Seams.patch(drawn.pixels(), band)
         drawn.recycle()
         val bitmap = Bitmap.createBitmap(patch, band.width, band.height, Bitmap.Config.ARGB_8888)
         val bytes = encode(bitmap)
         bitmap.recycle()
-        if (!keeps) return bytes
+        if (!keeps) return bytes to true
         return seamLock(seam.key).withLock {
             val kept = session.keptPage(run, seam.index, seam.key, seam.legacyKey)
-            kept ?: bytes.also {
-                check(
-                    session.writePage(run.chapter, run.to, seam.index, seam.key, run.text.stamp, run.decision, it) ==
-                        PageWrite.KEPT,
-                ) {
-                    "A seam's patch could not be kept"
-                }
-            }
+            if (kept != null) return@withLock kept to true
+            val stamp = run.text.stamp
+            val write = session.writePage(run.chapter, run.to, seam.index, seam.key, stamp, run.decision, bytes)
+            bytes to (write != PageWrite.NOT_STORED)
         }
     }
 
@@ -796,6 +797,8 @@ class MangaPageTranslator(
     private fun unreadable() = TranslationFailure("The storage folder could not be read", ErrorCode.STORAGE_FAILED)
 
     private val unreadablePart = PartRead.Failed(ErrorCode.STORAGE_FAILED)
+
+    private fun notStored() = TranslationFailure("The storage folder could not take a page", ErrorCode.STORAGE_FAILED)
 
     // [block]'s answer, else [unreadable]'s where the folder could not tell what it keeps, a failure told to [failed]
     private inline fun <T> orUnreadable(failed: (ErrorCode?) -> Unit, unreadable: () -> T, block: () -> T): T = try {
@@ -962,7 +965,8 @@ class MangaPageTranslator(
 
     // A page whose text is answered whole is lettered and kept; any other is handed nothing and kept nothing, so it
     // is tried again. One cut off in its second reading ([PageRead.cutOff]) is lettered too, for [shownUnfinished] and
-    // kept as unfinished, but fails as the network failed it: only a page held whole stays over it, and nothing is drawn
+    // kept as unfinished, but fails as the network failed it: only a page held whole stays over it, and nothing is
+    // drawn. One the folder could not take a file of is shown the same way, whatever is held, as it was paid for
     internal suspend fun draw(
         run: Plan.Run,
         pages: List<Answered<MangaPart, PageRead>>,
@@ -995,8 +999,10 @@ class MangaPageTranslator(
                         failed(result.error)
                     }
                 }
-                cutOff != null && page.part.let {
-                    session.wholePage(run.chapter, run.to, it.index, it.key, it.legacyKey) != KeptPage.None
+                cutOff != null && cutOff.code != ErrorCode.STORAGE_FAILED && page.part.let {
+                    // A folder that cannot tell hides no page paid for
+                    session.wholePage(run.chapter, run.to, it.index, it.key, it.legacyKey)
+                        .fold({ true }, { false }, { false })
                 } -> results[i] = PartResult.Failed(failure(cutOff, failed))
                 else -> return@mapIndexedNotNull i to lettering(run, page.read.regions, result.answers)
             }
@@ -1020,7 +1026,10 @@ class MangaPageTranslator(
                 // A later plan, Clear translations, Translate again or Delete translation ended the run
                 PageWrite.SUPERSEDED ->
                     return PartResult.Partial(page.result.answers, ChapterTranslationResult.Reason.SETTINGS_CHANGED)
-                PageWrite.NOT_STORED -> return PartResult.Failed(ErrorCode.STORAGE_FAILED).also { failed(it.code) }
+                PageWrite.NOT_STORED -> {
+                    if (bytes.isNotEmpty()) shownUnfinished(page.part.index, bytes)
+                    return PartResult.Failed(failure(notStored(), failed))
+                }
             }
             shown(page.part.index, bytes)
             // A page whose text the text engine translated names the engines that answered it, its backup included
@@ -1041,14 +1050,14 @@ class MangaPageTranslator(
                 )
             }
             shownUnfinished(part.index, bytes)
-            return PartResult.Failed(failure(cutOff, failed))
+            return PartResult.Failed(failure(if (write == PageWrite.NOT_STORED) notStored() else cutOff, failed))
         }
-        // Before the draw, so a page whose draw fails or is stopped is drawn again from its read, not read again. A record
-        // the folder could not take fails its page as a page would: kept without it, a chapter given Translate again would
+        // Before the draw, so a page whose draw fails or is stopped is drawn again from its read, not read again. A page
+        // whose record the folder could not take is shown but not kept: kept without it, a chapter given Translate again would
         // end its mark with the old record under the key, and the next draw change would draw the old translation
-        val unrecorded = lettered.mapNotNull { (i, regions) ->
+        val cutOffs = lettered.associate { (i, regions) ->
             val page = pages[i]
-            if (page.read.recorded || page.read.cutOff != null) return@mapNotNull null
+            if (page.read.recorded || page.read.cutOff != null) return@associate i to page.read.cutOff
             val record = PageRecord.encode(PageRead(regions, page.read.core), page.part.width, page.part.height)
             val write = session.writeRecord(
                 run.chapter,
@@ -1059,14 +1068,12 @@ class MangaPageTranslator(
                 run.decision,
                 record,
             )
-            i.takeIf { write == PageWrite.NOT_STORED }
-        }.toSet()
-        unrecorded.forEach { results[it] = PartResult.Failed(ErrorCode.STORAGE_FAILED).also { r -> failed(r.code) } }
-        val (drawing, blank) = lettered.filter { (i, _) -> i !in unrecorded }
-            .partition { (_, regions) -> regions.any { it.lettering.isNotBlank() } }
+            i to if (write == PageWrite.NOT_STORED) notStored() else null
+        }
+        val (drawing, blank) = lettered.partition { (_, regions) -> regions.any { it.lettering.isNotBlank() } }
         // A page a cut off reading found nothing on may hold text still, so it is not kept as left as it was
         blank.forEach { (i, _) ->
-            results[i] = pages[i].read.cutOff?.let { PartResult.Failed(failure(it, failed)) } ?: keep(i, NOTHING)
+            results[i] = cutOffs[i]?.let { PartResult.Failed(failure(it, failed)) } ?: keep(i, NOTHING)
         }
         if (drawing.isEmpty()) return@withIOContext results.map { it!! }
         try {
@@ -1086,12 +1093,12 @@ class MangaPageTranslator(
             val drawings = drawn.map { (i, regions) ->
                 val part = pages[i].part
                 val read = pages[i].read
-                // A page read again soon asks no line shorter: its English may change, and the network just failed
+                // A page read again soon asks no line shorter: its English may change, or nothing can be kept
                 PagePipeline.Drawing(
                     { cuts.page(part) },
                     Seams.own(regions, part.seams.map { it.atFoot }),
                     read.core,
-                    shortens = read.cutOff == null,
+                    shortens = cutOffs[i] == null,
                 )
             } + bands.mapIndexed { k, band ->
                 // A patch letters its crossing English as answered, never asked shorter: a refused shorter ask
@@ -1120,7 +1127,7 @@ class MangaPageTranslator(
                 drawn.forEachIndexed { k, (i, _) ->
                     val laying = patches.getValue(i).getOrThrow().map { patch ->
                         patch.seam to when (patch) {
-                            is SeamPatch.Kept -> Result.success(patch.bytes)
+                            is SeamPatch.Kept -> Result.success(patch.bytes to true)
                             is SeamPatch.Drawn -> kept.getValue(patch.seam.key)
                         }
                     }
@@ -1130,9 +1137,10 @@ class MangaPageTranslator(
                         page.isFailure -> failedWith(page.exceptionOrNull()!!, i)
                         seamFailure != null -> failedWith(seamFailure, i).also { page.getOrThrow().recycle() }
                         else -> {
-                            val lettered = laid(page.getOrThrow(), laying.map { it.first to it.second.getOrThrow() })
-                            val bytes = encode(lettered)
-                            pages[i].read.cutOff?.let { keepUnfinished(i, it, bytes) } ?: keep(i, bytes)
+                            val patched = laying.map { it.first to it.second.getOrThrow() }
+                            val bytes = encode(laid(page.getOrThrow(), patched.map { it.first to it.second.first }))
+                            val cutOff = cutOffs[i] ?: notStored().takeIf { patched.any { !it.second.second } }
+                            cutOff?.let { keepUnfinished(i, it, bytes) } ?: keep(i, bytes)
                         }
                     }
                 }
