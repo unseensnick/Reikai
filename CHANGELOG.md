@@ -48,6 +48,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Names in Browse -> Sources are no longer cut to a few letters by the Manga, Novels, Mixed and 18+ tags, which now sit on the line below.** [unseensnick/Reikai#135](https://github.com/unseensnick/Reikai/issues/135)
 - **Clear cookies in WebView and on an extension's page now also removes a site's Cloudflare pass.** Some sites store it in a way the old removal missed.
 - **An IReader novel extension whose site answers a search form with a redirect now reaches the results instead of an empty page.**
+- **Extensions from a repository added while the app starts are trusted right away, not after a restart.**
 
 ### Backup & restore
 
