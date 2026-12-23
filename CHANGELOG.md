@@ -20,6 +20,12 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Tapping a cover in its full view now closes it with the high quality renderer on.**
 
+### Merged series
+
+#### Fixed
+
+- **In a merged series, a chapter that one source supplies no longer shows as missing when a filter or hide takes its row away.** The reader's chapter warning follows the same rule.
+
 ### Downloads
 
 #### Fixed
