@@ -348,6 +348,21 @@ class TranslationFolderSafTest {
         folder().read(moved, "en") shouldBe mapOf("a" to "A")
     }
 
+    // Relinked onto the address of a series deleted since, whose folder stayed, an untranslated series has nothing to
+    // carry: only a rename that really began, its folder already moved, goes on in the folder it finds there
+    @Test
+    fun `a rename whose folder never moved goes on in no folder it finds at the new address`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val moved = TranslatedChapter(EntryId.Manga(1), 10, "2", "U", "C", "/d")
+        val leftover = TranslatedChapter(EntryId.Manga(9), 11, "2", "U", "Other", "/e")
+        folder().write(leftover, "en", mapOf("e" to "E"))
+
+        val carried = folder().move(listOf(chapter to moved))
+
+        carried shouldBe true
+        folder().readEpochs(moved.owner)?.keyedAs.orEmpty() shouldBe emptyMap()
+    }
+
     @Test
     fun `a move whose target folder cannot be listed answers false`() = runTest {
         FakeSafProvider.install(context, tmp.root)

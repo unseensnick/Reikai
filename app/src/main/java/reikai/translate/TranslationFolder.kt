@@ -292,21 +292,32 @@ class TranslationFolder(
             val (from, to) = owners
             lockedBoth(from, to) {
                 val kept = seriesDir(from, make = false)
-                // A series renamed whole whose folder took its new name before a kill: its chapters' own renames go on there
-                val resumed = kept == Lookup.Missing && from.series == to.series
+                // A series renamed whole whose folder took its new name before a kill: its chapters' own renames go on there,
+                // only where the folder found there says it is the one this rename moved, never a deleted series' left behind
+                val resumed = when {
+                    kept != Lookup.Missing || from.series != to.series -> null
+                    else -> when (val renamed = seriesDir(to, make = false)) {
+                        is Lookup.Found -> when (renamedFrom(renamed.dir)) {
+                            null -> return@lockedBoth false
+                            hashed(from.seriesUrl) -> renamed.dir
+                            else -> return@lockedBoth true
+                        }
+                        Lookup.Unknown -> return@lockedBoth false
+                        Lookup.Missing -> return@lockedBoth true
+                    }
+                }
                 val found = when (kept) {
                     is Lookup.Found -> kept.dir
-                    Lookup.Missing -> when (val renamed = seriesDir(to, make = false).takeIf { resumed }) {
-                        is Lookup.Found -> renamed.dir
-                        Lookup.Unknown -> return@lockedBoth false
-                        Lookup.Missing, null -> return@lockedBoth true
-                    }
+                    Lookup.Missing -> resumed ?: return@lockedBoth true
                     Lookup.Unknown -> return@lockedBoth false
                 }
+                var renaming = resumed != null
                 val places = when {
-                    lockKey(from) == lockKey(to) || resumed -> Places(found, found)
-                    from.series == to.series && seriesDir(to, make = false) == Lookup.Missing ->
-                        renamedTo(found, to)?.let { Places(it, it) } ?: return@lockedBoth false
+                    lockKey(from) == lockKey(to) || resumed != null -> Places(found, found)
+                    from.series == to.series && seriesDir(to, make = false) == Lookup.Missing -> {
+                        renaming = true
+                        renamedTo(found, from, to)?.let { Places(it, it) } ?: return@lockedBoth false
+                    }
                     else -> Places(found, seriesDir(to, make = true).dir ?: return@lockedBoth false)
                 }
                 val bases = pairs.associate { (a, b) -> fileBase(a) to fileBase(b) }
@@ -315,17 +326,33 @@ class TranslationFolder(
                 val finished = places.moveFinished(bases)
                 val epochs = places.moveChapterEpochs(pairs)
                 finishedChanges.tryEmit(Unit)
-                files && finished && epochs
+                files && finished && epochs && (!renaming || renameEnded(places.to))
             }
         }.all { it }
+
+    // The address hash a rename of [dir] began from, empty for none, null while it cannot be read
+    private fun renamedFrom(dir: UniFile): String? =
+        when (val read = readListed(dir, RENAMED_FROM, "A series' rename")) {
+            is Listed.Read -> read.bytes.decodeToString()
+            Listed.Absent -> ""
+            Listed.Unknown -> null
+        }
+
+    // True once [dir] no longer says a rename of it is under way
+    private fun renameEnded(dir: UniFile): Boolean {
+        if (RENAMED_FROM !in (namesIn(dir) ?: return false)) return true
+        return dir.findFile(RENAMED_FROM)?.deleteListed(dir) { it.deleteFile() } == true
+    }
 
     private suspend fun <T> lockedBoth(a: TranslatedSeries, b: TranslatedSeries, block: suspend () -> T): T {
         val (first, second) = listOf(a, b).sortedBy(::lockKey)
         return if (lockKey(first) == lockKey(second)) locked(first, block) else locked(first) { locked(second, block) }
     }
 
-    // Every kept listing and lookup is forgotten, since each is keyed by a folder's own address, which this changes
-    private fun renamedTo(dir: UniFile, to: TranslatedSeries): UniFile? {
+    // Every kept listing and lookup is forgotten, since each is keyed by a folder's own address, which this changes. The
+    // folder says first which address it is renamed from, so a replay after a kill knows it as this rename's
+    private fun renamedTo(dir: UniFile, from: TranslatedSeries, to: TranslatedSeries): UniFile? {
+        if (!replaceListed(dir, RENAMED_FROM, hashed(from.seriesUrl).toByteArray(), "A series' rename")) return null
         if (!dir.rename(hashed(to.seriesUrl))) return null
         synchronized(dirs) { dirs.clear() }
         synchronized(absent) { absent.clear() }
@@ -721,6 +748,9 @@ class TranslationFolder(
         // Never a chapter's file, which is named by a hash
         private const val FINISHED = "finished."
         private const val EPOCHS = "series.json"
+
+        // What a series folder renamed whole holds until its chapters are renamed too: the address it was renamed from
+        private const val RENAMED_FROM = "renamed-from"
         private const val JSON = ".json"
 
         private fun hashed(address: String) = Hash.sha256(address).take(HASH_LENGTH)
