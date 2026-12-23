@@ -11,6 +11,7 @@ import reikai.novel.content.NovelChapterAddress
 import reikai.novel.content.NovelHtmlUtils
 import reikai.novel.content.RenderTarget
 import reikai.novel.content.anchorTarget
+import reikai.novel.host.NovelTextSanitizer
 import reikai.novel.local.LocalNovelPicture
 import reikai.translate.MACHINE_TRANSLATED_MARK
 import java.io.OutputStream
@@ -166,9 +167,14 @@ class EpubWriter(private val includePictures: Boolean = true) {
         }
         // Nor any other address a reader would load as the page opens, which would tell the site it was opened.
         for (element in body.getAllElements()) {
-            LOADED_ADDRESSES.filter { webAddressIn(element.attr(it), it == "srcset") }.forEach(element::removeAttr)
-            if (element.hasAttr("style")) {
-                element.attr("style", withoutWebAddresses(element.attr("style"), ::isWebAddress))
+            for (name in LOADED_ADDRESSES + "style") {
+                if (!element.hasAttr(name)) continue
+                val read = asXmlReads(element.attr(name))
+                when {
+                    name == "style" -> element.attr(name, withoutWebAddresses(read, ::isWebAddress))
+                    webAddressIn(read, name == "srcset") -> element.removeAttr(name)
+                    else -> element.attr(name, read)
+                }
             }
         }
         body.select("source, track").filter { !it.hasAttr("src") && !it.hasAttr("srcset") }
@@ -416,10 +422,19 @@ private fun webAddressIn(value: String, srcset: Boolean): Boolean {
  * a reading system served over http resolves it to the web.
  */
 private fun isWebAddress(address: String): Boolean {
-    val read = address.trim { it <= ' ' }.filterNot { it in "\t\r\n" }.replace('\\', '/')
+    val read = address.filterNot { it <= ' ' }.replace('\\', '/')
     return !NovelChapterAddress.isDataAddress(read) && (read.startsWith("//") || SCHEME.containsMatchIn(read))
 }
 
+/**
+ * [value] as a reader's XML parser hands it on: a tab or a line break is a space, and a character XML forbids is
+ * dropped as the chapter is written. Judged and written as this, an attribute says to the reader what was judged.
+ */
+private fun asXmlReads(value: String): String =
+    NovelTextSanitizer.stripInvalidChars(value).replace(LONE_SURROGATE, "").replace(LINE_SPACE, " ")
+
+private val LONE_SURROGATE = Regex("""\p{Cs}""")
+private val LINE_SPACE = Regex("""[\t\r\n]""")
 private val LOADED_ADDRESSES = listOf("src", "srcset", "poster", "background")
 private val WHITESPACE = Regex("""\s+""")
 private val SCHEME = Regex("^[a-z][a-z0-9+.-]*:", RegexOption.IGNORE_CASE)

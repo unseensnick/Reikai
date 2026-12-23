@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import org.w3c.dom.Element
 import reikai.data.novel.toNovel
 import reikai.novel.host.SourceNovel
 import reikai.novel.local.LocalNovelPicture
@@ -157,6 +158,39 @@ class EpubWriterTest {
     )
     fun `a style keeps no web address, however it is spelled`(style: String) = runTest {
         firstChapter("<p style=\"${style.replace("\"", "&quot;")}\">x</p>") shouldNotContain_ "track.example"
+    }
+
+    // What an XML parser reads back is what the book loads: it drops or turns to spaces what the chapter's text held
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "<p style=\"content:'\n';background:url(https://track.example/x);quotes:''\">x</p>",
+            "<p style=\"content:'&#10;';background:url(https://track.example/x);quotes:''\">x</p>",
+            "<p style=\"content:'&#13;';background:url(https://track.example/x);quotes:''\">x</p>",
+            "<p style=\"content:'\u000C';background:url(https://track.example/x);quotes:''\">x</p>",
+            "<p style=\"background:u\u0001rl(https://track.example/x)\">x</p>",
+            "<p style=\"background:u&#1;rl(https://track.example/x)\">x</p>",
+            "<p style=\"background:u\uFFFErl(https://track.example/x)\">x</p>",
+            "<p style=\"background:u\uD800rl(https://track.example/x)\">x</p>",
+            "<p style=\"background:url(ht\u0001tps://track.example/x)\">x</p>",
+            "<video poster=\"ht\u0001tps://track.example/x\">x</video>",
+            "<audio src=\"\u0001ht\u0002tps://track.example/x\">x</audio>",
+            "<audio src=\"ht\uFFFFtps://track.example/x\">x</audio>",
+            "<audio s\u0001rc=\"https://track.example/x\">x</audio>",
+            "<table background=\"h\u0001ttps://track.example/x\"><tr><td>x</td></tr></table>",
+            "<picture><source srcset=\"a.png 1x,\u0001https://track.example/x 2x\"><img src=\"DATA\"></picture>",
+        ],
+    )
+    fun `a chapter read back as XML loads no web address`(html: String) = runTest {
+        val chapter = firstChapter(html.replace("DATA", dataPng)).toByteArray()
+        val elements = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(ByteArrayInputStream(chapter)).getElementsByTagName("*")
+        val loaded = (0 until elements.length).flatMap { at ->
+            listOf("src", "srcset", "poster", "background", "style")
+                .map { (elements.item(at) as Element).getAttribute(it) }
+        }
+
+        loaded.filter { "track.example" in it } shouldBe emptyList()
     }
 
     @ParameterizedTest
