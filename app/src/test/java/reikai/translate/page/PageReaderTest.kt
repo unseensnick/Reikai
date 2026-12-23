@@ -389,6 +389,32 @@ class PageReaderTest {
         engine.readAgain shouldBe 1
     }
 
+    // Eleven texts outside the blocks, the three smallest listed first: a sign, which a check would also box whole, one
+    // a blank block then reads as its own, and one left untranslated, which would keep the page from ever being drawn.
+    // Every check finds nothing, so what it checked goes
+    @Test
+    fun `past the cap the smallest texts outside the blocks keep the page's answer and cost nothing`() = runTest {
+        val small = listOf(
+            """{"box": [500, 10, 510, 20], "kind": "sign", "text": "天魔殿", "translation": "Demon Hall"}""",
+            """{"box": [500, 30, 510, 40], "kind": "speech", "text": "ちいさいこえ", "translation": "Small"}""",
+            """{"box": [500, 50, 510, 60], "kind": "speech", "text": "うしろのひと", "translation": ""}""",
+        )
+        val large = (0 until 8).map {
+            """{"box": [500, ${100 * it + 100}, 600, ${100 * it + 150}], "text": "ダメ$it", "translation": "No"}"""
+        }
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "ア", "translation": "Hola"}, {"n": 2, "text": "", "translation": ""}], """ +
+                """"outside": [${(small + large).joinToString()}]}""",
+            *Array(8) { """{"text": "", "translation": ""}""" },
+            """{"text": "ちいさいこえ", "translation": "Whisper"}""",
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = BLOCKS.take(2))
+
+        read.map { it.lettering } shouldBe listOf("Hola", "Whisper", "Demon Hall", "Small")
+        engine.readAgain shouldBe 9
+    }
+
     // A caption block (200 px square unless said) of one 200 by 20 px line, answered 懇請大家持續給予支持 (ten
     // characters, 2,000 px² needed at 20 px), and a block elsewhere answered as the second text, in the box given, its
     // one line as wide and that tall. Where both could hold a near copy, each is read alone, the caption first, and

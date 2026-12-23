@@ -304,13 +304,16 @@ class PageReader(
         // invent one over a mark (a squiggle read as 끄응): a near copy goes, and the rest are read again alone from
         // their own box, where an invented one reads as nothing. A short one is only read again: a sound effect drawn
         // twice, one copy boxed, is no copy of a block's text
-        val confirmed = outside.filter { o -> numbered.none { repeats(o.original, it.original) } }.mapNotNull { o ->
-            if (written &&
-                MissedText.isLettering(o.original)
-            ) {
-                confirmed(page, o, 2 * pageGlyph, target)
-            } else {
-                o
+        val unrepeated = outside.filter { o -> numbered.none { repeats(o.original, it.original) } }.distinct()
+        val checkable = unrepeated.filter { written && MissedText.isLettering(it.original) }
+        // Past the cap a text keeps the page's own answer, and nothing below asks about it either. One with no answer
+        // goes, as the draw waits for every region's and this one would never get one, on Retry either
+        val unchecked = checkable.sortedByDescending { it.box.inPixels(w, h).area }.drop(MAX_OUTSIDE).toSet()
+        val confirmed = unrepeated.mapNotNull { o ->
+            when (o) {
+                in unchecked -> o.takeUnless { MissedText.unanswered(it, to) }
+                in checkable -> confirmed(page, o, 2 * pageGlyph, target)
+                else -> o
             }
         }
         // A region read alone already is not asked the same again, which would pay twice for one answer
@@ -355,7 +358,7 @@ class PageReader(
             val copied = !blank && strokesGone.any { (o, oBlank) ->
                 oBlank && o !== r && (repeats(r.original, o.original) || holdsAll(r.original, o.original))
             }
-            if (written && copied) {
+            if (written && copied && r !in unchecked) {
                 confirmed(page, r, 2 * pageGlyph, target, keepsOwn = false)
             } else {
                 r
@@ -381,7 +384,7 @@ class PageReader(
             }
         }
         // Only text in the scripts a whole reading can answer with: a page in Latin letters could never keep one
-        return if (written) wholeDrawings(page, marked, target) else marked
+        return if (written) wholeDrawings(page, marked, target, unchecked) else marked
     }
 
     /**
@@ -448,13 +451,18 @@ class PageReader(
      * and every later read of that box reads only that part: the model boxes all of it from a wider crop, and that box
      * is read from a close crop of it. Kept where the box holds the region's, crosses no other region's text (one inside
      * it whose text the whole reading holds is a part, and goes) and reads at least as many characters. Why, and the
-     * cases: manga-page-translation.md, "Lettering drawn into the scene".
+     * cases: manga-page-translation.md, "Lettering drawn into the scene". One [unchecked] costs no request.
      */
-    private suspend fun wholeDrawings(page: PageImage, regions: List<PageRegion>, target: String): List<PageRegion> {
+    private suspend fun wholeDrawings(
+        page: PageImage,
+        regions: List<PageRegion>,
+        target: String,
+        unchecked: Set<PageRegion>,
+    ): List<PageRegion> {
         val w = page.width
         val h = page.height
         var read = regions
-        for (region in regions.filter { it.drawing }) {
+        for (region in regions.filter { it.drawing && it !in unchecked }) {
             // A drawing an earlier one's whole reading took in is that lettering already
             if (read.none { it === region }) continue
             val box = region.box.inPixels(w, h)
@@ -927,6 +935,10 @@ class PageReader(
 
         // A block lying more than this share inside another region's box is a stroke of that region's lettering
         private const val FRAGMENT_INSIDE = 0.5
+
+        // How many texts outside every block a page's read has checked alone, a request or more each: twice the most in
+        // an original script that any of 2,027 captured page reads listed (all but two listed two or fewer)
+        private const val MAX_OUTSIDE = 8
 
         // How much wider the crop is asked again where the text runs past the first one
         private const val WIDER = 3
