@@ -119,8 +119,11 @@ sealed interface ChapterOutcome {
     /** Answered under settings changed meanwhile and not stored. */
     data object SettingsChanged : ChapterOutcome
 
-    /** Not translated whole, for [code] when the engine said; null when pages were left with no reason. */
-    data class Failed(val code: ErrorCode?) : ChapterOutcome
+    /**
+     * Not translated whole, for [code] when the engine said; null when pages were left with no reason. One left
+     * [partlyBlank] is listed as that alone, as the reader shows it, whatever an engine beside the blanks said.
+     */
+    data class Failed(val code: ErrorCode?, val partlyBlank: Boolean = false) : ChapterOutcome
 }
 
 /**
@@ -135,7 +138,7 @@ fun chapterOutcome(parts: Collection<PartResult>, expected: Int, wanted: Boolean
         result.reason == Reason.SETTINGS_CHANGED -> ChapterOutcome.SettingsChanged
         // Not asked means an engine no tap agreed to started charging: planned again, which holds it until a tap
         !wanted || result.reason == Reason.STOPPED || result.reason == Reason.NOT_ASKED -> ChapterOutcome.Stopped
-        result.reason == Reason.INCOMPLETE -> ChapterOutcome.Failed(result.error ?: ErrorCode.BAD_ANSWER)
+        result.reason == Reason.INCOMPLETE -> ChapterOutcome.Failed(result.error, partlyBlank = true)
         // Unknown where the engine failed without a code; none for pages never reached, listed as pages missing
         else -> ChapterOutcome.Failed(
             result.error ?: ErrorCode.UNKNOWN.takeIf {

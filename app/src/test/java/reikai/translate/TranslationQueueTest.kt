@@ -13,6 +13,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -582,6 +584,32 @@ class TranslationQueueTest {
         paused.value shouldBe true
     }
 
+    // WorkManager starts a job the system stopped again at once, while the stopped one may still be ending a page
+    @Test
+    fun `a run the system stops leaves the queue to its rerun, which waits for it and takes every chapter left`() =
+        runTest {
+            val queue = queue()
+            queue.enqueue(EntryId.Manga(1), listOf(10L to 1L, 20L to 2L))
+            val ending = CompletableDeferred<Unit>()
+            var ran = 0
+            specs.pages = {
+                if (ran++ == 0) withContext(NonCancellable) { ending.await() }
+                ChapterOutcome.Done
+            }
+            val stopped = launch { queue.run() }
+            runCurrent()
+            stopped.cancel()
+            queue.onRunStopped(atTimeLimit = false, ran = true)
+
+            val rerun = launch { queue.run() }
+            runCurrent()
+            ending.complete(Unit)
+            rerun.join()
+
+            queue.queued.value shouldBe emptyList()
+            paused.value shouldBe false
+        }
+
     @Test
     fun `a setting changed mid-chapter stops the old job and starts the chapter under the new one`() = runTest {
         val queue = queue()
@@ -803,24 +831,26 @@ class TranslationQueueTest {
         queue.failed.value.size shouldBe 1
     }
 
-    @ParameterizedTest(name = "engine said {0}: {1} runs")
-    @CsvSource(", 1", "NETWORK_ERROR, 2")
-    fun `a manga chapter with pages left untranslated stays failed, for the engine's reason where it gave one`(
+    @ParameterizedTest(name = "engine said {0}, partly blank {1}: {2} runs, listed for {3}")
+    @CsvSource(", false, 1, ", "NETWORK_ERROR, false, 2, NETWORK_ERROR", "NETWORK_ERROR, true, 2, ")
+    fun `a manga chapter with pages left untranslated stays failed, for the reason its reader gives`(
         error: TranslationResult.ErrorCode?,
+        partlyBlank: Boolean,
         runs: Int,
+        listed: TranslationResult.ErrorCode?,
     ) = runTest {
         val queue = queue()
         queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
         var ran = 0
         specs.pages = {
             ran++
-            ChapterOutcome.Failed(error)
+            ChapterOutcome.Failed(error, partlyBlank)
         }
 
         queue.run()
 
         ran shouldBe runs
-        queue.failed.value.map { it.state } shouldBe listOf(QueueState.Failed.of(error))
+        queue.failed.value.map { it.state } shouldBe listOf(QueueState.Failed.of(listed))
     }
 
     @Test
@@ -832,8 +862,7 @@ class TranslationQueueTest {
 
         queue.run()
 
-        queue.failed.value.map { it.state } shouldBe
-            listOf(QueueState.Failed.of(TranslationResult.ErrorCode.BAD_ANSWER))
+        queue.failed.value.map { it.state } shouldBe listOf(QueueState.Failed.of(null))
     }
 
     @Test
@@ -1146,7 +1175,7 @@ class TranslationQueueTest {
                 ),
                 failed(TranslationResult.ErrorCode.API_KEY_MISSING),
             ),
-            Arguments.of(original(TranslationStatus.Reason.INCOMPLETE), failed(TranslationResult.ErrorCode.BAD_ANSWER)),
+            Arguments.of(original(TranslationStatus.Reason.INCOMPLETE), QueueState.Failed.of(null)),
             Arguments.of(original(TranslationStatus.Reason.STOPPED), null),
             Arguments.of(original(TranslationStatus.Reason.NOT_ASKED), null),
         )

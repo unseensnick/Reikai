@@ -25,13 +25,13 @@ import mihon.app.di.AppGraph
 import mihon.core.metro.metroGraph
 import reikai.data.notification.mainActivityPendingIntent
 import reikai.data.task.AppTask
-import reikai.data.work.runIsOver
+import reikai.data.work.stoppedAtTimeLimit
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 
-/** The background queue's foreground job; the system stopping it (its daily time limit) pauses the queue. */
+/** The background queue's foreground job; the system stopping it at its daily time limit pauses the queue. */
 class TranslationJob(private val context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     private val queue get() = context.metroGraph<AppGraph>().translationQueue
@@ -45,8 +45,7 @@ class TranslationJob(private val context: Context, params: WorkerParameters) : C
 
     override suspend fun doWork(): Result = coroutineScope {
         val updates = launch {
-            combine(queue.queued, queue.running) { queued, _ -> queued.size }
-                .collect { context.notify(Notifications.ID_TRANSLATION_PROGRESS, progress(it)) }
+            queue.queued.collect { context.notify(Notifications.ID_TRANSLATION_PROGRESS, progress(it.size)) }
         }
         var ran = false
         try {
@@ -70,8 +69,7 @@ class TranslationJob(private val context: Context, params: WorkerParameters) : C
         } finally {
             updates.cancel()
             context.cancelNotification(Notifications.ID_TRANSLATION_PROGRESS)
-            // Stopped by the system rather than finished or cancelled by the app: paused, so it holds no service
-            withContext(NonCancellable) { queue.onRunStopped(atTimeLimit = !runIsOver(), ran = ran) }
+            withContext(NonCancellable) { queue.onRunStopped(atTimeLimit = stoppedAtTimeLimit(), ran = ran) }
         }
         Result.success()
     }

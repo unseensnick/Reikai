@@ -36,6 +36,8 @@ import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationResult
+import reikai.translate.page.DeviceChapterRuns
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaQueueSubject
 import tachiyomi.domain.chapter.model.Chapter
@@ -124,13 +126,16 @@ class TranslationActionsTest {
             coEvery { getChapterById(10) } returns copyOnDevice.copy(id = 10)
             coEvery { getChapterById(40) } returns mergedRow
             coEvery { getChapterById(41) } returns copyOnDevice
-            coEvery { getChapterByMangaId(2, any()) } returns listOf(mergedRow, mergedRow.copy(id = 42, url = "/c42"))
+            coEvery { getChaptersByMangaIds(listOf(2L)) } returns
+                mapOf(2L to listOf(mergedRow, mergedRow.copy(id = 42, url = "/c42")))
         },
         downloadManager = mockk {
             every { getDownloadedChapterIds(any(), any()) } answers
                 { firstArg<List<Chapter>>().map { it.id }.filterTo(HashSet()) { it == copyOnDevice.id } }
         },
-        deviceRuns = mockk(),
+        deviceRuns = mockk {
+            coEvery { run(any(), any(), any(), any()) } returns DeviceChapterRuns.Ran(emptyList(), 0)
+        },
         translator = pageTranslator,
         preferences = preferences,
         setFlags = setMangaFlags,
@@ -420,6 +425,18 @@ class TranslationActionsTest {
         }
 
         reached.captured.map { it.key.chapterId } shouldBe reaches
+    }
+
+    // Manga only: a novel chapter is its text, which a source that gives none fails to load
+    @Test
+    fun `a manga chapter that opens with no pages fails for that rather than counting as translated`() = runTest {
+        coEvery { pageTranslator.plan(any(), any()) } returns
+            mockk<MangaPageTranslator.Plan.Run> { every { roles } returns emptySet() }
+        every { pageTranslator.modelsReady() } returns true
+        val plan = manga.plan(QueueEntry(1, 2, 40, 1, StoredType.MANGA)) as QueuePlan.Run
+
+        plan.run(TranslationCaller(Consent.FREE) { true }) shouldBe
+            ChapterOutcome.Failed(TranslationResult.ErrorCode.NO_PAGES)
     }
 
     // Novels only: manga offers its chapters on the device alone, so has no online half to count

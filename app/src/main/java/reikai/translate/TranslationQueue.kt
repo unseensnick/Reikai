@@ -79,7 +79,7 @@ sealed interface QueueState {
 
     /**
      * Not translated, kept listed and skipped until retried or queued again. Saved by the code's name, so one a later
-     * version drops reads as unknown rather than losing the entry; null when pages were left with no reason.
+     * version drops reads as unknown rather than losing the entry; null when part of it was left with no reason.
      */
     @Serializable
     @SerialName("failed")
@@ -296,7 +296,8 @@ class TranslationQueue(
     }
 
     /**
-     * The foreground job's end: one stopped at the time limit pauses the queue, so it holds no service until asked.
+     * The foreground job's end: one stopped at the time limit pauses the queue, so it holds no service until asked,
+     * and one stopped for anything else leaves it running, for WorkManager to start the job again.
      * A job that never reached [run] lets the next change start one again; a run that ended has done so itself, and a
      * change since may already have started the next.
      */
@@ -307,11 +308,12 @@ class TranslationQueue(
 
     /**
      * Translates chapters, up to [parallel] at once, until none is runnable (the queue empty, held or paused) and none
-     * is running; a second call while one runs returns.
+     * is running. A second call waits for the first to end, then takes what is left: WorkManager starts a job the
+     * system stopped again at once, while the stopped one may still be ending a page.
      */
     suspend fun run() {
-        if (!runner.tryLock()) return
-        // Inside the try, so a run cancelled while it waits for the lock still lets the runner go
+        runner.lock()
+        // Inside the try, so a run cancelled while it waits for the queue's lock still lets the runner go
         try {
             lock.withLock {
                 newFailures = 0
@@ -399,7 +401,7 @@ class TranslationQueue(
                         retried = true
                         continue
                     }
-                    return settle(entry, QueueState.Failed.of(outcome.code))
+                    return settle(entry, QueueState.Failed.of(outcome.code.takeUnless { outcome.partlyBlank }))
                 }
                 ChapterOutcome.Stopped -> {
                     if (pausedFlag.value) return settle(entry, QueueState.Queued)
@@ -581,7 +583,7 @@ internal fun skippedState(status: TranslationStatus): QueueState? = when (status
         TranslationStatus.Reason.LANGUAGE_MODEL_FAILED -> QueueState.Failed.of(ErrorCode.MODEL_DOWNLOAD_FAILED)
         TranslationStatus.Reason.UNSUPPORTED_LANGUAGE -> QueueState.Failed.of(ErrorCode.LANGUAGE_NOT_SUPPORTED)
         TranslationStatus.Reason.ENGINE_FAILED -> QueueState.Failed.of(status.error ?: ErrorCode.UNKNOWN)
-        TranslationStatus.Reason.INCOMPLETE -> QueueState.Failed.of(status.error ?: ErrorCode.BAD_ANSWER)
+        TranslationStatus.Reason.INCOMPLETE -> QueueState.Failed.of(null)
         // A run's own ends, and the reader's own renderer rule, never a queue plan's; taken off, since queued again it
         // would plan the same and loop
         TranslationStatus.Reason.STOPPED, TranslationStatus.Reason.NOT_ASKED, TranslationStatus.Reason.CLASSIC_RENDERER,

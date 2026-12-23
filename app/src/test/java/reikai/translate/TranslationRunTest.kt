@@ -50,14 +50,13 @@ import reikai.translate.engine.TranslationResult.ErrorCode
 /** A chapter as one run of parts, over a fake subject whose parts each send two units to a fake engine. */
 class TranslationRunTest {
 
-    private class Engine : TranslationEngine {
+    private class Engine(override val name: String = "Engine") : TranslationEngine {
         override val id = 9L
-        override val name = "Engine"
         override val requiresApiKey = false
         var offline = true
         override val isOffline get() = offline
         override val tags = TagHandling.AS_WRITTEN
-        override val cacheKey = "engine"
+        override val cacheKey = name.lowercase()
         val requests = mutableListOf<List<String>>()
         var blanks = emptySet<String>()
         var failing = emptySet<String>()
@@ -199,8 +198,9 @@ class TranslationRunTest {
     }
     private val engines = object : EngineSelection {
         override fun selected() = engine
-        override fun backup() = null
+        override fun backup() = this@TranslationRunTest.backup
     }
+    private var backup: TranslationEngine? = null
     private val always = TranslationCaller(Consent.FREE) { true }
 
     private fun TestScope.runs(): TranslationRun {
@@ -333,6 +333,15 @@ class TranslationRunTest {
         val _ = runs().run(subject, always)
 
         (chapter.chapterId in folder.finished) shouldBe finished
+    }
+
+    // The name is its job's only line, so a job counted whole without it never reached the backup
+    @Test
+    fun `a name the main engine leaves blank is filled by the backup`() = runTest {
+        engine.blanks = setOf(chapter.nameLine)
+        backup = Engine("Backup")
+
+        runs().run(Subject(listOf("a"), namesApart = true), always).name shouldBe "EN ${chapter.nameLine}"
     }
 
     @Test

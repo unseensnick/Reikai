@@ -47,7 +47,6 @@ class ChapterNameTranslation(
             ),
             from, to, own, prompt, false,
             legacy = matched.legacy,
-            nameUnit = name,
         ).stamped(matched.stamp)
             .let { if (isOn) apart(it) else it }
         val result = translator.translate(spec, TranslationCaller(consent, wanted))

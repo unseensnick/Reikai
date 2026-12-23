@@ -23,6 +23,7 @@ import reikai.translate.Split
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationCaller
 import reikai.translate.chapterOutcome
+import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.readFrom
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
@@ -110,7 +111,7 @@ class MangaQueueSubject(
     )
 
     override suspend fun allChapters(seriesIds: Collection<Long>) =
-        seriesIds.distinct().flatMap { chapters.getChapterByMangaId(it) }.map { it.toPicked() }
+        chapters.getChaptersByMangaIds(seriesIds.distinct()).values.flatten().map { it.toPicked() }
 
     private suspend fun translateDownloaded(
         plan: MangaPageTranslator.Plan.Run,
@@ -121,8 +122,7 @@ class MangaQueueSubject(
         // Only a chapter on the device is translated in the background, downloaded or local; one online is read in
         // the reader
         val ran = deviceRuns.run(plan, chapter, manga, caller) ?: return ChapterOutcome.Gone
-        // An empty chapter has nothing to record as translated
-        if (ran.pages == 0) return ChapterOutcome.Done
+        if (ran.pages == 0) return ChapterOutcome.Failed(ErrorCode.NO_PAGES)
         // A page the engine left unanswered is not kept, so the chapter is not whole
         return chapterOutcome(ran.results, ran.pages, caller.wanted())
     }

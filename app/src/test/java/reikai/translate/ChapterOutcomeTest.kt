@@ -62,10 +62,16 @@ class ChapterOutcomeTest {
                 ChapterOutcome.Failed(ErrorCode.RATE_LIMITED),
             ),
             Arguments.of(
-                "a part left partly blank fails as a bad answer",
+                "a part left partly blank fails as that, not as an answer nobody could read",
                 listOf(whole, partial(Reason.INCOMPLETE)),
                 true,
-                ChapterOutcome.Failed(ErrorCode.BAD_ANSWER),
+                ChapterOutcome.Failed(null, partlyBlank = true),
+            ),
+            Arguments.of(
+                "a part left blank beside one the network failed is both, the fault being worth another try",
+                listOf(partial(Reason.INCOMPLETE), PartResult.Failed(ErrorCode.NETWORK_ERROR)),
+                true,
+                ChapterOutcome.Failed(ErrorCode.NETWORK_ERROR, partlyBlank = true),
             ),
             Arguments.of(
                 "an engine failure with no code fails as unknown",
