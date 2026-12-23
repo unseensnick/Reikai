@@ -294,15 +294,16 @@ class ReaderEngineTest {
     @EnumSource(ProgressMode::class)
     fun `translation progress shows where the type's progress mode says`(mode: ProgressMode) {
         val provider = FakeReaderProvider()
-        provider.translationSlot = translation(mode) { TranslationProgress(1, 3) }
+        // Told apart by its total: 5 for the chapter loading, 9 for the one open
+        provider.translationSlot = translation(mode) { TranslationProgress(1, it.toInt()) }
         val engine = engine(provider)
 
         provider.loadState.value = ReaderLoadState.Loading(LOADING)
         provider.chapterLength.value = length(ContentType.MANGA, units = 3)
 
         (engine.translationProgress.value to engine.pagesProgress.value) shouldBe when (mode) {
-            ProgressMode.BLOCKING -> TranslationProgress(1, 3) to null
-            ProgressMode.PROGRESSIVE -> null to TranslationProgress(1, 3)
+            ProgressMode.BLOCKING -> TranslationProgress(1, 5) to null
+            ProgressMode.PROGRESSIVE -> null to TranslationProgress(1, 9)
         }
     }
 
@@ -334,14 +335,14 @@ class ReaderEngineTest {
     private fun translation(
         mode: ProgressMode,
         isOn: Flow<Boolean> = flowOf(true),
-        progress: () -> TranslationProgress,
+        progress: (chapterId: Long) -> TranslationProgress,
     ) = object : ReaderTranslation {
         override val isOn = isOn
         override val status = flowOf(TranslationStatus.Off)
         override val own = flowOf<Boolean?>(null)
         override fun setOwn(on: Boolean?) = Unit
         override fun retry() = Unit
-        override fun progress(chapterId: Long) = flowOf(progress())
+        override fun progress(chapterId: Long) = flowOf(progress(chapterId))
         override val progressMode = mode
         override val bilingual = flowOf(false)
         override fun setBilingual(on: Boolean) = Unit
