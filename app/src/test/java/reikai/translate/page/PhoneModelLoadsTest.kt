@@ -30,6 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 import reikai.domain.entry.EntryId
 import reikai.translate.Answered
 import reikai.translate.ChapterJobSpec
+import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.KeptPage
 import reikai.translate.PageWrite
 import reikai.translate.PaidRequests
@@ -81,6 +82,10 @@ class PhoneModelLoadsTest {
     private val holds = mutableMapOf<Int, CompletableDeferred<Unit>>()
     private val pixels = mutableMapOf<Int, List<Long>>()
     private var failsBand = 0
+    private var bandFailure: Exception = IllegalStateException("unread")
+
+    // What each page reads as its own, beside its bands
+    private var ownRegions = emptyList<PageRegion>()
     private val failsPage = mutableSetOf<Int>()
     private var stalls = 0
 
@@ -182,6 +187,7 @@ class PhoneModelLoadsTest {
             files[arg<Int>(2) to arg<String>(3)]?.let(KeptPage::of) ?: KeptPage.None
         }
         coEvery { writeUnfinishedPage(any(), any(), any(), any(), any(), any(), any()) } returns PageWrite.NOT_STORED
+        coEvery { previousPage(any(), any(), any(), any(), any()) } returns KeptPage.None
         coEvery { writePage(any(), any(), any(), any(), any(), any(), any()) } answers {
             if (arg<String>(3) in refusedPages) return@answers PageWrite.NOT_STORED
             files[arg<Int>(2) to arg<String>(3)] = arg(6)
@@ -234,7 +240,9 @@ class PhoneModelLoadsTest {
                 val band = raster.height != HEIGHT
                 if (band) bandReads++
                 // A strip page is told by its first pixel's gray, its index
-                if ((band && call == failsBand) || (!band && (raster.argb[0] and 0xFF) in failsPage)) {
+                if (band && call == failsBand) {
+                    Result.failure(bandFailure)
+                } else if (!band && (raster.argb[0] and 0xFF) in failsPage) {
                     Result.failure(IllegalStateException("unread"))
                 } else if (band && cutsBands) {
                     val across = PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.6f), WORD, "", null)
@@ -246,7 +254,8 @@ class PhoneModelLoadsTest {
                     val across = PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.6f), "", "", null, unread = true)
                     Result.success(PageRead(listOf(across), BooleanArray(raster.width * raster.height)))
                 } else {
-                    Result.success(PageRead(emptyList(), BooleanArray(raster.width * raster.height)))
+                    val own = ownRegions.takeUnless { band }.orEmpty()
+                    Result.success(PageRead(own, BooleanArray(raster.width * raster.height)))
                 }
             }
         }
@@ -461,6 +470,46 @@ class PhoneModelLoadsTest {
 
         read.map { (it as PartRead.Ok).read.regions.any(PageRegion::unread) } shouldBe List(3) { true }
         records.keys.map { it.second }.filter { it in seamRecords } shouldBe emptyList()
+    }
+
+    // What each page read of its own is shown, but for a half of the text the cut went through; the seam is asked again
+    private suspend fun shownBesideUnreadSeams(failure: Exception, ends: PartResult) {
+        countPipelineCalls()
+        failsBand = 1
+        bandFailure = failure
+        fun own(top: Float, bottom: Float) = PageRegion(PageBox(0.2f, top, 0.8f, bottom), WORD, "", null)
+        ownRegions = listOf(own(0.4f, 0.5f), own(0.9f, 0.97f), own(0.95f, 1f))
+        val unfinished = mutableListOf<Int>()
+        coEvery { session.wholePage(any(), any(), any(), any(), any()) } returns KeptPage.None
+        coEvery { session.writeUnfinishedPage(any(), any(), any(), any(), any(), any(), any()) } returns PageWrite.KEPT
+        restubDefaultDispatcher()
+        val parts = strip()
+
+        val pages = translator().read(run, parts, session, gate) {}.mapIndexed { i, read ->
+            Answered(parts[i], (read as PartRead.Ok).read, PartResult.Whole(mapOf(WORD to "Hello"), "Engine"))
+        }
+        val results = translator().draw(run, pages, session, gate, { _, _ -> }, { i, _ -> unfinished += i }) {}
+
+        assertSoftly {
+            pages.map { page -> page.read.regions.filterNot { it.unread }.map { it.box.bottom } } shouldBe
+                listOf(listOf(0.5f, 0.97f), listOf(0.5f, 0.97f), listOf(0.5f, 0.97f, 1f))
+            pages.map { page -> page.read.regions.count { it.unread } } shouldBe listOf(1, 2, 1)
+            results.map { if (it is PartResult.Partial) it.copy(answers = emptyMap()) else it } shouldBe
+                List(3) { ends }
+            unfinished shouldBe listOf(0, 1, 2)
+            (records.size to files.size) shouldBe (0 to 0)
+        }
+    }
+
+    @Test
+    fun `a strip whose seams could not be read is shown with each page's own text`() = runTest {
+        shownBesideUnreadSeams(IllegalStateException("unread"), PartResult.Partial(emptyMap(), Reason.INCOMPLETE))
+    }
+
+    @Test
+    fun `a strip whose seams a failure cut off is shown, and says why`() = runTest {
+        val offline = TranslationFailure("offline", ErrorCode.NETWORK_ERROR)
+        shownBesideUnreadSeams(offline, PartResult.Failed(ErrorCode.NETWORK_ERROR))
     }
 
     // The reader and the queue reading two pages of one strip at once: the seam between them is read by one of them

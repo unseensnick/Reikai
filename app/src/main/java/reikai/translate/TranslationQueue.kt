@@ -369,6 +369,7 @@ class TranslationQueue(
 
     private suspend fun translate(entry: QueueEntry) {
         var retried = false
+        val tap = Tap()
         while (true) {
             val settings = settingsVersion(entry.series)
             var roles = emptySet<EngineRole>()
@@ -382,7 +383,9 @@ class TranslationQueue(
                         roles = plan.roles
                         // Pays only the engine a tap agreed to, read at each request, so one that starts charging
                         // mid-run is refused and the next plan holds the chapter
-                        val agreed = Consent.Agreed { entries.value[ChapterKey(entry.type, entry.chapterId)]?.agreed }
+                        val agreed = Consent.Agreed(tap) {
+                            entries.value[ChapterKey(entry.type, entry.chapterId)]?.agreed
+                        }
                         val caller = TranslationCaller(agreed) {
                             !pausedFlag.value && isWanted(entry) && settingsVersion(entry.series) == settings
                         }
@@ -394,6 +397,14 @@ class TranslationQueue(
             } catch (e: Exception) {
                 logTranslationFailure(e) { "Translating chapter ${entry.chapterId} in the background failed" }
                 ChapterOutcome.Failed((e as? TranslationFailure)?.code ?: ErrorCode.UNKNOWN)
+            }.let {
+                // Planned again or left queued, a chapter nothing could store would be paid for twice under one tap
+                val again = it == ChapterOutcome.SettingsChanged || it == ChapterOutcome.Stopped
+                if (again && tap.unstored && payees(roles) != null) {
+                    ChapterOutcome.Failed(ErrorCode.STORAGE_FAILED)
+                } else {
+                    it
+                }
             }
             when (outcome) {
                 ChapterOutcome.Done -> return settle(entry, null, translated = true)

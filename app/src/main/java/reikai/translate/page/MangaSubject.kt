@@ -110,6 +110,9 @@ internal class MangaSubject(
     private val shownBefore: (Int, ByteArray) -> Unit = shown,
 ) : TranslationSubject<MangaPart, PageRead> {
 
+    // What this run asked about its pages' images, in whichever batch ([ImageAnswers])
+    private val asked = mutableMapOf<String, String?>()
+
     // The pages drawn that the folder could not take, for a run that joined them
     private val unkept = ConcurrentHashMap<String, ByteArray>()
 
@@ -158,7 +161,7 @@ internal class MangaSubject(
     }
 
     override suspend fun read(parts: List<MangaPart>, gate: SpendGate): List<PartRead<PageRead>> =
-        pages.read(run, parts, session(), gate, failed)
+        pages.read(run, parts, session(), gate, asked, failed)
 
     // A reader that translates as it reads sends the text engine only a cleaned page's rewrite, and only of a page
     // it left no region of unanswered, which no rewrite makes whole; a page's read record holds its answers already

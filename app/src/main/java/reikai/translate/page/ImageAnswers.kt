@@ -28,12 +28,16 @@ internal class ImageAnswers(
     private val paid: PaidRequests,
     /** Whether the reader's settings are still those [readKey] was read under, without which nothing is kept. */
     private val answeredUnder: () -> Boolean,
+    /** Told as an answer could be kept nowhere, since a read nobody wants any more ends with no result to say so. */
+    private val notKept: () -> Unit = {},
+    /**
+     * Each question's last answer this run, usable or not, by its key, which an engine that charges answers a repeat
+     * with: the run's own, handed to each of its batches, as two can ask about one strip's band.
+     */
+    private val asked: MutableMap<String, String?> = mutableMapOf(),
     /** Whether a question asked again in one run may go out again ([reikai.translate.engine.Spending.mayAskAgain]). */
     private val mayAskAgain: () -> Boolean,
 ) {
-    // Each question's last answer this run, usable or not, which an engine that charges answers a repeat with
-    private val asked = mutableMapOf<String, String?>()
-
     // What ends every later question: a refusal they would meet too, or an answer nothing could keep
     private var ended: TranslationFailure? = null
 
@@ -82,6 +86,7 @@ internal class ImageAnswers(
     } catch (e: TranslationFailure) {
         ended = e
         unstored = true
+        notKept()
         true
     }
 

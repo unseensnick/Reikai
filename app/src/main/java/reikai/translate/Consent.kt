@@ -11,9 +11,16 @@ import java.util.concurrent.ConcurrentHashMap
 @JvmInline
 value class Payees(val joined: String)
 
-/** One tap in a reader, and the jobs asked under it that no engine answered, which only another tap asks again. */
+/** One tap, and the jobs asked under it that no engine answered, which only another tap asks again. */
 class Tap {
     val unanswered: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Whether an answer paid for under it could be kept nowhere, as the phone is full: its chapter run again would pay
+     * for the same answers, so it pays for no later run.
+     */
+    @Volatile
+    var unstored = false
 }
 
 /**

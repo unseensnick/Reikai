@@ -80,6 +80,22 @@ class ChapterOutcomeTest {
                 true,
                 ChapterOutcome.Failed(ErrorCode.NETWORK_ERROR, partlyBlank = true),
             ),
+            // The queue pauses on it, or the next chapters are each paid for with nowhere to keep them
+            Arguments.of(
+                "a part nothing could store outranks one that failed before it",
+                listOf(PartResult.Failed(ErrorCode.DECLINED), PartResult.Failed(ErrorCode.STORAGE_FAILED)),
+                true,
+                ChapterOutcome.Failed(ErrorCode.STORAGE_FAILED),
+            ),
+            Arguments.of(
+                "a part nothing could store outranks a network fault beside one left partly blank",
+                listOf(
+                    partial(Reason.INCOMPLETE, ErrorCode.NETWORK_ERROR),
+                    partial(Reason.ENGINE_FAILED, ErrorCode.STORAGE_FAILED),
+                ),
+                true,
+                ChapterOutcome.Failed(ErrorCode.STORAGE_FAILED, partlyBlank = true),
+            ),
             Arguments.of(
                 "an engine failure with no code fails as unknown",
                 listOf(whole, partial(Reason.ENGINE_FAILED)),

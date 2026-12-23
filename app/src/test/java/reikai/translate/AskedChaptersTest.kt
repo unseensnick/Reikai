@@ -2,6 +2,9 @@ package reikai.translate
 
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -56,6 +59,53 @@ class AskedChaptersTest {
 
         (runs + tap()).distinct().size shouldBe 2
         runs.distinct().size shouldBe 1
+    }
+
+    // The run under it paid for an answer nothing could keep: again under the same tap, it would pay for it again
+    @ParameterizedTest(name = "asked by {0} and by {1}, {2} charges now: translates {3}")
+    @CsvSource(
+        "the reader, nobody, Claude, false",
+        "the reader, nobody, , true",
+        "the reader, the reader, Claude, true",
+        "the reader, the queue, Claude, true",
+        "the queue, nobody, Claude, false",
+        "the queue, nobody, , true",
+        "the queue, the queue on Claude + DeepL, Claude, true",
+        "the queue, the queue, Claude, true",
+        "the queue, the reader, Claude, true",
+    )
+    fun `a tap whose answer nothing could keep pays for no other run`(
+        first: String,
+        then: String,
+        charges: String?,
+        translates: Boolean,
+    ) = runTest {
+        val queued = MutableStateFlow(emptyMap<ChapterKey, Payees>())
+        val chapters = AskedChapters(StoredType.MANGA, queued) { Payees("Claude") }
+        val following = launch { chapters.queuedAsks.collect {} }
+        fun ask(by: String) {
+            when (by) {
+                "the reader" -> chapters.ask(7)
+                "the queue" -> queued.value = mapOf(ChapterKey(StoredType.MANGA, 7) to Payees("Claude"))
+                "the queue on Claude + DeepL" ->
+                    queued.value = mapOf(ChapterKey(StoredType.MANGA, 7) to Payees("Claude + DeepL"))
+            }
+        }
+        runCurrent()
+        ask(first)
+        runCurrent()
+        (chapters.consent(7, Payees("Claude")) as Consent.Agreed).tap!!.unstored = true
+
+        // Queued again once the queue is done with it
+        if (then == first) queued.value = emptyMap()
+        runCurrent()
+        ask(then)
+        runCurrent()
+
+        val needed = charges?.let(::Payees)
+        chapters.mayTranslate(7, needed) shouldBe translates
+        (chapters.consent(7, needed) is Consent.Agreed) shouldBe translates
+        following.cancel()
     }
 
     // The reader agreed to Claude, the queue to DeepL; the plan billed Claude, then DeepL starts charging too

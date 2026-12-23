@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -633,6 +634,61 @@ class TranslationRunTest {
         val _ = runs().run(Subject(listOf("a", "b", "c"), batch = 2, ends = ends), always)
 
         engine.requests.size shouldBe requests
+    }
+
+    // A reader runs a chapter again each time it comes back within reach, all under the one tap. Kept nowhere, the
+    // answer paid for would be paid for each time; another tap asks for it anew
+    @ParameterizedTest(name = "asked by {0}, charges {1}, scrolled away as it {2}: {3} requests, {4} after another tap")
+    @CsvSource(
+        "the reader, true, ended, 1, 2",
+        "the reader, true, drew, 1, 2",
+        "the reader, true, asked, 1, 2",
+        "the queue, true, ended, 1, 2",
+        "the queue, true, drew, 1, 2",
+        "the reader, false, ended, 4, 5",
+    )
+    fun `a chapter nothing could store is paid for once a tap, however often the reader comes back`(
+        askedBy: String,
+        charges: Boolean,
+        left: String,
+        requests: Int,
+        afterTap: Int,
+    ) = runTest {
+        engine.chargesPerUse = charges
+        cache.full = true
+        val payees = { Payees(Spending.payee(engine)).takeIf { charges } }
+        val queued = MutableStateFlow(emptyMap<ChapterKey, Payees>())
+        val chapters = AskedChapters(StoredType.MANGA, queued, payees)
+        val runs = runs()
+        suspend fun visit(leaves: String) {
+            val drawing = CompletableDeferred<Unit>()
+            val asking = CompletableDeferred<Unit>()
+            engine.gate = asking.takeIf { leaves == "asked" }
+            var here = true
+            val caller = TranslationCaller(chapters.consent(chapter.chapterId, payees())) { here }
+            val visit = launch {
+                val _ = runs.run(Subject(listOf("a"), applyGate = drawing.takeIf { leaves == "drew" }), caller)
+            }
+            runCurrent()
+            here = leaves == "ended"
+            if (!here) visit.cancel()
+            asking.complete(Unit)
+            drawing.complete(Unit)
+            advanceUntilIdle()
+        }
+        if (askedBy == "the queue") {
+            queued.value = mapOf(ChapterKey(StoredType.MANGA, chapter.chapterId) to Payees(Spending.payee(engine)))
+        } else {
+            chapters.ask(chapter.chapterId)
+        }
+
+        visit(left)
+        repeat(3) { visit("ended") }
+        engine.requests.size shouldBe requests
+
+        chapters.ask(chapter.chapterId)
+        visit("ended")
+        engine.requests.size shouldBe afterTap
     }
 
     // A run whose plan names a backup joins the part a run without one started, and its backup fills what that left

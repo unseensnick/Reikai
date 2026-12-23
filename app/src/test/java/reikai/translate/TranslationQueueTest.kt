@@ -389,6 +389,39 @@ class TranslationQueueTest {
         paused.value shouldBe pauses
     }
 
+    // A run marks the tap whose answer nothing could keep. Planned again under it, the chapter would be paid for twice
+    @ParameterizedTest(name = "charges {0}, ended {1}: run {2} times, paused {3}")
+    @CsvSource(
+        "true, SettingsChanged, 1, true",
+        "true, Stopped, 1, true",
+        "false, SettingsChanged, 2, false",
+    )
+    fun `a chapter nothing could store is not paid for again as its settings change`(
+        charges: Boolean,
+        ended: String,
+        runs: Int,
+        pauses: Boolean,
+    ) = runTest {
+        engine.charges = charges
+        var ran = 0
+        specs.pages = { caller ->
+            (caller.consent as Consent.Agreed).tap?.unstored = true
+            specs.version++
+            when {
+                ++ran > 1 -> ChapterOutcome.Done
+                ended == "Stopped" -> ChapterOutcome.Stopped
+                else -> ChapterOutcome.SettingsChanged
+            }
+        }
+        val queue = queue()
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
+
+        queue.run()
+
+        ran shouldBe runs
+        paused.value shouldBe pauses
+    }
+
     // Planned past the hold, a chapter runs and leaves the queue; held, it stays queued with nothing sent. A tap agrees
     // to the engine it was asked about, none when nothing charged, and pays no other
     @ParameterizedTest(name = "{0}: on {1}, {2} charges, a tap agreed to {3}: held {4}")

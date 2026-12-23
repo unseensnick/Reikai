@@ -136,7 +136,8 @@ fun ChapterTranslationResult.toPart(): PartResult = when (this) {
 /**
  * What a chapter's [parts] of its [expected] come to, one rule for the queue's outcome and a reader's status: translated
  * when every part is whole, else its original for the first reason in [SHORTFALLS] a part gives, with the first error
- * found. A part failed outright, or never reached, counts as the engine failing.
+ * found, one nothing could store before any other, as a caller stops paying on it. A part failed outright, or never
+ * reached, counts as the engine failing.
  */
 fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTranslationResult {
     val answers = buildMap { parts.forEach { putAll(it.answers) } }
@@ -153,7 +154,9 @@ fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTransl
     return ChapterTranslationResult.Original(
         reason,
         answers,
-        parts.firstNotNullOfOrNull { it.error },
+        parts.mapNotNull { it.error }.let { errors ->
+            ErrorCode.STORAGE_FAILED.takeIf { it in errors } ?: errors.firstOrNull()
+        },
         previous = buildMap {
             parts.forEach { putAll((it as? PartResult.Partial)?.previous.orEmpty()) }
         } - answers.keys,
@@ -182,6 +185,8 @@ class SpendGate(
      * read before but nothing is read anew, even for free.
      */
     val keptOnly: Boolean = false,
+    /** Told that an answer could be kept nowhere, so the taps that paid for it pay for no other run ([Tap.unstored]). */
+    val unstored: () -> Unit = {},
     /** Whether a request to this engine may be paid for: free, or agreed to by a caller who still wants it. */
     val mayPay: (TranslationEngine) -> Boolean,
 ) : AbstractCoroutineContextElement(SpendGate) {
@@ -232,6 +237,9 @@ class TranslationRun(
     // [by] is the run that started it
     private class PartJob(val by: TranslationSubject<*, *>) {
         val callers = mutableSetOf<TranslationCaller>()
+
+        // The taps its callers came under, kept past a caller that left while its answer was out
+        val taps = mutableSetOf<Tap>()
 
         // Under [jobs]: how many callers joined, so a verdict on its callers knows whether one came meanwhile; and the
         // backup engine each caller's plan names, lent only while that caller still wants the part
@@ -443,6 +451,7 @@ class TranslationRun(
             keys.map {
                 jobs.getValue(it).also { job ->
                     job.callers += caller
+                    (caller.consent as? Consent.Agreed)?.tap?.let(job.taps::add)
                     job.joins++
                     subject.plan.text.backup?.let { job.backups[caller] = it }
                 }
@@ -480,9 +489,12 @@ class TranslationRun(
         previous: AtomicReference<Pair<P, List<ContextUnit>>?>,
     ) {
         // A shared part pays an engine for any caller still wanting it that agreed to that engine
-        val gate = SpendGate({ anyCaller(runningAs, own) { it.wanted() } }) { engine ->
-            anyCaller(runningAs, own) { it.mayPay(engine) }
-        }
+        val gate = SpendGate(
+            { anyCaller(runningAs, own) { it.wanted() } },
+            unstored = {
+                synchronized(jobs) { own.values.flatMap { it.taps } }.forEach { it.unstored = true }
+            },
+        ) { engine -> anyCaller(runningAs, own) { it.mayPay(engine) } }
         // Read outside the lock, as a caller's checks take locks of their own
         val backup = {
             val lent = synchronized(jobs) { own.values.flatMap { it.backups.entries.map { (by, spec) -> by to spec } } }
@@ -578,11 +590,14 @@ class TranslationRun(
                 Answered(part, it.read, result, ends)
             }
         }
+        if (full) gate.unstored()
         read(
             reads.any { (it as? PartRead.Failed)?.code in FATAL || (it as? PartRead.Ok)?.ends in FATAL } ||
                 answered.any { fatalOf(it.result) != null },
         )
-        val applied = subject.apply(answered, gate).iterator()
+        val applied = subject.apply(answered, gate)
+            .also { ends -> if (ends.any { it.error == ErrorCode.STORAGE_FAILED }) gate.unstored() }
+            .iterator()
         return reads.map { read ->
             when (read) {
                 is PartRead.Failed -> PartResult.Failed(read.code)

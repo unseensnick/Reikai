@@ -46,6 +46,15 @@ internal object Seams {
                 )
     }
 
+    /**
+     * What a band [height] tall holds across its [line] where nothing could read it: text left unread, so both its pages
+     * ask again. As thin as the cut, so only a region that reaches the page's very edge is taken for a half ([isHalf]).
+     */
+    fun unread(height: Int, line: Int): PageRegion {
+        val at = line.toFloat() / height
+        return PageRegion(PageBox(0f, at - CUT, 1f, at + CUT), "", "", letterBox = null, unread = true)
+    }
+
     /** Whether [region], placed on a page by [onPage], is a seam's: it runs past the page's top or its foot. */
     fun isCrossing(region: PageRegion) = region.box.top < 0f || region.box.bottom > 1f
 
@@ -117,4 +126,7 @@ internal object Seams {
 
     // How near a page's edge, as a share of its height, a region the cut halved reaches: a glyph's foot short of it
     private const val EDGE = 0.05f
+
+    // How far each side of a cut its unread text is held to reach, as a share of the band: 20 px of a 1000 px wide page
+    private const val CUT = 0.01f
 }
