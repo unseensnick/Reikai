@@ -677,27 +677,33 @@ class ChapterTranslationServiceTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = ["Translate again", "Retranslate", "Delete translation"])
     fun `a run begun before a renewal sends nothing more after it`(verb: String) = runTest {
-        preferences.chunkSize().set(1)
-        val service = service(ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, PaidRequests()))
-        val held = CompletableDeferred<Unit>()
-        engine.gate = held
-        val export = launch {
-            val _ = service.translate(chapter, html("<p>가</p><p>나</p><p>다</p>"), Consent.FREE) { true }
-        }
-        runCurrent()
-        val sentBefore = engine.requests.size
+        // The plan reads its settings on IO, here the test's own scheduler, or a real thread's timing decides the run
+        mockIoDispatcher(StandardTestDispatcher(testScheduler))
+        try {
+            preferences.chunkSize().set(1)
+            val service = service(ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, PaidRequests()))
+            val held = CompletableDeferred<Unit>()
+            engine.gate = held
+            val export = launch {
+                val _ = service.translate(chapter, html("<p>가</p><p>나</p><p>다</p>"), Consent.FREE) { true }
+            }
+            runCurrent()
+            val sentBefore = engine.requests.size
 
-        val _ = when (verb) {
-            "Retranslate" -> service.retranslate(EntryId.Novel(novel.id))
-            "Delete translation" -> service.forgetTranslated(listOf(translatedChapter(novel, chapter)))
-            else -> service.renew(listOf(translatedChapter(novel, chapter)))
-        }
-        engine.gate = null
-        held.complete(Unit)
-        export.join()
+            val _ = when (verb) {
+                "Retranslate" -> service.retranslate(EntryId.Novel(novel.id))
+                "Delete translation" -> service.forgetTranslated(listOf(translatedChapter(novel, chapter)))
+                else -> service.renew(listOf(translatedChapter(novel, chapter)))
+            }
+            engine.gate = null
+            held.complete(Unit)
+            export.join()
 
-        sentBefore shouldBe 1
-        engine.requests.size - sentBefore shouldBe 0
+            sentBefore shouldBe 1
+            engine.requests.size - sentBefore shouldBe 0
+        } finally {
+            unmockkStatic(Dispatchers::class)
+        }
     }
 
     // Its first chunk's answer reached the cache, though no file yet, so only a new epoch makes it miss
