@@ -594,14 +594,16 @@ class ChapterTranslator(
                 (stored[legacy] ?: file[legacy])?.takeIf { key !in stored && key !in file }?.let { key to it }
             }.toMap()
             val cached = stored.filterKeys { it !in legacyKeys } + upgraded
-            val fromFile = file.filterKeys { (it in byKey || it in byOtherKey) && it !in cached }
+            // The chapter's own file wins over a cache row, which another chapter of the same text may have stored since
+            val filed = file.filterKeys { it in byKey || it in byOtherKey }
+            val fromFile = filed.filterKeys { it !in cached }
             // Unread, the file may already hold them, and filing waits for a read that can tell
             if (fromFile.isNotEmpty() ||
                 upgraded.isNotEmpty()
             ) {
                 session.put(fromFile + upgraded, spec.chapter, spec.stamp)
             }
-            val all = cached + fromFile
+            val all = cached + filed
             val own = answers(all, byKey, spec)
             // By whether its own answer is usable, not whether one is stored: a fallback marker whose plain run was an
             // echo answers nothing, and the other engine's whole answer stands in for it

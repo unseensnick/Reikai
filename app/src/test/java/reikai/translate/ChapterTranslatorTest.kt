@@ -604,6 +604,18 @@ class ChapterTranslatorTest {
         engine.requests.shouldBeEmpty()
     }
 
+    // A row another chapter stored again for the same text (its Translate again, a re-filing after the cache lost the
+    // row) never hides the answer this chapter kept in its own file
+    @Test
+    fun `a chapter's own file entry wins over a cache row stored for the same text`() = runTest {
+        cache.rows[ChapterTranslator.unitKey(spec(), "가")] = "Sibling's"
+        files.stored[ChapterTranslator.unitKey(spec(), "가")] = "Own"
+
+        val result = translator().translate(spec(), TranslationCaller(Consent.KeptOnly) { true })
+
+        result.translations["가"] shouldBe "Own"
+    }
+
     @Test
     fun `a stored chapter whose name was never translated is still served whole`() = runTest {
         val units = listOf("가", "나", chapter.chapterName)
