@@ -261,6 +261,28 @@ class TranslationFolderSafTest {
         folder().read(moved, "en") shouldBe mapOf("a" to "A")
     }
 
+    // A run that wrote at the new address before a replay leaves the name taken: the old file's answers and pages it
+    // lacks still move over, its own winning, rather than stay behind for good once the carry is forgotten
+    @Test
+    fun `a move onto a name a run already wrote merges what that one lacks`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val moved = TranslatedChapter(EntryId.Manga(2), 10, "2", "U", "C", "/c")
+        folder().write(chapter, "en", mapOf("a" to "Old", "b" to "B"))
+        val _ = folder().writePage(chapter, "en", 0, "k0", byteArrayOf(1)) { true }
+        val _ = folder().writePage(chapter, "en", 1, "k1", byteArrayOf(2)) { true }
+        folder().write(moved, "en", mapOf("a" to "New"))
+        val _ = folder().writePage(moved, "en", 1, "k1", byteArrayOf(3)) { true }
+
+        val carried = folder().move(listOf(chapter to moved))
+
+        carried shouldBe true
+        folder().read(moved, "en") shouldBe mapOf("a" to "New", "b" to "B")
+        listOf(0 to "k0", 1 to "k1").map { (index, key) ->
+            folder().readPage(moved, "en", index, key).keptBytes()?.toList()
+        } shouldBe listOf(listOf<Byte>(1), listOf<Byte>(3))
+        folder().read(chapter, "en") shouldBe emptyMap()
+    }
+
     // A kill mid-copy is a copy cut off that its own cleanup never removed: it must not pass for carried on the replay,
     // for a units file and a pages folder alike
     @Test

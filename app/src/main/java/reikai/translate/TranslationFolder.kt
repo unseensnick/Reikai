@@ -361,8 +361,9 @@ class TranslationFolder(
     private inner class Places(val from: UniFile, val to: UniFile) {
         private val same = from === to
 
-        // A name the new place already holds is left where it was, so nothing kept there is replaced; false while a
-        // listing cannot be read or a file did not land, so the carry is kept and tried again
+        // A name the new place already holds (a run wrote there before a replay) takes what it lacks of the old one,
+        // so nothing kept on either side is lost; false while a listing cannot be read or a file did not land, so the
+        // carry is kept and tried again
         fun moveFiles(bases: Map<String, String>): Boolean {
             val taken = namesIn(to) ?: return false
             val listed = from.listOrNull(context) ?: return false
@@ -373,12 +374,14 @@ class TranslationFolder(
                 val fromBase = name.substringBefore('.').takeIf { isChapterFile(it, name) } ?: return@forEach
                 val toBase = bases[fromBase] ?: return@forEach
                 val moved = toBase + name.removePrefix(fromBase)
-                if ((same && moved == name) || moved in taken) return@forEach
+                if ((same && moved == name) || (moved in taken && !mergeable(file, name))) return@forEach
                 synchronized(names) { names.remove(file.uri.toString()) }
-                val done = if (same) {
-                    file.rename(moved)
-                } else {
-                    runCatching { landed(file, moved) }
+                val done = when {
+                    moved in taken -> runCatching { merged(file, name, moved) }
+                        .onFailure { logcat(LogPriority.ERROR, it) { "A chapter's translation could not be merged" } }
+                        .getOrDefault(false)
+                    same -> file.rename(moved)
+                    else -> runCatching { landed(to, file, moved) }
                         .onFailure { logcat(LogPriority.ERROR, it) { "A chapter's translation could not be moved" } }
                         .getOrNull()?.let { file.retireMoved(it) } != null
                 }
@@ -394,13 +397,41 @@ class TranslationFolder(
 
         // [file] copied under an in-flight name and renamed into place, so a kill mid-copy never leaves a cut-off file under
         // the name a replay takes for carried; one such a kill left is cleared first
-        private fun landed(file: UniFile, name: String): UniFile {
+        private fun landed(to: UniFile, file: UniFile, name: String): UniFile {
             val landing = name + IN_FLIGHT_SUFFIX
             to.findFile(landing)?.let { check(it.deleteTree()) { "A copy cut off could not be cleared" } }
             val copy = to.copyVerified(context, file, landing)
             check(copy.rename(name)) { "A copy could not take its name" }
             return to.findFile(name) ?: error("A copy is gone after taking its name")
         }
+
+        // [file], at [name] here, into [moved], which the new place already holds: a units file's entries the new one lacks
+        // (its own win, being newer), a pages folder's files the new one lacks; then [file] goes. Only those two
+        // ([mergeable]): any other leftover of a write is left where it was
+        private fun merged(file: UniFile, name: String, moved: String): Boolean = when {
+            file.isDirectory -> {
+                val there = to.findFile(moved)?.takeIf { it.isDirectory } ?: error("$moved is no pages folder")
+                val held = namesIn(there) ?: error("$moved cannot be listed")
+                val pages = file.listOrNull(context) ?: error("$name cannot be listed")
+                pages.forEach { page ->
+                    val pageName = page.name?.takeIf { it !in held && !it.startsWith('.') } ?: return@forEach
+                    val _ = landed(there, page, pageName)
+                    held += pageName
+                }
+                synchronized(names) { names.remove(file.uri.toString()) }
+                file.deleteTree()
+            }
+            else -> {
+                val old = readFile(from, name) ?: error("$name cannot be read")
+                val kept = readFile(to, moved) ?: error("$moved cannot be read")
+                val bytes = json.encodeToString(ChapterFile.serializer(), ChapterFile(old + kept)).toByteArray()
+                (kept.keys.containsAll(old.keys) || replaceListed(to, moved, bytes, "A chapter's translation")) &&
+                    file.delete().also { if (it) namesIn(from)?.remove(name) }
+            }
+        }
+
+        private fun mergeable(file: UniFile, name: String) =
+            file.isDirectory || (UNITS_FILE.matches(name) && name.endsWith(JSON))
 
         fun moveFinished(bases: Map<String, String>): Boolean {
             val languages = namesIn(from)?.filter(::isFinishedFile)?.map(::languageOf) ?: return false
