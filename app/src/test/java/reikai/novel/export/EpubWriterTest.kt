@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.w3c.dom.Element
 import reikai.data.novel.toNovel
@@ -133,7 +134,7 @@ class EpubWriterTest {
         firstChapter(html.replace("DATA", dataPng)) shouldNotContain_ "track.example"
     }
 
-    // A style can spell an address, or the function that loads it, in escapes, and only a parser tells which it is.
+    // A style can spell an address, or the function that loads it, in escapes
     @ParameterizedTest
     @ValueSource(
         strings = [
@@ -193,18 +194,57 @@ class EpubWriterTest {
         loaded.filter { "track.example" in it } shouldBe emptyList()
     }
 
-    @ParameterizedTest
-    @ValueSource(
-        strings = [
-            "background:url(data:image/png;base64,AAAA), url(#grad), url(../images/a.png)",
-            "background:image-set('data:image/png;base64,//8A' 1x)",
-            "background:url( 'DATA:image/svg+xml,(http://www.w3.org/2000/svg)' ) no-repeat",
-            "color:red;font-family:'Noto Serif',serif;width:calc(1px + 2em)",
-        ],
+    // A tag given the SVG namespace is a drawing to an XML parser, whose attributes load what they name
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        quoteCharacter = '`',
+        textBlock = """
+        <g xmlns="http://www.w3.org/2000/svg" mask="url(https://track.example/x)">t</g> | t
+        <rect xmlns="http://www.w3.org/2000/svg" clip-path="url(https://track.example/x)"></rect> | ``
+        <use href="https://track.example/x#a"></use> | ``
+        <p xmlns="http://www.w3.org/2000/svg" fill="url(https://track.example/x)">x</p> | <p>x</p>
+        <p cursor="url(https://track.example/x),auto" data-src="https://track.example/x">x</p> | <p>x</p>
+        <video src="data:application/vnd.apple.mpegurl;base64,AA">No video here</video> | ``
+        <a href="https://example.com/a" ping="https://track.example/x">l</a> | <a href="https://example.com/a">l</a>
+        <blockquote cite="https://track.example/x">q</blockquote> | <blockquote>q</blockquote>
+        <p src="https://track.example/x" href="https://track.example/x">x</p> | <p>x</p>
+        <my-line id="m">x <b>y</b></my-line> | <span id="m"></span>x <b>y</b>
+        <p class="c" lang="ja" align="center">x<ruby>y<rt>z</rt></ruby></p> | <p class="c" lang="ja" align="center">x<ruby>y<rt>z</rt></ruby></p>
+        <p hidden="">x</p><font color="red">y</font> | <p hidden="">x</p><font color="red">y</font>""",
     )
-    fun `a style naming no web address stays as written`(style: String) = runTest {
-        firstChapter("<p style=\"$style\">x</p>") shouldContain style
+    fun `a chapter keeps only the elements and attributes a book's text is made of`(
+        html: String,
+        kept: String,
+    ) = runTest {
+        firstChapter(html).substringAfter("</h2>").substringBefore("</section>") shouldBe kept
     }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        quoteCharacter = '`',
+        textBlock = """
+        color:RED !important;margin:0 -1.5em                      | color: RED !important; margin: 0 -1.5em
+        font-family:'Noto Serif',"明朝",serif;font-size:80%       | font-family: 'Noto Serif',"明朝",serif; font-size: 80%
+        width:calc((1px + 2em) * 3);color:rgb(1, 2, 3)            | width: calc((1px + 2em) * 3); color: rgb(1, 2, 3)
+        text-indent:2em;/* a ; b */ text-align:center             | text-indent: 2em; text-align: center
+        quotes:'Note: ' 'end';grid-area:a;color:#fff              | color: #fff
+        background:1url(x);--a:U+0url(x);color:red                | color: red
+        background:url(data:image/png;base64,AA);margin:0         | margin: 0
+        --u:x;background:url(var(--u));color:var(--u)             | ``
+        background:image-set(attr(title) 1x)                      | ``
+        background:calc(url(x));background:xcalc(1px)             | ``
+        color:r\65 d;font-family:'a(b'                            | ``""",
+    )
+    fun `a style keeps only text and box properties, whose values call nothing that loads`(
+        style: String,
+        kept: String,
+    ) =
+        runTest {
+            Regex("style=\"([^\"]*)\"").find(firstChapter("<p style=\"${style.replace("\"", "&quot;")}\">x</p>"))
+                ?.groupValues?.get(1)?.replace("&quot;", "\"").orEmpty() shouldBe kept
+        }
 
     @Test
     fun `a local novel's chapter carries the pictures its book holds`() = runTest {

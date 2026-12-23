@@ -11,7 +11,6 @@ import reikai.novel.content.NovelChapterAddress
 import reikai.novel.content.NovelHtmlUtils
 import reikai.novel.content.RenderTarget
 import reikai.novel.content.anchorTarget
-import reikai.novel.host.NovelTextSanitizer
 import reikai.novel.local.LocalNovelPicture
 import reikai.translate.MACHINE_TRANSLATED_MARK
 import java.io.OutputStream
@@ -109,7 +108,7 @@ class EpubWriter(private val includePictures: Boolean = true) {
         pictures: MutableMap<String, Pair<String, String>>,
         writePicture: (path: String, picture: ExportPicture) -> Unit,
     ): String {
-        // The reader's own prune drops what runs; inline styles stay, since they are the book's formatting.
+        // The reader's own prune first, which knows what hides text and what runs; [keepBookMarkup] judges the rest
         val safe = NovelHtmlUtils.sanitizeForRender(
             text.html,
             RenderTarget.WEB_VIEW,
@@ -118,10 +117,6 @@ class EpubWriter(private val includePictures: Boolean = true) {
             blockMedia = false,
         )
         val body = Jsoup.parseBodyFragment(safe).body()
-        // What a book needs gone beyond that: controls with nothing to drive them, styling the book's own
-        // sheet replaces, and prefixed attributes, whose undeclared namespace makes the XHTML invalid. A
-        // control can be a jump's target, so its id stays.
-        body.select("input, button, style, link").forEach { it.keepingId().remove() }
         // A jump to a place in this chapter still works in the book, found as both readers find it; a target
         // named by `name` or xml:id gets the id a book's reader looks for. Any other relative link pointed at
         // the source's site and leads nowhere here, so it keeps only its text.
@@ -140,11 +135,7 @@ class EpubWriter(private val includePictures: Boolean = true) {
             false
         }
         dropped.forEach { it.keepingId().unwrap() }
-        for (element in body.getAllElements()) {
-            element.attributes().asList()
-                .filter { it.key == "contenteditable" || ':' in it.key }
-                .forEach { element.removeAttr(it.key) }
-        }
+        keepBookMarkup(body)
         for (img in body.select("img")) {
             val src = img.attr("src")
             val picture = if (includePictures) {
@@ -165,21 +156,6 @@ class EpubWriter(private val includePictures: Boolean = true) {
             img.attributes().asList().map { it.key }.filter { it != "alt" }.forEach(img::removeAttr)
             img.attr("src", "../$path").attr("alt", img.attr("alt"))
         }
-        // Nor any other address a reader would load as the page opens, which would tell the site it was opened.
-        for (element in body.getAllElements()) {
-            for (name in LOADED_ADDRESSES + "style") {
-                if (!element.hasAttr(name)) continue
-                val read = asXmlReads(element.attr(name))
-                when {
-                    name == "style" -> element.attr(name, withoutWebAddresses(read, ::isWebAddress))
-                    webAddressIn(read, name == "srcset") -> element.removeAttr(name)
-                    else -> element.attr(name, read)
-                }
-            }
-        }
-        body.select("source, track").filter { !it.hasAttr("src") && !it.hasAttr("srcset") }
-            .forEach { it.keepingId().remove() }
-
         val document = Document.createShell("")
         document.outputSettings()
             .syntax(Document.OutputSettings.Syntax.xml)
@@ -406,38 +382,3 @@ $points
             "h1, h2, h3 { text-align: center; }\n"
     }
 }
-
-/** Whether [value] names an address on the web; a [srcset] holds several, each after a space or a comma. */
-private fun webAddressIn(value: String, srcset: Boolean): Boolean {
-    if (!srcset) return isWebAddress(value)
-    // An inline picture's own text has commas, so only another token is split at them
-    return value.split(WHITESPACE).any { token ->
-        !NovelChapterAddress.isDataAddress(token) && token.split(',').any(::isWebAddress)
-    }
-}
-
-/**
- * Whether [address] leads to the web rather than to inline `data:` or inside the book, read as a browser reads
- * it: a tab or a line break counts for nothing, and a backslash is a slash. A scheme-less `//host` counts, since
- * a reading system served over http resolves it to the web.
- */
-private fun isWebAddress(address: String): Boolean {
-    val read = address.filterNot { it <= ' ' }.replace('\\', '/')
-    return !NovelChapterAddress.isDataAddress(read) && (read.startsWith("//") || SCHEME.containsMatchIn(read))
-}
-
-/**
- * [value] as a reader's XML parser hands it on: a tab or a line break is a space, and a character XML forbids is
- * dropped as the chapter is written. Judged and written as this, an attribute says to the reader what was judged.
- */
-private fun asXmlReads(value: String): String =
-    NovelTextSanitizer.stripInvalidChars(value).replace(LONE_SURROGATE, "").replace(LINE_SPACE, " ")
-
-private val LONE_SURROGATE = Regex("""\p{Cs}""")
-private val LINE_SPACE = Regex("""[\t\r\n]""")
-private val LOADED_ADDRESSES = listOf("src", "srcset", "poster", "background")
-private val WHITESPACE = Regex("""\s+""")
-private val SCHEME = Regex("^[a-z][a-z0-9+.-]*:", RegexOption.IGNORE_CASE)
-
-/** [this], its id left on an empty span in its place, so a link to it still lands once it is gone. */
-private fun Element.keepingId(): Element = apply { if (id().isNotEmpty()) before(Element("span").attr("id", id())) }
