@@ -49,6 +49,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Clear cookies in WebView and on an extension's page now also removes a site's Cloudflare pass.** Some sites store it in a way the old removal missed.
 - **An IReader novel extension whose site answers a search form with a redirect now reaches the results instead of an empty page.**
 - **Extensions from a repository added while the app starts are trusted right away, not after a restart.**
+- **A FlareSolverr reply with an unusable User-Agent no longer crashes the app on that site's later requests.**
 
 ### Backup & restore
 
