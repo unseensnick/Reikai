@@ -17,6 +17,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
@@ -387,6 +388,69 @@ class PageReaderTest {
         read(engine, PageMode.RAW, blocks = BLOCKS.take(1))
 
         engine.readAgain shouldBe 1
+    }
+
+    // Eleven texts outside the blocks, the three smallest listed first: a sign, which a check would also box whole, one
+    // a blank block then reads as its own, and one left untranslated, which would keep the page from ever being drawn.
+    // Every check finds nothing, so what it checked goes
+    @Test
+    fun `past the cap the smallest texts outside the blocks keep the page's answer and cost nothing`() = runTest {
+        val small = listOf(
+            """{"box": [500, 10, 510, 20], "kind": "sign", "text": "天魔殿", "translation": "Demon Hall"}""",
+            """{"box": [500, 30, 510, 40], "kind": "speech", "text": "ちいさいこえ", "translation": "Small"}""",
+            """{"box": [500, 50, 510, 60], "kind": "speech", "text": "うしろのひと", "translation": ""}""",
+        )
+        val large = (0 until 8).map {
+            """{"box": [500, ${100 * it + 100}, 600, ${100 * it + 150}], "text": "ダメ$it", "translation": "No"}"""
+        }
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "ア", "translation": "Hola"}, {"n": 2, "text": "", "translation": ""}], """ +
+                """"outside": [${(small + large).joinToString()}]}""",
+            *Array(8) { """{"text": "", "translation": ""}""" },
+            """{"text": "ちいさいこえ", "translation": "Whisper"}""",
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = BLOCKS.take(2))
+
+        read.map { it.lettering } shouldBe listOf("Hola", "Whisper", "Demon Hall", "Small")
+        engine.readAgain shouldBe 9
+    }
+
+    // Two blocks answered as one caption, each read alone, the second left untranslated; a third, answered blank, then
+    // reads as that caption too, so both come round to be read alone again
+    @Test
+    fun `an engine that charges is asked once about a copy read alone, however often its text comes round`() = runTest {
+        val caption = "懇請大家持續給予支持"
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "$caption", "translation": "Please"}, """ +
+                """{"n": 2, "text": "$caption", "translation": "Please"}, {"n": 3, "text": "", "translation": ""}]}""",
+            """{"text": "$caption", "translation": "One"}""",
+            """{"text": "$caption", "translation": ""}""",
+            """{"text": "$caption", "translation": "Three"}""",
+        )
+        val storage = TranslationStorage(MemoryTranslationCache(), mockk(relaxed = true), NoPendingCarries)
+        val answers = ImageAnswers(
+            storage.session(),
+            IMAGE_CHAPTER,
+            "en",
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            answeredUnder = { true },
+            mayAskAgain = { false },
+        )
+
+        val read = read(
+            GatedImages(engine, SpendGate({ true }) { true }, answers),
+            PageMode.RAW,
+            from = "zh",
+            blocks = listOf(Box(100, 100, 300, 300), Box(400, 400, 700, 600), Box(100, 800, 300, 1000))
+                .map { TextBlock(it, listOf(it.copy(bottom = it.top + 20))) },
+        )
+
+        read.map { it.lettering } shouldBe listOf("One", "Please", "Three")
+        engine.readAgain shouldBe 3
     }
 
     // A caption block (200 px square unless said) of one 200 by 20 px line, answered 懇請大家持續給予支持 (ten

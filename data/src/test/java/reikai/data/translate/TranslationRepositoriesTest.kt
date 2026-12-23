@@ -101,6 +101,16 @@ class TranslationRepositoriesTest {
         )
     }
 
+    // SQLite may read rows no ORDER BY names in any order; this setting makes it read them the other way round
+    @Test
+    fun `a glossary reads in one order however its rows are read`() = runTest {
+        val glossary = GlossaryRepositoryImpl(database)
+        listOf("나", "다", "가").forEach { glossary.put(StoredType.MANGA, 1, GlossaryTerm(it, "Name")) }
+        val _ = driver.execute(null, "PRAGMA reverse_unordered_selects = ON", 0).await()
+
+        glossary.terms(StoredType.MANGA, 1).map { it.source } shouldBe listOf("가", "나", "다")
+    }
+
     // Every write applies GlossaryTerm.asStored, whoever sends it: a model's name that would add lines to every later
     // prompt is not kept, and an edit that cannot be held writes nothing, so a rename never deletes the name it renames
     @Test

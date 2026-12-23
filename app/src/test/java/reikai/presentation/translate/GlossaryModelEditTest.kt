@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.entry.EntryId
@@ -20,6 +21,7 @@ import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryName
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.resetVirtualDispatchers
@@ -66,6 +68,28 @@ class GlossaryModelEditTest {
         advanceUntilIdle()
 
         (glossary.announced - before) shouldBe 1
+    }
+
+    @Test
+    fun `a deleted name comes back with each spelling's own kind, uses, lock and learned mark`() = runTest {
+        val spellings = listOf(
+            GlossaryTerm("레온", "Leon", "character", uses = GlossaryUses.KEEP),
+            GlossaryTerm("레온이", "Leon", learned = true),
+            GlossaryTerm("리온", "Leon", learned = true, locked = true),
+        )
+        val glossary = FakeGlossaryRepository().apply { stored[StoredType.MANGA to 1L] = spellings }
+        val model = model(glossary, this)
+        advanceUntilIdle()
+
+        model.delete(GlossaryName("Leon", spellings))
+        advanceUntilIdle()
+        val left = glossary.terms(StoredType.MANGA, 1)
+        model.undelete(GlossaryName("Leon", spellings))
+        advanceUntilIdle()
+
+        left shouldBe emptyList()
+        glossary.terms(StoredType.MANGA, 1) shouldBe spellings
+        model.terms.value shouldBe spellings
     }
 
     private fun model(glossary: FakeGlossaryRepository, scope: TestScope) = GlossaryModel(
