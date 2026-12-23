@@ -90,8 +90,14 @@ object NovelTextStyle {
         text.getSpans(0, text.length, ChapterImageSpan::class.java).forEach { it.lineExtraPx = extra }
     }
 
-    /** Justification is a paragraph property the framework only honours from API 26, our minimum. */
+    /**
+     * The app theme lays text views out in the app language's direction (`textDirection` locale), which put
+     * an Arabic chapter at the left with its punctuation at the wrong ends; each paragraph goes by its own
+     * first letter instead. Left is where a paragraph starts, so it follows that, and Right is the right.
+     * Justification is a paragraph property the framework only honours from API 26, our minimum.
+     */
     private fun applyAlignment(view: TextView, align: NovelTextAlign) {
+        view.textDirection = View.TEXT_DIRECTION_FIRST_STRONG
         view.justificationMode = if (align == NovelTextAlign.JUSTIFY) {
             Layout.JUSTIFICATION_MODE_INTER_WORD
         } else {
@@ -100,7 +106,7 @@ object NovelTextStyle {
         view.gravity = when (align) {
             NovelTextAlign.LEFT, NovelTextAlign.JUSTIFY -> Gravity.START
             NovelTextAlign.CENTER -> Gravity.CENTER_HORIZONTAL
-            NovelTextAlign.RIGHT -> Gravity.END
+            NovelTextAlign.RIGHT -> Gravity.RIGHT
         }
     }
 

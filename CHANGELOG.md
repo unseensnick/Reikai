@@ -48,6 +48,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Tapping a novel's text in Native text mode with Select text by long press on no longer moves the page.**
 - **In incognito, changing the manga reader's reading mode or rotation no longer sends you back to the page you opened at.**
+- **Novel chapters in Arabic and other right-to-left languages now start at the right with their punctuation in place, whatever the app's language.** Text alignment set to Left now means where a paragraph starts.
 
 ### Browse & sources
 
