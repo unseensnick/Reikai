@@ -39,6 +39,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Tapping a novel's text in Native text mode with Select text by long press on no longer moves the page.**
+- **In incognito, changing the manga reader's reading mode or rotation no longer sends you back to the page you opened at.**
 
 ### Browse & sources
 
