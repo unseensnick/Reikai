@@ -13,6 +13,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Manga extensions that run a site's JavaScript now work instead of failing (thanks [@UnTamed-Fury](https://github.com/UnTamed-Fury)).** [unseensnick/Reikai#130](https://github.com/unseensnick/Reikai/pull/130)
+- **Names in Browse -> Sources are no longer cut to a few letters by the Manga, Novels, Mixed and 18+ tags, which now sit on the line below.** [unseensnick/Reikai#135](https://github.com/unseensnick/Reikai/issues/135)
 
 ## [0.5.1]
 

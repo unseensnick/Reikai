@@ -32,7 +32,10 @@ fun SourceNameRow(name: String, badge: @Composable () -> Unit) {
     }
 }
 
-/** A source row's text, as Mihon's source rows draw it: the name, then a dimmed detail line. */
+/**
+ * A source row's text: the name, then a dimmed detail line that also holds the badges. The Latest and
+ * pin buttons already narrow this row, so badges beside the name would cut it to a few letters.
+ */
 @Composable
 fun RowScope.SourceRowContent(title: String, detail: String?, badge: @Composable () -> Unit) {
     Column(
@@ -40,15 +43,28 @@ fun RowScope.SourceRowContent(title: String, detail: String?, badge: @Composable
             .padding(horizontal = MaterialTheme.padding.medium)
             .weight(1f),
     ) {
-        SourceNameRow(title, badge)
-        if (detail != null) {
-            Text(
-                modifier = Modifier.secondaryItemAlpha(),
-                text = detail,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall,
-            )
+        Text(
+            text = title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (detail != null) {
+                Text(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .secondaryItemAlpha(),
+                    text = detail,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            badge()
         }
     }
 }
