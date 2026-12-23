@@ -478,6 +478,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **An extension you trusted by hand now stays trusted through its updates while the same key signs them.** A new signing key asks again.
 - **Extension settings now use the app's own look (from Mihon).** Upstream: mihon ced89e3ae.
+- **A light-novel plugin repo hosted on Forgejo or Gitea now shows the repo's name instead of the server's address, and its website link opens the repo.**
 - **Uninstalling a private extension or a light-novel plugin now asks in a prompt showing its icon and name, from its own page too (partly from Mihon).** Upstream: mihon 994a09539.
 - **Browse -> Filter now lists manga and novel languages and sources in one order, switched-off ones last.**
 - **Novel screens open sooner after a restart when many novel plugins are installed.**
