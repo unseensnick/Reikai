@@ -152,7 +152,9 @@ fun Headers.toWebViewHeaders(): Map<String, String> {
         .filter { (name, value) ->
             isRequestHeaderSafe(name, value)
         }
-        .groupBy(keySelector = { (name, _) -> name }) { (_, value) -> value }
+        // RK: lower-case names, as toMultimap gave them, so the WebView screen's "user-agent" lookup finds
+        //     the source's User-Agent and one header spelt two ways is sent once
+        .groupBy(keySelector = { (name, _) -> name.lowercase(Locale.ENGLISH) }) { (_, value) -> value }
         .mapValues { it.value.getOrNull(0).orEmpty() }
 }
 
