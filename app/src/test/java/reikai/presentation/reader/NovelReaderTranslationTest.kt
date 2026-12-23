@@ -190,6 +190,72 @@ class NovelReaderTranslationTest {
             model.chapter.value shouldNotBe null
         }
 
+    /** A chapter prepared ahead is dropped and prepared again by a change that reaches it, the one on screen left alone. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["a model landing", "Translate again of it"])
+    fun `a change that reaches the chapter prepared ahead prepares it again, leaving the open one`(change: String) =
+        readerTest { harness ->
+            val downloading = TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
+            val novel = harness.novel(harness.source("src"))
+            val first = harness.chapter(novel, 1.0)
+            val second = harness.chapter(novel, 2.0)
+            // A model lands for a chapter warmed while it downloaded; Translate again reaches one warmed translated
+            val warmed = if (change == "a model landing") downloading else translated
+            val translation = Scripted { id, _, _ -> if (id == second.id) warmed else translated }
+            harness.translation = translation
+            harness.open(novel, first.id)
+            advanceUntilIdle()
+            val before = translation.asked(first.id).size to translation.asked(second.id).size
+
+            translation.replans.emit(
+                if (change == "a model landing") {
+                    Replan.Readiness
+                } else {
+                    Replan.Ended(setOf(ChapterKey(StoredType.NOVELS, second.id)))
+                },
+            )
+            advanceUntilIdle()
+
+            (translation.asked(first.id).size to translation.asked(second.id).size) shouldBe
+                (before.first to before.second + 1)
+        }
+
+    /** A chapter warmed while its language model failed to download is asked again when opened, as a Retry would. */
+    @Test
+    fun `a chapter warmed while its language model failed is asked again when opened`() = readerTest { harness ->
+        val modelFailed = TranslationStatus.Original(TranslationStatus.Reason.LANGUAGE_MODEL_FAILED)
+        val novel = harness.novel(harness.source("src"))
+        val first = harness.chapter(novel, 1.0)
+        val second = harness.chapter(novel, 2.0)
+        val translation = Scripted { id, _, asked -> if (id == second.id && asked == 1) modelFailed else translated }
+        harness.translation = translation
+        val model = harness.open(novel, first.id)
+        advanceUntilIdle()
+
+        val _ = model.nextChapter()
+        advanceUntilIdle()
+
+        model.chapter.value?.translation shouldBe translated
+    }
+
+    /** A change reaching the chapter still being opened opens it again, rather than being lost until it shows. */
+    @Test
+    fun `Translate again of the chapter being opened opens it again`() = readerTest { harness ->
+        val held = CompletableDeferred<Unit>()
+        val translation = Scripted { _, _, asked -> if (asked == 1) held.await().let { translated } else translated }
+        harness.translation = translation
+        val novel = harness.novel(harness.source("src"))
+        val chapter = harness.chapter(novel, 1.0)
+        harness.open(novel, chapter.id)
+        advanceUntilIdle()
+
+        translation.replans.emit(Replan.Ended(setOf(ChapterKey(StoredType.NOVELS, chapter.id))))
+        held.complete(Unit)
+        advanceUntilIdle()
+
+        translation.asked(chapter.id).size shouldBe 2
+    }
+
     enum class QueueEvent { FINISHED_IT, QUEUED_IT_ON_A_TAP, FINISHED_ANOTHER }
 
     /** The queue's answers are kept where a reader that may not pay can serve them, as the cache keeps them. */

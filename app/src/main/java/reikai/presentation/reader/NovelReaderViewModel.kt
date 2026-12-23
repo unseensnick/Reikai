@@ -583,21 +583,44 @@ class NovelReaderViewModel(
         }
     }
 
-    // A translation change that reaches a novel this reader shows, a merged series' members included, and could change
-    // what it shows, as the manga reader asks of a plan: Translate again or Delete translation of a chapter on screen, a
-    // setting that decides answers, or a model or charge change while a chapter shows short of translated
+    // A setting that decides answers for a novel this reader shows, a merged series' members included: every chapter
+    // prepared or shown is planned again. Translate again, Delete translation, a model or a charge change reach only the
+    // chapters they could change ([chapterChanges])
     private val ownReplans: Flow<Unit> = chapterTranslation.replans
         .filter { replan ->
-            val shown = window.value.chapters + listOfNotNull(chapter.value)
-            when (replan) {
-                is Replan.Ended -> replan.chapters.any { key ->
-                    key.type == StoredType.NOVELS && shown.any { it.chapterId == key.chapterId }
-                }
-                is Replan.Readiness -> shown.any { it.translation is TranslationStatus.Original }
-                else -> memberIds.any { replan.reaches(EntryId.Novel(it)) }
-            }
+            replan !is Replan.Ended && replan !is Replan.Readiness &&
+                memberIds.any { replan.reaches(EntryId.Novel(it)) }
         }
         .map {}
+
+    // Whether [replan] could change [chapterId], prepared or shown as [translation] (null while it is being opened):
+    // Translate again or Delete translation of it, or a model or a charge change while it is short of translated
+    private fun changes(replan: Replan, chapterId: Long, translation: TranslationStatus?) = when (replan) {
+        is Replan.Ended -> replan.chapters.any { it.type == StoredType.NOVELS && it.chapterId == chapterId }
+        is Replan.Readiness -> translation == null || translation is TranslationStatus.Original
+        else -> false
+    }
+
+    // Of [ownReplans]' narrow kin, one reaching a chapter on screen or being opened reloads what is shown; one reaching only
+    // a prepared chapter drops it and prepares it again, leaving the screen alone
+    private val chapterChanges: Flow<Unit> = chapterTranslation.replans
+        .filter { it is Replan.Ended || it is Replan.Readiness }
+        .filter { replan ->
+            val shown = (window.value.chapters + listOfNotNull(chapter.value)).map { it.chapterId to it.translation } +
+                listOfNotNull(beingOpened()?.let { it to null })
+            if (shown.any { (id, status) -> changes(replan, id, status) }) return@filter true
+            val dropped = synchronized(htmlCache) {
+                htmlCache.filter { (id, text) -> changes(replan, id, text.translation) }.keys.toList()
+                    .onEach { htmlCache.remove(it) }
+            }
+            if (dropped.isNotEmpty()) settleNeighbours(chapterNeighbours.value)
+            false
+        }
+        .map {}
+
+    // The chapter an open under way is reaching, before it is shown, the first load's included
+    private fun beingOpened(): Long? =
+        (loadState.value as? ReaderLoadState.Loading)?.let { loading -> openRequest?.target ?: loading.chapterId }
 
     // A chapter shown short of translated that the queue finished, so its answers are kept, or that a tap queued,
     // which this reader now counts as asked for
@@ -1113,7 +1136,14 @@ class NovelReaderViewModel(
             viewerFlagsLoaded.await()
             emitAll(renderingMode.drop(1))
         }
-        merge(textLoader.settingsChanged, modeChanges.map { }, translationSwitched, ownReplans, shortChapterChanges)
+        merge(
+            textLoader.settingsChanged,
+            modeChanges.map { },
+            translationSwitched,
+            ownReplans,
+            chapterChanges,
+            shortChapterChanges,
+        )
             .onEach {
                 synchronized(htmlCache) {
                     textGeneration++
@@ -1242,7 +1272,8 @@ class NovelReaderViewModel(
         settleNeighbours(around)
         window.value = recentred
         // Warmed as its original because it was not the next chapter; once it may be translated it opens again
-        // where the reader is, as Retry does. A model still downloading reloads every chapter when it lands.
+        // where the reader is, as Retry does. One warmed while a model downloaded was dropped and warmed again as it
+        // landed ([chapterChanges]), or is crossed into as its original and opened again here.
         val reason = (arriving.translation as? TranslationStatus.Original)?.reason
         if (reason in REOPENED_ON_ARRIVAL && askedChapters.mayTranslate(target, chapterTranslation.payees)) {
             reloadChapter(fromSource = false)
@@ -2045,8 +2076,14 @@ private const val SAVED_VIEW = "novel_reader_view"
  *  keep a session's reading in memory. */
 private const val MAX_CACHED_CHAPTERS = 5
 
-/** Why a chapter crossed into as its original is opened again: nobody could pay when it was warmed, or nobody wanted it. */
-private val REOPENED_ON_ARRIVAL = setOf(TranslationStatus.Reason.NOT_ASKED, TranslationStatus.Reason.STOPPED)
+/** Why a chapter crossed into as its original is opened again: nobody could pay when it was warmed, nobody wanted it,
+ *  or its model was still downloading or failed, which a model landing since may have changed. */
+private val REOPENED_ON_ARRIVAL = setOf(
+    TranslationStatus.Reason.NOT_ASKED,
+    TranslationStatus.Reason.STOPPED,
+    TranslationStatus.Reason.DOWNLOADING,
+    TranslationStatus.Reason.LANGUAGE_MODEL_FAILED,
+)
 
 /** A reload [NovelReaderViewModel.reloadChapter] turned away. Two for one chapter keep the most either asked:
  *  a fetch from the source, and the cache dropped. */
