@@ -83,7 +83,8 @@ class TranslatedPagesExport(
                     val original = loader.bytesOf(page)
                     val part = parts[page.index]
                     val found = run?.let { r -> part?.let { translator.kept(r, it, session) } }
-                    // Given Translate again, a page not drawn anew yet goes as its chapter held it before, by the same rules
+                    // A page not drawn anew yet goes as the reader shows it: as held before Translate again, else lettered
+                    // from a first reading alone
                     val kept = if (found == KeptPage.None && run != null && part != null) {
                         translator.previous(run, part, session)
                     } else {

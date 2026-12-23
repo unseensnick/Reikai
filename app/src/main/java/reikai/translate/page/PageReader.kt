@@ -14,7 +14,6 @@ import reikai.translate.engine.AiEngine
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.LearnedName
 import reikai.translate.engine.TranslationFailure
-import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.engine.stringOrNull
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.TextBlock
@@ -152,6 +151,9 @@ class PageReader(
     /** The page's detected bubbles, in its pixels. */
     private val bubbles: List<Box> = emptyList(),
 ) {
+
+    // Every question after the page's own read, which has answered what they ask about already
+    internal val second = SecondReadings(engine)
 
     // The user's own instructions, before a question's answer is set out, as a novel's prompt comes before its contract
     private val guide get() = ReadingCheck.guided(instructions)
@@ -472,7 +474,7 @@ class PageReader(
         val box = region.box.inPixels(w, h)
         val (cx0, cy0, cx1, cy1) = box.grown(reach, within = page.bounds)
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE, outlines = listOf(box))
-        val (inCrop, answer) = engine.readAboutImage(crop.jpeg, prompt(crop)) { reply ->
+        val (inCrop, answer) = second.readAboutImage(crop.jpeg, prompt(crop)) { reply ->
             AiEngine.answerObjectOrNull(reply)?.let { answer -> answer.boxIn(crop)?.let { it to answer } }
         } ?: return emptyList()
         val cw = cx1 - cx0
@@ -524,7 +526,7 @@ class PageReader(
                     o.overlaps(found) && o.shareIn(found) <= MOSTLY
                 }
                 if (!holds || crosses) return@firstNotNullOfOrNull null
-                val accepted = ReadingCheck.retranslate(engine, page, found, target, to, terms, instructions)
+                val accepted = ReadingCheck.retranslate(second, page, found, target, to, terms, instructions)
                     ?: AcceptedAnswer.of(answer.text("text").trim(), answer.text("translation").trim(), to)
                     ?: return@firstNotNullOfOrNull null
                 val whole = region.answeredBy(accepted).copy(box = found.onPage(w, h), whole = true)
@@ -775,7 +777,7 @@ class PageReader(
             )
             // The one judge for English lettering: a reply giving either box English in another script is refused whole,
             // so it is neither lettered nor kept
-            val (red, answer) = engine.readAboutImage(crop.jpeg, SIDE_NOTE_PROMPT) { reply ->
+            val (red, answer) = second.readAboutImage(crop.jpeg, SIDE_NOTE_PROMPT) { reply ->
                 AiEngine.answerObjectOrNull(reply)?.let { answer ->
                     (answer["red"] as? JsonObject)?.takeIf {
                         listOf(it, answer["blue"] as? JsonObject).none { box ->
@@ -796,8 +798,8 @@ class PageReader(
 
     /**
      * [region] read again alone in a crop [margin] wider, null when the answer cannot be used. One [spared] has an
-     * answer to fall back on, so a failure of its own leaves it unread; one that would end the run, or the network's,
-     * still fails the page, as Retry then asks only this.
+     * answer to fall back on, so a failure of its own leaves it unread; one that would end the run still fails
+     * the page, as Retry then asks only this.
      */
     private suspend fun reread(
         page: PageImage,
@@ -813,7 +815,7 @@ class PageReader(
                 ?: region.takeIf { reply.verdict == RegionAnswer.NO_TEXT && !MissedText.hasOriginal(region.original) }
         }
     } catch (e: TranslationFailure) {
-        if (!spared || e.code == ErrorCode.NETWORK_ERROR || e.code in TranslationRun.FATAL) throw e
+        if (!spared || e.code in TranslationRun.FATAL) throw e
         null
     }
 
@@ -834,7 +836,7 @@ class PageReader(
         val box = region.box.inPixels(w, h)
         val (left, top, right, bottom) = box.grown(margin, within = page.bounds)
         val crop = page.part(left, top, right, bottom, CROP_SIDE, outlines = listOf(box))
-        return engine.readAboutImage(crop.jpeg, prompt) { reply -> RegionReply.of(reply, to)?.let(settles) }
+        return second.readAboutImage(crop.jpeg, prompt) { reply -> RegionReply.of(reply, to)?.let(settles) }
     }
 
     private suspend fun closeUp(page: PageImage, region: PageRegion): PageRegion {
@@ -856,7 +858,7 @@ class PageReader(
         // an unreadable answer costs only the lettering's own box, since the first read's box still serves; a failed
         // request (a key refused, a rate limit) fails the page, as the next region's would fail too
         val inCrop =
-            engine.readAboutImage(crop.jpeg, closeUpPrompt(crop)) { AiEngine.answerObjectOrNull(it)?.boxIn(crop) }
+            second.readAboutImage(crop.jpeg, closeUpPrompt(crop)) { AiEngine.answerObjectOrNull(it)?.boxIn(crop) }
                 ?: return region
         val cw = (cx1 - cx0).toFloat()
         val ch = (cy1 - cy0).toFloat()

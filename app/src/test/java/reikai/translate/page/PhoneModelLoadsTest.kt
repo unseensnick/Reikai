@@ -42,6 +42,7 @@ import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Box
@@ -82,6 +83,9 @@ class PhoneModelLoadsTest {
     private var failsBand = 0
     private val failsPage = mutableSetOf<Int>()
     private var stalls = 0
+
+    // Each band read with a line across its seam, its second reading cut off by the network
+    private var cutsBands = false
 
     // The first look for a seam's record answers what it found, then waits for this before handing it back; a keep of
     // [slowKeep]'s seam record waits for [keeping]
@@ -225,6 +229,12 @@ class PhoneModelLoadsTest {
                 // A strip page is told by its first pixel's gray, its index
                 if ((band && call == failsBand) || (!band && (raster.argb[0] and 0xFF) in failsPage)) {
                     Result.failure(IllegalStateException("unread"))
+                } else if (band && cutsBands) {
+                    val across = PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.6f), WORD, "", null)
+                    val cutOff = TranslationFailure("offline", ErrorCode.NETWORK_ERROR)
+                    Result.success(
+                        PageRead(listOf(across), BooleanArray(raster.width * raster.height), cutOff = cutOff),
+                    )
                 } else {
                     Result.success(PageRead(emptyList(), BooleanArray(raster.width * raster.height)))
                 }
@@ -358,6 +368,29 @@ class PhoneModelLoadsTest {
         val _ = drawStrip()
 
         shortens shouldBe listOf(true, true, true, false, false)
+    }
+
+    // Its band's first reading letters both its pages, and neither it nor its patch is kept, or the pages read whole
+    // later would lay it
+    @Test
+    fun `a strip whose seam was cut off is drawn unfinished and keeps nothing of the seam`() = runTest {
+        countPipelineCalls()
+        cutsBands = true
+        val unfinished = mutableListOf<Int>()
+        coEvery { session.wholePage(any(), any(), any(), any(), any()) } returns KeptPage.None
+        coEvery { session.writeUnfinishedPage(any(), any(), any(), any(), any(), any(), any()) } returns PageWrite.KEPT
+        restubDefaultDispatcher()
+        val parts = strip()
+
+        val pages = translator().read(run, parts, session, gate) {}.mapIndexed { i, read ->
+            Answered(parts[i], (read as PartRead.Ok).read, PartResult.Whole(mapOf(WORD to "Hello"), "Engine"))
+        }
+        val results = translator().draw(run, pages, session, gate, { _, _ -> }, { i, _ -> unfinished += i }) {}
+
+        results shouldBe List(3) { PartResult.Failed(ErrorCode.NETWORK_ERROR) }
+        unfinished shouldBe listOf(0, 1, 2)
+        (records.size to files.size) shouldBe (0 to 0)
+        shortens.distinct() shouldBe listOf(false)
     }
 
     // The reader and the queue reading two pages of one strip at once: the seam between them is read by one of them

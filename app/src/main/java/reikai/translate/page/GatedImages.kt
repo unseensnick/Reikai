@@ -10,8 +10,8 @@ import reikai.translate.engine.ReadsImages
 
 /**
  * Questions about a page's images as a reader asks them, each answer read by the asker's one rule ([readAboutImage]).
- * The only implementation is [GatedImages], so no reader holds an engine it could ask past the gate, the cache and the
- * claims.
+ * Every one goes through [GatedImages], [SecondReadings] over it included, so no reader holds an engine it could ask
+ * past the gate, the cache and the claims.
  */
 interface ImageQuestions {
     /** How the model in use gives a box on an image ([ReadsImages.boxes]). */

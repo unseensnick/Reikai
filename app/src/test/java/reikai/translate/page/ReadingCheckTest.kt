@@ -106,8 +106,9 @@ class ReadingCheckTest {
         again?.let { "${it.original}=${it.translation}" }.orEmpty() shouldBe read.orEmpty()
     }
 
-    // Only the network's failure passes by itself: a page failed for any other could fail for good over an opinion
-    @ParameterizedTest(name = "{0}: fails the page {1}")
+    // Only the network's failure passes by itself: a page left unfinished for any other could be so for good over an
+    // opinion
+    @ParameterizedTest(name = "{0}: leaves the page unfinished {1}")
     @CsvSource(
         "NETWORK_ERROR, true",
         "RATE_LIMITED, false",
@@ -115,7 +116,10 @@ class ReadingCheckTest {
         "DECLINED, false",
         "TEXT_TOO_LONG, false",
     )
-    fun `a re-read that fails keeps the first reading, unless the network cut it off`(code: ErrorCode, fails: Boolean) =
+    fun `a re-read that fails keeps the first reading, the page cut off only by the network`(
+        code: ErrorCode,
+        cutOff: Boolean,
+    ) =
         runTest {
             val engine = object : ReadsImages {
                 override val boxes = BoxStyle.PIXELS
@@ -125,10 +129,14 @@ class ReadingCheckTest {
             }.questions()
             val box = Box(40, 40, 120, 80)
 
-            listOf(
-                runCatching { ReadingCheck.transcribe(engine, Page, box) },
-                runCatching { retranslated(engine, box) },
-            ).map { (it.exceptionOrNull() as? TranslationFailure)?.code } shouldBe List(2) { code.takeIf { fails } }
+            val asked = List(2) { SecondReadings(engine) }
+            val read = listOf(
+                ReadingCheck.transcribe(asked[0], Page, box),
+                ReadingCheck.retranslate(asked[1], Page, box, "English", "en", emptyList()),
+            )
+
+            read shouldBe listOf(null, null)
+            asked.map { it.cutOff?.code } shouldBe List(2) { code.takeIf { cutOff } }
         }
 
     @Test
@@ -151,18 +159,40 @@ class ReadingCheckTest {
                 EncodedImage("$top".encodeToByteArray(), longSide, longSide)
         }
         val regions = listOf(region(0.1f, "サイファー", "Cipher"), region(0.5f, "サイファー", "Cipher"))
-        suspend fun checked() = ReadingCheck.checkedRegions(
+        suspend fun checked(asked: SecondReadings) = ReadingCheck.checkedRegions(
             regions,
             Page.width,
             Page.height,
             vote = { { text -> if (text == "サイファー") 1 else 0 } },
-        ) { ReadingCheck.retranslate(gated(engine, rows), page, it, "English", "en", emptyList()) }
+        ) { ReadingCheck.retranslate(asked, page, it, "English", "en", emptyList()) }.map { it.lettering }
 
-        shouldThrow<TranslationFailure> { checked() }
+        val first = SecondReadings(gated(engine, rows))
+        checked(first) shouldBe listOf("Surfer", "Cipher")
         online = true
+        val retry = SecondReadings(gated(engine, rows))
 
-        checked().map { it.lettering } shouldBe listOf("Surfer", "Surfer")
+        checked(retry) shouldBe listOf("Surfer", "Surfer")
+        listOf(first, retry).map { it.cutOff?.code } shouldBe listOf(ErrorCode.NETWORK_ERROR, null)
         asked.groupingBy { it }.eachCount().values.toList() shouldBe listOf(1, 2)
+    }
+
+    // Repeated to a charging engine it would fail as unanswered, and the page with it
+    @Test
+    fun `a question the network cut off is asked once for a page`() = runTest {
+        var asked = 0
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.PIXELS
+
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+                asked++
+                throw TranslationFailure("offline", ErrorCode.NETWORK_ERROR)
+            }
+        }
+        val second = SecondReadings(engine.questions())
+
+        val read = List(2) { second.readAboutImage(ByteArray(1), "question") { it } }
+
+        (read to asked) shouldBe (listOf(null, null) to 1)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -223,7 +253,11 @@ class ReadingCheckTest {
         read: String?,
     ) =
         runTest {
-            ReadingCheck.transcribe(Engine(answer).questions(), Page, Box(40, 40, 120, 80)).orEmpty() shouldBe
+            ReadingCheck.transcribe(
+                SecondReadings(Engine(answer).questions()),
+                Page,
+                Box(40, 40, 120, 80),
+            ).orEmpty() shouldBe
                 read.orEmpty()
         }
 
@@ -274,7 +308,7 @@ class ReadingCheckTest {
     }
 
     private suspend fun retranslated(engine: ImageQuestions, box: Box) =
-        ReadingCheck.retranslate(engine, Page, box, "English", "en", emptyList())
+        ReadingCheck.retranslate(SecondReadings(engine), Page, box, "English", "en", emptyList())
 
     // A re-read the vote doubts less can still fail to answer: its translation the original handed back, still holding
     // kana in English, or a JSON null that would letter the word "null"
@@ -329,7 +363,9 @@ class ReadingCheckTest {
         val rows = mutableMapOf<String, String>()
         val engine = Turns("I cannot read this", "東京駅")
 
-        val read = listOf(1, 2).map { ReadingCheck.transcribe(gated(engine, rows), Page, Box(40, 40, 120, 80)) }
+        val read = listOf(1, 2).map {
+            gated(engine, rows).let { ReadingCheck.transcribe(SecondReadings(it), Page, Box(40, 40, 120, 80)) }
+        }
 
         read shouldBe listOf(null, "東京駅")
     }

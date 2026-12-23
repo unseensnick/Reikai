@@ -42,7 +42,8 @@ internal class LedPageReader(
             if (unread) throw TranslationFailure("No reply came back for a block", ErrorCode.BAD_ANSWER)
             if (text != null && MissedText.isLettering(text)) block to MissedText.oneLine(text) else null
         }
-        val unchecked = regionsOf(texts, null, image, w, h, found.core)
+        val second = SecondReadings(engine)
+        val unchecked = regionsOf(texts, null, second, image, w, h, found.core)
         if (!checks || texts.isEmpty()) return Checking.done(unchecked)
         return object : Checking {
             override val read = unchecked
@@ -58,13 +59,14 @@ internal class LedPageReader(
             }
 
             override suspend fun checked(raster: Raster) =
-                regionsOf(texts, doubts, RasterPageImage(raster), w, h, unchecked.core)
+                regionsOf(texts, doubts, second, RasterPageImage(raster), w, h, unchecked.core)
         }
     }
 
     private suspend fun regionsOf(
         texts: List<Pair<TextBlock, String>>,
         votes: List<(String) -> Int>?,
+        engine: SecondReadings,
         image: PageImage,
         w: Int,
         h: Int,
@@ -80,7 +82,7 @@ internal class LedPageReader(
             PageRegion(block.box.onPage(w, h), original = again ?: text, lettering = "", letterBox = null)
         }
         if (votes != null) ReadingCheck.logged(votes.size, doubted)
-        return PageRead(regions, core)
+        return PageRead(regions, core, cutOff = engine.cutOff)
     }
 
     private fun crop(image: PageImage, box: Box): EncodedImage {

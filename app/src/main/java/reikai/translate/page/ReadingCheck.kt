@@ -5,8 +5,6 @@ import kotlinx.coroutines.CancellationException
 import logcat.LogPriority
 import logcat.logcat
 import reikai.translate.engine.AiEngine
-import reikai.translate.engine.TranslationFailure
-import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.free.MangaOcr
 import reikai.translate.page.free.TextRecogniser
 import reikai.translate.page.image.Box
@@ -160,7 +158,7 @@ internal class ReadingCheck(
                 suspects(again) < suspects(first)
 
         /** The engine's second transcription of [box], or null when it reads no original text there ([orNull]). */
-        suspend fun transcribe(engine: ImageQuestions, image: PageImage, box: Box): String? = orNull {
+        suspend fun transcribe(engine: SecondReadings, image: PageImage, box: Box): String? = orNull {
             // Kept only where it reads an original, so a refusal is asked again on Retry rather than ending the check
             engine.readAboutImage(closeCrop(image, box).jpeg, TRANSCRIBE) { reply ->
                 MissedText.oneLine(reply).takeIf { MissedText.hasOriginal(it) }
@@ -172,7 +170,7 @@ internal class ReadingCheck(
          * it answers the region; a reply that reads no original text is kept too, so it is not paid for again.
          */
         suspend fun retranslate(
-            engine: ImageQuestions,
+            engine: SecondReadings,
             image: PageImage,
             box: Box,
             target: String,
@@ -188,13 +186,12 @@ internal class ReadingCheck(
         }
 
         // A re-read is a second opinion, so one that cannot be answered keeps the first reading rather than failing the
-        // page on every Retry; one the network cut off fails it, as Retry asks only that, every answer before it kept
+        // page on every Retry; one the network cut off is told apart by [SecondReadings], as Retry asks only that
         private inline fun <T> orNull(read: () -> T?): T? = try {
             read()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if ((e as? TranslationFailure)?.code == ErrorCode.NETWORK_ERROR) throw e
             logcat(LogPriority.WARN) { "Check readings' re-read failed: ${e.javaClass.simpleName}" }
             null
         }

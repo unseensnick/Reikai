@@ -1,14 +1,23 @@
 package reikai.translate.page
 
+import reikai.translate.engine.TranslationFailure
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Raster
 import java.lang.Character.UnicodeScript
 
 /**
  * A page's regions, and the detector's mask of where its lettering is, which the erase reads; [recorded] when taken
- * from its read record, its regions lettered with their answers already.
+ * from its read record, its regions lettered with their answers already. One [cutOff] by the network in a second reading
+ * is its first reading's: lettered and shown, its record never kept, so it is read again. [bands] holds the masks of its
+ * seams' bands read so, by the record each has none of.
  */
-class PageRead(val regions: List<PageRegion>, val core: BooleanArray, val recorded: Boolean = false)
+class PageRead(
+    val regions: List<PageRegion>,
+    val core: BooleanArray,
+    val recorded: Boolean = false,
+    val cutOff: TranslationFailure? = null,
+    val bands: Map<String, BooleanArray> = emptyMap(),
+)
 
 /**
  * Whether a reading holds Japanese lettering, kana, CJK ideographs or the kana marks alone (a scream drawn as ーー), as

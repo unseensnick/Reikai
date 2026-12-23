@@ -109,6 +109,22 @@ interface TranslationFiles {
         isCurrent: () -> Boolean,
     ): PageWrite
 
+    /** Page [index] as its first reading lettered it, kept under [key] by [writeUnfinishedPage]. */
+    suspend fun readUnfinishedPage(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage
+
+    /**
+     * Keeps page [index] lettered from a first reading whose second was cut off, by [writePage]'s rules but beside the
+     * page's other files, since it is in place of none; [writePage] of the page takes it away.
+     */
+    suspend fun writeUnfinishedPage(
+        chapter: TranslatedChapter,
+        to: String,
+        index: Int,
+        key: String,
+        bytes: ByteArray,
+        isCurrent: () -> Boolean,
+    ): PageWrite
+
     /** A manga chapter's read record of page [index] whose read [key] decided, in [to], kept beside its pages. */
     suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage
 

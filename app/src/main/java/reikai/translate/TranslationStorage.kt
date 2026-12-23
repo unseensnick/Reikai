@@ -231,8 +231,9 @@ class TranslationStorage(
         }
 
         /**
-         * Page [index] as [chapter] kept it before Translate again marked it in [to], as [previous] reads a line: none where
-         * it is not marked or kept none, unknown where the folder cannot tell, empty bytes for a page left as it was.
+         * Page [index] to show while [chapter] keeps none that counts: as it was before Translate again marked it in [to],
+         * as [previous] reads a line, else as [writeUnfinishedPage] kept it, since a page read whole is worth more than one
+         * from a first reading, newer or not. Unknown where the folder cannot tell, empty bytes for a page left as it was.
          */
         suspend fun previousPage(
             chapter: TranslatedChapter,
@@ -241,9 +242,26 @@ class TranslationStorage(
             key: String,
             legacy: String?,
         ): KeptPage {
-            if (renewedAt(chapter, to) == null) return KeptPage.None
-            val page = files.readPage(chapter, to, index, key)
-            return if (page == KeptPage.None && legacy != null) files.readPage(chapter, to, index, legacy) else page
+            val whole =
+                if (renewedAt(chapter, to) == null) KeptPage.None else wholePage(chapter, to, index, key, legacy)
+            return if (whole == KeptPage.None) files.readUnfinishedPage(chapter, to, index, key) else whole
+        }
+
+        /** Page [index] as a whole reading made it, kept for this chapter or held from before Translate again. */
+        suspend fun wholePage(chapter: TranslatedChapter, to: String, index: Int, key: String, legacy: String?) =
+            files.readPage(chapter, to, index, key).orLegacy(legacy) { files.readPage(chapter, to, index, it) }
+
+        /** Keeps page [index] lettered from a first reading alone, by [writePage]'s rules but never as a page kept. */
+        suspend fun writeUnfinishedPage(
+            chapter: TranslatedChapter,
+            to: String,
+            index: Int,
+            key: String,
+            stamp: Long,
+            decision: String,
+            bytes: ByteArray,
+        ): PageWrite = keepPage(chapter, to, stamp, decision, null) {
+            files.writeUnfinishedPage(chapter, to, index, key, bytes, it)
         }
 
         /** Stores [entries] no chapter owns (a title), dropped after Clear translations; false when dropped. */
@@ -418,19 +436,20 @@ class TranslationStorage(
         private suspend fun KeptPage.orLegacy(legacy: String?, read: suspend (String) -> KeptPage) =
             if (this == KeptPage.None && legacy != null) read(legacy) else this
 
-        // Asked under the series' lock too, which a forget's file delete takes
+        // Asked under the series' lock too, which a forget's file delete takes; [id] counts it as answered since
+        // Translate again, null for what is only shown
         private suspend fun keepPage(
             chapter: TranslatedChapter,
             to: String,
             stamp: Long,
             decision: String,
-            id: String,
+            id: String?,
             write: suspend (isCurrent: () -> Boolean) -> PageWrite,
         ): PageWrite = writing.withLock {
             write {
                 isCurrent(chapter, stamp) &&
                     plannedPages[chapter.key to to]?.second.let { it == null || it == decision }
-            }.also { if (it == PageWrite.KEPT) keepRenewed(chapter, listOf(id)) }
+            }.also { if (it == PageWrite.KEPT) keepRenewed(chapter, listOfNotNull(id)) }
         }
 
         // A chapter given Translate again into [to] reads only a page or record kept for it since, by id, and never one from

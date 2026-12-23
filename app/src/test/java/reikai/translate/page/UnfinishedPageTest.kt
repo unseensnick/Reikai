@@ -1,0 +1,375 @@
+@file:OptIn(EngineTransport::class)
+
+package reikai.translate.page
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Typeface
+import com.hippo.unifile.UniFile
+import io.kotest.assertions.assertSoftly
+import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkConstructor
+import io.mockk.mockkObject
+import io.mockk.unmockkAll
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import reikai.domain.entry.EntryId
+import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.MemoryTranslationCache
+import reikai.domain.translate.NoPendingCarries
+import reikai.translate.ChapterJobSpec
+import reikai.translate.ChapterTranslationResult.Reason
+import reikai.translate.ChapterTranslator
+import reikai.translate.Consent
+import reikai.translate.EchoedAnswers
+import reikai.translate.PageWrite
+import reikai.translate.PaidRequests
+import reikai.translate.PartResult
+import reikai.translate.Payees
+import reikai.translate.SourceHold
+import reikai.translate.TranslatedChapter
+import reikai.translate.TranslationCaller
+import reikai.translate.TranslationFiles
+import reikai.translate.TranslationFolder
+import reikai.translate.TranslationRun
+import reikai.translate.TranslationStorage
+import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.EngineTransport
+import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.Spending
+import reikai.translate.engine.TagHandling
+import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationRequest
+import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.keptBytes
+import reikai.translate.page.free.Detection
+import reikai.translate.page.image.Box
+import reikai.translate.page.image.Raster
+import reikai.translate.page.letter.LetterPainter
+import reikai.util.resetVirtualDispatchers
+import reikai.util.restubDefaultDispatcher
+import reikai.util.virtualDispatchers
+import tachiyomi.domain.storage.service.StorageManager
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+/**
+ * A page whose second reading the network cut off, from its run to the page read whole: the run, the reader's questions
+ * and what is kept of them are the app's own, over a storage folder on disk, and only the models are stood in for.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class UnfinishedPageTest {
+
+    @get:Rule
+    val root = TemporaryFolder()
+
+    /** An engine that charges, answering the page with two doubted bubbles; the second one's re-read may be cut off. */
+    private inner class Engine : TranslationEngine, ReadsImages {
+        override val id = 1L
+        override val name = "Engine"
+        override val requiresApiKey = false
+        override val isOffline = false
+        override val chargesPerUse = true
+        override val cacheKey = "engine"
+        override val tags = TagHandling.NONE
+        override val boxes = BoxStyle.XY_1000
+
+        override suspend fun translate(request: TranslationRequest) = error("The reader translates as it reads")
+
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+            if (prompt.startsWith("This manga page has numbered")) {
+                asked += "page"
+                return pageAnswer
+            }
+            val crop = crops.getOrPut(jpeg.toList()) { "again ${crops.size + 1}" }
+            asked += crop
+            onAsk()
+            if (!online && crop == cutCrop) throw TranslationFailure("offline", ErrorCode.NETWORK_ERROR)
+            return """{"original": "かきくけこ", "translation": "Better"}"""
+        }
+    }
+
+    private val asked = mutableListOf<String>()
+    private val crops = mutableMapOf<List<Byte>, String>()
+    private var online = false
+    private var cutCrop = "again 2"
+    private var onAsk: suspend () -> Unit = {}
+    private var pageAnswer = """{"boxes": [{"n": 1, "kind": "speech", "text": "あいうえお", "translation": "One"}, """ +
+        """{"n": 2, "kind": "speech", "text": "あやゆよわ", "translation": "Two"}]}"""
+
+    private val engine = Engine()
+    private val chapter = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
+    private val cache = MemoryTranslationCache()
+    private var refusesUnfinished = false
+
+    // As the app starts: nothing in memory but what the database and the folder hold
+    private fun started(): TranslationStorage {
+        val folder = TranslationFolder(
+            mockk(relaxed = true),
+            mockk<StorageManager> {
+                every { getTranslationsDirectory() } returns UniFile.fromFile(root.root)
+                every { changes } returns MutableSharedFlow()
+            },
+        )
+        val files = object : TranslationFiles by folder {
+            override suspend fun writeUnfinishedPage(
+                chapter: TranslatedChapter,
+                to: String,
+                index: Int,
+                key: String,
+                bytes: ByteArray,
+                isCurrent: () -> Boolean,
+            ) = if (refusesUnfinished) {
+                PageWrite.NOT_STORED
+            } else {
+                folder.writeUnfinishedPage(chapter, to, index, key, bytes, isCurrent)
+            }
+        }
+        return TranslationStorage(cache, files, NoPendingCarries)
+    }
+
+    private lateinit var storage: TranslationStorage
+
+    private val shown = mutableListOf<List<Byte>>()
+    private val shownUnfinished = mutableListOf<List<Byte>>()
+    private val failures = mutableListOf<ErrorCode?>()
+
+    private val image by lazy {
+        val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        // A stroke in each bubble, apart in shade, so each crop is its own image
+        bitmap.setPixel(75, 200, Color.BLACK)
+        bitmap.setPixel(315, 400, Color.RED)
+        for (y in 340 until 420) for (x in 305 until 325) bitmap.setPixel(x, y, Color.GRAY)
+        ByteArrayOutputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.toByteArray()
+        }
+    }
+    private val part = MangaPart(0, "k", "r", WIDTH, HEIGHT) { image }
+
+    @Before
+    fun setUp() {
+        storage = started()
+        virtualDispatchers()
+        mockkObject(ReadingCheck.Companion)
+        every { ReadingCheck.opened(any(), any()) } returns mockk {
+            every { vote(any(), any(), any(), any(), any()) } returns { if (it.startsWith("あ")) 1 else 0 }
+        }
+        mockkObject(LetterPainter.Companion)
+        every { LetterPainter.bundled(any()) } returns LetterPainter(Typeface.DEFAULT)
+        every { LetterPainter.bundledDrawn(any()) } returns LetterPainter(Typeface.DEFAULT)
+        mockkConstructor(PagePipeline::class)
+        coEvery {
+            anyConstructed<PagePipeline>().read(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } coAnswers {
+            arg<PhoneLock.Due>(5).done()
+            List(arg<Int>(2)) { i ->
+                runCatching {
+                    val raster = arg<suspend (Int) -> Raster>(4)(i)
+                    val checking = arg<DetectedReading>(0).read(raster, FOUND)
+                    checking.vote(raster) { ReadingCheck.opened(mockk(), mockk()) }
+                    checking.checked(raster)
+                }
+            }
+        }
+        // Each English lettered gives a page of its own shade, so two drawings of the page are told apart
+        coEvery { anyConstructed<PagePipeline>().draw(any(), any(), any(), any()) } coAnswers {
+            arg<List<PagePipeline.Drawing>>(1).map { drawing ->
+                val better = drawing.regions.count { it.lettering == "Better" }
+                val drawn = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+                drawn.eraseColor(Color.rgb(80 * better, 0, 0))
+                Result.success(drawn)
+            }
+        }
+        restubDefaultDispatcher()
+    }
+
+    @After
+    fun tearDown() {
+        unmockkAll()
+        resetVirtualDispatchers()
+    }
+
+    private suspend fun TestScope.run(mayPay: Boolean = true): PartResult {
+        listOf(asked, shown, shownUnfinished, failures).forEach { it.clear() }
+        val spec = ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp())
+        val plan = MangaPageTranslator.Plan.Run(
+            chapter,
+            "ja",
+            "en",
+            "Engine",
+            "",
+            "decision",
+            spec,
+            reader = engine,
+            readKey = "engine",
+            checks = true,
+        )
+        val paid = PaidRequests()
+        val translator = MangaPageTranslator(
+            mockk(relaxed = true),
+            mockk(),
+            mockk(),
+            mockk(),
+            mockk { every { fileOf(any()) } returns File("unused") },
+            mockk(),
+            storage,
+            mockk(),
+            paid,
+        )
+        val texts = ChapterTranslator(this, storage, FakeGlossaryRepository(), EchoedAnswers { null }, paid)
+        val runs = TranslationRun(
+            this,
+            texts,
+            storage,
+            mockk { coEvery { translate(any(), any(), any(), any(), any()) } returns null },
+        )
+        restubDefaultDispatcher()
+        val subject = translator.subject(
+            plan,
+            flowOf(part),
+            1,
+            SourceHold {},
+            shown = { _, bytes -> shown += bytes.toList() },
+            failed = { failures += it },
+            shownBefore = { _, bytes -> shownUnfinished += bytes.toList() },
+        )
+        val consent = if (mayPay) Consent.Agreed { Payees(Spending.payee(engine)) } else Consent.KeptOnly
+        return runs.run(subject, TranslationCaller(consent) { true }).parts.values.single()
+    }
+
+    private suspend fun isFinished() = storage.finished(listOf(chapter), "en")!!.isNotEmpty()
+
+    private suspend fun held() = storage.session().previousPage(chapter, "en", 0, "k", null).keptBytes()?.toList()
+
+    // What the page was paid for is on screen from its first run on: through a restart, for a chapter nobody agreed to pay
+    // for again, and until the one question cut off is answered
+    @Test
+    fun `a page cut off is shown from its first reading until Retry, asking only what was cut off, reads it whole`() =
+        runTest {
+            val first = run()
+            val unfinished = shownUnfinished.toList()
+            assertSoftly {
+                first shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+                failures shouldBe listOf(ErrorCode.NETWORK_ERROR)
+                asked shouldBe listOf("page", "again 1", "again 2")
+                (unfinished.size to shown.size) shouldBe (1 to 0)
+                isFinished() shouldBe false
+            }
+
+            storage = started()
+            val reopened = run(mayPay = false)
+            assertSoftly {
+                (reopened as PartResult.Partial).reason shouldBe Reason.NOT_ASKED
+                asked shouldBe emptyList()
+                shownUnfinished shouldBe unfinished
+                held() shouldBe unfinished.single()
+            }
+
+            online = true
+            val retried = run()
+            assertSoftly {
+                (retried is PartResult.Whole) shouldBe true
+                asked shouldBe listOf("again 2")
+                shown.none { it in unfinished } shouldBe true
+                held() shouldBe null
+                isFinished() shouldBe true
+            }
+
+            storage = started()
+            val _ = run()
+            (asked.size to shown.size) shouldBe (0 to 1)
+        }
+
+    // A region that is cut off every time still leaves the page lettered, each run asking it alone
+    @Test
+    fun `a page whose one question is cut off every time stays shown and asks that one alone each run`() = runTest {
+        val _ = run()
+        val unfinished = shownUnfinished.single()
+
+        val again = run()
+
+        again shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+        asked shouldBe listOf("again 2")
+        shownUnfinished.distinct() shouldBe listOf(unfinished)
+    }
+
+    // A page read whole was paid for in full, so it stays on screen over a first reading made since Translate again
+    @Test
+    fun `a page held whole before Translate again stays over the new reading cut off`() = runTest {
+        online = true
+        val _ = run()
+        val whole = shown.single()
+        val _ = storage.renew(listOf(chapter), "en") {}
+        online = false
+
+        val result = run()
+
+        assertSoftly {
+            result shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+            shownUnfinished shouldBe listOf(whole)
+            held() shouldBe whole
+            root.root.walk().filter { it.isFile && it.extension == "webp" }.count() shouldBe 1
+        }
+    }
+
+    // The folder full, nothing is kept, but what was paid for is still seen while the reader is open
+    @Test
+    fun `an unfinished page the folder cannot take is shown all the same, and the network named`() = runTest {
+        refusesUnfinished = true
+
+        val result = run()
+
+        result shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+        shownUnfinished.size shouldBe 1
+        held() shouldBe null
+    }
+
+    // Kept as a page left as it was, it would show its original for good and hide why
+    @Test
+    fun `a cut off page with nothing read on it is neither shown nor kept, and says why`() = runTest {
+        pageAnswer = """{"boxes": [{"n": 1, "kind": "speech", "text": "", "translation": ""}]}"""
+        cutCrop = "again 1"
+
+        val result = run()
+
+        result shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+        (shownUnfinished to held()) shouldBe (emptyList<List<Byte>>() to null)
+    }
+
+    // Deleted while its second reading was out, it must not come back
+    @Test
+    fun `a page cut off after its translation was deleted is neither shown nor kept`() = runTest {
+        onAsk = { val _ = storage.forget(listOf(chapter)) {} }
+
+        val result = run()
+
+        (result as PartResult.Partial).reason shouldBe Reason.SETTINGS_CHANGED
+        (shownUnfinished to held()) shouldBe (emptyList<List<Byte>>() to null)
+    }
+
+    private companion object {
+        const val WIDTH = 400
+        const val HEIGHT = 560
+        val FOUND = Detection(
+            BooleanArray(WIDTH * HEIGHT),
+            listOf(Box(60, 100, 90, 260), Box(300, 300, 330, 460)),
+            listOf(Box(30, 70, 120, 290), Box(270, 270, 360, 490)),
+        )
+    }
+}

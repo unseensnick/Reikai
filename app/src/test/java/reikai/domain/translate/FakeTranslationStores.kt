@@ -286,6 +286,22 @@ abstract class TranslationFilesStub : TranslationFiles {
         isCurrent: () -> Boolean,
     ): PageWrite = PageWrite.KEPT
 
+    override suspend fun readUnfinishedPage(
+        chapter: TranslatedChapter,
+        to: String,
+        index: Int,
+        key: String,
+    ): KeptPage = KeptPage.None
+
+    override suspend fun writeUnfinishedPage(
+        chapter: TranslatedChapter,
+        to: String,
+        index: Int,
+        key: String,
+        bytes: ByteArray,
+        isCurrent: () -> Boolean,
+    ): PageWrite = PageWrite.KEPT
+
     override suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage =
         KeptPage.None
 

@@ -154,6 +154,9 @@ class MangaReaderPagesTest {
     private var kept = mapOf<Int, ByteArray>()
     private var reads: CompletableDeferred<Unit>? = null
 
+    // The pages shown though not kept: held before Translate again, or lettered from a first reading alone
+    private var before = mapOf<Int, ByteArray>()
+
     // What each part's image read again came back as
     private val readAgain = mutableListOf<List<Byte>>()
 
@@ -258,7 +261,9 @@ class MangaReaderPagesTest {
             coEvery { keptPage(any(), any()) } answers {
                 kept[secondArg<MangaPart>().index]?.let(KeptPage::of) ?: KeptPage.None
             }
-            coEvery { previousPage(any(), any()) } returns KeptPage.None
+            coEvery { previousPage(any(), any()) } answers {
+                before[secondArg<MangaPart>().index]?.let(KeptPage::of) ?: KeptPage.None
+            }
             coEvery { part(any(), any(), any(), any(), any()) } answers {
                 if (secondArg<Int>() in neighbourUnreadable) error("the page beside cannot be read")
                 partsMade += secondArg<Int>()
@@ -584,6 +589,24 @@ class MangaReaderPagesTest {
         advanceUntilIdle()
 
         (arrived to subjectsMade) shouldBe (listOf(PageId(7, 0)) to 1)
+        scope.cancel()
+    }
+
+    // Its picture is on the phone already, so it needs neither the models nor the engine, but is still short of done
+    @Test
+    fun `with the page models away an unfinished page is shown, nothing is read and the reason stays`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        models.value = ModelsState.MISSING
+        before = mapOf(0 to byteArrayOf(5))
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 1)
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        drawn(translation, chapter) shouldBe listOf(listOf<Byte>(5))
+        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.MODELS_MISSING)
+        (readAgain to subjectsMade) shouldBe (emptyList<List<Byte>>() to 0)
         scope.cancel()
     }
 

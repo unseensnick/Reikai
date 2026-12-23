@@ -1825,14 +1825,24 @@ class PageReaderTest {
         read.joinToString { "${it.lettering}@${named[it.box] ?: "0-2"}" } shouldBe regions
     }
 
-    @ParameterizedTest
-    @EnumSource(ErrorCode::class, names = ["NETWORK_ERROR", "RATE_LIMITED"])
-    fun `a refused join's block cut off by the network or a limit still fails the page, for Retry to ask`(
-        code: ErrorCode,
-    ) = runTest {
-        val engine = Numbered(captionsAround(""""kind": "none""""), "!$code")
+    @Test
+    fun `a refused join's block cut off by a limit still fails the page, for Retry to ask`() = runTest {
+        val engine = Numbered(captionsAround(""""kind": "none""""), "!RATE_LIMITED")
 
-        shouldThrow<TranslationFailure> { read(engine, PageMode.RAW, blocks = AROUND) }.code shouldBe code
+        shouldThrow<TranslationFailure> { read(engine, PageMode.RAW, blocks = AROUND) }.code shouldBe
+            ErrorCode.RATE_LIMITED
+    }
+
+    // The page's own answer was paid for, so it is lettered; the page is told it was cut off, so it is never kept as read
+    @Test
+    fun `a refused join's block cut off by the network keeps the join's own answer on a page cut off`() = runTest {
+        val engine = Numbered(captionsAround(""""kind": "none""""), "!NETWORK_ERROR", "{", "{").questions()
+        val reader = PageReader(engine, { emptyList() }, { AROUND }, to = "es")
+
+        val read = reader.read(Sheet(), PageMode.RAW, "ja", "Spanish")
+
+        read.map { it.lettering } shouldBe listOf("Hola adios")
+        reader.second.cutOff?.code shouldBe ErrorCode.NETWORK_ERROR
     }
 
     private fun captionsAround(second: String) =
