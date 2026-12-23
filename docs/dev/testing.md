@@ -181,6 +181,7 @@ A screen not listed here can stop rendering, or lose a button's wiring, with the
 | Extension uninstall prompt | `UninstallPromptDialogTest` | a private extension's and an LN plugin's prompt name what they uninstall, and only Uninstall uninstalls |
 | Local catalogue | `CatalogueLocalSourceTest` | an empty listing offers Import and the guide, no retry; a refresh runs on resume |
 | Saved search chips | `SavedSearchChipTest` | a tap applies, a long press offers deletion |
+| Source rows | `SourceRowTextTest` | the badges take no width from the name; the Latest icon is labelled and opens Latest |
 | Recents selection bar | `RecentsToolbarTest` | select all, inverse and cancel reach their handlers |
 | Local import | `ImportListTest`, `ImportGroupCardTest` | rows that look alike are all listed; type chips keep one line at the largest font |
 | Add repo dialog | `AddRepoDialogTest` | a plain http address is warned about, an https one is not |

@@ -32,7 +32,8 @@ class LocalSeriesLanguageMigration(
     private val localNovelSource: LocalNovelSource,
     @AppCoroutineScope private val appScope: CoroutineScope,
 ) : Migration {
-    override val version: Float = 206f
+    // Moved up from 206, a number a 0.5 hotfix can ship as: an upgrade from it would skip this. Running twice is safe.
+    override val version: Float = 216f
 
     override suspend fun invoke(migrationContext: MigrationContext): Boolean {
         appScope.launch {

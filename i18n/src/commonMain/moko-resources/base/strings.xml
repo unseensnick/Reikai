@@ -2134,8 +2134,10 @@
     <string name="could_not_open_entry">Could not open this entry:\n\n%1$s</string>
 
     <!-- RK: Browse Sources rows -->
-    <string name="pref_hide_source_latest_button">Hide Latest button</string>
-    <string name="pref_hide_source_latest_button_summary">Open Latest from inside a source instead</string>
+    <string name="pref_source_latest_button">Latest button</string>
+    <string name="pref_source_latest_button_text">Text</string>
+    <string name="pref_source_latest_button_icon">Icon</string>
+    <string name="pref_source_latest_button_hidden">Hidden</string>
 
     <!-- RK: the Browse Feed tab and its settings -->
     <string name="label_feed">Feed</string>

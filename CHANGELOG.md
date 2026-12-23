@@ -475,6 +475,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A light-novel plugin repo can now give its own name, website and icon for the Repos screen.** Browse -> Extensions shows the name too. The repo publishes them in a `repo.json` beside its plugin list.
 - **A light-novel plugin's page now has Clear cookies in its ⋮ menu and its own Incognito mode switch, as an extension's page does.**
 - **The Repos screen now shows a store's own icon when the store provides one (from Mihon).** Upstream: mihonapp/mihon#4368.
+- **Settings -> Browse can now shrink the Latest button on Browse -> Sources rows to a clock icon, leaving more room for names.** It replaces the switch that hid the button, and hiding it is still a choice.
 
 #### Changed
 
@@ -484,9 +485,11 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Uninstalling a private extension or a light-novel plugin now asks in a prompt showing its icon and name, from its own page too (partly from Mihon).** Upstream: mihon 994a09539.
 - **Browse -> Filter now lists manga and novel languages and sources in one order, switched-off ones last.**
 - **Novel screens open sooner after a restart when many novel plugins are installed.**
+- **Novel rows in Browse -> Sources now name the format (JS, APK or IReader) before the language, so it stays readable on a narrow screen.**
 
 #### Fixed
 
+- **Names in Browse -> Sources are no longer cut to a few letters by the Manga, Novels, Mixed and 18+ tags, which now sit on the line below.** [unseensnick/Reikai#135](https://github.com/unseensnick/Reikai/issues/135)
 - **An enhanced manga source's all-languages and 17 other language versions now show their own titles and descriptions, and the all-languages one is no longer treated as an adult gallery.**
 - **When an enhanced source's gallery tags fail to load, its refresh still updates the details and chapters instead of failing.**
 - **Manga extensions that run a site's JavaScript now work instead of failing (thanks [@UnTamed-Fury](https://github.com/UnTamed-Fury)).** [unseensnick/Reikai#130](https://github.com/unseensnick/Reikai/pull/130)
