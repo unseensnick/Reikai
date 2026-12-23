@@ -202,7 +202,9 @@ class MangaMigrationFlowAdapter(
             runCatchingCancellable { updateMangaFromRemote(manga, fetchChapters = true) }
             chapters = getChaptersByMangaId.await(manga.id)
         }
-        if (manga.thumbnailUrl == null) {
+        // Neither a listing nor a chapter fetch carries the author, description and genres. Apart from the
+        // chapters, so a details page that fails cannot cost the target its chapter list.
+        if (!manga.initialized || manga.thumbnailUrl == null) {
             runCatchingCancellable { updateMangaFromRemote(manga, fetchDetails = true, manualFetch = true) }
         }
         val refreshed = getManga.await(manga.id) ?: manga

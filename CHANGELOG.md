@@ -102,6 +102,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Novel migration keeps the original in your library, with its downloads, when the new source has no chapters.**
 - **Failed migrations keep the original manga or novel downloads.**
 - **Migration keeps the destination's note when the original has none.**
+- **A migrated manga now arrives with its author, description, genres and status instead of Unknown author and No description.** One migrated earlier fills in when you pull down to refresh its page.
 
 ### Backup & restore
 
