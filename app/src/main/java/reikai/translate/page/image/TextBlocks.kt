@@ -359,8 +359,8 @@ object TextBlocks {
     // Text set over this many times the page's glyph is display lettering, not speech
     private const val DISPLAY = 2.5f
 
-    // Furigana is about half its text's size
-    // Furigana measured on the test pages is 0.43 to 0.64 of its line's thickness, small print and strokes under 0.4
+    // Furigana's share of its line's thickness: 0.43 to 0.64 on the test pages, held to 0.6; small print and strokes
+    // are under 0.4
     private const val RUBY_LEAST = 0.4f
     private const val RUBY = 0.6f
     private const val MAX_BUBBLE_SHARE = 0.3f
