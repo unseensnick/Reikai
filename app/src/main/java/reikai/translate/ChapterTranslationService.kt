@@ -134,6 +134,9 @@ class ChapterTranslationService(
         announce(reach)
     }
 
+    /** Deletes every stored translation; false when a file could not be deleted. */
+    suspend fun clearTranslated(): Boolean = storage.clear()
+
     /** Deletes [chapters]' stored translations ([invalidate]); false when a file could not be deleted. */
     suspend fun forgetTranslated(chapters: List<TranslatedChapter>): Boolean {
         if (chapters.isEmpty()) return true

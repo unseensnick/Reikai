@@ -259,6 +259,15 @@ class TranslationQueue(
     }
 
     /**
+     * Takes back what every tap so far agreed to pay, as Clear translations does: a chapter stays queued, and waits for
+     * a new tap where its engine charges. One running stops at its next request, since nothing it is answered is kept.
+     */
+    suspend fun endTaps() = edit { all ->
+        all.replaceAll { _, entry -> entry.copy(asked = null) }
+        cleared = cleared.mapValues { it.value.copy(asked = null) }
+    }
+
+    /**
      * Puts back what the last [clear] took off, ahead of anything queued since, each as it was: its place, its failure
      * or hold, and what its tap agreed to pay. One still stopping carries on, and one queued again since stays as it is.
      */

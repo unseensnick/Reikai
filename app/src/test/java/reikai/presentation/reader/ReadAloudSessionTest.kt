@@ -1018,6 +1018,48 @@ class ReadAloudSessionTest {
             translation.consents.filter { it.first == next }.map { it.second != Consent.KeptOnly } shouldBe listOf(true)
         }
 
+    /** Its taps outlive a session, so one read aloud earlier would pay again for a chapter deleted since. */
+    @ParameterizedTest(name = "deleted meanwhile: {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a chapter agreed to in read aloud is paid for as it comes round again unless deleted since`(
+        deleted: Boolean,
+    ) = sessionTest { harness ->
+        val translation = Charging()
+        harness.translation = translation
+        val paragraphs = (1..6).map { "Line $it" }
+        val reading = reading(harness, paragraphs = paragraphs)
+        closeReader(harness, reading)
+        val next = reading.chapters[1].id
+        repeat(paragraphs.size - 1) { finishParagraph(harness) }
+        harness.engines.last().finishLast(true)
+        advanceTimeBy(1.minutes)
+        harness.notification.onTranslate()
+        advanceTimeBy(1.minutes)
+        harness.notification.onStop()
+        runCurrent()
+        if (deleted) harness.translationDeletions.allDeleted()
+        translation.consents.clear()
+
+        val again = harness.open(reading.novel, reading.chapters[0].id)
+        advanceUntilIdle()
+        val surface = HarnessSurface(
+            chapters = mutableMapOf(reading.chapters[0].id to paragraphs),
+            firstVisible = ReadAloudPosition(reading.chapters[0].id, 0),
+        )
+        again.readAloud.attach(surface)
+        again.readAloud.play()
+        advanceUntilIdle()
+        harness.engines.last().init()
+        advanceUntilIdle()
+        again.readAloud.detach(surface)
+        harness.leave()
+        runCurrent()
+        translation.consents.clear()
+        repeat(paragraphs.size - 1) { finishParagraph(harness) }
+
+        translation.consents.filter { it.first == next }.map { it.second != Consent.KeptOnly } shouldBe listOf(!deleted)
+    }
+
     /** A call's pause does not count towards the paused stop, and the ask's pause must not inherit that. */
     @Test
     fun `an ask nobody answers stops read aloud in time, even after a call paused it`() = sessionTest { harness ->

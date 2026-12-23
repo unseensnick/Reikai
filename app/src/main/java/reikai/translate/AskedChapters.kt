@@ -11,19 +11,23 @@ import java.util.concurrent.ConcurrentHashMap
  * to: an engine that charges per use translates only those, never on open, ahead or in the background, and a tap on
  * one engine is no permission to pay another. A tap is this reader's own this session, recorded for the engines
  * [payees] names then (each bound to its account and model), or one that queued the chapter while the queue still
- * holds it ([queued], [TranslationQueue.asked]); the reader reads the queue's asks, never the reverse.
+ * holds it ([queued], [TranslationQueue.asked]); the reader reads the queue's asks, never the reverse. A tap pays once:
+ * deleting the translation it paid for ends it ([TranslationDeletions]).
  */
 class AskedChapters(
     private val type: StoredType,
     private val queued: StateFlow<Map<ChapterKey, Payees>>,
     /** The engines that would charge for a chapter of [type] now, null when none would. */
     private val payees: () -> Payees?,
+    private val deletions: TranslationDeletions,
 ) {
-    private val asked = ConcurrentHashMap<Long, Payees>()
+    // Each own tap by when it was made. One whose translation was deleted since starts no run, but stays for a run already
+    // out under it to end by
+    private val asked = ConcurrentHashMap<Long, Pair<Payees, Long>>()
 
     // A tap while nothing charges agrees to no engine, and leaves one agreed to before as it was
     fun ask(chapterId: Long) {
-        payees()?.let { asked[chapterId] = it }
+        payees()?.let { asked[chapterId] = it to deletions.now() }
     }
 
     /** Takes back this reader's own tap on [chapterId], whose translation it paid for is gone; only another pays anew. */
@@ -32,7 +36,7 @@ class AskedChapters(
     }
 
     /** Whether [chapterId] may be sent to the engine: always while nothing charges, else only to the one agreed to. */
-    fun mayTranslate(chapterId: Long, needed: Payees?) = TranslationPlanning.covers(asked[chapterId], needed) ||
+    fun mayTranslate(chapterId: Long, needed: Payees?) = TranslationPlanning.covers(standing(chapterId), needed) ||
         TranslationPlanning.covers(queued.value[ChapterKey(type, chapterId)], needed)
 
     /**
@@ -40,15 +44,19 @@ class AskedChapters(
      * engines this reader's taps and the queue's agreed to, read again at each request.
      */
     fun consent(chapterId: Long, needed: Payees?): Consent {
-        val own = { asked[chapterId] }
+        val own = { asked[chapterId]?.first }
         val queue = { queued.value[ChapterKey(type, chapterId)] }
         // The ask that covered the plan, read again at each request; two asks are never added up into one
         return when {
-            TranslationPlanning.covers(own(), needed) -> Consent.Agreed(own)
+            TranslationPlanning.covers(standing(chapterId), needed) -> Consent.Agreed(own)
             TranslationPlanning.covers(queue(), needed) -> Consent.Agreed(queue)
             else -> Consent.KeptOnly
         }
     }
+
+    // This reader's own tap on [chapterId], null once the translation it paid for was deleted
+    private fun standing(chapterId: Long): Payees? = asked[chapterId]
+        ?.takeUnless { (_, at) -> deletions.isDeletedSince(ChapterKey(type, chapterId), at) }?.first
 
     /** Each chapter a tap queued, or agreed anew for, since this was collected, for a reader to plan it again. */
     val queuedAsks: Flow<Long> = flow {

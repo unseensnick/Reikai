@@ -67,6 +67,7 @@ import reikai.presentation.reader.text.NovelChapterFinish
 import reikai.presentation.reader.text.chapterParagraphs
 import reikai.translate.AskedChapters
 import reikai.translate.NovelChapterTranslation
+import reikai.translate.TranslationDeletions
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationStatus
 import reikai.translate.engine.logTranslationFailure
@@ -162,6 +163,7 @@ class ReadAloudSession(
     private val chapterTextCache: NovelChapterTextCache,
     private val chapterTranslation: NovelChapterTranslation,
     translationQueue: TranslationQueue,
+    translationDeletions: TranslationDeletions,
     private val downloadManagerProvider: () -> NovelDownloadManager,
     private val orderResolver: NovelReadingOrderResolver,
     private val progressSlot: NovelProgressSlot,
@@ -182,7 +184,8 @@ class ReadAloudSession(
     private val clock: Clock = Clock.System,
 ) {
     // Moving on is automatic, so a charging engine translates only a chapter a tap queued for that engine
-    private val asked = AskedChapters(StoredType.NOVELS, translationQueue.asked) { chapterTranslation.payees }
+    private val asked =
+        AskedChapters(StoredType.NOVELS, translationQueue.asked, { chapterTranslation.payees }, translationDeletions)
 
     private fun consent(chapterId: Long) = asked.consent(chapterId, chapterTranslation.payees)
 

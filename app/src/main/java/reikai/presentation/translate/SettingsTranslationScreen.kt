@@ -952,7 +952,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                         onClick = {
                             dismiss()
                             graph.appCoroutineScope.launch {
-                                val whole = graph.translationStorage.clear()
+                                val whole = graph.translationActions.clear()
                                 withUIContext { context.toast(if (whole) cleared else clearedPartly) }
                             }
                         },

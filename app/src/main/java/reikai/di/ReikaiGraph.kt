@@ -66,9 +66,9 @@ import reikai.presentation.widget.UnifiedUpdatesGlanceWidget
 import reikai.presentation.widget.UnifiedUpdatesWidgetManager
 import reikai.translate.FinishedChapters
 import reikai.translate.PaidRequests
+import reikai.translate.TranslationActions
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
-import reikai.translate.TranslationStorage
 import reikai.translate.engine.TranslationEngines
 import reikai.translate.mlkit.MlKitTranslator
 import reikai.translate.page.MangaPagesExportWorker
@@ -121,7 +121,7 @@ interface ReikaiGraph {
     val translationEngines: TranslationEngines
     val paidRequests: PaidRequests
     val translationPlanning: TranslationPlanning
-    val translationStorage: TranslationStorage
+    val translationActions: TranslationActions
     val mlKitTranslator: MlKitTranslator
 
     /** The local move kernel, whose translation carries a start replays when a kill cut them off. */

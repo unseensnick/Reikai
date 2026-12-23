@@ -700,6 +700,55 @@ class TranslationQueueTest {
         engine.requests.size shouldBe 2
     }
 
+    // Clear translations deletes what a tap paid for, so a chapter still in the queue asks again before it is paid for
+    @ParameterizedTest(name = "a chapter {0}: requests {1}, then a new tap: {2}")
+    @CsvSource(
+        "waiting, 0, 2",
+        "held, 0, 2",
+        "failed, 1, 3",
+        "taken off and put back, 0, 2",
+        "being translated, 1, 2",
+    )
+    fun `ending every tap leaves each chapter queued and waiting for a new one`(
+        chapter: String,
+        requests: Int,
+        afterATap: Int,
+    ) = runTest {
+        engine.charges = true
+        val queue = queue()
+        val tap = suspend {
+            queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
+        }
+        val _ = tap()
+        when (chapter) {
+            "held" -> {
+                specs.heldFor = setOf(10L)
+                queue.run()
+                specs.heldFor = emptySet()
+            }
+            "failed" -> {
+                engine.fail = true
+                queue.run()
+                engine.fail = false
+            }
+            "taken off and put back" -> queue.clear()
+            "being translated" -> engine.onRequest = { if (it == 1) launch { queue.endTaps() } }
+        }
+        if (chapter != "being translated") queue.endTaps()
+        queue.undoClear()
+        queue.retry()
+        queue.wake(Replan.All)
+
+        queue.run()
+        val sent = engine.requests.size
+        val left = queue.queued.value.map { it.state }
+        val _ = tap()
+        queue.run()
+
+        (sent to left) shouldBe (requests to listOf(QueueState.Held(HoldReason.CHARGES)))
+        (engine.requests.size to queue.queued.value) shouldBe (afterATap to emptyList<QueueEntry>())
+    }
+
     enum class Outcome(val done: Int, val arrange: TranslationQueueTest.(TestScope, TranslationQueue) -> Unit) {
         TRANSLATED(1, { _, _ -> }),
         REMOVED(0, { scope, queue ->

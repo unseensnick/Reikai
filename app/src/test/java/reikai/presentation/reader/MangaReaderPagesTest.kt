@@ -29,7 +29,9 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
@@ -348,7 +350,7 @@ class MangaReaderPagesTest {
             storage,
         )
         val runs = TranslationRun(this, translatorOfUnits, storage, names)
-        val asked = AskedChapters(StoredType.MANGA, queuedAsks) { chargingPayees }
+        val asked = AskedChapters(StoredType.MANGA, queuedAsks, { chargingPayees }, storage.deletions)
         // A chapter newly recorded whole arrives as the service sends it, beside the test's own changes
         val replans = merge(changes, runs.finished.map(Replan::Finished))
         return MangaReaderPages(
@@ -634,6 +636,73 @@ class MangaReaderPagesTest {
 
         readAgain.count { it == listOf<Byte>(0) } shouldBe 1
         line(translation) shouldBe "NOT_ASKED"
+        scope.cancel()
+    }
+
+    // Nobody looks at a page after the delete, so only the delete itself can end the tap that paid for it. Translate
+    // again deletes nothing, and the chapter's tap answers for it
+    @ParameterizedTest(name = "{0}, tapped {1}, then {2}")
+    @MethodSource("deletedThen")
+    fun `a paid chapter is paid for again after its translation is deleted only by a tap made since`(
+        ended: String,
+        tapped: String,
+        then: String,
+        sent: IntRange,
+        mostPerPage: Int,
+        line: String,
+    ) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val paid = run.copy(payees = chargingPayees)
+        val translator = translator(paid)
+        val translation = pages(translator, scope)
+        val chapter = chapter(pages = 6)
+        val follow = {
+            translation.follow(listOf(chapter)) { Manga.create() }
+            advanceUntilIdle()
+        }
+        val tap = {
+            translation.ask(7)
+            follow()
+        }
+        val held = CompletableDeferred<Unit>()
+        if (tapped.startsWith("during")) {
+            reads = held
+            readsHeldFrom = 3
+        }
+        tap()
+
+        when (ended) {
+            "Clear" -> storage.clear()
+            "Delete" -> storage.forget(listOf(chapterKey)) {}
+            else -> storage.renew(listOf(chapterKey), "en") {}
+        }
+        written.clear()
+        if (ended != "Clear") changes.emit(Replan.Ended(setOf(ChapterKey(StoredType.MANGA, 7))))
+        advanceUntilIdle()
+        if (tapped == "during, its run over first") {
+            held.complete(Unit)
+            advanceUntilIdle()
+        }
+        if (tapped == "after") tap()
+        when (then) {
+            "a setting changes" -> {
+                coEvery { translator.plan(any(), any()) } answers { stamped(paid.copy(engine = "Renamed")) }
+                changes.emit(Replan.All)
+            }
+            "a draw setting changes" -> {
+                coEvery { translator.plan(any(), any()) } answers { stamped(paid.copy(decision = "serif")) }
+                changes.emit(Replan.All)
+            }
+            "the reader leaves it and returns" -> translation.follow(emptyList()) { Manga.create() }
+            else -> translation.reset()
+        }
+        follow()
+        held.complete(Unit)
+        advanceUntilIdle()
+
+        (readAgain.size in sent) shouldBe true
+        readAgain.groupingBy { it }.eachCount().values.max() shouldBe mostPerPage
+        line(translation) shouldBe line
         scope.cancel()
     }
 
@@ -1649,5 +1718,28 @@ class MangaReaderPagesTest {
 
         (arrived.isNotEmpty() to (translation.image(chapter.pages!!.single()) != null)) shouldBe (again to true)
         scope.cancel()
+    }
+
+    private companion object {
+        @JvmStatic
+        fun deletedThen(): List<Arguments> {
+            val changes = listOf(
+                "a setting changes",
+                "a draw setting changes",
+                "the reader leaves it and returns",
+                "its series is switched off and on",
+            )
+            val deletes = listOf("Clear", "Delete").flatMap { ended ->
+                changes.flatMap { then ->
+                    listOf(
+                        Arguments.of(ended, "before", then, 6..6, 1, "NOT_ASKED"),
+                        Arguments.of(ended, "during, its run still out", then, 4..6, 1, "NOT_ASKED"),
+                        Arguments.of(ended, "during, its run over first", then, 4..6, 1, "NOT_ASKED"),
+                        Arguments.of(ended, "after", then, 12..12, 2, "translated"),
+                    )
+                }
+            }
+            return deletes + changes.map { Arguments.of("Translate again", "before", it, 12..12, 2, "translated") }
+        }
     }
 }

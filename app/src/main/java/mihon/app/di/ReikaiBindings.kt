@@ -44,10 +44,12 @@ import reikai.translate.ChapterTranslationService
 import reikai.translate.NovelQueueSubject
 import reikai.translate.QueueSubject
 import reikai.translate.Replan
+import reikai.translate.TranslationDeletions
 import reikai.translate.TranslationJob
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationQueueStore
+import reikai.translate.TranslationStorage
 import reikai.translate.engine.TranslationEngines
 import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.MlKitTranslator
@@ -83,6 +85,10 @@ object ReikaiBindings {
     @SingleIn(AppScope::class)
     fun providesQueueSubjects(novels: NovelQueueSubject, manga: MangaQueueSubject): List<QueueSubject> =
         listOf(novels, manga)
+
+    /** The one record of deleted translations, which the storage that deletes them keeps. */
+    @Provides
+    fun providesTranslationDeletions(storage: TranslationStorage): TranslationDeletions = storage.deletions
 
     /** Translation's background queue, its pause kept in a preference and its job a WorkManager run. */
     @Provides

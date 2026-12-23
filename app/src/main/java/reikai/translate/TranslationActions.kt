@@ -104,6 +104,12 @@ class TranslationActions(
     suspend fun deleteAll(type: StoredType, seriesIds: Collection<Long>): Boolean =
         forget(type, subject(type).allChapters(seriesIds.distinct()))
 
+    /** Clear translations: deletes every stored one, ending every tap that paid; false when a file could not be deleted. */
+    suspend fun clear(): Boolean {
+        queue.endTaps()
+        return service.clearTranslated()
+    }
+
     private suspend fun forget(type: StoredType, chapters: List<PickedChapter>): Boolean {
         queue.dequeue(chapters.map { ChapterKey(type, it.id) })
         return service.forgetTranslated(locate(type, chapters))

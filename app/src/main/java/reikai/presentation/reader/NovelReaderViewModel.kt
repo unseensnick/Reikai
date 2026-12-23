@@ -139,6 +139,7 @@ import reikai.translate.AskedChapters
 import reikai.translate.Consent
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.Replan
+import reikai.translate.TranslationDeletions
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationStatus
 import reikai.translate.engine.logTranslationFailure
@@ -203,6 +204,7 @@ class NovelReaderViewModel(
     private val progressSlot: NovelProgressSlot,
     private val chapterFinish: NovelChapterFinish,
     private val readAloudSession: ReadAloudSession,
+    translationDeletions: TranslationDeletions,
     // Dispatchers.IO in the app, which is what launchIO would have used. Passed in so a JVM test can
     // run the whole session on its own scheduler.
     @Assisted private val io: CoroutineDispatcher,
@@ -254,7 +256,8 @@ class NovelReaderViewModel(
     private val downloadManager: NovelDownloadManager get() = downloadManagerProvider()
 
     // An engine that charges per use translates only the chapters the reader asks for, or a tap queued
-    private val askedChapters = AskedChapters(StoredType.NOVELS, translationQueue.asked) { chapterTranslation.payees }
+    private val askedChapters =
+        AskedChapters(StoredType.NOVELS, translationQueue.asked, { chapterTranslation.payees }, translationDeletions)
 
     init {
         // The saved queue loads on first use, and a chapter a tap queued before the app last closed counts as asked
