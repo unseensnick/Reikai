@@ -70,6 +70,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Passing a site check in a novel plugin source's web view now unblocks that source for plugins that set their own picture user agent.**
 - **A repo that serves an oversized index now fails with an error instead of closing the app.**
 - **Open in WebView now sends a source's own user agent, keeps its headers on addresses with capital letters, and closes only itself when its page crashes (from Komikku).**
+- **An extension install the system could not confirm no longer cuts short the next extension's install in the queue (from Komikku).**
 
 ### Backup & restore
 
