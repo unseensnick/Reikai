@@ -17,6 +17,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
@@ -413,6 +414,43 @@ class PageReaderTest {
 
         read.map { it.lettering } shouldBe listOf("Hola", "Whisper", "Demon Hall", "Small")
         engine.readAgain shouldBe 9
+    }
+
+    // Two blocks answered as one caption, each read alone, the second left untranslated; a third, answered blank, then
+    // reads as that caption too, so both come round to be read alone again
+    @Test
+    fun `an engine that charges is asked once about a copy read alone, however often its text comes round`() = runTest {
+        val caption = "懇請大家持續給予支持"
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "$caption", "translation": "Please"}, """ +
+                """{"n": 2, "text": "$caption", "translation": "Please"}, {"n": 3, "text": "", "translation": ""}]}""",
+            """{"text": "$caption", "translation": "One"}""",
+            """{"text": "$caption", "translation": ""}""",
+            """{"text": "$caption", "translation": "Three"}""",
+        )
+        val storage = TranslationStorage(MemoryTranslationCache(), mockk(relaxed = true), NoPendingCarries)
+        val answers = ImageAnswers(
+            storage.session(),
+            IMAGE_CHAPTER,
+            "en",
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            answeredUnder = { true },
+            mayAskAgain = { false },
+        )
+
+        val read = read(
+            GatedImages(engine, SpendGate({ true }) { true }, answers),
+            PageMode.RAW,
+            from = "zh",
+            blocks = listOf(Box(100, 100, 300, 300), Box(400, 400, 700, 600), Box(100, 800, 300, 1000))
+                .map { TextBlock(it, listOf(it.copy(bottom = it.top + 20))) },
+        )
+
+        read.map { it.lettering } shouldBe listOf("One", "Please", "Three")
+        engine.readAgain shouldBe 3
     }
 
     // A caption block (200 px square unless said) of one 200 by 20 px line, answered 懇請大家持續給予支持 (ten
