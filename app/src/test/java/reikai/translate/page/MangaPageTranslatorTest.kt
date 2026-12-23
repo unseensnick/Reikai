@@ -18,6 +18,7 @@ import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.PromptStyle
 import reikai.domain.translate.TranslationFilesStub
@@ -202,7 +203,7 @@ class MangaPageTranslatorTest {
     @Test
     fun `a kept-only plan is its pages' newest, so a page it draws after a draw change is kept`() = runTest {
         val storage = TranslationStorage(
-            mockk(),
+            MemoryTranslationCache(),
             object : TranslationFilesStub() {
                 override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
                 override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit

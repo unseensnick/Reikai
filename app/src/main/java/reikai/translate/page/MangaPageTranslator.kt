@@ -863,6 +863,7 @@ class MangaPageTranslator(
                     ImageAnswers(
                         session,
                         run.chapter,
+                        run.to,
                         run.text.stamp,
                         run.readKey,
                         run.legacyReadKey,

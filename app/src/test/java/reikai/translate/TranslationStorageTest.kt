@@ -56,12 +56,6 @@ class TranslationStorageTest {
         override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
             if (key == "old") KeptPage.of(byteArrayOf(1)) else KeptPage.None
 
-        // When the page under the old key was last written: long before any test began, until [writePage]
-        var oldWrittenAt = 0L
-
-        override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String, since: Long) =
-            if (oldWrittenAt >= since) readPage(chapter, to, index, key) else KeptPage.None
-
         override suspend fun writePage(
             chapter: TranslatedChapter,
             to: String,
@@ -72,7 +66,6 @@ class TranslationStorageTest {
         ): PageWrite {
             if (!isCurrent()) return PageWrite.SUPERSEDED
             calls += "kept under $key"
-            if (key == "old") oldWrittenAt = System.currentTimeMillis()
             return PageWrite.KEPT
         }
     }
@@ -199,11 +192,11 @@ class TranslationStorageTest {
         val storage = TranslationStorage(cache, files, NoPendingCarries)
         cache.put(mapOf("line" to "Old", "shared" to "Sibling's"))
 
-        val _ = storage.renew(listOf(chapter)) {}
-        val before = storage.session().get(listOf("line", "shared"), chapter)
+        val _ = storage.renew(listOf(chapter), "en") {}
+        val before = storage.session().get(listOf("line", "shared"), chapter, "en")
         val _ = storage.session().put(mapOf("line" to "New"), chapter, storage.planStamp())
 
-        (before to storage.session().get(listOf("line", "shared"), chapter)) shouldBe
+        (before to storage.session().get(listOf("line", "shared"), chapter, "en")) shouldBe
             (emptyMap<String, String>() to mapOf("line" to "New"))
         (cache.rows to calls) shouldBe (mapOf("line" to "New", "shared" to "Sibling's") to emptyList<String>())
     }
@@ -215,20 +208,20 @@ class TranslationStorageTest {
         val cache = MemoryTranslationCache()
         val storage = TranslationStorage(cache, files, NoPendingCarries)
         cache.put(mapOf("shared" to "Sibling's"))
-        val _ = storage.renew(listOf(chapter)) {}
+        val _ = storage.renew(listOf(chapter), "en") {}
 
         when (end) {
             "finished whole" -> storage.session().finish(chapter, "en", null, storage.planStamp())
             else -> storage.forget(listOf(chapter)) {}
         }
 
-        storage.session().get(listOf("shared"), chapter) shouldBe mapOf("shared" to "Sibling's")
+        storage.session().get(listOf("shared"), chapter, "en") shouldBe mapOf("shared" to "Sibling's")
     }
 
     // A page kept before Translate again, under its key or its key from before, is asked anew; one kept since is read
     @Test
     fun `a chapter translated again finds only a page kept since`() = runTest {
-        val _ = storage.renew(listOf(chapter)) {}
+        val _ = storage.renew(listOf(chapter), "en") {}
         val session = storage.session()
         val before = session.readPage(chapter, "en", 0, "old").keptBytes()
         val legacy = session.readPage(chapter, "en", 0, "new", "old").keptBytes()
@@ -242,11 +235,11 @@ class TranslationStorageTest {
     @Test
     fun `chapters translated again together read each other's new answers`() = runTest {
         val sibling = chapter.copy(chapterId = 11, chapterUrl = "/d")
-        val _ = storage.renew(listOf(chapter, sibling)) {}
+        val _ = storage.renew(listOf(chapter, sibling), "en") {}
 
         val _ = storage.session().put(mapOf("shared" to "New"), chapter, storage.planStamp())
 
-        storage.session().get(listOf("shared"), sibling) shouldBe mapOf("shared" to "New")
+        storage.session().get(listOf("shared"), sibling, "en") shouldBe mapOf("shared" to "New")
     }
 
     // A local move discards nothing: an answer a run planned before it was paid for is kept for its text, where the run
@@ -282,7 +275,7 @@ class TranslationStorageTest {
         read: Boolean,
     ) = runTest {
         val sibling = chapter.copy(chapterId = 11, chapterUrl = "/d")
-        val _ = storage.renew(listOf(chapter)) {}
+        val _ = storage.renew(listOf(chapter), "en") {}
         val session = storage.session()
 
         val _ = when (how) {
@@ -290,7 +283,7 @@ class TranslationStorageTest {
             else -> session.refile(mapOf("shared" to "Old"), sibling, storage.planStamp())
         }
 
-        ("shared" in session.get(listOf("shared"), chapter)) shouldBe read
+        ("shared" in session.get(listOf("shared"), chapter, "en")) shouldBe read
     }
 
     // The mark is the database's, so a restart keeps it: what the chapter was paid for since stays its own, and nothing it
@@ -300,11 +293,42 @@ class TranslationStorageTest {
         val cache = MemoryTranslationCache()
         cache.put(mapOf("old" to "Old"))
         val before = TranslationStorage(cache, files, NoPendingCarries)
-        val _ = before.renew(listOf(chapter)) {}
+        val _ = before.renew(listOf(chapter), "en") {}
         val _ = before.session().put(mapOf("new" to "New"), chapter, before.planStamp())
 
         val restarted = TranslationStorage(cache, files, NoPendingCarries)
 
-        restarted.session().get(listOf("old", "new"), chapter) shouldBe mapOf("new" to "New")
+        restarted.session().get(listOf("old", "new"), chapter, "en") shouldBe mapOf("new" to "New")
+    }
+
+    // The mark is the language's: read in another, the chapter takes its answers there, and finishing whole there ends
+    // nothing of the first language's mark
+    @Test
+    fun `a chapter translated again into one language reads another as before, and keeps its mark through it`() =
+        runTest {
+            val cache = MemoryTranslationCache()
+            val storage = TranslationStorage(cache, files, NoPendingCarries)
+            cache.put(mapOf("old" to "Old"))
+            val _ = storage.renew(listOf(chapter), "en") {}
+
+            val french = storage.session().get(listOf("old"), chapter, "fr")
+            val _ = storage.session().finish(chapter, "fr", null, storage.planStamp())
+
+            (french to storage.session().get(listOf("old"), chapter, "en")) shouldBe
+                (mapOf("old" to "Old") to emptyMap<String, String>())
+        }
+
+    // Each read asks the database, so one taken before a mark never stands for the chapter after it
+    @Test
+    fun `a chapter read before Translate again reads as marked right after it`() = runTest {
+        val cache = MemoryTranslationCache()
+        val storage = TranslationStorage(cache, files, NoPendingCarries)
+        cache.put(mapOf("old" to "Old"))
+        val before = storage.session().get(listOf("old"), chapter, "en")
+
+        val _ = storage.renew(listOf(chapter), "en") {}
+
+        (before to storage.session().get(listOf("old"), chapter, "en")) shouldBe
+            (mapOf("old" to "Old") to emptyMap<String, String>())
     }
 }

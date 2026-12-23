@@ -257,7 +257,7 @@ class TranslationFolderSeriesTest {
         val storage = TranslationStorage(NoCache, folder, NoPendingCarries)
         val stale = storage.planStamp()
         storage.planPages(manga, "en", "d", stale)
-        val _ = if (by == "Translate again") storage.renew(listOf(manga)) {} else storage.forget(listOf(manga)) {}
+        val _ = if (by == "Translate again") storage.renew(listOf(manga), "en") {} else storage.forget(listOf(manga)) {}
         val session = storage.session()
 
         val _ = when (write) {
@@ -284,7 +284,13 @@ class TranslationFolderSeriesTest {
             val novel = chapter(EntryId.Novel(1L))
             val storage = TranslationStorage(NoCache, folder, NoPendingCarries)
             val stale = storage.planStamp()
-            val _ = if (by == "Translate again") storage.renew(listOf(novel)) {} else storage.forget(listOf(novel)) {}
+            val _ = if (by ==
+                "Translate again"
+            ) {
+                storage.renew(listOf(novel), "en") {}
+            } else {
+                storage.forget(listOf(novel)) {}
+            }
 
             storage.session().write(novel, "en", mapOf("a" to "old"), stale)
             storage.session().write(novel, "en", mapOf("b" to "new"), storage.planStamp())

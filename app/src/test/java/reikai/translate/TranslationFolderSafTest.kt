@@ -13,6 +13,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.entry.EntryId
+import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.storage.FakeSafProvider
 import reikai.storage.FakeSafProvider.ChildListingFault
@@ -389,7 +390,7 @@ class TranslationFolderSafTest {
     fun `deleting many of a series' chapters lists its folder no more often than deleting one`() = runTest {
         FakeSafProvider.install(context, tmp.root)
         val folder = folder()
-        val storage = TranslationStorage(mockk(relaxed = true), folder, NoPendingCarries)
+        val storage = TranslationStorage(MemoryTranslationCache(), folder, NoPendingCarries)
         val one = listOf(TranslatedChapter(EntryId.Manga(1), 10, "2", "A", "C", "/a/1"))
         val three = (1..3).map { TranslatedChapter(EntryId.Manga(1), 20L + it, "2", "B", "C$it", "/b/$it") }
         (one + three).forEach {

@@ -196,6 +196,7 @@ class ReadingCheckTest {
                 NoPendingCarries,
             ).session(),
             IMAGE_CHAPTER,
+            "en",
             Long.MAX_VALUE,
             "reader",
             null,

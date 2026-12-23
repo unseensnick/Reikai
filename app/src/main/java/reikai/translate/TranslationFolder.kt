@@ -108,12 +108,6 @@ class TranslationFolder(
     override suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String) =
         readKept(chapter, to, recordName(index, key))
 
-    override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String, since: Long) =
-        readKept(chapter, to, pageName(index, key), since)
-
-    override suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String, since: Long) =
-        readKept(chapter, to, recordName(index, key), since)
-
     override suspend fun writePage(
         chapter: TranslatedChapter,
         to: String,
@@ -132,12 +126,11 @@ class TranslationFolder(
         isCurrent: () -> Boolean,
     ) = writeKept(chapter, to, recordName(index, key), "$RECORD$index.".takeIf { index >= 0 }, bytes, isCurrent)
 
-    // A file in [chapter]'s pages folder: a drawn page or a page's read record, none where written before [since]
+    // A file in [chapter]'s pages folder: a drawn page or a page's read record
     private suspend fun readKept(
         chapter: TranslatedChapter,
         to: String,
         name: String,
-        since: Long = Long.MIN_VALUE,
     ): KeptPage = locked(chapter.owner) {
         val dir = when (val found = seriesDir(chapter.owner, make = false)) {
             is Lookup.Found -> found.dir
@@ -151,7 +144,7 @@ class TranslationFolder(
             Lookup.Unknown -> return@locked KeptPage.Unknown
         }
         when (val read = readListed(pages, name, "A processed page")) {
-            is Listed.Read -> if (read.file.lastModified() < since) KeptPage.None else KeptPage.of(read.bytes)
+            is Listed.Read -> KeptPage.of(read.bytes)
             Listed.Absent -> KeptPage.None
             Listed.Unknown -> KeptPage.Unknown
         }

@@ -49,6 +49,7 @@ class ImageAnswersTest {
             val _ = ImageAnswers(
                 storage.session(),
                 IMAGE_CHAPTER,
+                "en",
                 Long.MAX_VALUE,
                 old,
                 null,
@@ -61,6 +62,7 @@ class ImageAnswersTest {
             val answers = ImageAnswers(
                 storage.session(),
                 IMAGE_CHAPTER,
+                "en",
                 Long.MAX_VALUE,
                 "reader",
                 "reader\u0000e",
@@ -73,6 +75,7 @@ class ImageAnswersTest {
             val _ = ImageAnswers(
                 storage.session(),
                 IMAGE_CHAPTER,
+                "en",
                 Long.MAX_VALUE,
                 "reader",
                 null,
@@ -90,6 +93,7 @@ class ImageAnswersTest {
         val _ = ImageAnswers(
             storage.session(),
             IMAGE_CHAPTER,
+            "en",
             Long.MAX_VALUE,
             "reader",
             null,
@@ -102,6 +106,7 @@ class ImageAnswersTest {
         val _ = ImageAnswers(
             storage.session(),
             IMAGE_CHAPTER,
+            "en",
             storage.planStamp(),
             "reader",
             null,
@@ -118,6 +123,7 @@ class ImageAnswersTest {
         val _ = ImageAnswers(
             storage.session(),
             IMAGE_CHAPTER,
+            "en",
             Long.MAX_VALUE,
             "reader",
             null,
@@ -128,6 +134,7 @@ class ImageAnswersTest {
         val replayed = ImageAnswers(
             storage.session(),
             IMAGE_CHAPTER,
+            "en",
             Long.MAX_VALUE,
             "reader",
             null,
@@ -157,6 +164,7 @@ class ImageAnswersTest {
             ImageAnswers(
                 storage.session(),
                 IMAGE_CHAPTER,
+                "en",
                 Long.MAX_VALUE,
                 key,
                 null,
@@ -180,12 +188,16 @@ class ImageAnswersTest {
         val paid = PaidRequests()
         val held = CompletableDeferred<Unit>()
         val owner = async {
-            ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, paid, { false }) { true }
+            ImageAnswers(storage.session(), IMAGE_CHAPTER, "en", Long.MAX_VALUE, "reader", null, paid, {
+                false
+            }) { true }
                 .of(ByteArray(1), "whole page", { it }) { held.await().let { "answer" }.also { asked += "1" } }
         }
         runCurrent()
         val waiter = async {
-            ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, paid, { false }) { true }
+            ImageAnswers(storage.session(), IMAGE_CHAPTER, "en", Long.MAX_VALUE, "reader", null, paid, {
+                false
+            }) { true }
                 .of(ByteArray(1), "whole page", { it }) { "answer".also { asked += "2" } }
         }
         runCurrent()
@@ -204,6 +216,7 @@ class ImageAnswersTest {
             val _ = ImageAnswers(
                 storage.session(),
                 IMAGE_CHAPTER,
+                "en",
                 Long.MAX_VALUE,
                 "reader",
                 null,
@@ -216,6 +229,7 @@ class ImageAnswersTest {
             val _ = ImageAnswers(
                 storage.session(),
                 IMAGE_CHAPTER,
+                "en",
                 Long.MAX_VALUE,
                 "reader",
                 null,
@@ -232,6 +246,7 @@ class ImageAnswersTest {
             val _ = ImageAnswers(
                 storage.session(),
                 IMAGE_CHAPTER,
+                "en",
                 Long.MAX_VALUE,
                 "reader",
                 null,
@@ -246,6 +261,7 @@ class ImageAnswersTest {
             val again = ImageAnswers(
                 storage.session(),
                 IMAGE_CHAPTER,
+                "en",
                 Long.MAX_VALUE,
                 "reader",
                 null,
@@ -268,6 +284,7 @@ class ImageAnswersTest {
         val _ = ImageAnswers(
             storage.session(),
             IMAGE_CHAPTER,
+            "en",
             Long.MAX_VALUE,
             "reader",
             null,
@@ -280,6 +297,7 @@ class ImageAnswersTest {
         val replayed = ImageAnswers(
             storage.session(),
             IMAGE_CHAPTER,
+            "en",
             Long.MAX_VALUE,
             "reader",
             null,
@@ -309,6 +327,7 @@ class ImageAnswersTest {
         val answers = ImageAnswers(
             storage.session(),
             IMAGE_CHAPTER,
+            "en",
             Long.MAX_VALUE,
             "reader",
             null,
@@ -332,6 +351,7 @@ class ImageAnswersTest {
         val answers = ImageAnswers(
             storage.session(),
             IMAGE_CHAPTER,
+            "en",
             Long.MAX_VALUE,
             "reader",
             null,
@@ -355,6 +375,7 @@ class ImageAnswersTest {
         val answers = ImageAnswers(
             storage.session(),
             IMAGE_CHAPTER,
+            "en",
             Long.MAX_VALUE,
             "reader",
             null,

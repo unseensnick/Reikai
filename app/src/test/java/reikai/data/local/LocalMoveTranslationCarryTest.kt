@@ -27,6 +27,8 @@ import reikai.domain.library.StoredType
 import reikai.domain.local.SeriesRename
 import reikai.domain.local.VolumeOwner
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.Renewal
+import reikai.domain.translate.RenewedChapter
 import reikai.source.local.localChapterUnit
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslator
@@ -344,18 +346,21 @@ class LocalMoveTranslationCarryTest {
         folder.read(after, TO).orEmpty()[ChapterTranslator.legacyKey(planned, TEXT)] shouldBe "Paid for"
     }
 
-    // A chapter given Translate again is still marked where it lands, so a run there asks anew what it held before
+    // A chapter given Translate again is still marked where it lands, with what it was answered since, so a run there
+    // asks anew what it held before and nothing it was answered since; no file time decides it, which a copy changes
     @ParameterizedTest(name = "{0}, {1}")
     @CsvSource("MANGA, REGROUPED", "MANGA, RENAMED", "NOVEL, ORGANIZED", "NOVEL, MEMBER_RELINKED")
     fun `a chapter translated again stays marked where a local move takes it`(type: Type, verb: Verb) = runTest {
         type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
         val before = chapterAt(type.storedType, 2, "B", "B/c1")
-        cache.renew(type.storedType, before.series.rawId, listOf(before.chapterUrl), 5)
+        cache.renew(listOf(RenewedChapter(type.storedType, before.series.rawId, before.chapterUrl, TO)), 5)
+        cache.keepRenewed(type.storedType, before.series.rawId, before.chapterUrl, listOf("p:0"))
 
         verb.run(repository(), type.storedType)
 
         val after = verb.landed(type.storedType)
-        cache.renewals(type.storedType, after.series.rawId)[after.chapterUrl] shouldBe 5
+        cache.renewal(RenewedChapter(type.storedType, after.series.rawId, after.chapterUrl, TO)) shouldBe
+            Renewal(5, setOf("p:0"))
     }
 
     // The database is the owner; the folder's copy is read only where the database has lost the chapter's row

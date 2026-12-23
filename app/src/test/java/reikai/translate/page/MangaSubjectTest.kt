@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.entry.EntryId
+import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPrompt
@@ -83,7 +84,7 @@ class MangaSubjectTest {
     private val records = mutableMapOf<String, ByteArray>()
     private val unreadable = mutableSetOf<String>()
     private var recordReads = 0
-    private val storage = TranslationStorage(mockk(relaxed = true), files, NoPendingCarries)
+    private val storage = TranslationStorage(MemoryTranslationCache(), files, NoPendingCarries)
 
     private fun run(reader: String, shownFrom: String = "ja") = MangaPageTranslator.Plan.Run(
         chapter,

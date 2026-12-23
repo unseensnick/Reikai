@@ -66,7 +66,7 @@ class LedPageReaderTest {
             SpendGate({
                 true
             }) { true },
-            ImageAnswers(storage.session(), IMAGE_CHAPTER, Long.MAX_VALUE, "reader", null, PaidRequests(), {
+            ImageAnswers(storage.session(), IMAGE_CHAPTER, "en", Long.MAX_VALUE, "reader", null, PaidRequests(), {
                 true
             }) { true },
         ),

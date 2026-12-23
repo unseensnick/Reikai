@@ -95,10 +95,6 @@ interface TranslationFiles {
     /** A manga chapter's processed page [index] whose pixels [key] decided, in [to]. */
     suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage
 
-    /** [readPage], none where its file was written before [since], as a chapter given Translate again reads it. */
-    suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String, since: Long): KeptPage =
-        readPage(chapter, to, index, key)
-
     /**
      * Keeps a processed page in place of the page's earlier files, which a change of engine, prompt or language left
      * under another key; unless [isCurrent] holds, asked under the series' lock, nothing is written or deleted and it
@@ -115,10 +111,6 @@ interface TranslationFiles {
 
     /** A manga chapter's read record of page [index] whose read [key] decided, in [to], kept beside its pages. */
     suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage
-
-    /** [readRecord], none where its file was written before [since], as [readPage] with a time. */
-    suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String, since: Long): KeptPage =
-        readRecord(chapter, to, index, key)
 
     /** Keeps a page's read record in place of its earlier ones, by [writePage]'s rules. */
     suspend fun writeRecord(
@@ -597,7 +589,7 @@ class ChapterTranslator(
             val legacyKeys = listOfNotNull(spec, other).flatMap { sent ->
                 texts.mapNotNull { text -> legacyKey(sent, text)?.let { it to unitKey(sent, text) } } + rawName(sent)
             }.toMap()
-            val stored = session.get(byKey.keys + byOtherKey.keys + legacyKeys.keys, spec.chapter)
+            val stored = session.get(byKey.keys + byOtherKey.keys + legacyKeys.keys, spec.chapter, spec.to)
             // Read even when the cache holds everything, as only the file shows what it still lacks
             val read = session.read(spec.chapter, spec.to)
             fileRead = read != null
@@ -651,7 +643,11 @@ class ChapterTranslator(
         /** What the cache now holds of [texts], taken up as this job's: another job's answers since [load]. */
         suspend fun refresh(texts: List<String>): Map<String, String> {
             val byKey = texts.associateBy(::keyOf)
-            val answers = answers(session.get(byKey.keys, spec.chapter), byKey, spec).filter { (text, answer) ->
+            val answers = answers(
+                session.get(byKey.keys, spec.chapter, spec.to),
+                byKey,
+                spec,
+            ).filter { (text, answer) ->
                 TranslationSegments.accepts(text, answer) || answer == FALLBACK
             }
             add(answers)

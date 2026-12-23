@@ -13,6 +13,7 @@ import reikai.data.translate.EntryTranslationSettingsRepositoryImpl
 import reikai.data.translate.TranslationCacheRepositoryImpl
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.RenewedChapter
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import java.io.File
@@ -78,7 +79,7 @@ class AnswerKeysMigrationTest {
         cache.put(mapOf("new" to "B"), null)
 
         cache.paidSince(listOf("old", "new"), 1) shouldBe mapOf("new" to "B")
-        cache.renewals(StoredType.MANGA, 1) shouldBe emptyMap()
+        cache.renewal(RenewedChapter(StoredType.MANGA, 1, "/c", "en")) shouldBe null
     }
 
     // 106.sqm adds where a moved chapter was keyed beside its epoch: a chapter epoch written before keeps its value and

@@ -92,11 +92,15 @@ moveTranslationChapter:
 UPDATE OR IGNORE translation_chapter SET entry_id = :toOwner, chapter_url = :toUrl
 WHERE content_type = :contentType AND entry_id = :fromOwner AND chapter_url = :fromUrl;
 
--- A chapter given Translate again stays so where it lands; one the new place already holds keeps the mark it has
+-- A chapter given Translate again stays so where it lands, with what it was answered since; one the new place already
+-- holds keeps the mark it has
 moveTranslationRenewal {
     UPDATE OR IGNORE translation_renewal SET entry_id = :toOwner, chapter_url = :toUrl
     WHERE content_type = :contentType AND entry_id = :fromOwner AND chapter_url = :fromUrl;
     DELETE FROM translation_renewal WHERE content_type = :contentType AND entry_id = :fromOwner AND chapter_url = :fromUrl;
+    UPDATE OR IGNORE translation_renewed SET entry_id = :toOwner, chapter_url = :toUrl
+    WHERE content_type = :contentType AND entry_id = :fromOwner AND chapter_url = :fromUrl;
+    DELETE FROM translation_renewed WHERE content_type = :contentType AND entry_id = :fromOwner AND chapter_url = :fromUrl;
 }
 
 moveTranslationFix:
@@ -113,6 +117,7 @@ forgetTranslationExtras {
     DELETE FROM translation_chapter WHERE content_type = :contentType AND entry_id = :ownerId AND chapter_url = :url;
     DELETE FROM translation_fix WHERE content_type = :contentType AND entry_id = :ownerId AND scope = 1 AND key = :url;
     DELETE FROM translation_renewal WHERE content_type = :contentType AND entry_id = :ownerId AND chapter_url = :url;
+    DELETE FROM translation_renewed WHERE content_type = :contentType AND entry_id = :ownerId AND chapter_url = :url;
 }
 
 -- Every chapter address a local series' rows hold, read inside a rename's transaction so none is missed.

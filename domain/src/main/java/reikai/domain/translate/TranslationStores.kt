@@ -25,15 +25,27 @@ interface TranslationCacheRepository {
     /** Clears every row, and every chapter given Translate again ([renew]). */
     suspend fun clear()
 
-    /** Marks the chapters of [type]'s series row [entryId] at [urls] as given Translate again at [at]. */
-    suspend fun renew(type: StoredType, entryId: Long, urls: Collection<String>, at: Long) = Unit
+    /** Marks [chapters] as given Translate again at [at], each in its language, with nothing answered since. */
+    suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) = Unit
 
-    /** The chapters of the series row given Translate again, by address, each with when. */
-    suspend fun renewals(type: StoredType, entryId: Long): Map<String, Long> = emptyMap()
+    /** [chapter]'s mark, null where it has none; none in a cache that keeps no marks. */
+    suspend fun renewal(chapter: RenewedChapter): Renewal? = null
 
-    /** Ends Translate again for the chapters at [urls]: translated whole, or deleted. */
+    /** Records [ids] as answered since under every mark of [type]'s series row [entryId]'s chapter at [url]. */
+    suspend fun keepRenewed(type: StoredType, entryId: Long, url: String, ids: Collection<String>) = Unit
+
+    /** Ends [chapter]'s mark: translated whole into its language. */
+    suspend fun endRenewal(chapter: RenewedChapter) = Unit
+
+    /** Ends every mark of the chapters at [urls]: deleted. */
     suspend fun endRenewals(type: StoredType, entryId: Long, urls: Collection<String>) = Unit
 }
+
+/** A chapter's Translate again mark: its content type, series row and address, and the language translated into. */
+data class RenewedChapter(val type: StoredType, val entryId: Long, val url: String, val language: String)
+
+/** When a chapter was given Translate again ([at]), and the [ids] it was answered since. */
+data class Renewal(val at: Long, val ids: Set<String>)
 
 /** The chapter a cache row was stored for, by content type, series row and chapter row. */
 data class CachedChapter(val type: StoredType, val entryId: Long, val chapterId: Long)

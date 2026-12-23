@@ -18,6 +18,8 @@ import reikai.translate.engine.TranslationResult.ErrorCode
 internal class ImageAnswers(
     private val session: TranslationStorage.Session,
     private val chapter: TranslatedChapter,
+    /** The language the run translates into, which a chapter given Translate again is marked in. */
+    private val to: String,
     private val stamp: Long,
     private val readKey: String,
     /** [readKey] as answers were kept before keys were made from what is sent, null for none. */
@@ -67,7 +69,7 @@ internal class ImageAnswers(
     // Under [key], else under its key from before, then kept under [key], as it was paid for
     private suspend fun kept(key: String, jpeg: ByteArray, question: String): String? {
         val legacy = legacyReadKey?.let { keyOf(it, jpeg, question) }
-        val found = session.get(listOfNotNull(key, legacy), chapter)
+        val found = session.get(listOfNotNull(key, legacy), chapter, to)
         return found[key] ?: legacy?.let(found::get)?.also { session.refile(mapOf(key to it), chapter, stamp) }
     }
 

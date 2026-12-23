@@ -619,6 +619,23 @@ class ChapterTranslatorTest {
         engine.requests.shouldBeEmpty()
     }
 
+    // A run killed under Translate again leaves its paid answers in the cache alone, its file still holding the old ones:
+    // after a restart the answer paid since is read and filed over the old, and nothing is asked again
+    @Test
+    fun `a chapter translated again reads and files what it was paid for since over its file's old answer`() = runTest {
+        val keys = spec().units.associateWith { ChapterTranslator.unitKey(spec(), it) }
+        files.stored += keys.values.associateWith { "Old" }
+        val _ = TranslationStorage(cache, files, NoPendingCarries).run {
+            val _ = renew(listOf(chapter), "en") {}
+            session().put(keys.values.associateWith { "New" }, chapter, planStamp())
+        }
+
+        val result = translator().translate(spec(), always)
+
+        result.translations.values.toSet() shouldBe setOf("New")
+        (files.stored.values.toSet() to engine.requests) shouldBe (setOf("New") to emptyList<List<String>>())
+    }
+
     // A row another chapter stored again for the same text (its Translate again, a re-filing after the cache lost the
     // row) never hides the answer this chapter kept in its own file
     @Test

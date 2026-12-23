@@ -177,7 +177,8 @@ class MemoryTranslationCache : TranslationCacheRepository {
     val rows = mutableMapOf<String, String>()
     private val owners = mutableMapOf<String, CachedChapter>()
     private val paid = mutableMapOf<String, Long>()
-    val renewed = mutableMapOf<Triple<StoredType, Long, String>, Long>()
+    val renewed = mutableMapOf<RenewedChapter, Long>()
+    private val renewedIds = mutableMapOf<RenewedChapter, MutableSet<String>>()
 
     override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
 
@@ -194,14 +195,27 @@ class MemoryTranslationCache : TranslationCacheRepository {
     override suspend fun paidSince(keys: Collection<String>, since: Long) =
         rows.filterKeys { it in keys && (paid[it] ?: 0) >= since }
 
-    override suspend fun renew(type: StoredType, entryId: Long, urls: Collection<String>, at: Long) =
-        urls.forEach { renewed[Triple(type, entryId, it)] = at }
+    override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) = chapters.forEach {
+        renewed[it] = at
+        renewedIds[it] = mutableSetOf()
+    }
 
-    override suspend fun renewals(type: StoredType, entryId: Long) =
-        renewed.filterKeys { it.first == type && it.second == entryId }.mapKeys { it.key.third }
+    override suspend fun renewal(chapter: RenewedChapter) =
+        renewed[chapter]?.let { Renewal(it, renewedIds[chapter].orEmpty().toSet()) }
+
+    override suspend fun keepRenewed(type: StoredType, entryId: Long, url: String, ids: Collection<String>) =
+        renewed.keys.filter { it.type == type && it.entryId == entryId && it.url == url }
+            .forEach { renewedIds.getOrPut(it, ::mutableSetOf) += ids }
+
+    override suspend fun endRenewal(chapter: RenewedChapter) {
+        renewed -= chapter
+        renewedIds -= chapter
+    }
 
     override suspend fun endRenewals(type: StoredType, entryId: Long, urls: Collection<String>) {
-        renewed -= urls.map { Triple(type, entryId, it) }.toSet()
+        val gone = renewed.keys.filter { it.type == type && it.entryId == entryId && it.url in urls }
+        renewed -= gone.toSet()
+        renewedIds -= gone.toSet()
     }
 
     override suspend fun forget(
@@ -219,6 +233,7 @@ class MemoryTranslationCache : TranslationCacheRepository {
         owners.clear()
         paid.clear()
         renewed.clear()
+        renewedIds.clear()
     }
 }
 

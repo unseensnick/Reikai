@@ -1,13 +1,27 @@
--- When an engine was last paid for each answer, which a chapter given Translate again reads its own answers by: an
--- answer kept before (0, as every row here was) is one it asks anew. An answer only filed again keeps its time.
+-- When an engine was last paid for each answer, which a chapter given Translate again reads another chapter's answers
+-- by: an answer kept before (0, as every row here was) is one it asks anew. An answer only filed again keeps its time.
 ALTER TABLE translation_segment ADD COLUMN paid_at INTEGER NOT NULL DEFAULT 0;
 
--- Chapters given Translate again, by content type, series row and chapter address, with when: each asks anew for
--- what was answered before then, until it is translated whole or deleted.
+-- Chapters given Translate again, by content type, series row, chapter address and the language translated into, with
+-- when: each asks anew for what was answered into that language before then, until it is translated whole into it or
+-- deleted.
 CREATE TABLE translation_renewal(
     content_type INTEGER NOT NULL,
     entry_id INTEGER NOT NULL,
     chapter_url TEXT NOT NULL,
+    language TEXT NOT NULL,
     renewed_at INTEGER NOT NULL,
-    PRIMARY KEY(content_type, entry_id, chapter_url)
+    PRIMARY KEY(content_type, entry_id, chapter_url, language)
+);
+
+-- What a chapter given Translate again was answered since, by id: an answer paid for (c:key), filed into its units
+-- file (f:key), a page or a read record kept (p: and r: with the page and its key). Ids, not file times, so a carry,
+-- a coarse disk clock or a clock set back changes nothing.
+CREATE TABLE translation_renewed(
+    content_type INTEGER NOT NULL,
+    entry_id INTEGER NOT NULL,
+    chapter_url TEXT NOT NULL,
+    language TEXT NOT NULL,
+    id TEXT NOT NULL,
+    PRIMARY KEY(content_type, entry_id, chapter_url, language, id)
 );
