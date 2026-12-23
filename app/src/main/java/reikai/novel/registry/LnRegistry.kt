@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.novel.install.canonicalizePluginUrl
+import reikai.novel.update.LnPluginVersion
 
 /**
  * One entry from an lnreader plugin registry's `plugins.min.json` (or `plugins.json`). The user pastes
@@ -31,6 +32,10 @@ data class LnRegistryEntry(
 /** The entry whose script is [canonicalUrl], compared canonical to canonical, as every plugin lookup compares them. */
 fun List<LnRegistryEntry>.byPluginUrl(canonicalUrl: String): LnRegistryEntry? =
     firstOrNull { canonicalizePluginUrl(it.url) == canonicalUrl }
+
+/** The highest version of one plugin's [this] listings, a tie going to the earlier repo; null when there are none. */
+fun List<LnRegistryEntry>.newestListing(): LnRegistryEntry? =
+    maxWithOrNull { a, b -> LnPluginVersion.compare(a.version, b.version) }
 
 /** The record an install from this entry stores, so a later load knows its icon, language and stylesheet. */
 fun LnRegistryEntry.toMetadata() = LnInstalledPluginMetadata(

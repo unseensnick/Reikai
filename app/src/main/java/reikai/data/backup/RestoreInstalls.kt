@@ -27,6 +27,7 @@ import reikai.novel.registry.LnRegistryFetcher
 import reikai.novel.registry.byPluginUrl
 import reikai.novel.registry.fetchEach
 import reikai.novel.registry.listedPlugins
+import reikai.novel.registry.newestListing
 import reikai.util.runCatchingCancellable
 
 /** A backup's extension app or light-novel plugin that this device lacks, as a restore installs it. */
@@ -48,9 +49,10 @@ data class RepoListings(
     fun find(item: RestoreItem.App): Extension.Available? =
         apps.filter { it.pkgName == item.pkgName }.maxByOrNull { it.versionCode }
 
+    /** The listing at [item]'s own address, else the newest another repo has of it. */
     fun find(item: RestoreItem.Plugin): LnRegistryEntry? =
         plugins.byPluginUrl(item.url)
-            ?: item.pluginId?.let { id -> plugins.firstOrNull { it.id == id } }
+            ?: item.pluginId?.let { id -> plugins.filter { it.id == id }.newestListing() }
 
     fun lists(item: RestoreItem): Boolean = when (item) {
         is RestoreItem.App -> find(item) != null

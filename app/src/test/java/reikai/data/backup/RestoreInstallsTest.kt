@@ -116,6 +116,18 @@ class RestoreInstallsTest {
         listings.find(Kind.MangaApp.item as RestoreItem.App)?.versionCode shouldBe 3
     }
 
+    @Test
+    fun `a plugin two repos list under other addresses installs the newer one`() {
+        val listings = RepoListings(
+            plugins = listOf(
+                plugin("https://first.example/plugin.js"),
+                plugin("https://second.example/plugin.js").copy(version = "1.0.1"),
+            ),
+        )
+
+        listings.find(Kind.Plugin.item as RestoreItem.Plugin)?.version shouldBe "1.0.1"
+    }
+
     // A backup can be anyone's file, so its own key is never the one a repo is offered under.
     @Test
     fun `a backup store now signing with another key is not offered and is named as unread`() = runTest {

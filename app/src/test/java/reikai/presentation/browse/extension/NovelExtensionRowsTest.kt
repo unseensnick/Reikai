@@ -125,6 +125,16 @@ class NovelExtensionRowsTest {
     }
 
     @Test
+    fun `a plugin two repos offer is offered at its newest version`() {
+        val older = entry("novelbin").copy(version = "1.9", url = "https://first.example/novelbin.js")
+        val newer = older.copy(version = "1.10", url = "https://second.example/novelbin.js")
+
+        val rows = novelExtensionRows(emptyList(), emptyList(), emptyList(), available = listOf(older, newer))
+
+        rows.map { it.payload } shouldBe listOf(newer)
+    }
+
+    @Test
     fun `available plugins split by language, normalised to a code`() {
         // The registry names the language in the language itself; a manga extension gives the code.
         val rows = novelExtensionRows(

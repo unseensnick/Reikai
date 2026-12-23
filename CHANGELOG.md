@@ -487,6 +487,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **An enhanced manga source's all-languages and 17 other language versions now show their own titles and descriptions, and the all-languages one is no longer treated as an adult gallery.**
 - **When an enhanced source's gallery tags fail to load, its refresh still updates the details and chapters instead of failing.**
 - **Manga extensions that run a site's JavaScript now work instead of failing (thanks [@UnTamed-Fury](https://github.com/UnTamed-Fury)).** [unseensnick/Reikai#130](https://github.com/unseensnick/Reikai/pull/130)
+- **A light-novel plugin that two of your repos offer now installs at its newest version, from Browse -> Extensions and when a backup is restored.** Before, whichever repo you added first decided.
 - **The Browse badge and the extension update notice no longer count an update for the extension the built-in adult sources replace.**
 - **Browse -> Extensions no longer closes the app when two repos offer the same extension (from Mihon).** Upstream: mihon e373188ca.
 - **Cancelling an extension update no longer lets it install anyway, whether its store listing was still loading or its install was just starting.**

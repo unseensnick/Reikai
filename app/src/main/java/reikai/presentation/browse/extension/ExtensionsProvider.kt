@@ -14,6 +14,7 @@ import reikai.domain.library.ContentType
 import reikai.domain.source.homeUrl
 import reikai.novel.install.LnPluginLoadFailure
 import reikai.novel.registry.LnRegistryEntry
+import reikai.novel.registry.newestListing
 import reikai.novel.source.NovelExtensionFormat
 import reikai.novel.source.NovelSource
 import reikai.novel.source.novelFormat
@@ -178,7 +179,7 @@ class NovelExtensionsProvider(private val model: LnPluginManagerViewModel) : Ext
 }
 
 /**
- * The light-novel plugins as rows, at most one per plugin.
+ * The light-novel plugins as rows, at most one per plugin, at the newest version several repos offer.
  *
  * The three lists arrive independently rather than partitioned the way manga's are, and they overlap
  * two ways: an installed plugin with an update pending is in both, and one whose registry URL no
@@ -206,7 +207,7 @@ fun novelExtensionRows(
         novelRow(claimed, it.url, it.pluginId ?: it.url, it.name, lang, ExtensionSection.NotLoaded, it)
     } + installed.mapNotNull {
         novelRow(claimed, it.site, it.id, it.name, it.lang, ExtensionSection.Installed, it)
-    } + available.mapNotNull {
+    } + available.groupBy { it.id }.values.mapNotNull { it.newestListing() }.mapNotNull {
         val lang = it.lang.toLangCode()
         novelRow(claimed, it.site, it.id, it.name, lang, ExtensionSection.Available(lang), it)
     }
