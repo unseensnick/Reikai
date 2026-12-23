@@ -58,6 +58,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Changed
 
 - **Novel rows in Browse -> Sources now name the format (JS, APK or IReader) before the language, so it stays readable on a narrow screen.**
+- **A light-novel plugin repo hosted on Forgejo or Gitea now shows the repo's name instead of the server's address, and its website link opens the repo.**
 
 #### Fixed
 

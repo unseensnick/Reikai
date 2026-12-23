@@ -17,14 +17,19 @@ val Collection<ExtensionStore>.signingKeys: Set<String>
 
 /**
  * A name and website for a repo that publishes neither: a GitHub raw address names its owner and
- * links the repo, anything else its host.
+ * links the repo, a Forgejo or Gitea one names and links the repo, anything else its host.
  */
 fun repoNameFromAddress(url: String): Pair<String, String?> {
     val httpUrl = url.toHttpUrlOrNull() ?: return url to null
     val segments = httpUrl.pathSegments
-    return if (httpUrl.host == "raw.githubusercontent.com" && segments.size >= 2) {
-        segments[0] to "https://github.com/${segments[0]}/${segments[1]}"
-    } else {
-        httpUrl.host to "${httpUrl.scheme}://${httpUrl.host}"
+    return when {
+        httpUrl.host == "raw.githubusercontent.com" && segments.size >= 2 ->
+            segments[0] to "https://github.com/${segments[0]}/${segments[1]}"
+        // <owner>/<repo>/raw/<branch|commit|tag>/<ref>/<file>
+        segments.size >= 6 && segments[2] == "raw" && segments[3] in forgejoRefKinds ->
+            segments[1] to httpUrl.resolve("/${segments[0]}/${segments[1]}").toString()
+        else -> httpUrl.host to "${httpUrl.scheme}://${httpUrl.host}"
     }
 }
+
+private val forgejoRefKinds = setOf("branch", "commit", "tag")
