@@ -155,7 +155,9 @@ class TranslationActionsTest {
         override fun engine(role: EngineRole) = if (role == EngineRole.IMAGE_READER) pageReader else super.engine(role)
     }
 
-    private val service = run {
+    // The settings it watches bind to IO as it is built, and read there they would race what a test sets
+    private val service = try {
+        mockIoDispatcher(StandardTestDispatcher(scope.testScheduler))
         val storage = TranslationStorage(cache, folder, NoPendingCarries)
         val glossary = FakeGlossaryRepository()
         val settings = FakeEntryTranslationSettings()
@@ -188,6 +190,8 @@ class TranslationActionsTest {
             TranslationRun(scope, translator, storage, names),
             scope.backgroundScope,
         )
+    } finally {
+        unmockkStatic(Dispatchers::class)
     }
 
     private val novels = NovelQueueSubject(
