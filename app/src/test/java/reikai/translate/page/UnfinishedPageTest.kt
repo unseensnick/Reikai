@@ -336,6 +336,8 @@ class UnfinishedPageTest {
             held() shouldBe whole
             root.root.walk().filter { it.isFile && it.extension == "webp" }.count() shouldBe 1
         }
+        // Nor does it count as read since, on the next run
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
     }
 
     // The folder full, nothing is kept, but what was paid for is still seen while the reader is open

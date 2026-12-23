@@ -87,6 +87,9 @@ class PhoneModelLoadsTest {
     // Each band read with a line across its seam, its second reading cut off by the network
     private var cutsBands = false
 
+    // Each band read with text across its seam that nothing could read
+    private var unreadBands = false
+
     // The first look for a seam's record answers what it found, then waits for this before handing it back; a keep of
     // [slowKeep]'s seam record waits for [keeping]
     private var seamLook: CompletableDeferred<Unit>? = null
@@ -235,6 +238,9 @@ class PhoneModelLoadsTest {
                     Result.success(
                         PageRead(listOf(across), BooleanArray(raster.width * raster.height), cutOff = cutOff),
                     )
+                } else if (band && unreadBands) {
+                    val across = PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.6f), "", "", null, unread = true)
+                    Result.success(PageRead(listOf(across), BooleanArray(raster.width * raster.height)))
                 } else {
                     Result.success(PageRead(emptyList(), BooleanArray(raster.width * raster.height)))
                 }
@@ -402,6 +408,18 @@ class PhoneModelLoadsTest {
         val read = translator().read(run.copy(mode = PageMode.OVERLAID), strip(), session, gate) {}
 
         read.map { (it as PartRead.Ok).read.cutOff?.code } shouldBe List(3) { ErrorCode.NETWORK_ERROR }
+    }
+
+    // A record would say the band holds no such text, and Retry would never ask
+    @Test
+    fun `a seam holding text nothing could read is given to its pages and kept no record of`() = runTest {
+        countPipelineCalls()
+        unreadBands = true
+
+        val read = translator().read(run, strip(), session, gate) {}
+
+        read.map { (it as PartRead.Ok).read.regions.any(PageRegion::unread) } shouldBe List(3) { true }
+        records.keys.map { it.second }.filter { it in seamRecords } shouldBe emptyList()
     }
 
     // The reader and the queue reading two pages of one strip at once: the seam between them is read by one of them

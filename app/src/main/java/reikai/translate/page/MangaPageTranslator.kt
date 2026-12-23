@@ -685,7 +685,7 @@ class MangaPageTranslator(
         val record = PageRecord.encode(PageRead(regions, read.read.core), part.width, height)
         return seamLock(seam.record).withLock {
             keptSeam(run, part, seam, session) ?: Crossing(regions, read.read.takeIf { it.cutOff != null }).takeIf {
-                if (it.cutOff != null) return@takeIf true
+                if (it.cutOff != null || regions.any(PageRegion::unread)) return@takeIf true
                 val stamp = run.text.stamp
                 session.writeRecord(run.chapter, run.to, seam.index, seam.record, stamp, run.decision, record) ==
                     PageWrite.KEPT

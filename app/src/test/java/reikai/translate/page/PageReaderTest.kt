@@ -3,6 +3,7 @@
 package reikai.translate.page
 
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
@@ -1791,14 +1792,14 @@ class PageReaderTest {
         Latin letters, the middle one no text  | fr |     |                | Hola adios@0-2
         Latin letters, the middle one answered | fr | Hey |                | Hola adios@0, Hey@1
         both garbled                           | ja |     | {/イイイイ/{        | Hola adios@0, Oye@1
-        the first alone garbled                | ja |     | {/イイイイ/ウウウウ     | Hola adios@0, Oye@1
-        the second alone garbled               | ja |     | アアアア/イイイイ/{     | Hola adios@0, Oye@1
+        the first alone garbled                | ja |     | {/イイイイ/ウウウウ     | Hola adios@0, Oye@1, Oye@2
+        the second alone garbled               | ja |     | アアアア/イイイイ/{     | Oye@0, Oye@1, Hola adios@2
         both declined                          | ja |     | !DECLINED/イイイイ/!DECLINED | Hola adios@0, Oye@1
         both read as no text                   | ja |     | -/イイイイ/-        | Hola adios@0, Oye@1
-        one read as no text                    | ja |     | アアアア/イイイイ/-     | Oye@0, Oye@1
+        one read as no text                    | ja |     | アアアア/イイイイ/-     | Oye@0, Oye@1, Hola adios@2
         all garbled                            | ja |     | {/{/{          | Hola adios@0""",
     )
-    fun `a refused join keeps its own answer, lettered once, where its blocks read alone leave one unread`(
+    fun `a refused join keeps its own answer, lettered once, where a block of it read alone has none`(
         case: String,
         from: String,
         middle: String?,
@@ -1825,6 +1826,131 @@ class PageReaderTest {
         read.joinToString { "${it.lettering}@${named[it.box] ?: "0-2"}" } shouldBe regions
     }
 
+    // Each of the join's two blocks read alone every way it can end, against each answer the join itself can have
+    @ParameterizedTest(name = "{0}, {1}, the join {2}")
+    @MethodSource("refusedJoins")
+    fun `no text found in a refused join is lost, and none is left with nothing to ask again`(
+        first: String,
+        third: String,
+        join: Pair<String, String>,
+    ) = runTest {
+        val (text, translation) = join
+        val page = captionsAround(""""kind": "none"""", text, translation)
+        val engine = Numbered(page, alone(first, "One"), alone("イイイイ", "Two"), alone(third, "Three"))
+
+        val read = read(engine, PageMode.RAW, blocks = AROUND)
+
+        val joined = read.filter { it.lettering == translation && translation.isNotEmpty() }
+        val ends = listOf(Triple(first, "One", 0), Triple(third, "Three", 2))
+        val answered = ends.filter { (own) -> own[0] !in "{!-?" }
+        withClue(read) {
+            // An answer paid for is lettered, itself or within the join's
+            answered.filterNot { (own, lettering) ->
+                read.any { it.lettering == lettering } || (joined.isNotEmpty() && own in text)
+            } shouldBe emptyList()
+            // Not both, where the join's holds that text whole
+            answered.filter { (own, lettering) ->
+                joined.isNotEmpty() && own in text && read.any { it.lettering == lettering }
+            } shouldBe emptyList()
+            // A block with no answer is the join's, or asked again
+            ends.filter { (own) -> own[0] in "{!?" }.filterNot { (_, _, at) ->
+                joined.isNotEmpty() ||
+                    read.any { MissedText.unanswered(it, "es") && it.box == AROUND[at].box.onPage(720, 1500) }
+            } shouldBe emptyList()
+            // The join's own is lettered once where a block has none and it holds text no block read
+            val more = answered.fold(text) { left, (own) -> left.replaceFirst(own, "") }.isNotEmpty()
+            joined.size shouldBe if (translation.isNotEmpty() && answered.size < 2 && more) 1 else 0
+        }
+    }
+
+    // { garbled, ! refused, - no text, ? left untranslated
+    private fun alone(own: String, lettering: String) = when (own[0]) {
+        '{', '!' -> own
+        '-' -> """{"text": "", "translation": ""}"""
+        '?' -> """{"text": "${own.drop(1)}", "translation": ""}"""
+        else -> """{"text": "$own", "translation": "$lettering"}"""
+    }
+
+    // A block of its own the page read answered with no text: read alone and garbled, it is asked again on Retry
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        speech with no text written, garbled  | "kind": "speech", "text": "", "translation": "" | {  | 1
+        speech with no text written, none     | "kind": "speech", "text": "", "translation": "" | -  | 0
+        a bubble answered as no text, garbled | "kind": "none"                                  | {  | 0""",
+    )
+    fun `a block found to hold text that nothing could read is left unanswered`(
+        case: String,
+        answer: String,
+        reply: String,
+        unanswered: Int,
+    ) = runTest {
+        val box = Box(100, 100, 150, 300)
+        val engine = Numbered("""{"boxes": [{"n": 1, $answer}]}""", alone(reply, ""))
+
+        val read = read(engine, PageMode.RAW, blocks = listOf(TextBlock(box, listOf(box), bubble = box)))
+
+        read.count { MissedText.unanswered(it, "es") } shouldBe unanswered
+        read.size shouldBe unanswered
+    }
+
+    @Test
+    fun `a refused join's own answer stands on the block that gave it`() = runTest {
+        val page = """{"boxes": [{"n": 1, "with": [3], "kind": "caption", "text": "", "translation": ""}, """ +
+            """{"n": 2, "kind": "none"}, """ +
+            """{"n": 3, "with": [1], "kind": "caption", "text": "アウ", "translation": "Hola adios"}]}"""
+
+        val read = read(Numbered(page, "{", "{", "{"), PageMode.RAW, blocks = AROUND)
+
+        read.map { it.lettering to it.box } shouldBe listOf("Hola adios" to AROUND[2].box.onPage(720, 1500))
+    }
+
+    // The first block's read a near copy of the join's, then the bubble between them read as all of it
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        lettered beside a near copy, not read again | アアアアイ | アアアアウ/イイイイ/{/- | Two,Hola,One
+        lettered already by another block           | アアアアイ | {/アアアアイ/{          | Two""",
+    )
+    fun `a refused join's own answer is lettered once`(case: String, text: String, alone: String, lettered: String) =
+        runTest {
+            val names = listOf("One", "Two", "Three", "Four")
+            val replies = alone.split('/').mapIndexed { i, own -> alone(own, names[i]) }
+            val page = captionsAround(""""kind": "none"""", text, "Hola")
+
+            val read = read(Numbered(page, *replies.toTypedArray()), PageMode.RAW, blocks = AROUND)
+
+            read.map { it.lettering }.sorted() shouldBe lettered.split(',').sorted()
+        }
+
+    // Left unanswered it would keep the page from being lettered at all, which the network's failure does not
+    @Test
+    fun `a block's read cut off by the network leaves the page its other text`() = runTest {
+        val beside = TextBlock(Box(400, 100, 450, 300), listOf(Box(400, 100, 450, 300)))
+        val page = """{"boxes": [{"n": 1, "kind": "caption", "text": "アアアア", "translation": "Hola"}, """ +
+            """{"n": 2, "kind": "caption", "text": "", "translation": ""}]}"""
+
+        val read = read(Numbered(page, "!NETWORK_ERROR"), PageMode.RAW, blocks = listOf(AROUND[0], beside))
+
+        read.map { it.lettering } shouldBe listOf("Hola")
+    }
+
+    @Test
+    fun `a block listed as holding part of another's text, left out and unreadable, is left unanswered`() = runTest {
+        val far = Box(100, 1200, 150, 1400)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "with": [2], "kind": "caption", "text": "アアアア", "translation": "Hola"}]}""",
+            "{",
+            "{",
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = listOf(AROUND[0], TextBlock(far, listOf(far))))
+
+        read.filter { MissedText.unanswered(it, "es") }.map { it.box } shouldBe listOf(far.onPage(720, 1500))
+    }
+
     @Test
     fun `a refused join's block cut off by a limit still fails the page, for Retry to ask`() = runTest {
         val engine = Numbered(captionsAround(""""kind": "none""""), "!RATE_LIMITED")
@@ -1845,8 +1971,8 @@ class PageReaderTest {
         reader.second.cutOff?.code shouldBe ErrorCode.NETWORK_ERROR
     }
 
-    private fun captionsAround(second: String) =
-        """{"boxes": [{"n": 1, "with": [3], "kind": "caption", "text": "アウ", "translation": "Hola adios"}, """ +
+    private fun captionsAround(second: String, text: String = "アウ", translation: String = "Hola adios") =
+        """{"boxes": [{"n": 1, "with": [3], "kind": "caption", "text": "$text", "translation": "$translation"}, """ +
             """{"n": 2, $second}, {"n": 3, "with": [1], "kind": "caption", "text": "", "translation": ""}]}"""
 
     // A title the detector found a stroke of, boxed whole over the bubble beside it that no answer read
@@ -2085,6 +2211,24 @@ class PageReaderTest {
 
         // Speech, all in one detected bubble, so no join between them is refused for crossing two
         private val BLOCKS = listOf(A, B, C, D).map { TextBlock(it, listOf(it), bubble = Box(0, 0, 720, 1500)) }
+
+        @JvmStatic
+        fun refusedJoins(): List<Arguments> {
+            val ends = listOf("{", "!DECLINED", "-", "?ウウウウ")
+            val joins = listOf(
+                "アアアアウウウウ" to "Hola adios",
+                "アアアア" to "Hola",
+                "アアアイ" to "Hola",
+                "アウ" to "Hola adios",
+                "アアアアウウウウ" to "",
+                "" to "",
+            )
+            return (ends + "アアアア" + "アアアアウウウウ").flatMap { first ->
+                (ends + "ウウウウ" + "アアアアウウウウ").flatMap { third ->
+                    joins.map { Arguments.of(first, third, it) }
+                }
+            }
+        }
 
         // Two captions with a bubble's text between them
         private val AROUND = listOf(Box(100, 100, 150, 300), Box(250, 100, 300, 300), Box(400, 100, 450, 300))

@@ -1,6 +1,7 @@
 package reikai.translate.page
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -55,6 +56,12 @@ data class PageRegion(
      * out.
      */
     val kind: RegionKind? = null,
+    /**
+     * Text the page read found that nothing has answered yet, not even with its original: it counts as unanswered, so
+     * Retry asks. No record holds it, as none is kept of a read with one.
+     */
+    @Transient
+    val unread: Boolean = false,
 )
 
 /**
@@ -183,8 +190,9 @@ class PageReader(
      * A raw page's regions from one numbered read, its blocks joined as [joined] rules, and a box answered as no text
      * gone; where the page is in an original script ([MissedText]), text with none of it (a lone "!!", English already
      * lettered) stays as lettered. A region left untranslated, or left blank there (each block of a refused join), is
-     * read once more alone; what is still unanswered after is the caller's, asked again on Retry. A refused join keeps
-     * its own answer wherever reading its blocks alone leaves one of them unread.
+     * read once more alone; what is still unanswered after is the caller's, asked again on Retry. Every block the read
+     * found text in ends as a region or settled as holding none, and every answer paid for is lettered: a refused join's
+     * own stands beside its blocks' where one of them has none ([joinedAnswer]).
      */
     private suspend fun readNumbered(page: PageImage, from: String, target: String): List<PageRegion> {
         val w = page.width
@@ -217,6 +225,9 @@ class PageReader(
         val speechGlyph = TextBlocks.speechGlyphOf(blocks.flatMap { it.lines })
         val joins = joined(blocks, answers, 2 * pageGlyph, splitsBubbles = written)
         val inJoins = joins.flatMapTo(HashSet()) { it.blocks }
+        // Blocks an answer lists as holding part of its text
+        val named = answers.values.filter { it.text("kind") != NO_TEXT }
+            .flatMapTo(HashSet()) { a -> a.numbers("with").map { it - 1 } }
 
         // What the page read answered for [ids], joined
         fun answered(ids: List<Int>): PageRegion {
@@ -258,7 +269,9 @@ class PageReader(
             val region = answered(join.blocks).let {
                 if (join.refused == null) it else it.copy(original = "", lettering = "", drawing = false)
             }
-            Read(region, glyph, others, onArt, join.refused)
+            val found = join.refused != null ||
+                join.blocks.any { i -> answers[i]?.let { it.text("kind") != NO_TEXT } ?: (i in named) }
+            Read(region, glyph, others, onArt, join.refused, join.blocks.first(), found)
         }
         // The model can answer a block the detector found over the art with a neighbour's whole text (懇請 lettered
         // twice): a near copy, in a box far too short for it, of a region whose box holds that text goes before anything
@@ -344,7 +357,8 @@ class PageReader(
             val untranscribed = soundUntranscribed(region) && numbered.any { it === region }
             // A blank block on a page in Latin letters cannot be read alone into text the re-read would keep
             val asked = (((blank || untranscribed) && written) || unanswered(region)) && region !in askedAlone
-            val refused = read.firstOrNull { it.region === region }?.refused
+            val source = read.firstOrNull { it.region === region }
+            val refused = source?.refused
             val alone = if (asked) reread(page, region, 2 * pageGlyph, target, refused != null) else null
             val own = alone ?: region
             // A bubble of long vowel marks (ーー!) is lettering drawn in the original still, so it keeps its English
@@ -354,36 +368,30 @@ class PageReader(
                     (it.original.isBlank() && it.lettering.isBlank()) ||
                     (written && !MissedText.isLettering(it.original) && !(untranscribed && soundUntranscribed(it)))
             }
-            Piece(region, kept, blank || untranscribed, refused, settled = alone != null)
+            // Asked and unsettled, a block the page read found keeps its place unanswered, or its text would go unseen
+            val unread = blank && kept == null && asked && alone == null && source?.found == true
+            Piece(region, kept, blank || untranscribed, refused, source?.block, settled = alone != null, unread)
         }
-        // A refused join one of whose blocks no read alone settled, or whose blocks all read as nothing, is lettered
-        // once from the answer in hand, in place of what its other blocks read
-        val fallbacks = pieces.mapNotNull { it.refused }.distinct().associateWith { refused ->
-            val (own, others) = pieces.partition { it.refused === refused }
-            if (own.all { it.settled } && own.any { it.region != null }) return@associateWith null
+        val translated = answers.filterValues { it.text("translation").isNotBlank() }.keys
+        val standing = pieces.mapNotNull { it.refused }.distinct().mapNotNull { refused ->
             val whole = answered(refused.blocks)
-            // Boxed round all its blocks only where that crosses no other text, a block no read could make out included;
-            // else on the block that answered for them
-            val around = whole.box.inPixels(w, h)
-            val crosses = refused.apart || others.any { o ->
-                val text = o.region ?: o.asked.takeIf { o.refused != null || (written && !o.settled) }
-                text != null && text.box.inPixels(w, h).overlaps(around)
-            }
-            val first = refused.blocks.firstOrNull { answers[it]?.text("translation").orEmpty().isNotBlank() }
-            whole.copy(box = if (crosses && first != null) blocks[first].box.onPage(w, h) else whole.box).takeUnless {
-                it.lettering.isBlank() || unanswered(it) ||
-                    (written && !MissedText.isLettering(it.original) && !soundUntranscribed(it)) ||
-                    others.any { o -> o.region != null && repeats(it.original, o.region.original) }
-            }
+            val usable = whole.lettering.isNotBlank() && !unanswered(whole) &&
+                (!written || MissedText.isLettering(whole.original) || soundUntranscribed(whole))
+            if (usable) joinedAnswer(refused, whole, pieces, translated, page.bounds, written) else null
         }
-        val regions = pieces.mapIndexedNotNull { i, piece ->
-            val whole = fallbacks[piece.refused]
+        val regions = pieces.mapNotNull { piece ->
+            val answer = standing.firstOrNull { piece in it.covers }
             when {
-                whole == null -> piece.region?.let { it to piece.blank }
-                pieces.indexOfFirst { it.refused === piece.refused } == i -> whole to false
+                answer == null -> piece.region?.let { it to piece.blank }
+                piece === answer.at -> answer.region?.let { it to false }
                 else -> null
             }
         }
+        val joinAnswers = standing.mapNotNull { it.region }
+        // The network's own failure leaves the page unfinished already, lettered from what it has
+        val unread = pieces.takeIf { second.cutOff == null }.orEmpty()
+            .filter { it.unread && standing.none { answer -> it in answer.covers } }
+            .map { PageRegion(it.asked.box, "", "", letterBox = null, unread = true) }
         // Strokes of stylised lettering the detector boxed apart, read alone, come back as junk (アハ on a logo, 渡
         // under a title) or as the whole text again: a block answered blank goes where it reads as a few characters
         // with its box mostly inside another region's, or as the text of a region its box meets (the first of two
@@ -406,7 +414,8 @@ class PageReader(
             val copied = !blank && strokesGone.any { (o, oBlank) ->
                 oBlank && o !== r && (repeats(r.original, o.original) || holdsAll(r.original, o.original))
             }
-            if (written && copied && r !in unchecked) {
+            // A refused join's blocks were each read alone already
+            if (written && copied && r !in unchecked && joinAnswers.none { it === r }) {
                 confirmed(page, r, 2 * pageGlyph, target, keepsOwn = false)
             } else {
                 r
@@ -432,7 +441,7 @@ class PageReader(
             }
         }
         // Only text in the scripts a whole reading can answer with: a page in Latin letters could never keep one
-        return if (written) wholeDrawings(page, marked, target, unchecked) else marked
+        return (if (written) wholeDrawings(page, marked, target, unchecked) else marked) + unread
     }
 
     /**
@@ -613,7 +622,11 @@ class PageReader(
         val glyph: Int,
         val others: List<Box>,
         val onArt: Boolean,
-        val refused: Refused? = null,
+        val refused: Refused?,
+        /** The first of its blocks, the only one of a refused join's. */
+        val block: Int,
+        /** Whether the page read says it holds text, rather than a bubble it passed over. */
+        val found: Boolean,
     )
 
     /** What a read alone settled a region as: what it became, or null where it goes. */
@@ -711,14 +724,58 @@ class PageReader(
     /** A refused join's [blocks], [apart] where they are two speakers' rather than one text round another's. */
     private class Refused(val blocks: List<Int>, val apart: Boolean)
 
-    /** What a region came to once [asked] about alone, null where it goes; [settled] where a read alone said so. */
+    /**
+     * What a region came to once [asked] about alone, null where it goes; [settled] where a read alone
+     * said so, [unread] where none did and the page read found text there.
+     */
     private class Piece(
         val asked: PageRegion,
         val region: PageRegion?,
         val blank: Boolean,
         val refused: Refused?,
+        val block: Int?,
         val settled: Boolean,
+        val unread: Boolean,
     )
+
+    /** A refused join's own answer, lettered as [region] in the place of [at], for the blocks it [covers]. */
+    private class JoinedAnswer(val region: PageRegion?, val at: Piece, val covers: List<Piece>)
+
+    /**
+     * [whole], a refused join's own answer, where one of its blocks has none; null where each has. It takes the place
+     * of a block's read only where its original holds that read's and more, so no text goes unlettered: read
+     * otherwise, both are, as a sentence twice costs less than one lost.
+     */
+    private fun joinedAnswer(
+        refused: Refused,
+        whole: PageRegion,
+        pieces: List<Piece>,
+        translated: Set<Int>,
+        page: Box,
+        written: Boolean,
+    ): JoinedAnswer? {
+        val (own, others) = pieces.partition { it.refused === refused }
+        val open = own.filter { it.region == null }
+        if (open.isEmpty()) return null
+        // Lettered already as another region's
+        if (others.any { it.region != null && repeats(whole.original, it.region.original) }) {
+            return JoinedAnswer(null, open.first(), open)
+        }
+        val text = bare(whole.original)
+        val held = own.filter { p -> p.region?.let { bare(it.original) }.let { !it.isNullOrEmpty() && it in text } }
+        val rest = held.fold(text) { left, it -> left.replaceFirst(bare(it.region!!.original), "") }
+        if (held.isNotEmpty() && !MissedText.isLettering(rest)) return null
+        val covers = own.filter { it in open || it in held }
+        // Boxed round all its blocks only where that crosses no other text, a block no read could make out included
+        val around = whole.box.inPixels(page.width, page.height)
+        val crosses = refused.apart || pieces.any { o ->
+            val beside = o.region ?: o.asked.takeIf { o.refused != null || (written && !o.settled) }
+            o !in covers && beside != null && beside.box.inPixels(page.width, page.height).overlaps(around)
+        }
+        // Else on the block that answered for them, where that one has no other answer
+        val at = covers.firstOrNull { it.block in translated } ?: covers.first()
+        return JoinedAnswer(whole.copy(box = if (crosses) at.asked.box else whole.box), at, covers)
+    }
 
     // The one kind [answers] agree on, past any answered as no text or a word the question never offered; null where
     // two differ
