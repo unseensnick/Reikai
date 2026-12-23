@@ -163,6 +163,7 @@ class MangaReaderPagesTest {
 
     // The pages held before Translate again, and pages a run shows without counting them kept
     private var previous = mapOf<Int, ByteArray>()
+    private var previousUnreadable = false
     private var unfinished = mapOf<Int, ByteArray>()
 
     // Holds each read of a kept file until it completes
@@ -320,7 +321,11 @@ class MangaReaderPagesTest {
             }
             coEvery { previousPage(any(), any()) } coAnswers {
                 keptReads?.await()
-                previous[secondArg<MangaPart>().index]?.let(KeptPage::of) ?: KeptPage.None
+                if (previousUnreadable) {
+                    KeptPage.Unknown
+                } else {
+                    previous[secondArg<MangaPart>().index]?.let(KeptPage::of) ?: KeptPage.None
+                }
             }
             coEvery { part(any(), any(), any(), any(), any()) } answers {
                 if (secondArg<Int>() in neighbourUnreadable) error("the page beside cannot be read")
@@ -452,6 +457,104 @@ class MangaReaderPagesTest {
         (status.reason to asked) shouldBe (says to 0)
         (arrived.size to drawn(translation, chapter)) shouldBe (1 to first)
         (translation.statusOf(7).first() is TranslationStatus.Translated) shouldBe true
+        scope.cancel()
+    }
+
+    // Its run is over though the new page has not replaced it, so no plan counted it kept; its file is still there
+    @Test
+    fun `a page held before Translate again that cannot be read for a moment says so, and Retry shows it again`() =
+        runTest {
+            val scope = CoroutineScope(coroutineContext + Job())
+            previous = mapOf(0 to byteArrayOf(5))
+            val translation = pages(translator(run.copy(payees = chargingPayees)), scope)
+            val chapter = chapter(pages = 1)
+            translation.follow(listOf(chapter)) { Manga.create() }
+            advanceUntilIdle()
+
+            previousUnreadable = true
+            val without = drawn(translation, chapter)
+            val says = translation.statusOf(7).first()
+            previousUnreadable = false
+            translation.retry(7)
+            translation.follow(listOf(chapter)) { Manga.create() }
+            advanceUntilIdle()
+
+            (without to says) shouldBe (listOf<List<Byte>?>(null) to TranslationPlanning.FOLDER_UNREADABLE)
+            (drawn(translation, chapter) to readAgain.size) shouldBe (listOf(listOf<Byte>(5)) to 0)
+            line(translation) shouldBe "NOT_ASKED"
+            scope.cancel()
+        }
+
+    // The tap paid for a page that never came, not for the older one shown in its place
+    @Test
+    fun `a page held before Translate again whose file goes leaves the tap for its new one standing`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        previous = mapOf(0 to byteArrayOf(5))
+        failing = ErrorCode.NETWORK_ERROR
+        val paid = run.copy(payees = chargingPayees)
+        val translator = translator(paid)
+        val translation = pages(translator, scope)
+        val chapter = chapter(pages = 1)
+        translation.ask(7)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        previous = emptyMap()
+        failing = null
+
+        val without = drawn(translation, chapter)
+        coEvery { translator.plan(any(), any()) } answers { stamped(paid.copy(engine = "Renamed")) }
+        changes.emit(Replan.All)
+        advanceUntilIdle()
+
+        without shouldBe listOf<List<Byte>?>(null)
+        line(translation) shouldBe "translated"
+        scope.cancel()
+    }
+
+    // Its old page is decoded again before the chapter is planned anew, which then says what the chapter is
+    @Test
+    fun `a page that cannot be read between a tap and its plan says nothing of the chapter`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translation = pages(translator(run.copy(payees = chargingPayees)), scope)
+        val chapter = chapter(pages = 1)
+        translation.ask(7)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        translation.ask(7)
+        keptUnreadable = setOf(0)
+        val _ = drawn(translation, chapter)
+        keptUnreadable = emptySet()
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        line(translation) shouldBe "translated"
+        scope.cancel()
+    }
+
+    @ParameterizedTest(name = "{0}: Retry reads {1} pages")
+    @CsvSource("STORAGE_FAILED, 0, NOT_ASKED", "NETWORK_ERROR, 2, translated")
+    fun `Retry on a chapter whose folder could not be read as it was planned is no tap to pay`(
+        error: ErrorCode,
+        reads: Int,
+        says: String,
+    ) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val failed = TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED, error)
+        val translator = translator(MangaPageTranslator.Plan.Skip(failed))
+        val translation = pages(translator, scope)
+        val chapter = chapter(pages = 2)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        val before = translation.statusOf(7).first()
+
+        coEvery { translator.plan(any(), any()) } answers { stamped(run.copy(payees = chargingPayees)) }
+        translation.retry(7)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        before shouldBe failed
+        (readAgain.size to line(translation)) shouldBe (reads to says)
         scope.cancel()
     }
 

@@ -140,6 +140,7 @@ import reikai.translate.Consent
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.Replan
 import reikai.translate.TranslationDeletions
+import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationStatus
 import reikai.translate.engine.logTranslationFailure
@@ -377,9 +378,10 @@ class NovelReaderViewModel(
     }
 
     /** The translation line's Retry: the chapter on screen, shown as its original, is translated again.
-     *  Through [reloadChapter], since a seamless crossing leaves the pending open on the chapter it left. */
+     *  Through [reloadChapter], since a seamless crossing leaves the pending open on the chapter it left. A storage
+     *  folder that could not be read may hold it all, so that Retry reads it again and agrees to pay for nothing. */
     fun retryTranslation() {
-        askedChapters.ask(currentChapterId)
+        if (chapter.value?.translation != TranslationPlanning.FOLDER_UNREADABLE) askedChapters.ask(currentChapterId)
         reloadChapter(fromSource = false)
     }
 

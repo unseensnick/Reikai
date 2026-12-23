@@ -35,6 +35,7 @@ import reikai.translate.Replan
 import reikai.translate.TranslationProgress
 import reikai.translate.TranslationStatus
 import reikai.translate.engine.EngineTransport
+import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 
@@ -131,6 +132,26 @@ class NovelReaderTranslationTest {
             opened shouldBe notAsked
             translation.asked(chapter.id).last() shouldBe true
             translation.asked(next.id).none { it } shouldBe true
+        }
+
+    /** A folder that could not be read may hold the whole chapter, so Retry on it reads again and agrees to pay nothing. */
+    @ParameterizedTest(name = "{0}: Retry may pay {1}")
+    @CsvSource("STORAGE_FAILED, false", "NETWORK_ERROR, true")
+    fun `Retry on a folder that could not be read is no tap to pay`(error: ErrorCode, mayPay: Boolean) =
+        readerTest { harness ->
+            val translation = Scripted(payees = Payees("Claude")) { _, _, _ ->
+                TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED, error)
+            }
+            harness.translation = translation
+            val novel = harness.novel(harness.source("src"))
+            val chapter = harness.chapter(novel, 1.0)
+            val model = harness.open(novel, chapter.id)
+            advanceUntilIdle()
+
+            model.retryTranslation()
+            advanceUntilIdle()
+
+            translation.asked(chapter.id) shouldBe listOf(false, mayPay)
         }
 
     /**

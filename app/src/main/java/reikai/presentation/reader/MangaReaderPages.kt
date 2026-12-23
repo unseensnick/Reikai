@@ -210,20 +210,23 @@ class MangaReaderPages(
         synchronized(images) {
             if (images.value[page] !== shown || shown.source !== source) return false
             images.update { it + (page to Shown(null)) }
-            val plan = source.keptBy
-            if (plan != null && plans.value[page.chapterId] === plan) {
-                file.fold(
-                    kept = {},
-                    none = {
+            val plan = plans.value[page.chapterId]
+            file.fold(
+                kept = {},
+                none = {
+                    if (plan != null && plan === source.keptBy) {
                         notKept(page.chapterId, page.index)
                         if (running[page.chapterId] !== plan) spent(page.chapterId)
-                    },
-                    // Says why, with Retry, never as a page that was not translated
-                    unknown = {
+                    }
+                },
+                // Says why, with Retry, never as a page that was not translated; whichever run drew it, one held from before
+                // Translate again included, its file may still be there
+                unknown = {
+                    if (plan != null) {
                         failures.update { it + (page.chapterId to TranslationPlanning.FOLDER_UNREADABLE) }
-                    },
-                )
-            }
+                    }
+                },
+            )
             true
         }
 
@@ -295,6 +298,20 @@ class MangaReaderPages(
         running -= chapterId
         watching.remove(chapterId)?.cancel()
         plans.update { it - chapterId }
+    }
+
+    /**
+     * The line's Retry on [chapterId]: asked anew ([ask]), but for a storage folder that could not be read, whose pages may
+     * all be there: it is read again under the taps that stand, since that Retry agrees to pay for nothing.
+     */
+    fun retry(chapterId: Long) = synchronized(images) {
+        val planned = (plans.value[chapterId] as? MangaPageTranslator.Plan.Skip)?.status
+        val chapter = followed[chapterId]
+        if (chapter != null && (failures.value[chapterId] ?: planned) == TranslationPlanning.FOLDER_UNREADABLE) {
+            rerun(chapterId, chapter.first, chapter.second, Pages.KEEP)
+        } else {
+            ask(chapterId)
+        }
     }
 
     // Each of [pages] shown translated drawn as its original again, by a new value its collectors cannot miss

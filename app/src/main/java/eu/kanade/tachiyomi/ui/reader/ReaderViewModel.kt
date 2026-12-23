@@ -310,7 +310,7 @@ class ReaderViewModel(
 
     /** The chapter on screen translated again on a tap: after a failure, or one an engine that charges waits on. */
     fun retryPageTranslation() {
-        state.value.visibleChapter?.chapter?.id?.let(pageTranslation::ask)
+        state.value.visibleChapter?.chapter?.id?.let(pageTranslation::retry)
         followPages(state.value)
     }
 
