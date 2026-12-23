@@ -101,8 +101,9 @@ class TranslationQueueScreenTest {
 
     @Test
     fun `each chapter is removed by its own button, the one translating now included`() {
-        var removed: ChapterKey? = null
+        val removed = mutableListOf<ChapterKey>()
         val one = ChapterKey(StoredType.MANGA, 11)
+        val two = ChapterKey(StoredType.MANGA, 12)
         show(
             TranslationQueueState(
                 listOf(
@@ -111,18 +112,19 @@ class TranslationQueueScreenTest {
                         "A",
                         listOf(
                             WaitingChapter(one, "One", QueueRowStatus.Translating),
-                            WaitingChapter(ChapterKey(StoredType.MANGA, 12), "Two"),
+                            WaitingChapter(two, "Two"),
                         ),
                     ),
                 ),
             ),
-            onRemove = { removed = it },
+            onRemove = { removed += it },
         )
 
+        compose.onAllNodesWithContentDescription("Remove")[1].performClick()
         compose.onAllNodesWithContentDescription("Remove")[0].performClick()
 
         compose.onNodeWithText("Translating now").assertExists()
-        removed shouldBe one
+        removed shouldBe listOf(two, one)
     }
 
     @Test

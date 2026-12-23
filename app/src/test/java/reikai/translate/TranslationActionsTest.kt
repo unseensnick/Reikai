@@ -1,13 +1,18 @@
 package reikai.translate
 
+import androidx.compose.material3.SnackbarHostState
 import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.slot
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -15,48 +20,84 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.MergeScope
+import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.interactor.GetNextNovelChapter
 import reikai.domain.novel.interactor.NovelGroupChapters
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.translate.FakeEntryTranslationSettings
+import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.MemoryTranslationCache
+import reikai.domain.translate.NoPendingCarries
+import reikai.domain.translate.RenewedChapter
+import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationSwitch
+import reikai.novel.content.NovelChapterContent
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.presentation.translate.ChapterTranslationVerbs
 import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaQueueSubject
+import reikai.util.mockIoDispatcher
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.repository.MangaRepository
 import kotlin.time.Instant
 
 /** What the details page's and the library's translation actions do with the chapters a user picked, either type. */
 class TranslationActionsTest {
 
-    private val queue = mockk<TranslationQueue>(relaxed = true)
-    private val service = mockk<ChapterTranslationService>(relaxed = true) {
-        every { translates(any()) } answers { NovelTranslation.ofFlags(firstArg()) == true }
-        every { hasEngine } answers { engine != null }
+    // What the app scope's work runs in, so the real service and queue below stand on virtual time
+    private val scope = TestScope()
+
+    /** A storage folder that lists what it was told to delete. */
+    private class Folder : TranslationFilesStub() {
+        val deleted = mutableListOf<TranslatedChapter>()
+        override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
+        override suspend fun delete(chapters: List<TranslatedChapter>) = deleted.addAll(chapters)
     }
-    private val prepared = mockk<PreparedChapters>(relaxed = true)
-    private val setFlags = mockk<SetNovelViewerFlags>(relaxed = true)
-    private val setMangaFlags = mockk<SetMangaViewerFlags>(relaxed = true)
+
+    private object EmptyStore : TranslationQueueStore {
+        override suspend fun load() = emptyList<QueueEntry>()
+        override suspend fun save(entries: List<QueueEntry>) = true
+    }
+
     private var engine: TranslationEngine? = null
     private var backup: TranslationEngine? = null
     private var pageReader: TranslationEngine? = null
-    private val preferences = TranslationPreferences(EmittingPreferenceStore())
+    private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
+        enabled().set(true)
+        targetLanguage().set("en")
+        sourceLanguage().set("ko")
+    }
+    private val cache = MemoryTranslationCache()
+    private val folder = Folder()
+
+    // The chapters whose text or pages a plan went on to read
+    private val planned = mutableListOf<Long>()
+    private val prepared = mockk<PreparedChapters> {
+        coEvery { of(any()) } answers {
+            planned += firstArg<NovelChapter>().id
+            NovelChapterContent("<p>가</p>", isPlainText = false)
+        }
+    }
     private val groupChapters = mockk<GetNextNovelChapter> {
         // Series 2 merged with series 3, as the manga below
         coEvery { groupChapters(any()) } answers {
@@ -82,6 +123,73 @@ class TranslationActionsTest {
     private val copyOnDevice =
         Chapter.create().copy(id = 41, mangaId = 3, url = "/c41", name = "Chapter 41", sourceOrder = 41)
 
+    // Each series as stored, so a switch turned on is read back as the app would
+    private val novelRows = listOf(novelOff, novelOn, novelSibling).associateByTo(mutableMapOf()) { it.id }
+    private val mangaRows = listOf(mangaOff, mangaOn, sibling).associateByTo(mutableMapOf()) { it.id }
+    private val novelRepository = mockk<NovelRepository> {
+        coEvery { getByIds(any()) } answers { firstArg<List<Long>>().mapNotNull(novelRows::get) }
+        coEvery { getById(any()) } answers { novelRows[firstArg()] }
+        coEvery { setViewerFlags(any(), any(), any()) } answers {
+            val row = novelRows.getValue(firstArg())
+            novelRows[row.id] = row.copy(viewerFlags = masked(row.viewerFlags, secondArg(), thirdArg()))
+            true
+        }
+    }
+    private val mangaRepository = mockk<MangaRepository> {
+        coEvery { getMangaByIds(any()) } answers { firstArg<List<Long>>().mapNotNull(mangaRows::get) }
+        coEvery { getMangaById(any()) } answers { mangaRows.getValue(firstArg()) }
+        coEvery { setViewerFlags(any(), any(), any()) } answers {
+            val row = mangaRows.getValue(firstArg())
+            mangaRows[row.id] = row.copy(viewerFlags = masked(row.viewerFlags, secondArg(), thirdArg()))
+            true
+        }
+    }
+
+    private fun masked(flags: Long, set: Long, mask: Long) = (flags and mask.inv()) or (set and mask)
+
+    private val engines = object : EngineSelection {
+        override fun selected() = engine
+
+        override fun backup() = backup
+
+        override fun engine(role: EngineRole) = if (role == EngineRole.IMAGE_READER) pageReader else super.engine(role)
+    }
+
+    private val service = run {
+        val storage = TranslationStorage(cache, folder, NoPendingCarries)
+        val glossary = FakeGlossaryRepository()
+        val settings = FakeEntryTranslationSettings()
+        val seriesSettings = SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions)
+        val translator = ChapterTranslator(scope, storage, glossary, EchoedAnswers { null }, PaidRequests())
+        val names = ChapterNameTranslation(preferences, planning(), seriesSettings, translator, storage)
+        val unidentified = ChapterLanguage { null }
+        ChapterTranslationService(
+            preferences,
+            engines,
+            translator,
+            storage,
+            novelRepository,
+            SeriesLanguage(
+                preferences,
+                seriesSettings,
+                mangaRepository,
+                novelRepository,
+                mockk(),
+                mockk { coEvery { langOf(any()) } returns "ko" },
+                mockk(),
+                unidentified,
+            ),
+            settings,
+            seriesSettings,
+            glossary,
+            unidentified,
+            planning(),
+            names,
+            TranslationRun(scope, translator, storage, names),
+            scope.backgroundScope,
+        )
+    }
+
     private val novels = NovelQueueSubject(
         // Chapter 10 of series 3, which follows its type's default
         chapters = mockk {
@@ -92,13 +200,8 @@ class TranslationActionsTest {
         },
         prepared = prepared,
         service = service,
-        novels = mockk {
-            coEvery { getByIds(any()) } answers
-                { listOf(novelOff, novelOn, novelSibling).filter { it.id in firstArg<List<Long>>() } }
-            coEvery { getById(2) } returns novelOn
-            coEvery { getById(3) } returns novelSibling
-        },
-        setFlags = setFlags,
+        novels = novelRepository,
+        setFlags = SetNovelViewerFlags(novelRepository),
         downloads = mockk {
             // Only chapter 10, and the merged row 40's copy 41, are on the device
             every { downloadedChapterIds(any<Novel>(), any()) } answers
@@ -110,16 +213,14 @@ class TranslationActionsTest {
     )
 
     private val pageTranslator = mockk<MangaPageTranslator> {
-        coEvery { plan(any(), any()) } returns MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+        coEvery { plan(any(), any()) } answers {
+            planned += secondArg<Chapter>().id
+            MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+        }
     }
 
     private val manga = MangaQueueSubject(
-        mangas = mockk {
-            coEvery { getMangaByIds(any()) } answers
-                { listOf(mangaOff, mangaOn, sibling).filter { it.id in firstArg<List<Long>>() } }
-            coEvery { getMangaById(2) } returns mangaOn
-            coEvery { getMangaById(3) } returns sibling
-        },
+        mangas = mangaRepository,
         chapters = mockk {
             coEvery { getChapterById(10) } returns copyOnDevice.copy(id = 10)
             coEvery { getChapterById(40) } returns mergedRow
@@ -133,7 +234,7 @@ class TranslationActionsTest {
         deviceRuns = mockk(),
         translator = pageTranslator,
         preferences = preferences,
-        setFlags = setMangaFlags,
+        setFlags = SetMangaViewerFlags(mangaRepository),
         mergedChapters = mockk {
             coEvery { load(any()) } answers {
                 MergedChapterProvider.Group(
@@ -148,13 +249,23 @@ class TranslationActionsTest {
         mergeManager = mockk(),
     )
 
-    private val engines = object : EngineSelection {
-        override fun selected() = engine
+    // Its job never starts, so what a verb queued stays to be read
+    private val queue = TranslationQueue(
+        listOf(novels, manga),
+        EmptyStore,
+        pausedFlag = MutableStateFlow(false),
+        saveScope = scope.backgroundScope,
+        engines,
+        payees = { null },
+        isOn = { true },
+        settingsVersion = { 0L },
+        parallel = { 1 },
+        startJob = {},
+    )
 
-        override fun backup() = backup
+    private fun queued() = queue.queued.value.map { Queued(it.series, it.chapterId, it.sourceOrder, it.agreed) }
 
-        override fun engine(role: EngineRole) = if (role == EngineRole.IMAGE_READER) pageReader else super.engine(role)
-    }
+    private data class Queued(val series: EntryId, val chapterId: Long, val sourceOrder: Long, val agreed: Payees?)
 
     private fun planning() = TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true))
 
@@ -167,12 +278,13 @@ class TranslationActionsTest {
             every { chargesPerUse } returns charges
             every { this@mockk.name } returns name
             every { cacheKey } returns name
+            coEvery { readiness(any(), any()) } returns Readiness.READY
         }
 
-    private suspend fun switchedOn(type: StoredType, id: Long, times: Int = 1) = when (type) {
-        StoredType.NOVELS -> coVerify(exactly = times) { setFlags.awaitSetTranslation(id, true) }
-        else -> coVerify(exactly = times) { setMangaFlags.awaitSetTranslation(id, true) }
-    }
+    /** Series [id]'s own switch as stored, null while it follows its type's default. */
+    private fun ownSwitch(type: StoredType, id: Long) = TranslationSwitch.ofFlags(
+        if (type == StoredType.NOVELS) novelRows.getValue(id).viewerFlags else mangaRows.getValue(id).viewerFlags,
+    )
 
     // A failure falls through to the backup with no tap, so a backup that charges is named too, beside a main engine
     // that charges, and agreeing to one alone is no consent for both; a page reader is named first, and only for manga
@@ -218,65 +330,93 @@ class TranslationActionsTest {
     @EnumSource(StoredType::class)
     fun `translating a series shown as its original turns its own switch on, and queues each series' chapters`(
         type: StoredType,
-    ) = runTest {
+    ) = scope.runTest {
         val picked = listOf(picked(10, 1), picked(20, 2))
-        val _ = actions().translate(type, picked, members = listOf(1L, 2L), agreed = Payees("Claude"))
+        val added = actions().translate(type, picked, members = listOf(1L, 2L), agreed = Payees("Claude"))
 
-        switchedOn(type, 1)
-        coVerify { queue.enqueue(EntryId.of(type, 1), listOf(10L to 10L), tap = true, agreed = Payees("Claude")) }
-        coVerify { queue.enqueue(EntryId.of(type, 2), listOf(20L to 20L), tap = true, agreed = Payees("Claude")) }
+        ownSwitch(type, 1) shouldBe true
+        queued() shouldBe listOf(
+            Queued(EntryId.of(type, 1), 10, 10, Payees("Claude")),
+            Queued(EntryId.of(type, 2), 20, 20, Payees("Claude")),
+        )
+        added shouldBe 2
     }
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(StoredType::class)
     fun `translating again renews the chapter where it is kept, deleting nothing, and queues it`(type: StoredType) =
-        runTest {
+        scope.runTest {
             val _ = actions().translateAgain(type, listOf(picked(10, 2)), members = listOf(2L), agreed = null)
 
-            coVerify {
-                service.renew(match { it.single().key == ChapterKey(type, 10) && it.single().chapterUrl == "/c10" })
-            }
-            coVerify(exactly = 0) { service.forgetTranslated(any()) }
-            coVerify { queue.enqueue(EntryId.of(type, 2), listOf(10L to 10L), tap = true, agreed = null) }
+            cache.renewed.keys shouldBe setOf(RenewedChapter(type, 2, "/c10", "en"))
+            folder.deleted shouldBe emptyList()
+            queued() shouldBe listOf(Queued(EntryId.of(type, 2), 10, 10, agreed = null))
         }
 
-    // Retranslate this series follows Translate again: every chapter of the series renewed in one call, so under one
-    // mark, and nothing deleted or queued
+    @ParameterizedTest(name = "{0}, again {1}")
+    @CsvSource("NOVELS, true", "NOVELS, false", "MANGA, true", "MANGA, false")
+    fun `a details page's Translate again renews the chapter before queuing it, its Translate only queues it`(
+        type: StoredType,
+        again: Boolean,
+    ) = scope.runTest {
+        mockIoDispatcher(StandardTestDispatcher(testScheduler))
+        try {
+            // Its snackbar never closes, so both of its scopes are ones the test does not wait for
+            val verbs = ChapterTranslationVerbs.of<PickedChapter>(
+                actions(),
+                type,
+                backgroundScope,
+                backgroundScope,
+                SnackbarHostState(),
+                mockk(relaxed = true),
+                clearSelection = {},
+                members = { listOf(2L) },
+                picked = { it },
+                mergeScope = { MergeScope.Source },
+            )
+
+            verbs.translate(listOf(picked(10, 2)), again)
+            runCurrent()
+
+            cache.renewed.keys shouldBe setOf(RenewedChapter(type, 2, "/c10", "en")).filterTo(HashSet()) { again }
+            queued() shouldBe listOf(Queued(EntryId.of(type, 2), 10, 10, agreed = null))
+        } finally {
+            unmockkStatic(Dispatchers::class)
+        }
+    }
+
+    // Retranslate this series follows Translate again: every chapter of the series renewed, nothing deleted or queued
     @ParameterizedTest(name = "{0}")
     @EnumSource(StoredType::class)
-    fun `Retranslate renews every chapter of the series under one mark, deleting nothing`(type: StoredType) = runTest {
-        actions().retranslate(EntryId.of(type, 2))
+    fun `Retranslate renews every chapter of the series, deleting and queuing nothing`(type: StoredType) =
+        scope.runTest {
+            actions().retranslate(EntryId.of(type, 2))
 
-        coVerify(exactly = 1) {
-            service.renew(
-                match { renewed ->
-                    renewed.map { it.key } ==
-                        listOf(ChapterKey(type, 40), ChapterKey(type, 42))
-                },
-            )
+            cache.renewed.keys shouldBe
+                setOf(RenewedChapter(type, 2, "/c40", "en"), RenewedChapter(type, 2, "/c42", "en"))
+            folder.deleted shouldBe emptyList()
+            queued() shouldBe emptyList()
         }
-        coVerify(exactly = 0) { service.forgetTranslated(any()) }
-        coVerify(exactly = 0) { queue.enqueue(any(), any(), any(), any()) }
-    }
 
     // Series 1's own switch is off, 2's on, and 3 follows its type's default; the master switch is the callers'
     @ParameterizedTest(name = "{0}, series {1}, default on {2}: translates {3}")
     @CsvSource(
-        "NOVELS, 1, true, false",
-        "NOVELS, 2, false, true",
-        "NOVELS, 3, true, true",
-        "NOVELS, 3, false, false",
-        "MANGA, 1, true, false",
-        "MANGA, 2, false, true",
-        "MANGA, 3, true, true",
-        "MANGA, 3, false, false",
+        "NOVELS, 1, true, false, true",
+        "NOVELS, 2, false, true, true",
+        "NOVELS, 3, true, true, ",
+        "NOVELS, 3, false, false, true",
+        "MANGA, 1, true, false, true",
+        "MANGA, 2, false, true, true",
+        "MANGA, 3, true, true, ",
+        "MANGA, 3, false, false, true",
     )
     fun `a series translates by its own switch, else its default, and Translate turns on one that would not`(
         type: StoredType,
         seriesId: Long,
         defaultOn: Boolean,
         translates: Boolean,
-    ) = runTest {
+        switchedTo: Boolean?,
+    ) = scope.runTest {
         // The other type's default is the opposite, so a subject reading the wrong one fails
         preferences.translateNovels().set(defaultOn == (type == StoredType.NOVELS))
         preferences.translateMangaPages().set(defaultOn == (type == StoredType.MANGA))
@@ -284,7 +424,8 @@ class TranslationActionsTest {
 
         subject.translates(seriesId) shouldBe translates
         subject.switchOn(listOf(seriesId))
-        switchedOn(type, seriesId, times = if (translates) 0 else 1)
+        // One already translating by its default keeps following it
+        ownSwitch(type, seriesId) shouldBe switchedTo
     }
 
     // Series 1 is shown as its original, series 2 translated, each read as the chapter is saved rather than from what
@@ -309,26 +450,26 @@ class TranslationActionsTest {
         setting: Boolean,
         charges: Boolean,
         queued: Boolean,
-    ) = runTest {
+    ) = scope.runTest {
         preferences.enabled().set(on)
         preferences.translateDownloads().set(setting)
         engine = engine("Engine", charges)
-        val pretranslate = PretranslateDownloads(preferences, planning(), queue, listOf(novels, manga), this)
+        val pretranslate = PretranslateDownloads(preferences, planning(), queue, listOf(novels, manga), scope)
 
         pretranslate.saved(EntryId.of(type, seriesId), chapterId = 10, sourceOrder = 10)
         advanceUntilIdle()
 
-        coVerify(exactly = if (queued) 1 else 0) { queue.enqueue(EntryId.of(type, seriesId), listOf(10L to 10L)) }
+        queued() shouldBe listOf(Queued(EntryId.of(type, seriesId), 10, 10, agreed = null)).filter { queued }
     }
 
     @Test
-    fun `a novel chapter with no engine set up ends its plan before its text is read`() = runTest {
+    fun `a novel chapter with no engine set up ends its plan before its text is read`() = scope.runTest {
         // Series 3 follows its type's default, so it would be held before its engine is looked at
         preferences.translateNovels().set(true)
         val plan = novels.plan(QueueEntry(1, 3, 10, 10, StoredType.NOVELS))
 
         plan shouldBe QueuePlan.Skipped(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
-        coVerify(exactly = 0) { prepared.of(any()) }
+        planned shouldBe emptyList()
     }
 
     // Turning a type's default off holds its queued chapters, as the master switch does, rather than dropping them
@@ -338,25 +479,26 @@ class TranslationActionsTest {
         type: StoredType,
         defaultOn: Boolean,
         held: Boolean,
-    ) = runTest {
+    ) = scope.runTest {
         preferences.translateNovels().set(defaultOn)
         preferences.translateMangaPages().set(defaultOn)
-        coEvery { service.plan(any(), any(), any()) } returns
-            ChapterTranslationService.Planned.Skip(TranslationStatus.Off)
         engine = engine("Free", charges = false)
         val subject = if (type == StoredType.NOVELS) novels else manga
 
         val plan = subject.plan(QueueEntry(1, 3, 10, 10, type))
 
-        plan shouldBe if (held) QueuePlan.Held(HoldReason.OFF) else QueuePlan.Skipped(TranslationStatus.Off)
+        (plan == QueuePlan.Held(HoldReason.OFF)) shouldBe held
+        planned.isEmpty() shouldBe held
     }
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(StoredType::class)
-    fun `deleting a translation takes the chapter off the queue too`(type: StoredType) = runTest {
+    fun `deleting a translation takes the chapter off the queue too`(type: StoredType) = scope.runTest {
+        val _ = actions().translate(type, listOf(picked(10, 2), picked(20, 2)), members = listOf(2L), agreed = null)
+
         val _ = actions().delete(type, listOf(picked(10, 2)))
 
-        coVerify { queue.dequeue(listOf(ChapterKey(type, 10L))) }
+        queued().map { it.chapterId } shouldBe listOf(20L)
     }
 
     /**
@@ -365,73 +507,67 @@ class TranslationActionsTest {
      */
     @ParameterizedTest(name = "{0} in {1} scope")
     @MethodSource("scopes")
-    fun `a merged row is queued as the copy its reader opens`(type: StoredType, scope: MergeScope, queued: Long) =
-        runTest {
-            val _ = actions().translate(type, listOf(picked(40, 2)), listOf(2L, 3L), agreed = null, scope)
+    fun `a merged row is queued as the copy its reader opens`(type: StoredType, merge: MergeScope, queued: Long) =
+        scope.runTest {
+            val _ = actions().translate(type, listOf(picked(40, 2)), listOf(2L, 3L), agreed = null, merge)
 
             val series = if (queued == 41L) 3L else 2L
-            coVerify { queue.enqueue(EntryId.of(type, series), listOf(queued to 40L), tap = true, agreed = null) }
+            queued() shouldBe listOf(Queued(EntryId.of(type, series), queued, 40, agreed = null))
         }
-
-    // How each type's plan shows the chapter it reads: the page translator's plan, or the text it prepares
-    internal enum class CopyCase(val planned: suspend TranslationActionsTest.() -> Unit) {
-        MANGA({
-            val _ = manga.plan(QueueEntry(1, 2, 40, 40, StoredType.MANGA))
-            coVerify { pageTranslator.plan(any(), match { it.id == copyOnDevice.id }) }
-        }),
-        NOVELS({
-            engine = mockk(relaxed = true)
-            val _ = runCatching { novels.plan(QueueEntry(1, 2, 40, 40, StoredType.NOVELS)) }
-            coVerify { prepared.of(match<NovelChapter> { it.id == 41L }) }
-        }),
-    }
 
     /**
      * A row queued before copies were queued, or whose queued copy left the device while another member's stays, is
      * read from the copy on the device, which the reader opens and the translation is kept under.
      */
     @ParameterizedTest(name = "{0}")
-    @EnumSource(CopyCase::class)
-    internal fun `a queued merged row is read from its copy on the device`(case: CopyCase) = runTest {
-        case.planned(this@TranslationActionsTest)
+    @EnumSource(StoredType::class)
+    fun `a queued merged row is read from its copy on the device`(type: StoredType) = scope.runTest {
+        engine = engine("Free", charges = false)
+        val subject = if (type == StoredType.NOVELS) novels else manga
+
+        val _ = subject.plan(QueueEntry(1, 2, 40, 40, type))
+
+        planned shouldBe listOf(41L)
+    }
+
+    /** A verb that reaches what is kept, and the addresses it reached. */
+    internal enum class Verb(val reach: suspend TranslationActionsTest.(StoredType, MergeScope) -> List<String>) {
+        AGAIN({ type, scope ->
+            val _ = actions().translateAgain(type, listOf(picked(40, 2)), listOf(2L, 3L), agreed = null, scope)
+            cache.renewed.keys.map { it.url }
+        }),
+        DELETE({ type, scope ->
+            val _ = actions().delete(type, listOf(picked(40, 2)), scope)
+            folder.deleted.map { it.chapterUrl }
+        }),
     }
 
     /**
      * What is kept may sit under the row or under its copy, so translating again and deleting reach both; a source
      * chip reaches only its own row, never another source's translation.
      */
-    @ParameterizedTest(name = "{0}, again {1}, {2} scope")
+    @ParameterizedTest(name = "{0}, {1}, {2} scope")
     @MethodSource("verbs")
-    fun `translating again or deleting a merged row reaches the copies its scope reaches`(
+    internal fun `translating again or deleting a merged row reaches the copies its scope reaches`(
         type: StoredType,
-        again: Boolean,
-        scope: MergeScope,
-        reaches: List<Long>,
-    ) = runTest {
-        val reached = slot<List<TranslatedChapter>>()
-        coEvery { service.renew(capture(reached)) } returns Unit
-        coEvery { service.forgetTranslated(capture(reached)) } returns true
-
-        val picked = listOf(picked(40, 2))
-        val _ = if (again) {
-            actions().translateAgain(type, picked, listOf(2L, 3L), agreed = null, scope)
-        } else {
-            actions().delete(type, picked, scope)
-        }
-
-        reached.captured.map { it.key.chapterId } shouldBe reaches
+        verb: Verb,
+        merge: MergeScope,
+        reaches: List<String>,
+    ) = scope.runTest {
+        verb.reach(this@TranslationActionsTest, type, merge) shouldBe reaches
     }
 
     // Novels only: manga offers its chapters on the device alone, so has no online half to count
     @Test
-    fun `a merged novel series counts its one unified list, not every source's copy`() = runTest {
+    fun `a merged novel series counts its one unified list, not every source's copy`() = scope.runTest {
         val shown = listOf(chapter(10, 1), chapter(11, 1))
         coEvery { groupChapters.groupChapters(1) } returns
             NovelGroupChapters(chapters = shown, pooledChapters = shown + listOf(chapter(20, 2), chapter(21, 2)))
 
         val split = actions().chapters(StoredType.NOVELS, listOf(1L))
 
-        (split.downloaded.map { it.id } to split.notDownloaded.map { it.id }) shouldBe (listOf(10L) to listOf(11L))
+        split.downloaded.map { it.id } shouldBe listOf(10L)
+        split.notDownloaded.map { it.id } shouldBe listOf(11L)
     }
 
     private fun chapter(id: Long, novelId: Long) = NovelChapter(
@@ -448,10 +584,10 @@ class TranslationActionsTest {
 
         @JvmStatic
         fun verbs() = StoredType.entries.flatMap { type ->
-            listOf(true, false).flatMap { again ->
+            Verb.entries.flatMap { verb ->
                 listOf(
-                    Arguments.of(type, again, MergeScope.Group, listOf(40L, 41L)),
-                    Arguments.of(type, again, MergeScope.Source, listOf(40L)),
+                    Arguments.of(type, verb, MergeScope.Group, listOf("/c40", "/c41")),
+                    Arguments.of(type, verb, MergeScope.Source, listOf("/c40")),
                 )
             }
         }

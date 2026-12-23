@@ -191,13 +191,21 @@ class EpubWriterTest {
 
     @ParameterizedTest(name = "translated by {0}")
     @ValueSource(strings = ["DeepL + Google Translate", ""])
-    fun `each engine is a translator and the book is marked machine-translated, an original carrying neither`(
+    fun `each engine known once the chapters are written is a translator, an original carrying none and no mark`(
         engines: String,
     ) = runTest {
         val translators = engines.split(" + ").filter(String::isNotEmpty)
+        // As an export learns them: only from the chapter each translated
+        val answered = mutableListOf<String>()
+        val chapters = listOf(
+            chapter("Chapter 1", "c1") {
+                answered += translators
+                "<p>One</p>"
+            },
+        )
 
-        val opf = written(book = book.copy(translatedBy = { translators })).getValue("OEBPS/content.opf")
-            .toString(Charsets.UTF_8)
+        val opf = written(book = book.copy(chapters = chapters, translatedBy = { answered.toList() }))
+            .getValue("OEBPS/content.opf").toString(Charsets.UTF_8)
 
         val named = Regex("""<dc:contributor id="([^"]+)">([^<]+)</dc:contributor>""").findAll(opf)
             .filter { """refines="#${it.groupValues[1]}" property="role" scheme="marc:relators">trl<""" in opf }
