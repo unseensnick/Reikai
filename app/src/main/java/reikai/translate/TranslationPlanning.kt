@@ -100,6 +100,16 @@ class TranslationPlanning(
             else -> EngineRole.TEXT_WITH_BACKUP + EngineRole.IMAGE_READER
         }
 
+        /**
+         * Whether a series of [type] is translated by an engine that reads its prompt and names what it meets: the text
+         * engine, its backup, or for a manga a page reader that translates as it reads. One the phone's detector leads
+         * only transcribes.
+         */
+        fun readsPrompt(type: StoredType): Boolean {
+            val reader = (manga.reader as? PageReaderSetup.Engine)?.takeIf { type == StoredType.MANGA && !it.leads }
+            return listOfNotNull(engine, backup, reader?.selected).any { it.engine.takesPrompt }
+        }
+
         /** Whether a request may go to an engine off the phone, which the pacing settings then apply to. */
         val paced: Boolean get() = EngineRole.entries.any { engineFor(it)?.engine?.isOffline == false }
 

@@ -61,7 +61,9 @@ class SpellAsModel(
     fun save(entry: EntryId, spelling: String, name: GlossaryName?, target: String) {
         appScope.launch {
             val held = glossary.terms(entry.storedType, entry.rawId).firstOrNull { it.source == spelling }
-            val term = GlossaryTerm(spelling, target, name?.kind.orEmpty(), uses = name?.uses).savedOver(held)
+            // A name whose spellings share no use still takes this one everywhere, or it would never apply
+            val uses = name?.uses?.takeIf { it != 0 }
+            val term = GlossaryTerm(spelling, target, name?.kind.orEmpty(), uses = uses).savedOver(held)
             // Picked by hand, so a learned spelling saved as it was is kept as the user's
             glossary.put(entry.storedType, entry.rawId, if (term.learned) term.copy(locked = true) else term)
         }
