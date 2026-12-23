@@ -620,6 +620,18 @@ class ChapterTranslatorTest {
         engine.requests.shouldBeEmpty()
     }
 
+    // Read from what is kept alone (an export), a chapter whose old text cannot be read fails rather than show originals
+    // over what it held
+    @Test
+    fun `a chapter translated again whose file cannot be read fails when read from what is kept`() = runTest {
+        files.unreadable = true
+        val _ = storage.renew(listOf(chapter), "en") {}
+
+        val result = translator().translate(spec(), TranslationCaller(Consent.KeptOnly) { true })
+
+        (result as Original).error shouldBe TranslationResult.ErrorCode.STORAGE_FAILED
+    }
+
     // What it held before is shown wherever it was kept: answered by the backup engine, or under a key from before keys
     // were made from what is sent, as a chapter not opened since the upgrade holds it
     @ParameterizedTest(name = "{0}")

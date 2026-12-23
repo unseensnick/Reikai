@@ -253,7 +253,7 @@ class MangaReaderPagesTest {
             coEvery { keptPage(any(), any()) } answers {
                 kept[secondArg<MangaPart>().index]?.let(KeptPage::of) ?: KeptPage.None
             }
-            coEvery { previousPage(any(), any()) } returns null
+            coEvery { previousPage(any(), any()) } returns KeptPage.None
             coEvery { part(any(), any(), any(), any(), any()) } answers {
                 partsMade += secondArg<Int>()
                 MangaPart(secondArg(), "k", "r", 1000, 1400, read = arg(3))

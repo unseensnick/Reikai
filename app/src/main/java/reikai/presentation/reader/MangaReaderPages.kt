@@ -374,7 +374,7 @@ class MangaReaderPages(
             if (kept == KeptPage.None &&
                 current()
             ) {
-                translator.previousPage(plan, part)?.let { show(id, part.index, it) }
+                translator.previousPage(plan, part).fold({ show(id, part.index, it) }, {}, {})
             }
             kept.fold(
                 kept = { if (current()) drawn(id, part.index, it) },

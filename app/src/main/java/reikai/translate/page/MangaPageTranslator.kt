@@ -439,11 +439,11 @@ class MangaPageTranslator(
      * [part] as its chapter kept it before Translate again marked it, null where it is not marked or kept nothing: shown
      * until the page is drawn anew, never counted as kept.
      */
-    internal suspend fun previous(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): ByteArray? =
+    internal suspend fun previous(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): KeptPage =
         session.previousPage(run.chapter, run.to, part.index, part.key, part.legacyKey)
 
     /** [previous] in the session now, for a reader serving kept pages. */
-    suspend fun previousPage(run: Plan.Run, part: MangaPart): ByteArray? = previous(run, part, storage.session())
+    suspend fun previousPage(run: Plan.Run, part: MangaPart): KeptPage = previous(run, part, storage.session())
 
     internal suspend fun read(
         run: Plan.Run,

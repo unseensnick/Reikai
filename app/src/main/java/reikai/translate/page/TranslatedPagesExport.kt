@@ -80,14 +80,14 @@ class TranslatedPagesExport(
                 pages.forEachIndexed { at, page ->
                     val original = loader.bytesOf(page)
                     val part = parts[page.index]
-                    val kept = run?.let { r -> part?.let { translator.kept(r, it, session) } }
-                    // Given Translate again, a page not drawn anew yet goes as its chapter held it before
-                    val before = if (kept == KeptPage.None && run != null && part != null) {
+                    val found = run?.let { r -> part?.let { translator.kept(r, it, session) } }
+                    // Given Translate again, a page not drawn anew yet goes as its chapter held it before, by the same rules
+                    val kept = if (found == KeptPage.None && run != null && part != null) {
                         translator.previous(run, part, session)
                     } else {
-                        null
+                        found
                     }
-                    val image = before ?: exported(kept, original)
+                    val image = exported(kept, original)
                     if (image !== original) {
                         translated++
                     } else if (kept?.fold({ true }, { false }, { false }) == true) {

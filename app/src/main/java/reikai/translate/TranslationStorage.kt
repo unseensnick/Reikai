@@ -214,23 +214,27 @@ class TranslationStorage(
          * What [chapter] held of [keys] before Translate again marked it in [to], cache and file, empty where it is not
          * marked: shown until each is answered anew, never counted as answered, so a failing engine leaves it readable.
          */
-        suspend fun previous(keys: Collection<String>, chapter: TranslatedChapter, to: String): Map<String, String> {
+        suspend fun previous(keys: Collection<String>, chapter: TranslatedChapter, to: String): Map<String, String>? {
             if (renewal(chapter, to) == null) return emptyMap()
-            return cache.get(keys) + files.read(chapter, to).orEmpty().filterKeys { it in keys }
+            // Null while its file cannot be read, so nothing paid for passes for missing
+            val file = files.read(chapter, to) ?: return null
+            return cache.get(keys) + file.filterKeys { it in keys }
         }
 
-        /** Page [index] as [chapter] kept it before Translate again marked it in [to], as [previous] reads a line. */
+        /**
+         * Page [index] as [chapter] kept it before Translate again marked it in [to], as [previous] reads a line: none where
+         * it is not marked or kept none, unknown where the folder cannot tell, empty bytes for a page left as it was.
+         */
         suspend fun previousPage(
             chapter: TranslatedChapter,
             to: String,
             index: Int,
             key: String,
             legacy: String?,
-        ): ByteArray? {
-            if (renewal(chapter, to) == null) return null
-            val bytes = { page: KeptPage -> page.fold({ it }, { null }, { null }) }
-            return bytes(files.readPage(chapter, to, index, key))
-                ?: legacy?.let { bytes(files.readPage(chapter, to, index, it)) }
+        ): KeptPage {
+            if (renewal(chapter, to) == null) return KeptPage.None
+            val page = files.readPage(chapter, to, index, key)
+            return if (page == KeptPage.None && legacy != null) files.readPage(chapter, to, index, legacy) else page
         }
 
         /** Stores [entries] no chapter owns (a title), dropped after Clear translations; false when dropped. */

@@ -457,6 +457,13 @@ class ChapterTranslator(
     ): ChapterTranslationResult {
         if (!caller.canTranslate) {
             val stored = Stored(spec, other).also { it.load() }
+            // Shown from what is kept alone, a chapter whose old text cannot be read fails rather than show its originals
+            if (stored.previousUnreadable) {
+                return stored.original(
+                    ChapterTranslationResult.Reason.ENGINE_FAILED,
+                    TranslationResult.ErrorCode.STORAGE_FAILED,
+                )
+            }
             if (stored.unfiled.isNotEmpty()) stored.session.write(spec.chapter, spec.to, stored.unfiled, spec.stamp)
             return if (stored.whole()) {
                 ChapterTranslationResult.Translated(stored.byText(), stored.answeredBy())
@@ -585,6 +592,10 @@ class ChapterTranslator(
         // What the chapter held before Translate again, by text, shown where nothing answers it anew
         private var previous: Map<String, String> = emptyMap()
 
+        /** Given Translate again, whether its file could not be read, so what it held before cannot be told. */
+        var previousUnreadable = false
+            private set
+
         /** Units the cache holds that the file did not, or that no read of the file showed. */
         var unfiled: Map<String, String> = emptyMap()
             private set
@@ -645,6 +656,8 @@ class ChapterTranslator(
             // Given Translate again, what it held before is shown until each line is answered anew, never counted as answered
             // under the other engine's keys too, and under a key from before keys were made from what is sent
             val before = session.previous(byKey.keys + byOtherKey.keys + legacyKeys.keys, spec.chapter, spec.to)
+            previousUnreadable = before == null
+            if (before == null) return
             val now = before +
                 legacyKeys.mapNotNull { (old, key) -> before[old]?.takeIf { key !in before }?.let { key to it } }
             previous = (other?.let { answers(now, byOtherKey, it) }.orEmpty() + answers(now, byKey, spec))

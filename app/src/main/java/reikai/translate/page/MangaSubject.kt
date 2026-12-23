@@ -130,7 +130,9 @@ internal class MangaSubject(
     override suspend fun kept(part: MangaPart): PartResult? {
         val kept = pages.kept(run, part, session())
         // Given Translate again, the page it held before is shown until it is drawn anew, and counts as no page kept
-        if (kept == KeptPage.None) pages.previous(run, part, session())?.let { shown(part.index, it) }
+        if (kept == KeptPage.None) {
+            pages.previous(run, part, session()).fold({ if (it.isNotEmpty()) shown(part.index, it) }, {}, {})
+        }
         return kept.fold(
             kept = { bytes ->
                 shown(part.index, bytes)
