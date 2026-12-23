@@ -89,7 +89,7 @@ class Lettering(private val measure: Measure, private val captionMeasure: Measur
                 75.0,
             )
         }
-        val placed = plans.indices.map { i -> place(plans[i], shared[i], typical, letters, page) }
+        val placed = plans.indices.map { i -> onPage(place(plans[i], shared[i], typical, letters, page), page) }
         // Two regions on the art laid onto each other are one caption's lines the read gave apart: lettered as one
         collision(plans.map { it.letter }, placed)?.let { (a, b) ->
             val one = Letters.merged(inReadingOrder(a, b), a.caption || b.caption)
@@ -155,6 +155,16 @@ class Lettering(private val measure: Measure, private val captionMeasure: Measur
         }.sorted()
         val dark = under.isNotEmpty() && under[under.size / 2] < DARK_GROUND
         return if (dark) lines.map { it.copy(light = true) } else lines
+    }
+
+    // A caption's area, and one let out for a word too long for it, can run past the page's edge: the lines move in
+    // together by what the furthest runs over
+    private fun onPage(lines: List<LetterLine>, page: Page): List<LetterLine> {
+        if (lines.isEmpty()) return lines
+        fun over(from: Double, to: Double, end: Int) = if (from < 0) from else maxOf(0.0, minOf(from, to - end))
+        val dx = over(lines.minOf { it.mid - width(it) / 2 }, lines.maxOf { it.mid + width(it) / 2 }, page.width)
+        val dy = over(lines.minOf { it.top }, lines.maxOf { it.top + it.size * LINE_HEIGHT }, page.height)
+        return if (dx == 0.0 && dy == 0.0) lines else lines.map { it.copy(mid = it.mid - dx, top = it.top - dy) }
     }
 
     /** Where one letter may go, and the largest size that fits there. */
@@ -354,8 +364,9 @@ class Lettering(private val measure: Measure, private val captionMeasure: Measur
         var size = (minOf(fit.toDouble(), limit(l, typical)).toInt() downTo SIZE_MIN)
             .firstOrNull { layout(l, it, plan.area, plan.centreY, cap) != null } ?: return floor(plan, page)
         var lines = layout(l, size, plan.area, plan.centreY, cap)!!
-        // Smaller while the lines would land on another region's text (a caption across this bubble's edge)
-        while (l.bubble != 0 && hits(lines, l, letters) && size > HIT_MIN) {
+        // Smaller while the lines would land on another region's text (a caption across this bubble's edge); one lettered
+        // on its own box, for want of room in its share of the bubble, gives way to the bubble's other text too
+        while (l.bubble != 0 && hits(lines, l, letters, within = plan.area.onArt) && size > HIT_MIN) {
             layout(l, size - 1, plan.area, plan.centreY, cap)?.let { lines = it }
             size--
         }
@@ -465,14 +476,20 @@ class Lettering(private val measure: Measure, private val captionMeasure: Measur
 
     private fun width(line: LetterLine) = widthOf(line.text, line.size, line.caption)
 
-    private fun hits(lines: List<LetterLine>, l: Letter, letters: List<Letter>): Boolean = lines.any { line ->
+    // Whether [lines] land on another region's text, one in [l]'s own bubble counted only where asked [within] it
+    private fun hits(
+        lines: List<LetterLine>,
+        l: Letter,
+        letters: List<Letter>,
+        within: Boolean,
+    ): Boolean = lines.any { line ->
         val w = width(line)
         val left = line.mid - w / 2
         val right = line.mid + w / 2
         val bottom = line.top + line.size * LINE_HEIGHT
         letters.any { o ->
             val b = o.textBox
-            o !== l && o.bubble != l.bubble &&
+            o !== l && (within || o.bubble != l.bubble) &&
                 left < b.right + HIT_MARGIN && right > b.left - HIT_MARGIN &&
                 line.top < b.bottom + HIT_MARGIN && bottom > b.top - HIT_MARGIN
         }

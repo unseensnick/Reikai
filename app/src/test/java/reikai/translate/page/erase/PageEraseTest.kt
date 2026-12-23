@@ -227,6 +227,40 @@ class PageEraseTest {
         result.letters.single { it.from == listOf(0) }.lettering shouldBe lettered
     }
 
+    // The original first, then the neighbour's
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "a repeat of its own words, 父さんはもう, 行くぞ, Father said we have to leave now, We have to leave now, Father said",
+        "said on the page too, 父さんがもう行くぞって, もう行くぞ, Father said we have to leave now, We have to leave now, Father said we have to leave now",
+        "its original unknown, '', もう行くぞ, Father said we have to leave now, We have to leave now, Father said we have to leave now",
+        "the neighbour's unknown, 父さんはもう, '', Father said we have to leave now, We have to leave now, Father said we have to leave now",
+        "written without spaces, 退こう, もう行くぞ, 我们撤退吧必须马上离开这里, 必须马上离开这里, 我们撤退吧",
+        "seven characters, 退こう, もう行くぞ, 我们撤退吧必须马上离开它, 必须马上离开它, 我们撤退吧",
+        "six characters, 退こう, もう行くぞ, 我们撤退吧必须马上离开, 必须马上离开, 我们撤退吧必须马上离开",
+        "a short line without spaces, 退こう, もう行くぞ, 我们必须马上离开, 马上离开, 我们必须马上离开",
+        "Thai, 退こう, もう行くぞ, พ่อบอกว่าเราต้องไปเดี๋ยวนี้, เราต้องไปเดี๋ยวนี้, พ่อบอกว่า",
+    )
+    fun `a neighbour's line is cut from a region's end only where the page does not say it there`(
+        case: String,
+        original: String,
+        neighbours: String,
+        english: String,
+        neighbour: String,
+        lettered: String,
+    ) {
+        val gray = IntArray(width * height) { if (text(it % width, it / width)) 20 else 245 }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> shape { _, _ -> false } }
+
+        val result = erase.run(
+            listOf(
+                EraseRegion(Box(462, 450, 538, 550), original, english),
+                EraseRegion(Box(100, 100, 150, 150), neighbours, neighbour),
+            ),
+        )
+
+        result.letters.single { it.from == listOf(0) }.lettering shouldBe lettered
+    }
+
     @Test
     fun `a bubble's outline stays under a caption cleaned after it, whatever was cleaned before`() {
         val gray = IntArray(width * height) { if (ring(it % width, it / width)) 20 else 245 }

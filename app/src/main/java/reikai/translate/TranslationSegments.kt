@@ -80,7 +80,7 @@ class TranslationSegments private constructor(
         private val untouched = setOf("style", "script", "pre", "textarea", "code", "noscript")
         private val formatting = setOf("b", "strong", "i", "em", "u", "s", "a", "small", "mark", "sup", "sub")
         private val WORD_JOINER = Char(0x2060)
-        private val UNSPACED = setOf("ja", "zh", "th", "lo", "km", "my")
+        internal val UNSPACED = setOf("ja", "zh", "th", "lo", "km", "my")
 
         /** Whether [language] separates words with spaces, so a word's edges can be matched. */
         fun isSpaced(language: String): Boolean = language.substringBefore('-') !in UNSPACED

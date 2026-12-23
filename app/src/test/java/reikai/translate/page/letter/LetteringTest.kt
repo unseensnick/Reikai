@@ -72,6 +72,62 @@ class LetteringTest {
         lines.joinToString(" ") { it.text } shouldBe "Hello there"
     }
 
+    // A page 400 square; the box is the original's, against an edge of it
+    @ParameterizedTest(name = "{0}, bubble {1}")
+    @CsvSource(
+        "a tall column at the left, 0, 2, 100, 22, 300, Everyone run away from here right now",
+        "a tall column at the right, 0, 378, 100, 398, 300, Everyone run away from here right now",
+        "a long word at the left, 0, 2, 100, 22, 120, Uncharacteristically",
+        "a long word at the bottom, 0, 100, 385, 140, 399, Uncharacteristically unbelievable nonsense everywhere",
+        "a bubble with no room, 1, 2, 100, 22, 300, Everyone run away from here right now",
+        "a long word at the top of one, 1, 100, 1, 140, 11, Uncharacteristically unbelievable nonsense everywhere",
+    )
+    fun `lettering on its original's own box stays on the page`(
+        case: String,
+        bubble: Int,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+        english: String,
+    ) {
+        val box = Box(left, top, right, bottom)
+        val letter = Letter(english, box, (left + right) / 2.0, (top + bottom) / 2.0, bubble, 0, 20.0)
+
+        val lines = lay(listOf(letter))
+
+        lines.joinToString(" ") { it.text } shouldBe english
+        lines.filter {
+            val half = it.text.length * it.size * 0.25
+            it.mid - half < 0 || it.mid + half > size || it.top < 0 || it.top + it.size * Lettering.LINE_HEIGHT > size
+        } shouldBe emptyList()
+    }
+
+    /** Both in one bubble whose shape leaves neither room, so each is lettered on its own box. */
+    @Test
+    fun `a bubble's line lettered on its own box shrinks off its neighbour in the bubble`() {
+        val line = Letter("Hello there", Box(100, 180, 200, 220), 150.0, 200.0, 1, 0, 30.0)
+        val beside = Letter("Hi", Box(202, 180, 222, 220), 212.0, 200.0, 1, 0, 20.0)
+
+        val lines = lay(listOf(line, beside)).filter { it.text != "Hi" }
+
+        lines.joinToString(" ") { it.text } shouldBe "Hello there"
+        lines.filter { it.mid + it.text.length * it.size * 0.25 > 202 - Lettering.HIT_MARGIN } shouldBe emptyList()
+    }
+
+    // On a page with no bubble's shape on it
+    private fun lay(letters: List<Letter>) =
+        lettering.lay(
+            letters,
+            IntArray(size * size),
+            BooleanArray(size * size),
+            IntArray(size * size) {
+                255
+            },
+            size,
+            size,
+        )
+
     // Two parts of one caption on the art laid onto each other, one upright and one lying: lettered as one, in the
     // reading order every stage takes (Box.inReadingOrder): columns right to left as half of them stand upright, so
     // the lying part, further right, goes first though it starts lower
