@@ -56,7 +56,7 @@ class MangaSubjectTest {
     private val files = object : TranslationFilesStub() {
         override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) = kept
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
-        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
         override suspend fun writePage(
             chapter: TranslatedChapter,
             to: String,

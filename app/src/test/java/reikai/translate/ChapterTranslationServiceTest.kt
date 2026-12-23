@@ -136,9 +136,10 @@ class ChapterTranslationServiceTest {
         // A folder gone since (the storage location changed, or deleted in a file manager): it reads as empty, keeps
         // nothing written, and cannot tell what it kept
         var lost = false
-        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) {
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>): Boolean {
             written += entries
             if (!lost) filed[chapter.chapterId] = filed[chapter.chapterId].orEmpty() + entries.keys
+            return true
         }
         override suspend fun delete(chapters: List<TranslatedChapter>): Boolean {
             deleted += chapters.map { it.chapterId }

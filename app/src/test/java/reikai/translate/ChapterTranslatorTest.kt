@@ -105,10 +105,11 @@ class ChapterTranslatorTest {
         // Held open, a job's closing write keeps it in its last step, where a caller may still reach it
         var writing: CompletableDeferred<Unit>? = null
 
-        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) {
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>): Boolean {
             writing?.await()
             writes++
             stored.putAll(entries)
+            return true
         }
 
         var clearing: CompletableDeferred<Unit>? = null

@@ -14,6 +14,7 @@ import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
+import reikai.domain.translate.RenewedChapter
 import reikai.domain.translate.TranslationFilesStub
 
 class TranslationStorageTest {
@@ -31,9 +32,10 @@ class TranslationStorageTest {
     private val files = object : TranslationFilesStub() {
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
 
-        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) {
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>): Boolean {
             writing.await()
             written += chapter
+            return true
         }
 
         override suspend fun move(moves: List<Pair<TranslatedChapter, TranslatedChapter>>): Boolean {
@@ -330,5 +332,29 @@ class TranslationStorageTest {
 
         (before to storage.session().get(listOf("old"), chapter, "en")) shouldBe
             (mapOf("old" to "Old") to emptyMap<String, String>())
+    }
+
+    // A full disk or a failed write leaves the file's old entries: the chapter keeps its mark through its finish, or they
+    // would beat the answers paid since once the mark ended
+    @ParameterizedTest(name = "file written {0}: still marked {1}")
+    @CsvSource("true, false", "false, true")
+    fun `a chapter translated again keeps its mark while its units file cannot take what was paid`(
+        landed: Boolean,
+        marked: Boolean,
+    ) = runTest {
+        val cache = MemoryTranslationCache()
+        val files = object : TranslationFilesStub() {
+            override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+
+            override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = landed
+        }
+        val storage = TranslationStorage(cache, files, NoPendingCarries)
+        val _ = storage.renew(listOf(chapter), "en") {}
+        val stamp = storage.planStamp()
+
+        storage.session().write(chapter, "en", mapOf("k" to "New"), stamp)
+        val _ = storage.session().finish(chapter, "en", null, stamp)
+
+        (cache.renewal(RenewedChapter(StoredType.MANGA, 1, "/c", "en")) != null) shouldBe marked
     }
 }

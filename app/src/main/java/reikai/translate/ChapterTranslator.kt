@@ -89,8 +89,8 @@ interface TranslationFiles {
     /** [chapter]'s stored units in [to], by cache key; null when the folder cannot be read, so what it holds is unknown. */
     suspend fun read(chapter: TranslatedChapter, to: String): Map<String, String>?
 
-    /** Merges [entries] into [chapter]'s file in [to]. */
-    suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>)
+    /** Merges [entries] into [chapter]'s file in [to]; true once the file holds them, false when it could not take them. */
+    suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>): Boolean
 
     /** A manga chapter's processed page [index] whose pixels [key] decided, in [to]. */
     suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage

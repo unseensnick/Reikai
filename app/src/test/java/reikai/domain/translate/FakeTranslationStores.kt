@@ -159,7 +159,7 @@ class FakeEpochFiles : TranslationFilesStub() {
 
     override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
 
-    override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+    override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
 
     override suspend fun readEpochs(series: TranslatedSeries) = if (series in kept) kept[series] else SeriesEpochs()
 

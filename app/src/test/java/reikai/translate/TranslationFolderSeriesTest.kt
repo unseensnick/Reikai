@@ -306,9 +306,10 @@ class TranslationFolderSeriesTest {
         val events = mutableListOf<String>()
         val files = object : TranslationFilesStub() {
             override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
-            override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) {
+            override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>): Boolean {
                 writing.await()
                 events += "written"
+                return true
             }
             override suspend fun delete(chapters: List<TranslatedChapter>): Boolean {
                 events += "deleted"

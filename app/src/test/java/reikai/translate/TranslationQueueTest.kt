@@ -100,7 +100,7 @@ class TranslationQueueTest {
 
     private class Folder : TranslationFilesStub() {
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
-        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
     }
 
     private class Saved : TranslationQueueStore {

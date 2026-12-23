@@ -46,6 +46,9 @@ class TranslationStorage(
     // address, by its owner and chapter address
     private val forgotten = ConcurrentHashMap<Any, Long>()
 
+    // Chapters whose units file could not take what a run filed: a Translate again mark of theirs outlasts their finish
+    private val unfiled: MutableSet<ChapterKey> = ConcurrentHashMap.newKeySet()
+
     fun session() = current
 
     /**
@@ -272,8 +275,14 @@ class TranslationStorage(
         suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>, stamp: Long) =
             writing.withLock {
                 if (isCurrent(chapter, stamp)) {
-                    files.write(chapter, to, entries)
-                    keepRenewed(chapter, entries.keys.map { FILED + it })
+                    // Filed only once the file holds them, and the mark kept while it does not, or the file's old entries
+                    // would beat the answers paid since once the mark ended
+                    if (files.write(chapter, to, entries)) {
+                        unfiled -= chapter.key
+                        keepRenewed(chapter, entries.keys.map { FILED + it })
+                    } else {
+                        unfiled += chapter.key
+                    }
                 }
             }
 
@@ -284,7 +293,9 @@ class TranslationStorage(
         suspend fun finish(chapter: TranslatedChapter, to: String, name: String?, stamp: Long): Boolean =
             writing.withLock {
                 isCurrent(chapter, stamp) &&
-                    files.finish(chapter, to, name).also { cache.endRenewal(chapter.renewedIn(to)) }
+                    files.finish(chapter, to, name).also {
+                        if (chapter.key !in unfiled) cache.endRenewal(chapter.renewedIn(to))
+                    }
             }
 
         /**

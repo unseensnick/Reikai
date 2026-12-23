@@ -91,15 +91,15 @@ class TranslationFolder(
     override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = locked(
         chapter.owner,
     ) {
-        val dir = seriesDir(chapter.owner, make = true).dir ?: return@locked
+        val dir = seriesDir(chapter.owner, make = true).dir ?: return@locked false
         val name = fileName(chapter, to)
         // A file there but unreadable is left whole: merged into nothing, it would replace every unit paid for
-        val earlier = readFile(dir, name) ?: return@locked
+        val earlier = readFile(dir, name) ?: return@locked false
         val merged = earlier + entries
-        if (merged == earlier) return@locked
+        if (merged == earlier) return@locked true
         // A failure leaves the cache holding the units; only the durable copy is missing
         val bytes = json.encodeToString(ChapterFile.serializer(), ChapterFile(merged)).toByteArray()
-        val _ = replaceListed(dir, name, bytes, "A chapter's translation")
+        replaceListed(dir, name, bytes, "A chapter's translation")
     }
 
     override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =

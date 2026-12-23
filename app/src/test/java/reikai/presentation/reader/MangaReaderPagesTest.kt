@@ -117,7 +117,7 @@ class MangaReaderPagesTest {
         val finished = mutableListOf<String?>()
         private val recorded = mutableSetOf<Long>()
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
-        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = Unit
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
 
         // As the folder does, a chapter already recorded is not recorded again
         override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean {
