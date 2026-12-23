@@ -8,10 +8,10 @@ import org.jsoup.parser.Parser
  */
 object TagMarkup {
 
-    /** A numbered tag's name (`b1`), the grammar every reader of the tags shares. */
-    const val NAME = "[a-z]+\\d+"
+    private const val NAME = "[a-z]+(\\d+)"
 
-    private val tag = Regex("<(/?)($NAME)>")
+    /** A numbered tag, the one grammar every reader of the tags shares: whether it closes, its name, its number. */
+    val tag = Regex("<(/?)($NAME)>")
     private val htmlTag = Regex("<span data-t=\"($NAME)\">|</span>")
 
     /** For DeepL's XML tag handling: the tags as they are, which are valid element names. */
@@ -37,26 +37,21 @@ object TagMarkup {
         return unescaped(tagged)
     }
 
-    private fun escaped(unit: String, tagAs: (MatchResult) -> String): String {
+    /** [unit] with the text between its tags put through [transform], each tag kept, or written by [tagAs]. */
+    fun mapText(unit: String, tagAs: (MatchResult) -> String = { it.value }, transform: (String) -> String): String {
         val out = StringBuilder()
         var from = 0
         for (m in tag.findAll(unit)) {
-            out.append(escape(unit.substring(from, m.range.first))).append(tagAs(m))
+            out.append(transform(unit.substring(from, m.range.first))).append(tagAs(m))
             from = m.range.last + 1
         }
-        return out.append(escape(unit.substring(from))).toString()
+        return out.append(transform(unit.substring(from))).toString()
     }
+
+    private fun escaped(unit: String, tagAs: (MatchResult) -> String) = mapText(unit, tagAs, ::escape)
 
     private fun escape(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
     /** Entities decoded, the kernel's tags kept: a decoded `&lt;b1&gt;` would read as a tag, so it is unescaped piecewise. */
-    private fun unescaped(answer: String): String {
-        val out = StringBuilder()
-        var from = 0
-        for (m in tag.findAll(answer)) {
-            out.append(Parser.unescapeEntities(answer.substring(from, m.range.first), false)).append(m.value)
-            from = m.range.last + 1
-        }
-        return out.append(Parser.unescapeEntities(answer.substring(from), false)).toString()
-    }
+    private fun unescaped(answer: String) = mapText(answer) { Parser.unescapeEntities(it, false) }
 }

@@ -2,6 +2,7 @@ package reikai.translate
 
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
 import org.jsoup.Jsoup
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -164,6 +165,35 @@ class TranslationSegmentsTest {
     fun `a stretch left untranslated carries no mark`() {
         segments("<p>가</p><p>나</p>").rebuild(mapOf("가" to "A"), "en").html shouldBe
             "<p><span data-rk-src=\"0\">A</span></p><p>나</p>"
+    }
+
+    // As a line in a foreign script, a symbol run or a paragraph already in the reading language comes back
+    @Test
+    fun `a stretch answered with its own words is left as it was, with no mark and no original`() {
+        val rebuilt = segments("<p><i>가</i></p><p>나</p>").rebuild(mapOf("가" to "가", "나" to "B"), "en")
+
+        (rebuilt.html to rebuilt.originals) shouldBe
+            ("<p><i>가</i></p><p><span data-rk-src=\"0\">B</span></p>" to listOf("나"))
+    }
+
+    // A chapter with no tags of its own is cut into paragraphs at blank lines, which would leave half with no original
+    @ParameterizedTest(name = "asked {0}")
+    @CsvSource("with its tags", "plain")
+    fun `a blank line inside an answer does not cut its stretch`(asked: String) {
+        val answer = if (asked == "plain") "가 나" to "A\n \nB" else "<b1>가</b1> 나" to "<b1>A</b1>\n\nB"
+
+        segments("<b>가</b> 나").rebuild(mapOf(answer), "en").html shouldNotContain "\n"
+    }
+
+    @ParameterizedTest(name = "{0} answered of three equal paragraphs: {1}")
+    @CsvSource("가;나;다, true", "가;나, true", "가, false", "'', false")
+    fun `a chapter is mostly translated while under half its text is left as it was`(
+        answered: String,
+        mostly: Boolean,
+    ) {
+        val answers = answered.split(";").associateWith { "A" }
+
+        segments("<p>가</p><p>나</p><p>다</p><p>***</p>").rebuild(answers, "en").isMostlyTranslated shouldBe mostly
     }
 
     @Test
