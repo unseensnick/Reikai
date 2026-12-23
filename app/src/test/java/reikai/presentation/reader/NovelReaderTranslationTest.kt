@@ -135,12 +135,24 @@ class NovelReaderTranslationTest {
         }
 
     /** A folder that could not be read may hold the whole chapter, so Retry on it reads again and agrees to pay nothing. */
-    @ParameterizedTest(name = "{0}: Retry may pay {1}")
-    @CsvSource("STORAGE_FAILED, false", "NETWORK_ERROR, true")
-    fun `Retry on a folder that could not be read is no tap to pay`(error: ErrorCode, mayPay: Boolean) =
+    @ParameterizedTest(name = "{0}, mostly shown in {1}: Retry may pay {2}")
+    @CsvSource(
+        nullValues = ["null"],
+        value = [
+            "STORAGE_FAILED, null, false",
+            "STORAGE_FAILED, en, false",
+            "NETWORK_ERROR, null, true",
+            "NETWORK_ERROR, en, true",
+        ],
+    )
+    fun `Retry on a folder that could not be read is no tap to pay`(
+        error: ErrorCode,
+        mostlyIn: String?,
+        mayPay: Boolean,
+    ) =
         readerTest { harness ->
             val translation = Scripted(payees = Payees("Claude")) { _, _, _ ->
-                TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED, error)
+                TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED, error, mostlyIn)
             }
             harness.translation = translation
             val novel = harness.novel(harness.source("src"))
@@ -267,6 +279,28 @@ class NovelReaderTranslationTest {
             else -> "translated".takeIf { status is TranslationStatus.Translated }
         }
         Triple(translation.engine.requests, translation.dropped, shown) shouldBe Triple(sent, dropped, line)
+    }
+
+    @Test
+    fun `a chapter planned before Translate again sends nothing until it is planned anew`() = readerTest { harness ->
+        val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+        harness.translation = translation
+        val novel = harness.novel(harness.source("src"))
+        val chapter = harness.chapter(novel, 1.0)
+        val model = harness.open(novel, chapter.id)
+        advanceUntilIdle()
+        val planning = CompletableDeferred<Unit>().also { translation.planning = it }
+        model.retryTranslation()
+        advanceUntilIdle()
+
+        translation.renew(chapter.id)
+        planning.complete(Unit)
+        advanceUntilIdle()
+        val late = translation.engine.requests
+        translation.announce(chapter.id)
+        advanceUntilIdle()
+
+        Triple(late, translation.engine.requests, translation.dropped) shouldBe Triple(0, 3, 0)
     }
 
     /** A key typed mid-read stops the paid run; the reader plans again only for a change that reaches its novel. */

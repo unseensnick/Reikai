@@ -30,6 +30,7 @@ import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
 import reikai.translate.TranslationProgress
 import reikai.translate.TranslationRun
+import reikai.translate.TranslationStatus
 import reikai.translate.chapterResultOf
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.Spending
@@ -82,16 +83,33 @@ class StoredNovelTranslation(scope: CoroutineScope, private val counted: Counted
             "en",
             chunkSize = 1,
         ).stamped(storage.planStamp())
+        planning?.await()
         val run = runs.run(
             NovelSubject(RunPlan(spec, inReadingLanguage = true, namesApart = false, key = "plan${chapter.id}")),
             TranslationCaller(consent, wanted),
         )
         val result = chapterResultOf(run.parts.values, expected = 1)
-        return NovelChapterTranslation.Translation(
-            prepared,
-            TranslationPlanning.statusOf(result, "ko", "en", rewrite = false),
-        )
+        val status = TranslationPlanning.statusOf(result, "ko", "en", rewrite = false)
+        shown[chapter.id] = status
+        return NovelChapterTranslation.Translation(prepared, status)
     }
+
+    /** Awaited by a plan already stamped, as the rest of it reads the chapter. */
+    var planning: CompletableDeferred<Unit>? = null
+
+    /** How each chapter last came back, by its id. */
+    val shown = mutableMapOf<Long, TranslationStatus>()
+
+    /** Translate again's mark on [chapterId], before an open reader is told ([announce]). */
+    suspend fun renew(chapterId: Long) {
+        val chapter = keyed(chapterId)
+        storage.renew(listOf(chapter), "en") {
+            runs.stop { it.key == chapter.key }
+            translator.stop { it.key == chapter.key }
+        }
+    }
+
+    suspend fun announce(chapterId: Long) = replans.emit(Replan.Ended(setOf<ChapterKey>(keyed(chapterId).key)))
 
     private fun keyed(chapterId: Long) =
         TranslatedSeries.novel(1, "src", "/n").chapter(chapterId, "Chapter", "/c$chapterId")
@@ -107,7 +125,7 @@ class StoredNovelTranslation(scope: CoroutineScope, private val counted: Counted
             runs.stop { it.key == chapter.key }
             translator.stop { it.key == chapter.key }
         }
-        replans.emit(Replan.Ended(setOf<ChapterKey>(chapter.key)))
+        announce(chapterId)
     }
 
     class Engine(

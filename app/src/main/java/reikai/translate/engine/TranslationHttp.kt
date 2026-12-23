@@ -96,7 +96,8 @@ class TranslationHttp(
             // A server asking for longer than a minute will not clear by the next try: failing now spares the wait
             if (attempt >= RETRIES || (code != 429 && code < 500) || (asked != null && asked > MAX_RETRY_AFTER)) {
                 // Cut to length only once clean, or a key across the cut would leave its start
-                val reason = serverMessage(body)?.let { engine.withoutTyped(startOf(it)) }?.take(MESSAGE_LENGTH)
+                val reason = serverMessage(body)?.let { engine.withoutTyped(startOf(it)).ifBlank { TOO_LONG } }
+                    ?.take(MESSAGE_LENGTH)
                 throw TranslationFailure(listOfNotNull("HTTP $code", reason).joinToString(": "), error)
             }
             delay(maxOf(BACKOFF * (1 shl attempt), asked ?: Duration.ZERO))
@@ -123,6 +124,9 @@ class TranslationHttp(
 
         // Of a message to clean, which is searched for every typed word, however long a page the server answered with
         private const val CLEANED_LENGTH = 4_000
+
+        // For one with no space before that cut, which may all be a key
+        private const val TOO_LONG = "The server's message is too long to show"
         private val BACKOFF = 1_000.milliseconds
 
         /**

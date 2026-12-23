@@ -375,6 +375,10 @@ class TranslationPlanning(
             TranslationResult.ErrorCode.STORAGE_FAILED,
         )
 
+        /** Whether [status] is [FOLDER_UNREADABLE], whatever part of the chapter it shows translated. */
+        fun isFolderUnreadable(status: TranslationStatus?) = status is TranslationStatus.Original &&
+            status.copy(mostlyIn = null) == FOLDER_UNREADABLE
+
         /**
          * Whether a tap that [agreed] to the engines it was asked about may pay for [billing] ([Global.billing]'s
          * names): every engine billed is one agreed to, so a tap agreeing to more covers a plan that uses fewer (a

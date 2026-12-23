@@ -63,6 +63,9 @@ private val JSON_WORDS = setOf("true", "false", "null")
 private val LIKE_A_KEY = Regex("""[^\p{L}\p{M}'’]|.{16}""")
 private val MARKS_AROUND = Regex("""^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$""")
 
+// What a sign directly before it marks as a value: pass=secret, "pass":"secret". A colon and a space is a sentence's
+private val AFTER_SIGN = Regex("""(?:=\s*|:)["']?([^\s=;,:&"'<>()\[\]{}]+)""")
+
 // Not inside another word; the letter an encoded or escaped character ends in (%2F, \n) belongs to no word
 private const val WORD_START = """(?:(?<![\p{L}\p{N}])|(?<=%[0-9A-Fa-f]{2})|(?<=\\[nrt]))"""
 private const val WORD_END = """(?![\p{L}\p{N}])"""
@@ -118,7 +121,8 @@ private fun keysIn(value: String): List<String> = listOf(value, decoded(value)).
     // Split at spaces alone too, or a key holding one of the other breaks would pass as two words
     val keys = (words + text.split(' ', '\n', '\t')).map { it.replace(MARKS_AROUND, "") }
         .filter(LIKE_A_KEY::containsMatchIn)
-    listOf(text.trim()) + if (words.size <= FEW_WORDS) words else keys
+    val valued = AFTER_SIGN.findAll(text).map { it.groupValues[1] }
+    listOf(text.trim()) + valued + if (words.size <= FEW_WORDS) words else keys
 }
 
 private fun decoded(part: String) =

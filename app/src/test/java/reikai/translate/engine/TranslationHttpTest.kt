@@ -272,6 +272,12 @@ class TranslationHttpTest {
         "'\"Sign every call with abcdefghijklmnop now\"', abcdefghijklmnop is refused, … is refused",
         "'\"Sign every call with abcdefghijklmno now\"', abcdefghijklmno is refused, abcdefghijklmno is refused",
         "'\"हिन्दी में साफ़ अनुवाद दो\"', हिन्दी में, हिन्दी में",
+        "'\"user=bob&pass=hushword&mode=fast\"', bob and hushword is refused, … and … is refused",
+        "'\"send the call with pass = hushword please\"', hushword is refused, … is refused",
+        "'\"send the call as user:bob pass:hushword\"', hushword is refused, … is refused",
+        "'\"{\\\"pass\\\":\\\"hushword\\\",\\\"mode\\\":\\\"fast\\\",\\\"user\\\":\\\"bob\\\"}\"', " +
+            "hushword is refused, … is refused",
+        "'\"Rules: translate every line and keep names\"', It does not translate, It does not translate",
         "9041, 9041 is refused, … is refused",
         "904, 904 is refused, 904 is refused",
         "'[-90.41]', -90.41 is refused, … is refused",
@@ -305,6 +311,14 @@ class TranslationHttpTest {
 
         failure shouldNotContain "sk"
         failure shouldNotContain "tail"
+    }
+
+    // Its cut falls inside one word that may be a key, so no part of it can be shown
+    @Test
+    fun `a long message with no space in it is named, never quoted or left empty`() = runTest {
+        val engine = libreAnswering("https://mt.example", 400, "{" + "y".repeat(5_000))
+
+        failureOf(engine) shouldBe "HTTP 400: The server's message is too long to show"
     }
 
     private suspend fun failureOf(engine: TranslationEngine) =

@@ -506,10 +506,15 @@ class ReadAloudSession(
                     // Its limit began as the chapter before was spoken; the one waiting now gets a fetch of its own
                     null
                 }
-                if (text != null && prefetched == chapterId) return text
+                // Fetched before the tap that lets it be translated, it is read again
+                if (text != null && prefetched == chapterId && !asked.reopens(chapterId, text.translation)) return text
             }
             // A chapter's stored translation is read; an engine that charges translates nothing not asked for
-            return textLoader.load(row, ownMode.await(), consent = consent(chapterId), fetchWithin = FETCH_TIMEOUT)
+            suspend fun read() =
+                textLoader.load(row, ownMode.await(), consent = consent(chapterId), fetchWithin = FETCH_TIMEOUT)
+            // Cleared as it was translated, it is translated once more where nothing charges or a tap came since, rather
+            // than spoken as its original
+            return read().let { if (asked.reopens(chapterId, it.translation)) read() else it }
         }
 
         /** History and the reading log for the time heard since the last write, kept through a process kill. */

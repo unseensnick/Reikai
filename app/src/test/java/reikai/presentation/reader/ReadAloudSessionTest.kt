@@ -5,6 +5,7 @@ package reikai.presentation.reader
 import androidx.lifecycle.SavedStateHandle
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
@@ -914,7 +915,11 @@ class ReadAloudSessionTest {
             consents += chapter.id to consent
             return NovelChapterTranslation.Translation(
                 prepared,
-                TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED),
+                if (consent == Consent.KeptOnly) {
+                    TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
+                } else {
+                    TranslationStatus.Translated("Paid", "ko", "en")
+                },
             )
         }
     }
@@ -944,6 +949,70 @@ class ReadAloudSessionTest {
         repeat(paragraphs.size) { finishParagraph(harness) }
 
         translation.consents.filter { it.first == next }.map { it.second != Consent.KeptOnly } shouldBe listOf(queued)
+    }
+
+    // Fetched as its original while the chapter before was spoken, then the tap: its text is read again, not asked about
+    @Test
+    fun `a chapter read ahead before a tap queued it is translated when read aloud comes to it`() =
+        sessionTest { harness ->
+            val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+            harness.translation = translation
+            val paragraphs = (1..6).map { "Line $it" }
+            val reading = reading(harness, paragraphs = paragraphs)
+            closeReader(harness, reading)
+            val next = reading.chapters[1].id
+            repeat(paragraphs.size - 1) { finishParagraph(harness) }
+
+            harness.translationQueue.enqueue(
+                EntryId.Novel(reading.novel),
+                listOf(next to 2L),
+                tap = true,
+                agreed = translation.payees,
+            )
+            harness.engines.last().finishLast(true)
+            advanceTimeBy(1.minutes)
+
+            Triple(harness.notification.last?.asking, translation.engine.requests, translation.dropped) shouldBe
+                Triple(null, 3, 0)
+        }
+
+    // Nothing is charged, so there is nothing to ask before translating it again
+    @ParameterizedTest(name = "cleared as it is {0}")
+    @ValueSource(strings = ["read ahead", "read at Translate"])
+    fun `a chapter whose free translation is cleared part way is translated again, not spoken as its original`(
+        during: String,
+    ) = sessionTest { harness ->
+        val ahead = during == "read ahead"
+        val translation = StoredNovelTranslation(this, harness.translationStorage, charges = !ahead)
+        harness.translation = translation
+        val paragraphs = (1..6).map { "Line $it" }
+        // Long enough that the chapter after it is not read ahead beside it, whose requests would be held instead
+        val second = (1..6).joinToString("") { "<p>Part $it</p>" }
+        val reading = reading(harness, paragraphs = paragraphs, secondChapter = second)
+        val next = reading.chapters[1].id
+        closeReader(harness, reading)
+        if (ahead) {
+            // What the reader warmed of it is cleared, so read aloud asks for it itself
+            val _ = harness.translationStorage.storage.clear()
+            translation.engine.holds = translation.engine.requests + 2
+            repeat(paragraphs.size - 1) { finishParagraph(harness) }
+        } else {
+            repeat(paragraphs.size - 1) { finishParagraph(harness) }
+            harness.engines.last().finishLast(true)
+            advanceTimeBy(1.minutes)
+            translation.picked = StoredNovelTranslation.Engine(false, "Free", "free").apply { holds = 2 }
+            harness.notification.onTranslate()
+            runCurrent()
+        }
+
+        translation.delete("Clear", next)
+        translation.picked.gate.complete(Unit)
+        advanceTimeBy(1.minutes)
+        if (ahead) harness.engines.last().finishLast(true)
+        advanceTimeBy(1.minutes)
+
+        translation.shown[next].shouldBeInstanceOf<TranslationStatus.Translated>()
+        harness.notification.last?.asking shouldBe null
     }
 
     // A free engine slower than a fetch is given, or a queued paid chapter, would else be cut off part way

@@ -39,6 +39,13 @@ class AskedChapters(
     fun mayTranslate(chapterId: Long, needed: Payees?) = TranslationPlanning.covers(standing(chapterId), needed) ||
         TranslationPlanning.covers(queued.value[ChapterKey(type, chapterId)], needed)
 
+    /**
+     * Whether [chapterId], shown as [status], is to be read again by itself: it only waits for Translate, and may be sent
+     * now, as a tap came since or nothing charges.
+     */
+    fun reopens(chapterId: Long, status: TranslationStatus) =
+        status.waitsForTranslate && mayTranslate(chapterId, payees())
+
     /** The moment a run about to be planned is bound to, for its [consent]. */
     fun now(): Long = deletions.now()
 

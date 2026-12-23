@@ -73,12 +73,24 @@ class TranslationActionsTest {
         val deleted = mutableListOf<TranslatedChapter>()
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
-        override suspend fun delete(chapters: List<TranslatedChapter>) = deleted.addAll(chapters)
+        override suspend fun delete(chapters: List<TranslatedChapter>): Boolean {
+            onDelete()
+            return deleted.addAll(chapters)
+        }
+
+        override suspend fun clearAll(): Boolean {
+            onDelete()
+            return true
+        }
+
+        var onDelete: () -> Unit = {}
     }
 
-    private object EmptyStore : TranslationQueueStore {
+    private class Store : TranslationQueueStore {
+        var saved = emptyList<QueueEntry>()
+        var works = true
         override suspend fun load() = emptyList<QueueEntry>()
-        override suspend fun save(entries: List<QueueEntry>) = true
+        override suspend fun save(entries: List<QueueEntry>) = works.also { if (it) saved = entries }
     }
 
     private var engine: TranslationEngine? = null
@@ -263,9 +275,10 @@ class TranslationActionsTest {
     )
 
     // Its job never starts, so what a verb queued stays to be read
+    private val store = Store()
     private val queue = TranslationQueue(
         listOf(novels, manga),
-        EmptyStore,
+        store,
         pausedFlag = MutableStateFlow(false),
         saveScope = scope.backgroundScope,
         engines,
@@ -413,6 +426,36 @@ class TranslationActionsTest {
             queued() shouldBe listOf(Queued(EntryId.Novel(2), 10, 10, agreed = null))
             cache.rows shouldBe emptyMap()
         }
+
+    // The queue is saved first, or an app killed in between would start with the taps and nothing left to show for them
+    @ParameterizedTest(name = "{0} of {1}, the queue saved {2}")
+    @CsvSource(
+        "Clear, NOVELS, true",
+        "Clear, MANGA, true",
+        "Clear, NOVELS, false",
+        "Clear, MANGA, false",
+        "Delete, NOVELS, true",
+        "Delete, MANGA, true",
+        "Delete, NOVELS, false",
+        "Delete, MANGA, false",
+    )
+    fun `a translation is deleted only once the queue is saved without the taps it ends`(
+        verb: String,
+        type: StoredType,
+        saves: Boolean,
+    ) = scope.runTest {
+        val _ = actions().translate(type, listOf(picked(10, 2)), listOf(2L), Payees("Claude"))
+        runCurrent()
+        store.works = saves
+        val clearedAt = mutableListOf<List<String?>>()
+        folder.onDelete = { clearedAt += store.saved.map { it.asked } }
+
+        val done = if (verb == "Clear") actions().clear() else actions().delete(type, listOf(picked(10, 2)))
+
+        done shouldBe saves
+        val savedThen = if (verb == "Clear") listOf(null) else emptyList()
+        clearedAt shouldBe listOf(savedThen).filter { saves }
+    }
 
     // Retranslate this series follows Translate again: every chapter of the series renewed, nothing deleted or queued
     @ParameterizedTest(name = "{0}")

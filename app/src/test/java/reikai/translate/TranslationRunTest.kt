@@ -184,7 +184,21 @@ class TranslationRunTest {
     }
 
     private val engine = Engine()
-    private val cache = MemoryTranslationCache()
+    private val rows = MemoryTranslationCache()
+
+    // Holds Translate again and Delete translation part way, as a slow storage folder does
+    private var ending: CompletableDeferred<Unit>? = null
+    private val cache = object : TranslationCacheRepository by rows {
+        override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) {
+            ending?.await()
+            rows.renew(chapters, at)
+        }
+
+        override suspend fun forget(keys: Collection<String>, chapters: Collection<CachedChapter>) {
+            ending?.await()
+            rows.forget(keys, chapters)
+        }
+    }
 
     // The parts kept by any run, as a manga page's file is
     private val stored = mutableSetOf<String>()
@@ -477,6 +491,51 @@ class TranslationRunTest {
 
         fresh.await().parts["a"] shouldBe PartResult.Whole(mapOf("a-1" to "EN a-1", "a-2" to "EN a-2"), engine.name)
     }
+
+    // Planned before Translate again or Delete translation, its answers are kept nowhere, so it asks for none, and a run
+    // planned since, under the same key, pays for each of its two parts once
+    @ParameterizedTest(name = "{0}, begun {1}")
+    @CsvSource(
+        "Translate again, before the next run",
+        "Translate again, beside the next run",
+        "Translate again, while it is under way",
+        "Delete, before the next run",
+        "Delete, beside the next run",
+        "Delete, while it is under way",
+    )
+    fun `a run planned before its translation ended, but begun after, pays for nothing`(verb: String, begun: String) =
+        runTest {
+            val runs = runs()
+            val late = Subject(listOf("a", "b"), stamp = storage.planStamp())
+            val held = CompletableDeferred<Unit>()
+            if (begun == "while it is under way") ending = held
+            val verbRun = launch {
+                val stop = { runs.stop { it.key == chapter.key } }
+                if (verb == "Delete") {
+                    val _ = storage.forget(listOf(chapter), stop = stop)
+                } else {
+                    storage.renew(listOf(chapter), "en", stop)
+                }
+            }
+            runCurrent()
+            val lateRun = suspend { runs.run(late, always).parts.values.map { (it as? PartResult.Partial)?.reason } }
+            val stopped = async { if (begun == "beside the next run") null else lateRun() }
+            runCurrent()
+            held.complete(Unit)
+            verbRun.join()
+
+            engine.gate = CompletableDeferred()
+            val next = Subject(listOf("a", "b"), stamp = storage.planStamp())
+            val fresh = async { runs.run(next, always) }
+            runCurrent()
+            val beside = async { if (begun == "beside the next run") lateRun() else null }
+            runCurrent()
+            engine.gate?.complete(Unit)
+
+            (stopped.await() ?: beside.await()) shouldBe listOf(Reason.STOPPED, Reason.STOPPED)
+            fresh.await().parts.values.all { it is PartResult.Whole } shouldBe true
+            (engine.requests.size to rows.rows.size) shouldBe (2 to 4)
+        }
 
     @Test
     fun `a chapter renewed mid-run reads no further part, though its caller still wants it`() = runTest {

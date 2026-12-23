@@ -911,6 +911,29 @@ class MangaReaderPagesTest {
             scope.cancel()
         }
 
+    // The tap stands, so the pages are asked for once the chapter is planned anew, each paid page kept
+    @Test
+    fun `a run planned before Translate again sends nothing until the chapter is planned anew`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translation = pages(translator(run.copy(payees = chargingPayees)), scope)
+        val chapter = chapter(pages = 4)
+        val loaded = chapter.state
+        chapter.state = ReaderChapter.State.Loading
+        translation.ask(7)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        storage.renew(listOf(chapterKey), "en") { runs.stop { true } }
+        chapter.state = loaded
+        advanceUntilIdle()
+        val late = readAgain.size
+        changes.emit(Replan.Ended(setOf(chapterKey.key)))
+        advanceUntilIdle()
+
+        Triple(late, readAgain.size, folder.pagesKept) shouldBe Triple(0, 4, 4)
+        scope.cancel()
+    }
+
     // The later tap's pages wait for the models, not kept yet, as the run of the tap before it ends
     @Test
     fun `a run ending after another tap leaves that tap to translate the chapter once the models land`() = runTest {

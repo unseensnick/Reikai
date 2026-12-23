@@ -307,7 +307,7 @@ class MangaReaderPages(
     fun retry(chapterId: Long) = synchronized(images) {
         val planned = (plans.value[chapterId] as? MangaPageTranslator.Plan.Skip)?.status
         val chapter = followed[chapterId]
-        if (chapter != null && (failures.value[chapterId] ?: planned) == TranslationPlanning.FOLDER_UNREADABLE) {
+        if (chapter != null && TranslationPlanning.isFolderUnreadable(failures.value[chapterId] ?: planned)) {
             rerun(chapterId, chapter.first, chapter.second, Pages.KEEP)
         } else {
             ask(chapterId)
@@ -649,7 +649,7 @@ class MangaReaderPages(
         val status = TranslationPlanning.statusOf(result, plan.shownFrom, plan.to, plan.mode == PageMode.OVERLAID)
         // Asked of no engine, a page that failed leaves the chapter waiting for Translate
         val failedUnasked = !mayPay && status is TranslationStatus.Original &&
-            status.reason == TranslationStatus.Reason.ENGINE_FAILED && status != TranslationPlanning.FOLDER_UNREADABLE
+            status.reason == TranslationStatus.Reason.ENGINE_FAILED && !TranslationPlanning.isFolderUnreadable(status)
         if (status is TranslationStatus.Original && status.reason in SHOWN_FAILED && !failedUnasked && current()) {
             failures.update { if (id in it) it else it + (id to status) }
         }

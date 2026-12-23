@@ -152,6 +152,9 @@ class TranslationQueue(
     private var unsaved: List<QueueEntry>? = null
     private var saver: Job? = null
 
+    // Held by each save from what it reads to its end, so none lands after a newer one
+    private val saving = Mutex()
+
     // Every chapter once, in queuing order; written only under [lock], and every list below is a view of it
     private val entries = MutableStateFlow<Map<ChapterKey, QueueEntry>>(emptyMap())
 
@@ -520,24 +523,35 @@ class TranslationQueue(
     }
 
     private suspend fun saveLatest() {
-        while (true) {
-            val latest = lock.withLock {
-                val next = unsaved
-                unsaved = null
-                if (next == null) saver = null
-                next
-            } ?: return
-            var wait = SAVE_RETRY_FIRST
-            while (!store.save(latest)) {
-                notSaved.value = true
+        var wait = SAVE_RETRY_FIRST
+        while (lock.withLock { (unsaved != null).also { if (!it) saver = null } }) {
+            if (saving.withLock { trySave() }) {
+                wait = SAVE_RETRY_FIRST
+            } else {
                 delay(wait)
                 wait = minOf(wait * 2, SAVE_RETRY_MOST)
-                // An edit meanwhile saves its own newer queue
-                if (lock.withLock { unsaved } != null) break
             }
-            if (lock.withLock { unsaved } == null) notSaved.value = false
         }
     }
+
+    // Under [saving]: one try at the queue as it is now, which stays unsaved until one lands
+    private suspend fun trySave(): Boolean {
+        val latest = lock.withLock { unsaved } ?: return true
+        val saved = store.save(latest)
+        lock.withLock {
+            if (saved && unsaved === latest) unsaved = null
+            notSaved.value = !saved
+        }
+        return saved
+    }
+
+    /**
+     * Saves the queue now, for a verb about to delete what its taps paid for: a tap read back after the app is killed
+     * would pay with no new one. Where it cannot be written (a full disk) the saved queue is dropped instead, so a
+     * kill before a later save loses the list rather than charges. False when neither could be done.
+     */
+    suspend fun saveNow(): Boolean =
+        saving.withLock { trySave() || store.save(emptyList()) } && lock.withLock { loaded }
 
     // A file that could not be read is read again at the next edit; the edits made meanwhile win over it and are saved
     // with it once it is read

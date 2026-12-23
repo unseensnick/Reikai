@@ -145,7 +145,6 @@ import reikai.translate.TranslationQueue
 import reikai.translate.TranslationStatus
 import reikai.translate.engine.logTranslationFailure
 import reikai.translate.isReplaceable
-import reikai.translate.waitsForTranslate
 import reikai.util.runCatchingCancellable
 import reikai.util.snapshotOnChange
 import tachiyomi.core.common.i18n.stringResource
@@ -382,7 +381,7 @@ class NovelReaderViewModel(
      *  Through [reloadChapter], since a seamless crossing leaves the pending open on the chapter it left. A storage
      *  folder that could not be read may hold it all, so that Retry reads it again and agrees to pay for nothing. */
     fun retryTranslation() {
-        if (chapter.value?.translation != TranslationPlanning.FOLDER_UNREADABLE) askedChapters.ask(currentChapterId)
+        if (!TranslationPlanning.isFolderUnreadable(chapter.value?.translation)) askedChapters.ask(currentChapterId)
         reloadChapter(fromSource = false)
     }
 
@@ -1293,8 +1292,7 @@ class NovelReaderViewModel(
 
     // Not a model not ready: one landing since re-prepared it ([chapterChanges]), and one that cannot arrive (offline,
     // Wi-Fi only on mobile data) would reload the reader at every seam for nothing
-    private fun reopens(chapterId: Long, translation: TranslationStatus) = translation.waitsForTranslate &&
-        askedChapters.mayTranslate(chapterId, chapterTranslation.payees)
+    private fun reopens(chapterId: Long, translation: TranslationStatus) = askedChapters.reopens(chapterId, translation)
 
     private fun goTo(chapterId: Long, markDepartedRead: Boolean = false) {
         viewModelScope.launchIO {

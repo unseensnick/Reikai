@@ -240,11 +240,21 @@ class TranslationRun(
     }
 
     // Under [jobs]: the runs of each plan, by key, and those [stop] ended, which a plan made after it never joins
-    private class Running(val chapter: TranslatedChapter) {
+    private class Running(val chapter: TranslatedChapter, val stamp: Long) {
         var runs = 0
     }
     private val running = mutableMapOf<String, Running>()
     private val stopped = mutableSetOf<Running>()
+
+    // One planned before what ended its chapter's translation is over too, though it began after [stop]
+    private fun isOver(running: Running) = running in stopped || storage.isEnded(running.chapter, running.stamp)
+
+    // A run already over goes apart, or the next one of the same plan key would be over with it
+    private fun enter(plan: RunPlan) = synchronized(jobs) {
+        val own = Running(plan.text.chapter, plan.text.stamp)
+        val shared = if (isOver(own)) own else running.getOrPut(plan.key) { own }
+        shared.also { it.runs++ }
+    }
 
     /**
      * Stops every run begun before of each chapter [reaches], as its translation is renewed or deleted, so a manga page
@@ -277,7 +287,7 @@ class TranslationRun(
         // Taken before the work, so a Clear translations during it drops the record with the rest
         val session = storage.session()
         val owner = Any()
-        val runningAs = synchronized(jobs) { running.getOrPut(plan.key) { Running(chapter) }.also { it.runs++ } }
+        val runningAs = enter(plan)
         tallies.update { it + (chapter.key to it[chapter.key].orEmpty() + Tally(owner, 0, subject.partCount)) }
         val results = ConcurrentHashMap<String, PartResult>()
         val seen = AtomicInteger()
@@ -405,7 +415,7 @@ class TranslationRun(
             return work(
                 subject,
                 group,
-                SpendGate({ caller.wanted() && synchronized(jobs) { runningAs !in stopped } }, keptOnly = true) {
+                SpendGate({ caller.wanted() && synchronized(jobs) { !isOver(runningAs) } }, keptOnly = true) {
                     false
                 },
                 caller,
@@ -420,7 +430,7 @@ class TranslationRun(
         lateinit var started: Set<String>
         val own = synchronized(jobs) {
             // Stopped, it starts no part, or a run planned since would join one that can only end
-            if (runningAs in stopped) return group.map { PartResult.Partial(emptyMap(), Reason.STOPPED) }
+            if (isOver(runningAs)) return group.map { PartResult.Partial(emptyMap(), Reason.STOPPED) }
             val session = storage.session()
             val fresh = keys.filter { jobs[it]?.session !== session }.associateWith { PartJob(session) }
             jobs += fresh
@@ -522,7 +532,7 @@ class TranslationRun(
     ): Boolean {
         while (true) {
             val (callers, joins) = synchronized(jobs) {
-                val callers = if (runningAs in stopped) emptyList() else own.values.flatMap { it.callers }
+                val callers = if (isOver(runningAs)) emptyList() else own.values.flatMap { it.callers }
                 callers to own.values.sumOf { it.joins }
             }
             if (callers.any(test)) return true

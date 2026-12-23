@@ -481,7 +481,7 @@ class ChapterTranslator(
         val key = spec.keyWith(other)
         val job = synchronized(jobs) {
             val session = storage.session()
-            val joined = jobs[key]?.takeIf { it.session === session }
+            val joined = jobs[key]?.takeIf { it.session === session && !isOver(it) }
                 ?: Job(spec, other, key, session).also {
                     jobs[key] = it
                     start(it)
@@ -510,6 +510,9 @@ class ChapterTranslator(
         }
     }
 
+    // Stopped, or planned before what ended its chapter's translation though it began after, so nothing it is sent is kept
+    private fun isOver(job: Job) = job.stopped || storage.isEnded(job.spec.chapter, job.spec.stamp)
+
     private fun leave(job: Job) = synchronized(jobs) { if (jobs[job.key] === job) jobs -= job.key }
 
     /**
@@ -520,7 +523,7 @@ class ChapterTranslator(
     private fun anyCaller(job: Job, test: (TranslationCaller) -> Boolean): Boolean {
         while (true) {
             val (callers, joins) = synchronized(jobs) { job.callers.toList() to job.joins }
-            if (!job.stopped && callers.any(test)) return true
+            if (!isOver(job) && callers.any(test)) return true
             if (synchronized(jobs) { (job.joins == joins).also { if (it) leave(job) } }) return false
         }
     }
@@ -563,7 +566,7 @@ class ChapterTranslator(
                 val request = Chunk(job, chunk, stored, storage.session(), fresh)
                 // Each request's answers are stored as it lands, so a failure, a stop or a cancel keeps what was paid for
                 val ended = request.send()
-                if (job.stopped) {
+                if (isOver(job)) {
                     return stored.original(ChapterTranslationResult.Reason.STOPPED)
                 }
                 done += chunk.count(stored::has)
