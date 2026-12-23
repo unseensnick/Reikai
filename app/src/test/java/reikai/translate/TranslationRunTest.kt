@@ -24,6 +24,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
+import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.FakeEntryTranslationSettings
@@ -31,6 +32,7 @@ import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
+import reikai.domain.translate.RenewedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
@@ -298,6 +300,22 @@ class TranslationRunTest {
         runCurrent()
 
         announced shouldBe listOf(chapter.key, chapter.key)
+    }
+
+    // A rewrite or a cleaned scanlation records nothing finished, but made whole it ends its Translate again mark, or its
+    // earlier paid rewrites would be asked again for good
+    @Test
+    fun `a chapter in the reading language made whole again ends its Translate again mark`() = runTest {
+        val runs = runs()
+        val _ = storage.renew(listOf(chapter), "en") {}
+
+        val _ = runs.run(Subject(listOf("a"), inReadingLanguage = true), always)
+        runCurrent()
+
+        cache.renewal(
+            RenewedChapter(chapter.series.storedType, chapter.series.rawId, chapter.chapterUrl, "en"),
+        ) shouldBe
+            null
     }
 
     // Delete translation or Translate again renews a chapter's epochs while its run is under way

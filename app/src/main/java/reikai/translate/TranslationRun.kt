@@ -358,9 +358,13 @@ class TranslationRun(
                 }
             }
         }
-        val finished = !plan.inReadingLanguage && seen.get() == subject.partCount &&
-            results.values.all { it is PartResult.Whole }
-        if (!finished) return RunResult(results, name = null)
+        val whole = seen.get() == subject.partCount && results.values.all { it is PartResult.Whole }
+        // A chapter in the reading language (a rewrite, a cleaned scanlation) records nothing finished, but made whole it
+        // ends a Translate again mark all the same, or its earlier paid rewrites would be asked again
+        if (whole && plan.inReadingLanguage && session.endRenewal(chapter, plan.text.to, plan.text.stamp)) {
+            finishes.update { it + (chapter.key to (it[chapter.key] ?: 0) + 1) }
+        }
+        if (!whole || plan.inReadingLanguage) return RunResult(results, name = null)
         val name = nameOf(plan, results.values, caller)
         // Announced only when new, or a reader drawing a finished chapter again would announce it again, and again
         if (session.finish(chapter, plan.text.to, name, plan.text.stamp)) {

@@ -302,6 +302,10 @@ class TranslationStorage(
                 endRenewal(chapter, to) || changed
             }
 
+        /** [finish] for a chapter in the reading language, which records nothing: its Translate again mark alone ends. */
+        suspend fun endRenewal(chapter: TranslatedChapter, to: String, stamp: Long): Boolean =
+            writing.withLock { isCurrent(chapter, stamp) && endRenewal(chapter, to) }
+
         // Ends [chapter]'s mark in [to] as it is whole again, unless its file could not take a run's answers; true when one ended
         private suspend fun endRenewal(chapter: TranslatedChapter, to: String): Boolean {
             if (chapter.key in unfiled || renewal(chapter, to) == null) return false
