@@ -115,6 +115,17 @@ class LetteringTest {
         lines.filter { it.mid + it.text.length * it.size * 0.25 > 202 - Lettering.HIT_MARGIN } shouldBe emptyList()
     }
 
+    /** Their columns stand too close for either to clear the other at any size, so shrinking would gain nothing. */
+    @Test
+    fun `a line that meets its neighbour at every size keeps its own`() {
+        val line = Letter("Everyone run away from here right now", Box(100, 100, 130, 300), 115.0, 200.0, 1, 0, 30.0)
+        val beside = Letter("Uncle is coming back tonight", Box(134, 100, 164, 300), 149.0, 200.0, 1, 0, 30.0)
+
+        val together = lay(listOf(line, beside)).filter { it.mid == 115.0 }
+
+        together.map { it.text to it.size } shouldBe lay(listOf(line)).map { it.text to it.size }
+    }
+
     // On a page with no bubble's shape on it
     private fun lay(letters: List<Letter>) =
         lettering.lay(

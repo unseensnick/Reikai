@@ -1,6 +1,5 @@
 package reikai.translate.page.erase
 
-import reikai.translate.TargetScripts
 import reikai.translate.page.MissedText
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Components
@@ -1075,35 +1074,10 @@ class PageErase(
             MissedText.hasOriginal(it.original) || it.original.isBlank() || bare(it.original) != bare(it.lettering)
         }
         // A model sometimes lists one region twice: the same English over much the same spot keeps only the first
-        val once = kept.filterIndexed { k, (_, r) ->
+        return kept.filterIndexed { k, (_, r) ->
             kept.take(k).none { (_, o) -> o.lettering.trim() == r.lettering.trim() && overlap(o.box, r.box) > 0.5 }
         }
-        // A model sometimes repeats a neighbouring region's line at the end of another. A short one is no repeat: "No"
-        // ends "I said no", and a bare "..." half the page's lines. Nor is one whose original holds the neighbour's too,
-        // since the page says it twice; an unknown original counts as holding it, as a line twice loses no words
-        val originals = once.map { bare(it.second.original) }
-        val lettering = once.map { it.second.lettering }.toMutableList()
-        for (k in once.indices) {
-            for (j in once.indices) {
-                val e = lettering[k].trim()
-                val oe = lettering[j].trim()
-                if (j != k && wordsIn(oe) > Lettering.SHORT_WORDS && e.length > oe.length &&
-                    e.endsWith(oe, ignoreCase = true) && endsWord(e[e.length - oe.length - 1]) &&
-                    originals[k].isNotEmpty() && originals[j] !in originals[k]
-                ) {
-                    lettering[k] = e.dropLast(oe.length).trimEnd(' ', '.')
-                }
-            }
-        }
-        return once.mapIndexed { k, (at, r) -> at to r.copy(lettering = lettering[k]) }
     }
-
-    // Two characters to a word where a script puts no space between them, about a Chinese or Japanese word's length
-    private fun wordsIn(line: String) = Lettering.runs(line).sumOf { run ->
-        maxOf(1, (run.count(TargetScripts::isUnspaced) + 1) / 2)
-    }
-
-    private fun endsWord(c: Char) = !c.isLetterOrDigit() || TargetScripts.isUnspaced(c)
 
     private fun onPage(b: Box) = Box(
         b.left.coerceIn(0, 1000),

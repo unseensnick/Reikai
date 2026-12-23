@@ -34,9 +34,6 @@ object TargetScripts {
     fun isWrittenOn(text: String, scripts: Set<UnicodeScript>) =
         originalsOf(text).any { it == UnicodeScript.HAN || it in scripts }
 
-    /** Whether [letter] is of a script a target writes with no space between words ([TranslationSegments.isSpaced]). */
-    fun isUnspaced(letter: Char) = letter.isLetter() && UnicodeScript.of(letter.code) in UNSPACED_SCRIPTS
-
     private val ORIGINALS = mapOf(
         UnicodeScript.HAN to UnicodeScript.HAN,
         UnicodeScript.HANGUL to UnicodeScript.HANGUL,
@@ -88,6 +85,4 @@ object TargetScripts {
     ) + listOf("ps", "ug", "sd", "ks").associateWith { setOf(UnicodeScript.ARABIC) } +
         listOf("ru", "uk", "be", "bg", "mk", "sr", "kk", "mn", "ky", "tg", "tt", "ba", "cv", "ce", "os", "ab", "av")
             .associateWith { setOf(UnicodeScript.CYRILLIC) }
-
-    private val UNSPACED_SCRIPTS = TranslationSegments.UNSPACED.flatMapTo(HashSet(), ::writtenIn)
 }

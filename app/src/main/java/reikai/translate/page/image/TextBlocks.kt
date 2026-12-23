@@ -70,11 +70,12 @@ object TextBlocks {
      */
     fun speechGlyphOf(lines: List<Box>): Int = glyphOf(lines.filterNot { l -> lines.any { isRuby(l, it) } })
 
-    // [line] annotates [base]: thinner, right beside it, and along part of its length
+    // [line] annotates [base]: about half as thick, no further off than it is thick itself, and along part of its
+    // length. Judged by its own size, as half a logo's glyph would take in the small print beside it
     private fun isRuby(line: Box, base: Box): Boolean {
         fun runsAlong(thick: Int, long: Int, baseThick: Int, baseLong: Int, apart: Int, beside: Int) =
-            thick <= long && baseThick <= baseLong && long <= baseLong && thick <= RUBY * baseThick &&
-                2 * apart <= baseThick && beside >= MOST * long
+            thick <= long && baseThick <= baseLong && long <= baseLong && thick >= RUBY_LEAST * baseThick &&
+                thick <= RUBY * baseThick && apart <= thick && beside >= MOST * long
         return runsAlong(line.width, line.height, base.width, base.height, line.gapX(base), -line.gapY(base)) ||
             runsAlong(line.height, line.width, base.height, base.width, line.gapY(base), -line.gapX(base))
     }
@@ -359,6 +360,8 @@ object TextBlocks {
     private const val DISPLAY = 2.5f
 
     // Furigana is about half its text's size
+    // Furigana measured on the test pages is 0.43 to 0.64 of its line's thickness, small print and strokes under 0.4
+    private const val RUBY_LEAST = 0.4f
     private const val RUBY = 0.6f
     private const val MAX_BUBBLE_SHARE = 0.3f
 }

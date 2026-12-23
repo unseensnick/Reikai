@@ -364,13 +364,15 @@ class Lettering(private val measure: Measure, private val captionMeasure: Measur
         var size = (minOf(fit.toDouble(), limit(l, typical)).toInt() downTo SIZE_MIN)
             .firstOrNull { layout(l, it, plan.area, plan.centreY, cap) != null } ?: return floor(plan, page)
         var lines = layout(l, size, plan.area, plan.centreY, cap)!!
+        val largest = lines
         // Smaller while the lines would land on another region's text (a caption across this bubble's edge); one lettered
         // on its own box, for want of room in its share of the bubble, gives way to the bubble's other text too
         while (l.bubble != 0 && hits(lines, l, letters, within = plan.area.onArt) && size > HIT_MIN) {
             layout(l, size - 1, plan.area, plan.centreY, cap)?.let { lines = it }
             size--
         }
-        return lines
+        // On its own box, smaller for nothing where they land on it at every size
+        return if (l.bubble != 0 && plan.area.onArt && hits(lines, l, letters, within = true)) largest else lines
     }
 
     /**

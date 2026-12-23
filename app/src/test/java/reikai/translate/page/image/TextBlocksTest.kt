@@ -364,6 +364,8 @@ class TextBlocksTest {
         "along part of it, 20, 40, 30, 80, 20",
         "nearly as thick, 20, 40, 34, 80, 17",
         "a column's width away, 41, 40, 51, 80, 15",
+        "further off than it is thick, 29, 40, 37, 80, 14",
+        "too thin for its text, 20, 40, 27, 80, 13",
         "past its end, 20, 190, 30, 230, 15",
         "longer than it, 20, 0, 30, 220, 15",
         "across it, 20, 40, 60, 50, 15",
@@ -379,6 +381,15 @@ class TextBlocksTest {
         TextBlocks.speechGlyphOf(listOf(Box(0, 0, 20, 200), Box(left, top, right, bottom))) shouldBe glyph
         // Lines across the page, the furigana under them
         TextBlocks.speechGlyphOf(listOf(Box(0, 0, 200, 20), Box(top, left, bottom, right))) shouldBe glyph
+    }
+
+    // Counted as furigana the credits would leave the title as the page's speech, and it would be painted over
+    @Test
+    fun `small print beside a title's columns is not its furigana`() {
+        val title = listOf(Box(300, 100, 400, 1000), Box(420, 100, 520, 1000))
+        val credits = listOf(230, 265, 525, 560).map { Box(it, 100, it + 30, 400) }
+
+        TextBlocks.speechGlyphOf(title + credits) shouldBe 30
     }
 
     private fun Box.right(by: Int) = Box(left + by, top, right + by, bottom)
