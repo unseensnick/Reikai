@@ -92,6 +92,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Opening a shared link that a manga extension fails to read no longer crashes, and the app goes on to look for it elsewhere.**
 - **Leaving Browse, search, the feed or follows during a multi-select add to library no longer stops the add partway.** Every selected entry is added and filed.
 - **Batch add no longer crashes partway through some imports.**
+- **A source's sign-in is no longer sent to another site when a request is redirected there and meets a Cloudflare check.**
 
 ### Migration
 
