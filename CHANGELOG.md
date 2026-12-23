@@ -8,6 +8,12 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 ## [Unreleased]
 
+### Local files
+
+#### Fixed
+
+- **A local manga whose folder can't be read, such as on a removed SD card, no longer loses its chapters and read progress when the library updates.** The update fails for that series instead, as it does for local novels.
+
 ### Library
 
 #### Fixed

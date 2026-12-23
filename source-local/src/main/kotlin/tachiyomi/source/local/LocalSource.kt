@@ -289,7 +289,9 @@ class LocalSource(
 
     // Chapters
     private suspend fun getChapterList(manga: SManga): List<SChapter> = withIOContext {
-        val chapters = fileSystem.getFilesInMangaDirectory(manga.url)
+        // RK: a folder that cannot be listed fails the refresh, as a local novel's does, since an empty list
+        // deletes every chapter row of the series and its read state with it
+        val chapters = listedOrFail(fileSystem.getMangaDirectory(manga.url), manga.url)
             // Only keep supported formats
             .filterNot { it.name.orEmpty().startsWith('.') }
             .filter { it.isDirectory || Archive.isSupported(it) || it.extension.equals("epub", true) }
@@ -358,6 +360,11 @@ class LocalSource(
             throw e
         }
     }
+
+    // RK: [dir]'s files, or a failed refresh when it is missing or its listing fails, which an empty list would
+    // read as every chapter deleted
+    private fun listedOrFail(dir: UniFile?, path: String): List<UniFile> =
+        dir?.listFiles()?.toList() ?: throw Exception(context.stringResource(MR.strings.local_folder_unreadable, path))
 
     private fun updateCover(chapter: SChapter, manga: SManga): UniFile? {
         return try {
