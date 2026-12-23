@@ -43,6 +43,14 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Clear cookies in WebView and on an extension's page now also removes a site's Cloudflare pass.** Some sites store it in a way the old removal missed.
 - **An IReader novel extension whose site answers a search form with a redirect now reaches the results instead of an empty page.**
 
+### Backup & restore
+
+#### Fixed
+
+- **Restoring someone else's backup can no longer change where an extension repo you already have installs from.** The repos on your device keep their own address, name and signing key.
+- **Restoring someone else's backup can no longer weaken your privacy or security settings.** Header redaction, verbose logging, crash reports, analytics, the app lock and hidden notifications only ever restore to the safer choice.
+- **Restoring App settings no longer forgets the names of novel sources you have uninstalled.** The device's own records are kept and the backup only adds ones it lacks.
+
 ## [0.5.1]
 
 ### Reader
