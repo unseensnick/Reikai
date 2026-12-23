@@ -10,37 +10,19 @@ class TranslationPreferencesResetTest {
 
     private val prefs = TranslationPreferences(EmittingPreferenceStore())
 
+    // The settings kept per engine, which the two tests below cannot call without its name
     @Test
-    fun `reset returns every setting to its default and keeps what the user typed in for an engine`() {
-        prefs.translateNovels().set(true)
-        prefs.chunkSize().set(80)
-        prefs.sourceLanguage().set("ja")
-        prefs.claudeApiKey().set("key")
-        prefs.aiBaseUrl("CUSTOM").set("http://10.10.1.14:1234/v1")
-        prefs.aiModel("CUSTOM").set("qwen")
-        prefs.customHttpTemplate().set("{\"text\": {text}}")
-        prefs.prompts().set(listOf(TranslationPrompt("mine", "Mine", "Translate gently")))
-
-        prefs.resetToDefaults()
-
-        prefs.translateNovels().get() shouldBe false
-        prefs.chunkSize().get() shouldBe 20
-        prefs.sourceLanguage().get() shouldBe "auto"
-        prefs.claudeApiKey().get() shouldBe "key"
-        prefs.aiBaseUrl("CUSTOM").get() shouldBe "http://10.10.1.14:1234/v1"
-        prefs.aiModel("CUSTOM").get() shouldBe "qwen"
-        prefs.customHttpTemplate().get() shouldBe "{\"text\": {text}}"
-        prefs.prompts().get().map { it.id } shouldBe listOf("mine")
-    }
-
-    @Test
-    fun `reset returns every engine's own counts to the global ones`() {
+    fun `reset returns each engine's own counts to the global ones and keeps the server and model typed for it`() {
         prefs.engineChunkSize(9L).set(40)
         prefs.engineContext(10L).set(2)
+        prefs.aiBaseUrl("CUSTOM").set("http://10.10.1.14:1234/v1")
+        prefs.aiModel("CUSTOM").set("qwen")
 
         prefs.resetToDefaults()
 
         (prefs.engineChunkSize(9L).get() to prefs.engineContext(10L).get()) shouldBe (0 to -1)
+        (prefs.aiBaseUrl("CUSTOM").get() to prefs.aiModel("CUSTOM").get()) shouldBe
+            ("http://10.10.1.14:1234/v1" to "qwen")
     }
 
     @Test
