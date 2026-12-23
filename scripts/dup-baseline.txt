@@ -71,6 +71,7 @@ app/src/main/java/reikai/domain/novel/interactor/MigrateNovelUseCase.kt	app/src/
 app/src/main/java/reikai/domain/novel/interactor/MigrateNovelUseCase.kt	app/src/main/java/reikai/presentation/reader/NovelReaderViewModel.kt	d8aab149a550040d
 app/src/main/java/reikai/domain/novel/NovelChapterAggregation.kt	domain/src/main/java/reikai/domain/manga/ChapterAggregation.kt	e2cf44be35ccfceb
 app/src/main/java/reikai/novel/source/TachiyomiNovelSource.kt	app/src/main/java/reikai/novel/source/ireader/IReaderNovelSource.kt	29c26324d163de81
+app/src/main/java/reikai/presentation/browse/BulkFavoriteViewModel.kt	app/src/main/java/reikai/presentation/novel/browse/NovelBulkFavoriteViewModel.kt	5748b5483baf5230
 app/src/main/java/reikai/presentation/browse/catalogue/SavedSearchDialogs.kt	app/src/main/java/reikai/presentation/browse/feed/FeedDialogs.kt	09675367cbee9fc1
 app/src/main/java/reikai/presentation/details/MangaEntryAdapter.kt	app/src/main/java/reikai/presentation/details/NovelEntryAdapter.kt	1251013858540a0e
 app/src/main/java/reikai/presentation/details/MangaEntryAdapter.kt	app/src/main/java/reikai/presentation/details/NovelEntryAdapter.kt	8f17f13a0a79b2a2
