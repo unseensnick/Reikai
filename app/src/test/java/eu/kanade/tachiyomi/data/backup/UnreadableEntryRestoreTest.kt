@@ -26,7 +26,7 @@ import java.io.File
  * Robolectric because writing the log reaches Android's graphics classes.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
-class UnreadableEntryRestoreTest(private val type: Type) {
+class UnreadableEntryRestoreTest(private val type: Type, private val damage: Damage) {
 
     @get:Rule
     val cache = TemporaryFolder()
@@ -36,8 +36,7 @@ class UnreadableEntryRestoreTest(private val type: Type) {
     private suspend fun restoreBadThenGood() {
         val file = ByteArrayOutputStream().also { out ->
             listOf("bad", "good").forEach { url ->
-                // The title, a string, written as a number in the bad one.
-                val entry = type.entry(url) + if (url == "bad") byteArrayOf(0x18, 0x01) else byteArrayOf()
+                val entry = type.entry(url) + if (url == "bad") damage.bytes(type) else byteArrayOf()
                 BackupProtoWriter.writeField(out, type.field, entry)
             }
         }.toByteArray()
@@ -68,12 +67,12 @@ class UnreadableEntryRestoreTest(private val type: Type) {
         File(cache.root, "reikai_restore_error.txt").readText() shouldContain "Entry 1 could not be read"
     }
 
-    enum class Type(val field: Int) {
-        MANGA(BackupFields.MANGA) {
+    enum class Type(val field: Int, val chapters: Int) {
+        MANGA(BackupFields.MANGA, chapters = 16) {
             override fun entry(url: String) =
                 ProtoBuf.encodeToByteArray(BackupManga.serializer(), BackupManga(source = 1, url = url))
         },
-        NOVEL(BackupFields.NOVELS) {
+        NOVEL(BackupFields.NOVELS, chapters = 20) {
             override fun entry(url: String) =
                 ProtoBuf.encodeToByteArray(BackupNovel.serializer(), BackupNovel(source = "s", url = url))
         },
@@ -82,9 +81,24 @@ class UnreadableEntryRestoreTest(private val type: Type) {
         abstract fun entry(url: String): ByteArray
     }
 
+    /** Each fails with an exception of its own: the serializer's, and an index past the end of the entry. */
+    enum class Damage {
+        TITLE_WRITTEN_AS_A_NUMBER {
+            override fun bytes(type: Type) = byteArrayOf(0x18, 0x01)
+        },
+        CHAPTER_CUT_SHORT {
+            override fun bytes(type: Type) = ByteArrayOutputStream()
+                .also { BackupProtoWriter.writeField(it, type.chapters, byteArrayOf(0x0a, 0x7f)) }
+                .toByteArray()
+        },
+        ;
+
+        abstract fun bytes(type: Type): ByteArray
+    }
+
     companion object {
         @JvmStatic
-        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
-        fun types() = Type.entries.map { arrayOf<Any>(it) }
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}")
+        fun cases() = Type.entries.flatMap { type -> Damage.entries.map { arrayOf<Any>(type, it) } }
     }
 }
