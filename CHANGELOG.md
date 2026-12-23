@@ -20,6 +20,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Tapping a cover in its full view now closes it with the high quality renderer on.**
+- **Removing a manga from the library on its page now finishes even when you leave the page right after confirming, as a novel's does.**
 
 ### Merged series
 
