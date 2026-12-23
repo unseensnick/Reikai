@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import reikai.data.novel.NovelStatusCode
 import reikai.data.novel.toNovel
+import reikai.novel.network.deviceWebViewUserAgent
 import reikai.novel.registry.LnRegistry
 import reikai.novel.source.buildOptions
 import reikai.novel.source.defaultFilterValues
@@ -717,6 +718,19 @@ class HeadlessJsIntegrationTest {
         val _ = site.use { renderThroughPlugin(it.url(""), it.url("chapter"), null, userAgent = "ReikaiTestAgent/1") }
 
         assertEquals("User-Agent: ReikaiTestAgent/1", seen.get())
+    }
+
+    /** A plugin that names none has the site see its fetches' agent, which a Cloudflare clearance is tied to. */
+    @Test
+    fun aPageWithNoNamedUserAgentSendsTheFetchesOne() = runBlocking {
+        val seen = AtomicReference<String?>()
+        val site = LoopbackServer { _, headers ->
+            seen.compareAndSet(null, headers.firstOrNull { it.startsWith("User-Agent:", ignoreCase = true) })
+            LoopbackServer.ok("<html><body><div id='text'><p>filled</p></div></body></html>", "text/html")
+        }
+        val _ = site.use { renderThroughPlugin(it.url(""), it.url("chapter"), null) }
+
+        assertEquals("User-Agent: ${deviceWebViewUserAgent(context)}", seen.get())
     }
 
     private fun status(code: Int, body: String) =

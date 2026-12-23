@@ -92,6 +92,7 @@ Settings live at the end of Advanced's Network group (`bypassPreferenceItems`): 
 - **Only the first press extends the deadline.** The cooldown is shorter than the budget, so extending on every press lets a pressing solve outrun its give-up forever.
 - **Nothing from a request is ever script text in the WebView fetch.** Method, headers and body travel as JSON data, the method is on a fixed list, and the page drops itself if a second page load ever starts.
 - **The User-Agent pin answers only while the server is in use, and only for a request it would carry.** A pin left standing with the server off, or on a request the WebView solved, sends the retry under a User-Agent the clearance was not bound to. Never store the solver's User-Agent as the app default: every WebView then announces a desktop browser and Cloudflare re-challenges the mismatch.
+- **A firewall block reaches no solver.** Its 403 says "Sorry, you have been blocked" and carries no `cf-mitigated` header, so it goes back to the source as it came. Look at what the request sent, its User-Agent first ([ln-plugin-host.md](ln-plugin-host.md)).
 - **A pinned app-wide User-Agent invalidates a solver test.** Check Settings, Advanced, Default user agent string before trusting a run.
 - **A nested switch is absent, not greyed, while its parent is off**, since the settings DSL wraps each row in `AnimatedVisibility`.
 - **A solve holds one of global search's five source threads for its duration.**

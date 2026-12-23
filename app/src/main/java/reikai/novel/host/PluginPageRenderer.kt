@@ -21,6 +21,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import reikai.novel.network.deviceWebViewUserAgent
 import reikai.util.applyWebContentsDebugging
 import reikai.util.scriptString
 import tachiyomi.core.common.util.lang.withUIContext
@@ -70,8 +71,10 @@ internal class PluginPageRenderer(private val appContext: Context) {
         val webView = WebView(appContext).apply {
             setDefaultSettings()
             appContext.applyWebContentsDebugging()
+            // The agent the plugin's fetches send unless it names one, since a Cloudflare clearance is tied to it.
             // Through setUserAgent, so the client hints name the same browser as the agent.
-            request.userAgent?.takeIf { it.isNotBlank() }?.let(::setUserAgent)
+            request.userAgent.orEmpty().ifBlank { deviceWebViewUserAgent(appContext) }
+                .takeIf { it.isNotBlank() }?.let(::setUserAgent)
             webViewClient = object : WebViewClient() {
                 // Subframes are let through: a verification widget loads its own frame from another site.
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

@@ -34,7 +34,7 @@ import java.util.Base64
 class LnHostBridge(
     private val preferenceStore: PreferenceStore,
     private val client: OkHttpClient,
-    // The device's real WebView User-Agent, resolved per request rather than passed in: reading it
+    // The device's WebView User-Agent, resolved per request rather than passed in: reading it
     // loads the WebView provider, which blocks for seconds on a cold device. Doing that while
     // constructing froze the UI, because Metro holds this object's singleton lock across the call.
     private val userAgent: () -> String = { "" },
