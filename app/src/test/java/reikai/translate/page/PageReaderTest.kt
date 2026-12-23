@@ -1903,7 +1903,7 @@ class PageReaderTest {
 
     // Each verdict the page read can give a block on its own, against each end of that block read alone: how many are
     // left unanswered, and how many requests go out where the page is read again. A refusal is no reply to keep, so it
-    // is asked again then, though alone it leaves no page to read again
+    // is asked again then, though alone it leaves no page to read again. A stroke on the art is asked about twice
     @ParameterizedTest(name = "{0}, read alone as {1}")
     @CsvSource(
         delimiter = '|',
@@ -1932,6 +1932,7 @@ class PageReaderTest {
         speech, nothing written | =ア      | 0 | 0
         speech, nothing written | ?ウウウウ | 1 | 1
         a stroke on the art    | {        | 0 | 1
+        a stroke on the art    | !DECLINED | 0 | 2
         a stroke on the art    | ?一      | 0 | 0
         a stroke on the art    | =一      | 0 | 0
         a line left untranslated | {        | 1 | 1

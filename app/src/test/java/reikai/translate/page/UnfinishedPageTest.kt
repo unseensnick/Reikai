@@ -61,6 +61,7 @@ import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
+import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.keptBytes
 import reikai.translate.page.free.Detection
@@ -96,7 +97,15 @@ class UnfinishedPageTest {
         override val tags = TagHandling.NONE
         override val boxes = BoxStyle.XY_1000
 
-        override suspend fun translate(request: TranslationRequest) = error("The reader translates as it reads")
+        override val takesPrompt get() = cramped.isNotEmpty()
+        override val batchCount = 1
+
+        // Asked only for a cramped line's shorter English, the phone full as it answers
+        override suspend fun translate(request: TranslationRequest): TranslationResult {
+            asked += request.texts
+            cache.full = !online
+            return TranslationResult.Success(request.texts.map { it.take(3) })
+        }
 
         override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
             if (prompt.startsWith("This manga page has numbered")) {
@@ -115,6 +124,9 @@ class UnfinishedPageTest {
     }
 
     private var charges = true
+
+    // The lines a page's lettering is too cramped for
+    private var cramped = emptyList<String>()
     private val asked = mutableListOf<String>()
     private val crops = mutableMapOf<List<Byte>, String>()
     private var online = false
@@ -237,7 +249,11 @@ class UnfinishedPageTest {
         }
         // Each English lettered gives a page of its own shade, so two drawings of the page are told apart
         coEvery { anyConstructed<PagePipeline>().draw(any(), any(), any(), any()) } coAnswers {
-            arg<List<PagePipeline.Drawing>>(1).map { drawing ->
+            val drawings = arg<List<PagePipeline.Drawing>>(1)
+            if (cramped.isNotEmpty() && drawings.any { it.shortens }) {
+                arg<suspend (List<String>) -> List<String?>>(3)(cramped)
+            }
+            drawings.map { drawing ->
                 lettered += drawing.regions.map { it.lettering }
                 val better = drawing.regions.count { it.lettering == "Better" }
                 val drawn = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
@@ -590,6 +606,31 @@ class UnfinishedPageTest {
         }
     }
 
+    private suspend fun TestScope.shortenedWithNoRoom(whole: Boolean, asks: List<String>, retried: List<String>) {
+        pageAnswer = pageAnswer.replace("あ", "か")
+
+        run().error shouldBe ErrorCode.STORAGE_FAILED
+        asked shouldBe listOf("page") + asks
+        (shown.size to shownUnfinished.size) shouldBe if (whole) 1 to 0 else 0 to 1
+
+        cache.full = false
+        online = true
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldBe retried
+    }
+
+    @Test
+    fun `a page whose shorter line could not be stored is kept with it, and Retry asks nothing`() = runTest {
+        cramped = listOf("Far too long")
+        shortenedWithNoRoom(whole = true, asks = cramped, retried = emptyList())
+    }
+
+    @Test
+    fun `a page a shorter line went unasked for is shown, and Retry asks its lines alone`() = runTest {
+        cramped = listOf("Far too long", "Longer still")
+        shortenedWithNoRoom(whole = false, asks = cramped.take(1), retried = cramped)
+    }
+
     // Whether [page] is drawn from its record rather than read again
     private suspend fun MangaSubject.isRecorded(page: MangaPart) =
         (
@@ -636,6 +677,13 @@ class UnfinishedPageTest {
     fun `a page whose one reply reads it whole is recorded with the database full, and Retry asks nothing`() = runTest {
         pageAnswer = pageAnswer.replace("あ", "か")
         fullDatabase(listOf("page"), emptyList())
+    }
+
+    @Test
+    fun `a page read with the database full asks no shorter line, which Retry asks alone`() = runTest {
+        pageAnswer = pageAnswer.replace("あ", "か")
+        cramped = listOf("Far too long")
+        fullDatabase(listOf("page"), cramped)
     }
 
     // As after a rate limit, what a check never read again keeps its first reading, which is paid for
