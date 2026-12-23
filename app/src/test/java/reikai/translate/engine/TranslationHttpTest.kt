@@ -180,14 +180,86 @@ class TranslationHttpTest {
             failure.message shouldNotContain "sk-"
         }
 
-    @Test
-    fun `a failure keeps the server's words where they quote no address`() = runTest {
-        val engine = libreAnswering("https://mt.example/v1", 400, "The model is not loaded at mt.example")
+    // A key of letters alone reads as a word, so it is looked for as one
+    @ParameterizedTest(name = "{0}, answered {1}")
+    @CsvSource(
+        "https://mt.example/hushword/v1, no route /hushword/v1",
+        "https://mt.example?sk=hushword, hushword is not a key",
+        "https://mt.example?sk=hushword&v=2, for ?sk=hushword&v=2",
+        "https://mt.example?hushword, HUSHWORD is not a parameter",
+        "https://mt.example?hushword=, hushword is empty",
+        "https://user:hushword@mt.example, for user:hushword",
+        "https://mt.example/v1/hush, at %2Fv1%2Fhush%2F",
+        "https://mt.example/v1/hush, line one\\nhush",
+        "https://mt.example?q={text}&sk=hushword, no hushword",
+        "https://mt.example?sk=Bearer%20hushword, no hushword",
+    )
+    fun `a key of letters alone is never quoted either`(address: String, answer: String) = runTest {
+        val failure = failureOf(libreAnswering(address, 400, answer))
 
-        val failure = engine.translate(TranslationRequest(listOf("a"), "ko", "en")) as TranslationResult.Error
-
-        failure.message shouldBe "HTTP 400: The model is not loaded at mt.example"
+        failure.lowercase() shouldNotContain "hush"
     }
+
+    @ParameterizedTest(name = "{0}: {1}")
+    @CsvSource(
+        "https://mt.example/v1, The model is not loaded at mt.example, The model is not loaded at mt.example",
+        "https://mt.example?text=on&sk=sk-secret, Could not read text sk-secret, Could not read text …",
+        "https://mt.example/translate, Could not translate text, Could not translate text",
+        "https://mt.example/api/late, Could not translate rapidly, Could not translate rapidly",
+        "https://mt.example/ate, Could not translate ate, Could not translate …",
+    )
+    fun `a failure keeps the server's own words`(address: String, answer: String, shown: String) = runTest {
+        failureOf(libreAnswering(address, 400, answer)) shouldBe "HTTP 400: $shown"
+    }
+
+    @Test
+    fun `a failure keeps the words of a provider's own address`() = runTest {
+        val engine = answering(400, "No sk-secret under v1beta openai") { http, preferences ->
+            preferences.aiPreset().set(AiPreset.GEMINI.name)
+            preferences.aiBaseUrl(AiPreset.GEMINI.name).set(AiPreset.GEMINI.baseUrl + "/sk-secret")
+            AiEngine(http, preferences)
+        }
+
+        val failure = runCatching { engine.models() }.exceptionOrNull()
+
+        failure?.message shouldBe "HTTP 400: No … under v1beta openai"
+    }
+
+    // Quoted back in part: without its scheme word, or the one value of a request that a service refused
+    @ParameterizedTest(name = "headers {0}, request {1}, answered {2}")
+    @MethodSource("typedElsewhere")
+    fun `a failure never quotes a header's value or what the request template holds`(
+        headers: String,
+        template: String,
+        answer: String,
+    ) = runTest {
+        val engine = answering(400, answer) { http, preferences ->
+            preferences.customHttpUrl().set("https://mt.example")
+            preferences.customHttpHeaders().set(headers)
+            preferences.customHttpTemplate().set(template)
+            CustomHttpEngine(http, preferences)
+        }
+
+        val failure = failureOf(engine).lowercase()
+
+        failure shouldNotContain "sk-"
+        failure shouldNotContain "hush"
+    }
+
+    @Test
+    fun `a failure keeps the words the request template names its fields by`() = runTest {
+        val engine = answering(400, "No text in source or target sk-secret") { http, preferences ->
+            preferences.customHttpUrl().set("https://mt.example")
+            preferences.customHttpTemplate()
+                .set("""{"text": {text}, "source": "{source}", "target": "{target}", "sk": "sk-secret"}""")
+            CustomHttpEngine(http, preferences)
+        }
+
+        failureOf(engine) shouldBe "HTTP 400: No text in source or target …"
+    }
+
+    private suspend fun failureOf(engine: TranslationEngine) =
+        (engine.translate(TranslationRequest(listOf("a"), "ko", "en")) as TranslationResult.Error).message
 
     // OkHttp refuses such an address with a message quoting it
     @ParameterizedTest(name = "{0}")
@@ -202,13 +274,25 @@ class TranslationHttpTest {
         failure!!.message!! shouldNotContain "sk-"
     }
 
-    private fun TestScope.libreAnswering(address: String, code: Int, body: String): LibreTranslateEngine {
+    private fun TestScope.libreAnswering(address: String, code: Int, body: String) =
+        answering(code, body) { http, preferences ->
+            preferences.libreTranslateUrl().set(address)
+            LibreTranslateEngine(http, preferences)
+        }
+
+    private fun TestScope.answering(
+        code: Int,
+        body: String,
+        engine: (TranslationHttp, TranslationPreferences) -> TranslationEngine,
+    ): TranslationEngine {
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("")
                 .body(body.toResponseBody()).build()
         }.build()
-        val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { libreTranslateUrl().set(address) }
-        return LibreTranslateEngine(TranslationHttp(client, { Duration.ZERO }, testScheduler.timeSource), preferences)
+        return engine(
+            TranslationHttp(client, { Duration.ZERO }, testScheduler.timeSource),
+            TranslationPreferences(EmittingPreferenceStore()),
+        )
     }
 
     @ParameterizedTest(name = "{0}")
@@ -238,6 +322,20 @@ class TranslationHttpTest {
             Arguments.of("plain text", "Service Unavailable", "Service Unavailable"),
             Arguments.of("a proxy's HTML page", "<html><body>502</body></html>", null),
             Arguments.of("JSON with no reason in it", """{"status":500}""", null),
+        )
+
+        private const val PLAIN = """{"q": {text}}"""
+
+        @JvmStatic
+        fun typedElsewhere() = listOf(
+            Arguments.of("X-Id: Bearer sk-secret", PLAIN, "sk-secret is refused"),
+            Arguments.of("X-Id: Bearer hushword", PLAIN, "hushword is refused"),
+            Arguments.of("X-Id: id=sk-one; mark=hushword", PLAIN, "neither sk-one nor hushword"),
+            Arguments.of("", """{"q": {text}, "sk": "sk-secret"}""", "sk-secret is refused"),
+            Arguments.of("", """{"q": {text}, "sk": {"deep": ["hushword"]}}""", "hushword is refused"),
+            Arguments.of("", """{"q": {text}, "sk": "Bearer hushword"}""", "hushword is refused"),
+            Arguments.of("", """{"q": {text}, "sk": "hushword",}""", "hushword is refused"),
+            Arguments.of("", "q={text}&sk=hushword&id=sk-secret", "neither sk-secret nor hushword"),
         )
 
         @JvmStatic

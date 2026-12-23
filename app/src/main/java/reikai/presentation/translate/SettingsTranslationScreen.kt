@@ -557,7 +557,7 @@ data object SettingsTranslationScreen : SearchableSettings {
         )
         is EngineSetting.Address -> {
             val address by preference.collectAsState()
-            val shown = if (address == default) address else shownAddress(address)
+            val shown = if (address in own) address else shownAddress(address)
             Preference.PreferenceItem.EditTextPreference(
                 preference = preference,
                 title = stringResource(MR.strings.pref_translation_server_address),

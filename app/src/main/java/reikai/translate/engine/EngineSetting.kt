@@ -31,7 +31,10 @@ sealed interface EngineSetting {
         val preference: Preference<String>,
         val default: String = "",
         val masked: Boolean = false,
-    ) : EngineSetting
+    ) : EngineSetting {
+        /** The addresses the app brings: [default], and what [preference] holds before one is typed. None is secret. */
+        val own get() = listOf(default, preference.defaultValue())
+    }
 
     /** Shown by its last characters only, as the screen may be on show. */
     data class Key(val preference: Preference<String>) : EngineSetting

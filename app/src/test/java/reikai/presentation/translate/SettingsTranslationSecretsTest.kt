@@ -109,6 +109,11 @@ class SettingsTranslationSecretsTest(private val case: Case) {
                 it.aiBaseUrl("OPENAI").set("https://api.openai.com/v1")
                 AiEngine(http, it)
             },
+            Case("Server address", masked = false, shown = "https://libretranslate.com/translate") {
+                LibreTranslateEngine(http, it)
+            },
+            libre("https://libretranslate.com/abcd-1234-wxyz", masked = true, shown = "https://libretranslate.com"),
+            libre("", masked = false, shown = "Not set"),
             libre("https://mt.example?api_key=abcd-1234-wxyz", masked = true, shown = "https://mt.example"),
             libre("https://user:abcd-1234-wxyz@mt.example:8443", masked = true, shown = "https://mt.example:8443"),
             libre("https://mt.example/#abcd-1234-wxyz", masked = true, shown = "https://mt.example"),
