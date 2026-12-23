@@ -92,6 +92,8 @@ Root cause 21's tests, then the one-off defects not reached above. Then step 28,
 
 **Reconciled 2026-12-23 against `196dde70f8`** (read-only agents, each open item re-checked on `wave/3-data`): of cause 21's 59 tests, 55 open, 3 fixed, 1 moot; of the 107 one-off defects, 101 open, 4 fixed, 1 fixed by wave 3 (the units file deleted before its `.old` sibling), 1 moot. Ticked below. Items are named by their position in each list (T for cause 21, O for the one-off list), counted from the top.
 
+**P1 is built on `wave/5-p1` (2026-12-23), not reviewed or merged:** O104, O26, O23 with O88, O37, O106, and O97 as a test, one commit each. Still owed: its full run, a skeptic, the merge and an A22 check of the Undos and a restore.
+
 Work list, one group a commit, in this order:
 - **P1, data and paid guards, first:** O104 (the queue's whole-file write never syncs before its rename), O23 with O88 (a prompt, a glossary name, or the whole queue removed by one tap with no confirm or undo), O26 (a restored charges flag lands without its private address, so the paid ask is off), O37 (the numbered read's outside list is uncapped and each entry is a paid check), O106 (the page cap's 100 names come from an unordered read, so the list sent, and the key, can change). Check O97 (a region read alone asked again) on a charging engine.
   - *O104:* `File.writeTextWhole` (`WholeFileWrite.kt`) forces the part file to disk before the move, which covers its three callers (the queue, the restore report, the novel download index); check `LnPluginLoader.writeWhole`, a private twin, and fold it in if it is the same rule.
