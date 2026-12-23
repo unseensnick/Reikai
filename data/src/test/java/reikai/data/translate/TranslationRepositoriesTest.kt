@@ -1,5 +1,7 @@
 package reikai.data.translate
 
+import app.cash.sqldelight.async.coroutines.await
+import app.cash.sqldelight.async.coroutines.awaitAsList
 import app.cash.sqldelight.async.coroutines.awaitAsOne
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import io.kotest.matchers.shouldBe
@@ -16,11 +18,14 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
+import reikai.data.toDbValue
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository.Companion.RETIRED
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.Renewal
+import reikai.domain.translate.RenewedChapter
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 
@@ -54,6 +59,32 @@ class TranslationRepositoriesTest {
     fun tearDown() {
         driver.close()
     }
+
+    // As the other translation tables: a series deleted takes its marks, and a mark for a series that is gone is ignored
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a Translate again mark goes with its series and is never kept for one that is gone`(type: StoredType) =
+        runTest {
+            val cache = TranslationCacheRepositoryImpl(database)
+            val kept = RenewedChapter(type, 1, "/c", "en")
+            val gone = RenewedChapter(type, 2, "/c", "en")
+            cache.renew(listOf(kept, gone), 5)
+            cache.keepRenewed(type, 1, "/c", listOf("p:0"))
+            val before = cache.renewal(kept)
+
+            val row = if (type ==
+                StoredType.MANGA
+            ) {
+                "DELETE FROM manga WHERE id = 1"
+            } else {
+                "DELETE FROM novels WHERE _id = 1"
+            }
+            val _ = driver.execute(null, row, 0).await()
+
+            listOf(before, cache.renewal(kept), cache.renewal(gone)) shouldBe
+                listOf(Renewal(5, setOf("p:0")), null, null)
+            database.translationQueries.renewedIds(type.toDbValue(), 1, "/c", "en").awaitAsList() shouldBe emptyList()
+        }
 
     @ParameterizedTest
     @EnumSource(StoredType::class)

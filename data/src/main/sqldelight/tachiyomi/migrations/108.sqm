@@ -25,3 +25,31 @@ CREATE TABLE translation_renewed(
     id TEXT NOT NULL,
     PRIMARY KEY(content_type, entry_id, chapter_url, language, id)
 );
+
+-- A deleted series takes its Translate again marks with it, and a mark for a series that is gone is ignored, as the
+-- other translation tables do.
+CREATE TRIGGER translation_renewal_manga_delete AFTER DELETE ON manga
+BEGIN
+    DELETE FROM translation_renewal WHERE content_type = 0 AND entry_id = old.id;
+    DELETE FROM translation_renewed WHERE content_type = 0 AND entry_id = old.id;
+END;
+
+CREATE TRIGGER translation_renewal_novel_delete AFTER DELETE ON novels
+BEGIN
+    DELETE FROM translation_renewal WHERE content_type = 1 AND entry_id = old._id;
+    DELETE FROM translation_renewed WHERE content_type = 1 AND entry_id = old._id;
+END;
+
+CREATE TRIGGER translation_renewal_orphan BEFORE INSERT ON translation_renewal
+WHEN (new.content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = new.entry_id))
+    OR (new.content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = new.entry_id))
+BEGIN
+    SELECT RAISE(IGNORE);
+END;
+
+CREATE TRIGGER translation_renewed_orphan BEFORE INSERT ON translation_renewed
+WHEN (new.content_type = 0 AND NOT EXISTS (SELECT 1 FROM manga WHERE id = new.entry_id))
+    OR (new.content_type = 1 AND NOT EXISTS (SELECT 1 FROM novels WHERE _id = new.entry_id))
+BEGIN
+    SELECT RAISE(IGNORE);
+END;

@@ -76,6 +76,8 @@ class AnswerKeysMigrationTest {
         database.transaction { Database.Schema.migrate(driver, 103, Database.Schema.version).await() }
         val cache = TranslationCacheRepositoryImpl(database)
         cache.putPaid(mapOf("new" to "B"), null, 10)
+        // No series row 1 in the snapshot: the mark for it is ignored, as the other translation tables ignore one
+        cache.renew(listOf(RenewedChapter(StoredType.MANGA, 1, "/c", "en")), 5)
         cache.put(mapOf("new" to "B"), null)
 
         cache.paidSince(listOf("old", "new"), 1) shouldBe mapOf("new" to "B")
