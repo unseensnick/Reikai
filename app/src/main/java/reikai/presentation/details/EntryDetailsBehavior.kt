@@ -41,7 +41,7 @@ internal fun <S, D> ViewModel.neutralDetailsState(
     toNeutral: (S, D, TagAliases) -> EntryDetailsScreenState,
 ): StateFlow<EntryDetailsScreenState> =
     combine(source, duplicates, volumes.values, tagAliases, finished) { s, d, v, a, f ->
-        toNeutral(s, d, a).withVolumeViews(v).withFinished(f)
+        toNeutral(s, d, a).withFinished(f).withVolumeViews(v)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), EntryDetailsScreenState.Loading)
