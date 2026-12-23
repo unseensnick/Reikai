@@ -61,6 +61,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A restore that runs out of memory now shows an error instead of stopping without a word.**
 - **Picking a damaged backup file now says it is invalid instead of showing a raw error.**
 - **Backups with Source settings now carry the settings of enhanced sources too.** Before, those sources' settings were left out of every backup.
+- **A restore now skips a damaged series in the backup and restores the rest, listing it in the error log.** Before, it stopped partway with no error log or completion notice.
 
 ## [0.5.1]
 
