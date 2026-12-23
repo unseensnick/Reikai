@@ -1,8 +1,10 @@
 package reikai.translate.page
 
+import android.content.Context
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
@@ -111,13 +113,25 @@ class MangaSubjectTest {
         run,
         emptyFlow(),
         1,
-        MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), PaidRequests()),
+        MangaPageTranslator(noReaders, mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), PaidRequests()),
         storage::session,
         source,
         shown = shown,
         failed = {},
         shownBefore = shownBefore,
     )
+
+    /** A page goes to the readers, whose first step takes the bundled font from the app's assets. */
+    private class ReadAnew : Exception()
+
+    private val noReaders = mockk<Context> { every { assets } throws ReadAnew() }
+
+    /** What [part] is read as, null where it goes to the readers. */
+    private suspend fun MangaSubject.readKept(part: MangaPart): PartRead<PageRead>? = try {
+        read(listOf(part), SpendGate({ true }) { true }).single()
+    } catch (e: ReadAnew) {
+        null
+    }
 
     private fun region(original: String, lettering: String) =
         PageRegion(PageBox(0f, 0f, 1f, 1f), original, lettering, letterBox = null)
@@ -254,14 +268,11 @@ class MangaSubjectTest {
 
             val applied = subject("vision", run = unticked).apply(listOf(page), SpendGate({ true }) { true }).single()
             val redrawn = subject("vision", run = unticked).read(listOf(part), SpendGate({ true }) { true }).single()
-            // A page whose record is set aside goes to the readers, which have no models here
-            val ticked = runCatching {
-                subject("vision").read(listOf(part), SpendGate({ true }) { true })
-            }.getOrNull()?.single()
+            val ticked = subject("vision").readKept(part)
 
             (applied is PartResult.Whole) shouldBe true
             ((redrawn as? PartRead.Ok)?.read?.recorded == true) shouldBe true
-            ((ticked as? PartRead.Ok)?.read?.recorded == true) shouldBe false
+            ticked shouldBe null
         }
 
     // A paid page is kept until its replacement exists: given Translate again, the page held before is shown, and the
@@ -340,18 +351,18 @@ class MangaSubjectTest {
         }
     }
 
-    @ParameterizedTest(name = "{0}: from its record {1}")
+    @ParameterizedTest(name = "{0}: from its record {1}, null for read anew")
     @CsvSource(
         "kept at the size it is decoded at, true",
-        "kept at another size, false",
-        "kept for another read, false",
-        "none kept, false",
+        "kept at another size, ",
+        "kept for another read, ",
+        "none kept, ",
         "kept with its strip seam's record, true",
-        "kept with its strip seam's record lost, false",
+        "kept with its strip seam's record lost, ",
     )
     fun `a page read before under what decides its read is drawn from its record, its image never read`(
         case: String,
-        fromRecord: Boolean,
+        fromRecord: Boolean?,
     ) = runTest {
         records[if (case == "kept for another read") "other" else "r"] = PageRecord.encode(
             PageRead(listOf(region("ダメ", "No")), BooleanArray(if (case == "kept at another size") 4 else 6)),
@@ -360,26 +371,12 @@ class MangaSubjectTest {
         )
         if (case == "none kept") records.clear()
         if (case == "kept with its strip seam's record") records["seam"] = ByteArray(0)
-        val seams = if ("seam" in
-            case
-        ) {
-            listOf(PageSeam(-1, "seamPatch", "seam", true, { ByteArray(0) }, 2 to 3))
-        } else {
-            listOf()
-        }
-        var imageRead = false
-        val part = MangaPart(0, "k", "r", 2, 3, seams) {
-            imageRead = true
-            ByteArray(0)
-        }
+        val seams = listOf(PageSeam(-1, "seamPatch", "seam", true, { ByteArray(0) }, 2 to 3)).filter { "seam" in case }
+        val part = MangaPart(0, "k", "r", 2, 3, seams) { error("The image was read") }
 
-        // A page without a record goes to the readers, which have no models here
-        val read = runCatching {
-            subject("phone").read(listOf(part), SpendGate({ true }) { true })
-        }.getOrNull()?.single()
+        val read = subject("phone").readKept(part)
 
-        ((read as? PartRead.Ok)?.read?.recorded == true) shouldBe fromRecord
-        imageRead shouldBe false
+        (read as PartRead.Ok?)?.read?.recorded shouldBe fromRecord
     }
 
     // A record the folder holds but cannot hand over was paid for once; read anew, the page would be paid for again

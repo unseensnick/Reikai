@@ -1,5 +1,7 @@
 package reikai.translate.page.erase
 
+import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -56,10 +58,15 @@ class BubbleShapesTest {
 
         val shape = shapes.cut(Box(b[0], b[1], b[2], b[3]), at)
 
-        // The paper past the detector's box, a stroke of lettering, the outline, the caption's paper; never the art
-        val art = listOf(shape[160, 90], shape[60, 175], shape[250, 175])
-        (listOf(shape[51, 90], shape[85, 90], shape[49, 90], shape[240, 50]) to art) shouldBe
-            (listOf(paper, lettering, outline, caption) to listOf(false, false, false))
+        assertSoftly {
+            withClue("the paper past the detector's box") { shape[51, 90] shouldBe paper }
+            withClue("a stroke of lettering") { shape[85, 90] shouldBe lettering }
+            withClue("the outline") { shape[49, 90] shouldBe outline }
+            withClue("the caption's paper") { shape[240, 50] shouldBe caption }
+            withClue("the art beside the bubble") { shape[160, 90] shouldBe false }
+            withClue("the plain light art") { shape[60, 175] shouldBe false }
+            withClue("the art behind outlined lettering") { shape[250, 175] shouldBe false }
+        }
     }
 
     // Two balloons joined with no outline between them, one white paper at 50..250 x 40..140, each detected apart: a
@@ -215,8 +222,8 @@ class BubbleShapesTest {
             agedText,
             agedWidth,
             200,
-            if (detected) listOf(closed) else emptyList(),
-            if (onArt) listOf(closed, tailed, column, edged) else emptyList(),
+            listOf(closed).filter { detected },
+            listOf(closed, tailed, column, edged).filter { onArt },
         )
 
         val shape = shapes.cut(box, null)

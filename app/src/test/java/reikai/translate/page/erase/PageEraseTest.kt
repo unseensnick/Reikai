@@ -1,10 +1,14 @@
 package reikai.translate.page.erase
 
+import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.withClue
 import io.kotest.matchers.doubles.plusOrMinus
+import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.translate.TranslationPlanning
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Mask
 import reikai.translate.page.image.Point
@@ -172,32 +176,32 @@ class PageEraseTest {
     @CsvSource("in a bubble", "on the art")
     fun `a region answered as a caption is lettered as a caption`(where: String) {
         val inBubble = where == "in a bubble"
+        // On the art, a raw page whose shapes hold nothing
+        val erase = { gray: IntArray ->
+            PageErase(gray, core, width, height, raw = !inBubble) { _, _ -> shape { x, y -> inBubble && disk(x, y) } }
+        }
         val gray = IntArray(width * height) {
             if (ring(it % width, it / width) || text(it % width, it / width)) 20 else 245
         }
-        val erase = if (inBubble) {
-            PageErase(gray, core, width, height, raw = false) { _, _ -> shape(::disk) }
-        } else {
-            PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }
-        }
 
-        val result = erase.run(
+        val result = erase(gray).run(
             listOf(EraseRegion(Box(462, 450, 538, 550), "こんにちは", "Hello", whole = !inBubble, caption = true)),
         )
 
         result.letters.single().caption shouldBe true
     }
 
-    /** Erase around text reaches further past a caption on More, and Normal erases exactly as it always has. */
-    @ParameterizedTest(name = "grow {0}: erases more than normal {1}")
-    @CsvSource("1.5, true", "1.0, false", "0.75, false")
-    fun `erase around text decides how far the erase reaches past a caption`(grow: Double, more: Boolean) {
+    @Test
+    fun `Erase around text reaches less past a caption on Less than on Normal, and further on More`() {
         val gray = IntArray(width * height) { if (text(it % width, it / width)) 20 else 245 }
-        fun erased(by: Double) = PageErase(gray, core, width, height, raw = true, grow = by) { _, _ ->
-            shape { _, _ -> false }
-        }.run(listOf(EraseRegion(Box(462, 450, 538, 550), "こんにちは", "Hello", whole = true))).erase.count { it }
+        val erased = TranslationPlanning.ERASE_AROUND.mapValues { (_, grow) ->
+            PageErase(gray, core, width, height, raw = true, grow = grow) { _, _ -> shape { _, _ -> false } }
+                .run(listOf(EraseRegion(Box(462, 450, 538, 550), "こんにちは", "Hello", whole = true)))
+                .erase.count { it }
+        }
 
-        (erased(grow) > erased(1.0)) shouldBe more
+        erased.getValue("less") shouldBeLessThan erased.getValue("normal")
+        erased.getValue("normal") shouldBeLessThan erased.getValue("more")
     }
 
     @ParameterizedTest(name = "box read round all its text: {0}")
@@ -239,8 +243,8 @@ class PageEraseTest {
     }
 
     @ParameterizedTest(name = "under the last line: {0}")
-    @CsvSource("paper, 0", "art, -1")
-    fun `a bubble's last line the shape left out is erased only on the bubble's paper`(under: String, left: Int) {
+    @CsvSource("paper, true", "art, false")
+    fun `a bubble's last line the shape left out is erased only on the bubble's paper`(under: String, erased: Boolean) {
         // A long first line and a short second one in a round bubble; the shape stops above the second line
         val first = { x: Int, y: Int -> x in 130 until 270 && y in 160 until 180 }
         val second = { x: Int, y: Int -> x in 150 until 200 && y in 200 until 210 }
@@ -264,7 +268,7 @@ class PageEraseTest {
         val result = erase.run(listOf(EraseRegion(Box(350, 400, 650, 550), "こんにちは", "Hello")))
 
         val secondLeft = count { x, y -> strokes(x, y) && y >= 195 && !result.erase[y * width + x] }
-        (if (secondLeft == 0) 0 else -1) shouldBe left
+        (secondLeft == 0) shouldBe erased
     }
 
     @Test
@@ -292,10 +296,10 @@ class PageEraseTest {
     }
 
     @ParameterizedTest(name = "an outline between the columns: {0}")
-    @CsvSource("false, 0", "true, -1")
+    @CsvSource("false, true", "true, false")
     fun `a raw caption's next column just past its block goes, a sign and art beside it stay`(
         outlined: Boolean,
-        secondLeft: Int,
+        erased: Boolean,
     ) {
         // Two columns 35 px apart, past the two glyphs that join lines into a block, the sentence's last glyph carried
         // to the head of a third just outside the model's box, a sign further below, and art beside them outside it
@@ -324,7 +328,7 @@ class PageEraseTest {
         val result = erase.run(listOf(EraseRegion(Box(337, 237, 575, 950), "ヒメノアト\nカレルコノハ", "The princess")))
 
         val left = count { x, y -> (second(x, y) || carried(x, y)) && ink(x, y) && !result.erase[y * width + x] }
-        (if (left == 0) 0 else -1) shouldBe secondLeft
+        (left == 0) shouldBe erased
         count { x, y -> sign(x, y) && result.erase[y * width + x] } shouldBe 0
         count { x, y -> art(x, y) && x >= 250 && result.erase[y * width + x] } shouldBe 0
     }
@@ -553,10 +557,14 @@ class PageEraseTest {
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        a sign drawn into the scene stays, with its text read twice | true
-        the same sign unflagged is erased and lettered as a caption | false""",
+        a sign drawn into the scene stays, with its text read twice | true  | Demon Hall
+        the same sign unflagged is erased and lettered as a caption | false | ''""",
     )
-    fun `lettering drawn into the scene is left as drawn and handed on for a note`(case: String, drawing: Boolean) {
+    fun `lettering drawn into the scene is left as drawn and handed on for a note`(
+        case: String,
+        drawing: Boolean,
+        noted: String,
+    ) {
         // A sign's strokes on mid-grey art, its detected line running past the reader's box and its strokes a little
         // past the line, and a caption's close enough for its sweep to reach the sign
         val sign = { x: Int, y: Int -> x in 100 until 178 && y in 100 until 130 && (x / 4 + y / 4) % 2 == 0 }
@@ -585,7 +593,7 @@ class PageEraseTest {
         val signErased = count { x, y -> sign(x, y) && result.erase[y * width + x] }
         val lettered = result.letters.map { it.lettering }.toSet()
         (signErased == 0) shouldBe drawing
-        result.drawn.map { it.lettering } shouldBe if (drawing) listOf("Demon Hall") else emptyList()
+        result.drawn.joinToString { it.lettering } shouldBe noted
         ("Demon Hall" in lettered) shouldBe !drawing
         ("Heavenly Demon" in lettered) shouldBe !drawing
         ("Hello" in lettered) shouldBe true
@@ -776,10 +784,10 @@ class PageEraseTest {
     }
 
     @ParameterizedTest(name = "an outline between the pieces: {0}")
-    @CsvSource("false, 0", "true, 1")
+    @CsvSource("false, true", "true, false")
     fun `a raw column's next piece its block rule dropped is erased with it, unless an outline divides them`(
         outlined: Boolean,
-        pieceLeft: Int,
+        erased: Boolean,
     ) {
         // A column read as a larger piece 30 px thick and a smaller one 40 px thick 50 px below: thin lines elsewhere
         // hold the page's glyph to 6 px, so the block rule takes them for two blocks, keeps the larger, and the
@@ -803,19 +811,19 @@ class PageEraseTest {
         val result = erase.run(listOf(EraseRegion(Box(375, 150, 700, 650), "キャあ", "Yaaah!")))
 
         val left = count { x, y -> lower(x, y) && gray[y * width + x] < 128 && !result.erase[y * width + x] }
-        (if (left > 0) 1 else 0) shouldBe pieceLeft
+        (left == 0) shouldBe erased
     }
 
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        dark lines on mid-tone art: strokes go | 20  | false | 150 | true  | false | 0 | 0 | 1 | 0
-        light fill, dark outline: strokes go   | 230 | true  | 150 | true  | false | 0 | 0 | 1 | 0
-        mid-grey lines: hull goes              | 120 | false | 150 | true  | false | 1 | 0 | 1 | 1
-        grey fill, dark outline, white: hull   | 120 | true  | 250 | true  | false | 1 | 0 | 1 | 1
-        a slanted and an upright line: box     | 20  | false | 150 | false | false | 1 | 1 | 1 | 1
-        a close-up's box: box goes             | 20  | false | 150 | true  | true  | 1 | 1 | 1 | 1""",
+        dark lines on mid-tone art: strokes go | 20  | false | 150 | true  | false | false | false | true | false
+        light fill, dark outline: strokes go   | 230 | true  | 150 | true  | false | false | false | true | false
+        mid-grey lines: hull goes              | 120 | false | 150 | true  | false | true  | false | true | true
+        grey fill, dark outline, white: hull   | 120 | true  | 250 | true  | false | true  | false | true | true
+        a slanted and an upright line: box     | 20  | false | 150 | false | false | true  | true  | true | true
+        a close-up's box: box goes             | 20  | false | 150 | true  | true  | true  | true  | true | true""",
     )
     fun `a slanted caption erases its lines' strokes or hull, not the art in its upright box's corners`(
         case: String,
@@ -824,10 +832,10 @@ class PageEraseTest {
         art: Int,
         bothSlanted: Boolean,
         lettered: Boolean,
-        betweenErased: Int,
-        cornerErased: Int,
-        fringeErased: Int,
-        farErased: Int,
+        betweenErased: Boolean,
+        cornerErased: Boolean,
+        fringeErased: Boolean,
+        farErased: Boolean,
     ) {
         // Two lines of text inside a caption's box, bands 11 rows tall climbing 60 over 120, 50 px apart, past each
         // line's own growth; or the second one upright. Outlined lettering is filled inside a dark outline; a mid-grey
@@ -856,13 +864,7 @@ class PageEraseTest {
             listOf(EraseRegion(box, "分秒必爭", "Every second", letterBox = if (lettered) box else null)),
         )
 
-        fun erased(test: (Int, Int) -> Boolean) = if (count { x, y -> test(x, y) && result.erase[y * width + x] } >
-            0
-        ) {
-            1
-        } else {
-            0
-        }
+        fun erased(test: (Int, Int) -> Boolean) = count { x, y -> test(x, y) && result.erase[y * width + x] } > 0
         // Halfway between the bands, along their slant; a pixel above the first band, and three, which the stepped
         // band's next column already reaches diagonally at two
         val between = erased { x, y -> x in 150 until 190 && abs(y - (300 - (x - 110) / 2)) < 2 }
@@ -871,8 +873,13 @@ class PageEraseTest {
         val far = erased { x, y -> x in 150 until 190 && d(x, y) == -8 }
         // And all of the first band's own lettering, fill and outline alike
         val left = count { x, y -> first(x, y) && !result.erase[y * width + x] }
-        listOf(between, corner, fringeHit, far, left) shouldBe
-            listOf(betweenErased, cornerErased, fringeErased, farErased, 0)
+        assertSoftly {
+            withClue("between the bands") { between shouldBe betweenErased }
+            withClue("the box's corner") { corner shouldBe cornerErased }
+            withClue("a pixel above the band") { fringeHit shouldBe fringeErased }
+            withClue("three pixels above the band") { far shouldBe farErased }
+            withClue("the band's lettering left") { left shouldBe 0 }
+        }
     }
 
     @ParameterizedTest(name = "{0}")
