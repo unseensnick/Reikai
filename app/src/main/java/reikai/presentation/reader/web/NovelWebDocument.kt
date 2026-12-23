@@ -7,6 +7,7 @@ import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.theme.appColorScheme
 import org.json.JSONObject
+import reikai.domain.novel.NovelTextAlign
 import reikai.presentation.components.toHexRgb
 import reikai.presentation.reader.FrameScroller
 import reikai.presentation.reader.NovelReaderSettings
@@ -148,7 +149,7 @@ object NovelWebDocument {
         append("--rk-text:").append(readerTextColorOrDefault(settings.textColor)).append(';')
         append("--rk-font-size:").append(settings.fontSize).append("px;")
         append("--rk-line-height:").append(settings.lineHeight).append(';')
-        append("--rk-text-align:").append(settings.textAlign.value).append(';')
+        append("--rk-text-align:").append(cssTextAlign(settings.textAlign)).append(';')
         // The Default font is the device's own, which is what the native renderer draws it as
         // (Typeface.DEFAULT) and what its summary says. A serif fallback drew a different face in
         // each rendering mode from one setting.
@@ -163,6 +164,9 @@ object NovelWebDocument {
         append("--rk-paragraph-spacing:").append(settings.paragraphSpacing).append("em;")
         append("--rk-inset-top:").append(statusBarHeightPx).append("px;")
     }
+
+    /** Left is where a paragraph starts, as the text renderer reads it: the right of an Arabic one. */
+    private fun cssTextAlign(align: NovelTextAlign) = if (align == NovelTextAlign.LEFT) "start" else align.value
 
     /**
      * What the page's own markers are drawn with and no setting moves, so a settings push, which
