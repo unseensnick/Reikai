@@ -258,6 +258,55 @@ class TranslationHttpTest {
         failureOf(engine) shouldBe "HTTP 400: No text in source or target …"
     }
 
+    // A template mostly holds an ordinary prompt, whose words the server's own message is made of
+    @ParameterizedTest(name = "template value {0}, answered {1}")
+    @CsvSource(
+        "'\"Do not translate names, keep the tags\"', The model does not keep names, The model does not keep names",
+        "'\"Do not translate names\"', Refused: Do not translate names, Refused: …",
+        "'\"Do not translate\"', It does not translate, It does … …",
+        "'\"Sign every call with sk-one now\"', sk-one is refused, … is refused",
+        "'\"Sign every call with one2 now\"', one2 is refused now, … is refused now",
+        "'\"Sign every call with one2.\"', one2 is refused, … is refused",
+        "'\"Sign every call with abCD:efGH now\"', abCD:efGH is refused, … is refused",
+        "'\"Names don’t change in any line\"', It don’t change, It don’t change",
+        "'\"Sign every call with abcdefghijklmnop now\"', abcdefghijklmnop is refused, … is refused",
+        "'\"Sign every call with abcdefghijklmno now\"', abcdefghijklmno is refused, abcdefghijklmno is refused",
+        "'\"हिन्दी में साफ़ अनुवाद दो\"', हिन्दी में, हिन्दी में",
+        "9041, 9041 is refused, … is refused",
+        "904, 904 is refused, 904 is refused",
+        "'[-90.41]', -90.41 is refused, … is refused",
+        "true, true is refused, true is refused",
+    )
+    fun `a failure hides what the template holds whole, and of a prompt's words only what looks like a key`(
+        value: String,
+        answer: String,
+        shown: String,
+    ) = runTest {
+        val engine = answering(400, answer) { http, preferences ->
+            preferences.customHttpUrl().set("https://mt.example")
+            preferences.customHttpTemplate().set("""{"q": {text}, "p": $value}""")
+            CustomHttpEngine(http, preferences)
+        }
+
+        failureOf(engine) shouldBe "HTTP 400: $shown"
+    }
+
+    // Cleaned whole, a page of megabytes is searched for every spelling of every typed word. Each long filler word is
+    // hidden as one character, so what lies at the first cut comes within the last one
+    @ParameterizedTest(name = "{0} characters of a key before the cut")
+    @ValueSource(ints = [0, 1, 5, 8, 9])
+    fun `a long message is cut before it is cleaned, and never within a key`(before: Int) = runTest {
+        val key = "sk-secret"
+        val filler = "y".repeat(39)
+        val start = "$filler ".repeat(99).padEnd(4_000 - before - 1, '.') + " "
+        val engine = libreAnswering("https://mt.example/$key/$filler", 400, "$start$key tail")
+
+        val failure = failureOf(engine)
+
+        failure shouldNotContain "sk"
+        failure shouldNotContain "tail"
+    }
+
     private suspend fun failureOf(engine: TranslationEngine) =
         (engine.translate(TranslationRequest(listOf("a"), "ko", "en")) as TranslationResult.Error).message
 
@@ -336,6 +385,7 @@ class TranslationHttpTest {
             Arguments.of("", """{"q": {text}, "sk": "Bearer hushword"}""", "hushword is refused"),
             Arguments.of("", """{"q": {text}, "sk": "hushword",}""", "hushword is refused"),
             Arguments.of("", "q={text}&sk=hushword&id=sk-secret", "neither sk-secret nor hushword"),
+            Arguments.of("", """{"q": {text}, "sk": hushword}""", "hushword is refused"),
         )
 
         @JvmStatic

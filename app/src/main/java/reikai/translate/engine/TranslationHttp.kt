@@ -95,8 +95,8 @@ class TranslationHttp(
             val asked = retryAfter?.trim()?.toLongOrNull()?.seconds
             // A server asking for longer than a minute will not clear by the next try: failing now spares the wait
             if (attempt >= RETRIES || (code != 429 && code < 500) || (asked != null && asked > MAX_RETRY_AFTER)) {
-                // Cut only once clean, or a key across the cut would leave its start
-                val reason = serverMessage(body)?.let(engine::withoutTyped)?.take(MESSAGE_LENGTH)
+                // Cut to length only once clean, or a key across the cut would leave its start
+                val reason = serverMessage(body)?.let { engine.withoutTyped(startOf(it)) }?.take(MESSAGE_LENGTH)
                 throw TranslationFailure(listOfNotNull("HTTP $code", reason).joinToString(": "), error)
             }
             delay(maxOf(BACKOFF * (1 shl attempt), asked ?: Duration.ZERO))
@@ -120,6 +120,9 @@ class TranslationHttp(
         // is not failed inside its own window; only the seconds form is read
         private val MAX_RETRY_AFTER = 60.seconds
         private const val MESSAGE_LENGTH = 300
+
+        // Of a message to clean, which is searched for every typed word, however long a page the server answered with
+        private const val CLEANED_LENGTH = 4_000
         private val BACKOFF = 1_000.milliseconds
 
         /**
@@ -137,6 +140,13 @@ class TranslationHttp(
             val field = (error as? JsonObject)?.get("message") ?: error ?: json?.get("message") ?: json?.get("detail")
             val text = (field as? JsonPrimitive)?.contentOrNull ?: body.takeIf { json == null && '<' !in it }
             return text?.trim()?.ifBlank { null }
+        }
+
+        // [message]'s start, less the word its cut falls inside, which may be the start of a key
+        private fun startOf(message: String): String {
+            val start = message.take(CLEANED_LENGTH)
+            val cutsAWord = message.getOrNull(CLEANED_LENGTH)?.isWhitespace() == false
+            return if (cutsAWord) start.dropLastWhile { !it.isWhitespace() } else start
         }
 
         fun errorOf(status: Int): ErrorCode = when (status) {
