@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.ResponseBody.Companion.asResponseBody
 import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.domain.novel.LnSourceIdentity
@@ -27,6 +28,7 @@ import reikai.novel.host.loggableUrl
 import reikai.novel.registry.LnRegistry
 import reikai.novel.registry.LnRegistryEntry
 import reikai.novel.registry.LnRegistryFetcher
+import reikai.novel.registry.LnRepoInfo
 import reikai.novel.registry.LnRepoResult
 import reikai.novel.registry.byPluginUrl
 import reikai.novel.registry.fetchEach
@@ -39,6 +41,7 @@ import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /**
  * Installs and uninstalls light-novel plugins, and owns the app-scoped [LnPluginHost].
@@ -439,8 +442,19 @@ class LnPluginInstaller(
      * entries (typically: present a list and call [installFromUrl] for each chosen entry's `url`).
      */
     override suspend fun fetchRepo(repoJsonUrl: String): List<LnRegistryEntry> = withIOContext {
-        networkHelper.client.newCall(repositoryIndexRequest(repoJsonUrl)).awaitSuccess().use { res ->
-            LnRegistry.parse(res.body.source().capRepositoryIndex().asResponseBody(res.body.contentType()).string())
+        LnRegistry.parse(repositoryText(repoJsonUrl))
+    }
+
+    override suspend fun fetchInfo(repoJsonUrl: String): LnRepoInfo? = withIOContext {
+        repoJsonUrl.toHttpUrlOrNull()?.resolve("repo.json")
+            ?.let { LnRegistry.parseInfo(repositoryText(it.toString(), REPO_INFO_TIMEOUT_SECONDS)) }
+    }
+
+    private suspend fun repositoryText(url: String, timeoutSeconds: Long? = null): String {
+        val call = networkHelper.client.newCall(repositoryIndexRequest(url))
+        timeoutSeconds?.let { call.timeout().timeout(it, TimeUnit.SECONDS) }
+        return call.awaitSuccess().use { res ->
+            res.body.source().capRepositoryIndex().asResponseBody(res.body.contentType()).string()
         }
     }
 }
@@ -454,6 +468,9 @@ class LnPluginInstaller(
  */
 fun canonicalizePluginUrl(url: String): String =
     url.replace("[", "%5B").replace("]", "%5D")
+
+/** The plugin list is already in hand by then, so a repo's name and icon may not hold it back for long. */
+private const val REPO_INFO_TIMEOUT_SECONDS = 5L
 
 /** How long a failed plugin waits before an on-open pass loads it again. */
 private const val RETRY_FAILED_AFTER_MS = 60_000L

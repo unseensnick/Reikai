@@ -21,11 +21,10 @@ import kotlinx.coroutines.flow.update
 import mihon.domain.extension.interactor.AddExtensionStore
 import mihon.domain.extension.interactor.GetExtensionStores
 import mihon.domain.extension.interactor.RemoveExtensionStore
-import reikai.domain.extension.RepoStatus
-import reikai.domain.extension.toRepoStatus
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.novel.NovelPreferences
 import reikai.novel.registry.LnRepoRegistries
+import reikai.novel.registry.LnRepoResult
 import tachiyomi.core.common.util.lang.launchIO
 import kotlin.time.Duration.Companion.seconds
 
@@ -51,15 +50,15 @@ class RepositoriesViewModel(
     private val details = MutableStateFlow<RepoCardUi?>(null)
     private val storesRefreshing = MutableStateFlow(false)
 
-    private val pluginStatuses = registries.results
-        .map<_, Map<String, RepoStatus>?> { results -> results.mapValues { it.value.toRepoStatus() } }
+    private val pluginResults = registries.results
+        .map<_, Map<String, LnRepoResult>?> { it }
         .onStart { emit(null) }
 
     private val allCards = combine(
         getExtensionStores.subscribe(),
         extensionManager.storeStatuses,
         prefs.addedRepoUrls().changes(),
-        pluginStatuses,
+        pluginResults,
         extensionManager.oversizedStoreMetadata,
         ::repoCards,
     )

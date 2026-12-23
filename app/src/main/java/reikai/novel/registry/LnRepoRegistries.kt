@@ -27,17 +27,33 @@ import tachiyomi.core.common.util.system.logcat
 /** Downloads one LN plugin registry; throws when it cannot be read. */
 fun interface LnRegistryFetcher {
     suspend fun fetchRepo(repoJsonUrl: String): List<LnRegistryEntry>
+
+    /** What the repo says about itself; null, or a throw, when it publishes nothing. */
+    suspend fun fetchInfo(repoJsonUrl: String): LnRepoInfo? = null
+}
+
+/** Reads one repo, throwing when its plugin list cannot be read. A repo without its own details is still reached. */
+suspend fun LnRegistryFetcher.read(repo: String): LnRepoResult.Reached {
+    val entries = fetchRepo(repo)
+    return LnRepoResult.Reached(entries, runCatchingCancellable { fetchInfo(repo) }.getOrNull())
 }
 
 /** What fetching one added repo gave: its registry, or why it could not be read. */
 sealed interface LnRepoResult {
-    data class Reached(val entries: List<LnRegistryEntry>) : LnRepoResult
+    /** What the repo said about itself when it last answered this session. */
+    val info: LnRepoInfo?
+
+    data class Reached(
+        val entries: List<LnRegistryEntry>,
+        override val info: LnRepoInfo? = null,
+    ) : LnRepoResult
 
     /** [lastGood] is what the repo last listed this session, null when it has not answered since launch. */
     data class Unreachable(
         val message: String,
         val lastGood: List<LnRegistryEntry>? = null,
         val indexTooLarge: Boolean = false,
+        override val info: LnRepoInfo? = null,
     ) : LnRepoResult
 }
 
@@ -55,8 +71,8 @@ val LnRepoResult.listing: List<LnRegistryEntry>?
 suspend fun LnRegistryFetcher.fetchEach(repos: Collection<String>): Map<String, LnRepoResult> = coroutineScope {
     repos.map { repo ->
         async {
-            val result = runCatchingCancellable { fetchRepo(repo) }.fold(
-                onSuccess = { LnRepoResult.Reached(it) },
+            val result = runCatchingCancellable { read(repo) }.fold(
+                onSuccess = { it },
                 onFailure = {
                     logcat(LogPriority.WARN, it) { "LN repo fetch failed: ${loggableUrl(repo)}" }
                     LnRepoResult.Unreachable(it.messageOrName, indexTooLarge = it is RepositoryIndexTooLargeException)
@@ -119,11 +135,11 @@ class LnRepoRegistries(
 
     /** Adds [repoUrl] only if it reads as a registry, keeping what it fetched so it is not downloaded twice. */
     suspend fun add(repoUrl: String): Result<Unit> = mutex.withLock {
-        val entries = runCatchingCancellable { fetcher.fetchRepo(repoUrl) }
+        val reached = runCatchingCancellable { fetcher.read(repoUrl) }
             .getOrElse { return@withLock Result.failure(it) }
-        loaded.value = loaded.value.orEmpty() + (repoUrl to LnRepoResult.Reached(entries))
+        loaded.value = loaded.value.orEmpty() + (repoUrl to reached)
         prefs.addedRepoUrls().set(prefs.addedRepoUrls().get() + repoUrl)
-        rememberIcons(entries)
+        rememberIcons(reached.entries)
         Result.success(Unit)
     }
 
@@ -163,7 +179,12 @@ class LnRepoRegistries(
 
     // The Extensions list and the Browse badge both judge an outage by this kept listing, so they agree.
     private fun LnRepoResult.keepingListing(previous: LnRepoResult?): LnRepoResult =
-        if (this is LnRepoResult.Unreachable && lastGood == null) copy(lastGood = previous?.listing) else this
+        when (this) {
+            // A failed read of its details looks the same as having none, so what it last said stays.
+            is LnRepoResult.Reached -> copy(info = info ?: previous?.info)
+            is LnRepoResult.Unreachable ->
+                if (lastGood == null) copy(lastGood = previous?.listing, info = previous?.info) else this
+        }
 
     // A novel app whose own icon shows nothing can take the icon a plugin lists for the same site.
     private fun rememberIcons(entries: List<LnRegistryEntry>) {

@@ -290,7 +290,7 @@ private fun RepoCard(
     }
 }
 
-/** A store's own icon beside its name, or nothing when it fails to load, as a store with none shows. */
+/** A repo's own icon beside its name, or nothing when it fails to load, as a repo with none shows. */
 @Composable
 private fun RepoIcon(url: String) {
     var failed by remember(url) { mutableStateOf(false) }

@@ -471,6 +471,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Light-novel plugins that fall back to a hidden browser page now load chapters from sites that check visitors first (partly from LNReader).** Downloads read them the same way, and a site that refuses the page shows an error, not an empty chapter. Upstream: LNReader/lnreader#2128.
 - **Adding a repo at a plain http:// address now warns that anyone on your network can change what it serves.**
 - **Light-novel plugin filters that take a list of typed words, such as tags, now show in the filter sheet and suggest tags as you type where the plugin offers them (from LNReader).** Upstream: LNReader/lnreader#2137, LNReader/lnreader#2098, LNReader/lnreader#2147.
+- **A light-novel plugin repo can now give its own name, website and icon for the Repos screen.** Browse -> Extensions shows the name too. The repo publishes them in a `repo.json` beside its plugin list.
 - **A light-novel plugin's page now has Clear cookies in its ⋮ menu and its own Incognito mode switch, as an extension's page does.**
 - **The Repos screen now shows a store's own icon when the store provides one (from Mihon).** Upstream: mihonapp/mihon#4368.
 

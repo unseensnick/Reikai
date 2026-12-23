@@ -19,18 +19,22 @@ import okio.buffer
 import org.junit.jupiter.api.Test
 import reikai.network.MAX_REPOSITORY_INDEX_BYTES
 import reikai.network.RepositoryIndexTooLargeException
+import reikai.novel.registry.LnRepoInfo
 import java.net.InetSocketAddress
+import java.util.concurrent.TimeUnit
 
 /** A repo index is fetched the way Mihon fetches an extension store index (ExtensionStoreService.fetch). */
 class LnRegistryFetchTest {
 
     private val repo = "https://repo.test/plugins.min.json"
     private val sent = mutableListOf<Request>()
+    private val callTimeouts = mutableListOf<Long>()
 
     private fun installerAnswering(code: Int, body: String = "[]"): LnPluginInstaller {
         val client = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 sent += chain.request()
+                callTimeouts += TimeUnit.NANOSECONDS.toSeconds(chain.call().timeout().timeoutNanos())
                 Response.Builder()
                     .request(chain.request())
                     .protocol(Protocol.HTTP_1_1)
@@ -86,5 +90,32 @@ class LnRegistryFetchTest {
         val _ = installerAnswering(code = 200).fetchRepo(repo)
 
         sent.single().cacheControl.maxAgeSeconds shouldBe 600
+    }
+
+    @Test
+    fun `a repo's own details are read from beside its plugin list`() = runTest {
+        val _ = installerAnswering(code = 200, body = """{"name":"My plugins"}""")
+            .fetchInfo("https://repo.test/owner/raw/.dist/plugins.min.json")
+
+        sent.single().url.toString() shouldBe "https://repo.test/owner/raw/.dist/repo.json"
+    }
+
+    @Test
+    fun `a repo's own details may not hold its plugin list back for long`() = runTest {
+        val _ = installerAnswering(code = 200, body = """{"name":"My plugins"}""").fetchInfo(repo)
+
+        callTimeouts shouldBe listOf(5L)
+    }
+
+    @Test
+    fun `a link in a repo's details that is not a web address is dropped`() = runTest {
+        val body = """{"name":"My plugins","website":"intent://x","iconUrl":"file:///x.png"}"""
+
+        installerAnswering(code = 200, body = body).fetchInfo(repo) shouldBe LnRepoInfo("My plugins")
+    }
+
+    @Test
+    fun `details with a blank name are ignored`() = runTest {
+        installerAnswering(code = 200, body = """{"name":" "}""").fetchInfo(repo) shouldBe null
     }
 }
