@@ -72,7 +72,7 @@ A translated chapter opens in your language. The line under the top bar says wha
 - **Show original with translation** puts each original paragraph, smaller, above its translation.
 - Read aloud speaks the translation, in its language.
 
-Chapters ahead of the one you are reading are translated in advance, so the next one opens without a wait.
+The next chapter of a novel, or of a manga you downloaded, is translated in advance, so it opens without a wait. An online manga chapter is translated as its pages load.
 
 ## Translating chapters ahead
 

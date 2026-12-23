@@ -160,7 +160,7 @@ The details list marks a chapter translated whole into the target language, with
 - **A translated export's file name says what was asked, its marks what happened.** The name is fixed before the first chapter is read, so a book whose chapters all came back as written or failed is still named Translated but carries no machine-translated mark.
 - **The unofficial Google endpoint stays, labelled and off by default.** It is the only engine a FOSS build has that needs no key; Google's terms bar automated access and name no app use of it, so the realistic cost is being blocked.
 - **The ask before a translated export is the EPUB's only**, since the manga CBZ export asks no engine: it writes the pages kept, a page read before drawn again from its record for free, so it never pays; a page never read stays its original and is counted in the finished notice.
-- **Read-ahead pays only for the next chapter with a network engine**; ML Kit, which costs nothing, warms every neighbour (`readAheadIsFree`).
+- **Read-ahead pays only for the next chapter with a network engine**; ML Kit, which costs nothing, warms every neighbour (`readAheadIsFree`). An online manga chapter is not translated ahead on any engine: its loader fetches pages only once the chapter is read, so doing it would download pages the reader would not.
 - **The background queue is filled only by pre-translation on download and the Translate actions**; an opened chapter joins its own job directly.
 - **Parallel means several chapters**, each still sent in reading order. Tsundoku's chunk-level parallelism setting, which nothing in it reads, is not taken.
 - **Custom HTTP sends plain text**, since an arbitrary service's handling of tags is unknown. SYSTRAN is not taken.

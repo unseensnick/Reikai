@@ -1312,7 +1312,10 @@ class NovelReaderViewModel(
     private fun load(departure: Departure = Departure.None, readsSaved: Boolean = false, fromSource: Boolean = false) {
         val request = synchronized(openLock) {
             OpenRequest(openTickets.incrementAndGet(), pendingChapterId, departure, fromSource)
-                .also { openRequest = it }
+                .also {
+                    openRequest = it
+                    loadState.value = ReaderLoadState.Loading(it.requested)
+                }
         }
         // An explicit open is the reader asking for chapters afresh, so nothing a previous warm
         // recorded may go on suppressing one. Without this the window strands on a chapter that has
@@ -1321,7 +1324,6 @@ class NovelReaderViewModel(
         // Waiting on an open is not reading
         setOpening(true)
         val firstNamed = request.requested
-        loadState.value = ReaderLoadState.Loading(firstNamed)
         viewModelScope.launchIO {
             try {
                 // The text is processed for the renderer the novel keeps, read at open, so the first chapter
@@ -1417,25 +1419,26 @@ class NovelReaderViewModel(
                     }
                     failedRequest = null
                     reloadOwed = null
-                    endOpen(request)
+                    endOpen(request, ReaderLoadState.Idle)
                 }
-                loadState.value = ReaderLoadState.Idle
             } catch (e: Throwable) {
                 // Leaving the reader cancels this scope, and swallowing that would report a load
                 // failure for a chapter nobody is waiting for any more.
                 if (e is CancellationException) throw e
-                if (request.ticket != openTickets.get()) return@launchIO
-                logTranslationFailure(e) { "Failed to load novel chapter ${request.target}" }
-                // A failed step stamped nothing, and the reader goes on in the chapter it left; Retry repeats the step.
-                failedRequest = request
-                reloadOwed = null
-                endOpen(request)
-                loadState.value = ReaderLoadState.Failed(
-                    with(context) { e.loadFailureMessage },
-                    canKeepReading = chapter.value != null,
-                    chapterId = request.target,
-                    blockedUrl = e.cloudflareBlockedUrl(),
-                )
+                lane.withLock {
+                    if (request.ticket != openTickets.get()) return@launchIO
+                    logTranslationFailure(e) { "Failed to load novel chapter ${request.target}" }
+                    // A failed step stamped nothing, and the reader goes on in the chapter it left; Retry repeats the step.
+                    failedRequest = request
+                    reloadOwed = null
+                    val failed = ReaderLoadState.Failed(
+                        with(context) { e.loadFailureMessage },
+                        canKeepReading = chapter.value != null,
+                        chapterId = request.target,
+                        blockedUrl = e.cloudflareBlockedUrl(),
+                    )
+                    endOpen(request, failed)
+                }
             }
         }
     }
@@ -1544,11 +1547,15 @@ class NovelReaderViewModel(
         readingLog.record(ContentType.NOVELS, chapterId, now, duration)
     }
 
-    /** Ends [request]'s hold on the reader, unless a newer open has replaced it and still holds it. */
-    private fun endOpen(request: OpenRequest) = synchronized(openLock) {
+    /**
+     * Ends [request]'s hold on the reader as [state], unless a newer open has replaced it and still holds it. With the
+     * lane held: a reload that took the lane while this open still read as loading would be left owed, and never run.
+     */
+    private fun endOpen(request: OpenRequest, state: ReaderLoadState) = synchronized(openLock) {
         if (openRequest === request) {
             openRequest = null
             setOpening(false)
+            loadState.value = state
         }
     }
 
@@ -2035,7 +2042,7 @@ class NovelReaderViewModel(
         consent: Consent = Consent.FREE,
         wanted: () -> Boolean = { true },
     ): NovelChapterText = try {
-        textLoader.load(chapter, renderingMode.value, fromSource, consent, wanted)
+        textLoader.load(chapter, renderingMode.value, fromSource, consent, wanted = wanted)
     } catch (e: EmptyChapterException) {
         throw Exception(context.stringResource(MR.strings.novel_chapter_empty), e)
     }

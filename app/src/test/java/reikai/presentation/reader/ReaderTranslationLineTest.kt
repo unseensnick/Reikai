@@ -52,6 +52,15 @@ class ReaderTranslationLineTest {
     }
 
     @Test
+    fun `a long original scrolls to its end`() {
+        compose.setContent {
+            ComposeTestHost { ReaderOriginalDialog(List(200) { "<p>Line $it</p>" }, onDismissRequest = {}) }
+        }
+
+        compose.onNode(hasScrollAction()).assertExists()
+    }
+
+    @Test
     fun `a dialog opened from the line is still open once the screen is recreated`() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent {

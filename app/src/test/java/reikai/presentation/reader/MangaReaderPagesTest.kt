@@ -79,6 +79,7 @@ import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.DevicePages
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaPart
+import reikai.translate.page.Neighbour
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 
@@ -152,6 +153,12 @@ class MangaReaderPagesTest {
 
     // The pages already kept, and the reads still to come back, which hold the run until they complete
     private var kept = mapOf<Int, ByteArray>()
+
+    // The pages a run drew, which its folder keeps from then on
+    private val written = mutableMapOf<Int, ByteArray>()
+
+    // Pages whose free redraw from their record fails, though asked of no engine
+    private var redrawFails: ErrorCode? = null
     private var reads: CompletableDeferred<Unit>? = null
 
     // What each part's image read again came back as
@@ -161,8 +168,23 @@ class MangaReaderPagesTest {
     private var onDevice: OwnLoader? = null
     private val devicePages = mockk<DevicePages> { coEvery { open(any(), any()) } answers { onDevice } }
 
-    private class OwnLoader(private val image: Byte, override var isLocal: Boolean = true) : PageLoader() {
-        override suspend fun getPages() = listOf(ReaderPage(0, stream = { byteArrayOf(image).inputStream() }))
+    private class OwnLoader(
+        private val image: Byte,
+        override var isLocal: Boolean = true,
+        private val count: Int = 1,
+    ) : PageLoader() {
+        // Each image taken, by its page
+        val taken = mutableListOf<Int>()
+
+        override suspend fun getPages() = List(count) { index ->
+            ReaderPage(
+                index,
+                stream = {
+                    taken += index
+                    byteArrayOf(image).inputStream()
+                },
+            )
+        }
     }
     private var failing: ErrorCode? = null
 
@@ -217,6 +239,10 @@ class MangaReaderPagesTest {
 
         override suspend fun kept(part: MangaPart): PartResult? {
             if (part.index in keptUnreadable) return PartResult.Failed(ErrorCode.STORAGE_FAILED)
+            redrawFails?.let { code ->
+                failed(code)
+                return PartResult.Failed(code)
+            }
             val bytes = kept[part.index] ?: return null
             shown(part.index, bytes)
             return PartResult.Whole(emptyMap(), plan.engine)
@@ -241,7 +267,8 @@ class MangaReaderPagesTest {
             if (it.read in incomplete) {
                 return@map PartResult.Partial(emptyMap(), ChapterTranslationResult.Reason.INCOMPLETE)
             }
-            shown(it.read, byteArrayOf(9, it.read.toByte()))
+            written[it.read] = byteArrayOf(9, it.read.toByte())
+            shown(it.read, written.getValue(it.read))
             PartResult.Whole(emptyMap(), answeredBy)
         }
     }
@@ -256,7 +283,12 @@ class MangaReaderPagesTest {
             every { modelsReady() } answers { models.value == ModelsState.READY }
             every { modelsState } returns models
             coEvery { keptPage(any(), any()) } answers {
-                kept[secondArg<MangaPart>().index]?.let(KeptPage::of) ?: KeptPage.None
+                val index = secondArg<MangaPart>().index
+                if (index in keptUnreadable) {
+                    KeptPage.Unknown
+                } else {
+                    (kept[index] ?: written[index])?.let(KeptPage::of) ?: KeptPage.None
+                }
             }
             coEvery { previousPage(any(), any()) } returns KeptPage.None
             coEvery { part(any(), any(), any(), any(), any()) } answers {
@@ -324,8 +356,75 @@ class MangaReaderPagesTest {
             chapter.pageLoader = OwnLoader(image = 0, isLocal = false)
         }
 
-    private fun drawn(translation: MangaReaderPages, chapter: ReaderChapter) =
+    private suspend fun drawn(translation: MangaReaderPages, chapter: ReaderChapter) =
         chapter.pages!!.map { translation.image(it)?.toList() }
+
+    // Held by the reader, the translated pages of three long strip chapters fill the heap
+    @Test
+    fun `a translated page is read from its kept file as it is drawn, and says so once it cannot be`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        kept = mapOf(0 to byteArrayOf(5))
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 1)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        kept = mapOf(0 to byteArrayOf(6))
+        val reread = drawn(translation, chapter)
+        keptUnreadable = setOf(0)
+        val unreadable = drawn(translation, chapter)
+
+        reread shouldBe listOf(listOf<Byte>(6))
+        unreadable shouldBe listOf<List<Byte>?>(null)
+        translation.statusOf(7).first() shouldBe TranslationPlanning.FOLDER_UNREADABLE
+        scope.cancel()
+    }
+
+    // Each read of a page in an archive walks it from its start
+    @Test
+    fun `a downloaded strip's pages are each read once, though each is fed with the two beside it`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val loader = OwnLoader(image = 3, count = 12)
+        onDevice = loader
+        val translator = translator()
+        coEvery { translator.part(any(), any(), any(), any(), any()) } coAnswers {
+            val beside = arg<suspend (Boolean) -> Neighbour?>(4)
+            val _ = beside(false)
+            val _ = beside(true)
+            MangaPart(secondArg(), "k", "r", 100, 1400, read = { byteArrayOf(0) })
+        }
+        val translation = pages(translator, scope)
+        val chapter = chapter(pages = 12).apply { pageLoader = OwnLoader(image = 0) }
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        loader.taken.sorted() shouldBe (0 until 12).toList()
+        scope.cancel()
+    }
+
+    // Drawn again from its record for free, asking no engine: a failure there is none of an engine's
+    @ParameterizedTest(name = "engine charges {0}, the redraw fails with {1}: {2}")
+    @CsvSource(
+        "true, UNKNOWN, NOT_ASKED",
+        "true, STORAGE_FAILED, ENGINE_FAILED",
+        "false, UNKNOWN, ENGINE_FAILED",
+    )
+    fun `a free redraw that fails in a chapter nobody agreed to pay for leaves it waiting for Translate`(
+        paid: Boolean,
+        code: ErrorCode,
+        shows: TranslationStatus.Reason,
+    ) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        redrawFails = code
+        val translation = pages(translator(run.copy(payees = chargingPayees.takeIf { paid })), scope)
+
+        translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
+        advanceUntilIdle()
+
+        (translation.statusOf(7).first() as TranslationStatus.Original).reason shouldBe shows
+        scope.cancel()
+    }
 
     @Test
     fun `a page already kept is drawn translated at once, and its original again after a reset`() = runTest {
