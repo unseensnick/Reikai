@@ -14,6 +14,12 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Stopping a gallery update now really stops it, with no false failure notice.**
 
+### Details
+
+#### Fixed
+
+- **Tapping a cover in its full view now closes it with the high quality renderer on.**
+
 ### Reader
 
 #### Fixed
