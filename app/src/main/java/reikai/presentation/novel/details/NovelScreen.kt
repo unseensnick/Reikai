@@ -49,7 +49,6 @@ import reikai.presentation.browse.components.EntryDuplicateDialog
 import reikai.presentation.browse.components.toDuplicateCard
 import reikai.presentation.browse.source.preferencesRoute
 import reikai.presentation.details.DETAILS_ADAPTER_KEY
-import reikai.presentation.details.DetailsChapterTranslation
 import reikai.presentation.details.DetailsViewedSource
 import reikai.presentation.details.EntryDetailsContent
 import reikai.presentation.details.EntryDetailsDialog
@@ -101,8 +100,6 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
     val scope = rememberCoroutineScope()
     // One setup for the page: the toolbar's Translate entry and the export dialog's translated modes
     val translationSetup = detailsTranslationSetup()
-    val hasEngine = translationSetup.hasEngine
-    val translationOn = translationSetup.isOn
     val leave = rememberDetailsLeave(EntryId.Novel(novelId).detailsRoute(fromSource, readerReturn), readerReturn)
     val viewModel = assistedMetroViewModel<NovelDetailsViewModel, NovelDetailsViewModel.Factory> {
         create(novelId = novelId, isFromSource = fromSource)
@@ -201,14 +198,12 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                     )
                 },
                 onWordCount = viewModel::showWordCountDialog,
-                onExport = { viewModel.showExportDialog(hasEngine) },
-                translatesDetails = hasEngine,
-                chapterTranslation = DetailsChapterTranslation(
-                    translates = hasEngine,
+                onExport = { viewModel.showExportDialog(translationSetup.hasEngine) },
+                chapterTranslation = translationSetup.chapters(
                     translateDownloaded = viewModel::translateDownloaded,
                     translateSelected = viewModel::translateSelected,
                     deleteSelected = viewModel::deleteSelectedTranslations,
-                ).takeIf { translationOn },
+                ),
                 onOpenFolder = {
                     scope.launch { openDownloadFolder(context, viewModel.viewedDownloadDir()) }
                 },

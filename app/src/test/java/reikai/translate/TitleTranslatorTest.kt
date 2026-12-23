@@ -317,7 +317,54 @@ class TitleTranslatorTest {
         model.shown(KO, "71", "가71")
         advanceUntilIdle()
 
-        engine.requests.single().let { it.size to it.last() } shouldBe (60 to "가71")
+        // The ones left over follow in a batch of their own, with no new row to set it off
+        engine.requests.map { it.size } shouldBe listOf(60, 11)
+        engine.requests.first().last() shouldBe "가71"
+    }
+
+    @Test
+    fun `a new target language asks for every row shown, over the cap too`() = runTest {
+        val model = BrowseTitlesModel(translatorFor("ko"))
+        (1..130).forEach { model.shown(KO, "$it", "가$it") }
+        advanceUntilIdle()
+
+        preferences.targetLanguage().set("de")
+        advanceUntilIdle()
+
+        model.titles.value.values.count { it.startsWith("DE ") } shouldBe 130
+    }
+
+    @Test
+    fun `an engine that answers nothing is not asked for the rows over the cap`() = runTest {
+        val model = BrowseTitlesModel(translatorFor("ko"))
+        engine.fail = true
+
+        (1..130).forEach { model.shown(KO, "$it", "가$it") }
+        advanceUntilIdle()
+
+        engine.requests.map { it.size } shouldBe listOf(60)
+    }
+
+    // A rotation runs the open dialog's ask again; the model outlives the dialog, so closing it has to forget
+    @Test
+    fun `a dialog asking the same again asks nothing, and one opened after a close starts afresh`() = runTest {
+        val sources = mockk<NovelSourceManager> { io.mockk.coEvery { langOf("ko") } returns "ko" }
+        val novel = Novel.create().copy(id = 1, source = "ko", url = "/n")
+        val model = DetailsTranslationModel(translatorFor("ko"), languagesOver(sources, novel))
+        engine.fail = true
+        val ask = { model.translate(EntryId.Novel(1), "본문", null, emptyList(), null) }
+        ask()
+        advanceUntilIdle()
+
+        ask()
+        advanceUntilIdle()
+        val rotated = engine.requests.size
+        model.close()
+        val closed = model.translation.value
+        ask()
+        advanceUntilIdle()
+
+        Triple(rotated, closed, engine.requests.size) shouldBe Triple(1, null, 2)
     }
 
     @Test

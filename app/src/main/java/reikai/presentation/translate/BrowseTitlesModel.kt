@@ -78,9 +78,8 @@ class BrowseTitlesModel(
                 // Once a batch, off Main: the first read builds the engines
                 val engine = withIOContext { translator.freeEngine() } ?: return@launch
                 // The latest first, so rows on screen are asked before older ones a failing engine left behind
-                val rows = shown.filterKeys { it !in titles.value && tries.getOrDefault(it, 0) < MAX_TRIES }
-                    .entries.toList().takeLast(MAX_BATCH)
-                    .associate { it.key to it.value }
+                val waiting = shown.filterKeys { it !in titles.value && tries.getOrDefault(it, 0) < MAX_TRIES }
+                val rows = waiting.entries.toList().takeLast(MAX_BATCH).associate { it.key to it.value }
                 if (rows.isEmpty()) continue
                 rows.keys.forEach { tries[it] = tries.getOrDefault(it, 0) + 1 }
                 val asked = settingsChanges
@@ -96,6 +95,9 @@ class BrowseTitlesModel(
                             .mapNotNull { (key, row) -> answers[row.title]?.let { key to it } }
                     }
                 }
+                // The rows over the cap follow by themselves, unless the engine answered none: one that is down is
+                // left until a row or a setting asks again
+                if (waiting.size > rows.size && rows.keys.any { it in titles.value }) asking = true
             }
         }
     }
