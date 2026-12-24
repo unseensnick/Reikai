@@ -12,7 +12,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
-- **A local manga whose folder can't be read, such as on a removed SD card, no longer loses its chapters and read progress when the library updates.** The update fails for that series instead, as it does for local novels.
+- **A local manga whose folder can't be read in full, such as on a removed SD card, no longer loses its chapters and read progress when the library updates.** The update fails for that series instead.
 
 ### Library
 
@@ -29,7 +29,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
-- **Removing a manga from the library, setting its update interval or bookmarking its chapters is now saved even if you leave the series page straight away.**
+- **Removing a manga from the library, or setting a series' update interval or bookmarking its chapters, is now saved even if you leave the page straight away.**
 - **Two quick chapter sort or filter picks no longer undo each other.**
 - **Undoing a corrected manga chapter number brings back the source's own number again after the series' details refresh.**
 - **Tapping a cover in its full view now closes it with the high quality renderer on.**
@@ -50,7 +50,9 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Manga pages from sources that encrypt their images no longer download damaged when a slow or dropped connection cuts a page off.** Chapters already damaged need downloading again.
 - **A manga chapter downloaded or deleted through one of two sources sharing a download folder now shows on the other after the app restarts (from Komikku).**
 - **Chapters downloaded as CBZ now keep their pages in reading order inside the archive, so other comic apps read them in order (from Mihon).** Upstream: mihonapp/mihon#4208.
-- **A novel chapter whose read mark could not be saved keeps its download, and the failure is reported.**
+- **Chapters deleted after reading are now checked again when the reader closes, so one you bookmarked, marked unread or keep by its category stays downloaded, in manga and novels.** So does one whose read mark could not be saved.
+- **Deleting chapters after reading no longer removes an unread copy from a source in incognito, in merged manga and novels.**
+- **Two download folders of one series are no longer merged from an incomplete file listing, which could delete chapters.**
 - **Reordering or sorting the download queue now retries failed novel chapters, as it already did for manga.**
 - **Re-reading a manga chapter now downloads ahead from the chapters after it instead of your earliest unread ones (from Komikku).**
 
@@ -58,7 +60,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
-- **A manga no longer reopens a page or more early when the page after it failed to load.**
+- **A manga no longer reopens a page or more early when the page after it had already failed to load.**
 - **A manga no longer reopens on the wrong page after you scrolled on to a chapter that failed to open.**
 - **Reading time for a manga chapter you leave with Next, Previous or the chapter list now counts toward that chapter, and the chapter goes into History.**
 - **Novel chapters in Arabic and other right-to-left languages now start at the right with their punctuation in place, whatever the app's language.** Text alignment set to Left now means where a paragraph starts.
@@ -66,7 +68,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **In incognito, changing the manga reader's reading mode or rotation no longer sends you back to the page you opened at.**
 - **With Mark duplicate read chapter as read on, reading a manga chapter's other copy no longer marks it unread or updates trackers twice.**
 - **Tapping a novel's text in Native text mode with Select text by long press on no longer moves the page.**
-- **With Mark duplicate read chapter as read on, picking the copy of a chapter you just finished from the reader's chapter list now opens it at its first page.**
+- **With Mark duplicate read chapter as read on, picking the copy of a chapter you just finished from the reader's chapter list now opens it at its first page.** With Resume reading position on, it still opens where that copy was left.
 - **Download ahead no longer downloads merged manga chapters you marked read while reading.**
 - **A page preview in a merged manga now opens the page you tapped.**
 - **Tapping a new-chapter notification for a merged series that is already open now shows that source's chapters.**
@@ -93,16 +95,16 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Changed
 
-- **Novel rows in Browse -> Sources now name the format (JS, APK or IReader) before the language, so it stays readable on a narrow screen.**
+- **When Browse -> Sources lists novel sources of more than one format, each row now names the format (JS, APK or IReader) before the language.** A narrow screen cuts the language first.
 - **A light-novel plugin repo hosted on Forgejo or Gitea now shows the repo's name instead of the server's address, and its website link opens the repo.**
 
 #### Fixed
 
 - **Names in Browse -> Sources are no longer cut to a few letters by the Manga, Novels, Mixed and 18+ tags, which now sit on the line below.** [unseensnick/Reikai#135](https://github.com/unseensnick/Reikai/issues/135)
 - **Manga extensions that run a site's JavaScript now work instead of failing (thanks [@UnTamed-Fury](https://github.com/UnTamed-Fury)).** [unseensnick/Reikai#130](https://github.com/unseensnick/Reikai/pull/130)
-- **The Browse badge and the extension update notice no longer count an update for the extension the built-in adult sources replace.**
+- **The Browse badge and new extension update notices no longer count an update for the extension the built-in adult sources replace.**
 - **A source's sign-in is no longer sent to another site when a request is redirected there and meets a Cloudflare check.**
-- **Leaving Browse, search, the feed or follows during a multi-select add to library no longer stops the add partway.** Every selected entry is added and filed.
+- **Once a multi-select add to library has started saving, leaving Browse, search, the feed or follows no longer stops it partway.**
 - **Browse -> Extensions no longer closes the app when two repos offer the same extension (from Mihon).** Upstream: mihon e373188ca.
 - **Opening a shared link that a manga extension fails to read no longer crashes, and the app goes on to look for it elsewhere.**
 - **A FlareSolverr reply with an unusable User-Agent no longer crashes the app on that site's later requests.**
@@ -112,16 +114,15 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **An IReader novel extension whose site answers a search form with a redirect now reaches the results instead of an empty page.**
 - **Extensions from a repository added while the app starts are trusted right away, not after a restart.**
 - **Galleries from a self-hosted archive server running a newer server version load their details again (from Komikku).**
-- **Novel plugin sources that use pictures addressed from the site root with // now load their covers and chapter images.**
-- **Passing a site check in a novel plugin source's web view now unblocks that source for plugins that set their own picture user agent.**
-- **A repo that serves an oversized index now fails with an error instead of closing the app.**
+- **Covers and chapter images from novel plugin sources whose addresses leave out https: now load.**
+- **A repo that serves an oversized index now fails with an error instead of closing the app.** This does not yet cover an index fetched through FlareSolverr.
 - **Open in WebView now sends a source's own user agent, keeps its headers on addresses with capital letters, and closes only itself when its page crashes (from Komikku).**
 - **An extension install the system could not confirm no longer cuts short the next extension's install in the queue (from Komikku).**
 - **The keyboard now closes after a search from a toolbar search box, in the library, Browse, global search and migration (from Komikku).**
 - **Saved searches no longer reopen with reset filters after you close the filter sheet without applying.**
-- **Browsing or searching a light-novel source no longer ends in an HTTP 404 error when the site has no more pages.**
+- **Browsing or searching a light-novel plugin or IReader source no longer ends in an HTTP 404 error when the site has no more pages.**
 - **Coming back to a source's list from the WebView no longer drops the first page of its results, for manga and novels.**
-- **A light-novel plugin's saved settings now take effect on its next request without restarting the app.**
+- **A light-novel plugin's saved settings now take effect on its next request without restarting the app.** A setting that changes the plugin's filters or site address still needs a restart for those.
 - **Saving a light-novel plugin's settings no longer locks in its defaults, so a plugin update can change them.**
 - **A light-novel plugin's paged novel no longer fails to open because one request along the way failed.**
 - **Refreshing only a gallery's chapters no longer replaces its saved details (from Komikku).**
@@ -132,8 +133,9 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Failed migrations keep the original manga or novel downloads.**
-- **Novel migration keeps the original in your library, with its downloads, when the new source has no chapters.**
-- **A migrated manga now arrives with its author, description, genres and status instead of Unknown author and No description.** One migrated earlier fills in when you pull down to refresh its page.
+- **Migration no longer deletes an entry's queued downloads through a Delete downloaded option it did not show.**
+- **Migration keeps the original in your library, with its downloads, when the new source has no chapters.**
+- **Migrating a manga now asks the new source for its author, description, genres and status, instead of leaving Unknown author and No description.** If that request fails the migration still goes ahead, and pulling down to refresh the page fills them in, as it does for one migrated earlier.
 - **Migration keeps the destination's note when the original has none.**
 
 ### Backup & restore
@@ -143,7 +145,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A restore now skips a damaged series in the backup and restores the rest, listing it in the error log.** Before, it stopped partway with no error log or completion notice.
 - **Restoring someone else's backup can no longer weaken your privacy or security settings.** Header redaction, verbose logging, crash reports, analytics, the app lock and hidden notifications only ever restore to the safer choice.
 - **Restoring someone else's backup can no longer change where an extension repo you already have installs from.** The repos on your device keep their own address, name and signing key.
-- **A merged series' source you remove from the library while a backup runs is no longer left out of that backup.**
+- **An automatic backup that fails no longer costs you an older one.** The oldest is now deleted only after the new one is written and checked.
+- **A series you add to the library, or a merged source you remove from it, as a backup starts is no longer left out of that backup.**
 - **Backups with Source settings now carry the settings of enhanced sources too.** Before, those sources' settings were left out of every backup.
 - **A backup with a damaged category, merged series or saved search is now refused before you tap Restore, not after.**
 - **A damaged backup file, even one of only zeros, now says it is invalid instead of showing a raw error or restoring nothing.**
@@ -154,6 +157,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Restoring a backup now fills in a manga chapter's page count when the rest of that chapter already matches the device.** Before, it showed the page you reached without the total until the chapter was opened again.
 - **Restoring App settings no longer reshuffles the download queue.**
 - **A damaged backup can no longer give a novel chapter progress far above 100%.**
+- **A novel whose next update date could not be saved during a restore is now listed in the error log instead of counting as restored.**
 - **The restore error log no longer shows the private part of an extension repo's address it could not add.**
 
 ### Tracking
@@ -168,6 +172,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A cover filled in from the MDList tracker now loads on a series from any source (from Komikku).**
 - **Refreshing trackers while a chapter's progress is being sent no longer puts the older progress back in the tracker sheet.**
 - **Setting the first chapter read by hand in the tracker sheet now fills in the start date (from Mihon).** Upstream: mihonapp/mihon#3930.
+- **NovelUpdates search no longer hides results that the site lists without an id.**
 - **Tapping beside the Track button in tracker search no longer picks the result underneath it (from Mihon).** Upstream: mihonapp/mihon#4042.
 - **The tracker and update-interval number pickers no longer close the app when they have no rows to show (from Mihon).** Upstream: mihon 0cbc0f171.
 
