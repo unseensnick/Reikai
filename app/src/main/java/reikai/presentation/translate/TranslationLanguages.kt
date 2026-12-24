@@ -9,6 +9,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.unit.dp
 import reikai.translate.ChapterTranslationService
 import tachiyomi.i18n.MR
@@ -36,7 +37,7 @@ private fun namedLanguages(): List<Pair<String, String>> = Locale.getISOLanguage
 /** "Device language (English)", the label blank stands for. */
 @Composable
 fun deviceLanguageLabel(): String =
-    stringResource(MR.strings.translation_device_language, Locale.getDefault().displayLanguage)
+    stringResource(MR.strings.translation_device_language, LocalLocale.current.platformLocale.displayLanguage)
 
 /** [code]'s language in the device's language, the code itself where it names none. */
 fun languageName(code: String): String = Locale.forLanguageTag(code).displayLanguage.ifBlank { code }
@@ -46,7 +47,9 @@ fun languageName(code: String): String = Locale.forLanguageTag(code).displayLang
 fun targetLanguageLabel(code: String): String = if (code.isBlank()) deviceLanguageLabel() else languageName(code)
 
 /** The language [code] names, the device's for a blank one, as Improve's label names it. */
-fun readingLanguageName(code: String): String = languageName(code.ifBlank { Locale.getDefault().toLanguageTag() })
+@Composable
+fun readingLanguageName(code: String): String =
+    languageName(code.ifBlank { LocalLocale.current.platformLocale.toLanguageTag() })
 
 /** [code]'s name as the source picker shows it, Detect for [ChapterTranslationService.AUTO]. */
 @Composable

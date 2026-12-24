@@ -38,9 +38,10 @@ class CharacterSheetContentTest {
         ),
     )
 
-    private fun show() = compose.setContent {
-        ComposeTestHost {
-            CharacterSheetContent(CharacterSheetModel(EntryId.Novel(1L), repository, testAppScope()), onClose = {})
+    private fun show() {
+        val model = CharacterSheetModel(EntryId.Novel(1L), repository, testAppScope())
+        compose.setContent {
+            ComposeTestHost { CharacterSheetContent(model, onClose = {}) }
         }
     }
 
