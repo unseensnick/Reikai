@@ -1,6 +1,6 @@
 # Merge 0.5.2 into 0.6.0
 
-Status: stage 1 is merged on its own branch and checked, waiting to be moved onto `feat/0.6.0`; the record is at the end. Stage 2 is under way on `fix/audit-stage-2`. The plan below was written from git objects only (`feat/0.6.0` at `3cec9af378`, `origin/main` at `8d961eaf06`, merge base `4c0361327a`).
+Status: stage 1 is merged into the local `feat/0.6.0`. Stage 2 is done on `fix/audit-stage-2`, reviewed and checked, waiting to be moved onto `feat/0.6.0`; its record per finding is at the end. One question is left for the owner, under "the tracker rule's design". The plan below was written from git objects only (`feat/0.6.0` at `3cec9af378`, `origin/main` at `8d961eaf06`, merge base `4c0361327a`).
 
 ## What holds and what changes from the original brief
 
@@ -189,13 +189,13 @@ Today one lock per merge group covers the pushes and refreshes. It is taken on a
 
 **The rule.** Every write of a tracker row that starts from its stored state goes through one helper: take the lock of the tracker and the remote entry, read the row again, act on that row, save it, release.
 
-1. **Key.** Tracker id plus remote id, or the address when the remote id is 0 (Komga and Kavita are known by address). Merging, unmerging and the sharing switch cannot change it. NovelUpdates and Kitsu can replace a row's remote id during a refresh, so the helper compares the key again after reading the row, and starts over on the new key if it moved.
+1. **Key.** Tracker id plus remote id, or the address when the remote id is 0 (Komga and Kavita are known by address). Merging, unmerging and the sharing switch cannot change it. Kitsu and MangaBaka can replace a row's remote id during a refresh, so the helper compares the key again after reading the row, and starts over on the new key if it moved.
 2. **A row gone while waiting is left alone.** The save is an upsert, so writing would bind the tracker again.
 3. **The "is it behind" check moves inside the lock**, on the row just read, for the push and the retry.
 4. **Edits change the row just read**, not the copy the sheet holds, so an edit keeps what a refresh stored and a refresh cannot undo an edit.
-5. **The lock is not re-entrant, so it stays narrow.** `pushTrackEdit` takes it itself. A bind calls `setRemoteLastChapterRead` and `setRemoteStartDate` with a row that has no id yet, so there is nothing to read again and its own copy is used, as today. Nothing holding the lock calls a bind, an edit or another push; `SyncChapterProgressWithTrack` runs inside a refresh and takes no lock.
+5. **The lock is not re-entrant, so it stays narrow.** `pushTrackEdit` takes it itself. A bind takes it only to save its row, since it may replace another title's, and lets go before `setRemoteLastChapterRead` and `setRemoteStartDate`, which take it themselves on the stored row. A removal holds it over the service's delete and the unbind. Nothing holding the lock calls a bind, an edit or another push; `SyncChapterProgressWithTrack` runs inside a refresh and takes no lock.
 6. **The unread push takes it too**, and moves the site back from the row just read.
-7. **Waiting progress is cleared only up to what was stored.** A push of 10 leaves a waiting 12. The retry reads the waiting value under the lock, so one another push already sent is not sent again, and one the row has caught up with is cleared, where today it stays and retries for nothing. Compared as the store holds them, in single precision.
+7. **Waiting progress is cleared only up to what was stored.** A push of 10 leaves a waiting 12, and a push of 10.5 clears a waiting 10.5 even where the service answers a whole 10. The retry reads the waiting value under the lock, so one another push already sent is not sent again, and one the row has caught up with is cleared, where today it stays and retries for nothing. Compared as the store holds them, in single precision.
 8. **Locks are dropped after the last waiter**, so a refresh of a large library keeps none.
 
 **A lower push where rereads are followed** (NovelUpdates with "Never move backwards" off). The setting means the site shows the last chapter read, and today a push that lands clears anything waiting. That stays: the later read replaces the waiting one. For every other tracker, point 7 applies.
@@ -203,3 +203,43 @@ Today one lock per merge group covers the pushes and refreshes. It is taken on a
 **Left for the owner, today's behaviour kept.** A waiting 12 still goes out after a lower chapter is set by hand in the tracking sheet, or after chapters are marked unread. Options: keep it; or let an explicit edit or unread drop the waiting progress above it. Recommended: the second, since the user's own choice is newer than the queued one.
 
 Tests, on both content types: an edit during a slow refresh in both orders, a lower push keeping a higher waiting one, a retry after a push that already covered it, a caught-up waiting value cleared, sharing turned off during a refresh, the caller having the higher id of a group, a binding removed while waiting, an unread push during a refresh, and no lock left over.
+
+## Stage 2 record, per finding
+
+| Finding | Outcome |
+|---|---|
+| M18 | Fixed. A queued tracker push survives a row that could not be read |
+| M11 | Fixed. A read reaches the tracker only once the chapter is stored read |
+| M2 | Fixed. A chapter's pages are deleted only after its archive is counted and named. `ZipWriter.finish` needs native code, so no unit test closes a real archive |
+| M12 | Fixed. A resumed page is kept only when the answer is the rest of it, else it is fetched whole |
+| M6 | Fixed. The place is kept when the next page fails to load |
+| M29 | Fixed. A place saved late no longer marks a chapter read |
+| M22 | Fixed. One title failing leaves the rest of a multi-add, and the message counts the failures |
+| H19, M17, M19, M28, M35, L23, and the two siblings | Fixed by the tracker rule above. Two reviews then found, and this fixed: a half chapter sent again and again to a service of whole ones; a removal from the service undone by a refresh; a bind sending an older copy after its own first step, and undone by a refresh of the title it replaced; the MangaDex follow sync writing without the lock (no test of its own). Left: once Kitsu or MangaBaka gives a row a new id, a newcomer can take the new key while that one refresh finishes |
+| Found by the last review | Fixed: a manga chapter finished and then marked unread in the reader reopened on its last page and was read again; a removal from the service now names the entry a refresh moved the row to |
+| Notes edited while a migration list is open | Fixed for both types in `MigrationCommit.kt`: the entry is read again as its migration starts |
+| Delete downloaded running unseen | Left. It already runs only where the entry has downloads at that moment, so what is left is an index that fills between the dialog opening and the tap. The option is the user's saved choice, and withholding it would leave files they asked to remove |
+| A chapters-only update writing older details | Fixed. `UpdateMangaFromRemote` reads the row again before it asks the source, and the novel update job reads its novel again before the refresh (no test: the job has no harness). Left: details saved during that one request |
+| M7 | Fixed. The chapters ahead are queued once per next chapter rather than on every page, and again when one of them failed. Novels already ask once per chapter |
+| L10, with L30's test | Fixed. Badges that do not fit beside the language go under it |
+| L14 | Fixed. The Secure clearance of an https address is cleared when an http one was asked for |
+| L22 | Fixed. Removing many entries reads the merge memberships once |
+| L25 | Fixed. A start date before 1970 is kept |
+| L17 | Dropped. Cosmetic, only after restoring an old backup, and right again at the next start |
+| L20 | Dropped. One chapter read beside a network refresh |
+| L21 | Dropped. In-memory cookie writes on one tap |
+| L42 | Dropped. An extension says itself that a next page exists, so a 404 there is a real failure with a Retry, as in Mihon; a plugin cannot say so, so its 404 is the end of the list |
+| M10 | Test added: a chapter marked read outside the reader, asserted stale in the reader first, for both database checks |
+| L26 | Test rewritten: an untrusted extension becomes a loaded one, and its old row goes |
+| L35 | Test added: a tap in the Track bar's own padding picks nothing behind it |
+| L41 | Test added for manga; novels had theirs in `NovelDownloadManagerDrainTest` |
+| H6 | Confirmed: a write and the delete of an empty folder take one lock |
+| H7 | Confirmed: strip pages are captured at half size each way (`StripCaptureSize.kt`) |
+| H11 | Confirmed: approved repos are kept in a file beside the staged backup, not in the job's input |
+| H14 | Confirmed: the solver's envelope and the index inside it are both bounded |
+| M3 | Confirmed: a novel chapter is replaced through a set-aside copy that a later listing recovers |
+| M13 | Confirmed: a restore removes only the saved rows nothing touched since it read them |
+| M23 | Confirmed: a write to a plugin's storage loads its source again |
+| M31 | Confirmed: the next chapter stays pending until its paragraphs and position are set, in one step on the main thread |
+| L3 | Confirmed: the reader's own classes are taken off a chapter's text |
+| L9 | Looked at on the A22, nothing to change. Taps every few pixels across both icons always reached one of them, switching where the two drawn circles meet, and each keeps about 44 dp of width |
