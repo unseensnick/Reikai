@@ -2,6 +2,7 @@ package reikai.presentation.browse.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
@@ -34,7 +35,8 @@ fun SourceNameRow(name: String, badge: @Composable () -> Unit) {
 
 /**
  * A source row's text: the name, then a dimmed detail line that also holds the badges. The Latest and
- * pin buttons already narrow this row, so badges beside the name would cut it to a few letters.
+ * pin buttons already narrow this row, so badges beside the name would cut it to a few letters. Badges that do
+ * not fit beside the detail, as at a large text size, go under it.
  */
 @Composable
 fun RowScope.SourceRowContent(title: String, detail: String?, badge: @Composable () -> Unit) {
@@ -49,15 +51,13 @@ fun RowScope.SourceRowContent(title: String, detail: String?, badge: @Composable
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyMedium,
         )
-        Row(
+        FlowRow(
             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
-            verticalAlignment = Alignment.CenterVertically,
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             if (detail != null) {
                 Text(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .secondaryItemAlpha(),
+                    modifier = Modifier.secondaryItemAlpha(),
                     text = detail,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

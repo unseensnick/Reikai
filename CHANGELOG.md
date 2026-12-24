@@ -530,6 +530,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Open in WebView on a source's listing now opens the later page a Cloudflare check blocked, so solving it lets the listing load.**
 - **Light-novel plugins that use LNReader's new error helpers load again instead of failing (from LNReader).** Upstream: LNReader/lnreader#2139.
 - **Clearing a site's Cloudflare clearance now also works when its http address redirects to https.**
+- **A source's language in the Browse lists stays readable at a large text size.** Badges that do not fit beside it go below.
 
 ### Updates & History
 
