@@ -115,6 +115,20 @@ class ShorterLinesTest {
         asked.size shouldBe 1
     }
 
+    @ParameterizedTest(name = "charging {0}: asked {1}")
+    @CsvSource("true, 1", "false, 2")
+    fun `a line answered with half a tag is laid as it is, a charging engine not asked again`(
+        charges: Boolean,
+        requests: Int,
+    ) = runTest {
+        val lines = lines(engine(charges) { "<b>Where" })
+
+        lines.of(listOf("Where did everyone go")) shouldBe listOf(null)
+
+        asked.size shouldBe requests
+        lines.missing.keys shouldBe setOf("Where did everyone go")
+    }
+
     // An export spends one tap over every chapter it holds
     @Test
     fun `a cramped line left out is asked once in each chapter under one tap`() = runTest {

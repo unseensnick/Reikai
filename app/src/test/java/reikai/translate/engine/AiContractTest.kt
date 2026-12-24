@@ -331,6 +331,13 @@ class AiContractTest {
         AiContract.learnedNames(answer, "<b1>金田</b1>が来た。") shouldBe listOf(LearnedName("金田", "Kaneda", ""))
     }
 
+    @Test
+    fun `a name spelled with half a tag is not learned`() {
+        val answer = Json.parseToJsonElement("""{"names": [{"source": "金田", "target": "<b>Kaneda"}]}""").jsonObject
+
+        AiContract.learnedNames(answer, "金田が来た。") shouldBe emptyList()
+    }
+
     // A model that is handed the strings with no task beside them can copy dialogue back untranslated
     @ParameterizedTest(name = "{0} into {1}")
     @CsvSource(

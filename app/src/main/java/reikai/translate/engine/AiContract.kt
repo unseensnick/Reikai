@@ -182,7 +182,7 @@ Also add "names" to the object: the proper names the strings contain (characters
             val target = fields["target"]?.stringOrNull() ?: return@mapNotNull null
             LearnedName(
                 source.trim(),
-                TagMarkup.withoutInvented(source, target, spaced = false).trim(),
+                TagMarkup.cleaned(source, target)?.trim() ?: return@mapNotNull null,
                 fields["kind"]?.stringOrNull().orEmpty(),
             )
         }
@@ -336,7 +336,7 @@ Also add "names" to the object: the proper names the strings contain (characters
         val missing = texts.indices.filter { texts[it] == null }
         // Without the tags a model invents, whose length would fit a line to two units and lose the batch
         val worded = texts.mapIndexed { i, text ->
-            text?.let { TagMarkup.withoutInvented(sent[i], it, spaced = false) }?.takeUnless { it.isBlank() }
+            text?.let { TagMarkup.cleaned(sent[i], it) ?: it }?.takeUnless { it.isBlank() }
         }
         val last = worded.indexOfLast { it != null }
         fun mergedFrom(i: Int, through: Int, clear: Boolean): Boolean {

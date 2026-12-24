@@ -76,10 +76,11 @@ class PaidRequests {
 
     /**
      * [asks] answered by [engine], in batches its limits allow, each built by [request]. [cached] gives what is kept
-     * for asks, as the kept form; [judge] makes an answer's kept form or refuses it, given it without the tags
-     * its text does not have ([TagMarkup.withoutInvented]), and [store] keeps a request's judged answers as it lands.
-     * A refused or missing ask is asked again as [again] says, once; an answer no text can be matched to, each of its
-     * texts alone. Nothing is sent, or kept, once the engine's key is no longer [under].
+     * for asks, as the kept form; [judge] makes an answer's kept form or refuses it, given it without the tags its text
+     * does not have, one that cannot be so cleaned refused unseen ([TagMarkup.cleaned]); [salvage] may keep a refused
+     * one, as it came; [store] keeps a request's answers as it lands. A refused or missing ask is asked again as [again]
+     * says, once; an answer no text can be matched to, each of its texts alone. Nothing is sent, or kept, once the
+     * engine's key is no longer [under].
      */
     suspend fun texts(
         engine: TranslationEngine,
@@ -88,10 +89,15 @@ class PaidRequests {
         cached: suspend (List<Ask>) -> Map<Ask, String>,
         judge: suspend (Ask, String) -> String?,
         store: suspend (Map<Ask, String>) -> Boolean,
+        salvage: suspend (Ask, String) -> String? = { _, _ -> null },
         again: (Ask, String?) -> List<Ask> = { ask, _ -> listOf(ask) },
         chapter: ChapterKey? = null,
         under: String = engine.cacheKey,
-    ): Asked = Texts(engine, request, cached, judge, store, again, chapter, under).run(asks.distinctBy { it.key })
+    ): Asked = Texts(engine, request, cached, judge, store, salvage, again, chapter, under).run(
+        asks.distinctBy {
+            it.key
+        },
+    )
 
     /**
      * [texts] for a caller that keeps nothing (Settings' test of an engine): each text claimed under the engine's own
@@ -192,6 +198,7 @@ class PaidRequests {
         val cached: suspend (List<Ask>) -> Map<Ask, String>,
         val judge: suspend (Ask, String) -> String?,
         val store: suspend (Map<Ask, String>) -> Boolean,
+        val salvage: suspend (Ask, String) -> String?,
         val again: (Ask, String?) -> List<Ask>,
         val chapter: ChapterKey?,
         val under: String,
@@ -277,7 +284,6 @@ class PaidRequests {
                 }
                 val meter = Meter()
                 var batch = all
-                var to = ""
                 val result = try {
                     gate?.check(engine)
                     // Those its tap paid for before, here and to no use, are not sent again, the others are
@@ -285,8 +291,7 @@ class PaidRequests {
                     batch = all.filter { before[it] == null }
                     refused = refused ?: before.values.firstNotNullOfOrNull { it?.error }
                     if (batch.isEmpty()) continue
-                    val sent = request(batch.map { it.text }).also { to = it.to }
-                    withContext(meter) { engine.translate(sent) }
+                    withContext(meter) { engine.translate(request(batch.map { it.text })) }
                 } catch (e: Stopped) {
                     // Its engine stopped, it ends as cut off, but nothing was paid for, so nothing is counted
                     end = if (e.cutOff) {
@@ -302,7 +307,7 @@ class PaidRequests {
                     end = Asked.End.SettingsChanged
                     return
                 }
-                read(batch, result, reask, TranslationSegments.isSpaced(to))
+                read(batch, result, reask)
             }
             // As it ended when they were paid for; one left out or refused as no translation ended nothing
             if (end == null) end = refused?.let(Asked.End::Failed)
@@ -327,7 +332,7 @@ class PaidRequests {
             }
         }
 
-        private suspend fun read(batch: List<Ask>, result: TranslationResult, reask: Boolean, spaced: Boolean) {
+        private suspend fun read(batch: List<Ask>, result: TranslationResult, reask: Boolean) {
             val texts = (result as? TranslationResult.Success)?.texts?.takeIf { it.size == batch.size }
             if (texts == null) {
                 val error = result as? TranslationResult.Error
@@ -343,7 +348,9 @@ class PaidRequests {
             val broken = result.broken
             val landed = LinkedHashMap<Ask, String>()
             batch.zip(texts).forEach { (ask, answer) ->
-                val kept = answer?.let { judge(ask, TagMarkup.withoutInvented(ask.text, it, spaced)) }
+                val kept = answer?.let {
+                    TagMarkup.cleaned(ask.text, it)?.let { cleaned -> judge(ask, cleaned) } ?: salvage(ask, it)
+                }
                 if (kept != null) {
                     landed[ask] = kept
                 } else if (answer != null || broken == null) {

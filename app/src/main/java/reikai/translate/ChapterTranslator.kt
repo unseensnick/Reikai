@@ -746,11 +746,14 @@ class ChapterTranslator(
                 session.get(byKey.keys, spec.chapter, spec.to),
                 byKey,
                 spec,
-            ).filter { (text, answer) ->
-                TranslationSegments.accepts(text, answer) || answer == FALLBACK
+            )
+            // A fallback whose words are gone, or were only the other engine's, answers nothing, so it is asked again
+            val usable = answers.filter { (text, answer) ->
+                TranslationSegments.accepts(text, answer) ||
+                    (answer == FALLBACK && plainCovered(text, found + answers))
             }
-            add(answers)
-            return answers.filterKeys { it in texts }
+            add(usable)
+            return usable.filterKeys { it in texts }
         }
 
         // One stored before echoes were caught reads as unanswered, so the line is asked again
@@ -776,6 +779,9 @@ class ChapterTranslator(
             val answer = found[unit] ?: return false
             return TranslationSegments.accepts(unit, answer) || plainCovered(unit, found)
         }
+
+        /** As [has], by this job's own engine. */
+        fun hasOwn(unit: String): Boolean = has(unit) && unit !in fromOther
 
         fun add(answers: Map<String, String>) {
             found.putAll(answers)
@@ -852,6 +858,7 @@ class ChapterTranslator(
                     cached = { asks -> stored.refresh(asks.map { it.text }).mapKeys { (text, _) -> askOf(text) } },
                     judge = ::judged,
                     store = ::keep,
+                    salvage = ::wordsOf,
                     again = { ask, answer ->
                         // Tags that broke once are not risked again: the plain text and its runs carry none to break
                         if (answer != null && tagged && ask.text in units) {
@@ -907,20 +914,22 @@ class ChapterTranslator(
 
         // The glossary's names swapped back, then kept only where it answers its text: its tags whole, words where it
         // has words, and not its text handed back untranslated
-        private suspend fun judged(ask: Ask, answer: String): String? {
-            val restored = spec.swapOf(ask.text).restore(answer, spacedTarget)
-            usable(ask.text, restored)?.let { return it }
+        private suspend fun judged(ask: Ask, answer: String) = usable(ask, ask.text, answer)
+
+        // A free engine is asked for the formatting; one that charges is not asked again, so the words of a unit whose own
+        // tags were lost or mangled are kept as its plain text's, unless this engine has answered that itself
+        private suspend fun wordsOf(ask: Ask, answer: String): String? {
             val plain = TranslationSegments.plainOf(ask.text)
-            // A free engine is asked for the formatting first; one that charges is not asked again, so its words are kept
             if (plain == ask.text || Spending.mayAskAgain(spec.engine)) return null
-            val words = usable(plain, TagMarkup.withoutInvented(plain, restored, spacedTarget)) ?: return null
-            if (!stored.has(plain)) unformatted[ask.text] = words
+            val words = TagMarkup.cleaned(plain, answer)?.let { usable(ask, plain, it) } ?: return null
+            if (!stored.hasOwn(plain)) unformatted[ask.text] = words
             return FALLBACK
         }
 
-        private suspend fun usable(text: String, answer: String): String? {
-            if (!TranslationSegments.accepts(text, answer)) return null
-            return echoes.dropFrom(mapOf(text to answer), spec.from, spec.to, spec::sentAs)[text]
+        private suspend fun usable(ask: Ask, text: String, answer: String): String? {
+            val restored = spec.swapOf(ask.text).restore(answer, spacedTarget)
+            if (!TranslationSegments.accepts(text, restored)) return null
+            return echoes.dropFrom(mapOf(text to restored), spec.from, spec.to, spec::sentAs)[text]
         }
 
         // Nothing once the chapter's translation is deleted: what it was sent is not stored. Carried away, the storage keeps

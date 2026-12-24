@@ -1,6 +1,7 @@
 package reikai.translate.engine
 
 import org.jsoup.parser.Parser
+import java.text.Normalizer
 
 /**
  * A unit's numbered tags (`<b1>`) in the markup an engine's own mode keeps, and back. The text between them is
@@ -45,48 +46,42 @@ object TagMarkup {
 
     // A formatting tag as a model writes one it was not given: capitals, attributes and no number too
     private val loose = Regex(
-        "<\\s*(/?)\\s*([a-z]+)\\d*(?:\\s+[a-z-]+\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s<>]+))*\\s*>",
+        "<\\s*(/?)\\s*([a-z]+)(\\d*)(?:\\s+[a-z-]+\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s<>]+))*\\s*/?>",
         RegexOption.IGNORE_CASE,
     )
 
-    private const val BRACKETS = "<>＜＞〈〉《》【】[]［］〔〕‹›"
+    // A tag's name the text itself holds in brackets of any kind, which may come back as one
+    private val spelled = Regex("[<〈《【\\[〔‹「『(]\\s*(/?[a-z]+\\d*)\\s*[>〉》】\\]〕›」』)]")
 
     /**
-     * [answer] without the formatting tags [unit] does not have, their words kept: a model told of tags writes some
-     * onto plain lines. Only an element closed somewhere in the answer goes, since bracketed words (`<s1>`) never are,
-     * and nothing does where the unit's own words hold brackets, which may come back as any. [unit]'s own tags stay, to
-     * be checked. No words run together in a [spaced] script, and no space is doubled or left before a full stop.
+     * [answer] with the formatting tags that are not [unit]'s own taken off, in any spelling, where it both opens and
+     * closes the element; null where it is left with one that is neither [unit]'s nor a name [unit]'s words hold in
+     * brackets, as it would show in the text. [unit]'s own tags stay, for [reikai.translate.TranslationSegments.accepts]
+     * to check. The model's spacing stays but for a space a removal doubles.
      */
-    fun withoutInvented(unit: String, answer: String, spaced: Boolean): String {
-        if (tag.replace(unit, "").any { it in BRACKETS }) return answer
-        val own = tag.findAll(unit).map { it.groupValues[2] }.toSet()
-        fun elementOf(m: MatchResult) = m.groupValues[2].lowercase()
-            .takeIf { it in FORMATTING && tag.matchEntire(m.value)?.groupValues?.get(2) !in own }
-        val closed = loose.findAll(answer).filter { it.groupValues[1].isNotEmpty() }.mapNotNull(::elementOf).toSet()
+    fun cleaned(unit: String, answer: String): String? {
+        val own = tag.findAll(unit).map { it.value }.toSet()
+        val words = Normalizer.normalize(tag.replace(unit, "").replace("$WORD_JOINER", ""), Normalizer.Form.NFKC)
+        val spelt = spelled.findAll(words.lowercase()).map { it.groupValues[1] }.toSet()
+        fun isSpelt(m: MatchResult) = m.groupValues.drop(1).joinToString("").lowercase() in spelt
+        val foreign = loose.findAll(answer).filter { elementOf(it) in FORMATTING && it.value !in own }.toList()
+        val (closing, opening) = foreign.partition { it.groupValues[1].isNotEmpty() }
+        val off = opening.map(::elementOf) intersect closing.filterNot(::isSpelt).map(::elementOf).toSet()
+        if (foreign.any { elementOf(it) !in off && !isSpelt(it) }) return null
         val marked = loose.replace(answer) { m ->
-            if (elementOf(m) in closed) (if (m.groupValues[1].isEmpty()) OPENED else CLOSED).toString() else m.value
+            if (m.value !in own && elementOf(m) in off) REMOVED.toString() else m.value
         }
         return removed.replace(marked) { m ->
-            val space = m.value.filterNot { it == OPENED || it == CLOSED }
-            val before = marked.getOrNull(m.range.first - 1)
-            val after = marked.getOrNull(m.range.last + 1)
-            when {
-                before == null || after == null -> ""
-                '\n' in space -> space
-                after in STOPS && m.value.last() == CLOSED -> ""
-                space.isNotEmpty() -> space.take(1)
-                spaced && "$CLOSED$OPENED" in m.value && after.isLetterOrDigit() &&
-                    (before.isLetterOrDigit() || before in STOPS) -> " "
-                else -> ""
-            }
+            val space = m.value.replace("$REMOVED", "")
+            if ('\n' in space) space else space.take(1)
         }
     }
 
-    // Where a tag was taken off, by noncharacters no text holds, with the space around it
-    private const val OPENED = '\uFDD0'
-    private const val CLOSED = '\uFDD1'
-    private val removed = Regex("[\\s\\p{Z}]*[$OPENED$CLOSED][\\s\\p{Z}$OPENED$CLOSED]*")
-    private const val STOPS = ".,!?;:…)"
+    private fun elementOf(m: MatchResult) = m.groupValues[2].lowercase()
+
+    // Where a tag was taken off, by a noncharacter no text holds, with the space around it
+    private const val REMOVED = '\uFDD0'
+    private val removed = Regex("[\\s\\p{Z}]*$REMOVED[\\s\\p{Z}$REMOVED]*")
 
     /** [unit] with the text between its tags put through [transform], each tag kept, or written by [tagAs]. */
     fun mapText(unit: String, tagAs: (MatchResult) -> String = { it.value }, transform: (String) -> String): String {
