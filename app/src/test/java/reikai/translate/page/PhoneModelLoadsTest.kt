@@ -472,7 +472,7 @@ class PhoneModelLoadsTest {
         records.keys.map { it.second }.filter { it in seamRecords } shouldBe emptyList()
     }
 
-    // What each page read of its own is shown, but for a half of the text the cut went through; the seam is asked again
+    // What each page read of its own is shown, its half of the text the cut went through too; the seam is asked again
     private suspend fun shownBesideUnreadSeams(failure: Exception, ends: PartResult) {
         countPipelineCalls()
         failsBand = 1
@@ -492,7 +492,7 @@ class PhoneModelLoadsTest {
 
         assertSoftly {
             pages.map { page -> page.read.regions.filterNot { it.unread }.map { it.box.bottom } } shouldBe
-                listOf(listOf(0.5f, 0.97f), listOf(0.5f, 0.97f), listOf(0.5f, 0.97f, 1f))
+                List(3) { listOf(0.5f, 0.97f, 1f) }
             pages.map { page -> page.read.regions.count { it.unread } } shouldBe listOf(1, 2, 1)
             results.map { if (it is PartResult.Partial) it.copy(answers = emptyMap()) else it } shouldBe
                 List(3) { ends }

@@ -599,6 +599,30 @@ class PageReaderTest {
         read.joinToString { it.lettering } shouldBe lettering
     }
 
+    // A run the text shares with a line of its own elsewhere on the page is no evidence that line says it
+    @ParameterizedTest(name = "the other line in a bubble {0}")
+    @CsvSource("true", "false")
+    fun `a text two boxes were answered with stays though another line shares a run with it`(
+        inBubble: Boolean,
+    ) = runTest {
+        val texts = listOf("懇請大家持續給予支持" to "One", "懇請大家持續給予支持" to "Two", "大家持續努力" to "Three")
+        val answers = texts.mapIndexed { i, (text, english) ->
+            """{"n": ${i + 1}, "kind": "speech", "text": "$text", "translation": "$english"}"""
+        }
+        val boxes = listOf(Box(100, 100, 300, 300), Box(400, 400, 800, 440), Box(100, 800, 300, 1000))
+
+        val read = read(
+            Numbered("""{"boxes": [${answers.joinToString()}]}"""),
+            PageMode.RAW,
+            from = "zh",
+            blocks = boxes.mapIndexed { i, it ->
+                TextBlock(it, listOf(it.copy(bottom = it.top + 20)), bubble = it.takeIf { inBubble && i == 2 })
+            },
+        )
+
+        read.map { it.lettering } shouldBe listOf("One", "Three")
+    }
+
     // The first box's text is read alone in the second, answered blank, whole or in part; then the first reads as nothing
     @ParameterizedTest(name = "{0}")
     @CsvSource(
@@ -2203,7 +2227,14 @@ class PageReaderTest {
         a line one character apart and more, zh     | 我可以相信你好的 | {/イイイイ/我不可以相信你 | Two,Three,Hola
         a line one character apart and more, ko     | 나는 할 수 있다 정말 | {/イイイイ/나는 할 수 없다 | Two,Three,Hola
         another block's line one character apart    | 나는 할 수 있다 | {/나는 할 수 없다/{ | Two,Hola
-        lettered already by another block           | アアアアイ | {/アアアアイ/{          | Two""",
+        lettered already by another block           | アアアアイ | {/アアアアイ/{          | Two
+        a short line it only holds, ja               | まえに言ったでしょ | {/イイイイ/え？    | Two,Three,Hola
+        a short line it only holds, unmarked         | まえに言ったでしょ | {/イイイイ/え      | Two,Three,Hola
+        a short line it only holds, ko               | 네가 했잖아 | {/イイイイ/네?          | Two,Three,Hola
+        a short line it only holds, ending it        | わかりました、はい | {/イイイイ/はい。   | Two,Three,Hola
+        a short line it only holds, zh               | 嗯我知道了 | {/イイイイ/嗯？          | Two,Three,Hola
+        a block's own short line in other marks      | え？ | え/イイイイ/{                | Two,One
+        a long part of it in other marks             | まえに言ったでしょう、ほら | {/イイイイ/まえに言ったでしょう！ | Two,Hola""",
     )
     fun `a refused join's own answer is lettered once`(case: String, text: String, alone: String, lettered: String) =
         runTest {
@@ -2215,6 +2246,29 @@ class PageReaderTest {
 
             read.map { it.lettering }.filter(String::isNotEmpty).sorted() shouldBe lettered.split(',').sorted()
         }
+
+    // The partner's own read garbled, the join's answer stands for both blocks
+    @Test
+    fun `a short answer read alone in other marks is not lettered beside the join that holds it`() = runTest {
+        val page = """{"boxes": [{"n": 1, "with": [3], "kind": "caption", "text": "え？", "translation": "Huh?"}, """ +
+            """{"n": 2, "kind": "none"}, {"n": 3, "with": [1], "kind": "caption", "text": "行くよ", "translation": "Go"}]}"""
+
+        val read = read(Numbered(page, alone("え", "One"), alone("イイイイ", "Two"), "{"), PageMode.RAW, blocks = AROUND)
+
+        read.map { it.lettering }.filter(String::isNotEmpty).sorted() shouldBe listOf("Huh? Go", "Two")
+    }
+
+    @ParameterizedTest
+    @CsvSource("はい。", "はい")
+    fun `a short line left untranslated is asked again, though a refused join's answer holds its characters`(
+        own: String,
+    ) = runTest {
+        val page = captionsAround(""""kind": "none"""", "はいはい、わかった", "Hola")
+
+        val read = read(Numbered(page, "{", alone("イイイイ", "Two"), alone("?$own", "")), PageMode.RAW, blocks = AROUND)
+
+        read.filter { it.unread }.map { it.original } shouldBe listOf(own)
+    }
 
     // One reply's two texts are two lines, however alike: read as one, a line saying the opposite is lost unseen
     @ParameterizedTest(name = "{0}: {1} and {2}, the join refused {3}")

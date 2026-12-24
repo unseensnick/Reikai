@@ -69,7 +69,9 @@ internal class ShorterLines(
         }
         val answers = mutableMapOf<Ask, String>()
         val (before, open) = asks.partition { it.key in refused && !Spending.mayAskAgain(engine) }
-        before.forEach { missing[it.text] = refused.getValue(it.key) }
+        // Another run may have been answered since
+        answers += before.associateWithKept(session.get(before.map { it.key }, chapter, to))
+        before.filter { it !in answers }.forEach { missing[it.text] = refused.getValue(it.key) }
         // One refused before goes alone, so a line is never settled for another's sake
         val marks = session.get(open.map { REFUSED + it.key }, chapter, to)
         val (alone, together) = open.partition { REFUSED + it.key in marks }

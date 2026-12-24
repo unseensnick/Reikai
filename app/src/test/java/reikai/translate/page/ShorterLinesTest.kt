@@ -371,6 +371,33 @@ class ShorterLinesTest {
         asked.isNotEmpty() shouldBe again
     }
 
+    @Test
+    fun `a line refused earlier in a run is read back once another run was answered`() = runTest {
+        val line = "Where did everyone go"
+        val refused = mutableMapOf<String, TranslationFailure>()
+        val refusing = object : TranslationEngine by engine(charges = true) {
+            override suspend fun translate(request: TranslationRequest) =
+                TranslationResult.Error("no", TranslationResult.ErrorCode.DECLINED)
+        }
+        fun drawing(of: TranslationEngine) = ShorterLines(
+            of,
+            "en",
+            storage.session(),
+            SpendGate({ true }) { true },
+            paid,
+            IMAGE_CHAPTER,
+            Long.MAX_VALUE,
+            refused,
+        )
+        drawing(refusing).of(listOf(line))
+        val kept = lines(engine(charges = true)).of(listOf(line))
+
+        val again = drawing(refusing)
+
+        (kept to again.of(listOf(line))) shouldBe (listOf("Where") to listOf("Where"))
+        again.missing shouldBe emptyMap()
+    }
+
     // Else a reader opened again would ask it again under the same tap, never settling it
     @Test
     fun `a refusal nothing could note ends the tap`() = runTest {

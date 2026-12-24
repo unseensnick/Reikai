@@ -772,6 +772,23 @@ class PageEraseTest {
         result.drawn shouldBe emptyList()
     }
 
+    // The model's box holds a second line apart from the caption's own, erased with it
+    @Test
+    fun `text left unread in a box twice as wide brings back nothing inside an answered one's`() {
+        val text = { x: Int, y: Int -> x in 185 until 215 && (y in 100 until 130 || y in 188 until 202) }
+        val gray = IntArray(width * height) {
+            val (x, y) = it % width to it / width
+            if (text(x, y) && (x / 4 + y / 4) % 2 == 0) 20 else 150
+        }
+        fun erased(vararg unread: EraseRegion): Int {
+            val erase = PageErase(gray, mask(text), width, height, raw = true) { _, _ -> shape { _, _ -> false } }
+            val result = erase.run(listOf(EraseRegion(Box(450, 237, 675, 500), "こんにちは", "Hello"), *unread))
+            return count { x, y -> x in 180 until 270 && y in 95 until 200 && result.erase[y * width + x] }
+        }
+
+        erased(EraseRegion(Box(450, 237, 920, 500), "", "", leftOut = true, unread = true)) shouldBe erased()
+    }
+
     @Test
     fun `a bubble inside a kind left as drawn is still cleaned and lettered, the kind keeping only its own pixels`() {
         // A sound effect's box running wide round its strokes and round a speech line well apart from them
