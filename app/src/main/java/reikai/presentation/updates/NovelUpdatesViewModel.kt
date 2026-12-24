@@ -34,7 +34,6 @@ import reikai.domain.entry.withCustomInfo
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.interactor.GetCustomNovelInfo
 import reikai.domain.novel.model.NovelUpdateWithRelations
-import reikai.domain.recents.RECENTS_FEED_LIMIT
 import reikai.domain.recents.recentsFeedCutoff
 import reikai.domain.source.ReikaiSourcePreferences
 import reikai.novel.download.NovelDownload
@@ -92,7 +91,6 @@ class NovelUpdatesViewModel(
             novelRepo.getFilteredNovelUpdatesAsFlow(
                 // Recomputed per subscription, like its manga twin.
                 after = recentsFeedCutoff(),
-                limit = RECENTS_FEED_LIMIT,
                 unread = f.unread.toBooleanOrNull(),
                 started = f.started.toBooleanOrNull(),
                 bookmarked = f.bookmarked.toBooleanOrNull(),
@@ -139,11 +137,16 @@ class NovelUpdatesViewModel(
             }
     }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope + subscriberGate, SharingStarted.Eagerly, null)
+        // On Default too: a StateFlow compares each value with the last, a walk of the whole list.
+        .stateIn(viewModelScope + subscriberGate + Dispatchers.Default, SharingStarted.Eagerly, null)
 
     val state: StateFlow<State> = updateItems
         .map { State(isLoading = it == null, items = it.orEmpty()) }
-        .stateIn(viewModelScope + subscriberGate, subscriberGate.whileSubscribed(5.seconds), State())
+        .stateIn(
+            viewModelScope + subscriberGate + Dispatchers.Default,
+            subscriberGate.whileSubscribed(5.seconds),
+            State(),
+        )
 
     /** Everything the feed query answers. Scanlator-exclusion is manga-only, so it has no twin here. */
     private data class SqlFilters(

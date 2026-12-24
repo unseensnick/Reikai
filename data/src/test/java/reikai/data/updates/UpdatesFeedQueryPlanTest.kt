@@ -19,8 +19,8 @@ import kotlin.time.Instant
 
 /**
  * The updates feed stays subscribed for the life of the process (the unified widget holds it), so it
- * re-runs on every chapter write. Each run must walk the chapters newest fetch first and stop at the
- * limit, which takes an index on the fetch date; without one it reads every library chapter and sorts.
+ * re-runs on every chapter write. Each run must walk the chapters newest fetch first and stop after whole
+ * days, which takes an index on the fetch date; without one it reads every library chapter and sorts.
  */
 class UpdatesFeedQueryPlanTest {
 
@@ -40,7 +40,6 @@ class UpdatesFeedQueryPlanTest {
         when (type) {
             ContentType.MANGA -> UpdatesRepositoryImpl(database).subscribeAll(
                 after = Instant.fromEpochMilliseconds(0),
-                limit = 500,
                 unread = true,
                 started = null,
                 bookmarked = null,
@@ -50,7 +49,6 @@ class UpdatesFeedQueryPlanTest {
             ).first()
             else -> NovelRepositoryImpl(database).getFilteredNovelUpdatesAsFlow(
                 after = Instant.fromEpochMilliseconds(0),
-                limit = 500,
                 unread = true,
                 started = null,
                 bookmarked = null,

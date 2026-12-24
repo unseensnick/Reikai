@@ -43,6 +43,7 @@ import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.util.system.dpToPx
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import mihon.app.di.appGraph
 import reikai.domain.entry.EntryCustomInfo
@@ -135,6 +136,8 @@ class UnifiedUpdatesGlanceWidget : GlanceAppWidget() {
                 ) { updates, customInfo ->
                     prepareSections(context, updates, customInfo, rowCount, columnCount)
                 }
+                    // Glance composes on Main; the one-per-series pass walks every row of a whole-days feed.
+                    .flowOn(Dispatchers.Default)
             }
             val data by flow.collectAsState(initial = null)
             UnifiedUpdatesContent(

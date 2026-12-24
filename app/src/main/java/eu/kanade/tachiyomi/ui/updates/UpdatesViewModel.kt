@@ -146,7 +146,7 @@ class UpdatesViewModel(
         // RK: seeded null for the same reason the history feeds are, and read the same way: the
         //     recents updated lane turns it into `loaded`, so an empty seed would announce an empty
         //     Updates tab a tick before the query answers.
-        .stateIn(viewModelScope + subscriberGate, SharingStarted.Eagerly, null)
+        .stateIn(viewModelScope + subscriberGate + Dispatchers.Default, SharingStarted.Eagerly, null) // RK: off Main
 
     val state: StateFlow<State> = combine(updateItems, queuedDownloadStates.pausedWhileUnsubscribed()) {
             items,
@@ -158,7 +158,11 @@ class UpdatesViewModel(
         )
     }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope + subscriberGate, subscriberGate.whileSubscribed(5.seconds), State())
+        .stateIn(
+            viewModelScope + subscriberGate + Dispatchers.Default, // RK: a whole-list equality check, off Main
+            subscriberGate.whileSubscribed(5.seconds),
+            State(),
+        )
 
     // RK: init and updateDownloadState sit below the feed here, upstream has them above it
     init {
