@@ -8,6 +8,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
@@ -164,7 +165,7 @@ class AiEngine(
                     }
                 }
             }
-        }
+        }.let { if (cutShort(it)) throw cutOff() else textOf(it) }
 
     // By the preset picked now, so switching provider shows that provider's own address, key and model
     override fun settings() = listOfNotNull(
@@ -196,14 +197,16 @@ class AiEngine(
         val messages = buildList {
             add(Message("system", instruction(request)))
             contextOf(request.context)?.let { add(Message("user", it)) }
-            add(Message("user", contractInput(texts)))
+            add(Message("user", contractInput(texts, request)))
         }
-        return contractAnswer(
-            chat(TEXT_MAX_TOKENS) {
-                put("messages", engineJson.encodeToJsonElement(messages))
-            },
-            texts,
-        )
+        val body = chat(TEXT_MAX_TOKENS) {
+            put("messages", engineJson.encodeToJsonElement(messages))
+        }
+        return try {
+            contractAnswer(textOf(body), texts)
+        } catch (e: IllegalArgumentException) {
+            throw if (cutShort(body)) cutOff() else e
+        }
     }
 
     // The server, model and effort refused, so later requests asking the same go without the field at once
@@ -211,11 +214,11 @@ class AiEngine(
     private var refusedThinking: String? = null
 
     /**
-     * A chat request of [messages] with the preset's fields, its answer's text. A server that refuses the thinking
+     * A chat request of [messages] with the preset's fields, its answer's body. A server that refuses the thinking
      * field (vLLM before about 0.18 takes no reasoning effort of none) is asked once more without it, through the
-     * chat template's own switch where thinking is to be off, and is not sent it again. An answer cut off at its cap
-     * fails as unreadable and is not sent again here: asking again is the caller's one re-ask (a chunk's in
-     * [reikai.translate.PaidRequests], a reader's second ask of a page), so a question never goes out a third time.
+     * chat template's own switch where thinking is to be off, and is not sent it again. An answer cut off at its cap is
+     * not sent again here: asking again is the caller's one re-ask (a chunk's in [reikai.translate.PaidRequests], a
+     * reader's second ask of a page), so a question never goes out a third time.
      */
     private suspend fun chat(maxTokens: Int, messages: JsonObjectBuilder.() -> Unit): String {
         val endpoint = endpoint()
@@ -238,11 +241,7 @@ class AiEngine(
             val call = endpoint.request("chat/completions")
                 .post(body.toString().toRequestBody(JSON_BODY))
                 .build()
-            val answer = http.call(this, call).also { meter(it, "prompt_tokens", "completion_tokens") }
-            if (cutShort(answer)) {
-                throw TranslationFailure("The answer was cut off at its length cap", ErrorCode.BAD_ANSWER)
-            }
-            return textOf(answer)
+            return http.call(this, call).also { meter(it, "prompt_tokens", "completion_tokens") }
         }
         val server = "${endpoint.baseUrl} ${endpoint.model} $effort"
         if (effort == null || refusedThinking == server) return ask(refused = effort != null)
@@ -512,6 +511,8 @@ Also add "names" to the object: the proper names the strings contain (characters
                 (message.contains("reasoning_effort") || message.contains("reasoning value", ignoreCase = true))
         }
 
+        private fun cutOff() = TranslationFailure("The answer was cut off at its length cap", ErrorCode.BAD_ANSWER)
+
         /** Whether a chat answer stopped at its length cap, as one repeating itself does. */
         private fun cutShort(body: String): Boolean = engineJson.parseToJsonElement(body).jsonObject["choices"]
             ?.jsonArray
@@ -540,21 +541,36 @@ Also add "names" to the object: the proper names the strings contain (characters
             }
         }
 
-        /** [texts] as [CONTRACT] sends them, each under its id, so the answer names which one each translation is. */
-        fun contractInput(texts: List<String>): String =
-            engineJson.encodeToString(texts.withIndex().associate { (i, text) -> idOf(i) to text })
+        /**
+         * [texts] as [CONTRACT] sends them, each under its id, so the answer names which one each translation is. Led by
+         * what [request] asks, since a model given bare strings after a context it is not to translate can hand dialogue
+         * back as it was. In no key, as no wording around the texts is, or what is paid for would be asked again.
+         */
+        fun contractInput(texts: List<String>, request: TranslationRequest): String {
+            val (from, to) = languageName(request.from) to languageName(request.to)
+            val lead = if (sameLanguage(request.from, request.to)) {
+                "Rewrite each string in $to as asked above:"
+            } else {
+                "Translate each string from $from to $to:"
+            }
+            return lead + "\n" + engineJson.encodeToString(texts.withIndex().associate { (i, text) -> idOf(i) to text })
+        }
 
         private fun idOf(index: Int) = (index + 1).toString()
 
         /**
          * An answer's text read as [CONTRACT] asks, for every engine that sends it: a reasoning block and code fences
-         * dropped, the object between the first `{` and the last `}`, and the names [learnedNames] keeps against [sent].
-         * Each of [sent] is read by its id, null where the model left it out, and a merge ([withoutMerges]) null from
-         * where it starts. An id never sent, or given twice, makes the answer unreadable, since every id after it may
-         * be one off. A list is read by position only where it holds one item per text.
+         * dropped, the object between the first `{` and the last `}` or what is [salvaged] of a broken one, and the names
+         * [learnedNames] keeps against [sent]. Each of [sent] is read by its id, null where the model left it out, and a
+         * merge ([withoutMerges]) null from where it starts. An id never sent, or given twice, makes the answer unreadable,
+         * since every id after it may be one off. A list is read by position only where it holds one item per text.
          */
         fun contractAnswer(answerText: String, sent: List<String>): Answer {
-            val answer = answerObject(answerText, translationList)
+            val answer = try {
+                answerObject(answerText, translationList)
+            } catch (e: IllegalArgumentException) {
+                salvaged(answerText.replace(thinking, "")) ?: throw e
+            }
             // A model may give the ids bare, without the object around them
             val translations = answer["translations"]
                 ?: answer.takeIf { it.keys.any { key -> key.toIntOrNull() != null } }
@@ -575,6 +591,35 @@ Also add "names" to the object: the proper names the strings contain (characters
             requireNotNull(texts) { "No translations in the answer" }
             return Answer(texts, names = learnedNames(answer, sent.joinToString("\n")))
         }
+
+        /**
+         * What an answer that is no JSON (a curly quote closing a line, a cut at the length cap) still gives whole, by id,
+         * so one broken line costs none of the others paid for; the broken ones null, so their ids are checked too. A line
+         * counts only where the next id or the object's end follows its closing quote, or half of one with a quote inside
+         * would pass for all of it. Null where no line is whole, or thinking never closed may hold drafts.
+         */
+        private fun salvaged(text: String): JsonObject? {
+            if ("<think>" in text) return null
+            val lines = entry.findAll(text).associate {
+                it.groupValues[1] to
+                    (wholeString(text, it.range.last + 1) ?: JsonNull)
+            }
+            return JsonObject(lines).takeIf { lines.values.any { it != JsonNull } }
+        }
+
+        // The JSON string starting at [start], null where it is none or goes on past its quote
+        private fun wholeString(text: String, start: Int): JsonElement? {
+            var end = start + 1
+            while (end < text.length && text[end] != '"') end += if (text[end] == '\\') 2 else 1
+            if (text.getOrNull(start) != '"' || end >= text.length || !lineEnd.matchesAt(text, end + 1)) return null
+            return parsed(text.substring(start, end + 1))
+        }
+
+        // An id where the object holds one; inside a string its quotes would be escaped
+        private val entry = Regex("""[\{,]\s*"(\d+)"\s*:\s*""")
+
+        // The next id, its quotes curly or not, the names, or the object's end. Android refuses a bare brace in a regex
+        private val lineEnd = Regex("""\s*(?:,\s*["“”](?:\d+|names)["“”]\s*:|\}\s*(?:[,\}]|$))""")
 
         // A JSON key of digits, not inside a string (where its quotes would be escaped)
         private val idKey = Regex("""(?<!\\)"(\d+)"\s*:""")

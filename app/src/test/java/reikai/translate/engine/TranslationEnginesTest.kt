@@ -220,7 +220,10 @@ class TranslationEnginesTest {
             body.getValue("system").jsonPrimitive.content shouldContain AiEngine.CONTRACT.trim()
             turn.getValue("role").jsonPrimitive.content shouldBe "user"
             turn.getValue("content").jsonArray.map { it.jsonObject.getValue("text").jsonPrimitive.content } shouldBe
-                listOf(AiEngine.CONTEXT_LEAD + "앞", """{"1":"가","2":"나"}""")
+                listOf(
+                    AiEngine.CONTEXT_LEAD + "앞",
+                    "Translate each string from Korean to English:\n" + """{"1":"가","2":"나"}""",
+                )
             body.keys shouldBe setOf("model", "max_tokens", "system", "messages", "output_config")
         }
 
@@ -696,7 +699,8 @@ class TranslationEnginesTest {
         sent.single().url.toString() shouldBe "http://host:1234/v1/chat/completions"
         body shouldContain AiEngine.CONTRACT.trim().lines().first().replace("\"", "\\\"")
         body shouldContain """{"role":"user","content":"${AiEngine.CONTEXT_LEAD.replace("\n", "\\n")}앞"}"""
-        body shouldContain """{"role":"user","content":"{\"1\":\"가\",\"2\":\"나\"}"}"""
+        body shouldContain """{"role":"user","content":"Translate each string from Korean to English:\n""" +
+            """{\"1\":\"가\",\"2\":\"나\"}"}"""
     }
 
     @ParameterizedTest(name = "{0}")
@@ -864,6 +868,40 @@ class TranslationEnginesTest {
 
         (result as TranslationResult.Success).texts shouldBe listOf("A", "A")
         sent.count { it.text().contains("가") && it.text().contains("나") } shouldBe 1
+    }
+
+    // What a cut-off answer gave whole was paid for, so only the line it broke off in is left
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["AI", "Claude"])
+    fun `a batch cut off at its cap keeps the lines it gave whole, on an engine that charges too`(engine: String) =
+        runTest(AGREED) {
+            preferences.aiPreset().set(AiPreset.OPENAI.name)
+            preferences.aiApiKey(AiPreset.OPENAI.name).set("sk")
+            preferences.claudeApiKey().set("ck")
+            val cut = """{"translations": {"1": "A", "2": "B", "3": "C an"""
+            answers += 200 to if (engine == "AI") {
+                chat(cut).replace("}}]}", """},"finish_reason":"length"}]}""")
+            } else {
+                claude(cut).replace("end_turn", "max_tokens")
+            }
+            val asking = if (engine == "AI") AiEngine(http(), preferences) else ClaudeEngine(http(), preferences)
+
+            val result = asking.asked(request("가", "나", "다"))
+
+            ((result as TranslationResult.Success).texts to sent.size) shouldBe (listOf("A", "B", null) to 1)
+        }
+
+    // The settings' test shows this reason, which says more than the broken JSON the cut left
+    @Test
+    fun `an answer cut off before any line is whole fails as cut off`() = runTest(AGREED) {
+        preferences.aiPreset().set(AiPreset.OPENAI.name)
+        preferences.aiApiKey(AiPreset.OPENAI.name).set("sk")
+        answers += 200 to """{"choices":[{"message":{"content":"{\"tr"},"finish_reason":"length"}]}"""
+
+        val result = AiEngine(http(), preferences).asked(request("가")) as TranslationResult.Error
+
+        (result.code to result.message) shouldBe
+            (TranslationResult.ErrorCode.BAD_ANSWER to "The answer was cut off at its length cap")
     }
 
     // Google Free and a custom service join the texts and read them back by position, so a wrong count says nothing

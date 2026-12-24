@@ -156,6 +156,56 @@ class AiEngineAnswerTest {
         AiEngine.contractAnswer(answer, listOf("a", "b")).texts shouldBe listOf("A", "B")
     }
 
+    // What a paid answer that is no JSON still gives, [read] by id with - for one asked again: a line whole up to the next
+    // id or the object's end, and never half a string, another id's text, or a draft from the model's thinking
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        quoteCharacter = '~',
+        value = [
+            "a curly quote closes a line | {'translations': {'1': '“A”', '2': '“B”, '3': 'C', '4': 'D'}, 'names': []} | “A”,-,C,D",
+            "a curly quote also opens the next id | {'translations': {'1': 'A', '2': '“B”, “3': 'C', '4': 'D'}} | A,-,-,D",
+            "an unescaped quote inside a line | {'translations': {'1': 'A', '2': 'Say 'B' now', '3': 'C', '4': 'D'}} | A,-,C,D",
+            "an unescaped quote before a comma | {'translations': {'1': 'A', '2': 'So 'B', he said', '3': 'C', '4': 'D'}} | A,-,C,D",
+            "a line that starts whole but goes on | {'translations': {'1': 'A', '2': 'B', he said', '3': 'C', '4': 'D'}} | A,-,C,D",
+            "an id opened by a curly quote | {'translations': {'1': 'A', '2': 'B', “3': 'C', '4': 'D'}} | A,B,-,D",
+            "the object never closed before the names | {'translations': {'1': 'A', '2': 'B', '3': 'C', '4': 'D', 'names': []} | A,B,C,D",
+            "the last line never closed | {'translations': {'1': 'A', '2': 'B', '3': 'C', '4': 'D”}, 'names': []} | A,B,C,-",
+            "ids given bare | {'1': 'A', '2': 'B”, '3': 'C', '4': 'D'} | A,-,C,D",
+            "cut off inside a line | {'translations': {'1': 'A', '2': 'B', '3': 'C an | A,B,-,-",
+            "an escaped id inside a line | {'translations': {'1': 'A', '2': 'B, \\'3\\': \\'X\\', on', '3': 'C”, '4': 'D'}} | A,B, '3': 'X', on,-,D",
+        ],
+    )
+    fun `an answer that is no JSON keeps each line it gives whole, under its own id`(
+        case: String,
+        answer: String,
+        read: String,
+    ) {
+        val kept = AiEngine.contractAnswer(answer.replace('\'', '"'), listOf("a", "b", "c", "d")).texts
+
+        kept.joinToString(",") { it ?: "-" } shouldBe read.replace('\'', '"')
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        quoteCharacter = '~',
+        value = [
+            "an id written inside a line, then given | {'translations': {'1': 'So, '2': 'X', '3': 'on', '2': 'B', '3': 'C'}}",
+            "a broken line past the last sent | {'translations': {'1': 'A', '2': 'B', '3': 'C', '4': 'D”, }}",
+            "a draft in thinking never closed | <think>{'translations': {'1': 'A?', '2': 'B?', '3': 'C?'",
+            "no line whole | {'translations': {'1': 'A”, '2”: 'B",
+        ],
+    )
+    fun `an answer that is no JSON and cannot be matched to the units sent stays unreadable`(
+        case: String,
+        answer: String,
+    ) {
+        shouldThrow<IllegalArgumentException> {
+            AiEngine.contractAnswer(answer.replace('\'', '"'), listOf("a", "b", "c"))
+        }
+    }
+
     @Test
     fun `a bare list of translations is read as the contract's answer`() {
         AiEngine.contractAnswer("""["Kazu, are you okay?", "Yeah."]""", listOf("カズ、大丈夫か？", "うん。")).texts shouldBe

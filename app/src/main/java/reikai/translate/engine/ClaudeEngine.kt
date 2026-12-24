@@ -79,7 +79,7 @@ class ClaudeEngine(
         // One user turn, the context first, so the context is read as text before the units rather than as a turn
         val content = listOfNotNull(
             AiEngine.contextOf(request.context)?.let { Block(text = it) },
-            Block(text = AiEngine.contractInput(texts)),
+            Block(text = AiEngine.contractInput(texts, request)),
         )
         val body = Body(
             model = model,
