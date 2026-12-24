@@ -145,6 +145,7 @@ import reikai.presentation.details.mangaChapterVolume
 import reikai.presentation.reader.ChapterSwitches
 import reikai.presentation.reader.EXTRA_LAUNCH_PAGE
 import reikai.presentation.reader.EXTRA_SOURCE_SCOPED
+import reikai.presentation.reader.HeldPage
 import reikai.presentation.reader.MangaReaderPages
 import reikai.presentation.reader.ReaderLoadState
 import reikai.presentation.reader.ReaderResume
@@ -545,13 +546,13 @@ class ReaderViewModel(
     private val progressWrites = ReaderProgressWrites(appScope)
 
     // RK: held back until the reader settles on a page, by the rule and delay the novel reader shares
-    private val progressSave = ReaderProgressSave<Long, ReaderPage>(viewModelScope) { _, page ->
-        progressWrites.launch { updateChapterProgress(page.chapter, page) }
+    private val progressSave = ReaderProgressSave<Long, HeldPage>(viewModelScope) { _, held ->
+        progressWrites.launch { held.place()?.let { updateChapterProgress(it.chapter, it) } }
     }
 
     // RK: the chapter's last page, counting one still held back, which its lastPageRead lags until written
     private fun ReaderChapter.lastSelectedPage(): Int =
-        progressSave.heldFor(chapter.id)?.index ?: chapter.lastPageRead
+        progressSave.heldFor(chapter.id)?.page?.index ?: chapter.lastPageRead
 
     // RK: the page on screen, which a reading mode or rotation change reloads at; the saved page lags it, and in
     // incognito never moves at all
@@ -1190,7 +1191,7 @@ class ReaderViewModel(
         if (page.status !is Page.State.Error) {
             progressSave.report(
                 selectedChapter.chapter.id,
-                page,
+                HeldPage.turnedTo(page, progressSave.heldFor(selectedChapter.chapter.id)),
                 now = pageProgress(selectedChapter, page).isChapterComplete,
             )
         }
