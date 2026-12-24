@@ -2,9 +2,6 @@ package reikai.translate
 
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -38,11 +35,11 @@ class AskedChaptersTest {
         askedFor: Long,
         translates: Boolean,
     ) {
-        val queued = MutableStateFlow(emptyMap<ChapterKey, Payees>())
+        val queued = MutableStateFlow(emptyMap<ChapterKey, TapAsk>())
         val chapters = AskedChapters(StoredType.MANGA, queued, { askedOn?.let(::Payees) }, TranslationDeletions())
         when (askedBy) {
             "the reader" -> chapters.ask(askedFor)
-            "the queue" -> queued.value = mapOf(ChapterKey(type, askedFor) to Payees(askedOn!!))
+            "the queue" -> queued.value = mapOf(ChapterKey(type, askedFor) to TapAsk(Payees(askedOn!!)))
         }
 
         chapters.mayTranslate(7, billing?.let(::Payees)) shouldBe translates
@@ -83,34 +80,34 @@ class AskedChaptersTest {
         then: String,
         charges: String?,
         translates: Boolean,
-    ) = runTest {
-        val queued = MutableStateFlow(emptyMap<ChapterKey, Payees>())
-        val chapters = AskedChapters(StoredType.MANGA, queued, { Payees("Claude") }, TranslationDeletions())
-        val following = launch { chapters.queuedAsks.collect {} }
+    ) {
+        val queued = MutableStateFlow(emptyMap<ChapterKey, TapAsk>())
+        fun reader() = AskedChapters(StoredType.MANGA, queued, { Payees("Claude") }, TranslationDeletions())
+        var chapters = reader()
         fun ask(by: String) {
             if (by == "both" || by == "the reader") chapters.ask(7)
             when (by) {
-                "both", "the queue" -> queued.value = mapOf(ChapterKey(StoredType.MANGA, 7) to Payees("Claude"))
+                "both", "the queue" -> queued.value = mapOf(ChapterKey(StoredType.MANGA, 7) to TapAsk(Payees("Claude")))
                 "the queue on Claude + DeepL" ->
-                    queued.value = mapOf(ChapterKey(StoredType.MANGA, 7) to Payees("Claude + DeepL"))
+                    queued.value = mapOf(ChapterKey(StoredType.MANGA, 7) to TapAsk(Payees("Claude + DeepL")))
             }
         }
-        runCurrent()
         ask(first)
-        runCurrent()
-        generateSequence { chapters.consent(7, Payees("Claude")) as? Consent.Agreed }
-            .forEach { it.tap!!.unstored = true }
+        // Each tap ends by its first such run: two asks at most, where one never ending would go on for good
+        val runs = generateSequence { chapters.consent(7, Payees("Claude")) as? Consent.Agreed }
+            .onEach { it.tap!!.unstored = true }
+            .take(3)
+            .toList()
+        // Nor does what was out under it ask for more
+        runs.map { it.engines() } shouldBe List(if (first == "both") 2 else 1) { null }
 
-        // Queued again once the queue is done with it
-        if (then == first) queued.value = emptyMap()
-        runCurrent()
+        // The queue's tap is one for every reader, so opening the chapter in another is no way round it
+        if (first == "the queue") chapters = reader()
         ask(then)
-        runCurrent()
 
         val needed = charges?.let(::Payees)
         chapters.mayTranslate(7, needed) shouldBe translates
         (chapters.consent(7, needed) is Consent.Agreed) shouldBe translates
-        following.cancel()
     }
 
     // The run out goes by the same rule, and a later tap pays for a run of its own, never for that one
@@ -160,12 +157,12 @@ class AskedChaptersTest {
     fun `a run planned before its translation was deleted is not paid for by a tap made since`(askedBy: String) {
         val key = ChapterKey(StoredType.MANGA, 7)
         val claude = Payees("Claude")
-        val queued = MutableStateFlow(emptyMap<ChapterKey, Payees>())
+        val queued = MutableStateFlow(emptyMap<ChapterKey, TapAsk>())
         val deletions = TranslationDeletions()
         val chapters = AskedChapters(StoredType.MANGA, queued, { claude }, deletions)
         val planned = chapters.now()
         deletions.deleted(listOf(key))
-        if (askedBy == "the queue") queued.value = mapOf(key to claude) else chapters.ask(7)
+        if (askedBy == "the queue") queued.value = mapOf(key to TapAsk(claude)) else chapters.ask(7)
         val since = chapters.consent(7, claude) as Consent.Agreed
 
         chapters.consent(7, claude, planned) shouldBe Consent.KeptOnly
@@ -187,7 +184,7 @@ class AskedChaptersTest {
         now: String,
         mayPay: Boolean,
     ) {
-        val queued = MutableStateFlow(mapOf(ChapterKey(StoredType.MANGA, 7) to Payees("DeepL")))
+        val queued = MutableStateFlow(mapOf(ChapterKey(StoredType.MANGA, 7) to TapAsk(Payees("DeepL"))))
         val chapters = AskedChapters(StoredType.MANGA, queued, { Payees("Claude") }, TranslationDeletions())
         chapters.ask(7)
 

@@ -16,23 +16,18 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class AskedChapters(
     private val type: StoredType,
-    private val queued: StateFlow<Map<ChapterKey, Payees>>,
+    private val queued: StateFlow<Map<ChapterKey, TapAsk>>,
     /** The engines that would charge for a chapter of [type] now, null when none would. */
     private val payees: () -> Payees?,
     private val deletions: TranslationDeletions,
 ) {
-    // What a tap agreed to pay, and when it was made on [deletions]' clock
-    private class Ask(val payees: Payees, val at: Long, val tap: Tap = Tap())
-
-    private val asked = ConcurrentHashMap<Long, Ask>()
-
-    // The tap each of the queue's asks is, as this reader runs a chapter under it
-    private val queuedTaps = ConcurrentHashMap<Long, Ask>()
+    // Each own tap by when it was made
+    private val asked = ConcurrentHashMap<Long, Pair<TapAsk, Long>>()
 
     // A tap while nothing charges agrees to no engine, and leaves one agreed to before as it was. [agreed] is what an ask
     // that named engines was made with, since they may have changed while it waited
     fun ask(chapterId: Long, agreed: Payees? = payees()) {
-        agreed?.let { asked[chapterId] = Ask(it, deletions.now()) }
+        agreed?.let { asked[chapterId] = TapAsk(it) to deletions.now() }
     }
 
     /** Takes back this reader's own tap on [chapterId], whose translation it paid for is gone; only another pays anew. */
@@ -42,10 +37,10 @@ class AskedChapters(
 
     /** Whether [chapterId] may be sent to the engine: always while nothing charges, else only to the one agreed to. */
     fun mayTranslate(chapterId: Long, needed: Payees?) =
-        pays(standing(chapterId), needed) || pays(queuedAsk(chapterId), needed)
+        pays(standing(chapterId), needed) || pays(queued.value[ChapterKey(type, chapterId)], needed)
 
     // Whether [ask] covers a run started now: one that paid for what nothing could keep pays for no other
-    private fun pays(ask: Ask?, needed: Payees?) = TranslationPlanning.covers(ask?.payees, needed) &&
+    private fun pays(ask: TapAsk?, needed: Payees?) = TranslationPlanning.covers(ask?.payees, needed) &&
         (needed == null || ask?.tap?.unstored != true)
 
     /**
@@ -66,45 +61,34 @@ class AskedChapters(
      */
     fun consent(chapterId: Long, needed: Payees?, planned: Long = now()): Consent {
         val key = ChapterKey(type, chapterId)
-        fun under(tap: Tap?, payees: () -> Payees?) = Consent.Agreed(tap) {
-            payees().takeUnless { tap?.unstored == true || deletions.isDeletedSince(key, planned) }
+        fun under(tap: Tap?, ask: () -> TapAsk?) = Consent.Agreed(tap) {
+            ask()?.payees.takeUnless { tap?.unstored == true || deletions.isDeletedSince(key, planned) }
         }
         val own = standing(chapterId)
-        val queue = queuedAsk(chapterId)
+        val queue = queued.value[key]
         // The ask that covered the plan, read again at each request; two asks are never added up into one
         return when {
             needed != null && deletions.isDeletedSince(key, planned) -> Consent.KeptOnly
-            pays(own, needed) -> under(own?.tap) { standing(chapterId)?.payees }
+            pays(own, needed) -> under(own?.tap) { standing(chapterId) }
             pays(queue, needed) -> under(queue?.tap) { queued.value[key] }
             else -> Consent.KeptOnly
         }
     }
 
     // This reader's own tap on [chapterId], null once the translation it paid for was deleted
-    private fun standing(chapterId: Long): Ask? = asked[chapterId]?.takeUnless { isEnded(chapterId, it) }
-
-    private fun isEnded(chapterId: Long, ask: Ask) = deletions.isDeletedSince(ChapterKey(type, chapterId), ask.at)
-
-    private fun queuedAsk(chapterId: Long): Ask? {
-        val payees = queued.value[ChapterKey(type, chapterId)] ?: return null
-        return queuedTaps.compute(chapterId) { _, held ->
-            held?.takeIf { it.payees == payees && !isEnded(chapterId, it) } ?: Ask(payees, deletions.now())
-        }
-    }
+    private fun standing(chapterId: Long): TapAsk? = asked[chapterId]
+        ?.takeUnless { (_, at) -> deletions.isDeletedSince(ChapterKey(type, chapterId), at) }?.first
 
     /** Each chapter a tap queued, or agreed anew for, since this was collected, for a reader to plan it again. */
     val queuedAsks: Flow<Long> = flow {
         var before = own(queued.value)
         queued.collect { all ->
             val now = own(all)
-            now.filter { (id, engine) -> before[id] != engine }.keys.forEach {
-                queuedTaps -= it
-                emit(it)
-            }
+            now.filter { (id, ask) -> before[id] != ask }.keys.forEach { emit(it) }
             before = now
         }
     }
 
-    private fun own(asks: Map<ChapterKey, Payees>) =
+    private fun own(asks: Map<ChapterKey, TapAsk>) =
         asks.filterKeys { it.type == type }.mapKeys { (key, _) -> key.chapterId }
 }

@@ -319,6 +319,7 @@ class PaidRequests {
                 val kept = try {
                     withContext(NonCancellable) { store(landed) }
                 } catch (e: TranslationFailure) {
+                    currentCoroutineContext()[SpendGate]?.unstored()
                     end = Asked.End.Failed(TranslationResult.Error(e.message.orEmpty(), e.code))
                     true
                 }

@@ -758,7 +758,7 @@ class TranslationRunTest {
         engine.chargesPerUse = charges
         rows.full = true
         val payees = { Payees(Spending.payee(engine)).takeIf { charges } }
-        val queued = MutableStateFlow(emptyMap<ChapterKey, Payees>())
+        val queued = MutableStateFlow(emptyMap<ChapterKey, TapAsk>())
         val chapters = AskedChapters(StoredType.MANGA, queued, payees, TranslationDeletions())
         val runs = runs()
         suspend fun visit(leaves: String) {
@@ -778,7 +778,8 @@ class TranslationRunTest {
             advanceUntilIdle()
         }
         if (askedBy == "the queue") {
-            queued.value = mapOf(ChapterKey(StoredType.MANGA, chapter.chapterId) to Payees(Spending.payee(engine)))
+            val ask = TapAsk(Payees(Spending.payee(engine)))
+            queued.value = mapOf(ChapterKey(StoredType.MANGA, chapter.chapterId) to ask)
         } else {
             chapters.ask(chapter.chapterId)
         }
@@ -792,10 +793,60 @@ class TranslationRunTest {
         engine.requests.size shouldBe afterTap
     }
 
-    // Text asked for and not stored, or a part's apply, whose shorter lines are asked for as it is drawn
+    private suspend fun TestScope.visit(runs: TranslationRun, chapters: AskedChapters) {
+        val payees = Payees(Spending.payee(engine))
+        val caller = TranslationCaller(chapters.consent(chapter.chapterId, payees)) { true }
+        val _ = runs.run(Subject(listOf("a"), stamp = storage.planStamp()), caller)
+        advanceUntilIdle()
+    }
+
+    private fun askedChapters() = Payees(Spending.payee(engine)).let { payees ->
+        AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, storage.deletions)
+    }
+
+    @Test
+    fun `Clear after an answer nothing could store leaves its tap spent, and another pays once and is kept`() = runTest {
+        engine.chargesPerUse = true
+        rows.full = true
+        val runs = runs()
+        val chapters = askedChapters().apply { ask(chapter.chapterId) }
+        visit(runs, chapters)
+
+        val _ = storage.clear()
+        rows.full = false
+        visit(runs, chapters)
+        val afterClear = engine.requests.size
+        chapters.ask(chapter.chapterId)
+        repeat(2) { visit(runs, chapters) }
+
+        (afterClear to engine.requests.size) shouldBe (1 to 2)
+        rows.rows.size shouldBe 2
+    }
+
+    // Translate again ends no tap, so the run planned after it may pay once; what neither run could store then ends it
+    @Test
+    fun `Translate again with an answer out that nothing can store pays for one more, and no other`() = runTest {
+        engine.chargesPerUse = true
+        engine.gate = CompletableDeferred()
+        val runs = runs()
+        val chapters = askedChapters().apply { ask(chapter.chapterId) }
+        val out = launch { visit(runs, chapters) }
+        runCurrent()
+
+        rows.full = true
+        storage.renew(listOf(chapter), "en") { runs.stop { it.key == chapter.key } }
+        engine.gate?.complete(Unit)
+        out.join()
+        repeat(3) { visit(runs, chapters) }
+
+        engine.requests.size shouldBe 2
+        chapters.mayTranslate(chapter.chapterId, Payees(Spending.payee(engine))) shouldBe false
+    }
+
+    // An output the folder refused is made again for free from the answers kept, so its tap still stands
     @ParameterizedTest(name = "text not stored {0}, applied as {1}: the tap pays for no other run {2}")
-    @CsvSource("true, DECLINED, true", "false, STORAGE_FAILED, true", "false, DECLINED, false", "false, , false")
-    fun `a tap is told whatever of its run nothing could store`(full: Boolean, applied: ErrorCode?, told: Boolean) =
+    @CsvSource("true, DECLINED, true", "false, STORAGE_FAILED, false", "true, , true", "false, , false")
+    fun `a tap is told of an answer nothing could store, not of an output`(full: Boolean, applied: ErrorCode?, told: Boolean) =
         runTest {
             engine.chargesPerUse = true
             rows.full = full

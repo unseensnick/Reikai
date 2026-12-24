@@ -549,7 +549,10 @@ class ChapterTranslator(
     private fun wanted(job: Job) = anyCaller(job) { it.wanted() }
 
     // A shared job pays an engine for any caller still wanting it that agreed to that engine
-    private fun gateOf(job: Job) = SpendGate({ wanted(job) }) { engine -> anyCaller(job) { it.mayPay(engine) } }
+    private fun gateOf(job: Job) = SpendGate(
+        { wanted(job) },
+        unstored = { synchronized(jobs) { job.callers.toList() }.forEach { it.consent.unstored() } },
+    ) { engine -> anyCaller(job) { it.mayPay(engine) } }
 
     private suspend fun run(job: Job): ChapterTranslationResult {
         val spec = job.spec

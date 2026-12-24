@@ -410,6 +410,122 @@ class TranslationQueueTest {
         paused.value shouldBe pauses
     }
 
+    // Read again before each request, as a reader can run the chapter under the same tap meanwhile
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("its translation deleted", "an answer nothing could keep", "nothing")
+    fun `a chapter's run in the queue pays for nothing more once its tap ends`(meanwhile: String) = runTest {
+        engine.charges = true
+        val queue = queue()
+        val paid = mutableListOf<Boolean>()
+        specs.pages = { caller ->
+            paid += caller.consent.mayPay(engine)
+            when (meanwhile) {
+                "its translation deleted" -> counted.storage.deletions.allDeleted()
+                "an answer nothing could keep" -> caller.consent.unstored()
+            }
+            paid += caller.consent.mayPay(engine)
+            ChapterOutcome.Done
+        }
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
+
+        queue.run()
+
+        paid shouldBe listOf(true, meanwhile == "nothing")
+    }
+
+    @Test
+    fun `a chapter tapped again while nothing could store its answers runs again under that tap`() = runTest {
+        engine.charges = true
+        val queue = queue()
+        suspend fun tap() =
+            queue.enqueue(EntryId.Manga(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
+        var ran = 0
+        specs.pages = { caller ->
+            if (++ran == 1) {
+                caller.consent.unstored()
+                tap()
+                ChapterOutcome.Stopped
+            } else {
+                ChapterOutcome.Done
+            }
+        }
+        tap()
+
+        queue.run()
+
+        Triple(ran, queue.failed.value, paused.value) shouldBe Triple(2, emptyList(), false)
+    }
+
+    @Test
+    fun `a chapter a tap queued still counts as asked for once the app starts again`() = runTest {
+        saved.tasks = listOf(QueueEntry(1, 1, 10, 1, asked = agreedTo("Fake")?.joined))
+        val queue = queue()
+
+        queue.restore()
+
+        queue.asked.value.values.map { it.payees } shouldBe listOf(agreedTo("Fake"))
+    }
+
+    // A reader showing a queued chapter runs it under the queue's own tap. Only Retry or a queuing by a tap is another
+    @ParameterizedTest(name = "then {0}: asked {1}")
+    @CsvSource("nothing, false", "Retry, true", "queued by a tap, true", "queued by a download, false")
+    fun `the queue pays nothing for a chapter a reader paid for with nowhere to keep it, until another tap`(
+        then: String,
+        asked: Boolean,
+    ) = runTest {
+        engine.charges = true
+        paused.value = true
+        val queue = queue()
+        val chapter = listOf(10L to 1L)
+        queue.enqueue(EntryId.Novel(1), chapter, tap = true, agreed = agreedTo("Fake"))
+        queue.asked.value.values.single().tap.unstored = true
+        queue.resume()
+
+        queue.run()
+        val state = queue.failed.value.single().state
+        val before = engine.requests.size
+        when (then) {
+            "Retry" -> queue.retry()
+            "queued by a tap" -> queue.enqueue(EntryId.Novel(1), chapter, tap = true, agreed = agreedTo("Fake"))
+            "queued by a download" -> queue.enqueue(EntryId.Novel(1), chapter)
+        }
+        queue.run()
+
+        Triple(before, state, paused.value) shouldBe
+            Triple(0, QueueState.Failed.of(TranslationResult.ErrorCode.STORAGE_FAILED), false)
+        engine.requests.isNotEmpty() shouldBe asked
+    }
+
+    // Clear ends every tap, so the chapters the full phone kept waiting want one again
+    @Test
+    fun `a queue paused by a full phone pays for nothing after Clear until a tap, which pays once`() = runTest {
+        engine.charges = true
+        counted.full = true
+        val queue = queue()
+        val chapters = listOf(10L to 1L, 11L to 2L)
+        queue.enqueue(EntryId.Novel(1), chapters, tap = true, agreed = agreedTo("Fake"))
+        queue.run()
+        val sent = engine.requests.size
+
+        queue.endTaps()
+        val _ = counted.storage.clear()
+        counted.full = false
+        queue.retry()
+        queue.resume()
+        queue.run()
+        val afterClear = engine.requests.size
+        val held = queue.queued.value.map { it.state }
+        queue.enqueue(EntryId.Novel(1), chapters, tap = true, agreed = agreedTo("Fake"))
+        queue.run()
+
+        (sent to afterClear) shouldBe (1 to 1)
+        held shouldBe List(2) { QueueState.Held(HoldReason.CHARGES) }
+        // Two requests a chapter
+        engine.requests.size shouldBe afterClear + 4
+        (counted.kept > 0) shouldBe true
+        queue.queued.value shouldBe emptyList()
+    }
+
     // Planned past the hold, a chapter runs and leaves the queue; held, it stays queued with nothing sent. A tap agrees
     // to the engine it was asked about, none when nothing charged, and pays no other
     @ParameterizedTest(name = "{0}: on {1}, {2} charges, a tap agreed to {3}: held {4}")
@@ -988,7 +1104,7 @@ class TranslationQueueTest {
 
         case.after(queue)
 
-        queue.asked.value shouldBe if (case == AskedCase.QUEUED_BY_A_TAP) {
+        queue.asked.value.mapValues { it.value.payees } shouldBe if (case == AskedCase.QUEUED_BY_A_TAP) {
             mapOf(ChapterKey(StoredType.NOVELS, 10L) to agreedTo("Fake"))
         } else {
             emptyMap()

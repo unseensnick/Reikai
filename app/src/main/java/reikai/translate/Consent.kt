@@ -23,6 +23,9 @@ class Tap {
     var unstored = false
 }
 
+/** A tap on a chapter, and the engines it agreed to pay. */
+data class TapAsk(val payees: Payees, val tap: Tap = Tap())
+
 /**
  * What a caller may spend, read live at each request so a charge that starts mid-run is refused rather than paid:
  * nothing beyond what is kept, or what a tap agreed to.
@@ -35,8 +38,15 @@ sealed interface Consent {
     /** May ask a free engine, and a charging one only if [engines] holds it, by [tap] where a reader's own agreed. */
     class Agreed(val tap: Tap? = null, val engines: () -> Payees?) : Consent
 
-    /** The consent of every caller of a part shared between runs, as [mayPayFor] reads them. */
-    class Shared(val mayPayFor: (TranslationEngine) -> Boolean) : Consent
+    /** The consent of every caller of a part shared between runs, as [mayPayFor] reads them and [notKept] tells them. */
+    class Shared(val notKept: () -> Unit, val mayPayFor: (TranslationEngine) -> Boolean) : Consent
+
+    /** An answer paid for under this could be kept nowhere, so its taps pay for no other run ([Tap.unstored]). */
+    fun unstored() = when (this) {
+        KeptOnly -> Unit
+        is Agreed -> tap?.unstored = true
+        is Shared -> notKept()
+    }
 
     /** Whether [engine] may be asked now: it costs nothing, or a tap agreed to pay it. */
     fun mayPay(engine: TranslationEngine) = when (this) {

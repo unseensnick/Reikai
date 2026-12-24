@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import logcat.LogPriority
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
@@ -50,12 +51,20 @@ data class QueueEntry(
     @SerialName("agreed")
     val asked: String? = null,
     val state: QueueState = QueueState.Queued,
+    /**
+     * The tap [asked] is, null with none: one mark for this queue and every reader that runs the chapter under it, so
+     * what nothing could store is paid for once between them ([Tap.unstored]). Never saved: one read back is new.
+     */
+    @Transient val tap: Tap? = null,
 ) {
     val series: EntryId get() = EntryId.of(type, seriesId)
     val key: ChapterKey get() = ChapterKey(type, chapterId)
 
     /** What [asked] agreed to pay, as consent compares it. */
     val agreed: Payees? get() = asked?.let(::Payees)
+
+    /** [agreed] with its [tap], as a reader is given it. */
+    val ask: TapAsk? get() = tap?.let { tap -> agreed?.let { TapAsk(it, tap) } }
 }
 
 /** Where a queued chapter is. Only [Failed] is saved as itself; the rest load as [Queued], to be planned again. */
@@ -167,11 +176,11 @@ class TranslationQueue(
     }
 
     /**
-     * The engine a tap agreed to pay for each chapter the queue still holds to translate, which an open reader counts
-     * as asked for on that engine ([AskedChapters]); a failed one or one taken off is no longer asked.
+     * The tap on each chapter the queue still holds to translate, and the engine it agreed to pay, which an open reader
+     * counts as asked for on that engine ([AskedChapters]); a failed one or one taken off is no longer asked.
      */
-    val asked: StateFlow<Map<ChapterKey, Payees>> = entries.mapState { all ->
-        all.values.filter { it.isQueued }.mapNotNull { entry -> entry.agreed?.let { entry.key to it } }.toMap()
+    val asked: StateFlow<Map<ChapterKey, TapAsk>> = entries.mapState { all ->
+        all.values.filter { it.isQueued }.mapNotNull { entry -> entry.ask?.let { entry.key to it } }.toMap()
     }
 
     /** The chapters being translated now. */
@@ -232,7 +241,7 @@ class TranslationQueue(
             val held = all[key]
             if (held == null) {
                 nextId++
-                all[key] = QueueEntry(nextId, series.rawId, chapterId, sourceOrder, series.storedType, asked)
+                all[key] = QueueEntry(nextId, series.rawId, chapterId, sourceOrder, series.storedType, asked).tapped()
                 return@count true
             }
             val now = when (val state = held.state) {
@@ -243,6 +252,7 @@ class TranslationQueue(
                 QueueState.Queued -> null
             }
             all[key] = held.copy(asked = asked ?: held.asked, state = now ?: held.state)
+                .let { if (asked == null) it else it.tapped() }
             now != null && held.state !is QueueState.Held
         }
     }
@@ -268,8 +278,8 @@ class TranslationQueue(
      * a new tap where its engine charges. One running stops at its next paid request.
      */
     suspend fun endTaps() = edit { all ->
-        all.replaceAll { _, entry -> entry.copy(asked = null) }
-        cleared = cleared.mapValues { it.value.copy(asked = null) }
+        all.replaceAll { _, entry -> entry.copy(asked = null, tap = null) }
+        cleared = cleared.mapValues { it.value.copy(asked = null, tap = null) }
     }
 
     /**
@@ -296,7 +306,7 @@ class TranslationQueue(
         engines.retryModels()
         all.replaceAll { key, entry ->
             val again = entry.state is QueueState.Failed && (chapters == null || key in chapters)
-            if (again) entry.copy(state = QueueState.Queued) else entry
+            if (again) entry.copy(state = QueueState.Queued).tapped() else entry
         }
     }
 
@@ -383,12 +393,13 @@ class TranslationQueue(
 
     private suspend fun translate(entry: QueueEntry) {
         var retried = false
-        var tap = Tap()
+        // An entry no tap agreed to pay for still runs on a free engine
+        val free = Tap()
         while (true) {
             val settings = settingsVersion(entry.series)
             val planned = deletions.now()
-            val isDeleted = { deletions.isDeletedSince(entry.key, planned) }
             var roles = emptySet<EngineRole>()
+            var tap = free
             val outcome = try {
                 when (val plan = planOf(entry)) {
                     // Its chapter or series is gone, so it leaves uncounted
@@ -397,11 +408,18 @@ class TranslationQueue(
                     is QueuePlan.Skipped -> return settle(entry, skippedState(plan.status))
                     is QueuePlan.Run -> {
                         roles = plan.roles
+                        tap = entries.value[entry.key]?.tap ?: free
+                        // Paid for already with nowhere to keep it, by a reader showing the chapter
+                        if (tap.unstored && payees(roles) != null) {
+                            return settle(entry, QueueState.Failed.of(ErrorCode.STORAGE_FAILED))
+                        }
                         // Pays only the engine a tap agreed to, read at each request, so one that starts charging
                         // mid-run is refused and the next plan holds the chapter; a tap made since its translation was
                         // deleted pays for the next plan alone
                         val agreed = Consent.Agreed(tap) {
-                            entries.value[entry.key]?.agreed.takeUnless { tap.unstored || isDeleted() }
+                            entries.value[entry.key]?.agreed.takeUnless {
+                                tap.unstored || deletions.isDeletedSince(entry.key, planned)
+                            }
                         }
                         val caller = TranslationCaller(agreed) {
                             !pausedFlag.value && isWanted(entry) && settingsVersion(entry.series) == settings
@@ -415,11 +433,11 @@ class TranslationQueue(
                 logTranslationFailure(e) { "Translating chapter ${entry.chapterId} in the background failed" }
                 ChapterOutcome.Failed((e as? TranslationFailure)?.code ?: ErrorCode.UNKNOWN)
             }.let {
-                // Planned again or left queued, a chapter nothing could store would be paid for twice under one tap; its
-                // translation deleted ended that tap, so only one made since pays again
+                // Planned again or left queued, a chapter nothing could store would be paid for twice under one tap, unless
+                // its translation deleted or another tap ended that one
                 val again = it == ChapterOutcome.SettingsChanged || it == ChapterOutcome.Stopped
-                if (isDeleted()) tap = Tap()
-                if (again && tap.unstored && payees(roles) != null) {
+                val stands = entries.value[entry.key]?.tap === tap
+                if (again && stands && tap.unstored && payees(roles) != null) {
                     ChapterOutcome.Failed(ErrorCode.STORAGE_FAILED)
                 } else {
                     it
@@ -585,7 +603,7 @@ class TranslationQueue(
             return
         }
         val meanwhile = entries.value
-        entries.value = saved(read).associateBy { it.key } + meanwhile
+        entries.value = saved(read).map { it.tapped() }.associateBy { it.key } + meanwhile
         nextId = maxOf(nextId, entries.value.values.maxOfOrNull { it.id } ?: 0L)
         loaded = true
         if (meanwhile.isNotEmpty()) {
@@ -596,6 +614,9 @@ class TranslationQueue(
         }
     }
 
+    // Under a tap of its own from now on, where it agreed to pay an engine
+    private fun QueueEntry.tapped() = copy(tap = asked?.let { Tap() })
+
     private val QueueEntry.isQueued
         get() = state !is QueueState.Failed && !isStopping
 
@@ -603,7 +624,7 @@ class TranslationQueue(
 
     // A chapter taken off while running is left out, so a process death before its run stops cannot bring it back
     private fun saved(entries: Collection<QueueEntry>) = entries.filter { !it.isStopping }
-        .map { if (it.state is QueueState.Failed) it else it.copy(state = QueueState.Queued) }
+        .map { it.copy(state = if (it.state is QueueState.Failed) it.state else QueueState.Queued, tap = null) }
 
     private companion object {
         // Faults that may pass on their own; any other would fail the same way again

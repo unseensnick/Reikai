@@ -281,6 +281,33 @@ class NovelReaderTranslationTest {
         Triple(translation.engine.requests, translation.dropped, shown) shouldBe Triple(sent, dropped, line)
     }
 
+    // As the manga reader does: every reader runs a queued chapter under the queue's one tap
+    @Test
+    fun `a queued chapter with nowhere to keep it is paid for once, however often a reader opens it`() =
+        readerTest { harness ->
+            val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+            harness.translation = translation
+            harness.translationStorage.full = true
+            val novel = harness.novel(harness.source("src"))
+            val chapter = harness.chapter(novel, 1.0)
+            suspend fun tapped() {
+                val series = EntryId.Novel(novel)
+                harness.translationQueue.enqueue(series, listOf(chapter.id to 1L), tap = true, translation.payees)
+            }
+            fun opened(): Int {
+                harness.open(novel, chapter.id)
+                advanceUntilIdle()
+                return translation.engine.requests
+            }
+            tapped()
+
+            val paid = List(3) { opened() }
+            tapped()
+            advanceUntilIdle()
+
+            (paid to opened()) shouldBe (listOf(1, 1, 1) to 2)
+        }
+
     @Test
     fun `a chapter planned before Translate again sends nothing until it is planned anew`() = readerTest { harness ->
         val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
