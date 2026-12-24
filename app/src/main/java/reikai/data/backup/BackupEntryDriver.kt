@@ -56,11 +56,12 @@ const val BACKUP_CHUNK = 100
  * and a restore resolves a member only against a row it restored.
  */
 fun <E, B> BackupOptions.backupEntries(parts: BackupEntryParts<E, B>): Flow<B> = flow {
-    // The library first: a series taken out of it after that read is in it or in the outside reads, never neither,
-    // and one in both is the same series read twice.
+    // The library both first and last: a series taken out of it, or added to it, between the reads is then in one
+    // of them, never none, and one in several is the same series read twice.
     val favorites = parts.favorites()
     val readOnly = if (readEntries) parts.readNotInLibrary() else emptyList()
-    val entries = (favorites + readOnly + parts.groupMembersOutsideLibrary()).distinctBy(parts::identity)
+    val entries = (favorites + readOnly + parts.groupMembersOutsideLibrary() + parts.favorites())
+        .distinctBy(parts::identity)
     for (chunk in entries.chunked(BACKUP_CHUNK)) {
         backupChunk(chunk, parts).forEach { emit(it) }
         yield()

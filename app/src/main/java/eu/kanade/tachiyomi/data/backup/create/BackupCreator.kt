@@ -106,13 +106,6 @@ class BackupCreator(
                 // Get dir of file and create
                 val dir = UniFile.fromUri(context, uri)
 
-                // Delete older backups
-                dir?.listFiles { _, filename -> FILENAME_REGEX.matches(filename) }
-                    .orEmpty()
-                    .sortedByDescending { it.name }
-                    .drop(MAX_AUTO_BACKUPS - 1)
-                    .forEach { it.delete() }
-
                 // Create new file to place backup
                 dir?.createFile(getFilename())
             } else {
@@ -260,6 +253,8 @@ class BackupCreator(
             backupFileValidator.checkReadable(fileUri)
 
             if (isAutoBackup) {
+                // RK: upstream deletes them before writing, so a backup that then failed cost a good one
+                runCatching { deleteOldBackups(uri) }.onFailure { logcat(LogPriority.WARN, it) }
                 backupPreferences.lastAutoBackupTimestamp.set(Clock.System.now().toEpochMilliseconds())
             }
 
@@ -279,6 +274,15 @@ class BackupCreator(
     }
 
     // RK -->
+
+    private fun deleteOldBackups(folder: Uri) {
+        UniFile.fromUri(context, folder)
+            ?.listFiles { _, filename -> FILENAME_REGEX.matches(filename) }
+            .orEmpty()
+            .sortedByDescending { it.name }
+            .drop(MAX_AUTO_BACKUPS)
+            .forEach { it.delete() }
+    }
 
     /**
      * Encode and write each streamed entry on its own, so only one is ever held with its chapters, and push

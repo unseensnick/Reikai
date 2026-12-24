@@ -414,6 +414,7 @@ class BackupRestorer(
             restoreEntryStream(
                 uri,
                 fieldNumber = BackupFields.NOVELS,
+                kind = "Novel",
                 decode = {
                     summary.legacyCustomInfo.decodeNovel(parser, it).rescaleKitsu(kitsuScale).apply {
                         if (!summary.novelDisplayBitStored) chapterFlags = withDisplayBitFromSort(chapterFlags)
@@ -507,6 +508,7 @@ class BackupRestorer(
         restoreEntryStream(
             uri,
             fieldNumber = BackupFields.MANGA,
+            kind = "Manga",
             decode = {
                 legacyCustomInfo.decodeManga(parser, it).rescaleKitsu(summary.kitsuScoreScale).also { manga ->
                     if (!summary.mergeGroupsStored && manga.favorite) {
@@ -553,6 +555,7 @@ class BackupRestorer(
     private suspend fun <B> restoreEntryStream(
         uri: Uri,
         fieldNumber: Int,
+        kind: String,
         decode: (ByteArray) -> B,
         restore: suspend (B) -> Unit,
         title: (B) -> String,
@@ -589,7 +592,7 @@ class BackupRestorer(
                 decode(data)
                 // Any failure, not only the serializer's: decoding runs no suspension, so nothing here is a cancel.
             } catch (e: Exception) {
-                errors.add(Date() to "Entry $read could not be read: ${e.message}")
+                errors.add(Date() to "$kind entry $read could not be read: ${e.message}")
                 restoreProgress.addAndFetch(1)
                 return@read
             }

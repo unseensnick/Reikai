@@ -64,15 +64,16 @@ class UnreadableEntryRestoreTest(private val type: Type, private val damage: Dam
     fun `an unreadable entry is named in the error log`() = runTest {
         restoreBadThenGood()
 
-        File(cache.root, "reikai_restore_error.txt").readText() shouldContain "Entry 1 could not be read"
+        File(cache.root, "reikai_restore_error.txt").readText() shouldContain
+            "${type.label} entry 1 could not be read"
     }
 
-    enum class Type(val field: Int, val chapters: Int) {
-        MANGA(BackupFields.MANGA, chapters = 16) {
+    enum class Type(val field: Int, val label: String, val chapters: Int) {
+        MANGA(BackupFields.MANGA, "Manga", chapters = 16) {
             override fun entry(url: String) =
                 ProtoBuf.encodeToByteArray(BackupManga.serializer(), BackupManga(source = 1, url = url))
         },
-        NOVEL(BackupFields.NOVELS, chapters = 20) {
+        NOVEL(BackupFields.NOVELS, "Novel", chapters = 20) {
             override fun entry(url: String) =
                 ProtoBuf.encodeToByteArray(BackupNovel.serializer(), BackupNovel(source = "s", url = url))
         },

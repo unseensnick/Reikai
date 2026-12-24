@@ -35,4 +35,12 @@ class MangaRestoreChaptersTest {
 
         restoredPageCount(backup, device) shouldBe 38
     }
+
+    @Test
+    fun `a larger page count in the backup is taken when nothing else differs`() = runTest {
+        val backup = BackupChapter(url = "c1", name = "C1", chapterNumber = 0f, pageCount = 38)
+        val device = Chapter.create().copy(url = "c1", name = "C1", chapterNumber = 0.0, pageCount = 20)
+
+        restoredPageCount(backup, device) shouldBe 38
+    }
 }
