@@ -148,6 +148,22 @@ class MigrateEngineConformanceTest {
         outcome.error.shouldBeInstanceOf<Injected>()
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a target with no chapters fails the row and keeps the original and its downloads`(
+        engine: MigrateEngine,
+    ) = runTest {
+        val outcome = engine.migrate(
+            Setup(targetChapters = emptyList()),
+            replace = true,
+            flags = setOf(Flag.REMOVE_DOWNLOAD),
+        )
+
+        outcome.error.shouldBeInstanceOf<NoChaptersException>()
+        outcome.swap shouldBe null
+        outcome.downloadsDeleted shouldBe emptyList()
+    }
+
     @Test
     fun `a novel migration to an empty paged target preserves the original and its downloads`() = runTest {
         val source = PagedSource(emptyList(), otherPages = mapOf("2" to emptyList()))

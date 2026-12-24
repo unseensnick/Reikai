@@ -23,7 +23,8 @@ object TrackFieldMutations {
         if (
             track.last_chapter_read == 0.0 &&
             track.last_chapter_read < chapterNumber &&
-            track.status != tracker.getRereadingStatus()
+            // A tracker with no rereading status of its own answers with Reading
+            (track.status != tracker.getRereadingStatus() || track.status == tracker.getReadingStatus())
         ) {
             track.status = tracker.getReadingStatus()
             // From mihonapp/mihon#3930: a manual first chapter starts the series, as a read push does

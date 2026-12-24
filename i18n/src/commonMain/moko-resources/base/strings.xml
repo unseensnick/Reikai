@@ -2259,7 +2259,7 @@
     <string name="character_search">Search characters</string>
     <string name="character_none">No characters yet</string>
     <string name="character_pick">Related to</string>
-    <string name="migration_notes_characters">Notes and characters</string>
+    <string name="migration_notes_characters">Notes, characters and translation</string>
     <string name="translation_queue_running">Translating chapters</string>
     <string name="translation_queue_cleared">Translation queue cleared</string>
     <string name="translation_queue_not_saved">The queue could not be saved, trying again</string>

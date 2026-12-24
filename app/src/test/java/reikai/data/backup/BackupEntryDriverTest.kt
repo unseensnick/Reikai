@@ -121,6 +121,18 @@ class BackupEntryDriverTest {
             listOf("base:fav", "base:member")
     }
 
+    /** Added after the first library read, it is no longer outside the library by the outside reads. */
+    @Test
+    fun `a series added to the library while the lists are read is backed up`() = runTest {
+        var added = false
+        val parts = object : FakeParts(readOnly = emptyList()) {
+            override suspend fun favorites() = if (added) listOf("fav", "added") else listOf("fav")
+            override suspend fun groupMembersOutsideLibrary() = emptyList<String>().also { added = true }
+        }
+
+        BackupOptions().backupEntries(parts).toList().map { it.first() } shouldBe listOf("base:fav", "base:added")
+    }
+
     @Test
     fun `a merge group member with read progress is backed up once`() = runTest {
         BackupOptions().backupEntries(FakeParts(groupMembers = listOf("read")))

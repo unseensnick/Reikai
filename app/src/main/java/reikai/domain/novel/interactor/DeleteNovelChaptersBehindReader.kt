@@ -70,7 +70,9 @@ class DeleteNovelChaptersBehindReader(
     suspend fun deletePending() {
         val ids = pendingDeleter.takePendingChapterIds()
         if (ids.isEmpty()) return
-        downloadManager().deleteChapters(ids.mapNotNull { chapterRepository.getById(it) })
+        // As stored now, by the rule await queued them by: one may since be bookmarked, unread or not saved as read
+        val removable = removableDownloads(ids.mapNotNull { chapterRepository.getById(it) }.filter { it.read })
+        if (removable.isNotEmpty()) downloadManager().deleteChapters(removable)
     }
 }
 

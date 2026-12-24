@@ -288,7 +288,8 @@ UPDATE manga SET
     remote_update_strategy = :remoteUpdateStrategy,
     remote_memo = :remoteMemo,
     state_cover_last_modified = coalesce(:stateCoverLastModified, state_cover_last_modified),
-    state_initialized = :stateInitialized
+    -- RK: null keeps it, since a chapters-only fetch may hold a row read before the details were saved
+    state_initialized = coalesce(:stateInitialized, state_initialized)
 WHERE id = :id;
 
 -- RK: the cover alone, so healing one from a listing cannot undo a refresh written since the row was read.

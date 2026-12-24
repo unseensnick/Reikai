@@ -230,6 +230,14 @@ class PreferenceRestorerTest {
         store.getBoolean(AppPreferenceCarry.CATEGORIZED_DISPLAY_KEY, false).get() shouldBe true
     }
 
+    // It orders the queue on the device that wrote it, which a backup does not carry.
+    @Test
+    fun `the download queue's card order is not restored`() = runTest {
+        val _ = restoreString(ReikaiSourcePreferences.DOWNLOAD_QUEUE_ORDER_KEY, "MANGA-1,NOVEL-2")
+
+        store.getString(ReikaiSourcePreferences.DOWNLOAD_QUEUE_ORDER_KEY, "").isSet() shouldBe false
+    }
+
     @Test
     @DisplayName("a backup taken with novel auto-scroll on starts it when the reader opens")
     fun retiredAutoScrollReachesStartOnOpen() = runTest {

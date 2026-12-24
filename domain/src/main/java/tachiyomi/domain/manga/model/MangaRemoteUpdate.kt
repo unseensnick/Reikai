@@ -15,6 +15,6 @@ data class MangaRemoteUpdate(
     val thumbnailUrl: String?,
     val updateStrategy: UpdateStrategy,
     val memo: JsonObject,
-    val initialized: Boolean,
+    val initialized: Boolean?, // RK: null keeps the stored flag, for a fetch that brought no details
     val coverLastModified: Instant?,
 )

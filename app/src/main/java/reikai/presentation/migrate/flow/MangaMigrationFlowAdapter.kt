@@ -27,6 +27,7 @@ import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.source.EnabledMangaSources
 import reikai.domain.source.listedManga
+import reikai.domain.translate.CarryTranslation
 import reikai.presentation.migrate.PickMember
 import reikai.util.runCatchingCancellable
 import tachiyomi.domain.chapter.interactor.GetChapterSummaryByMangaId
@@ -54,6 +55,7 @@ class MangaMigrationFlowAdapter(
     private val networkToLocalManga: NetworkToLocalManga,
     private val coverCache: CoverCache,
     private val characters: CharacterRepository,
+    private val carryTranslation: CarryTranslation,
     private val downloadManager: DownloadManager,
     private val migrateManga: MigrateMangaUseCase,
     private val mergeManager: MangaMergeManager,
@@ -221,8 +223,12 @@ class MangaMigrationFlowAdapter(
             val _ = runCatchingCancellable { updateMangaFromRemote(manga, fetchChapters = true) }
             chapters = getChaptersByMangaId.await(manga.id)
         }
-        if (manga.thumbnailUrl == null) {
-            val _ = runCatchingCancellable { updateMangaFromRemote(manga, fetchDetails = true, manualFetch = true) }
+        // Neither a listing nor a chapter fetch carries the author, description and genres. Apart from the
+        // chapters, so a details page that fails cannot cost the target its chapter list. Read again, since the
+        // candidate may be older than the row and the update writes back what it is given.
+        val current = getManga.await(manga.id) ?: manga
+        if (!current.initialized || current.thumbnailUrl == null) {
+            val _ = runCatchingCancellable { updateMangaFromRemote(current, fetchDetails = true) }
         }
         val refreshed = getManga.await(manga.id) ?: manga
         return ResolvedTarget(
@@ -268,12 +274,15 @@ class MangaMigrationFlowAdapter(
 
     override suspend fun applicableFlags(entries: List<MigrationEntry>): Set<MigrationDataFlag> {
         val withCustomInfo = entries.filter { it.hasCustomInfo }.mapTo(HashSet()) { it.id.rawId }
-        // One query for the batch: the notes option carries the character sheet too
-        val withSheet = characters.entriesWithSheet(StoredType.MANGA, entries.map { it.id.rawId })
+        // One query each for the batch: the notes option carries the character sheet, the glossary and the
+        // translation settings too
+        val ids = entries.map { it.id.rawId }
+        val withSheet = characters.entriesWithSheet(StoredType.MANGA, ids)
+        val withTranslation = carryTranslation.entriesWithAny(StoredType.MANGA, ids)
         return applicableFlagsOf(
             entries.mapNotNull { (it.payload as? MigrationPayload.OfManga)?.manga },
             hasCustomCover = { it.hasCustomCover(coverCache) },
-            hasNotes = { it.notes.isNotBlank() || it.id in withSheet },
+            hasNotes = { it.notes.isNotBlank() || it.id in withSheet || it.id in withTranslation },
             hasDownloads = { downloadManager.getDownloadCount(it) > 0 },
             hasCustomInfo = { it.id in withCustomInfo },
         )
