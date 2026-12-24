@@ -358,15 +358,32 @@ class NovelDetailsViewModel(
         showHiddenFlow,
     ) { inputs, _, _ -> inputs }
         .flatMapLatest { (stored, group, idx) ->
-            // Sort, filter and display are the group's shared settings, the settings owner's (GroupChapterSettings).
-            val anchor = stored?.let { chapterSettings.shown(it, group.ids.asList()) }
-            when {
-                anchor == null -> flowOf(null)
-                group.ids.size > 1 && group.selected == null -> unifiedChapters(anchor, group)
-                else -> singleChapters(anchor, group, idx)
+            shownSettings(stored, group.ids.firstOrNull()).flatMapLatest { anchor ->
+                when {
+                    anchor == null -> flowOf(null)
+                    group.ids.size > 1 && group.selected == null -> unifiedChapters(anchor, group)
+                    else -> singleChapters(anchor, group, idx)
+                }
             }
         }
         .onEach { it?.let { list -> updateSeedColor(list.displayNovel) } }
+
+    /**
+     * Sort, filter and display are the group's shared settings, its settings owner's (GroupChapterSettings).
+     * Opened through another member, the owner's row is watched, as manga watches every member's: a pick here
+     * writes the opened row first and the owner's after it, so a read made on the first write can miss it.
+     */
+    private fun shownSettings(stored: Novel?, ownerId: Long?): Flow<Novel?> = when {
+        stored == null || ownerId == null || ownerId == stored.id -> flowOf(stored)
+        else -> flow {
+            val owner = novelRepo.getById(ownerId) ?: return@flow emit(stored)
+            emitAll(
+                novelRepo.getByUrlAndSourceAsFlow(owner.url, owner.source)
+                    .map { chapterSettings.shownWith(stored, it) }
+                    .distinctUntilChanged(),
+            )
+        }
+    }
 
     /** The viewed member's page, keyed by (novel id, url, source). Never awaited by the list: a plugin
      *  answers every call behind one lock, so another call holding it would hold the whole page back. */
@@ -710,7 +727,8 @@ class NovelDetailsViewModel(
     /** Page keys for the selector: "1".."N" for a `parsePage` source, distinct volume labels for a
      *  label-grouped one, or empty (single unpaged list, no selector). */
     private suspend fun computePages(novel: Novel): List<String> = when {
-        novel.totalPages > 1L -> (1..novel.totalPages).map { it.toString() }
+        // Bounded here too, for a count stored before it was held at the write
+        novel.totalPages > 1L -> (1..novel.totalPages.coerceAtMost(Novel.MAX_PAGES)).map { it.toString() }
         else -> chapterRepo.getDistinctPages(novel.id).takeIf { it.size > 1 } ?: emptyList()
     }
 
@@ -1196,8 +1214,13 @@ class NovelDetailsViewModel(
     fun setSortMode(sort: Long) =
         changeChapterSettings { setNovelChapterFlags.awaitSetSortingModeOrFlipOrder(it, sort) }
 
-    fun setFilters(read: Long, bookmarked: Long, downloaded: Long) =
-        changeChapterSettings { setNovelChapterFlags.awaitSetFilters(it, read, bookmarked, downloaded) }
+    fun setReadFilter(read: Long) = changeChapterSettings { setNovelChapterFlags.awaitSetReadFilter(it, read) }
+
+    fun setBookmarkedFilter(bookmarked: Long) =
+        changeChapterSettings { setNovelChapterFlags.awaitSetBookmarkedFilter(it, bookmarked) }
+
+    fun setDownloadedFilter(downloaded: Long) =
+        changeChapterSettings { setNovelChapterFlags.awaitSetDownloadedFilter(it, downloaded) }
 
     fun setHideChapterTitles(hide: Boolean) =
         changeChapterSettings { setNovelChapterFlags.awaitSetHideTitles(it, hide) }
@@ -1245,7 +1268,8 @@ class NovelDetailsViewModel(
     /** A user-set interval is stored negative, as manga's; [days] 0 hands it back to the prediction. */
     fun setFetchInterval(days: Int) {
         val novel = (state.value as? NovelDetailsState.Loaded)?.intervalNovel ?: return
-        viewModelScope.launchIO {
+        // A settings save the dialog confirmed, so closing the page right after cannot drop it.
+        appScope.launchIO {
             updateNovelFetchInterval(
                 novel.copy(fetchInterval = -days),
                 { chapterRepo.getByNovelId(novel.id) },
@@ -1349,7 +1373,7 @@ class NovelDetailsViewModel(
     fun markSelectedRead(read: Boolean) = withSelection { chapters -> setRead(chapters, read) }
 
     fun bookmarkSelected(bookmark: Boolean) = withSelection { chapters ->
-        chapterRepo.setBookmarkBulk(expandToGroup(chapters).map { it.id }, bookmark)
+        appScope.launchIO { chapterRepo.setBookmarkBulk(expandToGroup(chapters).map { it.id }, bookmark) }
     }
 
     /** Mark every chapter the list shows before the earliest selected one read, across all fetched pages
@@ -1395,12 +1419,11 @@ class NovelDetailsViewModel(
     )
 
     fun toggleChapterBookmark(chapter: NovelChapter) {
-        viewModelScope.launchIO {
-            // Toggled against what the row shows, which on a merged entry is the group's own state.
-            val marks = (state.value as? NovelDetailsState.Loaded)?.marks ?: GroupMarks.NONE
-            val target = !marks.isBookmarked(chapter.id, chapter.bookmark)
-            chapterRepo.setBookmarkBulk(expandToGroup(listOf(chapter)).map { it.id }, target)
-        }
+        // Toggled against what the row shows, which on a merged entry is the group's own state.
+        val marks = (state.value as? NovelDetailsState.Loaded)?.marks ?: GroupMarks.NONE
+        val target = !marks.isBookmarked(chapter.id, chapter.bookmark)
+        // On the app scope, as the read state's write is, so closing the page right after cannot drop it.
+        appScope.launchIO { chapterRepo.setBookmarkBulk(expandToGroup(listOf(chapter)).map { it.id }, target) }
     }
 
     fun markChapterRead(chapter: NovelChapter, read: Boolean) = setRead(listOf(chapter), read)

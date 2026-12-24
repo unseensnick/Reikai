@@ -230,6 +230,8 @@ class NovelReaderViewModelHarness private constructor(
     /** The stored row of [url] on [sourceId], if opening it stored one. */
     suspend fun storedNovel(sourceId: String, url: String): Novel? = novelRepo.getByUrlAndSource(url, sourceId)
 
+    suspend fun chapterFlagsOf(novelId: Long): Long = novelRepo.getById(novelId)!!.chapterFlags
+
     /** Rewrites [novelId]'s stored row, as a refresh does. */
     suspend fun updateNovel(novelId: Long, block: NovelUpdate.() -> Unit) {
         novelRepo.update(NovelUpdate(novelId, block))
