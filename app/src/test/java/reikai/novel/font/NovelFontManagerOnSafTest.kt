@@ -94,6 +94,20 @@ class NovelFontManagerOnSafTest {
         manager.typeface("Lora.ttf") shouldNotBeSameInstanceAs before
     }
 
+    /** Only a font the user added can go: a bundled or a system one is always there. */
+    @Test
+    fun `a font is gone once its file and its copy are`() = runTest {
+        val face = context.assets.open("fonts/lora.ttf").use { it.readBytes() }
+        File(fonts, "Lora.ttf").writeBytes(face)
+        val here = manager.isGone("Lora.ttf")
+        val _ = File(fonts, "Lora.ttf").delete()
+        val mirrored = manager.isGone("Lora.ttf")
+        val _ = File(context.filesDir, "fonts/Lora.ttf").delete()
+
+        listOf(here, mirrored, manager.isGone("Lora.ttf"), manager.isGone("lora"), manager.isGone("serif")) shouldBe
+            listOf(false, false, true, false, false)
+    }
+
     private companion object {
         /** The TrueType header the import checks for. */
         val SFNT = byteArrayOf(0, 1, 0, 0)

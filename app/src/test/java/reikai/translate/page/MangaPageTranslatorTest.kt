@@ -16,6 +16,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
+import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.MemoryTranslationCache
@@ -66,6 +67,7 @@ class MangaPageTranslatorTest {
         style: PromptStyle = PromptStyle(),
         findText: Float = TextDetector.THRESHOLD,
         eraseGrow: Double = 1.0,
+        fonts: Triple<String, String, String> = Triple("", "", ""),
     ) =
         TranslationPlanning.Global(
             style = style,
@@ -93,6 +95,9 @@ class MangaPageTranslatorTest {
                     else -> PageReaderSetup.Engine(selected(vision), leads = false, checks)
                 },
                 kinds = kinds,
+                font = fonts.first,
+                drawnFont = fonts.second,
+                captionFont = fonts.third,
                 findText = findText,
                 eraseGrow = eraseGrow,
             ),
@@ -480,10 +485,25 @@ class MangaPageTranslatorTest {
         eraseGrow: Double = 1.0,
         languages: SeriesLanguage = mockk { coEvery { of(any<Manga>(), any(), any()) } returns language },
         manga: Manga = Manga.create().copy(id = 1, source = 2, title = "T"),
+        fonts: Triple<String, String, String> = Triple("", "", ""),
+        fontsGone: Boolean = false,
     ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
             every { global() } returns
-                global(on, mangaDefault, improve, reader, checks, prompt, backup, kinds, style, findText, eraseGrow)
+                global(
+                    on,
+                    mangaDefault,
+                    improve,
+                    reader,
+                    checks,
+                    prompt,
+                    backup,
+                    kinds,
+                    style,
+                    findText,
+                    eraseGrow,
+                    fonts,
+                )
             every { target() } returns "en"
             coEvery { spec(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
                 val prompt = arg<TranslationPrompt>(7).text
@@ -517,7 +537,7 @@ class MangaPageTranslatorTest {
             settings,
             languages,
             mockk(),
-            mockk(),
+            mockk { coEvery { isGone(any()) } returns fontsGone },
             storage,
             glossary,
             PaidRequests(),
@@ -644,6 +664,43 @@ class MangaPageTranslatorTest {
 
         (after.first != before.first) shouldBe drawn
         (after.second != before.second) shouldBe read
+    }
+
+    // Lettered in the bundled font, a page kept as the gone one's would never be drawn in it again; the pages it was
+    // drawn in before it went are found under its name still, so none is drawn anew
+    @ParameterizedTest(name = "{0} / {1} / {2}")
+    @CsvSource("Mine.ttf, '', ''", "'', Mine.ttf, ''", "'', '', Mine.ttf", "Mine.ttf, Mine.ttf, Mine.ttf")
+    fun `a page lettered while the picked font is gone is kept as the bundled font's`(
+        font: String,
+        drawn: String,
+        caption: String,
+    ) = runTest {
+        oldEpochs = SeriesEpochs(EntryTranslationSettingsRepository.RETIRED)
+        suspend fun plan(fonts: Triple<String, String, String>, gone: Boolean = false) =
+            planned(true, true, true, "ja", "engine", fonts = fonts, fontsGone = gone) as MangaPageTranslator.Plan.Run
+        val here = plan(Triple(font, drawn, caption))
+        val bundled = plan(Triple("", "", ""))
+
+        val gone = plan(Triple(font, drawn, caption), gone = true)
+
+        (gone.decision to listOf(gone.font, gone.drawnFont, gone.captionFont)) shouldBe
+            (bundled.decision to listOf("", "", ""))
+        (gone.legacyDecision to gone.legacyReadDecision) shouldBe (here.decision to here.readDecision)
+        (here.decision == bundled.decision) shouldBe false
+        here.legacyDecision shouldBe null
+    }
+
+    // A read kept under the series' old epoch is found still, so nothing is read or paid for again
+    @Test
+    fun `a gone font leaves a page's old read record found`() = runTest {
+        oldEpochs = SeriesEpochs("1")
+        val fonts = Triple("Mine.ttf", "", "")
+        val here = planned(true, true, true, "ja", "engine", fonts = fonts) as MangaPageTranslator.Plan.Run
+
+        val gone = planned(true, true, true, "ja", "engine", fonts = fonts, fontsGone = true)
+            as MangaPageTranslator.Plan.Run
+
+        (gone.legacyDecision to gone.legacyReadDecision) shouldBe (here.decision to here.legacyReadDecision)
     }
 
     // Every kind lettered is how every page was kept before kinds could be left out, so its key must not move

@@ -172,6 +172,7 @@ class MangaPageTranslator(
             /**
              * [decision], [readDecision] and [readKey] as they were made before keys were made from what is sent, with
              * the chapter's old epoch, so a page kept or a question answered then is found and kept anew; null for none.
+             * [legacyDecision] is instead the one a font since gone gave, where one has.
              */
             val legacyDecision: String? = null,
             val legacyReadDecision: String? = null,
@@ -245,7 +246,13 @@ class MangaPageTranslator(
         val spec =
             planning.spec(global, selected, translated, emptyList(), engineFrom, to, own, prompt, false, matched.legacy)
                 .stamped(matched.stamp)
-        val font = pages.font
+
+        // A font that has gone is drawn in the bundled one, so its pages are kept as that one's, or they would stay in it
+        // once the font is back
+        suspend fun drawnIn(font: String) = font.takeUnless { it.isNotBlank() && fonts.isGone(it) }.orEmpty()
+        val font = drawnIn(pages.font)
+        val drawnFont = drawnIn(pages.drawnFont)
+        val captionFont = drawnIn(pages.captionFont)
         // A cleaned page's English rewritten by the text engine, whose wording and kept names then decide its pixels
         val rewrite = if (cleans && selected.engine.takesPrompt) {
             ImproveEnglish.prompt(global.prompts, global.improveEnglish, own, chapter.url, chapter.scanlator)
@@ -290,18 +297,21 @@ class MangaPageTranslator(
         // A cleaned page's text is the scanlation's lettering whatever it was drawn as, so it is all cleaned; a raw
         // page letters the series' own kinds where it has them
         val kinds = if (cleans) RegionKind.entries.toSet() else own?.pageKinds?.let(RegionKind::ofStored) ?: pages.kinds
-        fun decisionsBy(epoch: String?) = decisions(
+        fun decisionsBy(epoch: String?, font: String, drawnFont: String, captionFont: String) = decisions(
             READ_VERSION,
             DRAW_VERSION,
             font,
-            pages.drawnFont,
+            drawnFont,
             kinds,
             translatedBy(epoch),
-            pages.captionFont,
+            captionFont,
             pages.eraseGrow,
         )
-        val (readDecision, decision) = decisionsBy(null)
-        val legacy = spec.legacyEpoch?.let(::decisionsBy)
+        val (readDecision, decision) = decisionsBy(null, font, drawnFont, captionFont)
+        val legacy = spec.legacyEpoch?.let { decisionsBy(it, pages.font, pages.drawnFont, pages.captionFont) }
+        // Pages kept in a font before it went are shown as they are, found under its name
+        val beforeFontWent = decisionsBy(null, pages.font, pages.drawnFont, pages.captionFont).second
+            .takeIf { it != decision }
         val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
         val mode = if (cleans) PageMode.OVERLAID else PageMode.RAW
         val names = if (cleans) glossary.terms(StoredType.MANGA, manga.id) else emptyList()
@@ -333,13 +343,13 @@ class MangaPageTranslator(
             reader != null && !led && !cleans && own?.learnNames != false,
             readerKey,
             kinds,
-            pages.drawnFont,
+            drawnFont,
             instructions(global, userPrompt, from, to),
-            pages.captionFont,
+            captionFont,
             pages.findText,
             pages.eraseGrow,
-            legacy?.second,
-            legacy?.first,
+            beforeFontWent ?: legacy?.second,
+            legacy?.first ?: readDecision.takeIf { beforeFontWent != null },
             spec.legacyEpoch?.let { listOfNotNull(readerKey, it).joinToString("\u0000") },
         )
     }

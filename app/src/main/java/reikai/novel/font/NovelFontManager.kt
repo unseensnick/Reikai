@@ -229,6 +229,13 @@ class NovelFontManager(
         }
     }
 
+    /** Whether [family] is a font the user added that can be drawn no more: its file has gone or cannot be read. */
+    suspend fun isGone(family: String): Boolean {
+        if (readerFontSource(family) !is ReaderFontSource.UserFile) return false
+        warm(family)
+        return withIOContext { typeface(family) } == null
+    }
+
     private fun faceOf(fileName: String, mirror: File?): CachedFace {
         val face = mirror?.let { file ->
             runCatching { Typeface.createFromFile(file) }
