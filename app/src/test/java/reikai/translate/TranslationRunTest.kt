@@ -804,6 +804,31 @@ class TranslationRunTest {
         AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, storage.deletions)
     }
 
+    // The reader closed while its request is out, for the chapter's text or for its name asked alone
+    @ParameterizedTest(name = "stored {0}, the {1} out: the tap is spent {2}")
+    @CsvSource("false, name, true", "false, text, true", "true, name, false")
+    fun `a caller that left while its answer was out has its tap spent where nothing could keep it`(
+        stored: Boolean,
+        out: String,
+        spent: Boolean,
+    ) = runTest {
+        engine.chargesPerUse = true
+        engine.gate = CompletableDeferred()
+        engine.gated = { (it == chapter.nameLine) == (out == "name") }
+        val tap = Tap()
+        val caller = TranslationCaller(Consent.Agreed(tap) { Payees(Spending.payee(engine)) }) { true }
+        val runs = runs()
+        val reader = async { runs.run(Subject(listOf("a"), namesApart = true), caller) }
+        runCurrent()
+
+        reader.cancel()
+        rows.full = !stored
+        engine.gate?.complete(Unit)
+        advanceUntilIdle()
+
+        tap.unstored shouldBe spent
+    }
+
     @Test
     fun `Clear after an unstored answer leaves its tap spent, and another pays once and is kept`() = runTest {
         engine.chargesPerUse = true

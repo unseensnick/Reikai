@@ -244,8 +244,8 @@ class TranslationRun(
     ) {
         val callers = mutableSetOf<TranslationCaller>()
 
-        // The taps its callers came under, kept past a caller that left while its answer was out
-        val taps = mutableSetOf<Tap>()
+        // What its callers came under, kept past a caller that left while its answer was out
+        val consents = mutableSetOf<Consent>()
 
         // Under [jobs]: how many callers joined, so a verdict on its callers knows whether one came meanwhile; and the
         // backup engine each caller's plan names, lent only while that caller still wants the part
@@ -471,7 +471,7 @@ class TranslationRun(
             keys.map {
                 jobs.getValue(it).also { job ->
                     job.callers += caller
-                    (caller.consent as? Consent.Agreed)?.tap?.let(job.taps::add)
+                    job.consents += caller.consent
                     job.joins++
                     subject.plan.text.backup?.let { job.backups[caller] = it }
                 }
@@ -512,7 +512,7 @@ class TranslationRun(
         val gate = SpendGate(
             { anyCaller(runningAs, own) { it.wanted() } },
             unstored = {
-                synchronized(jobs) { own.values.flatMap { it.taps } }.forEach { it.unstored = true }
+                synchronized(jobs) { own.values.flatMap { it.consents } }.forEach(Consent::unstored)
             },
         ) { engine -> anyCaller(runningAs, own) { it.mayPay(engine) } }
         // Read outside the lock, as a caller's checks take locks of their own

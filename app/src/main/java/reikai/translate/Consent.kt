@@ -11,8 +11,11 @@ import java.util.concurrent.ConcurrentHashMap
 @JvmInline
 value class Payees(val joined: String)
 
-/** One tap, and the jobs asked under it that no engine answered, which only another tap asks again. */
-class Tap {
+/**
+ * One tap, and the jobs asked under it that no engine answered, which only another tap asks again. [onUnstored] is told
+ * once it is [unstored], whoever ran the chapter under it.
+ */
+class Tap(private val onUnstored: () -> Unit = {}) {
     val unanswered: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /**
@@ -21,6 +24,11 @@ class Tap {
      */
     @Volatile
     var unstored = false
+        set(value) {
+            val first = value && !field
+            field = value
+            if (first) onUnstored()
+        }
 }
 
 /** A tap on a chapter, and the engines it agreed to pay. */
@@ -58,5 +66,14 @@ sealed interface Consent {
     companion object {
         /** Free engines only: nobody agreed to pay one that charges. */
         val FREE: Consent = Agreed { null }
+
+        /**
+         * What an export may spend under [ask], the one tap its whole run shares, while [now] charges: once an engine it
+         * never agreed to does, or nothing could keep an answer it paid for, the rest is exported from what is kept.
+         */
+        fun ofExport(ask: TapAsk?, now: Payees?): Consent {
+            val agreed = { ask?.payees.takeUnless { ask?.tap?.unstored == true } }
+            return if (TranslationPlanning.covers(agreed(), now)) Agreed(ask?.tap, agreed) else KeptOnly
+        }
     }
 }

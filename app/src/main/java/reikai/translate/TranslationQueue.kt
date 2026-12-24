@@ -53,7 +53,7 @@ data class QueueEntry(
     val state: QueueState = QueueState.Queued,
     /**
      * The tap [asked] is, null with none: one mark for this queue and every reader that runs the chapter under it, so
-     * what nothing could store is paid for once between them ([Tap.unstored]). Never saved: one read back is new.
+     * what nothing could store is paid for once between them ([Tap.unstored]). Never saved: a chapter whose tap is spent is saved as asked by none.
      */
     @Transient val tap: Tap? = null,
 ) {
@@ -411,6 +411,7 @@ class TranslationQueue(
                         tap = entries.value[entry.key]?.tap ?: free
                         // Paid for already with nowhere to keep it, by a reader showing the chapter
                         if (tap.unstored && payees(roles) != null) {
+                            pause()
                             return settle(entry, QueueState.Failed.of(ErrorCode.STORAGE_FAILED))
                         }
                         // Pays only the engine a tap agreed to, read at each request, so one that starts charging
@@ -453,10 +454,9 @@ class TranslationQueue(
                         retried = true
                         continue
                     }
-                    settle(entry, QueueState.Failed.of(outcome.code.takeUnless { outcome.partlyBlank }))
-                    // The next chapters would each be paid for with nowhere to keep them
+                    // The next chapters would each be paid for with nowhere to keep them, one taken as this settles too
                     if (outcome.code == ErrorCode.STORAGE_FAILED && payees(roles) != null) pause()
-                    return
+                    return settle(entry, QueueState.Failed.of(outcome.code.takeUnless { outcome.partlyBlank }))
                 }
                 ChapterOutcome.Stopped -> {
                     if (pausedFlag.value) return settle(entry, QueueState.Queued)
@@ -554,11 +554,14 @@ class TranslationQueue(
             // The chapter in progress stays in the saved queue, so a run the system kills resumes it
             val now = saved(all.values)
             // Not before the saved queue was read, or the save would replace a file that could not be read yet
-            if (now != before && loaded) {
-                unsaved = now
-                if (saver == null) saver = saveScope.launch { saveLatest() }
-            }
+            if (now != before && loaded) saveSoon(now)
         }
+    }
+
+    // Under [lock]
+    private fun saveSoon(now: List<QueueEntry>) {
+        unsaved = now
+        if (saver == null) saver = saveScope.launch { saveLatest() }
     }
 
     private suspend fun saveLatest() {
@@ -607,24 +610,35 @@ class TranslationQueue(
         nextId = maxOf(nextId, entries.value.values.maxOfOrNull { it.id } ?: 0L)
         loaded = true
         if (meanwhile.isNotEmpty()) {
-            unsaved = saved(entries.value.values)
-            if (saver == null) saver = saveScope.launch { saveLatest() }
+            saveSoon(saved(entries.value.values))
         } else {
             notSaved.value = false
         }
     }
 
-    // Under a tap of its own from now on, where it agreed to pay an engine
-    private fun QueueEntry.tapped() = copy(tap = asked?.let { Tap() })
+    // Under a tap of its own from now on, where it agreed to pay an engine. Spent by whoever runs the chapter, the queue
+    // is saved without it
+    private fun QueueEntry.tapped() = copy(tap = asked?.let { Tap(::saveSpent) })
+
+    private fun saveSpent() {
+        saveScope.launch { lock.withLock { if (loaded) saveSoon(saved(entries.value.values)) } }
+    }
 
     private val QueueEntry.isQueued
         get() = state !is QueueState.Failed && !isStopping
 
     private val QueueEntry.isStopping get() = (state as? QueueState.Running)?.stopping == true
 
-    // A chapter taken off while running is left out, so a process death before its run stops cannot bring it back
-    private fun saved(entries: Collection<QueueEntry>) = entries.filter { !it.isStopping }
-        .map { it.copy(state = if (it.state is QueueState.Failed) it.state else QueueState.Queued, tap = null) }
+    // A chapter taken off while running is left out, so a process death before its run stops cannot bring it back. One
+    // whose tap is spent waits for another once read back; a failed one runs only on Retry, a tap for what it agreed to
+    private fun saved(entries: Collection<QueueEntry>) = entries.filter { !it.isStopping }.map {
+        val failed = it.state is QueueState.Failed
+        it.copy(
+            asked = it.asked.takeIf { _ -> failed || it.tap?.unstored != true },
+            state = if (failed) it.state else QueueState.Queued,
+            tap = null,
+        )
+    }
 
     private companion object {
         // Faults that may pass on their own; any other would fail the same way again

@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -483,7 +484,8 @@ class TranslationQueueTest {
 
         queue.run()
         val state = queue.failed.value.single().state
-        val before = engine.requests.size
+        val (before, pauses) = engine.requests.size to paused.value
+        queue.resume()
         when (then) {
             "Retry" -> queue.retry()
             "queued by a tap" -> queue.enqueue(EntryId.Novel(1), chapter, tap = true, agreed = agreedTo("Fake"))
@@ -491,9 +493,69 @@ class TranslationQueueTest {
         }
         queue.run()
 
-        Triple(before, state, paused.value) shouldBe
-            Triple(0, QueueState.Failed.of(TranslationResult.ErrorCode.STORAGE_FAILED), false)
+        Triple(before, state, pauses) shouldBe
+            Triple(0, QueueState.Failed.of(TranslationResult.ErrorCode.STORAGE_FAILED), true)
         engine.requests.isNotEmpty() shouldBe asked
+    }
+
+    // The next chapter would lose a request to the phone still full
+    @Test
+    fun `a chapter a reader paid for with nowhere to keep it pays for no chapter after it`() = runTest {
+        engine.charges = true
+        counted.full = true
+        paused.value = true
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L, 11L to 2L), tap = true, agreed = agreedTo("Fake"))
+        queue.asked.value.getValue(ChapterKey(StoredType.NOVELS, 10)).tap.unstored = true
+        queue.resume()
+
+        queue.run()
+
+        (engine.requests to queue.queued.value.map { it.chapterId }) shouldBe (emptyList<List<String>>() to listOf(11L))
+    }
+
+    // The app killed after a reader's run spent the tap, its mark in memory alone
+    @ParameterizedTest(name = "spent {0}: asked again {1}")
+    @CsvSource("true, false", "false, true")
+    fun `a chapter whose tap is spent waits for another once the app starts again`(
+        spent: Boolean,
+        asked: Boolean,
+    ) = runTest {
+        engine.charges = true
+        paused.value = true
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
+        advanceUntilIdle()
+        if (spent) queue.asked.value.values.single().tap.unstored = true
+        advanceUntilIdle()
+        paused.value = false
+
+        val again = queue()
+        again.run()
+
+        engine.requests.isNotEmpty() shouldBe asked
+        again.queued.value.map { it.state } shouldBe
+            listOf(QueueState.Held(HoldReason.CHARGES)).filterNot { asked }
+    }
+
+    @Test
+    fun `a chapter that failed on a full phone can still be retried once the app starts again`() = runTest {
+        engine.charges = true
+        counted.full = true
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
+        queue.run()
+        advanceUntilIdle()
+        val before = engine.requests.size
+        counted.full = false
+        paused.value = false
+
+        val again = queue()
+        again.retry()
+        again.run()
+
+        (engine.requests.size > before) shouldBe true
+        again.failed.value shouldBe emptyList()
     }
 
     // Clear ends every tap, so the chapters the full phone kept waiting want one again

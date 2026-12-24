@@ -411,6 +411,9 @@ class ChapterTranslator(
         val session: TranslationStorage.Session,
     ) {
         val callers = mutableSetOf<TranslationCaller>()
+
+        // What its callers came under, kept past a caller that left while its answer was out
+        val consents = mutableSetOf<Consent>()
         val result = CompletableDeferred<ChapterTranslationResult>()
 
         // Under [jobs]: how many callers have joined, so a verdict on its callers knows whether one came meanwhile
@@ -506,6 +509,7 @@ class ChapterTranslator(
                 }
             joined.also {
                 it.callers += caller
+                it.consents += caller.consent
                 it.joins++
             }
         }
@@ -551,7 +555,7 @@ class ChapterTranslator(
     // A shared job pays an engine for any caller still wanting it that agreed to that engine
     private fun gateOf(job: Job) = SpendGate(
         { wanted(job) },
-        unstored = { synchronized(jobs) { job.callers.toList() }.forEach { it.consent.unstored() } },
+        unstored = { synchronized(jobs) { job.consents.toList() }.forEach(Consent::unstored) },
     ) { engine -> anyCaller(job) { it.mayPay(engine) } }
 
     private suspend fun run(job: Job): ChapterTranslationResult {

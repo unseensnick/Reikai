@@ -52,7 +52,7 @@ import reikai.translate.ExportRun
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.Payees
 import reikai.translate.PreparedChapters
-import reikai.translate.TranslationPlanning
+import reikai.translate.TapAsk
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
@@ -101,6 +101,9 @@ class NovelEpubExportWorker(
     private val mode by lazy {
         EpubTextMode.entries.getOrElse(inputData.getInt(KEY_MODE, 0)) { EpubTextMode.ORIGINAL }
     }
+
+    // One tap for every book, so an answer nothing could keep is the last one paid for
+    private val ask by lazy { inputData.getString(KEY_ASKED)?.let { TapAsk(Payees(it)) } }
 
     // A book cut short is deleted where it is written, so a cancel leaves no unreadable file behind
     private val progress by lazy { ExportWork.EPUB.progress(context, id) }
@@ -250,10 +253,7 @@ class NovelEpubExportWorker(
     ): NovelChapterTranslation.Translation {
         val prepared = preparedChapters.of(chapter, raw)
         // Read per chapter, since an engine switched to a paid one mid-export must not pay for the rest
-        val asked = inputData.getString(KEY_ASKED)
-        val agreed = asked?.let(::Payees)
-        val pays = TranslationPlanning.covers(agreed, translation.payeesNow)
-        val consent = if (pays) Consent.Agreed { agreed } else Consent.KeptOnly
+        val consent = Consent.ofExport(ask, translation.payeesNow)
         // As the CBZ export does, what is kept is exported while the engine's model is away, paying nothing
         return translation.translateInto(target, chapter, prepared, consent, keptWhileUnready = true) { !isStopped }
     }
