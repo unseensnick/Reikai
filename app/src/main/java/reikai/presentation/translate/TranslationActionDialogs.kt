@@ -20,7 +20,10 @@ import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 
-/** Asked before [count] chapters queue on an engine that bills ([billing]), or past the size the user set. */
+/**
+ * Asked before [count] chapters queue on an engine that bills ([billing]), or past the size the user set. A yes calls
+ * [onConfirm] alone, which closes it, so a caller can undo on a no what it did for the ask.
+ */
 @Composable
 fun TranslateAskDialog(count: Int, billing: Billing?, onConfirm: () -> Unit, onDismissRequest: () -> Unit) {
     AlertDialog(
@@ -28,10 +31,7 @@ fun TranslateAskDialog(count: Int, billing: Billing?, onConfirm: () -> Unit, onD
         title = { Text(pluralStringResource(MR.plurals.translation_ask_title, count, count)) },
         text = { billing?.let { PaidNotice(it) } ?: Text(stringResource(MR.strings.translation_ask_many)) },
         confirmButton = {
-            TextButton(onClick = {
-                onDismissRequest()
-                onConfirm()
-            }) { Text(stringResource(MR.strings.translation_translate)) }
+            TextButton(onClick = onConfirm) { Text(stringResource(MR.strings.translation_translate)) }
         },
         dismissButton = { TextButton(onClick = onDismissRequest) { Text(stringResource(MR.strings.action_cancel)) } },
     )

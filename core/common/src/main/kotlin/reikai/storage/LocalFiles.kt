@@ -1,7 +1,9 @@
 package reikai.storage
 
 import android.content.Context
+import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import com.hippo.unifile.UniFile
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
@@ -413,6 +415,24 @@ fun UniFile.moveTo(context: Context, from: UniFile, into: UniFile): MoveOutcome 
  * answers false to both questions, and answered with false rather than a throw, which no caller would catch.
  */
 fun UniFile.deleteFile(): Boolean = isFile && delete()
+
+/**
+ * Deletes [picked], the file a save picker opened at [since] made, while nothing is written in it, answering whether it
+ * went. The picker can hand back a file that was there before, so one its provider dates earlier, or gives no size or
+ * date for, is left. Asked of the provider itself, since [UniFile] answers an unknown size as a number.
+ */
+fun deleteUnwritten(context: Context, picked: Uri, since: Long): Boolean = try {
+    val columns = arrayOf(Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
+    val isNewAndEmpty = context.contentResolver.query(picked, columns, null, null, null)?.use {
+        it.moveToFirst() && !it.isNull(0) && it.getLong(0) == 0L && it.getLong(1) >= since - DATED_WITHIN
+    }
+    isNewAndEmpty == true && DocumentsContract.deleteDocument(context.contentResolver, picked)
+} catch (e: Exception) {
+    false
+}
+
+// A memory card dates a file to two seconds, so one just made can read as older than the picker
+private const val DATED_WITHIN = 2_000L
 
 /** Deletes this folder with everything in it, on purpose: a user-asked delete, or a folder this process made. */
 fun UniFile.deleteTree(): Boolean = delete()

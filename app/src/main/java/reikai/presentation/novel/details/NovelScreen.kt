@@ -240,12 +240,20 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                 count = ask.count,
                 billing = ask.billing,
                 onConfirm = {
+                    viewModel.confirmExportAsk()
                     val agreed = ask.billing.payees
                     if (ask.target == null) {
                         val name = epubFileName(ask.mode.bookTitle(s.novel.title, translatedWord))
                         exportEpub(ask.includePictures, ask.run, ask.mode, name, agreed)
                     } else {
-                        viewModel.exportEpub(ask.target, ask.includePictures, ask.run, ask.mode, agreed)
+                        viewModel.exportEpub(
+                            ask.target,
+                            ask.includePictures,
+                            ask.run,
+                            ask.mode,
+                            agreed,
+                            ask.pickedSince,
+                        )
                     }
                 },
                 onDismissRequest = viewModel::dismissExportAsk,
@@ -256,25 +264,33 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
 }
 
 /**
- * Opens the system picker for an EPUB and hands its answer to [export] with the choice made before it opened.
+ * Opens the system picker for an EPUB and hands its answer to [export] with the choice made before it opened, and when.
  * The choice is saved, so an answer reaching a page rebuilt after the process died still names its chapters, and the
  * engines the ask before it named.
  */
 @Composable
 internal fun rememberEpubExport(
-    export: (target: Uri, includePictures: Boolean, run: EpubRun?, mode: EpubTextMode, agreed: Payees?) -> Unit,
+    export: (
+        target: Uri,
+        includePictures: Boolean,
+        run: EpubRun?,
+        mode: EpubTextMode,
+        agreed: Payees?,
+        pickedSince: Long,
+    ) -> Unit,
 ): (includePictures: Boolean, run: EpubRun?, mode: EpubTextMode, fileName: String, agreed: Payees?) -> Unit {
     val context = LocalContext.current
     // Pictures, then the run's position and its end chapters' ids, a position of 0 exporting every chapter, then the
-    // text mode.
+    // text mode and when the picker opened.
     var exportChoice by rememberSaveable { mutableStateOf(longArrayOf()) }
     var exportAgreed by rememberSaveable { mutableStateOf<String?>(null) }
     val saveEpub = remember { ActivityResultContracts.CreateDocument(LocalImport.EPUB_TYPE) }
     val epubSaver = rememberLauncherForActivityResult(saveEpub) { uri ->
         val choice = exportChoice
-        if (uri != null && choice.size == 5) {
+        if (uri != null && choice.size == 6) {
             val run = choice[1].takeIf { it > 0 }?.let { EpubRun(it.toInt(), choice[2], choice[3]) }
-            export(uri, choice[0] == 1L, run, EpubTextMode.entries[choice[4].toInt()], exportAgreed?.let(::Payees))
+            val mode = EpubTextMode.entries[choice[4].toInt()]
+            export(uri, choice[0] == 1L, run, mode, exportAgreed?.let(::Payees), choice[5])
         }
     }
     return { pictures, run, mode, fileName, agreed ->
@@ -285,6 +301,7 @@ internal fun rememberEpubExport(
             run?.firstId ?: 0L,
             run?.lastId ?: 0L,
             mode.ordinal.toLong(),
+            System.currentTimeMillis(),
         )
         epubSaver.launchOrToast(context, fileName)
     }

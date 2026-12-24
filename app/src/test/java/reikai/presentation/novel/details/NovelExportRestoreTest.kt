@@ -5,7 +5,9 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -23,6 +25,7 @@ import reikai.novel.export.EpubRun
 import reikai.novel.export.EpubTextMode
 import reikai.novel.export.NovelEpubExportWorker
 import reikai.presentation.reader.NovelReaderViewModelHarness
+import reikai.storage.deleteUnwritten
 import reikai.translate.Billing
 import reikai.translate.Payees
 import reikai.util.resetVirtualDispatchers
@@ -107,7 +110,7 @@ class NovelExportRestoreTest {
             val model = harness.openDetails(novelId)
 
             val run = EpubRun(2, chapters[1].id, chapters[2].id)
-            model.exportEpub(target, includePictures = true, run, mode, agreed?.let(::Payees))
+            model.exportEpub(target, includePictures = true, run, mode, agreed?.let(::Payees), pickedSince = 7)
             advanceUntilIdle()
 
             model.exportAsk.value
@@ -116,6 +119,36 @@ class NovelExportRestoreTest {
         started shouldBe if (exports) listOf(agreed) else emptyList()
         Triple(asked?.billing?.engine, asked?.count, asked?.target) shouldBe
             if (asks == null) Triple(null, null, null) else Triple(asks, 2, target)
+    }
+
+    // Asked again with its file picked: a no takes the empty file away, a yes writes it
+    @ParameterizedTest(name = "answered yes {0}")
+    @CsvSource("true", "false")
+    fun `only a no to an export whose file is picked takes the file away`(yes: Boolean) = runTest {
+        mockkStatic(::deleteUnwritten)
+        val removed = mutableListOf<Pair<Uri, Long>>()
+        every { deleteUnwritten(any(), any(), any()) } answers { removed.add(secondArg<Uri>() to thirdArg<Long>()) }
+        val target = mockk<Uri>()
+        try {
+            NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+                harness.translationActions = mockk {
+                    every { billing(StoredType.NOVELS) } returns Billing("DeepL", Payees("DeepL"))
+                }
+                val novelId = harness.novel(harness.source("alpha"))
+                val model = harness.openDetails(novelId)
+                model.exportEpub(target, includePictures = true, null, EpubTextMode.TRANSLATED, null, pickedSince = 7)
+                advanceUntilIdle()
+
+                if (yes) model.confirmExportAsk() else model.dismissExportAsk()
+                advanceUntilIdle()
+
+                model.exportAsk.value shouldBe null
+            }
+        } finally {
+            unmockkStatic(::deleteUnwritten)
+        }
+
+        removed shouldBe if (yes) emptyList() else listOf(target to 7L)
     }
 
     /** The page then exports nothing, so such a range is never widened to every chapter on the device. */

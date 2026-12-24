@@ -189,6 +189,7 @@ import reikai.presentation.novel.selectChaptersForDownloadAction
 import reikai.presentation.selection.EntrySelection
 import reikai.presentation.selection.SelectionState
 import reikai.presentation.translate.ChapterTranslationVerbs
+import reikai.storage.deleteUnwritten
 import reikai.translate.Billing
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.Payees
@@ -1756,16 +1757,23 @@ class NovelDetailsViewModel(
      * Writes the novel to [target], [run]'s chapters or, when null, all on the device. The picker's answer can
      * reach a model rebuilt after the process died, before it loads, so this reads neither the page nor the dialog.
      * [agreed] is what the ask before the picker named, null when there was none; engines that charge now and are not
-     * among them are asked about first.
+     * among them are asked about first. [pickedSince] is when the picker opened.
      */
-    fun exportEpub(target: Uri, includePictures: Boolean, run: EpubRun?, mode: EpubTextMode, agreed: Payees?) {
+    fun exportEpub(
+        target: Uri,
+        includePictures: Boolean,
+        run: EpubRun?,
+        mode: EpubTextMode,
+        agreed: Payees?,
+        pickedSince: Long,
+    ) {
         dismissDialog()
         val billing = translationActions.billing(StoredType.NOVELS).takeIf { mode != EpubTextMode.ORIGINAL }
         if (billing != null && !TranslationPlanning.covers(agreed, billing.payees)) {
             viewModelScope.launchIO {
                 val onDevice = downloadedTexts.chaptersOf(novelId, sourceScoped = false).onDisk
                 val count = (run?.let { chaptersInRun(onDevice, it, NovelChapter::id) } ?: onDevice).size
-                exportAsk.value = ExportAsk(includePictures, run, mode, count, billing, target)
+                exportAsk.value = ExportAsk(includePictures, run, mode, count, billing, target, pickedSince)
             }
             return
         }
@@ -1785,7 +1793,7 @@ class NovelDetailsViewModel(
 
     /**
      * A translated export an engine that bills would pay for, waiting on the user's yes; [target] is the file already
-     * picked, when the engines changed since an earlier yes.
+     * picked, when the engines changed since an earlier yes, by a picker opened at [pickedSince].
      */
     data class ExportAsk(
         val includePictures: Boolean,
@@ -1794,6 +1802,7 @@ class NovelDetailsViewModel(
         val count: Int,
         val billing: Billing,
         val target: Uri? = null,
+        val pickedSince: Long = 0,
     )
 
     val exportAsk: StateFlow<ExportAsk?>
@@ -1811,8 +1820,16 @@ class NovelDetailsViewModel(
         return true
     }
 
-    fun dismissExportAsk() {
+    /** The ask answered yes, its export about to start. */
+    fun confirmExportAsk() {
         exportAsk.value = null
+    }
+
+    /** The ask answered no: a file picked for it, which the picker made empty, goes too. */
+    fun dismissExportAsk() {
+        val ask = exportAsk.value ?: return
+        exportAsk.value = null
+        ask.target?.let { appScope.launchIO { val _ = deleteUnwritten(context, it, ask.pickedSince) } }
     }
 
     /**

@@ -46,21 +46,26 @@ class EpubExportPickerRestoreTest {
     fun `an answer reaching a restored page exports the chapters and text picked before, agreed to what was asked`() {
         val restoration = StateRestorationTester(compose)
         val exports = mutableListOf<Export>()
+        val opened = mutableListOf<Long>()
         var start: ((Boolean, EpubRun?, EpubTextMode, String, Payees?) -> Unit)? = null
         restoration.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {
-                start = rememberEpubExport { target, pictures, run, mode, agreed ->
+                start = rememberEpubExport { target, pictures, run, mode, agreed, since ->
                     exports += Export(target, pictures, run, mode, agreed)
+                    opened += since
                 }
             }
         }
+        val before = System.currentTimeMillis()
         compose.runOnIdle { start!!(true, EpubRun(2, 21L, 30L), EpubTextMode.BOTH, "Series.epub", Payees("Claude")) }
 
+        val after = System.currentTimeMillis()
         restoration.emulateSavedInstanceStateRestore()
         val target = Uri.parse("content://documents/Series.epub")
         compose.runOnIdle { registry.dispatchResult(launched.single(), target) }
 
         exports shouldBe listOf(Export(target, true, EpubRun(2, 21L, 30L), EpubTextMode.BOTH, Payees("Claude")))
+        (opened.single() in before..after) shouldBe true
     }
 
     private data class Export(

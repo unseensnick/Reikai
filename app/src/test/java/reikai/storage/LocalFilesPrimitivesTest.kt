@@ -40,6 +40,39 @@ class LocalFilesPrimitivesTest {
 
     private fun names() = series.list()!!.sorted()
 
+    // deleteUnwritten
+
+    private fun unwritten(content: String, dated: Long): Boolean {
+        val file = File(series, "new.epub").apply {
+            writeText(content)
+            check(setLastModified(dated))
+        }
+        val deleted = deleteUnwritten(context, picked().findFile("new.epub")!!.uri, since = PICKED)
+        file.exists() shouldBe !deleted
+        return deleted
+    }
+
+    /** The picker can hand back a file the user already had, even an empty one. */
+    @Test
+    fun `deleteUnwritten deletes only an empty file the picker made`() {
+        listOf(
+            unwritten("", PICKED + 5_000),
+            unwritten("", PICKED - 1_000),
+            unwritten("", PICKED - 10_000),
+            unwritten("x", PICKED + 5_000),
+        ) shouldBe listOf(true, true, false, false)
+    }
+
+    @Test
+    fun `deleteUnwritten leaves a file its provider cannot answer for`() {
+        val file = File(series, "new.epub").apply { writeText("") }
+        val uri = picked().findFile("new.epub")!!.uri
+        FakeSafProvider.failingDocuments += file
+
+        deleteUnwritten(context, uri, since = PICKED) shouldBe false
+        file.exists() shouldBe true
+    }
+
     // findOrMakeFolder
 
     /** The device's provider answers a failed lookup as absent; a folder made over it would land on "Sub (1)". */
@@ -430,5 +463,9 @@ class LocalFilesPrimitivesTest {
         val found = picked().findLocalCover(context)
 
         (found?.name to names()) shouldBe ("cover.png" to listOf("a.cbz", "b.cbz", "cover.jpg.old", "cover.png"))
+    }
+
+    private companion object {
+        const val PICKED = 1_700_000_000_000L
     }
 }
