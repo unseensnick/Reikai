@@ -274,6 +274,7 @@ class MangaReaderViewModelHarness private constructor(
         onEnqueueDelete: (List<Chapter>) -> Unit = {},
         onLoad: (chapterId: Long, fromSource: Boolean) -> Unit = { _, _ -> },
         queuedDownloads: Set<Long> = emptySet(),
+        failedDownloads: Set<Long> = emptySet(),
         onRequeue: (List<Long>) -> Unit = {},
         launchPage: Int? = null,
         restored: Pair<Long, Int>? = null,
@@ -321,8 +322,10 @@ class MangaReaderViewModelHarness private constructor(
                 coEvery { deleteChapters(any(), any(), any()) } answers { onDelete(firstArg()) }
                 coEvery { enqueueChaptersToDelete(any(), any()) } answers { onEnqueueDelete(firstArg()) }
                 every { getQueuedDownloadOrNull(any()) } answers {
-                    resolved.pooledChapters.find { it.id == firstArg<Long>() && it.id in queuedDownloads }
+                    resolved.pooledChapters
+                        .find { it.id == firstArg<Long>() && (it.id in queuedDownloads || it.id in failedDownloads) }
                         ?.let { Download(mockk(relaxed = true), manga, it) }
+                        ?.also { if (it.chapter.id in failedDownloads) it.status = Download.State.ERROR }
                 }
                 coEvery { addDownloadsToStartOfQueue(any()) } answers {
                     onRequeue(firstArg<List<Download>>().map { it.chapter.id })

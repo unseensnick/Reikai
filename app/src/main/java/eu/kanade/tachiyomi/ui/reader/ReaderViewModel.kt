@@ -1210,10 +1210,10 @@ class ReaderViewModel(
         eventChannel.trySend(Event.PageChanged)
     }
 
-    // RK: the next chapter the ones after it were last queued for. A page change asks each time, and the answer
-    // reads every chapter of the merged group
+    // RK: the next chapter, and the ones last queued for it. A page change asks each time, and the answer reads
+    // every chapter of the merged group; one that failed since is asked for again, which puts it back in line
     @Volatile
-    private var queuedAheadOf: Long? = null
+    private var queuedAhead: Pair<Long, List<Long>>? = null
 
     private fun downloadNextChapters() {
         if (downloadAheadAmount == 0) return
@@ -1222,7 +1222,10 @@ class ReaderViewModel(
         // Only download ahead if current + next chapter is already downloaded too to avoid jank
         if (getCurrentChapter()?.pageLoader !is DownloadPageLoader) return
         val nextChapter = state.value.viewerChapters?.nextChapter?.chapter ?: return
-        if (nextChapter.id == queuedAheadOf) return // RK
+        // RK -->
+        val queued = queuedAhead?.takeIf { it.first == nextChapter.id }?.second
+        if (queued?.none { downloadManager.getQueuedDownloadOrNull(it)?.status == Download.State.ERROR } == true) return
+        // RK <--
 
         // RK: launchIO, the kept coroutine helper upstream inlines.
         viewModelScope.launchIO {
@@ -1231,7 +1234,6 @@ class ReaderViewModel(
             val isNextChapterDownloaded = isOwnCopyDownloaded(nextChapter)
             // RK <--
             if (!isNextChapterDownloaded) return@launchIO
-            queuedAheadOf = nextChapter.id // RK
 
             // RK --> on a merged series the chapters ahead belong to whichever sources carry them, so the
             // target is the group's own cross-source list rather than the next chapter's source alone.
@@ -1275,9 +1277,11 @@ class ReaderViewModel(
             }
 
             // RK: a chapter whose source is gone fetches an installed source's copy, or nothing
-            downloadCopiesOf(chaptersToDownload).groupBy { it.mangaId }.forEach { (ownerId, owned) ->
+            val copies = downloadCopiesOf(chaptersToDownload)
+            copies.groupBy { it.mangaId }.forEach { (ownerId, owned) ->
                 downloadManager.downloadChapters(mangaForChapterId(ownerId), owned)
             }
+            queuedAhead = nextChapter.id to copies.map { it.id } // RK
         }
     }
 
@@ -1851,7 +1855,11 @@ class ReaderViewModel(
     fun setChapterReadStatus(chapters: List<Chapter>, read: Boolean) {
         val ids = groupCopyIds(chapters.mapTo(HashSet()) { it.id })
         val copies = chapterCopies(ids)
-        fun markLoaded() = copies.forEach { copy -> copy.update { it.copy(read = read) } }
+
+        // An unread mark drops the place as well, as it does in the database, or the chapter reopens at its end
+        fun markLoaded() = copies.forEach { copy ->
+            copy.update { it.copy(read = read, lastPageRead = if (read) it.lastPageRead else 0) }
+        }
         markLoaded()
         // The page held for a chapter marked unread belongs to the reading the mark takes back
         if (!read) progressSave.discardIf { it in ids }

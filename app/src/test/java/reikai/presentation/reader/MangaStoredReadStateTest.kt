@@ -91,6 +91,19 @@ class MangaStoredReadStateTest {
         queued shouldContain 51L
     }
 
+    /** The chapters the reader holds keep their place too, and a finished one reopened at its end is read at once. */
+    @Test
+    fun `a finished chapter marked unread from the sheet reopens at its start`() = runTest {
+        onFinishedFive(slots = -1) { harness, model ->
+            val five = model.state.value.viewerChapters!!.currChapter
+            harness.settle(model) { val _ = model.loadNextChapter() }
+            harness.settle(model) { model.setChapterReadStatus(listOf(harness.stored(50L)), read = false) }
+            harness.settle(model) { val _ = model.loadPreviousChapter() }
+            check(model.state.value.viewerChapters!!.currChapter === five) { "The reader did not go back" }
+            five.requestedPage
+        } shouldBe 0
+    }
+
     private suspend fun <T> onFinishedFive(
         slots: Int,
         onEnqueueDelete: (List<tachiyomi.domain.chapter.model.Chapter>) -> Unit = {},
