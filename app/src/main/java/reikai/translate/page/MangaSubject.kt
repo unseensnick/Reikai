@@ -37,7 +37,10 @@ class MangaPart(
     val goneKeys: List<String> = emptyList(),
     val read: suspend () -> ByteArray,
 ) {
-    /** This part with [legacy]'s keys and [gone]'s pages, its seams' too, as where its files were kept before. */
+    /**
+     * This part with [legacy]'s keys, its seams' too, and [gone]'s pages, as where its files were kept before. Not
+     * [gone]'s seam patches: a page lettered now is kept as this font's, so its seams are drawn in it too, free.
+     */
     fun withKeptAs(legacy: MangaPart?, gone: List<MangaPart>): MangaPart {
         val old = seams.mapIndexed { i, seam ->
             val was = legacy?.seams?.get(i)
@@ -50,7 +53,6 @@ class MangaPart(
                 seam.otherSize,
                 was?.key,
                 was?.record,
-                gone.map { it.seams[i].key },
             )
         }
         return MangaPart(index, key, record, width, height, old, legacy?.key, legacy?.record, gone.map { it.key }, read)
@@ -71,7 +73,6 @@ class PageSeam(
     val otherSize: Pair<Int, Int>,
     val legacyKey: String? = null,
     val legacyRecord: String? = null,
-    val goneKeys: List<String> = emptyList(),
 )
 
 /** A page beside the one made a part, for its seam: its [bytes] now, and [read] to read them again at its turn. */

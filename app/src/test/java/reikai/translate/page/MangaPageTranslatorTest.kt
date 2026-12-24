@@ -751,10 +751,11 @@ class MangaPageTranslatorTest {
 
         val part = stripPart(gone)
         val shown = pages.keptPage(gone, part).keptBytes()?.toList()
+        // A page lettered now would be kept as the bundled font's with these laid on it, so it draws its own
         val patches = part.seams.map { pages.keptPatch(storage.session(), gone, it)?.toList() }
 
         shown shouldBe listOf<Byte>(1)
-        patches shouldBe List(2) { listOf<Byte>(2) }
+        patches shouldBe List(2) { null }
         files.pages shouldBe before
         val bundled = plan("")
         pages.keptPage(bundled, stripPart(bundled)) shouldBe KeptPage.None

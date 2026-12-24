@@ -835,7 +835,6 @@ class MangaPageTranslator(
         seam.legacyKey,
         run.text.stamp,
         run.decision,
-        seam.goneKeys,
     ).fold({ it }, { null }, { throw unreadable() })
 
     private suspend fun TranslationStorage.Session.keptRecord(run: Plan.Run, index: Int, key: String, legacy: String?) =
