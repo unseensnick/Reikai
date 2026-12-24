@@ -165,6 +165,7 @@ On the A22 (benchmark build of `f8854c8c7e`, Qwen3-VL 32B over USB):
 - **Retry after it:** 27 requests, none for page 1, whose answers were in before the cut.
 - **EPUB with original and translated text** (two downloaded chapters): every file parses, no outside link, script or embedded object, each paragraph followed by its English, 0 requests. No footnote was in it.
 - **A bubble the model skips:** with one box a page left empty and every single-box answer broken by a proxy, the rest of each page was lettered, the gaps stayed Japanese, and "Part of this chapter wasn't translated" offered Retry. Retry with honest answers sent single-box reads and two text requests, no page read, and filled them. It also lettered invented text on page 1, the names list item above.
+- **An engine that charges** ("Charges per use" on, the local model, requests counted by a proxy): opening an untranslated chapter sent 0 requests and offered Translate. Left after its first page was answered, it sent nothing more, and coming back sent 0 until Translate was tapped, which did not ask for that page again. Opened once finished: 0. Translate again in the queue asked first, naming the model and the extra reads; the app killed after page 1 went on by itself when reopened, read page 1 no second time, and repeated only the one single-box question that was in flight.
 - **Not checked:** cancelling a page model download, which would mean deleting the models the phone holds.
 
 ## Root causes
