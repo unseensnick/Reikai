@@ -8,6 +8,21 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 ## [Unreleased]
 
+## [0.5.2]
+
+### Highlights
+
+A fix release, mostly about not losing things. A restore now skips a damaged series instead of
+stopping, a failed automatic backup no longer costs you an older one, and local manga keep their
+chapters when a folder can't be read in full. Downloads are checked again before they are deleted
+after reading, and a migrated manga brings its author, description and genres along.
+
+Updates no longer hides other series when one re-lists hundreds of chapters, and names in Browse ->
+Sources are no longer cut short by their tags. Both readers also get fixes for saved positions and
+History.
+
+Changes marked (from Mihon) or (from Komikku) come from those projects.
+
 ### Local files
 
 #### Fixed
