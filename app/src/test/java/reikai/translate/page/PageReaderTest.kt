@@ -574,21 +574,30 @@ class PageReaderTest {
     }
 
     // Each box could hold it, so each is read alone, the second as nothing
-    @ParameterizedTest(name = "the second in a bubble {0}, the first read alone as {1}")
-    @CsvSource("false, -, One", "true, -, Two", "false, 懇請大家快點來, Alone", "false, 快點來, 'Alone, Two'")
+    // A second with no English, left untranslated by its own read, says nothing in the first one's place
+    @ParameterizedTest(name = "the second in a bubble {0} as {4}, the first read alone as {1}, the second as {3}")
+    @CsvSource(
+        "false, -, One, -, Two",
+        "true, -, Two, -, Two",
+        "false, 懇請大家快點來, Alone, -, Two",
+        "false, 快點來, 'Alone, Two', -, Two",
+        "false, -, One, ?懇請大家持續給予支持, ''",
+    )
     fun `a text answered for two boxes that read alone hold nothing is lettered once, in a bubble before on the art`(
         inBubble: Boolean,
         first: String,
         lettering: String,
+        second: String,
+        secondEnglish: String,
     ) = runTest {
         val boxes = listOf(Box(100, 100, 300, 300), Box(400, 400, 800, 440))
-        val answers = listOf("One", "Two").mapIndexed { i, english ->
+        val answers = listOf("One", secondEnglish).mapIndexed { i, english ->
             """{"n": ${i + 1}, "text": "懇請大家持續給予支持", "translation": "$english"}"""
         }
-        val engine = Numbered("""{"boxes": [${answers.joinToString()}]}""", alone(first, "Alone"))
+        val page = """{"boxes": [${answers.joinToString()}]}"""
 
         val read = read(
-            engine,
+            Numbered(page, alone(first, "Alone"), alone(second, "")),
             PageMode.RAW,
             from = "zh",
             blocks = boxes.mapIndexed { i, it ->
@@ -596,7 +605,7 @@ class PageReaderTest {
             },
         )
 
-        read.joinToString { it.lettering } shouldBe lettering
+        read.map { it.lettering }.filter(String::isNotEmpty).joinToString() shouldBe lettering
     }
 
     // A run the text shares with a line of its own elsewhere on the page is no evidence that line says it
@@ -2258,6 +2267,44 @@ class PageReaderTest {
 
             read.map { it.lettering }.filter(String::isNotEmpty).sorted() shouldBe lettered.split(',').sorted()
         }
+
+    // The page read gave the short block a line of its own, whose characters the longer line also holds
+    @ParameterizedTest(name = "{0}, {1}, read alone as {2}")
+    @CsvSource(
+        "まえに言ったでしょ, え, え",
+        "まえに言ったでしょ, え, {",
+        "まえに言ったでしょ, え, ?え",
+        "네가 했잖아, 네, 네",
+        "네가 했잖아, 네, {",
+    )
+    fun `a short line the page answered itself stays beside a refused join's answer that holds its characters`(
+        long: String,
+        short: String,
+        own: String,
+    ) = runTest {
+        val page = """{"boxes": [{"n": 1, "with": [3], "kind": "caption", "text": "$long", "translation": "Hola"}, """ +
+            """{"n": 2, "kind": "none"}, """ +
+            """{"n": 3, "with": [1], "kind": "caption", "text": "$short", "translation": "Huh?"}]}"""
+        val replies = arrayOf("{", alone("イイイイ", "Two"), alone(own, "Huh?"))
+
+        val read = read(Numbered(page, *replies), PageMode.RAW, blocks = AROUND)
+
+        read.map { it.lettering }.sorted() shouldBe listOf("Hola", "Huh?", "Two")
+    }
+
+    // The page wrote え there, but its own read found no text
+    @Test
+    fun `a short line its own read found no text for is not lettered`() = runTest {
+        val page = """{"boxes": [{"n": 1, "with": [3], "kind": "caption", "text": "まえに言ったでしょ", """ +
+            """"translation": "Hola"}, {"n": 2, "kind": "none"}, """ +
+            """{"n": 3, "with": [1], "kind": "caption", "text": "え", "translation": "Huh?"}]}"""
+
+        val replies = arrayOf("{", alone("イイイイ", "Two"), alone("-", ""))
+
+        val read = read(Numbered(page, *replies), PageMode.RAW, blocks = AROUND)
+
+        read.map { it.lettering }.sorted() shouldBe listOf("Hola", "Two")
+    }
 
     // The partner's own read garbled, the join's answer stands for both blocks
     @Test

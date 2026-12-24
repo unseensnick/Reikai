@@ -325,7 +325,9 @@ class PageReader(
         // other box on the page says nothing of it
         kept.withIndex().sortedBy { it.value.onArt }.forEach { (i, r) ->
             val from = copied[r] ?: return@forEach
-            val said = kept.indices.filter { kept[it] in from }.mapNotNull { settled[it]?.original }
+            // One with no English says nothing in its place
+            val said = kept.indices.filter { kept[it] in from }
+                .mapNotNull { settled[it]?.takeIf { copy -> copy.lettering.isNotBlank() }?.original }
                 .any { repeats(r.region.original, it) || sharesRun(r.region.original, it) }
             if (settled[i] == null && r.region.lettering.isNotBlank() && !said) settled[i] = r.region
         }
@@ -362,7 +364,7 @@ class PageReader(
         }
         // A region read alone already is not asked the same again, which would pay twice for one answer
         askedAlone += confirmed.filter { written && MissedText.isLettering(it.original) }
-        val pieces = (numbered + confirmed).map { region ->
+        val readAlone = (numbered + confirmed).map { region ->
             // A block answered blank is most often a join's partner, the join refused, its text given to the first box
             val blank = region.original.isBlank() && region.lettering.isBlank()
             // A detected block's sound effect given English with no text is read alone once, as a blank one is, so a
@@ -393,16 +395,34 @@ class PageReader(
             // or its text would go unseen
             val unread = region.copy(original = alone?.heard.orEmpty(), unread = true)
                 .takeIf { blank && kept == null && alone?.settled == false && (found || alone.heard != null) }
-            Piece(region, kept, blank || untranscribed, refused, source?.block, alone?.madeOut == true, unread)
+            Piece(
+                region,
+                kept,
+                blank || untranscribed,
+                refused,
+                source?.block,
+                alone?.madeOut == true,
+                unread,
+                alone?.heard.orEmpty(),
+            )
         }
         val translated = answers.filterValues {
             it.text("translation").isNotBlank()
         }.mapValues { it.value.text("text") }
-        val standing = pieces.mapNotNull { it.refused }.distinct().mapNotNull { refused ->
-            val whole = answered(refused.blocks)
-            val usable = whole.lettering.isNotBlank() && !unanswered(whole) &&
-                (!written || MissedText.isLettering(whole.original) || soundUntranscribed(whole))
-            if (usable) joinedAnswer(refused, whole, pieces, translated, page.bounds, written) else null
+        val wholes = readAlone.mapNotNull { it.refused }.distinct().associateWith { answered(it.blocks) }
+            .filterValues {
+                it.lettering.isNotBlank() && !unanswered(it) &&
+                    (!written || MissedText.isLettering(it.original) || soundUntranscribed(it))
+            }
+        val pieces = readAlone.map { piece ->
+            val short = wholes[piece.refused]?.let { leftOut(piece, it, translated) } ?: return@map piece
+            // Read alone as garbled, or as the same text with no English, it keeps the page's answer, which was paid for
+            val agrees = if (piece.heard.isEmpty()) !piece.settled else isSameAnswer(piece.heard, short)
+            val keeps = piece.region == null && agrees
+            if (keeps) piece.apart(answered(listOf(piece.block!!))) else piece.apart()
+        }
+        val standing = wholes.mapNotNull { (refused, whole) ->
+            joinedAnswer(refused, whole, pieces, translated, page.bounds, written)
         }
         val regions = pieces.mapNotNull { piece ->
             val answer = standing.firstOrNull { piece in it.covers || piece === it.at }
@@ -825,7 +845,25 @@ class PageReader(
         val block: Int?,
         val settled: Boolean,
         val unread: PageRegion?,
-    )
+        /** The text its own read wrote without English, empty where it wrote none. */
+        val heard: String,
+        /** Whether the join's own answer says nothing of it ([leftOut]). */
+        val isApart: Boolean = false,
+    ) {
+        fun apart() = Piece(asked, region, blank, refused, block, settled, unread, heard, isApart = true)
+
+        /** [apart], lettered as [own], the page read's answer for it. */
+        fun apart(own: PageRegion) =
+            Piece(asked, own, blank = false, refused, block, settled = true, unread = null, heard, isApart = true)
+    }
+
+    // The short text the page read answered [piece]'s block with, where [whole], its join's answer, is another block's
+    // alone: a few characters occurring in that line (え in まえ) are no evidence it says them too
+    private fun leftOut(piece: Piece, whole: PageRegion, translated: Map<Int, String>): String? =
+        translated[piece.block]?.takeIf { own ->
+            own.isNotBlank() && isShort(own) && own.trim() != whole.original &&
+                piece.refused!!.blocks.any { translated[it]?.trim() == whole.original }
+        }
 
     /** A refused join's own answer, lettered as [region] in the place of [at], for the blocks it [covers]. */
     private class JoinedAnswer(val region: PageRegion?, val at: Piece, val covers: List<Piece>)
@@ -851,13 +889,13 @@ class PageReader(
             withoutReading(text, read, translated[p.block], short)
         // Text a block read as its own and the join's lacks is still unanswered
         val answered = open.filter { p ->
-            p.unread?.original.isNullOrEmpty() || left(whole.original, p, p.unread.original) != null
+            !p.isApart && (p.unread?.original.isNullOrEmpty() || left(whole.original, p, p.unread.original) != null)
         }
         // Lettered already as another region's
         if (others.any { it.region != null && isCopy(whole.original, it.region.original) }) {
             return JoinedAnswer(null, open.first(), answered)
         }
-        fun held(short: Boolean) = own.filter { it.region != null }
+        fun held(short: Boolean) = own.filter { it.region != null && !it.isApart }
             .fold(emptyList<Piece>() to whole.original) { (held, text), p ->
                 left(text, p, p.region!!.original, short)?.takeIf { bare(p.region.original).isNotEmpty() }
                     ?.let { held + p to it } ?: (held to text)
@@ -988,7 +1026,7 @@ class PageReader(
                     !MissedText.hasOriginal(region.original)
                 }
                 isStroke(reply.original) && (noise || region.original.isBlank()) ->
-                    Reread(region.takeIf { it.lettering.isNotBlank() })
+                    Reread(region.takeIf { it.lettering.isNotBlank() }, heard = reply.original)
                 else -> null.also { heard = reply.original }
             }
         } ?: Reread(region, settled = false, madeOut = false, heard)
