@@ -78,14 +78,17 @@ class UpdateMangaFromRemote(
 
     private suspend fun refresh(
         source: Source,
-        manga: Manga,
+        given: Manga,
         fetchDetails: Boolean,
         fetchChapters: Boolean,
         manualFetch: Boolean,
         fetchWindow: ClosedRange<Instant>?,
     ): Result<RemoteMangaUpdate> = withIOContext {
-        // RK <--
         try {
+            // As stored now: a source asked for chapters alone hands the manga back with the details it was given, and
+            // a library update may hold a row read long before
+            val manga = mangaRepository.getMangaById(given.id)
+            // RK <--
             val chapters = chapterRepository.getChapterByMangaId(manga.id)
                 .sortedBy { it.sourceOrder }
             val update = source.getMangaUpdate(
