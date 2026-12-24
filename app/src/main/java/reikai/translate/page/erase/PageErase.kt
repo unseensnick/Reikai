@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
  * A region of lettering the erase cleans: [box] and [letterBox] in thousandths of the page, as the readers give them;
  * [drawing] for lettering drawn into the scene, which stays as drawn; [whole] for a box read round all of its text, never shrunk to
  * the part of it the detector found; [leftOut] for a kind of text the user leaves as drawn, kept as a drawing is but
- * with no note.
+ * with no note; [unread] for one of those whose text nothing answered.
  */
 data class EraseRegion(
     val box: Box,
@@ -32,6 +32,7 @@ data class EraseRegion(
     val drawing: Boolean = false,
     val whole: Boolean = false,
     val leftOut: Boolean = false,
+    val unread: Boolean = false,
     /** Answered as a caption, which is lettered in the caption font. */
     val caption: Boolean = false,
 )
@@ -161,6 +162,7 @@ class PageErase(
         val drawing = source.drawing
         val whole = source.whole
         val leftOut = source.leftOut
+        val unread = source.unread
         val caption = source.caption
 
         /** Lines the box held that the main block rule left out: another block's text, or the next column. */
@@ -185,16 +187,21 @@ class PageErase(
         // Drawn lettering is still a neighbour no other region's box may grow onto
         val regions = all.filter { r -> !r.leftOut && drawn.none { r.box.shareIn(it.box) > 0.5 } }
             .filter { r -> r.lettering.isBlank() || cleaned(r, all, drawnColumns) }
+        // Where the model boxed the lettered regions: text there is a paid answer's, which one left unread on it does not
+        // bring back beside its English. Off it, an unread region keeps its own from a neighbour's erase
+        val answered = regions.filter { it.lettering.isNotBlank() }.mapNotNull { it.model }
         if (raw) sweep(regions)
         // Lettering left as drawn stays whole, whatever box round it another region's erase took
         // As far as a left-out region's own restore reaches, so a translated neighbour's strokes past its shrunk box stay
         // erased
         val cleanedBoxes = regions.map { drawnArea(px(it.box)) }
         for (d in kept) {
+            if (d.unread && answered.any { px(d.box).shareIn(it) > 0.5 }) continue
             forEachIn(drawnArea(px(d.box), if (d.drawing) others else null)) { i ->
                 // A kind left out keeps only its own pixels: a translated neighbour's text is not brought back under its
                 // English
-                if (d.drawing || cleanedBoxes.none { it.holdsIndex(i, width) }) erase[i] = false
+                val isAnswered = d.unread && answered.any { it.holdsIndex(i, width) }
+                if (d.drawing || (!isAnswered && cleanedBoxes.none { it.holdsIndex(i, width) })) erase[i] = false
             }
         }
         // A line one bubble kept stays even where a neighbour bubble's wipe covers it; a caption keeps its own rules. Not

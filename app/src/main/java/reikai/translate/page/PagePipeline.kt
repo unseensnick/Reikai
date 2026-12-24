@@ -420,6 +420,7 @@ internal class PagePipeline(
             drawing = region.drawing,
             whole = region.whole,
             leftOut = leftOut,
+            unread = region.unread,
             caption = region.kind == RegionKind.CAPTION,
         )
 

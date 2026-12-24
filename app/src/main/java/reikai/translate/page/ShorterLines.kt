@@ -131,7 +131,7 @@ internal class ShorterLines(
             missing[it.text] = cause
             if (it in refusals && cause != null) refused[it.key] = cause
         }
-        return Ended(cause).takeIf { unstored || !replied && asked.end != null }
+        return Ended(cause).takeIf { unstored || (!replied && asked.end != null) }
     }
 
     // Of [left], the lines the engine was sent and replied to with nothing usable, the one it did so to twice [alone]:

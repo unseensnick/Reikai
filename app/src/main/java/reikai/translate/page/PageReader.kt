@@ -276,25 +276,33 @@ class PageReader(
                 o !== r && isCopy(r.region.original, o.region.original) && !holdsLittle(o.region, o.glyph, w, h)
             }
         }
-        // Where both boxes could hold it, each copy is read alone and keeps what it reads there: nothing over texture
-        // the detector took for text, its own text over a sound effect the model gave a neighbour's, the same line
-        // where it is lettered twice. A block over the art can be answered with a bubble's text misread past the
-        // ratio's reach (アレアレ, then names the balloon never had, on a girl's leg beside it): sharing a run of it, it
-        // is read alone too
+        // Where both boxes could hold it, or neither, each copy is read alone, else only the one too short for it, and
+        // keeps what it reads there: nothing over texture the detector took for text, its own text over a sound effect
+        // the model gave a neighbour's, the same line where it is lettered twice. A block over the art can be answered
+        // with a bubble's text misread past the ratio's reach (アレアレ, then names the balloon never had, on a girl's leg
+        // beside it): sharing a run of it, it is read alone too
         // The page's own scripts as its read wrote them, not the series' language: a Korean series on Detect is planned
         // as Japanese
         val pageScripts = read.flatMap { TargetScripts.originalsOf(it.region.original) }.toSet()
         // Every region read alone under the alone question, so a re-read never asks it again; a mark read asks another
         // question, so a sound effect it left unanswered still takes its own answer
         val askedAlone = mutableSetOf<PageRegion>()
-        val numbered = kept.mapNotNull { r ->
-            val copied = written && kept.any { o ->
-                o !== r && (
-                    repeats(r.region.original, o.region.original) ||
-                        (r.onArt && !o.onArt && sharesRun(r.region.original, o.region.original))
-                    )
+        fun copies(text: String, of: String) = repeats(text, of) || sharesRun(text, of)
+        val copied = if (written) {
+            kept.filter { r ->
+                kept.any { o ->
+                    o !== r && (
+                        repeats(r.region.original, o.region.original) ||
+                            (r.onArt && !o.onArt && sharesRun(r.region.original, o.region.original))
+                        ) &&
+                        (holdsLittle(r.region, r.glyph, w, h) || !holdsLittle(o.region, o.glyph, w, h))
+                }
             }
-            val region = if (copied) {
+        } else {
+            emptyList()
+        }
+        val settled = kept.map { r ->
+            val region = if (r in copied) {
                 confirmed(page, r.region, 2 * pageGlyph, target, keepsOwn = false)?.also { askedAlone += it }
             } else {
                 r.region
@@ -304,14 +312,22 @@ class PageReader(
             // A mark over the art answered as a few characters (느~ on a squiggle, ハーッ on a sound effect's strokes) is
             // read alone, asked to answer a mark as nothing
             // A copy read alone already answered for its own box, short or not
-            if (whole != null && written && !copied && r.onArt && MissedText.isLettering(whole.original) &&
+            if (whole != null && written && r !in copied && r.onArt && MissedText.isLettering(whole.original) &&
                 isShort(whole.original)
             ) {
                 markChecked(page, whole, 2 * pageGlyph, pageScripts, target)
             } else {
                 whole
             }
+        }.toMutableList()
+        // Every copy read as nothing, one keeps the page's answer, which was paid for: a bubble's before one on the art.
+        // One another copy read more of its own round (アレアレ, then other names) is that copy's
+        kept.withIndex().sortedBy { it.value.onArt }.forEach { (i, r) ->
+            val stands = r !in copied || settled[i] != null || r.region.lettering.isBlank() ||
+                settled.any { it != null && copies(r.region.original, it.original) }
+            if (!stands) settled[i] = r.region
         }
+        val numbered = settled.filterNotNull()
         val outside = (answer["outside"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { o ->
             val box = o.boxIn(sent) ?: return@mapNotNull null
             val px = box.inPixels(w, h)
@@ -377,7 +393,9 @@ class PageReader(
                 .takeIf { blank && kept == null && alone?.settled == false && (found || alone.heard != null) }
             Piece(region, kept, blank || untranscribed, refused, source?.block, alone?.madeOut == true, unread)
         }
-        val translated = answers.filterValues { it.text("translation").isNotBlank() }.keys
+        val translated = answers.filterValues {
+            it.text("translation").isNotBlank()
+        }.mapValues { it.value.text("text") }
         val standing = pieces.mapNotNull { it.refused }.distinct().mapNotNull { refused ->
             val whole = answered(refused.blocks)
             val usable = whole.lettering.isNotBlank() && !unanswered(whole) &&
@@ -422,12 +440,15 @@ class PageReader(
         // its own, or holds whole beside its own part (a far bubble listed with it): the far block is read alone too,
         // and keeps what it reads there, most often nothing
         val copiesRead = strokesGone.mapNotNull { (r, blank) ->
+            val others = strokesGone.map { it.first }.filter { it !== r }
             val copied = !blank && strokesGone.any { (o, oBlank) ->
                 oBlank && o !== r && (repeats(r.original, o.original) || holdsAll(r.original, o.original))
             }
             // A refused join's blocks were each read alone already
             if (written && copied && r !in unchecked && joinAnswers.none { it === r }) {
+                // Read as nothing, it goes only where the others say all of it, or an answer paid for would go with it
                 confirmed(page, r, 2 * pageGlyph, target, keepsOwn = false)
+                    ?: r.takeUnless { isSaid(r.original, others.map { it.original }) }
             } else {
                 r
             }
@@ -671,6 +692,29 @@ class PageReader(
 
     private fun holds(text: String, part: String) = without(text, part) != null
 
+    // [without] for a [part] read apart from [text], where two readings of one line often differ by its punctuation
+    private fun withoutReading(text: String, part: String): String? {
+        val (all, own) = words(text) to words(part)
+        return if (own.isNotEmpty() && own in all) all.replaceFirst(own, "") else without(text, part)
+    }
+
+    private fun words(text: String) = bare(text).filter { it.isLetterOrDigit() || it.isSurrogate() || it.isMark() }
+
+    private fun Char.isMark() =
+        category == CharCategory.NON_SPACING_MARK || category == CharCategory.COMBINING_SPACING_MARK
+
+    /** Whether [own], what a block read alone says, is the [page] read's answer for that block: a character apart at most. */
+    private fun isSameAnswer(own: String, page: String): Boolean {
+        val (a, b) = ReadingVote.normalized(own) to ReadingVote.normalized(page)
+        val apart = ReadingVote.opcodes(a, b).filter { it.tag != ReadingVote.Tag.EQUAL }
+            .sumOf { maxOf(it.aEnd - it.aStart, it.bEnd - it.bStart) }
+        return repeats(own, page) || (minOf(a.size, b.size) >= 2 && apart <= 1)
+    }
+
+    // [others] say all of [text]: one repeats it, or between them they leave nothing of it
+    private fun isSaid(text: String, others: List<String>) = others.any { repeats(text, it) } ||
+        !MissedText.isLettering(others.fold(text) { left, part -> without(left, part) ?: left })
+
     // One character at most: a stroke, or a mark, that a read alone hands back as text
     private fun isStroke(text: String) = ReadingVote.normalized(text).size <= 1
 
@@ -780,22 +824,25 @@ class PageReader(
     /**
      * [whole], a refused join's own answer, where one of its blocks has none; null where each has. It takes the place
      * of a block's read only where its original holds that read's and more, so no text goes unlettered: read
-     * otherwise, both are, as a sentence twice costs less than one lost.
+     * otherwise, both are, as a sentence twice costs less than one lost. The block the page read gave its text to
+     * ([translated], to that text) reads near enough the same where it reads the same line.
      */
     private fun joinedAnswer(
         refused: Refused,
         whole: PageRegion,
         pieces: List<Piece>,
-        translated: Set<Int>,
+        translated: Map<Int, String>,
         page: Box,
         written: Boolean,
     ): JoinedAnswer? {
         val (own, others) = pieces.partition { it.refused === refused }
         val open = own.filter { it.region == null }
         if (open.isEmpty()) return null
+        fun left(text: String, p: Piece, read: String) =
+            withoutReading(text, translated[p.block]?.takeIf { isSameAnswer(read, it) } ?: read)
         // Text a block read as its own and the join's lacks is still unanswered
         val answered = open.filter { p ->
-            p.unread?.original.isNullOrEmpty() || holds(whole.original, p.unread.original)
+            p.unread?.original.isNullOrEmpty() || left(whole.original, p, p.unread.original) != null
         }
         // Lettered already as another region's
         if (others.any { it.region != null && isCopy(whole.original, it.region.original) }) {
@@ -803,9 +850,9 @@ class PageReader(
         }
         val (held, rest) = own.filter {
             it.region != null
-        }.fold(emptyList<Piece>() to whole.original) { (held, left), p ->
-            without(left, p.region!!.original)?.takeIf { bare(p.region.original).isNotEmpty() }?.let { held + p to it }
-                ?: (held to left)
+        }.fold(emptyList<Piece>() to whole.original) { (held, text), p ->
+            left(text, p, p.region!!.original)?.takeIf { bare(p.region.original).isNotEmpty() }?.let { held + p to it }
+                ?: (held to text)
         }
         if (held.isNotEmpty() && !MissedText.isLettering(rest)) return null
         val covers = answered + held

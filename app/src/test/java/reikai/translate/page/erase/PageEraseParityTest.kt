@@ -38,6 +38,25 @@ class PageEraseParityTest {
         report.filter { !it.endsWith(" same") } shouldBe emptyList()
     }
 
+    // One box answered twice, once with nothing: the erased original must not come back beside the English
+    @Test
+    fun `text left unread on a lettered region's own box brings nothing it erased back`() {
+        assumeTrue(root?.isDirectory == true, "RK_ERASE_PARITY is not a recorded folder")
+        val pages = root!!.listFiles()!!.filter { File(it, "gray.png").exists() }.sortedBy { it.name }
+
+        val back = pages.map { page ->
+            val recorded = Recorded(page)
+            val unread = recorded.regions.filter { it.lettering.isNotBlank() && !it.drawing }
+                .map { EraseRegion(it.box, "", "", leftOut = true, unread = true) }
+            val alone = recorded.erased().erase
+            val beside = Recorded(page).let { it.erased(it.regions + unread) }.erase
+            page.name to alone.indices.count { alone[it] && !beside[it] }
+        }
+
+        back.shouldNotBeEmpty()
+        back.filter { it.second > 0 } shouldBe emptyList()
+    }
+
     // The public Korean page whose two joined bubbles the bubble detector shapes apart, as the phone read it: the upper
     // line's glyph feet run past its detected line into the lower bubble, which took them for the line they share
     @Test
@@ -119,17 +138,18 @@ class PageEraseParityTest {
         left shouldBe 0
     }
 
-    private fun compare(page: File): String {
-        val grayImage = ImageIO.read(File(page, "gray.png"))
+    // A recorded page, its shapes replayed in the order they were asked
+    private inner class Recorded(private val page: File) {
+        private val grayImage = ImageIO.read(File(page, "gray.png"))
         val width = grayImage.width
         val height = grayImage.height
-        val gray = IntArray(width * height) { grayImage.raster.getSample(it % width, it / width, 0) }
-        val core = mask(File(page, "core.png"))
+        private val gray = IntArray(width * height) { grayImage.raster.getSample(it % width, it / width, 0) }
+        private val core = mask(File(page, "core.png"))
         val queries = (Json.parseToJsonElement(File(page, "queries.json").readText()) as JsonArray).map {
             it.jsonObject
         }
         var asked = 0
-        val sam = Segmenter { box, point ->
+        private val sam = Segmenter { box, point ->
             val q = queries.getOrNull(asked++) ?: error("SAM asked $asked times, recorded ${queries.size}")
             val want = q.getValue("box").jsonArray.map { it.jsonPrimitive.int }
             val wantPoint = (q["point"] as? JsonArray)?.map { it.jsonPrimitive.int }
@@ -144,8 +164,16 @@ class PageEraseParityTest {
         val regions = (Json.parseToJsonElement(File(page, "regions.json").readText()) as JsonArray).map {
             region(it.jsonObject)
         }
+
+        fun erased(of: List<EraseRegion> = regions) =
+            PageErase(gray, core, width, height, raw = page.name.startsWith("raw_"), shapes = sam).run(of)
+    }
+
+    private fun compare(page: File): String {
+        val recorded = Recorded(page)
+        val width = recorded.width
         val result = try {
-            PageErase(gray, core, width, height, raw = page.name.startsWith("raw_"), shapes = sam).run(regions)
+            recorded.erased()
         } catch (e: IllegalStateException) {
             return "${page.name}: ${e.message}"
         }
@@ -162,6 +190,7 @@ class PageEraseParityTest {
             rounded(spikeLetter(it.jsonObject))
         }
         val ours = result.letters.map(::rounded)
+        val (asked, queries) = recorded.asked to recorded.queries
         val same = differ == 0 && linesDiffer == 0 && labelsDiffer == 0 && letters == ours && asked == queries.size
         val lettersSaid = if (letters == ours) "match" else "differ: $ours against $letters"
         return "${page.name}: erase ${erase.count { it }} px, $differ differ; kept lines $linesDiffer differ; " +

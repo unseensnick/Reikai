@@ -461,4 +461,12 @@ class PagePipelineTest {
 
         PagePipeline.eraseRegion(region, leftOut = false).caption shouldBe caption
     }
+
+    @ParameterizedTest
+    @CsvSource("true", "false")
+    fun `the erase is told which text was left unread`(unread: Boolean) {
+        val region = PageRegion(PageBox(0.1f, 0.1f, 0.2f, 0.2f), "", "", letterBox = null, unread = unread)
+
+        PagePipeline.eraseRegion(region, leftOut = true).unread shouldBe unread
+    }
 }

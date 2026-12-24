@@ -48,7 +48,7 @@ internal object Seams {
 
     /**
      * What a band [height] tall holds across its [line] where nothing could read it: text left unread, so both its pages
-     * ask again. As thin as the cut, so only a region that reaches the page's very edge is taken for a half ([isHalf]).
+     * ask again. As thin as the cut, since what it hides is not known.
      */
     fun unread(height: Int, line: Int): PageRegion {
         val at = line.toFloat() / height
@@ -63,11 +63,12 @@ internal object Seams {
 
     /**
      * The regions of a page with seams [atFoot] (one per seam) that the page draws itself: all but its seams', and the
-     * halves of theirs it read alone ([isHalf]), which each seam's one draw letters instead.
+     * halves of theirs it read alone ([isHalf]), which each seam's one draw letters instead. A seam left unread letters
+     * nothing, so the page's own answer for its half stands until Retry reads it.
      */
     fun own(regions: List<PageRegion>, atFoot: List<Boolean>): List<PageRegion> =
         regions.filterNot(::isCrossing).filterNot { region ->
-            atFoot.any { foot -> isHalf(region, regions.filter { isAt(it, foot) }, foot) }
+            atFoot.any { foot -> isHalf(region, regions.filter { isAt(it, foot) && !it.unread }, foot) }
         }
 
     /** The regions of a band [height] tall that cross its seam [line], the only ones a seam keeps. */

@@ -3,6 +3,7 @@ package reikai.translate.page.erase
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.matchers.doubles.plusOrMinus
+import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
@@ -742,10 +743,11 @@ class PageEraseTest {
         captionLeft shouldBe 0
     }
 
-    @ParameterizedTest(name = "left out: {0}")
-    @CsvSource("true", "false")
+    @ParameterizedTest(name = "left out: {0}, unread: {1}")
+    @CsvSource("true, false", "true, true", "false, false")
     fun `a kind left as drawn keeps its pixels beside a caption's sweep, with no lettering and no note`(
         leftOut: Boolean,
+        unread: Boolean,
     ) {
         // A sound effect's strokes on mid-grey art, a caption close enough for its sweep to reach them
         val sfx = { x: Int, y: Int -> x in 100 until 178 && y in 100 until 130 && (x / 4 + y / 4) % 2 == 0 }
@@ -758,7 +760,7 @@ class PageEraseTest {
 
         val result = erase.run(
             listOf(
-                EraseRegion(Box(250, 250, 400, 325), "ドドド", "Rumble", leftOut = leftOut),
+                EraseRegion(Box(250, 250, 400, 325), "ドドド", "Rumble", leftOut = leftOut, unread = unread),
                 EraseRegion(Box(487, 250, 562, 325), "こんにちは", "Hello"),
             ),
         )
@@ -769,6 +771,29 @@ class PageEraseTest {
         ("Rumble" in lettered) shouldBe !leftOut
         ("Hello" in lettered) shouldBe true
         result.drawn shouldBe emptyList()
+    }
+
+    // A caption's box answered twice, once with nothing, and a wider one round it left unread
+    @ParameterizedTest
+    @CsvSource("487, 250, 562, 325", "400, 100, 750, 600")
+    fun `text left unread over a caption's box brings back nothing of what the caption erased`(
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+    ) {
+        val caption = { x: Int, y: Int -> x in 195 until 225 && y in 100 until 130 && (x / 4 + y / 4) % 2 == 0 }
+        val core = mask { x, y -> x in 195 until 225 && y in 100 until 130 }
+        val gray = IntArray(width * height) { if (caption(it % width, it / width)) 20 else 150 }
+        fun erased(vararg unread: EraseRegion): Int {
+            val erase = PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }
+            val result = erase.run(listOf(EraseRegion(Box(487, 250, 562, 325), "こんにちは", "Hello"), *unread))
+            return count { x, y -> caption(x, y) && result.erase[y * width + x] }
+        }
+
+        val alone = erased()
+        alone shouldBeGreaterThan 0
+        erased(EraseRegion(Box(left, top, right, bottom), "", "", leftOut = true, unread = true)) shouldBe alone
     }
 
     @Test

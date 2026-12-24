@@ -483,7 +483,7 @@ class PageReaderTest {
         delimiter = '|',
         textBlock = """
         a copy in a box far too short for it | 懇請大家持續給予支持 | 400, 400, 460, 420 | 100, 100, 300, 300 | 20 | '' | Please | 0
-        a line one character apart in a box too short | 懇請大家持續給予支援 | 400, 400, 460, 420 | 100, 100, 300, 300 | 20 | 懇請大家持續給予支援 | Please, Please | 3
+        a line one character apart in a box too short | 懇請大家持續給予支援 | 400, 400, 460, 420 | 100, 100, 300, 300 | 20 | 懇請大家持續給予支援 | Please, Please | 2
         a copy read alone as the same line | 懇請大家持續給予支持 | 400, 400, 800, 440 | 100, 100, 300, 300 | 40 | 懇請大家持續給予支持 | Please, Please | 2
         a copy read alone as nothing | 懇請大家持續給予支持 | 400, 400, 800, 440 | 100, 100, 300, 300 | 40 | '' | Please | 2
         a copy read alone as its own text | 懇請大家持續給予支持 | 400, 400, 800, 440 | 100, 100, 300, 300 | 40 | 快點 | Please, Hurry | 2
@@ -531,6 +531,98 @@ class PageReaderTest {
         val read = read(engine, PageMode.RAW, from = "zh", blocks = blocks)
 
         (read.joinToString { it.lettering } to engine.readAgain) shouldBe (lettering to asked)
+    }
+
+    // A large title and a stroke of it boxed too small to hold it, answered a character apart. Only the stroke is read
+    // alone, and its region, where it stays, asked for a box round all of its text
+    @ParameterizedTest(name = "the title {0}, the stroke alone {1}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        first  | ''               | Title         | 1
+        second | ''               | Title         | 1
+        first  | 攜手同心共渡難問 | Title, Alone  | 2
+        second | 攜手同心共渡難問 | Alone, Title  | 2
+        first  | {                | Title, Stroke | 2
+        second | {                | Stroke, Title | 2""",
+    )
+    fun `a title keeps its answer where a box too short for it is answered a character apart`(
+        at: String,
+        alone: String,
+        lettering: String,
+        asked: Int,
+    ) = runTest {
+        val title = Triple(Box(100, 100, 500, 300), "攜手同心共渡難關", "Title")
+        val stroke = Triple(Box(100, 600, 120, 620), "攜手同心共渡難問", "Stroke")
+        val both = if (at == "first") listOf(title, stroke) else listOf(stroke, title)
+        val boxes = both.mapIndexed { i, (_, text, english) ->
+            """{"n": ${i + 1}, "text": "$text", "translation": "$english"}"""
+        }
+        val engine = Numbered(
+            """{"boxes": [${boxes.joinToString()}]}""",
+            if (alone == "{") alone else """{"text": "$alone", "translation": "Alone"}""",
+        )
+
+        val read = read(
+            engine,
+            PageMode.RAW,
+            from = "zh",
+            blocks = both.map { (box) -> TextBlock(box, listOf(box.copy(bottom = box.top + minOf(box.height, 40)))) },
+        )
+
+        (read.joinToString { it.lettering } to engine.readAgain) shouldBe (lettering to asked)
+    }
+
+    // Each box could hold it, so each is read alone, the second as nothing
+    @ParameterizedTest(name = "the second in a bubble {0}, the first read alone as {1}")
+    @CsvSource("false, -, One", "true, -, Two", "false, 懇請大家快點來, Alone", "false, 快點來, 'Alone, Two'")
+    fun `a text answered for two boxes that read alone hold nothing is lettered once, in a bubble before on the art`(
+        inBubble: Boolean,
+        first: String,
+        lettering: String,
+    ) = runTest {
+        val boxes = listOf(Box(100, 100, 300, 300), Box(400, 400, 800, 440))
+        val answers = listOf("One", "Two").mapIndexed { i, english ->
+            """{"n": ${i + 1}, "text": "懇請大家持續給予支持", "translation": "$english"}"""
+        }
+        val engine = Numbered("""{"boxes": [${answers.joinToString()}]}""", alone(first, "Alone"))
+
+        val read = read(
+            engine,
+            PageMode.RAW,
+            from = "zh",
+            blocks = boxes.mapIndexed { i, it ->
+                TextBlock(it, listOf(it.copy(bottom = it.top + 20)), bubble = it.takeIf { inBubble && i == 1 })
+            },
+        )
+
+        read.joinToString { it.lettering } shouldBe lettering
+    }
+
+    // The first box's text is read alone in the second, answered blank, whole or in part; then the first reads as nothing
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        the other box says all of it  | アアアアイイイイ | Other
+        the other box says part of it | アアアア         | Whole, Other""",
+    )
+    fun `a text read alone as nothing goes only where another box says all of it`(
+        case: String,
+        other: String,
+        lettering: String,
+    ) = runTest {
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "speech", "text": "アアアアイイイイ", "translation": "Whole"}, """ +
+                """{"n": 2, "kind": "speech", "text": "", "translation": ""}]}""",
+            alone(other, "Other"),
+        )
+        val boxes = listOf(Box(100, 100, 300, 300), Box(100, 800, 300, 1000))
+
+        val read =
+            read(engine, PageMode.RAW, blocks = boxes.map { TextBlock(it, listOf(it.copy(bottom = it.top + 20))) })
+
+        read.joinToString { it.lettering } shouldBe lettering
     }
 
     // Slice 20 of a murim chapter: the model gave the small bubble's block both bubbles' text and listed the large
@@ -1874,7 +1966,9 @@ class PageReaderTest {
                 own[0] in "{!?" && (joined.isEmpty() || (own[0] == '?' && own.drop(1) !in text))
             }.map { (_, _, at) -> AROUND[at].box.onPage(720, 1500) }
             // The join's own is lettered once where a block has none and it holds text no block read
-            val more = answered.fold(text) { left, (own) -> left.replaceFirst(own, "") }.isNotEmpty()
+            val more = answered.fold(text) { left, (own) -> left.replaceFirst(own, "") }.isNotEmpty() &&
+                // The first block's own read, a character apart, is the answer the page read gave it
+                !(first == "アアアア" && text == "アアアイ")
             joined.size shouldBe if (translation.isNotEmpty() && answered.size < 2 && more) 1 else 0
         }
     }
@@ -2065,12 +2159,44 @@ class PageReaderTest {
         read.map { it.lettering to it.box } shouldBe listOf("Hola adios" to AROUND[2].box.onPage(720, 1500))
     }
 
+    // Saved readings of one line: a refused join's first block answered for it and its partner as no text, then each
+    // read alone, the partner garbled. The first block's own read, translated or not, is never a second line
+    @ParameterizedTest(name = "{1} read alone as {2}")
+    @CsvSource(
+        "ja, 忘れてる…, 忘れてる……",
+        "ja, 模範解答だな…, 模範解答 だな……",
+        "ko, 중요하가, 중요한가",
+        "zh, 懇請, 籲請",
+    )
+    fun `a block's own read a mark or a character apart from its page answer is that answer`(
+        from: String,
+        page: String,
+        own: String,
+    ) = runTest {
+        suspend fun lettered(reply: String) = read(
+            Numbered(
+                captionsAround(""""kind": "none"""", page, "Hola"),
+                alone(reply, "One"),
+                alone("イイイイ", "Two"),
+                "{",
+            ),
+            PageMode.RAW,
+            from = from,
+            blocks = AROUND,
+        ).filter { it.lettering.isNotEmpty() || it.original.isNotEmpty() }.map { it.lettering to it.box }
+
+        val (first, between) = AROUND.map { it.box.onPage(720, 1500) }
+        lettered(own) shouldBe listOf("One" to first, "Two" to between)
+        lettered("?$own") shouldBe listOf("Hola" to first, "Two" to between)
+    }
+
     // The first block's read a near copy of the join's, then the bubble between them read as all of it
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        a near copy of a block's                   | アアアアイ | アアアアウ/イイイイ/{   | Two,One,Hola
+        a near copy of a block's                   | アアアアイ | アアアアウ/イイイイ/{   | Two,One
+        another block's part in other marks        | アアアア…ウウウウ | {/イイイイ/ウウウウ。 | Two,Hola
         a block's in full-width marks              | アアアア！ | アアアア!/イイイイ/{   | Two,One
         a block's near copy and more                | アアアアイウウウウ | アアアアエ/イイイイ/{ | One,Two,Hola
         a line one character apart and more, ja     | 第101号室ですはい | {/イイイイ/第102号室です | Two,Three,Hola

@@ -805,7 +805,7 @@ class TranslationRunTest {
     }
 
     @Test
-    fun `Clear after an answer nothing could store leaves its tap spent, and another pays once and is kept`() = runTest {
+    fun `Clear after an unstored answer leaves its tap spent, and another pays once and is kept`() = runTest {
         engine.chargesPerUse = true
         rows.full = true
         val runs = runs()
@@ -846,7 +846,11 @@ class TranslationRunTest {
     // An output the folder refused is made again for free from the answers kept, so its tap still stands
     @ParameterizedTest(name = "text not stored {0}, applied as {1}: the tap pays for no other run {2}")
     @CsvSource("true, DECLINED, true", "false, STORAGE_FAILED, false", "true, , true", "false, , false")
-    fun `a tap is told of an answer nothing could store, not of an output`(full: Boolean, applied: ErrorCode?, told: Boolean) =
+    fun `a tap is told of an answer nothing could store, not of an output`(
+        full: Boolean,
+        applied: ErrorCode?,
+        told: Boolean,
+    ) =
         runTest {
             engine.chargesPerUse = true
             rows.full = full
