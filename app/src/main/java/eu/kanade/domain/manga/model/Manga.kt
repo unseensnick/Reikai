@@ -49,6 +49,7 @@ fun Manga.toSManga(): SManga = SManga.create().also {
     it.status = status.toInt()
     it.thumbnail_url = thumbnailUrl
     it.initialized = initialized
+    it.update_strategy = updateStrategy // RK: a source that hands this copy back would reset it
     it.memo = memo
 }
 

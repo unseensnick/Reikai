@@ -12,6 +12,7 @@ import reikai.domain.chapter.isRecognizedChapterNumber
 import reikai.domain.db.Transactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
+import reikai.domain.migration.afterMigrationSwap
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelGroupCategories
 import reikai.domain.novel.NovelHistoryRepository
@@ -192,28 +193,18 @@ class MigrateNovelUseCase(
                     "Migration favorite swap failed (${current.id} -> ${target.id})"
                 }
             }
-            groupCategories.fileMigrationTarget(target.id, categoryIds, novelMergeManager)
-            sourceTracker.migrated(
-                EntryId.Novel(current.id),
-                EntryId.Novel(target.id),
-                replace,
+            sourceTracker.afterMigrationSwap(
+                from = EntryId.Novel(current.id),
+                to = EntryId.Novel(target.id),
+                replace = replace,
                 carriedChapters = NovelMigrationFlag.CHAPTER in flags,
+                fileCategories = { groupCategories.fileMigrationTarget(target.id, categoryIds, novelMergeManager) },
+                // Never auto re-fetched onto the target: parity with manga, and a silent re-download costs metered
+                // data. The whole entry, not its downloaded chapters: filtering by the disk cache misses
+                // everything still queued, and everything on disk when the cache has not warmed up yet.
+                deleteDownloads = suspend { novelDownloadManager.awaitDeleteNovel(current) }
+                    .takeIf { NovelMigrationFlag.REMOVE_DOWNLOAD in flags },
             )
-            // Delete the old source's downloads (parity with manga's REMOVE_DOWNLOAD), last, so a migration that
-            // fails or is stopped keeps them with the original. Never auto re-fetched onto the target: parity
-            // with manga, and a silent re-download costs metered data.
-            if (NovelMigrationFlag.REMOVE_DOWNLOAD in flags) {
-                // The whole entry, not its downloaded chapters: filtering by the disk cache misses everything
-                // still queued, and everything on disk when the cache has not warmed up yet. A failure is only
-                // logged, since the entry has already moved and a Retry would migrate it again.
-                try {
-                    novelDownloadManager.awaitDeleteNovel(current)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    logcat(LogPriority.ERROR, e) { "Failed to delete the downloads of migrated novel ${current.id}" }
-                }
-            }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             // Rethrown after logging, matching manga migration: a caller that shows per-row outcomes

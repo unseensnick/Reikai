@@ -22,6 +22,7 @@ import java.io.IOException
 class MangaMigrationTargetDetailsTest {
 
     private var detailFetches = 0
+    private var fetchedByHand = false
 
     @Test
     fun `a suggestion whose chapters are stored still gets its details`() = runTest {
@@ -52,6 +53,21 @@ class MangaMigrationTargetDetailsTest {
     }
 
     @Test
+    fun `a target with its details but no cover is asked for them`() = runTest {
+        resolve(initialized = true, storedChapters = 3, cover = null)
+
+        detailFetches shouldBe 1
+    }
+
+    /** A manual refresh drops the cached cover even when it has not changed. */
+    @Test
+    fun `the details are not asked for as a manual refresh`() = runTest {
+        resolve(initialized = false, storedChapters = 3)
+
+        fetchedByHand shouldBe false
+    }
+
+    @Test
     fun `a target whose details cannot be fetched still resolves`() = runTest {
         resolve(initialized = false, storedChapters = 3)?.candidate?.chapterCount shouldBe 3
     }
@@ -59,6 +75,7 @@ class MangaMigrationTargetDetailsTest {
     private suspend fun resolve(
         initialized: Boolean,
         storedChapters: Int,
+        cover: String? = "cover",
         initializedSince: Boolean = initialized,
     ): ResolvedTarget? {
         val target = Manga.create().copy(
@@ -66,12 +83,13 @@ class MangaMigrationTargetDetailsTest {
             source = 2L,
             url = "/target",
             title = "Target",
-            thumbnailUrl = "cover",
+            thumbnailUrl = cover,
             initialized = initialized,
         )
         val updateMangaFromRemote = mockk<UpdateMangaFromRemote>()
         coEvery { updateMangaFromRemote(any<Manga>(), any(), any(), any(), any()) } answers {
             if (secondArg()) detailFetches++
+            fetchedByHand = fetchedByHand || arg(3)
             Result.failure(IOException("offline"))
         }
         val adapter = MangaMigrationFlowAdapter(

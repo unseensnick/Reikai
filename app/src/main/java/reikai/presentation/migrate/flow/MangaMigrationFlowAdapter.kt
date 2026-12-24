@@ -207,7 +207,7 @@ class MangaMigrationFlowAdapter(
         // candidate may be older than the row and the update writes back what it is given.
         val current = getManga.await(manga.id) ?: manga
         if (!current.initialized || current.thumbnailUrl == null) {
-            runCatchingCancellable { updateMangaFromRemote(current, fetchDetails = true, manualFetch = true) }
+            runCatchingCancellable { updateMangaFromRemote(current, fetchDetails = true) }
         }
         val refreshed = getManga.await(manga.id) ?: manga
         return ResolvedTarget(

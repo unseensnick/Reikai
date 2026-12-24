@@ -16,7 +16,6 @@ import kotlinx.coroutines.test.runTest
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.migration.usecases.MigrateMangaUseCase
 import mihon.domain.source.interactor.UpdateMangaFromRemote
-import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.chapter.NoChapterNumberOverrides
@@ -110,9 +109,12 @@ class MigrateEngineConformanceTest {
         outcome.error.shouldBeInstanceOf<Injected>()
     }
 
-    @Test
-    fun `a novel migration to a target with no chapters preserves the original and its downloads`() = runTest {
-        val outcome = NovelEngine().migrate(
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a target with no chapters fails the row and keeps the original and its downloads`(
+        engine: MigrateEngine,
+    ) = runTest {
+        val outcome = engine.migrate(
             Setup(targetChapters = emptyList()),
             replace = true,
             flags = setOf(Flag.REMOVE_DOWNLOAD),
@@ -499,6 +501,20 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
+    fun `a step that fails after the swap does not fail the row`(engine: MigrateEngine) = runTest {
+        val setup = Setup(
+            group = longArrayOf(SOURCE),
+            categories = mapOf(SOURCE to listOf(5L)),
+            categoryWriteFails = true,
+        )
+
+        engine.migrate(setup, replace = true, flags = setOf(Flag.CATEGORY, Flag.REMOVE_DOWNLOAD)).let {
+            it.error to it.downloadsDeleted
+        } shouldBe (null to listOf(SOURCE))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
     fun `a failed swap tells the source tracker nothing`(engine: MigrateEngine) = runTest {
         engine.migrate(Setup(swapFails = true), replace = true).sourceTrackerCalls shouldBe emptyList()
     }
@@ -550,6 +566,7 @@ data class Setup(
     val sourceUninstalled: Boolean = false,
     val carryWriteFails: Boolean = false,
     val swapFails: Boolean = false,
+    val categoryWriteFails: Boolean = false,
 )
 
 /** The manga source id no installed extension answers for, used by [Setup.sourceUninstalled]. */
@@ -832,7 +849,10 @@ class MangaEngine : MigrateEngine {
                 coEvery { await(any<Long>()) } answers { setup.categories[firstArg()].orEmpty().map(::category) }
             },
             setMangaCategories = mockk {
-                coEvery { await(any(), any()) } answers { rec.categoryWrites[firstArg()] = secondArg() }
+                coEvery { await(any(), any()) } answers {
+                    if (setup.categoryWriteFails) throw Injected()
+                    rec.categoryWrites[firstArg()] = secondArg()
+                }
             },
             getTracks = getTracks,
             upsertTrack = upsertTrack,
@@ -1009,7 +1029,10 @@ class NovelEngine : MigrateEngine {
                 coEvery { awaitByNovelId(any()) } answers { setup.categories[firstArg()].orEmpty().map(::category) }
             },
             setNovelCategories = mockk {
-                coEvery { await(any(), any()) } answers { rec.categoryWrites[firstArg()!!] = secondArg() }
+                coEvery { await(any(), any()) } answers {
+                    if (setup.categoryWriteFails) throw Injected()
+                    rec.categoryWrites[firstArg()!!] = secondArg()
+                }
             },
             novelMergeManager = merge,
             novelDownloadManagerProvider = { downloadManager },
