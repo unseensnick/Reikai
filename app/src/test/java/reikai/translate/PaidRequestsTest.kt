@@ -206,9 +206,10 @@ class PaidRequestsTest {
             override val batchCount = 2
         }
         var told = false
-        var cut = false
+        // One cut off already, so another stops the engine
+        val count = CutOffs().apply { add(engine.cacheKey, whole = false) }
 
-        val asked = withContext(SpendGate({ true }, unstored = { told = true }, cutOff = { cut = true }) { true }) {
+        val asked = withContext(SpendGate({ true }, unstored = { told = true }, cutOffs = { listOf(count) }) { true }) {
             PaidRequests().ask(
                 engine,
                 "가",
@@ -225,7 +226,63 @@ class PaidRequestsTest {
         asked.answers.entries.first().let { (ask, answer) -> ask.text to answer } shouldBe ("가" to "EN 가")
         ((asked.end as? Asked.End.Failed)?.error?.code to charging.requests.size) shouldBe (ends to requests)
         (told to kept["key 가"]) shouldBe (full to "EN 가".takeUnless { full })
-        cut shouldBe (ends == ErrorCode.CUT_OFF)
+        count.stops(engine.cacheKey) shouldBe (ends == ErrorCode.CUT_OFF)
+    }
+
+    @ParameterizedTest(name = "after an answer {0}, stopped by the next cut off {1}")
+    @CsvSource("whole, false", "cut off with every line, false", "misquoted, true", "blank, false")
+    fun `only an answer that gave all it was asked for starts the count of cut-off ones again`(
+        between: String,
+        stops: Boolean,
+    ) = runTest {
+        val engine = Engine(chargesPerUse = true)
+        val count = CutOffs().apply { add(engine.cacheKey, whole = false) }
+        engine.script += {
+            when (between) {
+                "whole" -> TranslationResult.Success(listOf("EN"))
+                "blank" -> TranslationResult.Success(listOf(""))
+                "misquoted" -> TranslationResult.Success(listOf(null), broken = Broken.MISQUOTED)
+                else -> TranslationResult.Success(listOf("EN"), broken = Broken.CUT_OFF)
+            }
+        }
+        val _ =
+            withContext(SpendGate({ true }, cutOffs = { listOf(count) }) { true }) { PaidRequests().ask(engine, "가") }
+
+        count.add(engine.cacheKey, whole = false)
+
+        count.stops(engine.cacheKey) shouldBe stops
+    }
+
+    // Agreed to and wanted, so a chapter that ends on it must fail with why, not wait for a tap or be run again
+    @Test
+    fun `a stopped engine is sent nothing, and the call ends as cut off`() = runTest {
+        val engine = Engine(chargesPerUse = true)
+        val count = CutOffs().apply { repeat(2) { add(engine.cacheKey, whole = false) } }
+
+        val asked = withContext(SpendGate({ true }, cutOffs = { listOf(count) }) { true }) {
+            PaidRequests().ask(engine, "가")
+        }
+
+        (asked.end as? Asked.End.Failed)?.error?.code shouldBe ErrorCode.CUT_OFF
+        engine.requests.size shouldBe 0
+    }
+
+    // Each count is one tap's, an answer already out as its engine was stopped arriving after
+    @ParameterizedTest(name = "answers {0}, another tap''s {1}: asked {2}")
+    @CsvSource("cut cut, none, false", "cut cut whole, none, false", "cut cut, cut, true", "cut cut, cut cut, false")
+    fun `an engine is asked while one tap's count still allows it`(
+        own: String,
+        other: String,
+        asked: Boolean,
+    ) = runTest {
+        val engine = Engine(chargesPerUse = true)
+        val counts = listOf(own, other).filter { it != "none" }.map { answers ->
+            CutOffs().apply { answers.split(" ").forEach { add(engine.cacheKey, whole = it == "whole") } }
+        }
+
+        val _ = withContext(SpendGate({ true }, cutOffs = { counts }) { true }) { PaidRequests().ask(engine, "가") }
+
+        engine.requests.isNotEmpty() shouldBe asked
     }
 
     // A text is let go as asked only once its answer is kept, so a waiter reads it back; any other end lets the waiter

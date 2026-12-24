@@ -144,6 +144,7 @@ class TranslationRunTest {
         backup: TranslationEngine? = null,
         // A read waits for this, as a page's read takes its time
         private val readGate: CompletableDeferred<Unit>? = null,
+        private val readHeld: (String) -> Boolean = { true },
         // Run as each part is applied, as a page asks its shorter lines
         private val applying: (String, SpendGate) -> Unit = { _, _ -> },
     ) : TranslationSubject<String, String> {
@@ -181,7 +182,7 @@ class TranslationRunTest {
         override suspend fun read(parts: List<String>, gate: SpendGate): List<PartRead<String>> {
             gates += Triple(gate.isOpen(), gate.keptOnly, gate.mayPay(engine))
             gate.check()
-            readGate?.await()
+            if (parts.any(readHeld)) readGate?.await()
             // As a page with nothing kept, which is never read anew for a caller who agreed to pay nothing
             if (gate.keptOnly) return parts.map { PartRead.NotAsked }
             readFails?.let { throw it }
@@ -668,21 +669,22 @@ class TranslationRunTest {
         (11L in folder.finished) shouldBe true
     }
 
-    // A manga page is a part, so a runaway model would else be paid its full cap on every page after the first
+    // A manga page is a part, so a runaway model would else be paid its full cap on every page, and ending the run at
+    // the first would keep every page after an odd one from ever being asked
     @ParameterizedTest(name = "charging {0}, answers broken as {1}, a backup {2}: asked {3}, the backup {4}")
     @CsvSource(
         nullValues = ["null"],
         value = [
-            "true, CUT_OFF, null, a, null, 1",
+            "true, CUT_OFF, null, a|b, null, 2",
             "true, MISQUOTED, null, a|b|c, null, 3",
             "false, CUT_OFF, null, a|b|c, null, 3",
-            // The backup goes on alone, and ends the run only once its own answer is cut off
-            "true, CUT_OFF, whole, a, a|b|c, 3",
-            "true, CUT_OFF, blank, a, a|b|c, 3",
-            "true, CUT_OFF, cut off, a, a, 1",
+            // The backup goes on alone, and ends the run only once its own answers are cut off
+            "true, CUT_OFF, whole, a|b, a|b|c, 3",
+            "true, CUT_OFF, blank, a|b, a|b|c, 3",
+            "true, CUT_OFF, cut off, a|b, a|b, 2",
         ],
     )
-    fun `a cut-off text answer that was charged for is the last its engine is paid for in the run`(
+    fun `the second text answer in a row cut off is the last its engine is paid for in the run`(
         charging: Boolean,
         broken: TranslationResult.Broken,
         backup: String?,
@@ -716,28 +718,144 @@ class TranslationRunTest {
         subject.reads.size shouldBe reads
         val whole = backup == "whole"
         result.parts.values.map { it is PartResult.Whole } shouldBe List(3) { whole }
-        if (reads == 1) result.parts.values.map { it.error }.distinct() shouldBe listOf(ErrorCode.CUT_OFF)
+        if (reads == 2) result.parts.values.map { it.error }.distinct() shouldBe listOf(ErrorCode.CUT_OFF)
     }
 
-    // A page's shorter lines go to the same engine as its text, so one cut off is that engine's last answer too
+    private fun tapped() = TranslationCaller(Consent.Agreed(Tap()) { Payees(Spending.payee(engine)) }) { true }
+
     @Test
-    fun `an engine cut off as a part is applied is asked nothing more in the run`() = runTest {
+    fun `text answers cut off with a whole one between them end only their own parts`() = runTest {
         engine.chargesPerUse = true
-        val open = mutableListOf<Boolean>()
+        engine.broken = TranslationResult.Broken.CUT_OFF
+        engine.breaking = setOf("a-2", "c-2", "e-2")
+
+        val result = runs().run(Subject(listOf("a", "b", "c", "d", "e")), tapped())
+
+        engine.requests.map { it.first() } shouldBe listOf("a-1", "b-1", "c-1", "d-1", "e-1")
+        result.parts.mapValues { it.value.error } shouldBe
+            mapOf(
+                "a" to ErrorCode.CUT_OFF,
+                "b" to null,
+                "c" to ErrorCode.CUT_OFF,
+                "d" to null,
+                "e" to ErrorCode.CUT_OFF,
+            )
+    }
+
+    // A page's shorter lines go to the same engine as its text, so they are counted with it
+    @Test
+    fun `an engine cut off as a part is applied counts with its text's answers`() = runTest {
+        engine.chargesPerUse = true
+        engine.broken = TranslationResult.Broken.CUT_OFF
+        engine.breaking = setOf("b-2")
+        val refused = mutableMapOf<String, Boolean?>()
         val subject = Subject(
-            listOf("a", "b"),
+            listOf("a", "b", "c"),
             applyFailures = mapOf("a" to ErrorCode.CUT_OFF),
-            applying = { _, gate ->
-                open += gate.mayPay(engine)
-                gate.cutOff(engine)
-                open += gate.mayPay(engine)
+            applying = { part, gate ->
+                if (part == "a") gate.answered(engine, whole = false)
+                refused[part] = (runCatching { gate.check(engine) }.exceptionOrNull() as? Stopped)?.cutOff
             },
         )
 
-        val result = runs().run(subject, TranslationCaller(Consent.Agreed { Payees(Spending.payee(engine)) }) { true })
+        val result = runs().run(subject, tapped())
 
-        (open to engine.requests.map { it.first() }) shouldBe (listOf(true, false) to listOf("a-1"))
-        result.parts shouldBe List(2) { PartResult.Failed(ErrorCode.CUT_OFF) }.let { mapOf("a" to it[0], "b" to it[1]) }
+        engine.requests.map { it.first() } shouldBe listOf("a-1", "b-1")
+        refused shouldBe mapOf("a" to null, "b" to true)
+        result.parts.getValue("c") shouldBe PartResult.Failed(ErrorCode.CUT_OFF)
+    }
+
+    // The first run is held drawing, so its count still stands as the second begins
+    @ParameterizedTest(name = "another tap {0}: asked again {1}")
+    @CsvSource("true, true", "false, false")
+    fun `a run beside one whose engine was stopped asks it again only under another tap`(
+        another: Boolean,
+        again: Boolean,
+    ) = runTest {
+        engine.chargesPerUse = true
+        engine.offline = false
+        engine.broken = TranslationResult.Broken.CUT_OFF
+        engine.breaking = setOf("a-2", "b-2")
+        val runs = runs()
+        val held = CompletableDeferred<Unit>()
+        val tap = tapped()
+        val first = async { runs.run(Subject(listOf("a", "b"), applyGate = held), tap) }
+        runCurrent()
+
+        val second = runs.run(Subject(listOf("c")), if (another) tapped() else tap)
+        held.complete(Unit)
+        val _ = first.await()
+
+        ("c-1" in engine.requests.map { it.first() }) shouldBe again
+        (second.parts.getValue("c") is PartResult.Whole) shouldBe again
+    }
+
+    // Read ahead before its engine was stopped, the part is refused by its own run while the tap's run waits on it
+    @Test
+    fun `a part another tap's run leaves unasked as its engine was stopped is asked under this tap`() = runTest {
+        engine.chargesPerUse = true
+        val runs = runs()
+        val reading = CompletableDeferred<Unit>()
+        val stops = Subject(
+            listOf("a", "b"),
+            readGate = reading,
+            readHeld = { it == "b" },
+            applying = { part, gate -> if (part == "a") repeat(2) { gate.answered(engine, whole = false) } },
+        )
+        val first = async { runs.run(stops, tapped()) }
+        runCurrent()
+        val second = async { runs.run(Subject(listOf("b")), tapped()) }
+        runCurrent()
+        reading.complete(Unit)
+
+        first.await().parts.getValue("b").error shouldBe ErrorCode.CUT_OFF
+        second.await().parts.getValue("b") shouldBe
+            PartResult.Whole(mapOf("b-1" to "EN b-1", "b-2" to "EN b-2"), engine.name)
+        engine.requests.map { it.first() } shouldBe listOf("a-1", "b-1")
+    }
+
+    // The backup answered its text, so only the shorter lines asked as it is applied meet the stopped engine
+    @Test
+    fun `a part whose lines another tap's run left unasked is asked for them under this tap`() = runTest {
+        engine.chargesPerUse = true
+        val backup = Engine("Backup")
+        val runs = runs()
+        val reading = CompletableDeferred<Unit>()
+        val stops = Subject(
+            listOf("a", "b"),
+            readGate = reading,
+            readHeld = { it == "b" },
+            applying = { part, gate -> if (part == "a") repeat(2) { gate.answered(engine, whole = false) } },
+            applyFailures = mapOf("b" to ErrorCode.CUT_OFF),
+            backup = backup,
+        )
+        val first = async { runs.run(stops, tapped()) }
+        runCurrent()
+        val second = async { runs.run(Subject(listOf("b"), backup = backup), tapped()) }
+        runCurrent()
+        reading.complete(Unit)
+
+        first.await().parts.getValue("b") shouldBe PartResult.Failed(ErrorCode.CUT_OFF)
+        (second.await().parts.getValue("b") is PartResult.Whole) shouldBe true
+        backup.requests.map { it.first() } shouldBe listOf("b-1")
+    }
+
+    @Test
+    fun `a part cut off by its own answer is not asked again for a run that joined it`() = runTest {
+        engine.chargesPerUse = true
+        engine.broken = TranslationResult.Broken.CUT_OFF
+        engine.breaking = setOf("a-2")
+        engine.gate = CompletableDeferred()
+        val runs = runs()
+        val first = async { runs.run(Subject(listOf("a")), tapped()) }
+        runCurrent()
+        val second = async { runs.run(Subject(listOf("a")), tapped()) }
+        runCurrent()
+        engine.gate!!.complete(Unit)
+        val _ = first.await()
+
+        second.await().parts.getValue("a").error shouldBe ErrorCode.CUT_OFF
+        engine.requests.size shouldBe 1
     }
 
     @Test

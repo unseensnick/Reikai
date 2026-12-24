@@ -272,7 +272,12 @@ class PaidRequests {
                     currentCoroutineContext()[SpendGate]?.check(engine)
                     withContext(meter) { engine.translate(request(batch.map { it.text })) }
                 } catch (e: Stopped) {
-                    end = Asked.End.Stopped(e.notAgreed)
+                    // Its engine stopped, it ends as cut off, but nothing was paid for, so nothing is counted
+                    end = if (e.cutOff) {
+                        Asked.End.Failed(TranslationResult.Error(e.message.orEmpty(), ErrorCode.CUT_OFF))
+                    } else {
+                        Asked.End.Stopped(e.notAgreed)
+                    }
                     return
                 }
                 record(chapter) { it.sent(meter, batch.size, reask) }
@@ -293,7 +298,7 @@ class PaidRequests {
                 Spending.mayAskAgain(engine) -> unmatched += asks
                 !goesOn -> {
                     end = Asked.End.Failed(error)
-                    if (error.code == ErrorCode.CUT_OFF) currentCoroutineContext()[SpendGate]?.cutOff(engine)
+                    if (error.code == ErrorCode.CUT_OFF) currentCoroutineContext()[SpendGate]?.answered(engine, false)
                 }
             }
         }
@@ -339,6 +344,8 @@ class PaidRequests {
                 if (kept) landed.keys.forEach { owned[it.key] = true }
             }
             val missing = batch.filterIndexed { i, _ -> texts[i] == null }
+            // Cut off past its last text, it gave all it was asked for, as a whole answer does
+            if (broken == null || missing.isEmpty()) currentCoroutineContext()[SpendGate]?.answered(engine, true)
             // Nothing storing the lines it gave ends the call whatever the rest of the answer was
             if (broken != null && missing.isNotEmpty() && end == null) {
                 val code = if (broken == Broken.CUT_OFF) ErrorCode.CUT_OFF else ErrorCode.BAD_ANSWER

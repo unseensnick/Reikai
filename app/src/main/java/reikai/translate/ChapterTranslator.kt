@@ -345,7 +345,14 @@ data class TranslationProgress(val done: Int, val total: Int)
  * One caller of a job: what it may spend ([consent], read live at each paid request, so an engine that starts charging
  * mid-run is refused rather than paid) and whether it still wants the chapter.
  */
-class TranslationCaller(val consent: Consent, val wanted: () -> Boolean) {
+class TranslationCaller(
+    val consent: Consent,
+    /** Where the answers it pays for are counted, by [TranslationRun]; null for a job run on its own. */
+    val cutOffs: CutOffs?,
+    val wanted: () -> Boolean,
+) {
+    constructor(consent: Consent, wanted: () -> Boolean) : this(consent, null, wanted)
+
     val canTranslate get() = consent != Consent.KeptOnly
 
     /** Whether [engine] may be paid for this caller now: it still wants the chapter, and the engine is free or agreed. */
@@ -414,6 +421,7 @@ class ChapterTranslator(
 
         // What its callers came under, kept past a caller that left while its answer was out
         val consents = mutableSetOf<Consent>()
+        val cutOffs = mutableSetOf<CutOffs>()
         val result = CompletableDeferred<ChapterTranslationResult>()
 
         // Under [jobs]: how many callers have joined, so a verdict on its callers knows whether one came meanwhile
@@ -450,22 +458,20 @@ class ChapterTranslator(
      * [spec]'s chapter, through its job, and through its backup's job for the units it left unanswered, when its engine
      * fails or leaves some blank; each job reads what the other stored, so neither pays for a unit the other answered,
      * and the chapter is named for the engines that answered it. A caller that may not translate is given what either
-     * stored. An engine that charges whose answer ran to its cap joins [capped], by its key, and is asked nothing more
-     * for as long as its caller passes it, so a chapter translated a page at a time pays a runaway model once.
+     * stored, and one whose [CutOffs] stopped an engine is failed as cut off rather than have it asked.
      */
     suspend fun translate(
         spec: ChapterJobSpec,
         caller: TranslationCaller,
-        capped: MutableSet<String> = mutableSetOf(),
     ): ChapterTranslationResult {
-        val result = translateUncapped(spec, caller, spec.backup, capped)
+        val result = translateOne(spec, caller, spec.backup)
         val backup = spec.backup ?: return result
         if (result !is ChapterTranslationResult.Original || result.reason !in FALLS_BACK) return result
         // Refused for want of a tap, it waits for one rather than finishing on the backup
         if (result.reason == ChapterTranslationResult.Reason.NOT_ASKED && caller.canTranslate) return result
         // The backup would meet the same unreadable folder
         if (result.error == TranslationResult.ErrorCode.STORAGE_FAILED) return result
-        val filled = translateUncapped(backup, caller, spec.copy(backup = null), capped)
+        val filled = translateOne(backup, caller, spec.copy(backup = null))
         // Stopped (its translation deleted or renewed) or replanned, nothing is read back, or the read would file it again
         if (filled is ChapterTranslationResult.Original && filled.reason in ENDED) {
             return filled.copy(translations = result.translations + filled.translations)
@@ -480,27 +486,6 @@ class ChapterTranslator(
             short.error ?: result.error,
             previous = (both as? ChapterTranslationResult.Original)?.previous.orEmpty(),
         )
-    }
-
-    // [translateOne], but with an engine [capped] what is kept alone, failing as cut off where that is not the whole
-    private suspend fun translateUncapped(
-        spec: ChapterJobSpec,
-        caller: TranslationCaller,
-        other: ChapterJobSpec?,
-        capped: MutableSet<String>,
-    ): ChapterTranslationResult {
-        if (caller.canTranslate && spec.engineKey in capped) {
-            val kept = translateOne(spec, TranslationCaller(Consent.KeptOnly, caller.wanted), other)
-            if (kept !is ChapterTranslationResult.Original) return kept
-            return kept.copy(
-                reason = ChapterTranslationResult.Reason.ENGINE_FAILED,
-                error = kept.error ?: TranslationResult.ErrorCode.CUT_OFF,
-            )
-        }
-        val result = translateOne(spec, caller, other)
-        val cut = (result as? ChapterTranslationResult.Original)?.error == TranslationResult.ErrorCode.CUT_OFF
-        if (cut && spec.engine.chargesPerUse) capped += spec.engineKey
-        return result
     }
 
     private suspend fun translateOne(
@@ -536,6 +521,7 @@ class ChapterTranslator(
             joined.also {
                 it.callers += caller
                 it.consents += caller.consent
+                caller.cutOffs?.let(it.cutOffs::add)
                 it.joins++
             }
         }
@@ -582,6 +568,7 @@ class ChapterTranslator(
     private fun gateOf(job: Job) = SpendGate(
         { wanted(job) },
         unstored = { synchronized(jobs) { job.consents.toList() }.forEach(Consent::unstored) },
+        cutOffs = { synchronized(jobs) { job.cutOffs.toList() } },
     ) { engine -> anyCaller(job) { it.mayPay(engine) } }
 
     private suspend fun run(job: Job): ChapterTranslationResult {

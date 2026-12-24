@@ -19,6 +19,7 @@ import io.mockk.unmockkAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -49,6 +50,10 @@ import reikai.translate.PaidRequests
 import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.Payees
+import reikai.translate.QueueEntry
+import reikai.translate.QueuePlan
+import reikai.translate.QueueState
+import reikai.translate.QueueSubject
 import reikai.translate.SourceHold
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
@@ -57,9 +62,14 @@ import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationCaller
 import reikai.translate.TranslationFiles
 import reikai.translate.TranslationFolder
+import reikai.translate.TranslationQueue
+import reikai.translate.TranslationQueueStore
 import reikai.translate.TranslationRun
 import reikai.translate.TranslationStorage
+import reikai.translate.chapterOutcome
 import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.EngineRole
+import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.Spending
@@ -115,7 +125,7 @@ class UnfinishedPageTest {
         override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
             if (prompt.startsWith("This manga page has numbered")) {
                 asked += "page"
-                return pageAnswer
+                return pageAnswers.removeFirstOrNull() ?: pageAnswer
             }
             val crop = crops.getOrPut(jpeg.toList()) { "again ${crops.size + 1}" }
             asked += crop
@@ -145,6 +155,9 @@ class UnfinishedPageTest {
     private var onAsk: suspend () -> Unit = {}
     private var pageAnswer = """{"boxes": [{"n": 1, "kind": "speech", "text": "あいうえお", "translation": "One"}, """ +
         """{"n": 2, "kind": "speech", "text": "あやゆよわ", "translation": "Two"}]}"""
+
+    // What each page is answered with in turn, before [pageAnswer]
+    private val pageAnswers = ArrayDeque<String>()
 
     private val engine = Engine()
     private val chapter = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
@@ -215,13 +228,17 @@ class UnfinishedPageTest {
     private val shownUnfinished = mutableListOf<List<Byte>>()
     private val failures = mutableListOf<ErrorCode?>()
 
-    private val image by lazy {
+    private val image by lazy { imageOf(0) }
+
+    // Page [index]'s, no two alike
+    private fun imageOf(index: Int): ByteArray {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        bitmap.setPixel(index, 0, Color.BLACK)
         // A stroke in each bubble, apart in shade, so each crop is its own image
         bitmap.setPixel(75, 200, Color.BLACK)
         bitmap.setPixel(315, 400, Color.RED)
         for (y in 340 until 420) for (x in 305 until 325) bitmap.setPixel(x, y, Color.GRAY)
-        ByteArrayOutputStream().use { out ->
+        return ByteArrayOutputStream().use { out ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             out.toByteArray()
         }
@@ -288,6 +305,26 @@ class UnfinishedPageTest {
         paid,
     )
 
+    private suspend fun planned() = MangaPageTranslator.Plan.Run(
+        chapter,
+        "ja",
+        "en",
+        "Engine",
+        "",
+        "decision",
+        ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp()),
+        reader = engine,
+        readKey = "engine",
+        checks = true,
+    )
+
+    private fun TestScope.runs(paid: PaidRequests) = TranslationRun(
+        this,
+        ChapterTranslator(this, storage, FakeGlossaryRepository(), EchoedAnswers { null }, paid),
+        storage,
+        mockk { coEvery { translate(any(), any(), any(), any(), any()) } returns null },
+    )
+
     // [joined] takes what a reader that opens the chapter while its page is being read is shown
     private suspend fun TestScope.run(
         mayPay: Boolean = true,
@@ -297,28 +334,10 @@ class UnfinishedPageTest {
         asked: AskedChapters? = null,
     ): PartResult {
         listOf(this@UnfinishedPageTest.asked, shown, shownUnfinished, failures, lettered).forEach { it.clear() }
-        val spec = ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp())
-        val plan = MangaPageTranslator.Plan.Run(
-            chapter,
-            "ja",
-            "en",
-            "Engine",
-            "",
-            "decision",
-            spec,
-            reader = engine,
-            readKey = "engine",
-            checks = true,
-        )
+        val plan = planned()
         val paid = PaidRequests()
         val translator = translator(paid)
-        val texts = ChapterTranslator(this, storage, FakeGlossaryRepository(), EchoedAnswers { null }, paid)
-        val runs = TranslationRun(
-            this,
-            texts,
-            storage,
-            mockk { coEvery { translate(any(), any(), any(), any(), any()) } returns null },
-        )
+        val runs = runs(paid)
         restubDefaultDispatcher()
         fun subject(whole: MutableList<List<Byte>>, before: MutableList<List<Byte>>) = translator.subject(
             plan,
@@ -910,6 +929,56 @@ class UnfinishedPageTest {
                 asks shouldBe List(4) { if (paid == null || it < paid) 1 else 0 }
             }
         }
+    }
+
+    // A page left for the engine being stopped is no page waiting for a tap: queued again, it would be paid for again
+    // under the tap that paid for it
+    @Test
+    fun `a queued chapter whose shorter lines run away fails, and is asked nothing more until a tap`() = runTest {
+        answersCramped(LONG)
+        val page = pageAnswer
+        cramped = List(3) { "$LONG $it" }
+        pageAnswers += cramped.map { page.replace(LONG, it) }
+        // Past what a queue that keeps paying shows, the engine shortens, so the run ends
+        shorten = { if (asked.count { it != "page" } > 6) leavesOut(it) else failing(ErrorCode.CUT_OFF)(it) }
+        val paid = PaidRequests()
+        val (translator, runs) = translator(paid) to runs(paid)
+        val subject = mockk<QueueSubject> {
+            every { type } returns StoredType.MANGA
+            every { roles } returns setOf(EngineRole.TEXT)
+            coEvery { plan(any()) } coAnswers {
+                val plan = planned()
+                QueuePlan.Run(setOf(EngineRole.TEXT)) { caller ->
+                    val parts = List(3) { MangaPart(it, "k$it", "r$it", WIDTH, HEIGHT) { imageOf(it) } }
+                    val pages = translator.subject(plan, parts.asFlow(), 3, SourceHold {}, { _, _ -> }, {})
+                    chapterOutcome(runs.run(pages, caller).parts.values, 3, caller.wanted())
+                }
+            }
+        }
+        val queue = TranslationQueue(
+            listOf(subject),
+            object : TranslationQueueStore {
+                override suspend fun load() = emptyList<QueueEntry>()
+                override suspend fun save(entries: List<QueueEntry>) = true
+            },
+            MutableStateFlow(false),
+            this,
+            object : EngineSelection {
+                override fun selected() = engine
+            },
+            payees = { payees },
+            isOn = { true },
+            settingsVersion = { 0L },
+            parallel = { 1 },
+            storage.deletions,
+        ) {}
+        restubDefaultDispatcher()
+        val _ = queue.enqueue(chapter.series, listOf(chapter.chapterId to 1L), tap = true, agreed = payees)
+
+        repeat(2) { queue.run() }
+
+        asked.filter { it != "page" } shouldBe cramped.take(2)
+        queue.failed.value.map { it.state } shouldBe listOf(QueueState.Failed.of(ErrorCode.CUT_OFF))
     }
 
     // One run, two batches: a line the engine refused for the first is not paid for again for the second

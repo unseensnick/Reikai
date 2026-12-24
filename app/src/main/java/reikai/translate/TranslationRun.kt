@@ -187,8 +187,8 @@ class SpendGate(
     val keptOnly: Boolean = false,
     /** Told that an answer could be kept nowhere, so the taps that paid for it pay for no other run ([Tap.unstored]). */
     val unstored: () -> Unit = {},
-    /** Told that an engine that charges was paid for an answer that ran to its cap. */
-    val cutOff: (TranslationEngine) -> Unit = {},
+    /** The counts of cut-off answers this work adds to, one for each tap it is done for. */
+    private val cutOffs: () -> Collection<CutOffs> = ::emptyList,
     /** Whether a request to this engine may be paid for: free, or agreed to by a caller who still wants it. */
     val mayPay: (TranslationEngine) -> Boolean,
 ) : AbstractCoroutineContextElement(SpendGate) {
@@ -196,12 +196,17 @@ class SpendGate(
         if (!isOpen()) throw Stopped()
     }
 
-    /** As [check], and refused unless [engine] is free or a caller agreed to pay it. */
+    /** As [check], and refused unless [engine] is free, or a caller agreed to pay it and its answers do not run away. */
     fun check(engine: TranslationEngine) {
         check()
         // Kept only asks no engine at all, a free one included: what was answered before is all it uses
         if (keptOnly || (engine.chargesPerUse && !mayPay(engine))) throw Stopped(notAgreed = true)
+        val counts = if (engine.chargesPerUse) cutOffs() else emptyList()
+        if (counts.isNotEmpty() && counts.all { it.stops(engine.cacheKey) }) throw Stopped(cutOff = true)
     }
+
+    /** Counts a text answer [engine] was paid for, [whole] or run to its cap. */
+    fun answered(engine: TranslationEngine, whole: Boolean) = cutOffs().forEach { it.add(engine.cacheKey, whole) }
 
     companion object Key : CoroutineContext.Key<SpendGate>
 }
@@ -210,8 +215,8 @@ class SpendGate(
  * Translates a chapter of either type as its parts, the one place a chapter is recorded translated whole. A part in
  * flight is joined, with its callers, by any run answering alike, so two callers never pay for one part; it stops at
  * its next paid call once none of them wants it. A caller that may not pay reads nothing anew: it gets the parts kept,
- * what the text jobs stored, and parts drawn again from what they read before. A rate limit, a refused key, or paid
- * answers cut off at their cap by every text engine end the rest of its own run. A group of parts is read and answered
+ * what the text jobs stored, and parts drawn again from what they read before. A rate limit, a refused key, or every
+ * text engine stopped by its [CutOffs] end the rest of its own run. A group of parts is read and answered
  * while the group before it is applied, so a page's model requests are out while the page before is drawn.
  */
 @Inject
@@ -243,8 +248,12 @@ class TranslationRun(
         val session: TranslationStorage.Session,
         val by: Running,
         val subject: TranslationSubject<*, *>,
+        val cutOffs: CutOffs,
     ) {
         val callers = mutableSetOf<TranslationCaller>()
+
+        // Cut off as its run's engine was stopped ([CutOffs]), not by an answer of its own
+        @Volatile var unasked = false
 
         // What its callers came under, kept past a caller that left while its answer was out
         val consents = mutableSetOf<Consent>()
@@ -266,8 +275,11 @@ class TranslationRun(
     private class Running(val chapter: TranslatedChapter, val stamp: Long) {
         var runs = 0
 
-        // The text engines that charge whose answer ran to its cap, paid in full, by key: asked nothing more
-        val capped: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        // By the tap a run came under, so Retry asks an engine an earlier tap stopped, and the runs of one tap share it
+        private val cutOffs = ConcurrentHashMap<Any, CutOffs>()
+
+        fun cutOffsOf(caller: TranslationCaller) =
+            cutOffs.getOrPut((caller.consent as? Consent.Agreed)?.tap ?: this, ::CutOffs)
     }
     private val running = mutableMapOf<String, Running>()
     private val stopped = mutableSetOf<Running>()
@@ -313,6 +325,7 @@ class TranslationRun(
         val session = storage.session()
         val owner = Any()
         val runningAs = enter(plan)
+        val cutOffs = runningAs.cutOffsOf(caller)
         tallies.update { it + (chapter.key to it[chapter.key].orEmpty() + Tally(owner, 0, subject.partCount)) }
         val results = ConcurrentHashMap<String, PartResult>()
         val seen = AtomicInteger()
@@ -373,7 +386,7 @@ class TranslationRun(
                                 read.complete(it)
                             }
                             group.zip(answered).forEach { (part, result) -> results[subject.partId(part)] = result }
-                            answered.firstNotNullOfOrNull { fatalOf(it, plan, runningAs) }
+                            answered.firstNotNullOfOrNull { fatalOf(it, plan, cutOffs) }
                                 ?.let { fatal.compareAndSet(null, it) }
                             report()
                         } finally {
@@ -441,7 +454,6 @@ class TranslationRun(
             // before its translation ended but begun after may go on too: it asks for nothing and finds none of the old
             return work(
                 subject,
-                runningAs,
                 group,
                 SpendGate({ caller.wanted() && synchronized(jobs) { runningAs !in stopped } }, keptOnly = true) {
                     false
@@ -454,6 +466,7 @@ class TranslationRun(
                 turn()
             }
         }
+        val cutOffs = runningAs.cutOffsOf(caller)
         val keys = group.map { "${subject.plan.key}|${subject.partId(it)}" }
         lateinit var started: Set<String>
         val own = synchronized(jobs) {
@@ -461,7 +474,7 @@ class TranslationRun(
             if (isOver(runningAs)) return group.map { PartResult.Partial(emptyMap(), Reason.STOPPED) }
             val session = storage.session()
             val fresh = keys.filter { key -> jobs[key].let { it == null || it.session !== session || isOver(it.by) } }
-                .associateWith { PartJob(session, runningAs, subject) }
+                .associateWith { PartJob(session, runningAs, subject, cutOffs) }
             jobs += fresh
             started = fresh.keys
             if (fresh.isNotEmpty()) {
@@ -473,6 +486,7 @@ class TranslationRun(
                     },
                     fresh,
                     previous,
+                    cutOffs,
                 )
             }
             keys.map {
@@ -505,7 +519,11 @@ class TranslationRun(
         group.forEachIndexed { i, part ->
             if (keys[i] !in started && !subject.handed(part, own[i].subject)) subject.kept(part)
         }
-        return results
+        // One joined that another tap's run left unasked is asked under this one's, now that the other has let it go
+        val left = group.indices.filter { keys[it] !in started && own[it].unasked && own[it].cutOffs !== cutOffs }
+        if (left.isEmpty()) return results
+        val anew = translate(subject, runningAs, left.map(group::get), caller, previous, turn, read)
+        return results.toMutableList().also { left.zip(anew).forEach { (i, result) -> it[i] = result } }
     }
 
     private fun <P, R> start(
@@ -514,6 +532,7 @@ class TranslationRun(
         parts: List<P>,
         own: Map<String, PartJob>,
         previous: AtomicReference<Pair<P, List<ContextUnit>>?>,
+        cutOffs: CutOffs,
     ) {
         // A shared part pays an engine for any caller still wanting it that agreed to that engine
         val gate = SpendGate(
@@ -531,8 +550,9 @@ class TranslationRun(
         val release = subject.hold()
         appScope.launch {
             try {
-                val caller = TranslationCaller(Consent.Shared(gate.unstored, gate.mayPay), gate.isOpen)
-                val results = work(subject, runningAs, parts, gate, caller, previous, backup) { ending ->
+                val caller = TranslationCaller(Consent.Shared(gate.unstored, gate.mayPay), cutOffs, gate.isOpen)
+                val unasked = { i: Int -> own.values.elementAt(i).unasked = true }
+                val results = work(subject, parts, gate, caller, previous, backup, unasked) { ending ->
                     own.values.forEach { it.read.complete(ending) }
                     own.values.forEach { it.turn.await() }
                 }
@@ -580,12 +600,13 @@ class TranslationRun(
 
     private suspend fun <P, R> work(
         subject: TranslationSubject<P, R>,
-        runningAs: Running,
         parts: List<P>,
         gate: SpendGate,
         caller: TranslationCaller,
         previous: AtomicReference<Pair<P, List<ContextUnit>>?>,
         backup: () -> ChapterJobSpec?,
+        // Told each part, by its place, cut off with an engine already stopped, so another tap's run may ask it
+        unasked: (Int) -> Unit = {},
         // Told when the parts are read and answered, then returns once they may be applied
         read: suspend (ending: Boolean) -> Unit,
     ): List<PartResult> {
@@ -598,15 +619,18 @@ class TranslationRun(
         // One part at a time, so each reads the answers of the part before it; only its lines are held, not its read,
         // which for a page holds a mask of the whole page. Nothing is asked after an answer nothing could store
         var full = false
-        val answered = parts.zip(reads).mapNotNull { (part, read) ->
+        fun isStopped() = caller.cutOffs?.let { subject.plan.engineKeys.any(it::stops) } == true
+        val answered = parts.zip(reads).withIndex().mapNotNull { (i, pair) ->
+            val (part, read) = pair
             (read as? PartRead.Ok)?.let {
+                val stopped = isStopped()
                 full = full || it.ends == ErrorCode.STORAGE_FAILED
                 val ends = if (full) ErrorCode.STORAGE_FAILED else it.ends
                 val asker = if (full) TranslationCaller(Consent.KeptOnly, caller.wanted) else caller
                 val lead = previous.get()?.takeIf { (before) -> subject.follows(before, part) }?.second.orEmpty()
                 val units = subject.units(it.read)
                 val from = subject.from(it.read)
-                val result = text(subject.plan, units, lead, from, asker, backup(), runningAs.capped).let { result ->
+                val result = text(subject.plan, units, lead, from, asker, backup()).let { result ->
                     // Unasked for that alone, so it ends the run as that
                     if (full && (result as? PartResult.Partial)?.reason == Reason.NOT_ASKED) {
                         PartResult.Partial(result.answers, Reason.ENGINE_FAILED, ErrorCode.STORAGE_FAILED)
@@ -615,25 +639,24 @@ class TranslationRun(
                     }
                 }
                 full = full || result.error == ErrorCode.STORAGE_FAILED
+                if (stopped && result.error == ErrorCode.CUT_OFF) unasked(i)
                 previous.set(part to leadOf(units, result))
                 Answered(part, it.read, result, ends)
             }
         }
         read(
             reads.any { (it as? PartRead.Failed)?.code in FATAL || (it as? PartRead.Ok)?.ends in FATAL } ||
-                answered.any { fatalOf(it.result, subject.plan, runningAs) != null },
+                answered.any { fatalOf(it.result, subject.plan, caller.cutOffs) != null },
         )
-        // A page's shorter lines are asked as it is applied: they too cap the engine, and ask nothing of one capped
-        val lines =
-            SpendGate(gate.isOpen, gate.keptOnly, gate.unstored, { runningAs.capped += it.cacheKey }) { engine ->
-                engine.cacheKey !in runningAs.capped && gate.mayPay(engine)
-            }
+        // A page's shorter lines are asked as it is applied, their answers counted with its text's
+        val stopped = isStopped()
+        val lines = SpendGate(gate.isOpen, gate.keptOnly, gate.unstored, { listOfNotNull(caller.cutOffs) }, gate.mayPay)
         val applied = subject.apply(answered, lines).iterator()
-        return reads.map { read ->
+        return reads.mapIndexed { i, read ->
             when (read) {
                 is PartRead.Failed -> PartResult.Failed(read.code)
                 PartRead.NotAsked -> PartResult.Partial(emptyMap(), Reason.NOT_ASKED)
-                is PartRead.Ok -> applied.next()
+                is PartRead.Ok -> applied.next().also { if (stopped && it.error == ErrorCode.CUT_OFF) unasked(i) }
             }
         }
     }
@@ -649,7 +672,6 @@ class TranslationRun(
         from: String,
         caller: TranslationCaller,
         backup: ChapterJobSpec?,
-        capped: MutableSet<String>,
     ): PartResult {
         val spec = plan.text.copy(
             units = units,
@@ -660,19 +682,22 @@ class TranslationRun(
         val keys = listOfNotNull(spec, spec.backup).map { it.jobKey }
         texts.update { it + keys.associateWith { spec.chapter.key } }
         val result = try {
-            translator.translate(spec, caller, capped)
+            translator.translate(spec, caller)
         } finally {
             texts.update { it - keys.toSet() }
         }
         return result.toPart()
     }
 
-    // A page read cut off ends that page alone, as Retry reads it from the start: ending the run there, no page after it
-    // would ever be reached
-    private fun fatalOf(result: PartResult, plan: RunPlan, running: Running): ErrorCode? {
-        val spent = listOfNotNull(plan.text, plan.text.backup).all { it.engineKey in running.capped }
+    // A page cut off ends that page alone while an engine is left to ask: ending the run there, no page after it would
+    // ever be reached, as Retry reads it from the start
+    private fun fatalOf(result: PartResult, plan: RunPlan, cutOffs: CutOffs?): ErrorCode? {
+        val spent = cutOffs != null && plan.engineKeys.all(cutOffs::stops)
         return result.error?.takeIf { it in FATAL || (spent && it == ErrorCode.CUT_OFF) }
     }
+
+    // Its text engine's and that one's backup's
+    private val RunPlan.engineKeys get() = listOfNotNull(text, text.backup).map { it.engineKey }
 
     internal companion object {
         // Every later part would meet the same refusal, and each refusal may still be billed or count against a limit
