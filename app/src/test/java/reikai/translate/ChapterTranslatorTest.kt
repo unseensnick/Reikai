@@ -1081,6 +1081,25 @@ class ChapterTranslatorTest {
         edited.jobKey shouldBe base.jobKey
     }
 
+    // Everything kept is found by these, so a change of what a request says around the text must not move them: a moved
+    // key asks again for what was paid for
+    @ParameterizedTest(name = "{0} into {1}")
+    @CsvSource(
+        "ja, en, ed4ecb1b1f1a2e52, e1a10046c257d7ee",
+        "en, en, b0e7ad413440642d, a7c0a5b35c839a49",
+    )
+    fun `the keys of a translated line and of its chapter stay the ones already stored`(
+        from: String,
+        to: String,
+        unit: String,
+        job: String,
+    ) {
+        val spec = spec(listOf("「行こう」")).copy(from = from, to = to, prompt = "Be terse", learnNames = true)
+
+        (ChapterTranslator.unitKey(spec, "「行こう」").take(16) to Hash.sha256(spec.jobKey).take(16)) shouldBe
+            (unit to job)
+    }
+
     @Test
     fun `a job with no units is still keyed by its engine`() {
         spec(emptyList()).copy(engineKey = "other").jobKey shouldNotBe spec(emptyList()).jobKey

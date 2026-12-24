@@ -120,7 +120,15 @@ sealed interface TranslationResult {
     data class Success(
         val texts: List<String?>,
         val names: List<LearnedName> = emptyList(),
+        /** What was wrong with an answer only part of which could be read, null for one read as it came. */
+        val broken: Broken? = null,
     ) : TranslationResult
+
+    /** Why only some of an answer's lines could be read: the rest are asked again, or not, as an unreadable answer is. */
+    enum class Broken(val message: String) {
+        MISQUOTED("The answer is no JSON"),
+        CUT_OFF("The answer was cut off at its length cap"),
+    }
 
     data class Error(val message: String, val code: ErrorCode = ErrorCode.UNKNOWN) : TranslationResult
 

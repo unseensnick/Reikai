@@ -220,7 +220,10 @@ class TranslationEnginesTest {
             body.getValue("system").jsonPrimitive.content shouldContain AiEngine.CONTRACT.trim()
             turn.getValue("role").jsonPrimitive.content shouldBe "user"
             turn.getValue("content").jsonArray.map { it.jsonObject.getValue("text").jsonPrimitive.content } shouldBe
-                listOf(AiEngine.CONTEXT_LEAD + "앞", """{"1":"가","2":"나"}""")
+                listOf(
+                    AiEngine.CONTEXT_LEAD + "앞",
+                    "Translate each string from Korean to English:\n" + """{"1":"가","2":"나"}""",
+                )
             body.keys shouldBe setOf("model", "max_tokens", "system", "messages", "output_config")
         }
 
@@ -696,7 +699,8 @@ class TranslationEnginesTest {
         sent.single().url.toString() shouldBe "http://host:1234/v1/chat/completions"
         body shouldContain AiEngine.CONTRACT.trim().lines().first().replace("\"", "\\\"")
         body shouldContain """{"role":"user","content":"${AiEngine.CONTEXT_LEAD.replace("\n", "\\n")}앞"}"""
-        body shouldContain """{"role":"user","content":"{\"1\":\"가\",\"2\":\"나\"}"}"""
+        body shouldContain """{"role":"user","content":"Translate each string from Korean to English:\n""" +
+            """{\"1\":\"가\",\"2\":\"나\"}"}"""
     }
 
     @ParameterizedTest(name = "{0}")
@@ -864,6 +868,94 @@ class TranslationEnginesTest {
 
         (result as TranslationResult.Success).texts shouldBe listOf("A", "A")
         sent.count { it.text().contains("가") && it.text().contains("나") } shouldBe 1
+    }
+
+    // A runaway answer costs a full cap, so on an engine that charges the lines it gave whole are kept and the chunks
+    // after it wait for a tap; one only misquoted costs what any answer does, so they go on. Neither is asked again
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource(
+        "AI, length, 1",
+        "Claude, max_tokens, 1",
+        "Claude, model_context_window_exceeded, 1",
+        "AI, stop, 2",
+        "Claude, end_turn, 2",
+    )
+    fun `an engine that charges keeps a broken answer's whole lines and stops only where it was cut off`(
+        engine: String,
+        finish: String,
+        requests: Int,
+    ) = runTest(AGREED) {
+        val asking = charging(engine)
+        answers += 200 to finished(engine, """{"translations": {"1": "A", "2": "B", "3": "C an""", finish)
+        answers += 200 to finished(engine, """{"translations": {"1": "Z"}}""", "")
+
+        val (texts, end) = asking.kept(request(*Array(asking.batchCount + 1) { "가$it" }))
+
+        texts.take(3) shouldBe listOf("A", "B", null)
+        (sent.size to (end as? Asked.End.Failed)?.error?.code) shouldBe
+            (requests to TranslationResult.ErrorCode.BAD_ANSWER.takeIf { requests == 1 })
+    }
+
+    // A complete draft reads as the answer, so a cut one is read only where the answer itself opens it
+    @ParameterizedTest(name = "{0}: {1}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "AI | <think>Draft: {\"translations\": {\"1\": \"a\", \"2\": \"b\"}} Hmm, 2 is wrong",
+            "AI | Draft: {\"translations\": {\"1\": \"a\", \"2\": \"b\"}} Hmm, 2 is wrong",
+            "Claude | Draft: {\"translations\": {\"1\": \"a\", \"2\": \"b\"}} Hmm, 2 is wrong",
+            "AI | {\"translations\": {\"1\": \"a\"}} No: {\"translations\": {\"1\": \"b\", \"2\": \"c",
+        ],
+    )
+    fun `a draft in an answer cut off before it gave any is not kept`(engine: String, cut: String) = runTest(AGREED) {
+        answers += 200 to finished(engine, cut, if (engine == "AI") "length" else "max_tokens")
+
+        val result = charging(engine).asked(request("가", "나"))
+
+        result shouldBe
+            TranslationResult.Error("The answer was cut off at its length cap", TranslationResult.ErrorCode.BAD_ANSWER)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["length", "stop"])
+    fun `on a free engine a broken answer's missing lines are asked again one at a time`(finish: String) =
+        runTest(AGREED) {
+            preferences.aiPreset().set(AiPreset.OLLAMA.name)
+            answers += 200 to finished("AI", """{"translations": {"1": "A", "2": "B”, "3": "C”, "4": "D"}""", finish)
+            answers += 200 to chat("""{"translations":["B"]}""")
+            answers += 200 to chat("""{"translations":["C"]}""")
+
+            val (texts, end) = AiEngine(http(), preferences).kept(request("가", "나", "다", "라"))
+
+            (texts to end) shouldBe (listOf("A", "B", "C", "D") to null)
+            sent.size shouldBe 3
+        }
+
+    private fun TestScope.charging(engine: String): TranslationEngine {
+        preferences.aiPreset().set(AiPreset.OPENAI.name)
+        preferences.aiApiKey(AiPreset.OPENAI.name).set("sk")
+        preferences.claudeApiKey().set("ck")
+        return if (engine == "AI") AiEngine(http(), preferences) else ClaudeEngine(http(), preferences)
+    }
+
+    // An answer whose model stopped for [reason], blank for its usual one
+    private fun finished(engine: String, text: String, reason: String) = when {
+        reason.isEmpty() -> if (engine == "AI") chat(text) else claude(text)
+        engine == "AI" -> chat(text).replace("}}]}", """},"finish_reason":"$reason"}]}""")
+        else -> claude(text).replace("end_turn", reason)
+    }
+
+    // The settings' test shows this reason, which says more than the broken JSON the cut left
+    @Test
+    fun `an answer cut off before any line is whole fails as cut off`() = runTest(AGREED) {
+        preferences.aiPreset().set(AiPreset.OPENAI.name)
+        preferences.aiApiKey(AiPreset.OPENAI.name).set("sk")
+        answers += 200 to """{"choices":[{"message":{"content":"{\"tr"},"finish_reason":"length"}]}"""
+
+        val result = AiEngine(http(), preferences).asked(request("가")) as TranslationResult.Error
+
+        (result.code to result.message) shouldBe
+            (TranslationResult.ErrorCode.BAD_ANSWER to "The answer was cut off at its length cap")
     }
 
     // Google Free and a custom service join the texts and read them back by position, so a wrong count says nothing

@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.StoredType
 import reikai.translate.engine.EngineTransport
@@ -18,6 +19,7 @@ import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
+import reikai.translate.engine.TranslationResult.Broken
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.engine.metered
 
@@ -154,10 +156,74 @@ class PaidRequestsTest {
         NETWORK_ERROR(true),
         DECLINED(true),
         UNREADABLE_ON_A_CHARGING_ENGINE(true),
+        LOST_FROM_A_CUT_ANSWER(true),
         CANCELLED(true),
 
         // Its chapter deleted or translated again while the answer was out, so the store refused it
         REFUSED_BY_THE_STORE(true),
+    }
+
+    // Nothing of it is left to ask, so the call goes on as after any other answer
+    @Test
+    fun `a cut-off answer that gave every line does not stop an engine that charges`() = runTest {
+        val engine = Engine(chargesPerUse = true)
+        engine.script += { texts -> TranslationResult.Success(texts.map { "EN $it" }, broken = Broken.CUT_OFF) }
+
+        val asked = PaidRequests().ask(engine, "가", "나")
+
+        (asked.answers.values.toList() to asked.end) shouldBe (listOf("EN 가", "EN 나") to null)
+    }
+
+    @Test
+    fun `a text whose second answer is broken too is not asked a third time, and says the engine failed`() = runTest {
+        val engine = Engine()
+        engine.script += { texts -> TranslationResult.Success(texts.map { null }) }
+        engine.script += { texts -> TranslationResult.Success(texts.map { null }, broken = Broken.MISQUOTED) }
+
+        val asked = PaidRequests().ask(engine, "가")
+
+        (asked.end as Asked.End.Failed).error.code shouldBe ErrorCode.BAD_ANSWER
+        engine.requests.size shouldBe 2
+    }
+
+    // Its whole lines are paid for: kept where they can be, else used, and the tap told, whatever broke the rest
+    @ParameterizedTest(name = "{0} with the phone full {1}: ends {2} after {3} requests")
+    @CsvSource(
+        "CUT_OFF, false, BAD_ANSWER, 1",
+        "CUT_OFF, true, STORAGE_FAILED, 1",
+        "MISQUOTED, false, , 2",
+        "MISQUOTED, true, STORAGE_FAILED, 1",
+    )
+    fun `a broken answer of an engine that charges ends the call by what became of its whole lines`(
+        broken: Broken,
+        full: Boolean,
+        ends: ErrorCode?,
+        requests: Int,
+    ) = runTest {
+        val charging = Engine(chargesPerUse = true)
+        charging.script += { TranslationResult.Success(listOf("EN 가", null), broken = broken) }
+        val engine = object : TranslationEngine by charging {
+            override val batchCount = 2
+        }
+        var told = false
+
+        val asked = withContext(SpendGate({ true }, unstored = { told = true }) { true }) {
+            PaidRequests().ask(
+                engine,
+                "가",
+                "나",
+                "다",
+                store = { answers ->
+                    if (full) throw TranslationFailure("full", ErrorCode.STORAGE_FAILED)
+                    answers.forEach { (ask, answer) -> kept[ask.key] = answer }
+                    true
+                },
+            )
+        }
+
+        asked.answers.entries.first().let { (ask, answer) -> ask.text to answer } shouldBe ("가" to "EN 가")
+        ((asked.end as? Asked.End.Failed)?.error?.code to charging.requests.size) shouldBe (ends to requests)
+        (told to kept["key 가"]) shouldBe (full to "EN 가".takeUnless { full })
     }
 
     // A text is let go as asked only once its answer is kept, so a waiter reads it back; any other end lets the waiter
@@ -166,7 +232,10 @@ class PaidRequestsTest {
     @EnumSource(OwnerEnd::class)
     fun `a waiting call asks a text itself exactly when its owner kept no answer for it`(end: OwnerEnd) = runTest {
         val paid = PaidRequests()
-        val engine = Engine(chargesPerUse = end == OwnerEnd.UNREADABLE_ON_A_CHARGING_ENGINE)
+        val engine = Engine(
+            chargesPerUse =
+            end == OwnerEnd.UNREADABLE_ON_A_CHARGING_ENGINE || end == OwnerEnd.LOST_FROM_A_CUT_ANSWER,
+        )
         val held = CompletableDeferred<Unit>()
         engine.script += { texts ->
             held.await()
@@ -179,6 +248,8 @@ class PaidRequestsTest {
                 OwnerEnd.NETWORK_ERROR -> TranslationResult.Error("down", ErrorCode.NETWORK_ERROR)
                 OwnerEnd.DECLINED -> TranslationResult.Error("no", ErrorCode.DECLINED)
                 OwnerEnd.UNREADABLE_ON_A_CHARGING_ENGINE -> TranslationResult.Error("?", ErrorCode.BAD_ANSWER)
+                OwnerEnd.LOST_FROM_A_CUT_ANSWER ->
+                    TranslationResult.Success(texts.map { null }, broken = Broken.CUT_OFF)
             }
         }
         val owner = async {

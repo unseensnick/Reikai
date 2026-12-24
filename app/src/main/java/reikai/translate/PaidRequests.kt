@@ -23,6 +23,7 @@ import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationHttp
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
+import reikai.translate.engine.TranslationResult.Broken
 import reikai.translate.engine.TranslationResult.ErrorCode
 
 /** One text a request sends, and the key its answer is kept under, which claims it while it is out. */
@@ -199,12 +200,12 @@ class PaidRequests {
         // Others' claims on keys this call needs, waited on once its own are let go
         val theirs = mutableMapOf<Ask, Deferred<Boolean>>()
 
-        // What the first requests left: a text missing or refused, with its answer, and texts no answer could be
-        // matched to, which are asked again alone
+        // What the first requests left: a text missing or refused, with its answer, and texts whose answer could not be
+        // read, which are asked again alone
         val failed = mutableListOf<Pair<Ask, String?>>()
         val unmatched = mutableListOf<Ask>()
 
-        // An answer the re-ask could not match either: the engine failed those texts, though the call went on
+        // An answer the re-ask could not read either: the engine failed those texts, though the call went on
         var unreadable: TranslationResult.Error? = null
 
         suspend fun run(asks: List<Ask>): Asked {
@@ -284,31 +285,40 @@ class PaidRequests {
             }
         }
 
+        // [asks] whose answer could not be read ([error]) go back a text at a time, the free engine's one re-ask; on an
+        // engine that charges the call ends there, but where only quotes broke the answer, which costs no more than any
+        private fun unread(asks: List<Ask>, error: TranslationResult.Error, reask: Boolean, goesOn: Boolean) {
+            when {
+                reask -> unreadable = error
+                Spending.mayAskAgain(engine) -> unmatched += asks
+                !goesOn -> end = Asked.End.Failed(error)
+            }
+        }
+
         private suspend fun read(batch: List<Ask>, result: TranslationResult, reask: Boolean) {
             val texts = (result as? TranslationResult.Success)?.texts?.takeIf { it.size == batch.size }
             if (texts == null) {
                 val error = result as? TranslationResult.Error
                     ?: TranslationResult.Error("The answer holds another number of texts", ErrorCode.BAD_ANSWER)
-                when {
-                    error.code != ErrorCode.BAD_ANSWER -> end = Asked.End.Failed(error)
-                    // An answer no text can be matched to goes back a text at a time, the free engine's one re-ask
-                    !reask && Spending.mayAskAgain(engine) -> unmatched += batch
-                    !reask -> end = Asked.End.Failed(error)
-                    else -> unreadable = error
+                if (error.code == ErrorCode.BAD_ANSWER) {
+                    unread(batch, error, reask, goesOn = false)
+                } else {
+                    end = Asked.End.Failed(error)
                 }
                 return
             }
+            val broken = result.broken
             val landed = LinkedHashMap<Ask, String>()
             batch.zip(texts).forEach { (ask, answer) ->
                 val kept = answer?.let { judge(ask, it) }
                 if (kept != null) {
                     landed[ask] = kept
-                } else {
+                } else if (answer != null || broken == null) {
                     owned[ask.key] = true
                     if (!reask) failed += ask to answer
                 }
             }
-            names += (result as TranslationResult.Success).names
+            names += result.names
             // Kept as it lands, whatever cancels the call meanwhile: a failure, a stop or a cancel after this request
             // costs none of it, and a key is let go as answered only once its answer is kept: one a fence refused (its
             // chapter deleted or translated again meanwhile) is let go unanswered, so a waiter asks rather than read nothing
@@ -324,6 +334,12 @@ class PaidRequests {
                     true
                 }
                 if (kept) landed.keys.forEach { owned[it.key] = true }
+            }
+            val missing = batch.filterIndexed { i, _ -> texts[i] == null }
+            // Nothing storing the lines it gave ends the call whatever the rest of the answer was
+            if (broken != null && missing.isNotEmpty() && end == null) {
+                val error = TranslationResult.Error(broken.message, ErrorCode.BAD_ANSWER)
+                unread(missing, error, reask, goesOn = broken == Broken.MISQUOTED)
             }
         }
 
