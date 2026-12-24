@@ -86,7 +86,7 @@ class LedPageReaderTest {
             override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) =
                 if (prompt == LedPageReader.PROMPT) "お前" else throw offline
         }
-        val check = mockk<ReadingCheck> { every { vote(any(), any(), any(), any(), any()) } returns { 1 } }
+        val check = mockk<ReadingCheck> { every { vote(any(), any(), any(), any(), any()) } returns Vote({ 1 }) }
 
         val checking = reader(engine, checks = true).read(page, found)
         checking.vote(page) { check }
@@ -94,6 +94,27 @@ class LedPageReaderTest {
 
         read.regions.map { it.original } shouldBe listOf("お前")
         read.cutOff?.code shouldBe TranslationResult.ErrorCode.NETWORK_ERROR
+    }
+
+    // Invented text goes only where the phone heard none of it and the engine's second look reads nothing, off any bubble
+    @Test
+    fun `a block neither the phone nor a second look finds text in goes, unless it is in a bubble`() = runTest {
+        suspend fun checked(unheard: Boolean, bubbles: List<Box>, second: String, doubted: Int = 0): List<String> {
+            rows.clear()
+            val check = mockk<ReadingCheck> {
+                every { vote(any(), any(), any(), any(), any()) } returns Vote({ doubted }, unheard)
+            }
+            val checking = reader(Turns("お前", second), checks = true)
+                .read(page, Detection(found.core, found.lines, bubbles))
+            checking.vote(page) { check }
+            return checking.checked(page).regions.map { it.original }
+        }
+        val bubble = listOf(Box(40, 40, 160, 100))
+
+        checked(unheard = true, emptyList(), "") shouldBe emptyList()
+        checked(unheard = true, emptyList(), "I cannot read this") shouldBe listOf("お前")
+        checked(unheard = false, emptyList(), "", doubted = 1) shouldBe listOf("お前")
+        checked(unheard = true, bubble, "") shouldBe listOf("お前")
     }
 
     // The prompt asks for nothing where the box holds no text, so a refusal is off its spec: not kept, asked again at once

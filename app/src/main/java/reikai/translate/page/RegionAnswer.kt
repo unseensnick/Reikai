@@ -54,7 +54,13 @@ fun PageRegion.answeredBy(answer: AcceptedAnswer) = copy(original = answer.origi
  * A reply to a question about one region, read the one way every such reply is: a JSON object whose original and
  * "translation" count only as JSON strings (a JSON null is no answer, never the word "null"), judged into the target.
  */
-class RegionReply private constructor(val original: String, val verdict: RegionAnswer, val accepted: AcceptedAnswer?) {
+class RegionReply private constructor(
+    val original: String,
+    val verdict: RegionAnswer,
+    val accepted: AcceptedAnswer?,
+    /** Blank in both, the reply that says the region holds no text; one in Latin letters alone is [RegionAnswer.NO_TEXT] too. */
+    val isBlank: Boolean,
+) {
     companion object {
         /** [reply] read, null where it holds no object (garbled); [cleaned] tidies the original before it is judged. */
         fun of(reply: String, to: String, originalKey: String = "text", cleaned: (String) -> String = String::trim) =
@@ -65,6 +71,7 @@ class RegionReply private constructor(val original: String, val verdict: RegionA
                     original,
                     RegionAnswer.judge(original, translation, to),
                     AcceptedAnswer.of(original, translation, to),
+                    isBlank = original.isBlank() && translation.isEmpty(),
                 )
             }
     }

@@ -52,8 +52,8 @@ internal class LedPageReader(
             if (MissedText.isLettering(text)) block to MissedText.oneLine(text) else null
         }
         val second = SecondReadings(engine)
-        suspend fun pageOf(doubts: List<(String) -> Int>?, image: PageImage) = PageRead(
-            regionsOf(texts, doubts, second, image, w, h) + unread,
+        suspend fun pageOf(doubts: List<Vote>?, image: PageImage) = PageRead(
+            regionsOf(texts, doubts, second, image, w, h) { ReadingCheck.isOnArt(it, blocks, found.bubbles) } + unread,
             found.core,
             cutOff = second.cutOff,
             refused = refused,
@@ -63,7 +63,7 @@ internal class LedPageReader(
         return object : Checking {
             override val read = unchecked
             override val votes = true
-            private var doubts: List<(String) -> Int>? = null
+            private var doubts: List<Vote>? = null
 
             // Every vote on the phone first, then the re-reads with the phone let go; a vote reads only the page
             override fun vote(raster: Raster, check: () -> ReadingCheck?) {
@@ -79,20 +79,25 @@ internal class LedPageReader(
 
     private suspend fun regionsOf(
         texts: List<Pair<TextBlock, String>>,
-        votes: List<(String) -> Int>?,
+        votes: List<Vote>?,
         engine: SecondReadings,
         image: PageImage,
         w: Int,
         h: Int,
+        isOnArt: (Box) -> Boolean,
     ): List<PageRegion> {
         var doubted = 0
-        val regions = texts.mapIndexed { i, (block, text) ->
-            val doubting = votes?.get(i)?.takeIf { it(text) > 0 }
-            if (doubting != null) doubted++
-            val again = doubting?.let { v ->
-                ReadingCheck.transcribe(engine, image, block.box)?.takeIf { ReadingCheck.better(it, text, v) }
+        val regions = texts.mapIndexedNotNull { i, (block, text) ->
+            var original = text
+            votes?.get(i)?.let { vote ->
+                val unheard = vote.isUnheard && isOnArt(block.box)
+                if (vote(text) == 0 && !unheard) return@let
+                doubted++
+                val look = ReadingCheck.transcribe(engine, image, block.box)
+                if (look?.isEmpty == true && unheard) return@mapIndexedNotNull null
+                original = look?.answer?.takeIf { ReadingCheck.better(it, text, vote) } ?: text
             }
-            PageRegion(block.box.onPage(w, h), original = again ?: text, lettering = "", letterBox = null)
+            PageRegion(block.box.onPage(w, h), original, lettering = "", letterBox = null)
         }
         if (votes != null) ReadingCheck.logged(votes.size, doubted)
         return regions

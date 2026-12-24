@@ -23,16 +23,16 @@ internal class VisionPageReader(
     /** Check readings, on only for a raw page. */
     private val checks: Boolean,
     /** The series' names a raw page's read is told and learns, as [PageReader] takes them. */
-    private val terms: List<Pair<String, String>>,
-    private val learn: (suspend (List<LearnedName>, Int) -> Unit)?,
+    private val names: PageNames,
+    private val learn: (suspend (List<LearnedName>, List<String>) -> Unit)?,
     /** The user's own instructions for the translations, as [PageReader] takes them. */
     private val instructions: String = "",
 ) : DetectedReading {
 
     override suspend fun read(page: Raster, found: Detection): Checking {
         val image = RasterPageImage(page)
-        val blocks = PageTextBlocks { TextBlocks.of(page.gray(), found.lines, found.bubbles, page.width, page.height) }
-        val reader = PageReader(engine, { found.lines }, blocks, terms, learn, to, instructions, found.bubbles)
+        val blocks by lazy { TextBlocks.of(page.gray(), found.lines, found.bubbles, page.width, page.height) }
+        val reader = PageReader(engine, { found.lines }, { blocks }, names, learn, to, instructions, found.bubbles)
         val regions = reader.read(image, mode, from, target)
         val second = reader.second
         val read = PageRead(regions, found.core, cutOff = second.cutOff, refused = second.refused)
@@ -41,7 +41,7 @@ internal class VisionPageReader(
         return object : Checking {
             override val read = read
             override val votes = true
-            private var doubts: Map<Box, (String) -> Int>? = null
+            private var doubts: Map<Box, Vote>? = null
 
             // Every vote on the phone first, then the re-reads with the phone let go; a vote reads only the page
             override fun vote(raster: Raster, check: () -> ReadingCheck?) {
@@ -59,8 +59,14 @@ internal class VisionPageReader(
             override suspend fun checked(raster: Raster): PageRead {
                 val votes = doubts ?: return read
                 val image = RasterPageImage(raster)
-                val checked = ReadingCheck.checkedRegions(regions, raster.width, raster.height, votes::getValue) {
-                    ReadingCheck.retranslate(second, image, it, target, to, terms, instructions)
+                val checked = ReadingCheck.checkedRegions(
+                    regions,
+                    raster.width,
+                    raster.height,
+                    votes::getValue,
+                    isOnArt = { ReadingCheck.isOnArt(it, blocks, found.bubbles) },
+                ) { box, first ->
+                    ReadingCheck.retranslate(second, image, box, target, to, names.ofBox(first), instructions)
                 }
                 return PageRead(checked, read.core, cutOff = second.cutOff, refused = second.refused)
             }

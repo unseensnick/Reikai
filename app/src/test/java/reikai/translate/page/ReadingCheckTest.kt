@@ -22,6 +22,8 @@ import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.Paper
+import reikai.translate.page.image.TextBlock
 import java.io.File
 
 class ReadingCheckTest {
@@ -65,12 +67,13 @@ class ReadingCheckTest {
                 listOf(doubted, missed, noBetter, trusted, untranslated),
                 Page.width,
                 Page.height,
-                vote = { { text -> suspects[text] ?: 0 } },
-            ) { box ->
+                vote = { Vote({ text -> suspects[text] ?: 0 }) },
+                isOnArt = { true },
+            ) { box, _ ->
                 reread += box.top
                 when (box.top) {
-                    40 -> AcceptedAnswer.of("サーファー", "Surfer", "en")
-                    200 -> AcceptedAnswer.of("くやーっ!", "Kuya-!", "en")
+                    40 -> look("サーファー", "Surfer")
+                    200 -> look("くやーっ!", "Kuya-!")
                     else -> null
                 }
             }
@@ -84,6 +87,80 @@ class ReadingCheckTest {
             )
             reread shouldBe listOf(40, 120, 200)
         }
+
+    private fun look(original: String, translation: String) =
+        SecondLook(AcceptedAnswer.of(original, translation, "en"), isEmpty = false)
+
+    // Test Pages JA page 4: a line lettered on a drawn pig's head, which the second look answers as no text. Only that
+    // answer, over the art, of a reading neither recogniser heard, drops it; a failed look or any words leave it
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "both find no text on the art | true | 0 | true | {\"original\": \"\", \"translation\": \"\"} | true | ''",
+            "doubted as well | true | 1 | true | {\"original\": \"\", \"translation\": \"\"} | true | ''",
+            "in a bubble | true | 1 | false | {\"original\": \"\", \"translation\": \"\"} | true | Cipher",
+            "in a bubble and undoubted | true | 0 | false | {\"original\": \"\", \"translation\": \"\"} | false | Cipher",
+            "a character of it heard | false | 1 | true | {\"original\": \"\", \"translation\": \"\"} | true | Cipher",
+            "heard and undoubted | false | 0 | true | {\"original\": \"\", \"translation\": \"\"} | false | Cipher",
+            "the look fails | true | 1 | true | | true | Cipher",
+            "the look is garbled | true | 1 | true | no text | true | Cipher",
+            "the look reads Latin letters | true | 1 | true | {\"original\": \"SAKU\", \"translation\": \"\"} | true | Cipher",
+            "a sound without its text | true | 1 | true | {\"original\": \"\", \"translation\": \"Boom\"} | true | Cipher",
+        ],
+    )
+    fun `invented text goes only where the vote and the second look both find none over the art`(
+        case: String,
+        unheard: Boolean,
+        doubts: Int,
+        onArt: Boolean,
+        answer: String?,
+        askedAgain: Boolean,
+        lettered: String?,
+    ) = runTest {
+        var asked = false
+
+        val checked = ReadingCheck.checkedRegions(
+            listOf(region(0.1f, "サイファー", "Cipher")),
+            Page.width,
+            Page.height,
+            vote = { Vote({ doubts }, unheard) },
+            isOnArt = { onArt },
+        ) { box, _ ->
+            asked = true
+            retranslated(Engine(answer).questions(), box)
+        }
+
+        checked.joinToString { it.lettering } shouldBe lettered.orEmpty()
+        asked shouldBe askedAgain
+    }
+
+    @Test
+    fun `a second look that finds no text is kept, so Retry does not pay for it again`() = runTest {
+        val rows = mutableMapOf<String, String>()
+        val engine = Turns("", "東京駅")
+
+        val read = listOf(1, 2).map {
+            ReadingCheck.transcribe(SecondReadings(gated(engine, rows)), Page, Box(40, 40, 120, 80))
+        }
+
+        read.map { it?.isEmpty } shouldBe listOf(true, true)
+        engine.asked shouldBe 1
+    }
+
+    // A bubble the detector found, a balloon it missed, and text on the page's own paper or the art
+    @Test
+    fun `a box meeting a bubble or a balloon is not over the art`() {
+        val box = Box(40, 40, 120, 80)
+        val away = Box(200, 200, 300, 300)
+        fun on(isBalloon: Boolean, paper: Box) = TextBlock(box, listOf(box), paper = Paper(paper, isBalloon))
+
+        ReadingCheck.isOnArt(box, emptyList(), listOf(away)) shouldBe true
+        ReadingCheck.isOnArt(box, emptyList(), listOf(Box(100, 60, 300, 300))) shouldBe false
+        ReadingCheck.isOnArt(box, listOf(on(isBalloon = true, box)), emptyList()) shouldBe false
+        ReadingCheck.isOnArt(box, listOf(on(isBalloon = true, away)), emptyList()) shouldBe true
+        ReadingCheck.isOnArt(box, listOf(on(isBalloon = false, box)), emptyList()) shouldBe true
+    }
 
     @ParameterizedTest(name = "{0}")
     @CsvSource(
@@ -103,7 +180,7 @@ class ReadingCheckTest {
     ) = runTest {
         val again = retranslated(Engine(answer).questions(), Box(40, 40, 120, 80))
 
-        again?.let { "${it.original}=${it.translation}" }.orEmpty() shouldBe read.orEmpty()
+        again?.answer?.let { "${it.original}=${it.translation}" }.orEmpty() shouldBe read.orEmpty()
     }
 
     // Only the network's failure passes by itself: a page left unfinished for any other could be so for good over an
@@ -163,8 +240,9 @@ class ReadingCheckTest {
             regions,
             Page.width,
             Page.height,
-            vote = { { text -> if (text == "サイファー") 1 else 0 } },
-        ) { ReadingCheck.retranslate(asked, page, it, "English", "en", emptyList()) }.map { it.lettering }
+            vote = { Vote({ text -> if (text == "サイファー") 1 else 0 }) },
+            isOnArt = { true },
+        ) { box, _ -> ReadingCheck.retranslate(asked, page, box, "English", "en", emptyList()) }.map { it.lettering }
 
         val first = SecondReadings(gated(engine, rows))
         checked(first) shouldBe listOf("Surfer", "Cipher")
@@ -257,7 +335,7 @@ class ReadingCheckTest {
                 SecondReadings(Engine(answer).questions()),
                 Page,
                 Box(40, 40, 120, 80),
-            ).orEmpty() shouldBe
+            )?.answer.orEmpty() shouldBe
                 read.orEmpty()
         }
 
@@ -331,8 +409,9 @@ class ReadingCheckTest {
             listOf(doubted),
             Page.width,
             Page.height,
-            vote = { { text -> if (text == "サイファー") 1 else 0 } },
-        ) { retranslated(Engine(answer).questions(), it) }
+            vote = { Vote({ text -> if (text == "サイファー") 1 else 0 }) },
+            isOnArt = { true },
+        ) { box, _ -> retranslated(Engine(answer).questions(), box) }
 
         checked shouldBe listOf(doubted)
     }
@@ -353,7 +432,7 @@ class ReadingCheckTest {
 
         val read = listOf(1, 2).map { retranslated(gated(engine, rows), Box(40, 40, 120, 80)) }
 
-        read.map { it?.let { a -> "${a.original}=${a.translation}" } } shouldBe
+        read.map { it?.answer?.let { a -> "${a.original}=${a.translation}" } } shouldBe
             listOf(null, "東京駅=Tokyo Station")
     }
 
@@ -367,6 +446,6 @@ class ReadingCheckTest {
             gated(engine, rows).let { ReadingCheck.transcribe(SecondReadings(it), Page, Box(40, 40, 120, 80)) }
         }
 
-        read shouldBe listOf(null, "東京駅")
+        read.map { it?.answer } shouldBe listOf(null, "東京駅")
     }
 }

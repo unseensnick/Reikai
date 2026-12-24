@@ -1053,13 +1053,14 @@ class ChapterTranslator(
  * The names an engine met in [sent] texts, learned into [series]' glossary, insert-if-absent so a user's own entry and
  * an earlier learned one are never changed. None that is a spelling [terms] swapped in, which would come back as a
  * name of its own and shadow the entry, and none at all where more came back than [sent] texts could hold, a model
- * listing everything it saw.
+ * listing everything it saw. Of the rest, only those [holds] takes.
  */
 internal suspend fun GlossaryRepository.learnFound(
     series: EntryId,
     terms: List<GlossaryTerm>,
     found: List<LearnedName>,
     sent: Int,
+    holds: (LearnedName) -> Boolean = { true },
 ) {
     val names = found.filter { name -> terms.none { it.target == name.source } }
     if (names.isEmpty() || names.size > maxOf(MAX_NAMES, sent)) return
@@ -1068,7 +1069,7 @@ internal suspend fun GlossaryRepository.learnFound(
         learn(
             series.storedType,
             series.rawId,
-            names.map {
+            names.filter(holds).map {
                 GlossaryTerm(it.source, it.target, it.kind, learned = true)
             },
         )

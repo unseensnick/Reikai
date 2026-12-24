@@ -162,6 +162,7 @@ class UnfinishedPageTest {
     private val pageAnswers = ArrayDeque<String>()
 
     private val engine = Engine()
+    private val glossary = FakeGlossaryRepository()
     private val chapter = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
     private val cache = MemoryTranslationCache()
     private var refuses = emptySet<Refused>()
@@ -253,7 +254,8 @@ class UnfinishedPageTest {
         virtualDispatchers()
         mockkObject(ReadingCheck.Companion)
         every { ReadingCheck.opened(any(), any()) } returns mockk {
-            every { vote(any(), any(), any(), any(), any()) } returns { if (it.startsWith("あ")) 1 else 0 }
+            every { vote(any(), any(), any(), any(), any()) } returns
+                Vote({ if (it.startsWith("あ")) 1 else 0 })
         }
         mockkObject(LetterPainter.Companion)
         every { LetterPainter.bundled(any()) } returns LetterPainter(Typeface.DEFAULT)
@@ -303,7 +305,7 @@ class UnfinishedPageTest {
         mockk { every { fileOf(any()) } returns File("unused") },
         mockk(),
         storage,
-        mockk(),
+        glossary,
         paid,
     )
 
@@ -318,6 +320,7 @@ class UnfinishedPageTest {
         reader = engine,
         readKey = "engine",
         checks = true,
+        learnNames = true,
     )
 
     private fun TestScope.runs(paid: PaidRequests) = TranslationRun(
@@ -381,6 +384,18 @@ class UnfinishedPageTest {
     private suspend fun isFinished() = storage.finished(listOf(chapter), "en")!!.isNotEmpty()
 
     private suspend fun held() = storage.session().previousPage(chapter, "en", 0, "k", null).keptBytes()?.toList()
+
+    // A model hands whole balloons back as names, and one learned would be told to every later page
+    @Test
+    fun `a page teaches the glossary its names and not its balloons`() = runTest {
+        pageAnswer = pageAnswer.dropLast(1) + """, "names": [""" +
+            """{"source": "いうえ", "target": "Iue", "kind": "character"}, """ +
+            """{"source": "あやゆよわ", "target": "Two", "kind": "phrase"}]}"""
+
+        val _ = run()
+
+        glossary.terms(StoredType.MANGA, 1).map { it.source } shouldBe listOf("いうえ")
+    }
 
     // What the page was paid for is on screen from its first run on: through a restart, for a chapter nobody agreed to pay
     // for again, and until the one question cut off is answered
