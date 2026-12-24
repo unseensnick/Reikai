@@ -66,6 +66,8 @@ class AskedChaptersTest {
     @CsvSource(
         "the reader, nobody, Claude, false",
         "the reader, nobody, , true",
+        "both, nobody, Claude, false",
+        "both, nobody, , true",
         "the reader, the reader, Claude, true",
         "the reader, the queue, Claude, true",
         "the queue, nobody, Claude, false",
@@ -84,9 +86,9 @@ class AskedChaptersTest {
         val chapters = AskedChapters(StoredType.MANGA, queued) { Payees("Claude") }
         val following = launch { chapters.queuedAsks.collect {} }
         fun ask(by: String) {
+            if (by == "both" || by == "the reader") chapters.ask(7)
             when (by) {
-                "the reader" -> chapters.ask(7)
-                "the queue" -> queued.value = mapOf(ChapterKey(StoredType.MANGA, 7) to Payees("Claude"))
+                "both", "the queue" -> queued.value = mapOf(ChapterKey(StoredType.MANGA, 7) to Payees("Claude"))
                 "the queue on Claude + DeepL" ->
                     queued.value = mapOf(ChapterKey(StoredType.MANGA, 7) to Payees("Claude + DeepL"))
             }
@@ -94,7 +96,8 @@ class AskedChaptersTest {
         runCurrent()
         ask(first)
         runCurrent()
-        (chapters.consent(7, Payees("Claude")) as Consent.Agreed).tap!!.unstored = true
+        generateSequence { chapters.consent(7, Payees("Claude")) as? Consent.Agreed }
+            .forEach { it.tap!!.unstored = true }
 
         // Queued again once the queue is done with it
         if (then == first) queued.value = emptyMap()

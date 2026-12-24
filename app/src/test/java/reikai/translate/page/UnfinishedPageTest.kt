@@ -558,14 +558,15 @@ class UnfinishedPageTest {
     // It does not say how full it is
     @Test
     fun `an unfinished page kept by an older version is shown, and gives way to any reading`() = runTest {
-        val old = storage.session()
-            .writeUnfinishedPage(chapter, "en", 0, "k", storage.planStamp(), "decision", image)
-        old shouldBe PageWrite.KEPT
+        // Whatever byte it happens to end with
+        val old = image + 100
+        storage.session().writeUnfinishedPage(chapter, "en", 0, "k", storage.planStamp(), "decision", old) shouldBe
+            PageWrite.KEPT
         readsPoorer()
 
         run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
 
-        shownUnfinished.first() shouldBe image.toList()
+        shownUnfinished.first() shouldBe old.toList()
         shownUnfinished.size shouldBe 2
         held() shouldBe shownUnfinished.last()
     }

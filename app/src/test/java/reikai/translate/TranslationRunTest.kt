@@ -691,6 +691,22 @@ class TranslationRunTest {
         engine.requests.size shouldBe afterTap
     }
 
+    // Text asked for and not stored, or a part's apply, whose shorter lines are asked for as it is drawn
+    @ParameterizedTest(name = "text not stored {0}, applied as {1}: the tap pays for no other run {2}")
+    @CsvSource("true, DECLINED, true", "false, STORAGE_FAILED, true", "false, DECLINED, false", "false, , false")
+    fun `a tap is told whatever of its run nothing could store`(full: Boolean, applied: ErrorCode?, told: Boolean) =
+        runTest {
+            engine.chargesPerUse = true
+            cache.full = full
+            val tap = Tap()
+            val caller = TranslationCaller(Consent.Agreed(tap) { Payees(Spending.payee(engine)) }) { true }
+            val failures = applied?.let { mapOf("a" to it) }.orEmpty()
+
+            val _ = runs().run(Subject(listOf("a"), applyFailures = failures), caller)
+
+            tap.unstored shouldBe told
+        }
+
     // A run whose plan names a backup joins the part a run without one started, and its backup fills what that left
     @Test
     fun `a run planned with a backup joins a part in flight planned without one, and its backup fills the part`() =

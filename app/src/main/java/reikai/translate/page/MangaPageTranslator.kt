@@ -639,7 +639,7 @@ class MangaPageTranslator(
         )
     }
 
-    // [read] with [part]'s seams' [crossing] regions placed on it, a seam that has none to give left unread
+    // [read] with [part]'s seams' [crossing] regions placed on it, or failed where its run ended before a seam was kept
     private fun withSeams(
         part: MangaPart,
         read: PartRead<PageRead>,
@@ -648,8 +648,8 @@ class MangaPageTranslator(
         if (read !is PartRead.Ok || part.seams.isEmpty()) return read
         val placed = part.seams.flatMap { seam ->
             val (line, height) = bandOf(part, seam)
-            val regions = crossing[seam.record]?.regions ?: listOf(Seams.unread(height, line))
-            regions.map { Seams.onPage(it, height, line, part.height, above = seam.atFoot) }
+            val regions = crossing[seam.record] ?: return PartRead.Failed(null)
+            regions.regions.map { Seams.onPage(it, height, line, part.height, above = seam.atFoot) }
         }
         val own = Seams.own(read.read.regions + placed, part.seams.map { it.atFoot })
         val unkept = part.seams.mapNotNull { seam -> crossing[seam.record]?.unkept?.let { seam.record to it } }

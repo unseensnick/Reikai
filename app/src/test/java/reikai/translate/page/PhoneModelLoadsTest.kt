@@ -497,6 +497,8 @@ class PhoneModelLoadsTest {
             results.map { if (it is PartResult.Partial) it.copy(answers = emptyMap()) else it } shouldBe
                 List(3) { ends }
             unfinished shouldBe listOf(0, 1, 2)
+            // The pages alone, as nothing on their seams is drawn
+            shortens.size shouldBe 3
             (records.size to files.size) shouldBe (0 to 0)
         }
     }
