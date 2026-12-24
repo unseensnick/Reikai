@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.track
 import android.content.Context
 import androidx.annotation.CallSuper
 import eu.kanade.domain.track.interactor.AddTracks
+import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.domain.track.model.toDomainTrack
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.tachiyomi.data.database.models.Track
@@ -24,6 +25,7 @@ import reikai.domain.track.pushTrackEdit
 import reikai.presentation.track.trackerErrorMessage
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.domain.track.model.Track as DomainTrack
 
@@ -39,6 +41,7 @@ abstract class BaseTracker(
     private val context: Context = dependencies.context
     private val addTracks: AddTracks by dependencies.addTracks
     private val upsertTrack: UpsertTrack by dependencies.upsertTrack
+    private val getTracks: GetTracks by dependencies.getTracks // RK
 
     override val client: OkHttpClient
         get() = networkService.client
@@ -148,39 +151,30 @@ abstract class BaseTracker(
     }
 
     override suspend fun setRemoteStatus(track: Track, status: Long) {
-        // RK --> field transition shared with the novel writer, so novels inherit upstream changes
-        TrackFieldMutations.applyStatus(this, track, status)
-        // RK <--
-        updateRemote(track)
+        // RK: field transition shared with the novel writer, so novels inherit upstream changes
+        updateRemote(track) { TrackFieldMutations.applyStatus(this, it, status) }
     }
 
     override suspend fun setRemoteLastChapterRead(track: Track, chapterNumber: Int) {
-        // RK --> field transition shared with the novel writer, so novels inherit upstream changes
-        TrackFieldMutations.applyLastChapterRead(this, track, chapterNumber)
-        // RK <--
-        updateRemote(track)
+        // RK: field transition shared with the novel writer, so novels inherit upstream changes
+        updateRemote(track) { TrackFieldMutations.applyLastChapterRead(this, it, chapterNumber) }
     }
 
     override suspend fun setRemoteScore(track: Track, scoreString: String) {
-        // RK --> field transition shared with the novel writer, so novels inherit upstream changes
-        TrackFieldMutations.applyScore(this, track, scoreString)
-        // RK <--
-        updateRemote(track)
+        // RK: field transition shared with the novel writer, so novels inherit upstream changes
+        updateRemote(track) { TrackFieldMutations.applyScore(this, it, scoreString) }
     }
 
     override suspend fun setRemoteStartDate(track: Track, epochMillis: Long) {
-        track.started_reading_date = epochMillis
-        updateRemote(track)
+        updateRemote(track) { it.started_reading_date = epochMillis } // RK
     }
 
     override suspend fun setRemoteFinishDate(track: Track, epochMillis: Long) {
-        track.finished_reading_date = epochMillis
-        updateRemote(track)
+        updateRemote(track) { it.finished_reading_date = epochMillis } // RK
     }
 
     override suspend fun setRemotePrivate(track: Track, private: Boolean) {
-        track.private = private
-        updateRemote(track)
+        updateRemote(track) { it.private = private } // RK
     }
 
     // RK --> throwing default; supported trackers override to autofill entry metadata.
@@ -190,12 +184,14 @@ abstract class BaseTracker(
     // RK <--
 
     // RK --> the push both content types' edits share (pushTrackEdit): it keeps a server binding nobody has
-    // started from its 0 and toasts a failure in the tracker's words; this side persists to manga_track
-    private suspend fun updateRemote(track: Track) = pushTrackEdit(context, track) { pushed ->
-        pushed.toDomainTrack(idRequired = false)?.let {
-            upsertTrack.await(it)
-        }
-    }
+    // started from its 0 and toasts a failure in the tracker's words; this side reads and persists manga_track
+    private suspend fun updateRemote(track: Track, edit: (Track) -> Unit) = pushTrackEdit(
+        context,
+        track,
+        reread = { getTracks.awaitOne(it)?.toDbTrack() },
+        persist = { pushed -> pushed.toDomainTrack(idRequired = false)?.let { upsertTrack.await(it) } },
+        edit = edit,
+    )
     // RK <--
 }
 

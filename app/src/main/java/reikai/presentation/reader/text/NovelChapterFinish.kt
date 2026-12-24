@@ -59,16 +59,24 @@ class NovelChapterFinish(
         trimBehind: suspend () -> Unit,
     ) {
         if (!completion.claim(chapter.id)) return
-        val duplicates = chapterRepo.duplicatesOfFinished(
-            chapter,
-            memberIds,
-            stitch,
-            libraryPreferences,
-            incognito,
-            copyMarks.loadedMarks(StoredType.NOVELS),
-        )
-        // Without "delete after marked as read", as in Mihon's reader: the trim behind is the reader's rule.
-        val _ = setNovelReadStatus.awaitFinishedInReader(listOf(chapter) + duplicates)
+        var marked = false
+        try {
+            val duplicates = chapterRepo.duplicatesOfFinished(
+                chapter,
+                memberIds,
+                stitch,
+                libraryPreferences,
+                incognito,
+                copyMarks.loadedMarks(StoredType.NOVELS),
+            )
+            // Without "delete after marked as read", as in Mihon's reader: the trim behind is the reader's rule.
+            marked = setNovelReadStatus.awaitFinishedInReader(listOf(chapter) + duplicates) !is
+                SetNovelReadStatus.Result.InternalError
+        } finally {
+            // Still unread here, so the next report of the end may finish it, and no tracker is told of it
+            if (!marked) completion.release(listOf(chapter.id))
+        }
+        if (!marked) return
         // Launched, as manga's is: a finish runs under the reader's write lock, which crossings share.
         // A sibling's copy (a source chip, a History resume) sends the trunk's number.
         if (trackPreferences.autoUpdateTrack.get()) {

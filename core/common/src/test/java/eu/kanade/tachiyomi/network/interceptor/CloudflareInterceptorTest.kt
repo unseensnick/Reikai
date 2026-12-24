@@ -8,6 +8,7 @@ import androidx.webkit.WebViewFeature
 import eu.kanade.tachiyomi.network.AndroidCookieJar
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.util.system.WebViewUtil
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -37,6 +38,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -59,6 +61,7 @@ class CloudflareInterceptorTest {
     private val solves = AtomicInteger()
     private val missedMeeting = AtomicBoolean(false)
     private val strandedCaller = AtomicBoolean(false)
+    private val clearedAt = CopyOnWriteArrayList<HttpUrl>()
     private lateinit var interceptor: CloudflareInterceptor
 
     @BeforeEach
@@ -77,6 +80,7 @@ class CloudflareInterceptorTest {
             listOfNotNull(clearance?.let { Cookie.Builder().name("cf_clearance").value(it).domain(url.host).build() })
         }
         every { jar.remove(any(), any(), any()) } answers {
+            clearedAt += firstArg<HttpUrl>()
             clearance = null
             1
         }
@@ -653,6 +657,20 @@ class CloudflareInterceptorTest {
         val _ = runAll(4) { interceptor.intercept(chain("https://mirror.example/page/$it", redirecting)).close() }
 
         solves.get() shouldBe 1
+    }
+
+    /** The clearance is a Secure cookie, which an http address of the same host never sees. */
+    @Test
+    fun `a challenge reached by a redirect to https clears the clearance held there`() {
+        val upgrading = { request: Request -> server(request.newBuilder().url("https://site.example/page").build()) }
+        every { interceptor["resolveWithWebView"](any<Request>(), any<HttpUrl>(), any<String>()) } answers {
+            clearance = "solved"
+            Unit
+        }
+
+        interceptor.intercept(chain("http://site.example/page", upgrading)).close()
+
+        clearedAt.map { it.scheme } shouldContain "https"
     }
 
     @Test

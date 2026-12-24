@@ -1,5 +1,6 @@
 package reikai.domain.track
 
+import android.content.Context
 import eu.kanade.domain.track.interactor.TrackChapter
 import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.data.track.BaseTracker
@@ -9,7 +10,6 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -19,6 +19,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.novel.model.NovelTrack
 import reikai.domain.novel.track.NovelDelayedTrackingStore
 import reikai.domain.novel.track.TrackNovelChapter
+import reikai.novel.download.FakeSharedPreferences
 import tachiyomi.domain.track.model.Track
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
@@ -33,8 +34,8 @@ class ChapterPushConformanceTest {
             override fun push(h: Harness): suspend () -> ChapterPushOutcome {
                 val interactor = TrackChapter(
                     getTracks = mockk {
-                        coEvery { groupIds(any()) } returns listOf(ENTRY_ID)
                         coEvery { await(ENTRY_ID) } returns listOf(mangaTrack())
+                        coEvery { awaitOne(TRACK_ID) } returns mangaTrack()
                     },
                     trackerManager = h.trackerManager,
                     upsertTrack = mockk(relaxed = true),
@@ -46,23 +47,21 @@ class ChapterPushConformanceTest {
             override fun retry(h: Harness): suspend () -> ChapterPushOutcome {
                 val interactor = TrackChapter(
                     getTracks = mockk {
-                        coEvery { groupIds(any()) } returns listOf(ENTRY_ID)
-
                         coEvery { await(ENTRY_ID) } returns listOf(mangaTrack(), mangaTrack().copy(id = OTHER_TRACK_ID))
+                        coEvery { awaitOne(TRACK_ID) } returns mangaTrack()
                     },
                     trackerManager = h.trackerManager,
                     upsertTrack = mockk(relaxed = true),
                     delayedTrackingStore = h.mangaStore,
                 )
-                return { interactor.retry(mockk(), mangaTrack(), CHAPTER) }
+                return { interactor.retry(mangaTrack()) }
             }
 
             override fun savingPush(h: Harness): suspend () -> ChapterPushOutcome {
                 val interactor = TrackChapter(
                     getTracks = mockk {
-                        coEvery { groupIds(any()) } returns listOf(ENTRY_ID)
-
                         coEvery { await(ENTRY_ID) } answers { listOf(mangaTrack().copy(lastChapterRead = h.saved)) }
+                        coEvery { awaitOne(TRACK_ID) } answers { mangaTrack().copy(lastChapterRead = h.saved) }
                     },
                     trackerManager = h.trackerManager,
                     upsertTrack = mockk {
@@ -78,8 +77,8 @@ class ChapterPushConformanceTest {
                 val sibling = mangaTrack().copy(mangaId = SIBLING_ID)
                 val interactor = TrackChapter(
                     getTracks = mockk {
-                        coEvery { groupIds(any()) } returns listOf(ENTRY_ID, SIBLING_ID)
                         coEvery { await(ENTRY_ID) } returns listOf(sibling)
+                        coEvery { awaitOne(TRACK_ID) } returns sibling
                     },
                     trackerManager = h.trackerManager,
                     upsertTrack = mockk(relaxed = true),
@@ -87,7 +86,7 @@ class ChapterPushConformanceTest {
                 )
                 return listOf(
                     { interactor.await(mockk(), ENTRY_ID, CHAPTER, setupJobOnFailure = false) },
-                    { interactor.retry(mockk(), sibling, CHAPTER) },
+                    { interactor.retry(sibling) },
                 )
             }
 
@@ -97,8 +96,8 @@ class ChapterPushConformanceTest {
             override fun push(h: Harness): suspend () -> ChapterPushOutcome {
                 val interactor = TrackNovelChapter(
                     getNovelTracks = mockk {
-                        coEvery { groupIds(any()) } returns listOf(ENTRY_ID)
                         coEvery { awaitGroup(ENTRY_ID) } returns listOf(novelTrack())
+                        coEvery { awaitOne(TRACK_ID) } returns novelTrack()
                     },
                     trackerManager = h.trackerManager,
                     upsertNovelTrack = mockk(relaxed = true),
@@ -110,25 +109,23 @@ class ChapterPushConformanceTest {
             override fun retry(h: Harness): suspend () -> ChapterPushOutcome {
                 val interactor = TrackNovelChapter(
                     getNovelTracks = mockk {
-                        coEvery { groupIds(any()) } returns listOf(ENTRY_ID)
-
                         coEvery { awaitGroup(ENTRY_ID) } returns
                             listOf(novelTrack(), novelTrack().copy(id = OTHER_TRACK_ID))
+                        coEvery { awaitOne(TRACK_ID) } returns novelTrack()
                     },
                     trackerManager = h.trackerManager,
                     upsertNovelTrack = mockk(relaxed = true),
                     delayedTrackingStore = h.novelStore,
                 )
-                return { interactor.retry(mockk(), novelTrack(), CHAPTER) }
+                return { interactor.retry(novelTrack()) }
             }
 
             override fun savingPush(h: Harness): suspend () -> ChapterPushOutcome {
                 val interactor = TrackNovelChapter(
                     getNovelTracks = mockk {
-                        coEvery { groupIds(any()) } returns listOf(ENTRY_ID)
-
                         coEvery { awaitGroup(ENTRY_ID) } answers
                             { listOf(novelTrack().copy(lastChapterRead = h.saved)) }
+                        coEvery { awaitOne(TRACK_ID) } answers { novelTrack().copy(lastChapterRead = h.saved) }
                     },
                     trackerManager = h.trackerManager,
                     upsertNovelTrack = mockk {
@@ -146,8 +143,8 @@ class ChapterPushConformanceTest {
                 val sibling = novelTrack().copy(novelId = SIBLING_ID)
                 val interactor = TrackNovelChapter(
                     getNovelTracks = mockk {
-                        coEvery { groupIds(any()) } returns listOf(ENTRY_ID, SIBLING_ID)
                         coEvery { awaitGroup(ENTRY_ID) } returns listOf(sibling)
+                        coEvery { awaitOne(TRACK_ID) } returns sibling
                     },
                     trackerManager = h.trackerManager,
                     upsertNovelTrack = mockk(relaxed = true),
@@ -155,7 +152,7 @@ class ChapterPushConformanceTest {
                 )
                 return listOf(
                     { interactor.await(mockk(), ENTRY_ID, CHAPTER, setupJobOnFailure = false) },
-                    { interactor.retry(mockk(), sibling, CHAPTER) },
+                    { interactor.retry(sibling) },
                 )
             }
 
@@ -195,8 +192,8 @@ class ChapterPushConformanceTest {
             }
         }
         val trackerManager = mockk<TrackerManager> { every { get(TRACKER_ID) } returns tracker }
-        val mangaStore = mockk<DelayedTrackingStore>(relaxed = true)
-        val novelStore = mockk<NovelDelayedTrackingStore>(relaxed = true)
+        val mangaStore = DelayedTrackingStore(queueContext())
+        val novelStore = NovelDelayedTrackingStore(queueContext())
     }
 
     @ParameterizedTest
@@ -214,7 +211,7 @@ class ChapterPushConformanceTest {
 
         val _ = type.push(h)()
 
-        verify { type.store(h).add(TRACK_ID, CHAPTER) }
+        type.store(h).waiting(TRACK_ID) shouldBe CHAPTER
     }
 
     @ParameterizedTest
@@ -230,10 +227,11 @@ class ChapterPushConformanceTest {
     @EnumSource(Type::class)
     fun `a push that lands clears its queued retry`(type: Type) = runTest {
         val h = Harness(failure = null)
+        type.store(h).add(TRACK_ID, CHAPTER)
 
         val _ = type.push(h)()
 
-        verify { type.store(h).remove(TRACK_ID) }
+        type.store(h).waiting(TRACK_ID) shouldBe null
     }
 
     /**
@@ -245,6 +243,7 @@ class ChapterPushConformanceTest {
     @EnumSource(Type::class)
     fun `a queued retry pushes only the row it queued`(type: Type) = runTest {
         val h = Harness(failure = null)
+        type.store(h).add(TRACK_ID, CHAPTER)
 
         val _ = type.retry(h)()
 
@@ -267,6 +266,7 @@ class ChapterPushConformanceTest {
     @EnumSource(Type::class)
     fun `a reader push and a sibling's queued retry at once reach the tracker once`(type: Type) = runTest {
         val h = Harness(failure = null, slow = true)
+        type.store(h).add(TRACK_ID, CHAPTER)
 
         type.siblingRace(h).map { async { it() } }.awaitAll()
 
@@ -274,6 +274,10 @@ class ChapterPushConformanceTest {
     }
 
     private companion object {
+        fun queueContext() = mockk<Context> {
+            every { getSharedPreferences(any(), any()) } returns FakeSharedPreferences()
+        }
+
         const val ENTRY_ID = 7L
         const val SIBLING_ID = 8L
         const val TRACK_ID = 1L

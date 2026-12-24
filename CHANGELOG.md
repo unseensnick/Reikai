@@ -176,8 +176,10 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Deleting or retitling a series no longer deletes or moves the downloads of another series sharing its download folder.** That happens when titles differ only in capitals or symbols, or, for manga, on two sources of the same name.
 - **A storage hiccup while deleting downloads no longer removes the series' or the source's other downloads.** For manga and novels alike.
+- **A manga chapter's downloaded pages are no longer lost when saving it as an archive goes wrong.** The download fails instead, and a retry carries on from the pages it has.
 - **A storage hiccup while downloading no longer starts a second "Title (1)" folder that the app never reads.** For manga and novels alike; the download fails and can be retried instead.
 - **Merging the downloads of a series that was in the library twice no longer deletes the old chapter folders.** Anything that wasn't copied stays in a hidden folder beside them.
+- **A manga page picked up again after a dropped connection is no longer saved cut short.**
 - **Manga chapters in the download queue are no longer lost or brought back when you queue, reorder, cancel or delete right after opening the app.**
 - **A novel chapter downloaded again keeps its old file until the new one is written whole.** A failed download or rename keeps the old file, and a smaller chapter leaves nothing of it behind.
 - **Closing the app, or the phone losing power, while the novel download index is saved no longer makes downloaded novel chapters read as missing until a full rescan.**
@@ -255,6 +257,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The reader's back arrow now opens the series instead of closing the app when the chapter was opened from a notification (from Mihon).**
 - **Marking the chapter you're reading as read from the reader's chapter list no longer deletes its download when Settings -> Downloads -> After manually marked as read is on.**
 - **Leaving the reader while a page is still scrolling now keeps the place it stopped at, in manga and novels.**
+- **Marking the chapter you're reading as unread from the reader's chapter list now sticks, in manga and novels.** The reader could save its place a moment later and undo it.
+- **A manga chapter you finish and then mark unread in the reader's chapter list now reopens at its start and stays unread.** It used to open on its last page and count as read again.
 - **Turning onto a manga page that fails to load no longer loses your place.**
 - **Online manga pages no longer sometimes stay unloaded after you jump away and back while they download (from Mihon).** Upstream: mihonapp/mihon#4297.
 - **Long strip with the high quality renderer no longer runs out of memory when many pages are loading or have failed at once.**
@@ -460,6 +464,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Novel plugin sources whose sites block in-app browsers now load instead of failing with HTTP 403.** FlareSolverr could not help with these.
 - **A light-novel plugin that two of your repos offer now installs at its newest version, from Browse -> Extensions and when a backup is restored.** Before, whichever repo you added first decided.
 - **Cancelling an extension update no longer lets it install anyway, whether its store listing was still loading or its install was just starting.**
+- **Adding several titles to your library at once now adds the rest when one fails, and says how many failed.**
 - **A long-press add to library that hits an error now says it failed instead of closing the app.**
 - **Browse -> Extensions now says so when the extension language list fails to load (from Mihon).**
 - **Pages from a site FlareSolverr answers for now load side by side instead of one at a time.** Chapters and downloads from such a site were taking minutes.
@@ -525,6 +530,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Global search results now show up to three lines of a title, as Mihon's do.**
 - **Open in WebView on a source's listing now opens the later page a Cloudflare check blocked, so solving it lets the listing load.**
 - **Light-novel plugins that use LNReader's new error helpers load again instead of failing (from LNReader).** Upstream: LNReader/lnreader#2139.
+- **Clearing a site's Cloudflare clearance now also works when its http address redirects to https.**
+- **A source's language in the Browse lists stays readable at a large text size.** Badges that do not fit beside it go below.
 
 ### Updates & History
 
@@ -557,6 +564,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Migration rows show a source's language when more than one language is enabled, for manga and novels.**
 - **The migrate search now lists the sources that found something above the ones that found nothing.**
 - **Coming back to the migration favorites list from a series no longer shows the loading spinner again.**
+- **Notes and reader settings you change while a migration list is open now move to the new source, on manga and novels.**
 
 ### Backup & restore
 
@@ -603,12 +611,19 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Changing a tracker's status, score or dates no longer sends an older reading progress back to the tracker.**
+- **A change to a manga or novel's tracker is no longer undone by a refresh or a chapter update running at the same time.** Removing a tracker then holds too.
+- **Tracking a manga or novel you have already finished now leaves it completed on the tracker.** The start date sent right after it used to set it back to reading.
+- **Removing a series from the tracker's own list as well now holds when a refresh is under way.**
+- **Progress waiting to be sent to a tracker is kept when an earlier chapter is sent first, on manga and novels.**
 - **Logging in to MyAnimeList, MangaBaka, the MDList tracker or the Comick tracker now completes when Android closes Reikai while you sign in (partly from Komikku).** A sign-in link opened with no sign-in in progress no longer signs you out.
 - **Confirming the tracker's chapter picker without moving it no longer rounds progress like 12.5 down to 12.**
 - **Tapping a self-hosted server tracker whose server can't be reached now says why instead of reporting no match.**
 - **The warning before a tracker replaces its list entry now stays up when the screen rotates.**
 - **An open manga or novel page now follows Settings -> Tracking -> Share trackers across merged sources as soon as you change it.**
 - **Marking a chapter read with tracker updates set to Ask no longer asks to update a tracker you have logged out of, on manga and novels.**
+- **Progress waiting to be sent to a tracker is no longer dropped when Reikai fails to look up the tracked series, on manga and novels.**
+- **Trackers are no longer told a manga or novel chapter is read when Reikai failed to save it as read.** Its download is kept too, and finishing the chapter again retries.
+- **A tracker's start date before 1970 is no longer replaced when you set the first chapter read.**
 
 ### Other
 

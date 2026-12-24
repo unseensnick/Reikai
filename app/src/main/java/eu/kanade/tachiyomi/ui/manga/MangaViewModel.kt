@@ -1585,7 +1585,9 @@ class MangaViewModel(
         trackerManager = trackerManager,
         trackPreferences = trackPreferences,
         expandToGroup = { expandToGroup(it) },
-        writeRead = { chapters, read -> val _ = setReadStatus.await(read = read, chapters = chapters.toTypedArray()) },
+        writeRead = { chapters, read ->
+            setReadStatus.await(read = read, chapters = chapters.toTypedArray()) !is SetReadStatus.Result.InternalError
+        },
         trackedNumbers = { trackedChapterNumber.ofManga(it) },
         refresh = { refreshTracks.await(it) },
         lastReadPerTracker = { getTracksInGroup.await(it).map { track -> track.trackerId to track.lastChapterRead } },

@@ -11,11 +11,9 @@ import eu.kanade.tachiyomi.data.track.TrackerManager
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import reikai.domain.entry.EntryId
 import reikai.domain.manga.GetTracksInGroup
-import reikai.domain.track.ChapterPushLock
 import reikai.domain.track.ChapterPushOutcome
-import reikai.domain.track.pushChapterProgress
+import reikai.domain.track.pushToStoredRow
 import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.domain.track.model.Track
 
@@ -37,9 +35,9 @@ class TrackChapter(
         mangaId: Long,
         chapterNumber: Double,
         setupJobOnFailure: Boolean = true,
-        // RK --> one push per merge group at a time, see ChapterPushLock
-    ): ChapterPushOutcome = ChapterPushLock.around(getTracks.groupIds(mangaId).map(EntryId::Manga)) {
-        push(context, mangaId, getTracks.await(mangaId), chapterNumber, setupJobOnFailure)
+        // RK -->
+    ): ChapterPushOutcome = push(mangaId, getTracks.await(mangaId), chapterNumber) {
+        if (setupJobOnFailure) DelayedTrackingUpdateWorker.setupTask(context)
     }
     // RK <--
 
@@ -47,26 +45,23 @@ class TrackChapter(
     // not which source of a merged series it was read on, so no other row can be judged against it: a
     // server tracker on that row's source would take a sibling source's numbering. Upstream retried every
     // tracker of the row's entry.
-    suspend fun retry(context: Context, track: Track, chapterNumber: Double): ChapterPushOutcome =
-        ChapterPushLock.around(getTracks.groupIds(track.mangaId).map(EntryId::Manga)) {
-            push(context, track.mangaId, listOf(track), chapterNumber, setupJobOnFailure = false)
-        }
+    suspend fun retry(track: Track): ChapterPushOutcome =
+        push(track.mangaId, listOf(track), chapterNumber = null) {}
 
-    // [mangaId] is the entry the chapter was read on, [tracks] the rows to push to
+    // [mangaId] is the entry the chapter was read on, [tracks] the rows to push to. A null [chapterNumber]
+    // sends what the queue holds.
     private suspend fun push(
-        context: Context,
         mangaId: Long,
         tracks: List<Track>,
-        chapterNumber: Double,
-        setupJobOnFailure: Boolean,
+        chapterNumber: Double?,
+        onFailure: () -> Unit,
     ): ChapterPushOutcome {
         return coroutineScope {
             // RK <--
             tracks.mapNotNull { track ->
                 val service = trackerManager.get(track.trackerId)
-                if (service == null || !service.isLoggedIn || chapterNumber <= track.lastChapterRead) {
-                    return@mapNotNull null
-                }
+                // RK: whether the row is behind is judged in pushToStoredRow, once nothing else writes it
+                if (service == null || !service.isLoggedIn) return@mapNotNull null
                 // RK: a server's chapter numbers belong to the source it serves, so a group row a server
                 // tracker holds on a sibling source never takes the number read here
                 if (service is EnhancedTracker && track.mangaId != mangaId) return@mapNotNull null
@@ -75,20 +70,20 @@ class TrackChapter(
                 async {
                     service to runCatching {
                         try {
-                            // RK --> pushed through the shared pushChapterProgress kernel, which keeps the
-                            // status and start date the tracker's update wrote, where upstream saved the row it
-                            // sent, starts the series on a first push of any chapter, where upstream needs 1,
-                            // and never moves the refreshed service back, where upstream sends any chapter
-                            val refreshed = service.refresh(track.toDbTrack()).toDomainTrack(idRequired = true)!!
-                            val pushed = service.pushChapterProgress(refreshed.toDbTrack(), chapterNumber)
-                            upsertTrack.await(pushed.toDomainTrack(idRequired = true)!!)
+                            // RK --> pushed through the shared kernels, which keep the status and start date
+                            // the tracker's update wrote, where upstream saved the row it sent, start the
+                            // series on a first push of any chapter, where upstream needs 1, never move the
+                            // refreshed service back, where upstream sends any chapter, and queue a failure
+                            service.pushToStoredRow(
+                                track = track.toDbTrack(),
+                                chapterNumber = chapterNumber,
+                                queue = delayedTrackingStore,
+                                reread = { id -> getTracks.awaitOne(id)?.toDbTrack() },
+                                save = { upsertTrack.await(it.toDomainTrack(idRequired = true)!!) },
+                            )
                             // RK <--
-                            delayedTrackingStore.remove(track.id)
                         } catch (e: Exception) {
-                            delayedTrackingStore.add(track.id, chapterNumber)
-                            if (setupJobOnFailure) {
-                                DelayedTrackingUpdateWorker.setupTask(context)
-                            }
+                            onFailure() // RK
                             throw e
                         }
                     }

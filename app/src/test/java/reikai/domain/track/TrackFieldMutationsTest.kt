@@ -100,6 +100,16 @@ class TrackFieldMutationsTest {
         track.started_reading_date shouldBe 1_000L
     }
 
+    /** A date before 1970 is a negative number, and 0 alone means none is set. */
+    @Test
+    fun `a first chapter set by hand keeps a start date before 1970`() {
+        val track = trackWithTotal(total = 0L).apply { started_reading_date = -86_400_000L }
+
+        TrackFieldMutations.applyLastChapterRead(datedTracker, track, chapterNumber = 3)
+
+        track.started_reading_date shouldBe -86_400_000L
+    }
+
     @Test
     fun `a tracker without reading dates gets no start date`() {
         val track = trackWithTotal(total = 0L)

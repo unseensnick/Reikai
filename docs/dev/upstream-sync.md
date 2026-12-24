@@ -213,7 +213,7 @@ Unmerged Mihon PRs that would touch code Reikai diverges on, or that a Reikai de
 | mihonapp/mihon#3733 | Evicts the OkHttp connection pool on network changes and on return to the foreground, so requests stop hanging after the app was backgrounded | A real hang, in `NetworkHelper`, which Reikai patches |
 | mihonapp/mihon#4045 | Panel-by-panel zoom in the paged reader | Panel navigation was asked for in a discussion; Reikai has none |
 | mihonapp/mihon#4107 | Chapter recognition no longer crashes on a name holding `#` | **Ported ahead**, verbatim in `ChapterRecognition`; novels share it through `RecognizedNumber` |
-| mihonapp/mihon#4306 | One tracker push per manga at a time | **Ported ahead, widened**: `ChapterPushLock` keys by merge group, covers the delayed retry, and both refresh interactors take it too (tracking.md) |
+| mihonapp/mihon#4306 | One tracker push per manga at a time | **Ported ahead, widened**: `TrackRowLock` keys by the tracker's own entry and covers the delayed retry, refreshes, edits, unreads and removals too (tracking.md) |
 | mihonapp/mihon#4208 | Downloaded CBZ pages written in natural order | **Ported ahead** in `Downloader.archiveChapter`; novel downloads write no archive |
 | mihonapp/mihon#4289 | Wide-page detection through the reader's decoder (EXIF rotation, JPEG 2000, JPEG XL) | **Ported ahead** in `ImageUtil`; the high quality renderer already measured this way |
 | mihonapp/mihon#4244 | Applying filters uses the field's current text | **Ported ahead** as the shared `EntryBrowseBehavior.applyFilters`, so LN plugin and novel APK sources take it too |

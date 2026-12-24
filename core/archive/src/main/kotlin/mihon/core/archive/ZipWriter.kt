@@ -47,6 +47,10 @@ class ZipWriter(val context: Context, file: UniFile) : Closeable {
         }
     }
 
+    // RK: writes the archive's end, throwing where [close] frees it without a word, so a full disk is not
+    // taken for a finished archive
+    fun finish() = Archive.writeClose(archive)
+
     override fun close() {
         ArchiveEntry.free(entry)
         Archive.writeFree(archive)

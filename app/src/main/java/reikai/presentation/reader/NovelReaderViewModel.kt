@@ -1719,9 +1719,17 @@ class NovelReaderViewModel(
 
     /** Reaches every source's copy of the chapter, as the manga sheet and the details list do. */
     fun setChapterRead(chapterIds: List<Long>, read: Boolean) {
-        appScope.launch {
-            val copies = groupCopies(chapterIds.toSet())
-            val _ = setNovelReadStatus.await(read, copies, keepDownloaded = expandToUnits(heldIds(), groupStitch))
+        // The place held for a chapter marked unread belongs to the reading the mark takes back. The mark is
+        // launched behind the position writes, as manga's is, so one it overtook cannot store a place again.
+        if (!read) {
+            val copies = expandToUnits(chapterIds.toSet(), groupStitch)
+            progressSlot.discardIf { it in copies }
+        }
+        progressSlot.launch {
+            withContext(io) {
+                val copies = groupCopies(chapterIds.toSet())
+                val _ = setNovelReadStatus.await(read, copies, keepDownloaded = expandToUnits(heldIds(), groupStitch))
+            }
         }
     }
 

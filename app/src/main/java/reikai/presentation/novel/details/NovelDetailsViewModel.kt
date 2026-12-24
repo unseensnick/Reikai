@@ -1558,7 +1558,9 @@ class NovelDetailsViewModel(
         trackerManager = trackerManager,
         trackPreferences = trackPreferences,
         expandToGroup = { expandToGroup(it) },
-        writeRead = { chapters, read -> val _ = setNovelReadStatus.await(read, chapters) },
+        writeRead = { chapters, read ->
+            setNovelReadStatus.await(read, chapters) !is SetNovelReadStatus.Result.InternalError
+        },
         trackedNumbers = { trackedChapterNumber.ofNovels(it) },
         refresh = { refreshNovelTracks.await(it) },
         lastReadPerTracker = { id ->

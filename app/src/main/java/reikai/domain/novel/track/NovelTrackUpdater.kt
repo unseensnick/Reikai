@@ -3,6 +3,7 @@ package reikai.domain.novel.track
 import android.content.Context
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.track.Tracker
+import reikai.domain.novel.interactor.GetNovelTracks
 import reikai.domain.novel.interactor.UpsertNovelTrack
 import reikai.domain.track.TrackFieldMutations
 import reikai.domain.track.TrackWriter
@@ -18,41 +19,36 @@ import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 @Inject
 class NovelTrackUpdater(
     private val upsertNovelTrack: UpsertNovelTrack,
+    private val getNovelTracks: GetNovelTracks,
     private val context: Context,
 ) : TrackWriter {
 
-    override suspend fun setRemoteStatus(tracker: Tracker, track: DbTrack, status: Long) {
-        TrackFieldMutations.applyStatus(tracker, track, status)
-        updateRemote(tracker, track)
-    }
+    override suspend fun setRemoteStatus(tracker: Tracker, track: DbTrack, status: Long) =
+        updateRemote(tracker, track) { TrackFieldMutations.applyStatus(tracker, it, status) }
 
-    override suspend fun setRemoteLastChapterRead(tracker: Tracker, track: DbTrack, chapterNumber: Int) {
-        TrackFieldMutations.applyLastChapterRead(tracker, track, chapterNumber)
-        updateRemote(tracker, track)
-    }
+    override suspend fun setRemoteLastChapterRead(tracker: Tracker, track: DbTrack, chapterNumber: Int) =
+        updateRemote(tracker, track) { TrackFieldMutations.applyLastChapterRead(tracker, it, chapterNumber) }
 
-    override suspend fun setRemoteScore(tracker: Tracker, track: DbTrack, scoreString: String) {
-        TrackFieldMutations.applyScore(tracker, track, scoreString)
-        updateRemote(tracker, track)
-    }
+    override suspend fun setRemoteScore(tracker: Tracker, track: DbTrack, scoreString: String) =
+        updateRemote(tracker, track) { TrackFieldMutations.applyScore(tracker, it, scoreString) }
 
-    override suspend fun setRemoteStartDate(tracker: Tracker, track: DbTrack, epochMillis: Long) {
-        track.started_reading_date = epochMillis
-        updateRemote(tracker, track)
-    }
+    override suspend fun setRemoteStartDate(tracker: Tracker, track: DbTrack, epochMillis: Long) =
+        updateRemote(tracker, track) { it.started_reading_date = epochMillis }
 
-    override suspend fun setRemoteFinishDate(tracker: Tracker, track: DbTrack, epochMillis: Long) {
-        track.finished_reading_date = epochMillis
-        updateRemote(tracker, track)
-    }
+    override suspend fun setRemoteFinishDate(tracker: Tracker, track: DbTrack, epochMillis: Long) =
+        updateRemote(tracker, track) { it.finished_reading_date = epochMillis }
 
-    override suspend fun setRemotePrivate(tracker: Tracker, track: DbTrack, private: Boolean) {
-        track.private = private
-        updateRemote(tracker, track)
-    }
+    override suspend fun setRemotePrivate(tracker: Tracker, track: DbTrack, private: Boolean) =
+        updateRemote(tracker, track) { it.private = private }
 
-    private suspend fun updateRemote(tracker: Tracker, track: DbTrack) =
-        tracker.pushTrackEdit(context, track) { pushed ->
-            pushed.toNovelTrack(idRequired = false)?.let { val _ = upsertNovelTrack.await(it) }
-        }
+    private suspend fun updateRemote(tracker: Tracker, track: DbTrack, edit: (DbTrack) -> Unit) =
+        tracker.pushTrackEdit(
+            context,
+            track,
+            reread = { getNovelTracks.awaitOne(it)?.toDbTrack() },
+            persist = { pushed ->
+                pushed.toNovelTrack(idRequired = false)?.let { val _ = upsertNovelTrack.await(it) }
+            },
+            edit = edit,
+        )
 }

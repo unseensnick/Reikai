@@ -32,6 +32,7 @@ import reikai.domain.track.TrackedChapterNumber
 import reikai.domain.track.ownChapterNumbers
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.library.service.LibraryPreferences
+import java.io.IOException
 import kotlin.time.Instant
 
 /**
@@ -128,6 +129,42 @@ class NovelChapterFinishTest {
     }
 
     @Test
+    fun `a finish whose mark fails tells no tracker and trims nothing`() = runTest {
+        coEvery { repo.setReadBulk(any(), true) } returns false
+        var trimmed = false
+
+        subject().finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) { trimmed = true }
+        runCurrent()
+
+        coVerify(exactly = 0) { val _ = trackNovelChapter.await(any(), any(), any(), any()) }
+        trimmed shouldBe false
+    }
+
+    @Test
+    fun `a chapter whose mark failed can be finished again`() = runTest {
+        coEvery { repo.setReadBulk(any(), true) } returnsMany listOf(false, true)
+        val finish = subject()
+
+        repeat(2) { finish.finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {} }
+        runCurrent()
+
+        coVerify(exactly = 2) { val _ = repo.setReadBulk(listOf(5L, 55L, 205L), true) }
+        coVerify(exactly = 1) { val _ = trackNovelChapter.await(any(), 1L, 5.0) }
+    }
+
+    @Test
+    fun `a chapter whose finish throws before its mark can be finished again`() = runTest {
+        coEvery { repo.getByNovelId(1L) } throws IOException("read failed") andThen listOf(finished)
+        val finish = subject()
+
+        val _ = runCatching { finish.finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {} }
+        finish.finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
+        runCurrent()
+
+        coVerify(exactly = 1) { val _ = trackNovelChapter.await(any(), 1L, 5.0) }
+    }
+
+    @Test
     fun `finishing a chapter pushes it to the trackers when auto update is on`() = runTest {
         subject().finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
         runCurrent()
@@ -152,7 +189,7 @@ class NovelChapterFinishTest {
         val store = mockk<NovelDelayedTrackingStore>(relaxed = true)
         val refusing = TrackNovelChapter(
             getNovelTracks = mockk {
-                coEvery { groupIds(any()) } answers { listOf(firstArg()) }
+                coEvery { awaitOne(any()) } returns novelTrack()
                 coEvery { awaitGroup(2L) } returns listOf(novelTrack())
             },
             trackerManager = refusingTracker(),

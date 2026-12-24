@@ -14,7 +14,6 @@ import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
-import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.DiskUtil.NOMEDIA_FILE
 import kotlinx.coroutines.CancellationException
@@ -56,6 +55,7 @@ import nl.adaptivity.xmlutil.serialization.XML
 import okhttp3.Response
 import okio.buffer
 import okio.source
+import reikai.data.download.FinishedChapterFolder
 import reikai.data.download.ResumedImageDownload
 import reikai.domain.download.ChapterSaved
 import reikai.domain.download.DownloadPacing
@@ -610,11 +610,21 @@ class Downloader(
             )
 
             // Only rename the directory if it's downloaded
-            if (downloadPreferences.saveChaptersAsCBZ.get()) {
-                archiveChapter(mangaDir, chapterDirname, tmpDir)
-            } else {
-                tmpDir.renameTo(chapterDirname)
-            }
+            // RK: FinishedChapterFolder in place of upstream's archiveChapter and bare rename, which deleted the
+            // pages after an archive made from a short listing or left under its unfinished name
+            FinishedChapterFolder.place(
+                context = context,
+                mangaDir = mangaDir,
+                name = chapterDirname,
+                folder = tmpDir,
+                pageCount = pageList.size,
+                archive = { zip: UniFile, files: List<UniFile> ->
+                    ZipWriter(context, zip).use { writer ->
+                        files.forEach(writer::write)
+                        writer.finish()
+                    }
+                }.takeIf { downloadPreferences.saveChaptersAsCBZ.get() },
+            )
             cache.addChapter(chapterDirname, mangaDir, download.manga)
 
             DiskUtil.createNoMediaFile(tmpDir, context)
@@ -796,16 +806,8 @@ class Downloader(
         }
 
         // Ensure that the chapter folder has all the pages
-        val downloadedImagesCount = tmpDir.listFiles().orEmpty().count {
-            val fileName = it.name.orEmpty()
-            when {
-                fileName in listOf(COMIC_INFO_FILE, NOMEDIA_FILE) -> false
-                fileName.endsWith(".tmp") -> false
-                // Only count the first split page and not the others
-                fileName.contains("__") && !fileName.endsWith("__001.jpg") -> false
-                else -> true
-            }
-        }
+        // RK: counted by the rule that checks the archive's own listing
+        val downloadedImagesCount = FinishedChapterFolder.countPages(tmpDir.listFiles().orEmpty().toList())
         return downloadedImagesCount == downloadPageCount
     }
 
@@ -821,29 +823,7 @@ class Downloader(
                 fileName.startsWith("${pagePrefix}__001") // RK: no dot, so a split page's suffix may run straight on
             )
 
-    /**
-     * Archive the chapter pages as a CBZ.
-     */
-    private fun archiveChapter(
-        mangaDir: UniFile,
-        dirname: String,
-        tmpDir: UniFile,
-    ) {
-        val zip = mangaDir.createFile("$dirname.cbz$TMP_DIR_SUFFIX")!!
-        ZipWriter(context, zip).use { writer ->
-            // RK --> pages in reading order, so the archive reads sequentially (mihonapp/mihon#4208)
-            tmpDir.listFiles()
-                ?.sortedWith { first, second ->
-                    first.name.orEmpty().compareToCaseInsensitiveNaturalOrder(second.name.orEmpty())
-                }
-                ?.forEach { file ->
-                    writer.write(file)
-                }
-            // RK <--
-        }
-        zip.renameTo("$dirname.cbz")
-        tmpDir.delete()
-    }
+    // RK: archiveChapter is FinishedChapterFolder.place now
 
     /**
      * Creates a ComicInfo.xml file inside the given directory.

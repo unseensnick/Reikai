@@ -204,7 +204,17 @@ class NovelReaderViewModelHarness private constructor(
 
     private val database = DatabaseBindings.providesDatabase(driver)
     private val novelRepo = NovelRepositoryImpl(database)
-    private val chapterRepo = NovelChapterRepositoryImpl(database)
+
+    /** Runs before a position save's write lands, for a case that holds it on a slow database. */
+    var beforePlaceSave: suspend () -> Unit = {}
+
+    private val chapterStore = NovelChapterRepositoryImpl(database)
+    private val chapterRepo = object : NovelChapterRepository by chapterStore {
+        override suspend fun setLastTextProgress(id: Long, progress: Long): Boolean {
+            beforePlaceSave()
+            return chapterStore.setLastTextProgress(id, progress)
+        }
+    }
 
     /** The Never skip and copy groups the reader reads; a test sets them before opening. */
     val copyMarks = InMemoryChapterCopyMarks()

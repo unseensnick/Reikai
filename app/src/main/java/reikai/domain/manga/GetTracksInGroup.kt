@@ -15,7 +15,7 @@ import tachiyomi.domain.track.model.Track
 @Inject
 class GetTracksInGroup(
     preferences: ReikaiLibraryPreferences,
-    getTracks: GetTracks,
+    private val getTracks: GetTracks,
     mergeManager: MangaMergeManager,
 ) {
 
@@ -30,6 +30,8 @@ class GetTracksInGroup(
     )
 
     suspend fun await(mangaId: Long): List<Track> = reader.await(mangaId)
+
+    suspend fun awaitOne(id: Long): Track? = getTracks.awaitOne(id)
 
     /** The entries a refresh of [mangaId] reaches. */
     suspend fun groupIds(mangaId: Long): List<Long> = reader.groupIds(mangaId)

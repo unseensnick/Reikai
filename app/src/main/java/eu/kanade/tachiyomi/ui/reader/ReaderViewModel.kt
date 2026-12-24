@@ -145,6 +145,7 @@ import reikai.presentation.details.mangaChapterVolume
 import reikai.presentation.reader.ChapterSwitches
 import reikai.presentation.reader.EXTRA_LAUNCH_PAGE
 import reikai.presentation.reader.EXTRA_SOURCE_SCOPED
+import reikai.presentation.reader.HeldPage
 import reikai.presentation.reader.MangaReaderPages
 import reikai.presentation.reader.ReaderLoadState
 import reikai.presentation.reader.ReaderResume
@@ -545,13 +546,13 @@ class ReaderViewModel(
     private val progressWrites = ReaderProgressWrites(appScope)
 
     // RK: held back until the reader settles on a page, by the rule and delay the novel reader shares
-    private val progressSave = ReaderProgressSave<Long, ReaderPage>(viewModelScope) { _, page ->
-        progressWrites.launch { updateChapterProgress(page.chapter, page) }
+    private val progressSave = ReaderProgressSave<Long, HeldPage>(viewModelScope) { _, held ->
+        progressWrites.launch { held.place()?.let { updateChapterProgress(it.chapter, it) } }
     }
 
     // RK: the chapter's last page, counting one still held back, which its lastPageRead lags until written
     private fun ReaderChapter.lastSelectedPage(): Int =
-        progressSave.heldFor(chapter.id)?.index ?: chapter.lastPageRead
+        progressSave.heldFor(chapter.id)?.page?.index ?: chapter.lastPageRead
 
     // RK: the page on screen, which a reading mode or rotation change reloads at; the saved page lags it, and in
     // incognito never moves at all
@@ -1190,7 +1191,7 @@ class ReaderViewModel(
         if (page.status !is Page.State.Error) {
             progressSave.report(
                 selectedChapter.chapter.id,
-                page,
+                HeldPage.turnedTo(page, progressSave.heldFor(selectedChapter.chapter.id)),
                 now = pageProgress(selectedChapter, page).isChapterComplete,
             )
         }
@@ -1209,6 +1210,11 @@ class ReaderViewModel(
         eventChannel.trySend(Event.PageChanged)
     }
 
+    // RK: the next chapter, and the ones last queued for it. A page change asks each time, and the answer reads
+    // every chapter of the merged group; one that failed since is asked for again, which puts it back in line
+    @Volatile
+    private var queuedAhead: Pair<Long, List<Long>>? = null
+
     private fun downloadNextChapters() {
         if (downloadAheadAmount == 0) return
         val manga = manga ?: return
@@ -1216,6 +1222,10 @@ class ReaderViewModel(
         // Only download ahead if current + next chapter is already downloaded too to avoid jank
         if (getCurrentChapter()?.pageLoader !is DownloadPageLoader) return
         val nextChapter = state.value.viewerChapters?.nextChapter?.chapter ?: return
+        // RK -->
+        val queued = queuedAhead?.takeIf { it.first == nextChapter.id }?.second
+        if (queued?.none { downloadManager.getQueuedDownloadOrNull(it)?.status == Download.State.ERROR } == true) return
+        // RK <--
 
         // RK: launchIO, the kept coroutine helper upstream inlines.
         viewModelScope.launchIO {
@@ -1267,9 +1277,11 @@ class ReaderViewModel(
             }
 
             // RK: a chapter whose source is gone fetches an installed source's copy, or nothing
-            downloadCopiesOf(chaptersToDownload).groupBy { it.mangaId }.forEach { (ownerId, owned) ->
+            val copies = downloadCopiesOf(chaptersToDownload)
+            copies.groupBy { it.mangaId }.forEach { (ownerId, owned) ->
                 downloadManager.downloadChapters(mangaForChapterId(ownerId), owned)
             }
+            queuedAhead = nextChapter.id to copies.map { it.id } // RK
         }
     }
 
@@ -1303,8 +1315,7 @@ class ReaderViewModel(
         // RK: only when it is the chapter held: a skip finishes the chapter left, not the one opened
         if (chapterToDownload?.chapter?.id == currentChapter.chapter.id) chapterToDownload = null
 
-        // RK: or as stored, since a copy the duplicate pass marked is read only there, while the chapter
-        // being finished is read only in memory until its save lands
+        // RK: or as stored, since a copy the duplicate pass marked is read only there
         if (chapterToDelete == null) return
         if (!chapterToDelete.chapter.read && getChapter.await(chapterToDelete.chapter.id)?.read != true) return
 
@@ -1337,11 +1348,9 @@ class ReaderViewModel(
             val read = wasRead || progress.isChapterComplete // RK: the kernel's completion rule
             readerChapter.update { it.copy(lastPageRead = pageIndex, read = read) }
 
-            if (progress.isChapterComplete) {
-                updateChapterProgressOnComplete(readerChapter, wasRead) // RK: wasRead
-            }
-
-            updateChapter.await(
+            // RK: written before the finish below, where upstream finishes first: a mark the database refuses
+            // must not reach the trackers or line the download up for removal
+            val stored = updateChapter.await(
                 ChapterUpdate(readerChapter.chapter.id) {
                     this.read = read
                     lastPageRead = pageIndex
@@ -1351,6 +1360,16 @@ class ReaderViewModel(
                     pageCount = readerChapter.pages?.size
                 },
             )
+            // RK -->
+            if (!stored) {
+                readerChapter.update { it.copy(read = wasRead) }
+                return
+            }
+            // RK <--
+
+            if (progress.isChapterComplete) {
+                updateChapterProgressOnComplete(readerChapter, wasRead) // RK: wasRead
+            }
         }
     }
 
@@ -1377,7 +1396,9 @@ class ReaderViewModel(
             // RK: a copy on a source in incognito is not written, as its own chapter would not be
             .filterNot { it.read || incognito.of(it.mangaId) }
         // RK --> kept as chapters until written, so the source's own tracker hears which entry each is in
-        updateChapter.awaitAll(duplicateUnreadChapters.map { ChapterUpdate(it.id) { read = true } })
+        if (!updateChapter.awaitAll(duplicateUnreadChapters.map { ChapterUpdate(it.id) { read = true } })) {
+            return sourceTracker.readStateWritten(true, listOfNotNull(newlyRead))
+        }
         // The chapters held too, as a sheet mark does: every resume gate reads them, so a pick of the
         // copy would otherwise reopen it at its old page instead of its start.
         chapterCopies(duplicateUnreadChapters.mapTo(HashSet()) { it.id }).forEach { copy ->
@@ -1393,8 +1414,8 @@ class ReaderViewModel(
 
     // RK --> mark-read-on-skip: mark the chapter the user skipped past (forward only) as read, opt-in.
     // Reuses updateChapterProgressOnComplete for tracker sync / delete-on-read / duplicates;
-    // it does not persist the read flag itself (its normal caller does during a page-progress
-    // save, which a forward skip never reaches), so we persist it here. Twin of
+    // it does not persist the read flag itself (its normal caller does in a page-progress save
+    // first, which a forward skip never reaches), so we persist it here. Twin of
     // NovelReaderViewModel.markReadOnSkip, pinned by MarkReadOnSkipConformanceTest.
     fun markChapterReadOnSkip(readerChapter: ReaderChapter) {
         if (readerChapter.chapter.read || !readerPreferences.markReadOnSkip.get()) return
@@ -1402,11 +1423,9 @@ class ReaderViewModel(
             // Asked of the row as well, as the novel twin does: a copy the duplicate pass marked is read there
             if (incognito.of(readerChapter.chapter.mangaId)) return@launch
             if (getChapter.await(readerChapter.chapter.id)?.read == true) return@launch
+            if (!updateChapter.await(ChapterUpdate(readerChapter.chapter.id) { read = true })) return@launch
             readerChapter.update { it.copy(read = true) }
             updateChapterProgressOnComplete(readerChapter, wasRead = false)
-            updateChapter.await(
-                ChapterUpdate(readerChapter.chapter.id) { read = true },
-            )
         }
     }
     // RK <--
@@ -1831,14 +1850,27 @@ class ReaderViewModel(
     /** Set the read state of chapters picked in the chapter dialog. Uses SetReadStatus so tracker
      *  sync + delete-after-read fire like the details "mark as read", not just a raw read-flag write.
      *  The targets are read fresh: SetReadStatus skips a chapter already in the state asked for, and
-     *  the chapters loaded at open do not know what this session has marked since. */
+     *  the chapters loaded at open do not know what this session has marked since. Launched behind the
+     *  progress writes, as the novel mark is: a page save it overtook would store read again. */
     fun setChapterReadStatus(chapters: List<Chapter>, read: Boolean) {
         val ids = groupCopyIds(chapters.mapTo(HashSet()) { it.id })
-        chapterCopies(ids).forEach { copy -> copy.update { it.copy(read = read) } }
-        appScope.launch {
-            val targets = groupChapters().filter { it.id in ids }.ifEmpty { chapters }
-            val open = groupCopyIds(heldChapterIds(state.value))
-            val _ = setReadStatus.await(read, *targets.toTypedArray(), keepDownloaded = open)
+        val copies = chapterCopies(ids)
+
+        // An unread mark drops the place as well, as it does in the database, or the chapter reopens at its end
+        fun markLoaded() = copies.forEach { copy ->
+            copy.update { it.copy(read = read, lastPageRead = if (read) it.lastPageRead else 0) }
+        }
+        markLoaded()
+        // The page held for a chapter marked unread belongs to the reading the mark takes back
+        if (!read) progressSave.discardIf { it in ids }
+        progressWrites.launch {
+            // Again: a save that was ahead on the lane put its own state back
+            markLoaded()
+            withIOContext {
+                val targets = groupChapters().filter { it.id in ids }.ifEmpty { chapters }
+                val open = groupCopyIds(heldChapterIds(state.value))
+                val _ = setReadStatus.await(read, *targets.toTypedArray(), keepDownloaded = open)
+            }
         }
     }
 

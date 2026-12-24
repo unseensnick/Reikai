@@ -20,7 +20,12 @@ class SyncChapterProgressWithTrackTest {
     private var marked: List<ChapterUpdate>? = null
 
     private fun sync(readLocally: Set<Double> = emptySet()) = SyncChapterProgressWithTrack(
-        updateChapter = mockk<UpdateChapter> { coEvery { awaitAll(any()) } answers { marked = firstArg() } },
+        updateChapter = mockk<UpdateChapter> {
+            coEvery { awaitAll(any()) } answers {
+                marked = firstArg()
+                true
+            }
+        },
         upsertTrack = mockk(relaxed = true),
         getChaptersByMangaId = mockk<GetChaptersByMangaId> {
             coEvery { await(any()) } returns listOf(0.0, 1.0, 2.0, 3.0).map { number ->

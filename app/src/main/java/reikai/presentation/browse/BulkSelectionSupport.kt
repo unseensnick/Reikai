@@ -1,6 +1,7 @@
 package reikai.presentation.browse
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
@@ -9,10 +10,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.icerock.moko.resources.StringResource
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
+import eu.kanade.tachiyomi.util.system.toast
 import mihon.core.navigation.CategoryRoute
 import mihon.core.navigation.LocalNavigator
 import reikai.domain.source.SourceKey
@@ -21,6 +24,7 @@ import reikai.presentation.browse.globalsearch.BrowseSearchRow
 import reikai.presentation.browse.globalsearch.EntrySearchState
 import reikai.presentation.novel.browse.NovelBulkFavoriteViewModel
 import reikai.presentation.novel.browse.SelectedNovel
+import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
@@ -127,6 +131,8 @@ class MixedBulkSelection internal constructor(
      */
     @Composable
     fun Dialogs() {
+        BulkAddFailures(manga)
+        BulkAddFailures(novels)
         val mangaDialog = mangaState.value.dialog
         val novelDialog = novelState.value.dialog
         when {
@@ -155,8 +161,18 @@ fun rememberMixedBulkSelection(): MixedBulkSelection {
 /** The batch category prompt [bulk] has raised, if any, for a surface that lists that type alone. */
 @Composable
 fun <T : Any> PendingBulkCategoryDialog(bulk: EntryBulkFavoriteViewModel<T>) {
+    BulkAddFailures(bulk)
     val dialog = bulk.state.collectAsState().value.dialog ?: return
     BulkCategoryDialog(bulk, dialog)
+}
+
+/** Says how many of a batch could not be added, on the surface that asked for it. */
+@Composable
+private fun BulkAddFailures(bulk: EntryBulkFavoriteViewModel<*>) {
+    val context = LocalContext.current
+    LaunchedEffect(bulk) {
+        bulk.failures.collect { context.toast(context.pluralStringResource(MR.plurals.bulk_add_failed, it, it)) }
+    }
 }
 
 /**

@@ -2,12 +2,16 @@ package reikai.presentation.browse.components
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import eu.kanade.presentation.browse.SourceLatestButton
@@ -57,6 +61,45 @@ class SourceRowTextTest {
     }
 
     @Test
+    fun `badges sit on the line under the name`() {
+        compose.setContent {
+            ComposeTestHost {
+                NovelSourceRow(name = PLAIN, iconUrl = null, subtitle = DETAIL, badge = { Text("M") }, action = {})
+            }
+        }
+
+        val detail = bounds(DETAIL)
+        val badge = bounds("M")
+
+        (badge.top < detail.bottom && badge.bottom > detail.top) shouldBe true
+    }
+
+    @Test
+    fun `badges leave a source's language readable at a large text size`() {
+        compose.setContent {
+            ComposeTestHost {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                    Column {
+                        NovelSourceRow(name = PLAIN, iconUrl = null, subtitle = DETAIL, action = { Actions() })
+                        NovelSourceRow(
+                            name = BADGED,
+                            iconUrl = null,
+                            subtitle = BADGED_DETAIL,
+                            badge = {
+                                ContentTypeBadge(ContentType.MANGA)
+                                ContentWarningBadge(ContentWarning.MIXED)
+                            },
+                            action = { Actions() },
+                        )
+                    }
+                }
+            }
+        }
+
+        nameWidth(BADGED_DETAIL) shouldBe nameWidth(DETAIL)
+    }
+
+    @Test
     fun `the Latest icon is labelled and opens Latest`() {
         var opened = false
         compose.setContent {
@@ -96,12 +139,15 @@ class SourceRowTextTest {
     }
 
     // Unmerged: the clickable row merges its children, and would answer with its own width.
-    private fun nameWidth(name: String) =
-        compose.onNodeWithText(name, useUnmergedTree = true).getUnclippedBoundsInRoot().width
+    private fun nameWidth(name: String) = bounds(name).width
+
+    private fun bounds(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
 
     private companion object {
         // Same letters, so the same width when nothing is cut.
         const val PLAIN = "Example Name AB"
         const val BADGED = "Example Name BA"
+        const val DETAIL = "Español"
+        const val BADGED_DETAIL = "Españlo"
     }
 }

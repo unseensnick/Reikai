@@ -21,6 +21,7 @@ open class DelayedTrackingStore(context: Context, name: String) {
      */
     private val preferences by lazy { context.getSharedPreferences(name, Context.MODE_PRIVATE) } // RK
 
+    @Synchronized // RK: a failed push adds while the next one clears
     fun add(trackId: Long, lastChapterRead: Double) {
         val previousLastChapterRead = preferences.getFloat(trackId.toString(), 0f)
         if (lastChapterRead > previousLastChapterRead) {
@@ -31,11 +32,25 @@ open class DelayedTrackingStore(context: Context, name: String) {
         }
     }
 
+    @Synchronized // RK
     fun remove(trackId: Long) {
         preferences.edit {
             remove(trackId.toString())
         }
     }
+
+    // RK -->
+
+    /** The progress waiting for [trackId], or null when none is. */
+    fun waiting(trackId: Long): Double? =
+        preferences.getFloat(trackId.toString(), 0f).takeIf { it > 0f }?.toDouble()
+
+    /** Drops what waits for [trackId] unless it is ahead of [chapter], compared as it is kept, in single precision. */
+    @Synchronized
+    fun removeUpTo(trackId: Long, chapter: Double) {
+        if ((waiting(trackId) ?: return) <= chapter.toFloat()) remove(trackId)
+    }
+    // RK <--
 
     fun getItems(): List<DelayedTrackingItem> {
         return preferences.all.mapNotNull {

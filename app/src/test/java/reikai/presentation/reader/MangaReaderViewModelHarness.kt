@@ -8,6 +8,7 @@ import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.chapter.interactor.SetReadStatus
 import eu.kanade.domain.download.interactor.DeleteDownload
 import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
+import eu.kanade.domain.track.interactor.TrackChapter
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
@@ -73,6 +74,8 @@ import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.history.interactor.GetNextChapters
 import tachiyomi.domain.history.interactor.UpsertHistory
@@ -106,7 +109,17 @@ class MangaReaderViewModelHarness private constructor(
     }
 
     private val mangas = MangaRepositoryImpl(database)
-    private val chapters = ChapterRepositoryImpl(database)
+
+    /** Runs before a page save's write lands, for a case that holds it on a slow database. */
+    var beforePlaceSave: suspend () -> Unit = {}
+
+    private val chapterStore = ChapterRepositoryImpl(database)
+    private val chapters = object : ChapterRepository by chapterStore {
+        override suspend fun update(chapterUpdate: ChapterUpdate) {
+            beforePlaceSave()
+            chapterStore.update(chapterUpdate)
+        }
+    }
     private val history = HistoryRepositoryImpl(database)
     private val titles = mutableMapOf<Long, String>()
 
@@ -158,6 +171,23 @@ class MangaReaderViewModelHarness private constructor(
     suspend fun setRead(id: Long, read: Boolean) {
         driver.execute(null, "UPDATE chapter SET user_read = ${if (read) 1 else 0} WHERE id = $id", 0).await()
     }
+
+    /** Makes every write that marks a chapter read fail, as a full or locked database does. */
+    suspend fun refuseReadMarks() {
+        driver.execute(
+            null,
+            "CREATE TRIGGER refuse_read BEFORE UPDATE ON chapter WHEN NEW.user_read = 1 " +
+                "BEGIN SELECT RAISE(ABORT, 'refused'); END",
+            0,
+        ).await()
+    }
+
+    suspend fun allowReadMarks() {
+        driver.execute(null, "DROP TRIGGER refuse_read", 0).await()
+    }
+
+    /** The tracker push of the models opened. */
+    val trackChapter = mockk<TrackChapter>(relaxed = true)
 
     /** [id] as the database holds it now. */
     @IgnorableReturnValue
@@ -244,6 +274,7 @@ class MangaReaderViewModelHarness private constructor(
         onEnqueueDelete: (List<Chapter>) -> Unit = {},
         onLoad: (chapterId: Long, fromSource: Boolean) -> Unit = { _, _ -> },
         queuedDownloads: Set<Long> = emptySet(),
+        failedDownloads: Set<Long> = emptySet(),
         onRequeue: (List<Long>) -> Unit = {},
         launchPage: Int? = null,
         restored: Pair<Long, Int>? = null,
@@ -291,8 +322,10 @@ class MangaReaderViewModelHarness private constructor(
                 coEvery { deleteChapters(any(), any(), any()) } answers { onDelete(firstArg()) }
                 coEvery { enqueueChaptersToDelete(any(), any()) } answers { onEnqueueDelete(firstArg()) }
                 every { getQueuedDownloadOrNull(any()) } answers {
-                    resolved.pooledChapters.find { it.id == firstArg<Long>() && it.id in queuedDownloads }
+                    resolved.pooledChapters
+                        .find { it.id == firstArg<Long>() && (it.id in queuedDownloads || it.id in failedDownloads) }
                         ?.let { Download(mockk(relaxed = true), manga, it) }
+                        ?.also { if (it.chapter.id in failedDownloads) it.status = Download.State.ERROR }
                 }
                 coEvery { addDownloadsToStartOfQueue(any()) } answers {
                     onRequeue(firstArg<List<Download>>().map { it.chapter.id })
@@ -334,7 +367,7 @@ class MangaReaderViewModelHarness private constructor(
                 },
                 downloadPreferences = downloadPreferences,
                 trackPreferences = TrackPreferences(prefs),
-                trackChapter = mockk(relaxed = true),
+                trackChapter = trackChapter,
                 sourceTracker = mockk(relaxed = true),
                 getManga = getManga,
                 getCustomMangaInfo = mockk { every { subscribe(any()) } returns flowOf(null) },

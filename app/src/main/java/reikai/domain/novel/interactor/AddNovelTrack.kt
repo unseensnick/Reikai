@@ -8,6 +8,7 @@ import reikai.domain.novel.track.NovelTrackUpdater
 import reikai.domain.novel.track.toDbTrack
 import reikai.domain.novel.track.toNovelTrack
 import reikai.domain.track.BindChapter
+import reikai.domain.track.TrackRowLock
 import reikai.domain.track.bindBackfill
 import tachiyomi.core.common.util.lang.withIOContext
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
@@ -21,6 +22,7 @@ import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 @Inject
 class AddNovelTrack(
     private val upsertNovelTrack: UpsertNovelTrack,
+    private val getNovelTracks: GetNovelTracks,
     private val novelTrackUpdater: NovelTrackUpdater,
     private val novelChapterRepository: NovelChapterRepository,
     private val novelHistoryRepository: NovelHistoryRepository,
@@ -33,7 +35,12 @@ class AddNovelTrack(
 
         item.manga_id = novelId
         var track = item.toNovelTrack(idRequired = false) ?: return@withIOContext
-        val _ = upsertNovelTrack.await(track)
+        // After any write of the row this binding replaces, whose save would put the old one back; read again
+        // from here on, so each step below works from what the one before it stored
+        TrackRowLock.around((stored(novelId, tracker) ?: track).toDbTrack()) {
+            val _ = upsertNovelTrack.await(track)
+        }
+        track = stored(novelId, tracker) ?: track
 
         val backfill = bindBackfill(
             allChapters.map { BindChapter(it.chapterNumber, it.read) },
@@ -41,12 +48,13 @@ class AddNovelTrack(
             track.startDate,
         ) { novelHistoryRepository.getHistoryByNovelId(novelId).map { it.readAt } }
         backfill.lastChapterRead?.let {
-            track = track.copy(lastChapterRead = it)
             novelTrackUpdater.setRemoteLastChapterRead(tracker, track.toDbTrack(), it.toInt())
         }
         backfill.startDate?.let {
-            track = track.copy(startDate = it)
             novelTrackUpdater.setRemoteStartDate(tracker, track.toDbTrack(), it.toEpochMilliseconds())
         }
     }
+
+    private suspend fun stored(novelId: Long, tracker: Tracker) =
+        getNovelTracks.await(novelId).firstOrNull { it.trackerId == tracker.id }
 }

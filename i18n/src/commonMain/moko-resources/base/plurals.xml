@@ -257,6 +257,10 @@
         <item quantity="one">%1$d Novel</item>
         <item quantity="other">%1$d Novels</item>
     </plurals>
+    <plurals name="bulk_add_failed">
+        <item quantity="one">Couldn\'t add %1$d title to library</item>
+        <item quantity="other">Couldn\'t add %1$d titles to library</item>
+    </plurals>
     <!-- RK: novel read-aloud sleep timer -->
     <plurals name="tts_sleep_timer_minutes">
         <item quantity="one">%1$d minute</item>

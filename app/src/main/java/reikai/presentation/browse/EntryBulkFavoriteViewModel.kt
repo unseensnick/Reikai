@@ -10,10 +10,14 @@ import kotlinx.collections.immutable.mutate
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.category.model.Category
@@ -38,11 +42,15 @@ abstract class EntryBulkFavoriteViewModel<T : Any>(
     /** Where this content type files the batch: its default category, or a picker over its categories. */
     protected abstract suspend fun resolveBatchCategories(): BatchCategories
 
-    /** Favorite [items] and file them into [categoryIds]; the per-type verb. */
-    protected abstract suspend fun addToLibrary(items: List<T>, categoryIds: List<Long>)
+    /** Favorite [item] and file it into [categoryIds]; the per-type verb. */
+    protected abstract suspend fun addToLibrary(item: T, categoryIds: List<Long>): AddOutcome
 
     /** Whether [item] is in the library now; the selection's own copy is as old as the list that drew it. */
     protected abstract suspend fun isInLibrary(item: T): Boolean
+
+    /** How many entries of a batch could not be added, once per batch with any. Not replayed, as `EntryAddFlow`'s. */
+    val failures: SharedFlow<Int>
+        field = MutableSharedFlow<Int>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     fun backHandler() = toggleSelectionMode(false)
 
@@ -111,8 +119,14 @@ abstract class EntryBulkFavoriteViewModel<T : Any>(
 
     private suspend fun addAndFinish(items: List<T>, categoryIds: List<Long>) {
         // On the app scope, so leaving the screen mid-batch neither drops the rest nor stops one
-        // entry between its favorite and its filing. A launch, so a failure reaches the scope's handler.
-        appScope.launch { addToLibrary(items, categoryIds) }.join()
+        // entry between its favorite and its filing. An entry that throws waits until the rest are added, then
+        // reaches the scope's handler, as this is a launch.
+        appScope.launch {
+            val results = items.map { runCatchingCancellable { addToLibrary(it, categoryIds) } }
+            val failed = results.count { it.getOrDefault(AddOutcome.Failed) == AddOutcome.Failed }
+            if (failed > 0) failures.tryEmit(failed)
+            results.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
+        }.join()
         setDialog(null)
         toggleSelectionMode(false)
     }

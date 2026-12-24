@@ -38,6 +38,7 @@ class RefreshTracksTest {
         getTracks = mockk<GetTracks> {
             coEvery { await(VIEWED) } returns emptyList()
             coEvery { await(SERVER_COPY) } returns listOf(serverRow())
+            coEvery { awaitOne(any()) } returns serverRow()
         },
         mergeManager = mockk<MangaMergeManager> {
             every { relatedIdsChanges() } returns flowOf(Unit)
@@ -51,7 +52,7 @@ class RefreshTracksTest {
         upsertTrack = mockk(relaxed = true),
         syncChapterProgressWithTrack = SyncChapterProgressWithTrack(
             updateChapter = mockk<UpdateChapter> {
-                coEvery { awaitAll(any()) } answers { marked += firstArg<List<ChapterUpdate>>() }
+                coEvery { awaitAll(any()) } answers { marked.addAll(firstArg<List<ChapterUpdate>>()) }
             },
             upsertTrack = mockk(relaxed = true),
             getChaptersByMangaId = mockk<GetChaptersByMangaId> {
