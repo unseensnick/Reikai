@@ -190,10 +190,6 @@ class GlossaryRepositoryImpl(private val database: Database) : GlossaryRepositor
         }
     }
 
-    override suspend fun delete(type: StoredType, entryId: Long, source: String) {
-        val _ = edit(type, entryId, listOf(source), emptyList())
-    }
-
     override suspend fun termsOf(type: StoredType, entryIds: Collection<Long>): Map<Long, List<GlossaryTerm>> {
         if (entryIds.isEmpty()) return emptyMap()
         return queries.glossaryOf(type.toDbValue(), entryIds) { entryId, source, target, kind, origin, locked, uses ->

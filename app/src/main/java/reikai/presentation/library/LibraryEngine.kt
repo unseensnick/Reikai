@@ -872,11 +872,9 @@ class LibraryEngine(
         providers.owning(live).forEach {
             it.deleteEntries(live, deleteFromLibrary, deleteDownloads, removeGroupedSources)
             if (deleteTranslations) {
-                it.translation.deleteTranslations(live) {
+                it.translation.deleteTranslations(live) { failure ->
                     viewModelScope.launch {
-                        volumeMoves.snackbarHostState.showSnackbar(
-                            context.stringResource(MR.strings.translation_delete_failed),
-                        )
+                        volumeMoves.snackbarHostState.showSnackbar(context.stringResource(failure))
                     }
                 }
             }

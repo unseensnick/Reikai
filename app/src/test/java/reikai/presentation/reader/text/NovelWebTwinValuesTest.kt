@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.presentation.reader.NovelTextScale
 import java.io.File
 
 /**
@@ -83,6 +84,18 @@ class NovelWebTwinValuesTest {
                 CSS,
                 """img\[src]:not\(\.rk-loaded\) \{[^}]*?border-radius: ([\d.]+)px""",
                 NovelImageGetter.PLACEHOLDER_CORNER_DP.toFloat(),
+            ),
+            Arguments.of(
+                "the bilingual view's original is as faint on the page",
+                CSS,
+                """\n\.rk-original \{[^}]*?opacity: ([\d.]+);""",
+                NovelTextScale.BILINGUAL_ORIGINAL_ALPHA,
+            ),
+            Arguments.of(
+                "the bilingual view's original is as small on the page",
+                CSS,
+                """\n\.rk-original \{[^}]*?font-size: ([\d.]+)em;""",
+                NovelTextScale.BILINGUAL_ORIGINAL,
             ),
         )
     }

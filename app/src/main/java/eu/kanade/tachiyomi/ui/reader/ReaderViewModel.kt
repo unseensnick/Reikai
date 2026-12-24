@@ -151,6 +151,7 @@ import reikai.presentation.reader.ReaderResume
 import reikai.presentation.reader.unloadForReload
 import reikai.translate.AskedChapters
 import reikai.translate.ChapterTranslationService
+import reikai.translate.TranslationDeletions
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationRun
 import reikai.translate.page.DevicePages
@@ -230,6 +231,7 @@ class ReaderViewModel(
     val translationPreferences: TranslationPreferences,
     private val chapterTranslation: ChapterTranslationService,
     translationQueue: TranslationQueue,
+    translationDeletions: TranslationDeletions,
     // RK <--
 ) : ViewModel() {
 
@@ -254,7 +256,7 @@ class ReaderViewModel(
         mangaPageTranslator,
         translationRun,
         chapterTranslation.replans,
-        AskedChapters(StoredType.MANGA, translationQueue.asked, mangaPageTranslator::payees),
+        AskedChapters(StoredType.MANGA, translationQueue.asked, mangaPageTranslator::payees, translationDeletions),
         devicePages,
         { basePreferences.highQualityRenderer.get() },
     )
@@ -308,7 +310,7 @@ class ReaderViewModel(
 
     /** The chapter on screen translated again on a tap: after a failure, or one an engine that charges waits on. */
     fun retryPageTranslation() {
-        state.value.visibleChapter?.chapter?.id?.let(pageTranslation::ask)
+        state.value.visibleChapter?.chapter?.id?.let(pageTranslation::retry)
         followPages(state.value)
     }
 

@@ -49,7 +49,6 @@ import reikai.presentation.browse.components.EntryDuplicateDialog
 import reikai.presentation.browse.components.toDuplicateCard
 import reikai.presentation.browse.source.preferencesRoute
 import reikai.presentation.details.DETAILS_ADAPTER_KEY
-import reikai.presentation.details.DetailsChapterTranslation
 import reikai.presentation.details.DetailsViewedSource
 import reikai.presentation.details.EntryDetailsContent
 import reikai.presentation.details.EntryDetailsDialog
@@ -75,6 +74,7 @@ import reikai.presentation.reader.novelResumeIntent
 import reikai.presentation.translate.ChapterTranslationDialogs
 import reikai.presentation.translate.TranslateAskDialog
 import reikai.presentation.translate.detailsTranslationSetup
+import reikai.translate.Payees
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -101,8 +101,6 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
     val scope = rememberCoroutineScope()
     // One setup for the page: the toolbar's Translate entry and the export dialog's translated modes
     val translationSetup = detailsTranslationSetup()
-    val hasEngine = translationSetup.hasEngine
-    val translationOn = translationSetup.isOn
     val leave = rememberDetailsLeave(EntryId.Novel(novelId).detailsRoute(fromSource, readerReturn), readerReturn)
     val viewModel = assistedMetroViewModel<NovelDetailsViewModel, NovelDetailsViewModel.Factory> {
         create(novelId = novelId, isFromSource = fromSource)
@@ -201,14 +199,12 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                     )
                 },
                 onWordCount = viewModel::showWordCountDialog,
-                onExport = { viewModel.showExportDialog(hasEngine) },
-                translatesDetails = hasEngine,
-                chapterTranslation = DetailsChapterTranslation(
-                    translates = hasEngine,
+                onExport = { viewModel.showExportDialog(translationSetup.hasEngine) },
+                chapterTranslation = translationSetup.chapters(
                     translateDownloaded = viewModel::translateDownloaded,
                     translateSelected = viewModel::translateSelected,
                     deleteSelected = viewModel::deleteSelectedTranslations,
-                ).takeIf { translationOn },
+                ),
                 onOpenFolder = {
                     scope.launch { openDownloadFolder(context, viewModel.viewedDownloadDir()) }
                 },
@@ -235,7 +231,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                     mode,
                 )
             ) {
-                exportEpub(pictures, run, mode, epubFileName(mode.bookTitle(s.novel.title, translatedWord)))
+                exportEpub(pictures, run, mode, epubFileName(mode.bookTitle(s.novel.title, translatedWord)), null)
             }
         }
         val exportAsk by viewModel.exportAsk.collectAsStateWithLifecycle()
@@ -244,8 +240,13 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                 count = ask.count,
                 billing = ask.billing,
                 onConfirm = {
-                    val name = epubFileName(ask.mode.bookTitle(s.novel.title, translatedWord))
-                    exportEpub(ask.includePictures, ask.run, ask.mode, name)
+                    val agreed = ask.billing.payees
+                    if (ask.target == null) {
+                        val name = epubFileName(ask.mode.bookTitle(s.novel.title, translatedWord))
+                        exportEpub(ask.includePictures, ask.run, ask.mode, name, agreed)
+                    } else {
+                        viewModel.exportEpub(ask.target, ask.includePictures, ask.run, ask.mode, agreed)
+                    }
                 },
                 onDismissRequest = viewModel::dismissExportAsk,
             )
@@ -256,25 +257,28 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
 
 /**
  * Opens the system picker for an EPUB and hands its answer to [export] with the choice made before it opened.
- * The choice is saved, so an answer reaching a page rebuilt after the process died still names its chapters.
+ * The choice is saved, so an answer reaching a page rebuilt after the process died still names its chapters, and the
+ * engines the ask before it named.
  */
 @Composable
 internal fun rememberEpubExport(
-    export: (target: Uri, includePictures: Boolean, run: EpubRun?, mode: EpubTextMode) -> Unit,
-): (includePictures: Boolean, run: EpubRun?, mode: EpubTextMode, fileName: String) -> Unit {
+    export: (target: Uri, includePictures: Boolean, run: EpubRun?, mode: EpubTextMode, agreed: Payees?) -> Unit,
+): (includePictures: Boolean, run: EpubRun?, mode: EpubTextMode, fileName: String, agreed: Payees?) -> Unit {
     val context = LocalContext.current
     // Pictures, then the run's position and its end chapters' ids, a position of 0 exporting every chapter, then the
     // text mode.
     var exportChoice by rememberSaveable { mutableStateOf(longArrayOf()) }
+    var exportAgreed by rememberSaveable { mutableStateOf<String?>(null) }
     val saveEpub = remember { ActivityResultContracts.CreateDocument(LocalImport.EPUB_TYPE) }
     val epubSaver = rememberLauncherForActivityResult(saveEpub) { uri ->
         val choice = exportChoice
         if (uri != null && choice.size == 5) {
             val run = choice[1].takeIf { it > 0 }?.let { EpubRun(it.toInt(), choice[2], choice[3]) }
-            export(uri, choice[0] == 1L, run, EpubTextMode.entries[choice[4].toInt()])
+            export(uri, choice[0] == 1L, run, EpubTextMode.entries[choice[4].toInt()], exportAgreed?.let(::Payees))
         }
     }
-    return { pictures, run, mode, fileName ->
+    return { pictures, run, mode, fileName, agreed ->
+        exportAgreed = agreed?.joined
         exportChoice = longArrayOf(
             if (pictures) 1L else 0L,
             run?.position?.toLong() ?: 0L,

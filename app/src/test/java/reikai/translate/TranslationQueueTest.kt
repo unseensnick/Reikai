@@ -13,10 +13,12 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -32,11 +34,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
-import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.FakeGlossaryRepository
-import reikai.domain.translate.NoPendingCarries
-import reikai.domain.translate.TranslationCacheRepository
-import reikai.domain.translate.TranslationFilesStub
 import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
@@ -49,6 +47,7 @@ import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.TranslationResult.ErrorCode.NETWORK_ERROR
 import java.io.File
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /** The background queue over the real chapter job, with a fake engine, cache, folder and saved queue. */
@@ -85,24 +84,6 @@ class TranslationQueueTest {
         }
     }
 
-    private class Cache : TranslationCacheRepository {
-        val rows = mutableMapOf<String, String>()
-        override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-        override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
-        override suspend fun forget(
-            keys: Collection<String>,
-            chapters: Collection<CachedChapter>,
-        ) {
-            val _ = rows.keys.removeAll(keys.toSet())
-        }
-        override suspend fun clear() = rows.clear()
-    }
-
-    private class Folder : TranslationFilesStub() {
-        override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
-        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
-    }
-
     private class Saved : TranslationQueueStore {
         var tasks = emptyList<QueueEntry>()
         var saves = 0
@@ -113,6 +94,9 @@ class TranslationQueueTest {
         /** Whether a load cannot read the saved queue, and a save cannot write it. */
         var unreadable = false
         var failsSaves = false
+
+        /** Whether the saved queue cannot be deleted either, which a full disk still allows. */
+        var failsDrops = false
 
         override suspend fun load(): List<QueueEntry>? {
             loading?.await()
@@ -125,7 +109,7 @@ class TranslationQueueTest {
         override suspend fun save(entries: List<QueueEntry>): Boolean {
             saves++
             held?.await()
-            if (failsSaves) return false
+            if (if (entries.isEmpty()) failsDrops else failsSaves) return false
             this.tasks = entries
             return true
         }
@@ -141,6 +125,9 @@ class TranslationQueueTest {
         var skippedAs: TranslationStatus? = null
         var pages: suspend (TranslationCaller) -> ChapterOutcome = { ChapterOutcome.Done }
         var unitWord = ""
+
+        /** Awaited by a plan already stamped, as the rest of it reads the chapter. */
+        var planning: CompletableDeferred<Unit>? = null
         var gone = false
 
         fun subject(type: StoredType) = object : QueueSubject {
@@ -151,8 +138,12 @@ class TranslationQueueTest {
                 waiting || entry.chapterId in heldFor -> QueuePlan.Held(HoldReason.MODELS)
                 skippedAs != null -> QueuePlan.Skipped(skippedAs!!)
                 type == StoredType.MANGA -> QueuePlan.Run(roles, pages)
-                else -> QueuePlan.Run(roles) { caller ->
-                    chapterOutcome(listOf(translator.translate(specFor(entry), caller).toPart()), 1, caller.wanted())
+                else -> {
+                    val spec = specFor(entry).stamped(counted.storage.planStamp())
+                    planning?.await()
+                    QueuePlan.Run(roles) { caller ->
+                        chapterOutcome(listOf(translator.translate(spec, caller).toPart()), 1, caller.wanted())
+                    }
                 }
             }
 
@@ -197,7 +188,7 @@ class TranslationQueueTest {
     private fun agreedTo(names: String?) = names?.split(BILLED_TOGETHER)
         ?.joinToString(BILLED_TOGETHER) { Spending.payee(byName.getValue(it)) }
         ?.let(::Payees)
-    private val cache = Cache()
+    private val counted = CountedStorage()
     private val saved = Saved()
     private val specs = Specs()
     private val paused = MutableStateFlow(false)
@@ -209,7 +200,7 @@ class TranslationQueueTest {
         specs.translator =
             ChapterTranslator(
                 scope,
-                TranslationStorage(cache, Folder(), NoPendingCarries),
+                counted.storage,
                 FakeGlossaryRepository(),
                 EchoedAnswers {
                     null
@@ -230,6 +221,7 @@ class TranslationQueueTest {
             isOn = { specs.on },
             settingsVersion = { specs.version },
             parallel = { parallel },
+            counted.storage.deletions,
         ) {
             jobStarts++
         }
@@ -700,6 +692,142 @@ class TranslationQueueTest {
         engine.requests.size shouldBe 2
     }
 
+    // Clear translations deletes what a tap paid for, so a chapter still in the queue asks again before it is paid for
+    @ParameterizedTest(name = "a chapter {0}: requests {1}, then a new tap: {2}")
+    @CsvSource(
+        "waiting, 0, 2",
+        "held, 0, 2",
+        "failed, 1, 3",
+        "taken off and put back, 0, 2",
+        "being translated, 1, 2",
+    )
+    fun `ending every tap leaves each chapter queued and waiting for a new one`(
+        chapter: String,
+        requests: Int,
+        afterATap: Int,
+    ) = runTest {
+        engine.charges = true
+        val queue = queue()
+        val tap = suspend {
+            queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
+        }
+        val _ = tap()
+        when (chapter) {
+            "held" -> {
+                specs.heldFor = setOf(10L)
+                queue.run()
+                specs.heldFor = emptySet()
+            }
+            "failed" -> {
+                engine.fail = true
+                queue.run()
+                engine.fail = false
+            }
+            "taken off and put back" -> queue.clear()
+            "being translated" -> engine.onRequest = { if (it == 1) launch { queue.endTaps() } }
+        }
+        if (chapter != "being translated") queue.endTaps()
+        queue.undoClear()
+        queue.retry()
+        queue.wake(Replan.All)
+
+        queue.run()
+        val sent = engine.requests.size
+        val left = queue.queued.value.map { it.state }
+        val _ = tap()
+        queue.run()
+
+        (sent to left) shouldBe (requests to listOf(QueueState.Held(HoldReason.CHARGES)))
+        (engine.requests.size to queue.queued.value) shouldBe (afterATap to emptyList<QueueEntry>())
+    }
+
+    // Two requests a chapter, the one numbered [out] on its way as the translation is deleted. A free engine goes on by
+    // itself where the chapter is still queued
+    @ParameterizedTest(name = "{0}, charges {1}, out {2}, tapped again {3}: sent {4}, dropped {5}, left {6}")
+    @CsvSource(
+        "Clear, true, 1, false, 1, 1, 1",
+        "Clear, true, 1, true, 3, 1, 0",
+        "Clear, true, 2, false, 2, 1, 1",
+        "Clear, true, 2, true, 4, 1, 0",
+        "Delete, true, 1, false, 1, 1, 0",
+        "Delete, true, 1, true, 3, 1, 0",
+        "Clear, false, 1, false, 3, 1, 0",
+        "Clear, false, 2, false, 4, 1, 0",
+    )
+    fun `a queued chapter whose translation is deleted as it runs is paid for again only by a tap made since`(
+        ended: String,
+        charges: Boolean,
+        out: Int,
+        again: Boolean,
+        sent: Int,
+        dropped: Int,
+        left: Int,
+    ) = runTest {
+        engine.charges = charges
+        // Lines with no letters would count as answered
+        specs.unitWord = "가"
+        val queue = queue()
+        val tap = suspend {
+            val _ = queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
+        }
+        tap()
+        engine.onRequest = { if (it == out) engine.gate = CompletableDeferred() }
+        val run = launch { queue.run() }
+        runCurrent()
+
+        if (ended == "Clear") {
+            queue.endTaps()
+            val _ = counted.storage.clear()
+        } else {
+            val chapter = specs.specFor(queue.queued.value.single()).chapter
+            queue.dequeue(listOf(chapter.key))
+            val _ = counted.storage.forget(listOf(chapter)) { specs.translator.stop { it.key == chapter.key } }
+        }
+        if (again) tap()
+        engine.gate!!.complete(Unit)
+        run.join()
+
+        // Each request carries two lines
+        Triple(engine.requests.size, engine.requests.size - counted.kept / 2, queue.queued.value.size) shouldBe
+            Triple(sent, dropped, left)
+        queue.failed.value shouldBe emptyList()
+    }
+
+    // The run planned before keeps nothing, so a tap made since must pay for the next plan alone, and it is no failure
+    @ParameterizedTest(name = "{0}, charges {1}")
+    @CsvSource("Delete, true", "Delete, false", "Translate again, true", "Translate again, false")
+    fun `a queued chapter ended and tapped again while it is planned pays for no answer the storage drops`(
+        verb: String,
+        charges: Boolean,
+    ) =
+        runTest {
+            engine.charges = charges
+            specs.unitWord = "가"
+            val planning = CompletableDeferred<Unit>().also { specs.planning = it }
+            val queue = queue()
+            val tap = suspend {
+                val _ = queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
+            }
+            tap()
+            val run = launch { queue.run() }
+            runCurrent()
+
+            val chapter = specs.specFor(queue.queued.value.single()).chapter
+            val stop = { specs.translator.stop { it.key == chapter.key } }
+            if (verb == "Delete") {
+                queue.dequeue(listOf(chapter.key))
+                val _ = counted.storage.forget(listOf(chapter), stop = stop)
+            } else {
+                counted.storage.renew(listOf(chapter), "en", stop)
+            }
+            tap()
+            planning.complete(Unit)
+            run.join()
+
+            (engine.requests.size to counted.kept / 2) shouldBe (2 to 2)
+            (queue.queued.value + queue.failed.value) shouldBe emptyList()
+        }
+
     enum class Outcome(val done: Int, val arrange: TranslationQueueTest.(TestScope, TranslationQueue) -> Unit) {
         TRANSLATED(1, { _, _ -> }),
         REMOVED(0, { scope, queue ->
@@ -1055,6 +1183,84 @@ class TranslationQueueTest {
         saved.tasks.map { it.chapterId } shouldBe listOf(10L)
     }
 
+    /** What the disk does as the taps are ended, and what the saved queue then is. */
+    enum class Disk(val writes: Boolean, val drops: Boolean, val safe: Boolean, val left: Int) {
+        WORKS(true, true, true, 1),
+        FULL(false, true, true, 0),
+        BROKEN(false, false, false, 1),
+    }
+
+    // The app killed right after, before the queue's own saving ran: what the disk holds is all the next start reads
+    @ParameterizedTest(name = "{0}, {1}")
+    @MethodSource("killedAfter")
+    fun `a tap ended by Clear or Delete charges for nothing once the app is killed and started again`(
+        verb: String,
+        disk: Disk,
+    ) = runTest {
+        engine.charges = true
+        specs.unitWord = "가"
+        saved.tasks = listOf(QueueEntry(1, 1, 10, 1, asked = agreedTo("Fake")?.joined))
+        val killed = CoroutineScope(StandardTestDispatcher(TestCoroutineScheduler()))
+        val before = queue(killed)
+        before.restore()
+        saved.failsSaves = !disk.writes
+        saved.failsDrops = !disk.drops
+
+        if (verb == "Clear") before.endTaps() else before.dequeue(listOf(ChapterKey(StoredType.NOVELS, 10)))
+        val safe = before.saveNow()
+        val left = saved.tasks.size
+        if (safe) queue().run()
+
+        safe shouldBe disk.safe
+        left shouldBe if (verb == "Delete" && disk.safe) 0 else disk.left
+        engine.requests.size shouldBe 0
+    }
+
+    // A full disk is tried again only minutes later, which Clear translations must not wait for
+    @Test
+    fun `saving at once waits for no later try of a save that failed`() = runTest {
+        saved.failsSaves = true
+        val queue = queue(backgroundScope)
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        advanceTimeBy(3.minutes)
+        val from = testScheduler.currentTime
+
+        val _ = queue.saveNow()
+
+        testScheduler.currentTime shouldBe from
+    }
+
+    // Overtaken by a save already on its way, the disk would hold the taps again
+    @Test
+    fun `saving at once waits for the save already on its way, and lands after it`() = runTest {
+        engine.charges = true
+        val queue = queue()
+        val slow = CompletableDeferred<Unit>().also { saved.held = it }
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
+        runCurrent()
+        saved.held = null
+
+        queue.endTaps()
+        val now = async { queue.saveNow() }
+        runCurrent()
+        slow.complete(Unit)
+        val _ = now.await()
+        runCurrent()
+
+        saved.tasks.map { it.asked } shouldBe listOf(null)
+    }
+
+    // The unread file may hold taps, which would join the queue again once it is read
+    @Test
+    fun `saving at once is not done while the saved queue could not be read`() = runTest {
+        saved.unreadable = true
+        val queue = queue()
+
+        queue.endTaps()
+
+        queue.saveNow() shouldBe false
+    }
+
     // A read that failed may pass, so the file stays; one read whole but corrupt is set aside, not written over
     @ParameterizedTest(name = "{0}")
     @CsvSource("unreadable, true", "corrupt, false")
@@ -1120,6 +1326,9 @@ class TranslationQueueTest {
         private fun failed(code: TranslationResult.ErrorCode) = QueueState.Failed.of(code)
 
         @JvmStatic
+        fun killedAfter() = listOf("Clear", "Delete").flatMap { verb -> Disk.entries.map { Arguments.of(verb, it) } }
+
+        @JvmStatic
         fun skips() = listOf(
             Arguments.of(TranslationStatus.Off, null),
             Arguments.of(TranslationStatus.AsWritten, null),
@@ -1134,6 +1343,10 @@ class TranslationQueueTest {
             ),
             Arguments.of(
                 original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE),
+                failed(TranslationResult.ErrorCode.LANGUAGE_NOT_SUPPORTED),
+            ),
+            Arguments.of(
+                original(TranslationStatus.Reason.UNREADABLE_LANGUAGE),
                 failed(TranslationResult.ErrorCode.LANGUAGE_NOT_SUPPORTED),
             ),
             Arguments.of(

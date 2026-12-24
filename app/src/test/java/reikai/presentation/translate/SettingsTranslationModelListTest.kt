@@ -48,7 +48,6 @@ class SettingsTranslationModelListTest {
         override val requiresApiKey = true
         override val isOffline = false
         override val tags = TagHandling.AS_WRITTEN
-        override val listsModels = true
         override fun settings() = listOf(EngineSetting.Model(preferences.aiModel("OPENAI"), "m"))
         override suspend fun models(): List<ListedModel> =
             throw TranslationFailure("HTTP 401: bad key", TranslationResult.ErrorCode.API_KEY_INVALID)
@@ -62,7 +61,6 @@ class SettingsTranslationModelListTest {
         override val requiresApiKey = false
         override val isOffline = false
         override val tags = TagHandling.AS_WRITTEN
-        override val listsModels = true
         override fun settings() = listOf(EngineSetting.Model(setting, "m"))
         override suspend fun models() = listOf(ListedModel("picked"))
         override suspend fun translate(request: TranslationRequest) = TranslationResult.Success(request.texts)

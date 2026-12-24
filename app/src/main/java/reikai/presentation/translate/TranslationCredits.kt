@@ -26,7 +26,7 @@ fun LazyListScope.translationCredits(onAbout: () -> Unit) {
             onPreferenceClick = onAbout,
         )
     }
-    item(key = "translation-models") { PreferenceGroupHeader(stringResource(MR.strings.translation_models)) }
+    item(key = "page-models") { PreferenceGroupHeader(stringResource(MR.strings.pref_page_models)) }
     items(ModelCredit.fetched, key = { "model-" + it.name }) { ModelCreditRow(it) }
     item(key = "model-files") { ModelFilesRow() }
 }
@@ -36,7 +36,7 @@ fun LazyListScope.translationCredits(onAbout: () -> Unit) {
 internal fun ModelCreditsDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(MR.strings.translation_models)) },
+        title = { Text(stringResource(MR.strings.pref_page_models)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 ModelCredit.fetched.forEach { ModelCreditRow(it) }

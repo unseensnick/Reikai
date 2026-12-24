@@ -31,6 +31,9 @@ class TranslationStorage(
 
     @Volatile private var generation = 0
 
+    /** What was deleted and when, by which a reader's earlier taps end. */
+    val deletions = TranslationDeletions()
+
     // Every write and every read of what a forget deletes, so a forget is never seen half done
     private val writing = Mutex()
 
@@ -68,8 +71,22 @@ class TranslationStorage(
     // By what ended its answers rather than moved them: a delete or Translate again
     private fun endedAt(chapter: TranslatedChapter) = forgotten[chapter.key] ?: 0
 
+    /**
+     * Whether Translate again, Delete translation or a local move reached [chapter] after the plan that took [stamp],
+     * so nothing it is answered is kept: a run of it stops, pays for nothing more, and is planned anew.
+     */
+    fun isEnded(chapter: TranslatedChapter, stamp: Long) = stamp <= forgottenAt(chapter)
+
+    // Stamped before the work it ends is stopped or deleted, so a run that begins meanwhile already asks for nothing; a
+    // plan waits for the lock to take its own, later stamp, so it reads what the work left
+    private fun end(keys: List<Any>) {
+        val stamp = planStamps.incrementAndGet()
+        keys.forEach { forgotten[it] = stamp }
+    }
+
     /** Deletes every stored translation; false when some of the storage folder's could not be deleted. */
     suspend fun clear(): Boolean = writing.withLock {
+        deletions.allDeleted()
         cache.clear()
         val whole = files.clearAll()
         generation += 1
@@ -85,10 +102,9 @@ class TranslationStorage(
      * held before stays shown ([previous]) until each new answer replaces it. A restart keeps the mark.
      */
     suspend fun renew(chapters: List<TranslatedChapter>, to: String, stop: () -> Unit) = writing.withLock {
+        end(chapters.map { it.key })
         stop()
         cache.renew(chapters.map { it.renewedIn(to) }, System.currentTimeMillis())
-        val stamp = planStamps.incrementAndGet()
-        chapters.forEach { forgotten[it.key] = stamp }
     }
 
     /**
@@ -102,7 +118,14 @@ class TranslationStorage(
         chapters: List<TranslatedChapter>,
         retire: suspend (List<TranslatedChapter>) -> Unit = {},
         stop: () -> Unit,
-    ): Boolean = forgetting(chapters.map { it.key }, { retire(chapters) }, stop) {
+    ): Boolean = forgetting(
+        chapters.map { it.key },
+        retire = {
+            deletions.deleted(chapters.map { it.key })
+            retire(chapters)
+        },
+        stop,
+    ) {
         endRenewals(chapters)
         val carried = chapters.groupBy {
             it.owner
@@ -145,11 +168,9 @@ class TranslationStorage(
         stop: (reaches: (TranslatedChapter) -> Boolean) -> Unit,
     ): Boolean = writing.withLock {
         val left = moved.mapTo(HashSet()) { move -> move.from(type).let { it.owner to it.chapterUrl } }
+        end(left.toList())
         stop { (it.owner to it.chapterUrl) in left }
-        files.move(moved.map { it.from(type) to it.to(type) }).also {
-            val stamp = planStamps.incrementAndGet()
-            left.forEach { forgotten[it] = stamp }
-        }
+        files.move(moved.map { it.from(type) to it.to(type) })
     }
 
     private suspend fun forgetting(
@@ -159,12 +180,9 @@ class TranslationStorage(
         delete: suspend () -> Boolean,
     ) = writing.withLock {
         retire()
+        end(keys)
         stop()
-        // Stamped once the delete is done; a plan waits for the lock to take its own, so it reads what the delete left
-        delete().also {
-            val stamp = planStamps.incrementAndGet()
-            keys.forEach { key -> forgotten[key] = stamp }
-        }
+        delete()
     }
 
     /** Of [chapters], those translated whole into [to], each with its name translated, blank for none. */
@@ -457,7 +475,7 @@ class TranslationStorage(
          * ended.
          */
         private fun isCurrent(chapter: TranslatedChapter, stamp: Long): Boolean =
-            generation == since && stamp > forgottenAt(chapter)
+            generation == since && !isEnded(chapter, stamp)
     }
 }
 

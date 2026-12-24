@@ -27,8 +27,13 @@ sealed interface TranslationStatus {
     data class Polished(val engine: String) : TranslationStatus
 
     /** Shown as its original, for [reason]; never final, so a Retry or a settings change asks again. [error] is why
-     *  the engine failed, for [Reason.ENGINE_FAILED], null where it did not say. */
-    data class Original(val reason: Reason, val error: TranslationResult.ErrorCode? = null) : TranslationStatus
+     *  the engine failed, for [Reason.ENGINE_FAILED], null where it did not say. [mostlyIn] is the language most of its
+     *  text is shown translated into, null while most of it is the original. */
+    data class Original(
+        val reason: Reason,
+        val error: TranslationResult.ErrorCode? = null,
+        val mostlyIn: String? = null,
+    ) : TranslationStatus
 
     enum class Reason {
         /** The engine answered with an error. */
@@ -58,6 +63,9 @@ sealed interface TranslationStatus {
         /** The engine cannot translate between these two languages. */
         UNSUPPORTED_LANGUAGE,
 
+        /** What reads the manga's pages cannot read their language, whatever the engine translates. */
+        UNREADABLE_LANGUAGE,
+
         /** The engine left some paragraphs unanswered; the rest are shown translated. */
         INCOMPLETE,
 
@@ -72,14 +80,26 @@ fun interface ChapterLanguage {
     suspend fun identify(text: String): String?
 }
 
-/** The language read aloud speaks a chapter in: its translation's, null for one in its original. */
+/** The language read aloud speaks a chapter in: its translation's, null for one that is mostly its original. */
 val TranslationStatus.spokenLanguage: String?
-    get() = (this as? TranslationStatus.Translated)?.to?.takeIf { it.isNotEmpty() }
+    get() = when (this) {
+        is TranslationStatus.Translated -> to
+        is TranslationStatus.Original -> mostlyIn
+        else -> null
+    }?.takeIf { it.isNotEmpty() }
 
 /** Shown as its original only because nobody paid, waited or had the model yet, so an explicit open asks again. */
 val TranslationStatus.isReplaceable: Boolean
     get() = this is TranslationStatus.Original &&
         reason in REPLACEABLE
+
+/**
+ * Shown as its original as nobody agreed to pay, or wanted it to its end, so a tap translates it. Not a model not ready,
+ * which a tap does not bring sooner.
+ */
+val TranslationStatus.waitsForTranslate: Boolean
+    get() = this is TranslationStatus.Original &&
+        (reason == TranslationStatus.Reason.NOT_ASKED || reason == TranslationStatus.Reason.STOPPED)
 
 private val REPLACEABLE = setOf(
     TranslationStatus.Reason.NOT_ASKED,
@@ -105,6 +125,9 @@ interface NovelChapterTranslation {
      * ([AskedChapters]); null when none charges.
      */
     val payees: Payees? get() = null
+
+    /** What an ask to pay for a chapter shows, kept with it so a yes agrees to that alone; null when none charges. */
+    val billing: Billing? get() = null
 
     /** Whether the reader shows each translated paragraph under its original; display only, so not in [replans]. */
     val bilingual: Boolean get() = false

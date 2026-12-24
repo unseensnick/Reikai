@@ -222,6 +222,31 @@ class ChapterTranslatorTest {
         (engine.requests.size to cache.rows.size + files.stored.size) shouldBe (1 to 0)
     }
 
+    // Its answers are kept nowhere, so a caller planned since that joined its job would be handed its end
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Translate again", "Delete"])
+    fun `a job planned before its translation ended sends nothing, and is not joined by one planned since`(
+        verb: String,
+    ) = runTest {
+        val translator = translator()
+        val late = spec().stamped(storage.planStamp())
+        val stop = { translator.stop { it.key == chapter.key } }
+        if (verb == "Delete") {
+            val _ = storage.forget(listOf(chapter), stop = stop)
+        } else {
+            storage.renew(listOf(chapter), "en", stop)
+        }
+        val next = spec().stamped(storage.planStamp())
+
+        // Both in before either job begins
+        val stopped = async { translator.translate(late, always) }
+        val fresh = async { translator.translate(next, always) }
+
+        stopped.await().shouldBeInstanceOf<Original>().reason shouldBe Reason.STOPPED
+        fresh.await().shouldBeInstanceOf<ChapterTranslationResult.Translated>()
+        (engine.requests.size to cache.rows.size) shouldBe (2 to 4)
+    }
+
     // A local move discards nothing: the chunk already on its way is kept for its text, though no more is sent
     @Test
     fun `a job stopped as its chapter is carried away keeps the answer already on its way`() = runTest {
@@ -272,6 +297,24 @@ class ChapterTranslatorTest {
         fresh.await().shouldBeInstanceOf<Translated>()
     }
 
+    // After a clear a second job takes the first one's place, so a delete stops only the second by name
+    @Test
+    fun `a job another took the place of ends as stopped once its translation is deleted, not as failed`() = runTest {
+        val translator = translator()
+        engine.gate = CompletableDeferred()
+        val first = async { translator.translate(spec(listOf("가")).stamped(storage.planStamp()), always) }
+        runCurrent()
+        val _ = storage.clear()
+        val second = async { translator.translate(spec(listOf("가")).stamped(storage.planStamp()), always) }
+        runCurrent()
+
+        val _ = storage.forget(listOf(chapter)) { translator.stop { it.key == chapter.key } }
+        engine.gate?.complete(Unit)
+
+        listOf(first, second).map { it.await().shouldBeInstanceOf<Original>().reason } shouldBe
+            listOf(Reason.STOPPED, Reason.STOPPED)
+    }
+
     // Answers stored under the keys made before keys were made from what is sent hold no text, so they are found by
     // their old key and filed under the new one: nothing paid for is asked again, and the next read needs no old key
     @ParameterizedTest(name = "stored in {0}")
@@ -319,14 +362,18 @@ class ChapterTranslatorTest {
     }
 
     @Test
-    fun `a backup job from a plan begun before a forget files nothing either`() = runTest {
+    fun `a backup is asked nothing once the chapter is deleted as the main engine fails`() = runTest {
         engine.fail = true
+        engine.gate = CompletableDeferred()
         val stale = withBackup().stamped(storage.planStamp())
+        val run = launch { val _ = translator().translate(stale, always) }
+        runCurrent()
+
         val _ = storage.forget(listOf(chapter)) {}
+        engine.gate!!.complete(Unit)
+        run.join()
 
-        val _ = translator().translate(stale, always)
-
-        (backupEngine.requests.isNotEmpty() to files.writes) shouldBe (true to 0)
+        (backupEngine.requests.size to files.writes) shouldBe (0 to 0)
     }
 
     @Test
@@ -746,6 +793,22 @@ class ChapterTranslatorTest {
         // 가 came from the file, so the chunks were 나 and 다, sent before the clear, then 라 after it
         val after = setOf(ChapterTranslator.unitKey(spec(), "라"))
         (cache.rows.keys to files.stored.keys) shouldBe (after to after)
+    }
+
+    @Test
+    fun `a caller asking after Clear translations starts its own job rather than join the one out`() = runTest {
+        val translator = translator()
+        engine.gate = CompletableDeferred()
+        val before = async { translator.translate(spec(), always) }
+        runCurrent()
+        val _ = storage.clear()
+
+        val since = async { translator.translate(spec(), always) }
+        runCurrent()
+        engine.gate!!.complete(Unit)
+
+        val _ = before.await()
+        since.await().shouldBeInstanceOf<Translated>()
     }
 
     @Test

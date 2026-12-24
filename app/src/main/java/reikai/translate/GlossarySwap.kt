@@ -44,8 +44,6 @@ class GlossarySwap private constructor(
     }
 
     companion object {
-        private val tag = Regex("</?${TagMarkup.NAME}>")
-
         fun of(unit: String, terms: List<GlossaryTerm>, spacedSource: Boolean): GlossarySwap {
             val usable = terms.filter {
                 it.isUsers && it.source.length >= GlossaryTerm.MIN_SOURCE && it.source in unit
@@ -55,23 +53,15 @@ class GlossarySwap private constructor(
             val used = mutableSetOf<GlossaryTerm>()
             val pattern = Regex(usable.joinToString("|") { edged(it.source, spacedSource) })
             val byTerm = usable.associateBy { it.source }
-            val out = StringBuilder()
-            var from = 0
-            // Tags pass through untouched; only the text between them is swapped
-            for (m in tag.findAll(unit) + sequenceOf(null)) {
-                val end = m?.range?.first ?: unit.length
-                out.append(
-                    pattern.replace(unit.substring(from, end)) { hit ->
-                        val term = byTerm.getValue(hit.value)
-                        counts[term.target] = counts.getOrDefault(term.target, 0) + 1
-                        used += term
-                        term.target
-                    },
-                )
-                if (m != null) out.append(m.value)
-                from = m?.let { it.range.last + 1 } ?: unit.length
+            val swapped = TagMarkup.mapText(unit) { text ->
+                pattern.replace(text) { hit ->
+                    val term = byTerm.getValue(hit.value)
+                    counts[term.target] = counts.getOrDefault(term.target, 0) + 1
+                    used += term
+                    term.target
+                }
             }
-            return GlossarySwap(out.toString(), counts, used)
+            return GlossarySwap(swapped, counts, used)
         }
 
         /**

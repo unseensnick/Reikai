@@ -49,8 +49,6 @@ class ClaudeEngine(
         EngineSetting.Model(modelOf, default = DEFAULT_MODEL, RECOMMENDED),
     )
 
-    override val listsModels = true
-
     override suspend fun models(): List<ListedModel> {
         val call = Request.Builder().url("$MODELS_URL?limit=$MODELS_LIMIT").get()
             .userHeader("x-api-key", preferences.claudeApiKey().get())

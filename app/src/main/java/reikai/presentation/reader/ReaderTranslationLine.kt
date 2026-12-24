@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -110,6 +112,8 @@ fun ReaderTranslationLine(
             Reason.LANGUAGE_MODEL_FAILED -> languageModelRetry(onRetry)
             Reason.UNSUPPORTED_LANGUAGE -> stringResource(MR.strings.translation_unsupported) to
                 (MR.strings.translation_change_language to { picking = true })
+            // Change language picks the one translated into, which would not help here
+            Reason.UNREADABLE_LANGUAGE -> stringResource(MR.strings.translation_page_language_unsupported) to null
             Reason.NOT_ASKED, Reason.STOPPED ->
                 stringResource(MR.strings.translation_untranslated) to (MR.strings.translation_translate to onRetry)
         }
@@ -197,7 +201,7 @@ fun ReaderOriginalDialog(markups: List<String>, onDismissRequest: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
         title = { Text(stringResource(MR.strings.translation_original)) },
-        text = { SelectionContainer { Text(text) } },
+        text = { SelectionContainer(Modifier.verticalScroll(rememberScrollState())) { Text(text) } },
         confirmButton = { TextButton(onClick = onDismissRequest) { Text(stringResource(MR.strings.action_close)) } },
     )
 }

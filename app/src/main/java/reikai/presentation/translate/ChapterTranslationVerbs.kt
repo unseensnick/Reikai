@@ -5,6 +5,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import dev.icerock.moko.resources.StringResource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.launch
 import reikai.domain.library.StoredType
 import reikai.domain.merge.MergeScope
 import reikai.translate.Billing
+import reikai.translate.Deletion
 import reikai.translate.Payees
 import reikai.translate.PickedChapter
 import reikai.translate.TranslationActions
@@ -40,8 +42,8 @@ class ChapterTranslationVerbs<C>(
      * about; how many were added.
      */
     private val queue: suspend (chapters: List<C>, again: Boolean, agreed: Payees?) -> Int,
-    /** Deletes the chapters' translations; false when a file could not be deleted. */
-    private val forget: suspend (chapters: List<C>) -> Boolean,
+    /** Deletes the chapters' translations. */
+    private val forget: suspend (chapters: List<C>) -> Deletion,
 ) {
     sealed interface Ask<C> {
         /** [billing] null where nothing charges and the ask is only for how many chapters there are. */
@@ -113,10 +115,10 @@ class ChapterTranslationVerbs<C>(
     private fun deleteNow(chapters: List<C>) {
         clearSelection()
         scope.launch {
-            // False until the delete says otherwise, so one that throws is reported as one that failed
-            var deleted = false
-            appScope.launch { deleted = forget(chapters) }.join()
-            if (!deleted) snackbar.showSnackbar(context.stringResource(MR.strings.translation_delete_failed))
+            // Failed until the delete says otherwise, so one that throws is reported as one that failed
+            var deletion = Deletion.PARTLY
+            appScope.launch { deletion = forget(chapters) }.join()
+            deleteFailure(deletion)?.let { snackbar.showSnackbar(context.stringResource(it)) }
         }
     }
 
@@ -175,6 +177,13 @@ fun <C> ChapterTranslationDialogs(verbs: ChapterTranslationVerbs<C>) {
         )
         null -> Unit
     }
+}
+
+/** What a snackbar says of a delete that left something, on a details page and in the library alike; null for none. */
+fun deleteFailure(deletion: Deletion): StringResource? = when (deletion) {
+    Deletion.WHOLE -> null
+    Deletion.PARTLY -> MR.strings.translation_delete_failed
+    Deletion.NOT_SAVED -> MR.strings.translation_delete_not_saved
 }
 
 /**

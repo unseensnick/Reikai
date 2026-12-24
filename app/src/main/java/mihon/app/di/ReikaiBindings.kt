@@ -44,10 +44,12 @@ import reikai.translate.ChapterTranslationService
 import reikai.translate.NovelQueueSubject
 import reikai.translate.QueueSubject
 import reikai.translate.Replan
+import reikai.translate.TranslationDeletions
 import reikai.translate.TranslationJob
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationQueueStore
+import reikai.translate.TranslationStorage
 import reikai.translate.engine.TranslationEngines
 import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.MlKitTranslator
@@ -84,6 +86,10 @@ object ReikaiBindings {
     fun providesQueueSubjects(novels: NovelQueueSubject, manga: MangaQueueSubject): List<QueueSubject> =
         listOf(novels, manga)
 
+    /** The one record of deleted translations, which the storage that deletes them keeps. */
+    @Provides
+    fun providesTranslationDeletions(storage: TranslationStorage): TranslationDeletions = storage.deletions
+
     /** Translation's background queue, its pause kept in a preference and its job a WorkManager run. */
     @Provides
     @SingleIn(AppScope::class)
@@ -94,6 +100,7 @@ object ReikaiBindings {
         translation: ChapterTranslationService,
         engines: TranslationEngines,
         planning: TranslationPlanning,
+        deletions: TranslationDeletions,
         context: Context,
         @AppCoroutineScope scope: CoroutineScope,
     ): TranslationQueue {
@@ -109,6 +116,7 @@ object ReikaiBindings {
             isOn = { preferences.enabled().get() },
             settingsVersion = translation::settingsVersion,
             parallel = { preferences.parallelChapters().get() },
+            deletions,
         ) { TranslationJob.start(context) }
         // What a held chapter waits on: a changed setting, any change of where a language model or the page models
         // stand (a failed download too), or an engine starting or stopping to charge with no setting changed; a chapter

@@ -16,8 +16,10 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
@@ -33,6 +35,7 @@ import reikai.translate.Replan
 import reikai.translate.TranslationProgress
 import reikai.translate.TranslationStatus
 import reikai.translate.engine.EngineTransport
+import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 
@@ -130,6 +133,175 @@ class NovelReaderTranslationTest {
             translation.asked(chapter.id).last() shouldBe true
             translation.asked(next.id).none { it } shouldBe true
         }
+
+    /** A folder that could not be read may hold the whole chapter, so Retry on it reads again and agrees to pay nothing. */
+    @ParameterizedTest(name = "{0}, mostly shown in {1}: Retry may pay {2}")
+    @CsvSource(
+        nullValues = ["null"],
+        value = [
+            "STORAGE_FAILED, null, false",
+            "STORAGE_FAILED, en, false",
+            "NETWORK_ERROR, null, true",
+            "NETWORK_ERROR, en, true",
+        ],
+    )
+    fun `Retry on a folder that could not be read is no tap to pay`(
+        error: ErrorCode,
+        mostlyIn: String?,
+        mayPay: Boolean,
+    ) =
+        readerTest { harness ->
+            val translation = Scripted(payees = Payees("Claude")) { _, _, _ ->
+                TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED, error, mostlyIn)
+            }
+            harness.translation = translation
+            val novel = harness.novel(harness.source("src"))
+            val chapter = harness.chapter(novel, 1.0)
+            val model = harness.open(novel, chapter.id)
+            advanceUntilIdle()
+
+            model.retryTranslation()
+            advanceUntilIdle()
+
+            translation.asked(chapter.id) shouldBe listOf(false, mayPay)
+        }
+
+    /**
+     * The chapter is kept once answered until it is deleted, as the storage would, so each request counted is paid.
+     * Translate again deletes nothing, and the chapter's tap answers for it.
+     */
+    @ParameterizedTest(name = "{0}, tapped {1}, then {2}")
+    @MethodSource("deletedThen")
+    fun `a paid chapter is paid for again after its translation is deleted only by a tap made since`(
+        ended: String,
+        tapped: String,
+        then: String,
+        sent: Int,
+    ) = readerTest { harness ->
+        var requests = 0
+        var kept = false
+        var answered: CompletableDeferred<Unit>? = null
+        val novel = harness.novel(harness.source("src"))
+        val chapter = harness.chapter(novel, 1.0)
+        harness.chapter(novel, 2.0)
+        val key = ChapterKey(StoredType.NOVELS, chapter.id)
+        val translation = Scripted(payees = Payees("Claude")) { id, mayTranslate, _ ->
+            when {
+                id != chapter.id -> notAsked
+                kept -> translated
+                !mayTranslate -> notAsked
+                else -> {
+                    requests++
+                    answered?.await()
+                    kept = answered == null
+                    translated
+                }
+            }
+        }
+        harness.translation = translation
+        val model = harness.open(novel, chapter.id)
+        advanceUntilIdle()
+        if (tapped == "during") answered = CompletableDeferred()
+        model.retryTranslation()
+        advanceUntilIdle()
+
+        when (ended) {
+            "Clear" -> harness.translationDeletions.allDeleted()
+            "Delete" -> harness.translationDeletions.deleted(listOf(key))
+        }
+        kept = false
+        if (ended != "Clear") translation.replans.emit(Replan.Ended(setOf(key)))
+        advanceUntilIdle()
+        answered?.complete(Unit)
+        advanceUntilIdle()
+        answered = null
+        if (tapped == "after") model.retryTranslation()
+        advanceUntilIdle()
+        when (then) {
+            "a setting changes" -> translation.replans.emit(Replan.All)
+            "a reader setting changes" -> model.reloadChapter(fromSource = false)
+            "the reader leaves it and returns" -> {
+                val _ = model.nextChapter()
+                advanceUntilIdle()
+                val _ = model.previousChapter()
+            }
+            else -> {
+                model.setTranslation(false)
+                advanceUntilIdle()
+                model.setTranslation(null)
+            }
+        }
+        advanceUntilIdle()
+
+        requests shouldBe sent
+        model.chapter.value?.chapterId shouldBe chapter.id
+    }
+
+    // The first request is kept, the second out as the translation is deleted, whose answer alone may be lost
+    @ParameterizedTest(name = "{0}, charges {1}, out {2}, tapped again {3}: sent {4}, dropped {5}, {6}")
+    @CsvSource(
+        "Clear, true, 2, false, 2, 1, NOT_ASKED",
+        "Clear, true, 2, true, 5, 1, translated",
+        "Clear, true, 3, false, 3, 1, NOT_ASKED",
+        "Delete, true, 2, false, 2, 1, NOT_ASKED",
+        "Delete, true, 2, true, 5, 1, translated",
+        "Clear, false, 2, false, 3, 1, NOT_ASKED",
+        "Clear, false, 2, true, 5, 1, translated",
+    )
+    fun `a run whose translation is deleted sends nothing more, and a tap made since pays for its own run alone`(
+        ended: String,
+        charges: Boolean,
+        out: Int,
+        again: Boolean,
+        sent: Int,
+        dropped: Int,
+        line: String,
+    ) = readerTest { harness ->
+        val translation = StoredNovelTranslation(this, harness.translationStorage, charges)
+        harness.translation = translation
+        val novel = harness.novel(harness.source("src"))
+        val chapter = harness.chapter(novel, 1.0)
+        translation.engine.holds = out
+        val model = harness.open(novel, chapter.id)
+        advanceUntilIdle()
+        // A free engine is out already
+        if (charges) model.retryTranslation()
+        advanceUntilIdle()
+
+        translation.delete(ended, chapter.id)
+        if (again) model.retryTranslation()
+        advanceUntilIdle()
+        translation.engine.gate.complete(Unit)
+        advanceUntilIdle()
+
+        val shown = when (val status = model.chapter.value?.translation) {
+            is TranslationStatus.Original -> status.reason.name
+            else -> "translated".takeIf { status is TranslationStatus.Translated }
+        }
+        Triple(translation.engine.requests, translation.dropped, shown) shouldBe Triple(sent, dropped, line)
+    }
+
+    @Test
+    fun `a chapter planned before Translate again sends nothing until it is planned anew`() = readerTest { harness ->
+        val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+        harness.translation = translation
+        val novel = harness.novel(harness.source("src"))
+        val chapter = harness.chapter(novel, 1.0)
+        val model = harness.open(novel, chapter.id)
+        advanceUntilIdle()
+        val planning = CompletableDeferred<Unit>().also { translation.planning = it }
+        model.retryTranslation()
+        advanceUntilIdle()
+
+        translation.renew(chapter.id)
+        planning.complete(Unit)
+        advanceUntilIdle()
+        val late = translation.engine.requests
+        translation.announce(chapter.id)
+        advanceUntilIdle()
+
+        Triple(late, translation.engine.requests, translation.dropped) shouldBe Triple(0, 3, 0)
+    }
 
     /** A key typed mid-read stops the paid run; the reader plans again only for a change that reaches its novel. */
     @ParameterizedTest(name = "the change reaches the novel {0}")
@@ -634,4 +806,24 @@ class NovelReaderTranslationTest {
 
             (translation.asked(first.id).size to model.chapter.value?.html?.contains("EN")) shouldBe (2 to true)
         }
+
+    private companion object {
+        @JvmStatic
+        fun deletedThen(): List<Arguments> {
+            val changes = listOf(
+                "a setting changes",
+                "a reader setting changes",
+                "the reader leaves it and returns",
+                "its series is switched off and on",
+            )
+            val deletes = listOf("Clear", "Delete").flatMap { ended ->
+                changes.flatMap { then ->
+                    listOf("before" to 1, "during" to 1, "after" to 2).map { (tapped, sent) ->
+                        Arguments.of(ended, tapped, then, sent)
+                    }
+                }
+            }
+            return deletes + changes.map { Arguments.of("Translate again", "before", it, 2) }
+        }
+    }
 }

@@ -24,15 +24,17 @@ import org.robolectric.ParameterizedRobolectricTestRunner
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.engine.AiEngine
 import reikai.translate.engine.CustomHttpEngine
 import reikai.translate.engine.DeepLEngine
+import reikai.translate.engine.LibreTranslateEngine
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationHttp
 import kotlin.time.Duration
 
 /**
- * A key or a hidden header is never on show: its row says a key's last four characters, or only that a header is set,
- * and it is edited masked, so the keyboard never learns it.
+ * A key is never on show, wherever a request may carry one: its row says a key's last four characters, or only that a
+ * header, an address or a request is set, and it is edited masked, so the keyboard never learns it.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 class SettingsTranslationSecretsTest(private val case: Case) {
@@ -74,7 +76,7 @@ class SettingsTranslationSecretsTest(private val case: Case) {
         val shown: String,
         val engine: (TranslationPreferences) -> TranslationEngine,
     ) {
-        override fun toString() = row
+        override fun toString() = "$row shown as $shown, masked $masked"
     }
 
     companion object {
@@ -91,11 +93,44 @@ class SettingsTranslationSecretsTest(private val case: Case) {
                 it.customHttpHeaders().set("X-Token: abcd-1234-wxyz")
                 CustomHttpEngine(http, it)
             },
-            Case("Request", masked = false, shown = "q={text}") {
-                it.customHttpTemplate().set("q={text}")
+            Case("Request", masked = true, shown = "Set") {
+                it.customHttpTemplate().set("""{"q": {text}, "pass": "abcd-1234-wxyz"}""")
+                CustomHttpEngine(http, it)
+            },
+            Case("Server address", masked = true, shown = "https://mt.example") {
+                it.customHttpUrl().set("https://mt.example/abcd-1234-wxyz/translate")
+                CustomHttpEngine(http, it)
+            },
+            Case("Server address", masked = true, shown = "https://api.openai.com") {
+                it.aiBaseUrl("OPENAI").set("https://api.openai.com/abcd-1234-wxyz")
+                AiEngine(http, it)
+            },
+            Case("Server address", masked = false, shown = "https://api.openai.com/v1") {
+                it.aiBaseUrl("OPENAI").set("https://api.openai.com/v1")
+                AiEngine(http, it)
+            },
+            Case("Server address", masked = false, shown = "https://libretranslate.com/translate") {
+                LibreTranslateEngine(http, it)
+            },
+            libre("https://libretranslate.com/abcd-1234-wxyz", masked = true, shown = "https://libretranslate.com"),
+            libre("", masked = false, shown = "Not set"),
+            libre("https://mt.example?api_key=abcd-1234-wxyz", masked = true, shown = "https://mt.example"),
+            libre("https://user:abcd-1234-wxyz@mt.example:8443", masked = true, shown = "https://mt.example:8443"),
+            libre("https://mt.example/#abcd-1234-wxyz", masked = true, shown = "https://mt.example"),
+            libre("user:abcd-1234-wxyz@mt.example", masked = true, shown = "Set"),
+            libre("mt.example/v1?api_key=abcd-1234-wxyz", masked = true, shown = "Set"),
+            libre("https://mt.example/", masked = false, shown = "https://mt.example"),
+            libre("http://192.168.1.20:5000", masked = false, shown = "http://192.168.1.20:5000"),
+            Case("Translations in the answer", masked = false, shown = "data.text") {
+                it.customHttpPath().set("data.text")
                 CustomHttpEngine(http, it)
             },
         ).map { arrayOf<Any>(it) }
+
+        private fun libre(address: String, masked: Boolean, shown: String) = Case("Server address", masked, shown) {
+            it.libreTranslateUrl().set(address)
+            LibreTranslateEngine(http, it)
+        }
     }
 }
 

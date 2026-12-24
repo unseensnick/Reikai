@@ -58,6 +58,7 @@ import reikai.domain.source.SourceKey
 import reikai.domain.track.ownChapterNumbers
 import reikai.domain.translate.TranslationPreferences
 import reikai.translate.Replan
+import reikai.translate.TranslationDeletions
 import reikai.translate.TranslationStatus
 import reikai.translate.page.MangaPageTranslator
 import reikai.util.restubDefaultDispatcher
@@ -349,6 +350,7 @@ class MangaReaderViewModelHarness private constructor(
                 translationPreferences = TranslationPreferences(prefs),
                 chapterTranslation = mockk(relaxed = true) { every { replans } returns translationReplans },
                 translationQueue = mockk(relaxed = true) { every { asked } returns MutableStateFlow(emptyMap()) },
+                translationDeletions = TranslationDeletions(),
                 updateChapter = UpdateChapter(chapters),
                 setMangaViewerFlags = spyk(SetMangaViewerFlags(mangas)) {
                     coEvery { awaitSetReadingMode(any(), any()) } coAnswers {

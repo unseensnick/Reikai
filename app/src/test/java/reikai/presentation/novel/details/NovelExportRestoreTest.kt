@@ -1,17 +1,30 @@
 package reikai.presentation.novel.details
 
+import android.net.Uri
 import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.library.StoredType
 import reikai.novel.export.EpubRun
+import reikai.novel.export.EpubTextMode
+import reikai.novel.export.NovelEpubExportWorker
 import reikai.presentation.reader.NovelReaderViewModelHarness
+import reikai.translate.Billing
+import reikai.translate.Payees
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 
@@ -27,7 +40,10 @@ class NovelExportRestoreTest {
     }
 
     @AfterEach
-    fun tearDown() = resetVirtualDispatchers()
+    fun tearDown() {
+        unmockkObject(NovelEpubExportWorker)
+        resetVirtualDispatchers()
+    }
 
     /** The dialog counted three chapters on the device; returns their ids and what [pick] made of the range. */
     private suspend fun TestScope.picked(pick: NovelDetailsViewModel.() -> EpubRun?): Pair<List<Long>, EpubRun?> =
@@ -52,6 +68,54 @@ class NovelExportRestoreTest {
         val (ids, run) = picked { exportRun(from = 2, to = 3) }
 
         run shouldBe EpubRun(2, ids[1], ids[2])
+    }
+
+    // The engines can change with the picker open, or with the process dead behind it. An export asked about already
+    // names what it agreed to, one that was free when picked names nothing
+    @ParameterizedTest(name = "agreed to {0}, {1} charges, {2}: exports {3}, asks {4}")
+    @CsvSource(
+        nullValues = ["null"],
+        value = [
+            "Claude, Claude, TRANSLATED, true, null",
+            "Claude, DeepL, TRANSLATED, false, DeepL",
+            "null, DeepL, BOTH, false, DeepL",
+            "Claude, null, TRANSLATED, true, null",
+            "null, null, TRANSLATED, true, null",
+            "null, DeepL, ORIGINAL, true, null",
+        ],
+    )
+    fun `an export whose file is picked pays only what was asked about, and asks first for anything else`(
+        agreed: String?,
+        charging: String?,
+        mode: EpubTextMode,
+        exports: Boolean,
+        asks: String?,
+    ) = runTest {
+        mockkObject(NovelEpubExportWorker)
+        val started = mutableListOf<String?>()
+        every { NovelEpubExportWorker.start(any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            started += arg<String?>(7)
+        }
+        val target = mockk<Uri>()
+        val asked = NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            harness.translationActions = mockk {
+                every { billing(StoredType.NOVELS) } returns charging?.let { Billing(it, Payees(it)) }
+            }
+            val novelId = harness.novel(harness.source("alpha"))
+            val chapters = (1..3).map { harness.chapter(novelId, it.toDouble()) }
+            chapters.forEach { harness.download(it, "text") }
+            val model = harness.openDetails(novelId)
+
+            val run = EpubRun(2, chapters[1].id, chapters[2].id)
+            model.exportEpub(target, includePictures = true, run, mode, agreed?.let(::Payees))
+            advanceUntilIdle()
+
+            model.exportAsk.value
+        }
+
+        started shouldBe if (exports) listOf(agreed) else emptyList()
+        Triple(asked?.billing?.engine, asked?.count, asked?.target) shouldBe
+            if (asks == null) Triple(null, null, null) else Triple(asks, 2, target)
     }
 
     /** The page then exports nothing, so such a range is never widened to every chapter on the device. */

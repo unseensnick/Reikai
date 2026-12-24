@@ -128,8 +128,6 @@ interface GlossaryRepository {
     /** Adds [names] as learned entries where the glossary has none for their source, never changing one. */
     suspend fun learn(type: StoredType, entryId: Long, names: List<GlossaryTerm>)
 
-    suspend fun delete(type: StoredType, entryId: Long, source: String)
-
     /**
      * One edit of the user's: [deletes] by source, then [puts], in one transaction announced once, so a save that
      * renames, a merge or an import is never seen half done and readers recompute once. False, and nothing written,

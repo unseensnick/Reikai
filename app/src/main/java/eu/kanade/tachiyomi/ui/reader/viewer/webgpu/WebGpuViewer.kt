@@ -1536,8 +1536,9 @@ open class WebGpuViewer(
         }
 
         // RK: a page translated on the phone is drawn from its translation (MangaReaderPages)
-        val translated = activity.viewModel.pageTranslation.image(page.page)
-        val stream = translated?.inputStream() ?: page.page.stream?.invoke() ?: run {
+        val translation = activity.viewModel.pageTranslation
+        val shown = translation.shown(page.page)
+        val stream = translation.image(page.page)?.inputStream() ?: page.page.stream?.invoke() ?: run {
             synchronized(lock) { if (pageInCache(page)) page.state = PageState.IDLE }
             return
         }
@@ -1563,7 +1564,7 @@ open class WebGpuViewer(
                 }
             }
         }
-        if (activity.viewModel.pageTranslation.image(page.page) !== translated) redrawTranslated(page) // RK
+        if (translation.shown(page.page) !== shown) redrawTranslated(page) // RK
     }
 
     private fun pageName(page: ViewerReaderPage): String {
@@ -1648,7 +1649,7 @@ open class WebGpuViewer(
                     }
                 }
                 // RK: a streamed page is its original, so one translated meanwhile is drawn again
-                if (activity.viewModel.pageTranslation.image(page.page) != null) redrawTranslated(page)
+                if (activity.viewModel.pageTranslation.shown(page.page) != null) redrawTranslated(page)
             }
         }
     }

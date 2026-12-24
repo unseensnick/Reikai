@@ -385,7 +385,13 @@ class ChapterTranslator(
     val progress: StateFlow<Map<String, TranslationProgress>>
         field = MutableStateFlow(emptyMap())
 
-    private class Job(val spec: ChapterJobSpec, val other: ChapterJobSpec?, val key: String) {
+    private class Job(
+        val spec: ChapterJobSpec,
+        val other: ChapterJobSpec?,
+        val key: String,
+        // The storage's as it began: once Clear translations ended it, a caller starts a job of its own
+        val session: TranslationStorage.Session,
+    ) {
         val callers = mutableSetOf<TranslationCaller>()
         val result = CompletableDeferred<ChapterTranslationResult>()
 
@@ -474,7 +480,13 @@ class ChapterTranslator(
         // The other engine too, so a caller whose plan has a backup never joins a job that cannot see its answers
         val key = spec.keyWith(other)
         val job = synchronized(jobs) {
-            jobs.getOrPut(key) { Job(spec, other, key).also { start(it) } }.also {
+            val session = storage.session()
+            val joined = jobs[key]?.takeIf { it.session === session && !isOver(it) }
+                ?: Job(spec, other, key, session).also {
+                    jobs[key] = it
+                    start(it)
+                }
+            joined.also {
                 it.callers += caller
                 it.joins++
             }
@@ -498,6 +510,9 @@ class ChapterTranslator(
         }
     }
 
+    // Stopped, or planned before what ended its chapter's translation though it began after, so nothing it is sent is kept
+    private fun isOver(job: Job) = job.stopped || storage.isEnded(job.spec.chapter, job.spec.stamp)
+
     private fun leave(job: Job) = synchronized(jobs) { if (jobs[job.key] === job) jobs -= job.key }
 
     /**
@@ -508,7 +523,7 @@ class ChapterTranslator(
     private fun anyCaller(job: Job, test: (TranslationCaller) -> Boolean): Boolean {
         while (true) {
             val (callers, joins) = synchronized(jobs) { job.callers.toList() to job.joins }
-            if (!job.stopped && callers.any(test)) return true
+            if (!isOver(job) && callers.any(test)) return true
             if (synchronized(jobs) { (job.joins == joins).also { if (it) leave(job) } }) return false
         }
     }
@@ -551,7 +566,7 @@ class ChapterTranslator(
                 val request = Chunk(job, chunk, stored, storage.session(), fresh)
                 // Each request's answers are stored as it lands, so a failure, a stop or a cancel keeps what was paid for
                 val ended = request.send()
-                if (job.stopped) {
+                if (isOver(job)) {
                     return stored.original(ChapterTranslationResult.Reason.STOPPED)
                 }
                 done += chunk.count(stored::has)
@@ -559,9 +574,16 @@ class ChapterTranslator(
                 ended?.let { return stored.original(it, request.error) }
             }
             // An engine that answered some paragraphs blank left them in the original: shown as it is, never taken for a
-            // finished translation, and handed to the backup engine for those alone
+            // finished translation, and handed to the backup engine for those alone. An answer Clear translations dropped was
+            // no fault of the engine's, so the chapter waits to be asked again
             if (!stored.whole()) {
-                return stored.original(ChapterTranslationResult.Reason.INCOMPLETE)
+                return stored.original(
+                    if (job.session === storage.session()) {
+                        ChapterTranslationResult.Reason.INCOMPLETE
+                    } else {
+                        ChapterTranslationResult.Reason.NOT_ASKED
+                    },
+                )
             }
             return ChapterTranslationResult.Translated(stored.byText(), stored.answeredBy())
         } finally {

@@ -224,7 +224,7 @@ class MangaPageTranslator(
         // The phone's own reader reads Japanese alone; an engine it leads transcribes any original script
         val readable = if (led) MissedText.isWrittenInOriginal(from) else from.substringBefore('-') == JAPANESE
         if (!readsWhole && from != ChapterTranslationService.AUTO && !readable) {
-            return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE))
+            return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.UNREADABLE_LANGUAGE))
         }
         val engineFrom = if (from == ChapterTranslationService.AUTO) JAPANESE else from
         if (!readsWhole &&

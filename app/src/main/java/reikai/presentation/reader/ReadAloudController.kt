@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 import logcat.LogPriority
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.text.NovelWords
@@ -18,11 +17,12 @@ import reikai.domain.novel.tts.ReadAloudStop
 import reikai.domain.novel.tts.TtsPiece
 import reikai.domain.novel.tts.TtsPlayback
 import reikai.domain.reader.ReadAloudProgress
+import reikai.translate.Billing
+import reikai.translate.Payees
 import reikai.translate.engine.logTranslationFailure
 import reikai.translate.spokenLanguage
 import tachiyomi.core.common.util.system.logcat
 import kotlin.math.abs
-import kotlin.time.Duration.Companion.seconds
 
 /** [progress] is where speech is in its chapter, null before a chapter is taken up. */
 data class ReadAloudState(
@@ -42,17 +42,20 @@ interface ReadAloudNavigation {
     /** Speech has reached [chapterId]'s end, which finishes it as reading to the end does. */
     fun finishChapter(chapterId: Long)
 
-    /** [chapterId]'s paragraphs with no renderer to ask, read as the reader reads them; throws when it cannot. */
+    /**
+     * [chapterId]'s paragraphs with no renderer to ask, read as the reader reads them. Throws when it cannot, a
+     * [TimeoutCancellationException] when its source takes too long; its translation is waited for as long as it runs.
+     */
     suspend fun loadParagraphs(chapterId: Long): List<String>
 
     /** The language [chapterId] was translated into when it was loaded, null for a chapter in its original. */
     fun languageOf(chapterId: Long): String? = null
 
     /** The engines [chapterId] waits on, loaded as its original since they charge and no tap agreed; else null. */
-    fun asksFor(chapterId: Long): String? = null
+    fun asksFor(chapterId: Long): Billing? = null
 
-    /** The user agreed, at read aloud's ask, to pay for [chapterId]'s translation. */
-    fun agree(chapterId: Long) = Unit
+    /** The user agreed, at read aloud's ask, to pay [payees], the ones it named, for [chapterId]'s translation. */
+    fun agree(chapterId: Long, payees: Payees) = Unit
 
     /** Speech has moved on to [chapterId] by itself, which a reader of the series follows. */
     fun movedTo(chapterId: Long)
@@ -164,7 +167,7 @@ class ReadAloudController(
     private var pendingChapter: Long? = null
 
     /** The engines a chapter held at its start waits on, until a start of speech or Translate answers the ask. */
-    private var asking: String? = null
+    private var asking: Billing? = null
 
     /** The chapter Translate is loading again: spoken as loaded, a reader's copy of it being the original. */
     private var translating: Long? = null
@@ -257,10 +260,13 @@ class ReadAloudController(
         command { playAt(index.coerceIn(0, paragraphs.lastIndex)) }
     }
 
-    /** Translate at the ask: agrees to the chapter held, then loads it again, translated, and speaks it. */
+    /**
+     * Translate at the ask: agrees to the chapter held, then loads it again, translated, and speaks it. It is asked
+     * about again where the engines are no longer the ones named.
+     */
     fun translateAsked() {
-        val id = chapterId?.takeIf { asking != null } ?: return
-        navigation.agree(id)
+        val id = chapterId ?: return
+        navigation.agree(id, asking?.payees ?: return)
         translating = id
         pendingChapter = id
         setPlayback(TtsPlayback.Playing)
@@ -418,16 +424,9 @@ class ReadAloudController(
      * paragraph rather than cancelling the load. A renderer that came to hold it meanwhile is spoken from.
      */
     private suspend fun loadNext(next: Long) {
-        // A paid translation of a whole chapter can outlast the wait a fetch gets, and is paid for as it goes
         val translated = translating == next
         val loaded = try {
-            if (translated) {
-                navigation.loadParagraphs(next)
-            } else {
-                withTimeout(LOAD_TIMEOUT) {
-                    navigation.loadParagraphs(next)
-                }
-            }
+            navigation.loadParagraphs(next)
         } catch (e: TimeoutCancellationException) {
             return stop(ReadAloudStop.LoadTimedOut)
         } catch (e: CancellationException) {
@@ -443,10 +442,10 @@ class ReadAloudController(
         navigation.movedTo(next)
         // An engine that charges translates only a chapter agreed to, so speech waits at its start for the ask; a
         // reader showing the chapter offers its own Translate
-        navigation.asksFor(next)?.takeIf { held == null }?.let { engines ->
+        navigation.asksFor(next)?.takeIf { held == null }?.let { billing ->
             pause()
             pendingChapter = null
-            asking = engines
+            asking = billing
             return holdAt(next, shown)
         }
         if (playback == TtsPlayback.Paused) {
@@ -628,9 +627,6 @@ class ReadAloudController(
 
         /** Paragraphs the voice may end unsaid in a row before the engine is taken for gone quiet. */
         const val SILENT_PARAGRAPHS = 3
-
-        /** How long speech waits on the next chapter, which is a network fetch and a plugin starting. */
-        val LOAD_TIMEOUT = 90.seconds
     }
 
     // [asLoaded] for paragraphs loaded while a renderer holds the chapter too, as Translate's are
@@ -670,6 +666,14 @@ class ReadAloudController(
         }
         state.value = ReadAloudState(playback, progress)
         val title = chapterId?.let(navigation::titleOf).orEmpty()
-        transport.publish(playback, chapterId, title, position?.paragraph ?: 0, paragraphs.size, stopReason, asking)
+        transport.publish(
+            playback,
+            chapterId,
+            title,
+            position?.paragraph ?: 0,
+            paragraphs.size,
+            stopReason,
+            asking?.engine,
+        )
     }
 }

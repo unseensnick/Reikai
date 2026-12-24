@@ -23,8 +23,18 @@ sealed interface EngineSetting {
         val entries: Map<String, StringResource>,
     ) : EngineSetting
 
-    /** A server address; blank means [default], and a null [default] shows no hint of one. */
-    data class Address(val preference: Preference<String>, val default: String? = null) : EngineSetting
+    /**
+     * A server address; blank means [default]. One typed shows as [shownAddress] and is edited masked while it holds
+     * more than that, or always where [masked].
+     */
+    data class Address(
+        val preference: Preference<String>,
+        val default: String = "",
+        val masked: Boolean = false,
+    ) : EngineSetting {
+        /** The addresses the app brings: [default], and what [preference] holds before one is typed. None is secret. */
+        val own get() = listOf(default, preference.defaultValue())
+    }
 
     /** Shown by its last characters only, as the screen may be on show. */
     data class Key(val preference: Preference<String>) : EngineSetting

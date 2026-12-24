@@ -6,6 +6,7 @@ import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
 import reikai.domain.novel.text.TextSegments
+import reikai.translate.engine.TagMarkup.tag
 import java.util.Locale
 
 /**
@@ -22,13 +23,24 @@ class TranslationSegments private constructor(
     private val runs: List<Run>,
     private val body: Element,
 ) {
-    /** The chapter with every stretch whose units [translations] answers translated; one gap keeps a stretch whole. */
+    /**
+     * The chapter with every stretch whose units [translations] answers translated; one gap keeps a stretch whole. A
+     * stretch answered with its own words, its spacing or formatting aside, is left as it was, unmarked, since it has
+     * no other original to show.
+     */
     fun rebuild(translations: Map<String, String>, targetLanguage: String): Rebuilt {
         val spaced = isSpaced(targetLanguage)
         val originals = mutableListOf<String>()
+        var untranslated = 0
         runs.forEach { run ->
-            if (run.pieces.isEmpty()) return@forEach
-            val built = run.pieces.map { built(it, run.tags, translations, spaced) ?: return@forEach }
+            val built = run.pieces.mapNotNull { built(it, run.tags, translations, spaced) }
+            if (built.size < run.pieces.size) {
+                untranslated += run.text.length
+                return@forEach
+            }
+            // By piece, since pieces are joined by the reading language's rule and not as the original had them
+            val sameWords = run.pieces.zip(built).all { (piece, nodes) -> wordsOf(plainOf(piece)) == wordsOf(nodes) }
+            if (sameWords) return@forEach
             val joined = built.flatMapIndexed { i, nodes ->
                 if (i == 0) nodes else listOf(TextNode(if (spaced) " " else "")) + nodes
             }
@@ -37,11 +49,15 @@ class TranslationSegments private constructor(
             originals += run.original
             run.replace(mark)
         }
-        return Rebuilt(body.html(), originals)
+        val length = runs.filter { it.pieces.isNotEmpty() }.sumOf { it.text.length }
+        return Rebuilt(body.html(), originals, isMostlyTranslated = untranslated * 2 < length)
     }
 
-    /** [html] with each translated stretch marked; `data-rk-src="N"` names [originals]`[N]`, its markup before. */
-    data class Rebuilt(val html: String, val originals: List<String>)
+    /**
+     * [html] with each translated stretch marked; `data-rk-src="N"` names [originals]`[N]`, its markup before.
+     * [isMostlyTranslated] while the stretches left unanswered are under half its text.
+     */
+    data class Rebuilt(val html: String, val originals: List<String>, val isMostlyTranslated: Boolean)
 
     companion object {
         /**
@@ -75,7 +91,9 @@ class TranslationSegments private constructor(
         private val letter = Regex("\\p{L}")
         private val space = Regex("\\s+")
         private val blankLine = Regex("\\n\\s*\\n")
-        private val tag = Regex("<(/?)([a-z]+)(\\d+)>")
+
+        // Unlike [space], a non-breaking or wide space too
+        private val anySpace = Regex("[\\s\\p{Z}]+")
         private val edges = setOf("br", "img", "hr")
         private val untouched = setOf("style", "script", "pre", "textarea", "code", "noscript")
         private val formatting = setOf("b", "strong", "i", "em", "u", "s", "a", "small", "mark", "sup", "sub")
@@ -100,6 +118,13 @@ class TranslationSegments private constructor(
         /** [text] as a segment's text is written: each run of whitespace one space, the ends trimmed. */
         fun lineOf(text: String): String = text.replace(space, " ").trim()
 
+        // [text] as its words are compared, whatever its spacing
+        private fun wordsOf(text: String) = text.replace(anySpace, " ").trim()
+
+        private fun wordsOf(nodes: List<Node>) = wordsOf(
+            nodes.joinToString("") { if (it is TextNode) it.wholeText else (it as Element).wholeText() },
+        )
+
         /** Whether [answer] answers [text] at all: a blank answer to words would erase them and stay cached. */
         fun answers(text: String, answer: String): Boolean = answer.isNotBlank() || !letter.containsMatchIn(text)
 
@@ -112,12 +137,12 @@ class TranslationSegments private constructor(
             if (!answers(plainOf(unit), plainOf(answer))) return false
             val wanted = tag.findAll(unit)
                 .filter { it.groupValues[1].isEmpty() }
-                .map { it.groupValues[2] + it.groupValues[3] }
+                .map { it.groupValues[2] }
                 .toSet()
             val open = ArrayDeque<String>()
             val seen = mutableSetOf<String>()
             for (m in tag.findAll(answer)) {
-                val name = m.groupValues[2] + m.groupValues[3]
+                val name = m.groupValues[2]
                 if (m.groupValues[1].isEmpty()) {
                     if (name !in wanted || !seen.add(name)) return false
                     open.addLast(name)
@@ -142,10 +167,13 @@ class TranslationSegments private constructor(
             translations: Map<String, String>,
             spaced: Boolean,
         ): List<Node>? {
-            translations[piece]?.takeIf { accepts(piece, it) }?.let { return tagged(it, tags) }
+            translations[piece]?.takeIf { accepts(piece, it) }?.let { return tagged(oneParagraph(it), tags) }
             val plain = translations[plainOf(piece)]?.takeIf { accepts(plainOf(piece), it) } ?: return null
-            return matched(piece, plain, tags, translations, spaced)
+            return matched(piece, oneParagraph(plain), tags, translations, spaced)
         }
+
+        /** [answer] with no blank line in it, which a chapter with no tags of its own would be cut into paragraphs at. */
+        private fun oneParagraph(answer: String) = answer.replace(blankLine, " ")
 
         /** [answer]'s tags turned back into copies of the elements they stand for. */
         private fun tagged(answer: String, tags: List<Element>): List<Node> {
@@ -359,7 +387,9 @@ class TranslationSegments private constructor(
             val text = StringBuilder().also { out ->
                 (wrapper?.childNodes() ?: nodes).forEach { it.tagged(out, tags) }
             }.toString().let(::lineOf)
-            val original = nodes.joinToString("") { it.outerHtml() }
+
+            // Without its wrapper, which stays around the translation: a link put back inside itself breaks in two
+            val original = (wrapper?.childNodes() ?: nodes).joinToString("") { it.outerHtml() }
             var pieces: List<String> = emptyList()
 
             fun replace(translation: Element) {

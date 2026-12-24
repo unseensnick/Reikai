@@ -2140,10 +2140,7 @@ class NovelTextViewport(
             customSelectionActionModeCallback =
                 ChapterTextSelection(
                     this,
-                    callbacks.onTranslateAsked,
-                    callbacks.onSpellAsked,
-                    callbacks.onOriginalAsked,
-                    callbacks.translationOn,
+                    callbacks,
                     chapterOf = { view -> slots.firstOrNull { view in it.block.chunkViews }?.chapter?.chapterId },
                 )
             // Selectable text has one tap owner, the watcher, so a click listener here would double

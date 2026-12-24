@@ -19,6 +19,9 @@ internal object NovelTextScale {
     /** The bilingual view's original above its translation. */
     const val BILINGUAL_ORIGINAL = 0.85f
 
+    /** How much of the text's opacity it keeps, which `reader.css` restates. */
+    const val BILINGUAL_ORIGINAL_ALPHA = 0.6f
+
     /**
      * The table's size for a relative size `Html.fromHtml` gave an element, or null for one it did not
      * give. Its values are fixed in the framework (`HEADING_SIZES`, and `big` and `small`) and each
