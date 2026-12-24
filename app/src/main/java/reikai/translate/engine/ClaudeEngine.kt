@@ -88,7 +88,8 @@ class ClaudeEngine(
             messages = listOf(Message("user", content)),
             outputConfig = Effort(EFFORT),
         )
-        return AiEngine.contractAnswer(textOf(call(engineJson.encodeToString(body))), texts)
+        val answer = call(engineJson.encodeToString(body))
+        return AiEngine.answerOf(texts, cut = cutShort(answer)) { textOf(answer) }
     }
 
     override val boxes = BoxStyle.PIXELS
@@ -142,11 +143,16 @@ class ClaudeEngine(
         private const val MODELS_LIMIT = 100
         private const val API_VERSION = "2026-10-21"
 
-        // Room for a batch's translations and the model's thinking; a cut-off answer fails as a bad answer, since Claude charges
+        // Room for a batch's translations and the model's thinking; one cut off at it ends the call, since Claude charges
         private const val MAX_TOKENS = 16_000
 
         // Translating a batch needs little reasoning, so it is asked for no more than the model's default
         private const val EFFORT = "medium"
+
+        // Whether an answer stopped at its length cap, or where the model had no more room for one
+        private fun cutShort(body: String): Boolean =
+            engineJson.parseToJsonElement(body).jsonObject["stop_reason"]?.jsonPrimitive?.content in
+                setOf("max_tokens", "model_context_window_exceeded")
 
         /**
          * The text blocks of a Messages answer; a refusal fails the batch rather than retrying. No server-side

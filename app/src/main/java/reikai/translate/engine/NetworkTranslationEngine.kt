@@ -37,8 +37,15 @@ abstract class NetworkTranslationEngine(protected val http: TranslationHttp) : T
     abstract override val batchCount: Int
     abstract override val batchChars: Int
 
-    /** One request's answer: a text per text sent, null for one it left unanswered, and the names it met. */
-    class Answer(val texts: List<String?>, val names: List<LearnedName> = emptyList())
+    /**
+     * One request's answer: a text per text sent, null for one it left unanswered, the names it met, and how it was
+     * [broken].
+     */
+    class Answer(
+        val texts: List<String?>,
+        val names: List<LearnedName> = emptyList(),
+        val broken: TranslationResult.Broken? = null,
+    )
 
     /** [texts], already in this engine's markup, in one request. */
     protected abstract suspend fun send(texts: List<String>, request: TranslationRequest): Answer
@@ -51,7 +58,7 @@ abstract class NetworkTranslationEngine(protected val http: TranslationHttp) : T
             val answer = send(sent, request)
             // Read by position, a list of another length says nothing of which text each item answers
             require(answer.texts.size == sent.size) { "$name answered with the wrong number of texts" }
-            TranslationResult.Success(answer.texts.map { it?.let(::incoming) }, answer.names)
+            TranslationResult.Success(answer.texts.map { it?.let(::incoming) }, answer.names, answer.broken)
         } catch (e: TranslationFailure) {
             TranslationResult.Error(e.message.orEmpty(), e.code)
         } catch (e: IllegalArgumentException) {

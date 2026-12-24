@@ -731,6 +731,26 @@ class MangaPageTranslatorTest {
         run.decision shouldNotBe run.readDecision
     }
 
+    // Pinned as stored, so an unchanged setup never pays for a page again; the read version alone may move them
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "phone, 80a13857bc68d9e1",
+        "local, f639393a4d492d48",
+        "engine, 799014fc018adf6b",
+        "rewrite, 7b5cb38ac4f72266",
+    )
+    fun `what decides a page's read stays what its pages are already kept under`(reader: String, stored: String) =
+        runTest {
+            every { engine.takesPrompt } returns true
+            val run = if (reader == "rewrite") {
+                planned(true, true, true, "en", "engine", improve = TranslationPrompt.FIX)
+            } else {
+                planned(true, true, null, "ja", reader)
+            } as MangaPageTranslator.Plan.Run
+
+            Hash.sha256(run.readDecision.substringAfter('\u0000')).take(16) shouldBe stored
+        }
+
     // Pages and reads kept before keys were made from what is sent are found under these, by the chapter's old epoch
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = ["engine", "phone"])

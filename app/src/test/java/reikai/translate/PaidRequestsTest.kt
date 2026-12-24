@@ -18,6 +18,7 @@ import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
+import reikai.translate.engine.TranslationResult.Broken
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.engine.metered
 
@@ -137,10 +138,34 @@ class PaidRequestsTest {
         NETWORK_ERROR(true),
         DECLINED(true),
         UNREADABLE_ON_A_CHARGING_ENGINE(true),
+        LOST_FROM_A_CUT_ANSWER(true),
         CANCELLED(true),
 
         // Its chapter deleted or translated again while the answer was out, so the store refused it
         REFUSED_BY_THE_STORE(true),
+    }
+
+    // Nothing of it is left to ask, so the call goes on as after any other answer
+    @Test
+    fun `a cut-off answer that gave every line does not stop an engine that charges`() = runTest {
+        val engine = Engine(chargesPerUse = true)
+        engine.script += { texts -> TranslationResult.Success(texts.map { "EN $it" }, broken = Broken.CUT_OFF) }
+
+        val asked = PaidRequests().ask(engine, "가", "나")
+
+        (asked.answers.values.toList() to asked.end) shouldBe (listOf("EN 가", "EN 나") to null)
+    }
+
+    @Test
+    fun `a text whose second answer is broken too is not asked a third time, and says the engine failed`() = runTest {
+        val engine = Engine()
+        engine.script += { texts -> TranslationResult.Success(texts.map { null }) }
+        engine.script += { texts -> TranslationResult.Success(texts.map { null }, broken = Broken.MISQUOTED) }
+
+        val asked = PaidRequests().ask(engine, "가")
+
+        (asked.end as Asked.End.Failed).error.code shouldBe ErrorCode.BAD_ANSWER
+        engine.requests.size shouldBe 2
     }
 
     // A text is let go as asked only once its answer is kept, so a waiter reads it back; any other end lets the waiter
@@ -149,7 +174,10 @@ class PaidRequestsTest {
     @EnumSource(OwnerEnd::class)
     fun `a waiting call asks a text itself exactly when its owner kept no answer for it`(end: OwnerEnd) = runTest {
         val paid = PaidRequests()
-        val engine = Engine(chargesPerUse = end == OwnerEnd.UNREADABLE_ON_A_CHARGING_ENGINE)
+        val engine = Engine(
+            chargesPerUse =
+            end == OwnerEnd.UNREADABLE_ON_A_CHARGING_ENGINE || end == OwnerEnd.LOST_FROM_A_CUT_ANSWER,
+        )
         val held = CompletableDeferred<Unit>()
         engine.script += { texts ->
             held.await()
@@ -162,6 +190,8 @@ class PaidRequestsTest {
                 OwnerEnd.NETWORK_ERROR -> TranslationResult.Error("down", ErrorCode.NETWORK_ERROR)
                 OwnerEnd.DECLINED -> TranslationResult.Error("no", ErrorCode.DECLINED)
                 OwnerEnd.UNREADABLE_ON_A_CHARGING_ENGINE -> TranslationResult.Error("?", ErrorCode.BAD_ANSWER)
+                OwnerEnd.LOST_FROM_A_CUT_ANSWER ->
+                    TranslationResult.Success(texts.map { null }, broken = Broken.CUT_OFF)
             }
         }
         val owner = async {

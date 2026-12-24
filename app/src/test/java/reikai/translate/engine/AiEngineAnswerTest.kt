@@ -173,6 +173,13 @@ class AiEngineAnswerTest {
             "the last line never closed | {'translations': {'1': 'A', '2': 'B', '3': 'C', '4': 'D”}, 'names': []} | A,B,C,-",
             "ids given bare | {'1': 'A', '2': 'B”, '3': 'C', '4': 'D'} | A,-,C,D",
             "cut off inside a line | {'translations': {'1': 'A', '2': 'B', '3': 'C an | A,B,-,-",
+            "an object inside a line | {'translations': {'1': 'A', '2': 'It read {'3': 'go'}, then | A,-,-,-",
+            "ids inside a line | {'translations': {'1': 'A', '2': 'It read, '3': 'go', '4': 'on', then | A,-,-,-",
+            "a line swallowed by the one before | {'1': 'A”, “2”: “B', '3': “C”, '4': 'D'} | -,-,-,D",
+            "a line swallowed before a broken one | {'1': 'A”, “2”: “B', '3': 'C”, '4': 'D'} | -,-,-,D",
+            "a comma after the last line | {'translations': {'1': 'A', '2': 'B”, '3': 'C', '4': 'D', }} | A,-,C,D",
+            "a code fence around it | ```json {'1': 'A', '2': 'B”, '3': 'C', '4': 'D'} ``` | A,-,C,D",
+            "after a closed draft | <think>{'1': 'A?'}</think> {'1': 'A', '2': 'B”, '3': 'C', '4': 'D'} | A,-,C,D",
             "an escaped id inside a line | {'translations': {'1': 'A', '2': 'B, \\'3\\': \\'X\\', on', '3': 'C”, '4': 'D'}} | A,B, '3': 'X', on,-,D",
         ],
     )
@@ -186,11 +193,50 @@ class AiEngineAnswerTest {
         kept.joinToString(",") { it ?: "-" } shouldBe read.replace('\'', '"')
     }
 
+    // Ten units answered by raw JSON values, [read] the ids kept. Numbered on after a merge, every later answer is one
+    // unit off, so a line given but unreadable must neither hide that nor be taken for an id left out
+    enum class NumberedOn(val given: Map<Int, String>, val read: Set<Int>) {
+        BROKEN_AFTER_A_MERGE(MERGED + (6 to CURLY), setOf(1, 2)),
+        NULL_AFTER_A_MERGE(MERGED + (6 to "null"), setOf(1, 2)),
+        THE_MERGED_LINE_BROKEN(MERGED + (3 to CURLY), setOf(1, 2)),
+        BROKEN_AND_EVERY_ID_GIVEN(OWN + (6 to CURLY), OWN.keys - 6),
+        BROKEN_TOO_AT_THE_LAST_ID(OWN + (6 to CURLY) + (10 to CURLY), OWN.keys - 6 - 10),
+        BROKEN_AND_ONE_DROPPED_BETWEEN(OWN - 4 + (6 to CURLY), OWN.keys - 4 - 6),
+        NULL_AND_THE_LAST_DROPPED(OWN - 10 + (6 to "null"), OWN.keys - 6 - 10),
+        ONE_DROPPED_THEN_A_MERGE(
+            OWN - 3 - 10 + mapOf(5 to "\"Line 05 Line 06\"", 6 to line(7), 7 to line(8), 8 to line(9), 9 to line(10)),
+            setOf(1, 2, 4),
+        ),
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(NumberedOn::class)
+    fun `a line given but unreadable never hides that the lines after a merge are numbered on`(case: NumberedOn) {
+        val lines = case.given.toSortedMap().entries.joinToString(", ") { (id, value) -> "\"$id\": $value" }
+
+        val texts = AiEngine.contractAnswer("""{"translations": {$lines}}""", List(10) { "가나다라" }).texts
+
+        texts.indices.filter { texts[it] != null }.map { it + 1 }.toSet() shouldBe case.read
+    }
+
+    // Valid JSON, though the model took the curly quotes for the strings' own
+    @Test
+    fun `a line that swallowed the next one is left unanswered`() {
+        val answer = """{"translations": {"1": "A”, “2”: “B", "3": "C"}}"""
+
+        AiEngine.contractAnswer(answer, listOf("a", "b", "c")).texts shouldBe listOf(null, null, "C")
+    }
+
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
         quoteCharacter = '~',
         value = [
+            "an id in curly quotes, then given again | {'translations': {'1': 'A”, “2”: 'B', '2': 'C', '3': 'D'}",
+            "a draft with no tag | Draft: {'translations': {'1': 'A?', '2': 'B?', '3': 'C",
+            "a draft in a tag in capitals | <THINK>{'translations': {'1': 'A?', '2': 'B?', '3': 'C",
+            "a draft in another tag | <thinking>{'translations': {'1': 'A?', '2': 'B?', '3': 'C",
+            "a draft inside the object | {'plan': 'Draft: {'translations': {'1': 'A?', '2': 'B?', '3': 'C",
             "an id written inside a line, then given | {'translations': {'1': 'So, '2': 'X', '3': 'on', '2': 'B', '3': 'C'}}",
             "a broken line past the last sent | {'translations': {'1': 'A', '2': 'B', '3': 'C', '4': 'D”, }}",
             "a draft in thinking never closed | <think>{'translations': {'1': 'A?', '2': 'B?', '3': 'C?'",
@@ -240,6 +286,13 @@ class AiEngineAnswerTest {
     }
 
     private companion object {
+        fun line(id: Int) = "\"Line %02d\"".format(id)
+        const val CURLY = "\"“Broken”"
+        val OWN = (1..10).associateWith(::line)
+
+        // 3 and 4 answered as one, and the rest numbered on
+        val MERGED = OWN - 10 + (3 to "\"Line 03 Line 04\"") + (4..9).associateWith { line(it + 1) }
+
         // Five units of four letters, each answered in eight
         val KO = listOf("가나다라", "마바사아", "자차카타", "파하가나", "다라마바")
         const val A = "Aaaaaaaa"
