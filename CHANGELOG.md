@@ -148,6 +148,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A backup with a damaged category, merged series or saved search is now refused before you tap Restore, not after.**
 - **A damaged backup file, even one of only zeros, now says it is invalid instead of showing a raw error or restoring nothing.**
 - **A restore that runs out of memory now shows an error instead of stopping without a word.**
+- **A crafted backup file that unpacks to gigabytes is now refused instead of closing the app.**
 - **Restoring App settings no longer forgets the names of novel sources you have uninstalled.** The device's own records are kept and the backup only adds ones it lacks.
 - **A paged novel restored over a copy that was never opened now gets its full page list right away.** Before, the page picker showed only the pages its chapters came from until the next refresh.
 - **Restoring a backup now fills in a manga chapter's page count when the rest of that chapter already matches the device.** Before, it showed the page you reached without the total until the chapter was opened again.
