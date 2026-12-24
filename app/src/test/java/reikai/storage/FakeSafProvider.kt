@@ -205,7 +205,7 @@ class FakeSafProvider : ContentProvider() {
                         Document.COLUMN_DOCUMENT_ID -> docIdFor(file)
                         Document.COLUMN_DISPLAY_NAME -> file.name
                         Document.COLUMN_MIME_TYPE -> mimeFor(file)
-                        Document.COLUMN_SIZE -> file.length()
+                        Document.COLUMN_SIZE -> file.length().takeIf { file !in unsizedDocuments }
                         Document.COLUMN_LAST_MODIFIED -> file.lastModified()
                         Document.COLUMN_FLAGS -> flagsFor(file)
                         else -> null
@@ -292,6 +292,9 @@ class FakeSafProvider : ContentProvider() {
         /** Documents whose own query fails, as one does when the provider's process dies mid-call. */
         val failingDocuments = HashSet<File>()
 
+        /** Documents given no size, as a provider may leave one out. */
+        val unsizedDocuments = HashSet<File>()
+
         /** Whether a create with a taken name answers with the existing document instead of a numbered one. */
         var createReturnsExisting = false
 
@@ -329,6 +332,7 @@ class FakeSafProvider : ContentProvider() {
             childListingFaults.clear()
             faultedFolder = null
             failingDocuments.clear()
+            unsizedDocuments.clear()
             createReturnsExisting = false
             supportsMove = true
             moveDodgesTakenName = false

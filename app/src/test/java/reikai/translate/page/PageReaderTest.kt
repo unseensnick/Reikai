@@ -1806,6 +1806,11 @@ class PageReaderTest {
     }
 
     @Test
+    fun `an answer naming nothing at all is a page without text`() = runTest {
+        read(Engine(BoxStyle.XY_1000, "{}")) shouldBe emptyList()
+    }
+
+    @Test
     fun `a numbered read answered garbled twice fails the page`() = runTest {
         val engine = Engine(BoxStyle.XY_1000, "not json", """{"regions": []}""")
 
@@ -2304,6 +2309,34 @@ class PageReaderTest {
         val read = read(Numbered(page, *replies), PageMode.RAW, blocks = AROUND)
 
         read.map { it.lettering }.sorted() shouldBe listOf("Hola", "Two")
+    }
+
+    // More than a few characters of the longer line are no accident, so the join says them already
+    @Test
+    fun `a longer line its own read garbled is not lettered beside the join that holds it`() = runTest {
+        val page = """{"boxes": [{"n": 1, "with": [3], "kind": "caption", "text": "まえに言ったでしょう", """ +
+            """"translation": "Hola"}, {"n": 2, "kind": "none"}, """ +
+            """{"n": 3, "with": [1], "kind": "caption", "text": "言ったでしょう", "translation": "Told you"}]}"""
+
+        val replies = arrayOf("{", alone("イイイイ", "Two"), "{")
+
+        val read = read(Numbered(page, *replies), PageMode.RAW, blocks = AROUND)
+
+        read.map { it.lettering }.sorted() shouldBe listOf("Hola", "Two")
+    }
+
+    // Its own read holds other text it gave no English for, which the longer line's characters do not answer
+    @Test
+    fun `a short line its own read left untranslated stays unanswered beside the join that holds it`() = runTest {
+        val page = """{"boxes": [{"n": 1, "with": [3], "kind": "caption", "text": "まえに言ったでしょ", """ +
+            """"translation": "Hola"}, {"n": 2, "kind": "none"}, """ +
+            """{"n": 3, "with": [1], "kind": "caption", "text": "え", "translation": "Huh?"}]}"""
+
+        val replies = arrayOf("{", alone("イイイイ", "Two"), alone("?言ったでしょ", ""))
+
+        val read = read(Numbered(page, *replies), PageMode.RAW, blocks = AROUND)
+
+        read.count { MissedText.unanswered(it, "es") } shouldBe 1
     }
 
     // The partner's own read garbled, the join's answer stands for both blocks

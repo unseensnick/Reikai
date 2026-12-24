@@ -256,7 +256,7 @@ class TranslationStorageTest {
 
     // One ended before stays ended, whatever a later Translate again comes to
     @Test
-    fun `Translate again that cannot be marked leaves a run ended before it ended`() = runTest {
+    fun `Translate again that cannot be marked leaves a run ended before it ended, and one since going`() = runTest {
         val rows = MemoryTranslationCache()
         var full = false
         val cache = object : TranslationCacheRepository by rows {
@@ -266,11 +266,12 @@ class TranslationStorageTest {
         val storage = TranslationStorage(cache, files, NoPendingCarries)
         val stamp = storage.planStamp()
         storage.renew(listOf(chapter), "en") {}
+        val since = storage.planStamp()
         full = true
 
         val _ = runCatching { storage.renew(listOf(chapter), "en") {} }
 
-        storage.isEnded(chapter, stamp) shouldBe true
+        listOf(stamp, since).map { storage.isEnded(chapter, it) } shouldBe listOf(true, false)
     }
 
     // Never for good: once the chapter is whole again, or deleted, its runs take every answer again, a sibling's too

@@ -64,6 +64,13 @@ class LocalFilesPrimitivesTest {
     }
 
     @Test
+    fun `deleteUnwritten leaves a file its provider gives no size for`() {
+        FakeSafProvider.unsizedDocuments += File(series, "new.epub")
+
+        unwritten("x", PICKED + 5_000) shouldBe false
+    }
+
+    @Test
     fun `deleteUnwritten leaves a file its provider cannot answer for`() {
         val file = File(series, "new.epub").apply { writeText("") }
         val uri = picked().findFile("new.epub")!!.uri

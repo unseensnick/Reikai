@@ -60,6 +60,9 @@ class TranslatedPagesCbzTest {
     private var kept: KeptPage = KeptPage.of(byteArrayOf(9))
     private var keptPages = 2
 
+    // The page left as it was, by index, none by default
+    private var asItWas: Int? = null
+
     // The page as it was before Translate again, none where the chapter is not marked
     private var before: KeptPage = KeptPage.None
     private var drawn: KeptPage? = null
@@ -72,7 +75,11 @@ class TranslatedPagesCbzTest {
         every { modelsReady() } answers { modelsReady }
         coEvery { kept(any(), any(), any()) } answers {
             val part = secondArg<MangaPart>()
-            if (part.key == RUN_KEY && part.index < keptPages) kept else KeptPage.None
+            when {
+                part.key != RUN_KEY || part.index >= keptPages -> KeptPage.None
+                part.index == asItWas -> KeptPage.of(ByteArray(0))
+                else -> kept
+            }
         }
         coEvery { previous(any(), any(), any()) } answers { before }
     }
@@ -168,6 +175,8 @@ class TranslatedPagesCbzTest {
         "left as they were, AS_WRITTEN",
         "kept, TRANSLATION",
         "kept in part, PARTLY",
+        // A page with nothing to letter, beside one translated, leaves nothing untranslated
+        "one left as it was, TRANSLATION",
     )
     fun `a chapter is taken as a novel's would be`(case: String, expected: ExportedAs) = runTest {
         when (case) {
@@ -177,6 +186,7 @@ class TranslatedPagesCbzTest {
             "nothing kept" -> kept = KeptPage.None
             "left as they were" -> kept = KeptPage.of(ByteArray(0))
             "kept in part" -> keptPages = 1
+            "one left as it was" -> asItWas = 1
         }
 
         written().first.exportedAs shouldBe expected

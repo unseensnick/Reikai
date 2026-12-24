@@ -56,6 +56,13 @@ class TranslatedExportTest {
         if (shown) html shouldContain "こんにちは" else html shouldNotContain "こんにちは"
     }
 
+    @Test
+    fun `a chapter with none of it translated shows no originals beside itself`() {
+        val result = result(TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED))
+
+        result.withOriginals() shouldBe result
+    }
+
     // Translation switched off after the export was asked for is a chapter left in its original, which the notice
     // counts ([reikai.translate.ExportedAsTest] holds the rule)
     @Test
