@@ -1210,6 +1210,11 @@ class ReaderViewModel(
         eventChannel.trySend(Event.PageChanged)
     }
 
+    // RK: the next chapter the ones after it were last queued for. A page change asks each time, and the answer
+    // reads every chapter of the merged group
+    @Volatile
+    private var queuedAheadOf: Long? = null
+
     private fun downloadNextChapters() {
         if (downloadAheadAmount == 0) return
         val manga = manga ?: return
@@ -1217,6 +1222,7 @@ class ReaderViewModel(
         // Only download ahead if current + next chapter is already downloaded too to avoid jank
         if (getCurrentChapter()?.pageLoader !is DownloadPageLoader) return
         val nextChapter = state.value.viewerChapters?.nextChapter?.chapter ?: return
+        if (nextChapter.id == queuedAheadOf) return // RK
 
         // RK: launchIO, the kept coroutine helper upstream inlines.
         viewModelScope.launchIO {
@@ -1225,6 +1231,7 @@ class ReaderViewModel(
             val isNextChapterDownloaded = isOwnCopyDownloaded(nextChapter)
             // RK <--
             if (!isNextChapterDownloaded) return@launchIO
+            queuedAheadOf = nextChapter.id // RK
 
             // RK --> on a merged series the chapters ahead belong to whichever sources carry them, so the
             // target is the group's own cross-source list rather than the next chapter's source alone.
