@@ -41,6 +41,9 @@ class TranslatedPagesExport(
     class Written(val translated: Int, val exportedAs: ExportedAs) {
         /** The chapter, counted when it was left in its original. */
         val leftOriginal: Int get() = if (exportedAs == ExportedAs.ORIGINAL) 1 else 0
+
+        /** The chapter, counted when only some of its pages were translated. */
+        val partly: Int get() = if (exportedAs == ExportedAs.PARTLY) 1 else 0
     }
 
     companion object {
@@ -112,8 +115,9 @@ class TranslatedPagesExport(
                 }
             }
             val exportedAs = skipped ?: when {
-                translated > 0 -> ExportedAs.TRANSLATION
                 asWritten == pages.size -> ExportedAs.AS_WRITTEN
+                translated + asWritten == pages.size -> ExportedAs.TRANSLATION
+                translated > 0 -> ExportedAs.PARTLY
                 else -> ExportedAs.ORIGINAL
             }
             return Written(translated, exportedAs)

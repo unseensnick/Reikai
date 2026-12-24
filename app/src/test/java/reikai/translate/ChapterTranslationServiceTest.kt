@@ -108,7 +108,7 @@ class ChapterTranslationServiceTest {
             terms += request.terms
             gate?.await()
             stop()
-            if (fail) return TranslationResult.Error("down")
+            if (fail) return TranslationResult.Error("down", TranslationResult.ErrorCode.NETWORK_ERROR)
             return TranslationResult.Success(
                 request.texts.map {
                     when {
@@ -423,6 +423,33 @@ class ChapterTranslationServiceTest {
             (TranslationStatus.Original(Reason.NOT_ASKED) to emptyList<List<String>>())
         result.content.text shouldBe "<p><span data-rk-src=\"0\">EN 가</span></p><p>나</p>"
         result.answeredBy shouldBe "Engine"
+    }
+
+    // Its answered lines were paid for, so they stay on screen with the failure and Retry, the chapter not translated
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("the engine fails, NETWORK_ERROR", "the phone is full, STORAGE_FAILED")
+    fun `a chapter that fails part way shows the lines it has, and why`(
+        case: String,
+        why: TranslationResult.ErrorCode,
+    ) = runTest {
+        val _ = translate(html("<p>가</p>"))
+        if (why == TranslationResult.ErrorCode.STORAGE_FAILED) rows.full = true else engine.fail = true
+
+        val result = translate()
+
+        val status = result.status as TranslationStatus.Original
+        (status.reason to status.error) shouldBe (Reason.ENGINE_FAILED to why)
+        result.content.text shouldContain "<span data-rk-src=\"0\">EN 가</span>"
+        result.answeredBy shouldBe "Engine"
+    }
+
+    @Test
+    fun `a chapter that fails with nothing answered shows its original`() = runTest {
+        engine.fail = true
+
+        val result = translate()
+
+        (result.content.text to result.answeredBy) shouldBe ("<p>가</p><p>나</p>" to null)
     }
 
     @Test

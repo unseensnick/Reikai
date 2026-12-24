@@ -17,6 +17,9 @@ enum class ExportedAs {
     /** Translated or rewritten, its engines credited. */
     TRANSLATION,
 
+    /** Translated or rewritten in part, as the reader shows it: credited as [TRANSLATION], and counted by the notice. */
+    PARTLY,
+
     /** Already in the reading language, or nothing in it to translate: as written, which is what was asked for. */
     AS_WRITTEN,
 
@@ -27,8 +30,8 @@ enum class ExportedAs {
     companion object {
         /**
          * [status] as an export takes it, [shown] for a chapter the reader shows answers in, as it shows one partly
-         * translated (not asked further, or left incomplete) with what is stored. A translation that could not be read
-         * throws, so the book fails and an earlier export under its name stays, rather than be replaced by originals.
+         * translated (not asked further, left incomplete, or failed) with what it has. A translation that could not be
+         * read throws, so the book fails and an earlier export under its name stays, rather than be replaced by originals.
          */
         fun of(status: TranslationStatus, shown: Boolean = false): ExportedAs = when (status) {
             is TranslationStatus.Translated, is TranslationStatus.Polished -> TRANSLATION
@@ -36,7 +39,7 @@ enum class ExportedAs {
             TranslationStatus.Off -> ORIGINAL
             is TranslationStatus.Original -> when {
                 status.error == ErrorCode.STORAGE_FAILED -> throw UnreadableTranslation()
-                shown -> TRANSLATION
+                shown -> PARTLY
                 else -> ORIGINAL
             }
         }
@@ -46,19 +49,23 @@ enum class ExportedAs {
 /** The stored translation of a chapter could not be read, so its book is not written. */
 class UnreadableTranslation : IOException("The stored translation could not be read")
 
-/** One export run's books: the names they are written as, and the chapters left in their original, for its notice. */
+/** One export run's books: the names they are written as, and the chapters not translated whole, for its notice. */
 class ExportRun(private val translatedWord: String, extension: String) {
     private val names = EpubFileNames(extension)
 
     var leftOriginal = 0
         private set
 
+    var partly = 0
+        private set
+
     /** The file a book titled [title] holding [mode]'s text is written as, saying Translated where it holds one. */
     fun fileName(title: String, mode: EpubTextMode): String = names.next(mode.bookTitle(title, translatedWord))
 
-    /** Counts a written book's [chapters] left in their original. */
-    fun written(chapters: Int) {
-        leftOriginal += chapters
+    /** Counts a written book's chapters left in their [original], and those translated [partly]. */
+    fun written(original: Int, partly: Int) {
+        leftOriginal += original
+        this.partly += partly
     }
 }
 

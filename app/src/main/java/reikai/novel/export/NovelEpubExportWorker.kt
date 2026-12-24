@@ -238,7 +238,7 @@ class NovelEpubExportWorker(
             (UniFile.fromUri(context, target) ?: throw IOException("No file")).writeBookOver(context, write)
         }
         // Counted once the book is written, so a book that failed, which the notice names, adds none
-        books.written(texts.untranslated)
+        books.written(texts.untranslated, texts.partly)
         return true
     }
 

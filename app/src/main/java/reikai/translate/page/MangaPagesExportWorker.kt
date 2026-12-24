@@ -89,7 +89,7 @@ class MangaPagesExportWorker(
                 }
                 done?.let {
                     translated += it.translated
-                    books.written(it.leftOriginal)
+                    books.written(it.leftOriginal, it.partly)
                 }
                 written++
             }.onFailure {

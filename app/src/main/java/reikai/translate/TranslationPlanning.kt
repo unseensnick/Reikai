@@ -430,7 +430,7 @@ class TranslationPlanning(
             )
         }
 
-        /** Whether what [result] found is shown: all of it once answered, or what is stored where nobody may pay. */
+        /** Whether what [result] found is shown: all of it once answered, or what it has ([SHOWN_ORIGINAL]). */
         fun shows(result: ChapterTranslationResult) = result is ChapterTranslationResult.Translated ||
             (result as ChapterTranslationResult.Original).let {
                 it.reason in SHOWN_ORIGINAL || it.previous.isNotEmpty()
@@ -438,6 +438,10 @@ class TranslationPlanning(
     }
 }
 
-// Shown with what is stored: what may not be paid for, and what the engine left partly unanswered
-private val SHOWN_ORIGINAL =
-    setOf(ChapterTranslationResult.Reason.NOT_ASKED, ChapterTranslationResult.Reason.INCOMPLETE)
+// Shown with what it has: what may not be paid for, what the engine left partly unanswered, and what it failed part way,
+// whose lines were paid for all the same
+private val SHOWN_ORIGINAL = setOf(
+    ChapterTranslationResult.Reason.NOT_ASKED,
+    ChapterTranslationResult.Reason.INCOMPLETE,
+    ChapterTranslationResult.Reason.ENGINE_FAILED,
+)

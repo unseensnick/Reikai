@@ -174,14 +174,17 @@ interface NovelChapterTranslation {
          * written. Set on a chapter shown partly translated too, whose [status] is an [TranslationStatus.Original].
          */
         val answeredBy: String? = null,
+        /** Whether [content] is rewritten in its own language, or partly so, rather than translated. */
+        val isRewrite: Boolean = false,
     ) {
         /**
          * This with each original above its translation, the reader's bilingual view and an export of both alike, marked
-         * [originalClass]. Only a translation has any to show: a rewrite (Polished) is in the language it was written in,
-         * so its originals would repeat every paragraph.
+         * [originalClass]. Only a translation has any to show, a chapter partly translated its translated lines': a
+         * rewrite is in the language it was written in, so its originals would repeat every paragraph.
          */
         fun withOriginals(originalClass: String? = null): Translation {
-            if (status !is TranslationStatus.Translated || content.isPlainText) return this
+            val partly = status is TranslationStatus.Original && answeredBy != null && !isRewrite
+            if ((status !is TranslationStatus.Translated && !partly) || content.isPlainText) return this
             val text = TranslationSegments.withOriginals(content.text, originals, originalClass)
             return copy(content = content.copy(text = text))
         }

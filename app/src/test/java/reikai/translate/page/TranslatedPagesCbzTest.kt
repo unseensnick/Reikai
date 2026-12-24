@@ -58,6 +58,7 @@ class TranslatedPagesCbzTest {
 
     // What each page's kept file holds under the key the run named it by, and what a run draws it as from its record
     private var kept: KeptPage = KeptPage.of(byteArrayOf(9))
+    private var keptPages = 2
 
     // The page as it was before Translate again, none where the chapter is not marked
     private var before: KeptPage = KeptPage.None
@@ -69,8 +70,10 @@ class TranslatedPagesCbzTest {
     private val translator = mockk<MangaPageTranslator> {
         coEvery { plan(any(), any(), any()) } answers { plan }
         every { modelsReady() } answers { modelsReady }
-        coEvery { kept(any(), any(), any()) } answers
-            { if (secondArg<MangaPart>().key == RUN_KEY) kept else KeptPage.None }
+        coEvery { kept(any(), any(), any()) } answers {
+            val part = secondArg<MangaPart>()
+            if (part.key == RUN_KEY && part.index < keptPages) kept else KeptPage.None
+        }
         coEvery { previous(any(), any(), any()) } answers { before }
     }
 
@@ -164,6 +167,7 @@ class TranslatedPagesCbzTest {
         "nothing kept, ORIGINAL",
         "left as they were, AS_WRITTEN",
         "kept, TRANSLATION",
+        "kept in part, PARTLY",
     )
     fun `a chapter is taken as a novel's would be`(case: String, expected: ExportedAs) = runTest {
         when (case) {
@@ -172,6 +176,7 @@ class TranslatedPagesCbzTest {
                 plan = MangaPageTranslator.Plan.Skip(TranslationStatus.Off, inReadingLanguage = true)
             "nothing kept" -> kept = KeptPage.None
             "left as they were" -> kept = KeptPage.of(ByteArray(0))
+            "kept in part" -> keptPages = 1
         }
 
         written().first.exportedAs shouldBe expected

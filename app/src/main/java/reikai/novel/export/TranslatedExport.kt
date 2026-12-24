@@ -10,7 +10,8 @@ import reikai.translate.TranslationStatus
 /**
  * A translated book's chapters as the reader shows them, from its own result for each
  * ([NovelChapterTranslation.Translation]): the name translated with the text, the originals by the reader's one rule
- * where [withOriginals], and the [credits] and untranslated chapters the book's marks and the finished notice read.
+ * where [withOriginals], and the [credits] and the chapters not translated whole the book's marks and the finished
+ * notice read.
  */
 internal class TranslatedExport(private val withOriginals: Boolean) {
     val credits = BookCredits()
@@ -18,10 +19,14 @@ internal class TranslatedExport(private val withOriginals: Boolean) {
     var untranslated = 0
         private set
 
+    var partly = 0
+        private set
+
     /** Chapter [name] as [result] gives it, [stored] being its text as downloaded, for a book in [target]. */
     fun text(name: String, stored: String, result: NovelChapterTranslation.Translation, target: String): ExportText =
-        when (ExportedAs.of(result.status, shown = result.answeredBy != null)) {
-            ExportedAs.TRANSLATION -> {
+        when (val taken = ExportedAs.of(result.status, shown = result.answeredBy != null)) {
+            ExportedAs.TRANSLATION, ExportedAs.PARTLY -> {
+                if (taken == ExportedAs.PARTLY) partly++
                 when (val status = result.status) {
                     is TranslationStatus.Translated -> credits.credit(status.engine)
                     is TranslationStatus.Polished -> credits.credit(status.engine)

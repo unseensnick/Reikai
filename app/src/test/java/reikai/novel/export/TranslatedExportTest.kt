@@ -42,10 +42,16 @@ class TranslatedExportTest {
     }
 
     // A rewrite is in the language it was written in, so the reader's bilingual view shows it alone
-    @ParameterizedTest(name = "{0}: originals {1}")
+    @ParameterizedTest(name = "{0}, a rewrite {1}: originals {2}")
     @MethodSource("originalsShown")
-    fun `a book of both shows the originals only beside a translation`(status: TranslationStatus, shown: Boolean) {
-        val html = TranslatedExport(withOriginals = true).text("c", "<p>stored</p>", result(status), "en").html
+    fun `a book of both shows the originals only beside a translation`(
+        status: TranslationStatus,
+        isRewrite: Boolean,
+        shown: Boolean,
+    ) {
+        val result = result(status).copy(answeredBy = "Engine", isRewrite = isRewrite)
+
+        val html = TranslatedExport(withOriginals = true).text("c", "<p>stored</p>", result, "en").html
 
         if (shown) html shouldContain "こんにちは" else html shouldNotContain "こんにちは"
     }
@@ -84,21 +90,23 @@ class TranslatedExportTest {
 
     // The reader shows what is stored of a chapter not asked further, as the CBZ keeps its translated pages
     @Test
-    fun `a chapter shown partly translated is written as shown and credited`() {
+    fun `a chapter shown partly translated is written as shown, credited and counted as partly translated`() {
         val export = TranslatedExport(withOriginals = false)
         val partly = result(TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)).copy(answeredBy = "Engine")
 
         val text = export.text("c", "<p>stored</p>", partly, "en")
 
-        (text.html to export.untranslated to export.credits.translators) shouldBe
-            (translated.text to 0 to listOf("Engine"))
+        (text.html to export.credits.translators) shouldBe (translated.text to listOf("Engine"))
+        (export.untranslated to export.partly) shouldBe (0 to 1)
     }
 
     companion object {
         @JvmStatic
         fun originalsShown() = listOf(
-            Arguments.of(TranslationStatus.Translated("Engine", "ja", "en"), true),
-            Arguments.of(TranslationStatus.Polished("Engine"), false),
+            Arguments.of(TranslationStatus.Translated("Engine", "ja", "en"), false, true),
+            Arguments.of(TranslationStatus.Polished("Engine"), true, false),
+            Arguments.of(TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED), false, true),
+            Arguments.of(TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED), true, false),
         )
     }
 }

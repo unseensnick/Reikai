@@ -138,8 +138,12 @@ enum class ExportWork(
     }
 
     companion object {
-        /** What the finished notice says of [run]'s chapters left in their original, null when none was. */
-        fun untranslatedLine(context: Context, run: ExportRun): String? = run.leftOriginal.takeIf { it > 0 }
-            ?.let { context.pluralStringResource(MR.plurals.export_epub_untranslated, it, it) }
+        /** What the finished notice says of [run]'s chapters not translated whole, null when each was. */
+        fun untranslatedLine(context: Context, run: ExportRun): String? = listOf(
+            run.leftOriginal to MR.plurals.export_epub_untranslated,
+            run.partly to MR.plurals.export_partly_translated,
+        ).filter { (count, _) -> count > 0 }
+            .joinToString("\n") { (count, line) -> context.pluralStringResource(line, count, count) }
+            .ifEmpty { null }
     }
 }
