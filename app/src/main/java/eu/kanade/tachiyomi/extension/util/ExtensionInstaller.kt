@@ -123,7 +123,11 @@ class ExtensionInstaller(
                 step.value = InstallStep.Installing
                 // RK --> Legacy opens a system screen per install and returns at once, so Update all stacked one
                 // screen per extension; each now waits for the one before it to settle
-                if (extensionInstaller.get() == BasePreferences.ExtensionInstaller.LEGACY) {
+                // An update to a privately installed extension opens no screen whatever the setting says
+                if (
+                    extensionInstaller.get() == BasePreferences.ExtensionInstaller.LEGACY &&
+                    !isUpdateForPrivatelyInstalled
+                ) {
                     legacyInstalls.withLock {
                         // Android drops an activity start made from the background, so each waits until Reikai is
                         // shown, and one that still never opens fails rather than holding every later install
