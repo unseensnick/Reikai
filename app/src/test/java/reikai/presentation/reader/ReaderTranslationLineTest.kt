@@ -71,7 +71,7 @@ class ReaderTranslationLineTest {
             }
         }
 
-        compose.onNodeWithText("Only partly translated").assertExists()
+        compose.onNodeWithText("Not finished yet").assertExists()
         compose.onNodeWithText("Translate").assertExists()
         partly = false
         compose.onNodeWithText("Shown untranslated").assertExists()

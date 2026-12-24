@@ -2347,7 +2347,7 @@
     <string name="translation_unsupported">This engine can't translate this language</string>
     <string name="translation_page_language_unsupported">The page reader can't read this language</string>
     <string name="translation_untranslated">Shown untranslated</string>
-    <string name="translation_partly">Only partly translated</string>
+    <string name="translation_partly">Not finished yet</string>
     <string name="pref_translation_enabled">Use translation</string>
     <string name="pref_translation_enabled_summary">Set up translation for titles, novels and manga</string>
     <string name="pref_translate_novels">Translate novels</string>

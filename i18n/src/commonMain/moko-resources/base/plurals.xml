@@ -330,8 +330,8 @@
         <item quantity="other">%d chapters could not be translated and are in their original</item>
     </plurals>
     <plurals name="export_partly_translated">
-        <item quantity="one">%d chapter is only partly translated</item>
-        <item quantity="other">%d chapters are only partly translated</item>
+        <item quantity="one">%d chapter is not finished yet</item>
+        <item quantity="other">%d chapters are not finished yet</item>
     </plurals>
     <plurals name="translation_queued">
         <item quantity="one">%d chapter queued for translation</item>
