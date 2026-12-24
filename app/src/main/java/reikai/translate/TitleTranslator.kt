@@ -57,14 +57,17 @@ class TitleTranslator(
     /** The engine a details page or a passage is translated by now, null while none is in use. Off Main. */
     fun inUse(): TranslationEngine? = engines.inUse()
 
+    /** Whether titles written in [from] go to [engine]: not in the reading language, nor unknown to one on the device. */
+    fun translates(from: String, engine: TranslationEngine): Boolean =
+        !sameLanguage(from, preferences.targetOrDevice()) && !(from == AUTO && engine.isOffline)
+
     /** What a batch of titles came back as, with the engine's reason where it failed. */
     data class Answers(val translations: Map<String, String>, val error: ErrorCode? = null)
 
     /** [texts] by [engine], the one a caller already checked, so a batch never asks again per language. */
     suspend fun translate(texts: Collection<String>, from: String, engine: TranslationEngine): Answers {
         val to = preferences.targetOrDevice()
-        // An engine on the device needs a language, and cannot find one from a title
-        if (sameLanguage(from, to) || (from == AUTO && engine.isOffline)) return Answers(emptyMap())
+        if (!translates(from, engine)) return Answers(emptyMap())
         if (engine.readiness(from, to) != Readiness.READY) return Answers(emptyMap())
         val wanted = texts.filter { it.isNotBlank() }.distinct()
         val engineKey = engine.cacheKey

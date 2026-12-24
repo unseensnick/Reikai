@@ -625,12 +625,14 @@ private fun OwnTranslationSection(
         }
         Switch(checked = own.learnNames, onCheckedChange = null)
     }
-    Row(
-        Modifier.fillMaxWidth().clickable { pickingImprove = true }.padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(improveTitle, modifier = Modifier.weight(1f))
-        Text(own.improve.label(), color = MaterialTheme.colorScheme.primary)
+    if (own.improves) {
+        Row(
+            Modifier.fillMaxWidth().clickable { pickingImprove = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(improveTitle, modifier = Modifier.weight(1f))
+            Text(own.improve.label(), color = MaterialTheme.colorScheme.primary)
+        }
     }
     if (pickingImprove) {
         OwnChoiceDialog(

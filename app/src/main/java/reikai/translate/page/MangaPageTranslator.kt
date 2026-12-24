@@ -220,14 +220,12 @@ class MangaPageTranslator(
         // Only an engine finding the bubbles itself reads any language, and translates it as it reads; cleaning needs
         // one, since it reads the English already lettered there
         val readsWhole = reader != null && !led
-        if (cleans && !readsWhole) {
-            val unread = TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE)
-            return Plan.Skip(unread, inReadingLanguage = true)
-        }
+        val unreadable = TranslationStatus.Original(TranslationStatus.Reason.UNREADABLE_LANGUAGE)
+        if (cleans && !readsWhole) return Plan.Skip(unreadable, inReadingLanguage = true)
         // The phone's own reader reads Japanese alone; an engine it leads transcribes any original script
         val readable = if (led) MissedText.isWrittenInOriginal(from) else from.substringBefore('-') == JAPANESE
         if (!readsWhole && from != ChapterTranslationService.AUTO && !readable) {
-            return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE))
+            return Plan.Skip(unreadable)
         }
         val engineFrom = if (from == ChapterTranslationService.AUTO) JAPANESE else from
         if (!readsWhole &&

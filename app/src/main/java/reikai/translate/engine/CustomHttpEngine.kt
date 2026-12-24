@@ -4,7 +4,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.domain.translate.TranslationPreferences
 import tachiyomi.i18n.MR
@@ -49,7 +48,8 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
     override fun isConfigured() = isAddress(preferences.customHttpUrl().get())
 
     override fun settings() = listOf(
-        EngineSetting.Address(preferences.customHttpUrl()),
+        // A service of the user's own may take its key anywhere in either, under any name
+        EngineSetting.Address(preferences.customHttpUrl(), masked = true),
         EngineSetting.Key(preferences.customHttpApiKey()),
         EngineSetting.Charges(preferences.customHttpCharges()) { Spending.findsCredential(this) },
         EngineSetting.Choice(
@@ -58,13 +58,13 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
             mapOf("POST" to "POST", "GET" to "GET"),
         ),
         EngineSetting.Text(preferences.customHttpHeaders(), MR.strings.pref_translation_headers, hidden = true),
-        EngineSetting.Text(preferences.customHttpTemplate(), MR.strings.pref_translation_request),
+        EngineSetting.Text(preferences.customHttpTemplate(), MR.strings.pref_translation_request, hidden = true),
         EngineSetting.Text(preferences.customHttpPath(), MR.strings.pref_translation_answer_path),
     )
 
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
         val url = filled(preferences.customHttpUrl().get(), texts, request, encode = true)
-        val call = Request.Builder().url(url).apply {
+        val call = requestTo(url).apply {
             if (!isGet) post(filled(template, texts, request, encode = false).toRequestBody(JSON_BODY))
             preferences.customHttpApiKey().get().takeIf { it.isNotBlank() }
                 ?.let { userHeader("Authorization", "Bearer $it") }

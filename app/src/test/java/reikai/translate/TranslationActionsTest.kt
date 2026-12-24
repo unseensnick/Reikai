@@ -75,12 +75,26 @@ class TranslationActionsTest {
         val deleted = mutableListOf<TranslatedChapter>()
         override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
-        override suspend fun delete(chapters: List<TranslatedChapter>) = deleted.addAll(chapters)
+        override suspend fun delete(chapters: List<TranslatedChapter>): Boolean {
+            onDelete()
+            deleted += chapters
+            return !stays
+        }
+
+        override suspend fun clearAll(): Boolean {
+            onDelete()
+            return !stays
+        }
+
+        var onDelete: () -> Unit = {}
+        var stays = false
     }
 
-    private object EmptyStore : TranslationQueueStore {
+    private class Store : TranslationQueueStore {
+        var saved = emptyList<QueueEntry>()
+        var works = true
         override suspend fun load() = emptyList<QueueEntry>()
-        override suspend fun save(entries: List<QueueEntry>) = true
+        override suspend fun save(entries: List<QueueEntry>) = works.also { if (it) saved = entries }
     }
 
     private var engine: TranslationEngine? = null
@@ -165,10 +179,11 @@ class TranslationActionsTest {
         override fun engine(role: EngineRole) = if (role == EngineRole.IMAGE_READER) pageReader else super.engine(role)
     }
 
+    private val storage = TranslationStorage(cache, folder, NoPendingCarries)
+
     // The settings it watches bind to IO as it is built, and read there they would race what a test sets
     private val service = try {
         mockIoDispatcher(StandardTestDispatcher(scope.testScheduler))
-        val storage = TranslationStorage(cache, folder, NoPendingCarries)
         val glossary = FakeGlossaryRepository()
         val settings = FakeEntryTranslationSettings()
         val seriesSettings = SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions)
@@ -267,9 +282,10 @@ class TranslationActionsTest {
     )
 
     // Its job never starts, so what a verb queued stays to be read
+    private val store = Store()
     private val queue = TranslationQueue(
         listOf(novels, manga),
-        EmptyStore,
+        store,
         pausedFlag = MutableStateFlow(false),
         saveScope = scope.backgroundScope,
         engines,
@@ -277,6 +293,7 @@ class TranslationActionsTest {
         isOn = { true },
         settingsVersion = { 0L },
         parallel = { 1 },
+        deletions = storage.deletions,
         startJob = {},
     )
 
@@ -400,6 +417,79 @@ class TranslationActionsTest {
         } finally {
             unmockkStatic(Dispatchers::class)
         }
+    }
+
+    // What the settings screen's Clear translations calls
+    @Test
+    fun `clearing every translation ends the taps of the readers and of the queue, whose chapters stay queued`() =
+        scope.runTest {
+            cache.rows["key"] = "EN"
+            val _ = actions().translate(StoredType.NOVELS, listOf(picked(10, 2)), listOf(2L), Payees("Claude"))
+            val tapped = storage.deletions.now()
+
+            val _ = actions().clear()
+
+            storage.deletions.isDeletedSince(ChapterKey(StoredType.NOVELS, 10), tapped) shouldBe true
+            queued() shouldBe listOf(Queued(EntryId.Novel(2), 10, 10, agreed = null))
+            cache.rows shouldBe emptyMap()
+        }
+
+    // The queue is saved first, or an app killed in between would start with the taps and nothing left to show for them
+    @ParameterizedTest(name = "{0} of {1}, the queue saved {2}")
+    @CsvSource(
+        "Clear, NOVELS, true",
+        "Clear, MANGA, true",
+        "Clear, NOVELS, false",
+        "Clear, MANGA, false",
+        "Delete, NOVELS, true",
+        "Delete, MANGA, true",
+        "Delete, NOVELS, false",
+        "Delete, MANGA, false",
+    )
+    fun `a translation is deleted only once the queue is saved without the taps it ends`(
+        verb: String,
+        type: StoredType,
+        saves: Boolean,
+    ) = scope.runTest {
+        val _ = actions().translate(type, listOf(picked(10, 2)), listOf(2L), Payees("Claude"))
+        runCurrent()
+        store.works = saves
+        val clearedAt = mutableListOf<List<String?>>()
+        folder.onDelete = { clearedAt += store.saved.map { it.asked } }
+
+        val done = if (verb == "Clear") actions().clear() else actions().delete(type, listOf(picked(10, 2)))
+
+        done shouldBe if (saves) Deletion.WHOLE else Deletion.NOT_SAVED
+        val savedThen = if (verb == "Clear") listOf(null) else emptyList()
+        clearedAt shouldBe listOf(savedThen).filter { saves }
+    }
+
+    @ParameterizedTest(name = "{0} of {1}, a file that {2}")
+    @CsvSource(
+        "Clear, NOVELS, stays",
+        "Clear, NOVELS, throws",
+        "Delete, NOVELS, stays",
+        "Delete, NOVELS, throws",
+        "Delete, MANGA, stays",
+        "Delete, MANGA, throws",
+        "Delete all, NOVELS, throws",
+        "Delete all, MANGA, stays",
+    )
+    fun `a delete short of whole says some translations stay, one that throws included`(
+        verb: String,
+        type: StoredType,
+        file: String,
+    ) = scope.runTest {
+        folder.stays = file == "stays"
+        folder.onDelete = { if (file == "throws") error("disk") }
+
+        val done = when (verb) {
+            "Clear" -> actions().clear()
+            "Delete" -> actions().delete(type, listOf(picked(10, 2)))
+            else -> actions().deleteAll(type, listOf(2L))
+        }
+
+        done shouldBe Deletion.PARTLY
     }
 
     // Retranslate this series follows Translate again: every chapter of the series renewed, nothing deleted or queued

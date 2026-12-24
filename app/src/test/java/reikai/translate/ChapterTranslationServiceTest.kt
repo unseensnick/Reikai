@@ -15,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -35,6 +36,7 @@ import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.FakeEntryTranslationSettings
@@ -45,6 +47,7 @@ import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
+import reikai.domain.translate.RenewedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
@@ -152,7 +155,16 @@ class ChapterTranslationServiceTest {
     }
 
     private val engine = Engine()
-    private val cache = MemoryTranslationCache()
+    private val rows = MemoryTranslationCache()
+    private val cache = object : TranslationCacheRepository by rows {
+        var failing = false
+
+        override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) =
+            if (failing) error("disk") else rows.renew(chapters, at)
+
+        override suspend fun forget(keys: Collection<String>, chapters: Collection<CachedChapter>) =
+            if (failing) error("disk") else rows.forget(keys, chapters)
+    }
     private val folder = Folder()
     private val epochs = FakeEpochFiles()
     private val storage = TranslationStorage(cache, folder, NoPendingCarries)
@@ -398,7 +410,7 @@ class ChapterTranslationServiceTest {
     fun `a caller that may not pay is shown what is stored, the rest in the original`() = runTest {
         val _ = translate()
         engine.requests.clear()
-        cache.rows.remove(
+        rows.rows.remove(
             ChapterTranslator.unitKey(
                 service().plan(chapter, html("<p>가</p><p>나</p>")).let {
                     (it as ChapterTranslationService.Planned.Job).spec
@@ -522,7 +534,7 @@ class ChapterTranslationServiceTest {
             Consent.FREE,
         ) { true }
 
-        (result.status to engine.requests.size) shouldBe (TranslationStatus.Original(Reason.NOT_ASKED) to 1)
+        ((result.status as TranslationStatus.Original).reason to engine.requests.size) shouldBe (Reason.NOT_ASKED to 1)
     }
 
     @ParameterizedTest(name = "global {0}, own {1}: translated {2}")
@@ -625,6 +637,28 @@ class ChapterTranslationServiceTest {
         storage.session().write(planned.spec.chapter, "en", mapOf("a" to "A"), planned.spec.stamp)
 
         folder.written shouldBe emptyList()
+    }
+
+    // Its runs are stopped before the work that fails, so a reader not told would sit on a run that is over
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Delete translation", "Translate again"])
+    fun `a verb that fails part way still has an open reader plan again, and still fails`(verb: String) = runTest {
+        val service = service()
+        val replans = mutableListOf<Replan>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { service.replans.toList(replans) }
+        cache.failing = true
+
+        val thrown = runCatching {
+            when (verb) {
+                "Delete translation" -> {
+                    val _ = service.forgetTranslated(listOf(translatedChapter(novel, chapter)))
+                }
+                else -> service.renew(listOf(translatedChapter(novel, chapter)))
+            }
+        }.exceptionOrNull()
+
+        thrown?.message shouldBe "disk"
+        replans shouldBe listOf(Replan.Ended(setOf(ChapterKey(StoredType.NOVELS, chapter.id))))
     }
 
     // A reader replanning on the change writes anew, so the old files must be gone by then
@@ -762,7 +796,7 @@ class ChapterTranslationServiceTest {
         runTest {
             folder.lost = true
             val spec = (service().plan(chapter, html("<p>가</p><p>나</p>")) as ChapterTranslationService.Planned.Job).spec
-            cache.rows += spec.units.flatMap { listOf(it) + TranslationSegments.fallbackTexts(it) }
+            rows.rows += spec.units.flatMap { listOf(it) + TranslationSegments.fallbackTexts(it) }
                 .associate { ChapterTranslator.legacyKey(spec, it)!! to "old $it" }
             val _ = translate()
             val before = engine.requests.size
@@ -935,6 +969,33 @@ class ChapterTranslationServiceTest {
         finishChapter = { service.translate(chapter, html("<p>가</p>"), consent = Consent.FREE) { true } },
     ) { engine.cacheKey = it }
 
+    // What read aloud's ask shows: a backup is agreed to with the main engine, and off has no engine to name
+    @ParameterizedTest(name = "translation on {0}, engine charges {1}, backup charges {2}: asks as {3}")
+    @CsvSource(
+        nullValues = ["null"],
+        value = [
+            "true, false, false, null",
+            "true, true, false, Engine",
+            "true, false, true, Backup",
+            "true, true, true, Engine + Backup",
+            "false, true, true, null",
+        ],
+    )
+    fun `an ask names every engine that would charge for a chapter`(
+        on: Boolean,
+        charges: Boolean,
+        backupCharges: Boolean,
+        named: String?,
+    ) = runTest {
+        preferences.enabled().set(on)
+        engine.requiresApiKey = charges
+        backup = Engine("Backup", cacheKey = "backup", id = 10L).apply { requiresApiKey = backupCharges }
+
+        val billing = service().billing
+
+        (billing?.engine to billing?.payees) shouldBe (named to service().payeesNow)
+    }
+
     // A reader's may-translate taken while off must not become permission to pay once the switch comes on
     // Off bills on no engine's payee, so a reader's ask taken while off agrees to no engine the switch later brings
     @ParameterizedTest(name = "translation on {0}, engine charges {1}: billed by {2}")
@@ -1077,6 +1138,17 @@ class ChapterTranslationServiceTest {
 
         result.status shouldBe TranslationStatus.Original(Reason.INCOMPLETE)
         result.content.text shouldContain "EN 가"
+    }
+
+    @Test
+    fun `read aloud speaks a chapter in the language most of it is shown in`() = runTest {
+        engine.blanks = setOf("나")
+
+        val spoken = listOf("<p>가</p><p>나</p>", "<p>가</p><p>나</p><p>다</p>").map {
+            translate(html(it)).status.spokenLanguage
+        }
+
+        spoken shouldBe listOf(null, "en")
     }
 
     @ParameterizedTest(name = "names apart {0}, named \"{1}\"")

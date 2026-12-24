@@ -48,6 +48,7 @@ import reikai.translate.PartResult
 import reikai.translate.Payees
 import reikai.translate.SourceHold
 import reikai.translate.SpendGate
+import reikai.translate.Stopped
 import reikai.translate.Tap
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationCaller
@@ -246,7 +247,7 @@ class UnfinishedPageTest {
                     val checking = arg<DetectedReading>(0).read(raster, FOUND)
                     checking.vote(raster) { ReadingCheck.opened(mockk(), mockk()) }
                     checking.checked(raster)
-                }
+                }.onFailure { if (it is Stopped) throw it }
             }
         }
         // Each English lettered gives a page of its own shade, so two drawings of the page are told apart
@@ -1030,10 +1031,10 @@ class UnfinishedPageTest {
         (shownUnfinished to held()) shouldBe (emptyList<List<Byte>>() to null)
     }
 
-    // Deleted while its second reading was out, it must not come back
+    // Deleted while its last question was out, the one cut off, it must not come back
     @Test
     fun `a page cut off after its translation was deleted is neither shown nor kept`() = runTest {
-        onAsk = { val _ = storage.forget(listOf(chapter)) {} }
+        onAsk = { if (crops.size == 2) storage.forget(listOf(chapter)) {} }
 
         val result = run()
 

@@ -87,7 +87,7 @@ class TranslationRepositoriesTest {
         glossary.put(type, 1, GlossaryTerm("성", "Castle", locked = true, learned = true))
 
         glossary.learn(type, 1, listOf(GlossaryTerm("레온", "Reon"), GlossaryTerm("미라", "Mira", "character")))
-        glossary.delete(type, 1, "성")
+        val _ = glossary.edit(type, 1, listOf("성"), emptyList())
 
         glossary.terms(type, 1).sortedBy { it.source } shouldBe listOf(
             GlossaryTerm("레온", "Leon", "character"),
@@ -129,7 +129,7 @@ class TranslationRepositoriesTest {
 
         glossary.put(StoredType.NOVELS, 1, GlossaryTerm("레온", "Leon"))
         glossary.learn(StoredType.NOVELS, 1, listOf(GlossaryTerm("미라", "Mira")))
-        glossary.delete(StoredType.NOVELS, 1, "레온")
+        val _ = glossary.edit(StoredType.NOVELS, 1, listOf("레온"), emptyList())
 
         announced shouldBe listOf(StoredType.NOVELS to 1L, StoredType.NOVELS to 1L)
     }

@@ -115,8 +115,10 @@ import reikai.novel.source.testChapterTextCache
 import reikai.presentation.novel.details.NovelDetailsViewModel
 import reikai.presentation.reader.text.NovelChapterFinish
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.CountedStorage
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.QueueEntry
+import reikai.translate.TranslationActions
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationQueueStore
 import reikai.translate.engine.EngineSelection
@@ -167,6 +169,11 @@ class NovelReaderViewModelHarness private constructor(
 
     /** The translation step every model and read aloud session this builds use; off unless a case sets one. */
     var translation: NovelChapterTranslation = NovelChapterTranslation.Off
+    var translationActions: TranslationActions = mockk(relaxed = true)
+
+    /** The translation storage, whose record of what was deleted the models and the queue read. */
+    val translationStorage = CountedStorage()
+    val translationDeletions = translationStorage.storage.deletions
 
     /** The background queue, whose chapters a tap queued the models count as asked for; it never runs here. */
     val translationQueue = TranslationQueue(
@@ -185,6 +192,7 @@ class NovelReaderViewModelHarness private constructor(
         isOn = { true },
         settingsVersion = { 0L },
         parallel = { 1 },
+        deletions = translationDeletions,
         startJob = {},
     )
 
@@ -624,6 +632,7 @@ class NovelReaderViewModelHarness private constructor(
             chapterTextCache = chapterTextCache,
             chapterTranslation = translation,
             translationQueue = translationQueue,
+            translationDeletions = translationDeletions,
             downloadManagerProvider = { downloadManager },
             orderResolver = NovelReadingOrderResolver(
                 getNextNovelChapter,
@@ -735,6 +744,7 @@ class NovelReaderViewModelHarness private constructor(
             chapterTextCache = chapterTextCache,
             chapterTranslation = translation,
             translationQueue = translationQueue,
+            translationDeletions = translationDeletions,
             pageFetcher = mockk { every { chapterSaved } returns pageSaves },
             deleteChaptersBehindReader = deleteChaptersBehindReader,
             basePreferences = basePreferences,
@@ -850,7 +860,7 @@ class NovelReaderViewModelHarness private constructor(
             ),
             sourceContacts = sourceContacts,
             translation = mockk(relaxed = true),
-            translationActions = mockk(relaxed = true),
+            translationActions = translationActions,
         ).also { model ->
             track(model)
             restubDefaultDispatcher()

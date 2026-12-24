@@ -120,11 +120,12 @@ data class EntryDetailsNavigation(
     val onOpenSourceSettings: (() -> Unit)? = null,
     /** Hands the viewed source's download folder to a file manager. */
     val onOpenFolder: (() -> Unit)? = null,
-    /** Whether an engine is set up, which offers the title and description translated. */
-    val translatesDetails: Boolean = false,
     /** Translating the chapters, null while translation is off. */
     val chapterTranslation: DetailsChapterTranslation? = null,
-)
+) {
+    /** Whether an engine is set up, which offers the title and description translated. */
+    val translatesDetails: Boolean get() = chapterTranslation?.translates == true
+}
 
 /**
  * The one details body both content types render, over the neutral [EntryDetailsScreenState.Loaded] and

@@ -21,7 +21,7 @@ class GlossaryNamesTest {
             Triple("Leon", listOf("Reon", "레온"), "character"),
             Triple("Mira", listOf("Myra", "미라"), ""),
         )
-        names.map { it.uses } shouldBe listOf(3, null)
+        names.map { it.uses } shouldBe listOf(3, GlossaryUses.SWAP)
     }
 
     @Test
@@ -34,7 +34,7 @@ class GlossaryNamesTest {
         edit.put shouldBe listOf(
             GlossaryTerm("레온", "Lion", "character", uses = 3),
             GlossaryTerm("リオン", "Lion", locked = true),
-            GlossaryTerm("Rion", "Lion", "character"),
+            GlossaryTerm("Rion", "Lion", "character", uses = 3),
         )
         edit.delete shouldBe listOf("Reon")
     }
@@ -184,6 +184,8 @@ class GlossaryNamesTest {
             "레온" to ("character" to GlossaryUses.SHOWN),
             "리온" to ("person" to GlossaryUses.SHOWN),
         )
+        // Every use, which the name does not have while its spellings differ, so picking it is a change too
+        edited(old.kind, null).values.map { it.second } shouldBe listOf(null, null, null)
     }
 
     @ParameterizedTest(name = "uses {0}, {1} turned {2}: {3}")

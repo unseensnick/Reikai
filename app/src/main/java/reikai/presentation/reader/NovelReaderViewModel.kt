@@ -139,6 +139,8 @@ import reikai.translate.AskedChapters
 import reikai.translate.Consent
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.Replan
+import reikai.translate.TranslationDeletions
+import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationStatus
 import reikai.translate.engine.logTranslationFailure
@@ -203,6 +205,7 @@ class NovelReaderViewModel(
     private val progressSlot: NovelProgressSlot,
     private val chapterFinish: NovelChapterFinish,
     private val readAloudSession: ReadAloudSession,
+    translationDeletions: TranslationDeletions,
     // Dispatchers.IO in the app, which is what launchIO would have used. Passed in so a JVM test can
     // run the whole session on its own scheduler.
     @Assisted private val io: CoroutineDispatcher,
@@ -254,7 +257,8 @@ class NovelReaderViewModel(
     private val downloadManager: NovelDownloadManager get() = downloadManagerProvider()
 
     // An engine that charges per use translates only the chapters the reader asks for, or a tap queued
-    private val askedChapters = AskedChapters(StoredType.NOVELS, translationQueue.asked) { chapterTranslation.payees }
+    private val askedChapters =
+        AskedChapters(StoredType.NOVELS, translationQueue.asked, { chapterTranslation.payees }, translationDeletions)
 
     init {
         // The saved queue loads on first use, and a chapter a tap queued before the app last closed counts as asked
@@ -374,9 +378,10 @@ class NovelReaderViewModel(
     }
 
     /** The translation line's Retry: the chapter on screen, shown as its original, is translated again.
-     *  Through [reloadChapter], since a seamless crossing leaves the pending open on the chapter it left. */
+     *  Through [reloadChapter], since a seamless crossing leaves the pending open on the chapter it left. A storage
+     *  folder that could not be read may hold it all, so that Retry reads it again and agrees to pay for nothing. */
     fun retryTranslation() {
-        askedChapters.ask(currentChapterId)
+        if (!TranslationPlanning.isFolderUnreadable(chapter.value?.translation)) askedChapters.ask(currentChapterId)
         reloadChapter(fromSource = false)
     }
 
@@ -1281,12 +1286,13 @@ class NovelReaderViewModel(
         // Warmed as its original because it was not the next chapter; once it may be translated it opens again
         // where the reader is, as Retry does. One warmed while a model downloaded was dropped and warmed again as it
         // landed ([chapterChanges]); one still waiting on its model is left as it is.
-        val reason = (arriving.translation as? TranslationStatus.Original)?.reason
-        if (reason in REOPENED_ON_ARRIVAL && askedChapters.mayTranslate(target, chapterTranslation.payees)) {
-            reloadChapter(fromSource = false)
-        }
+        if (reopens(target, arriving.translation)) reloadChapter(fromSource = false)
         return passed
     }
+
+    // Not a model not ready: one landing since re-prepared it ([chapterChanges]), and one that cannot arrive (offline,
+    // Wi-Fi only on mobile data) would reload the reader at every seam for nothing
+    private fun reopens(chapterId: Long, translation: TranslationStatus) = askedChapters.reopens(chapterId, translation)
 
     private fun goTo(chapterId: Long, markDepartedRead: Boolean = false) {
         viewModelScope.launchIO {
@@ -1312,7 +1318,10 @@ class NovelReaderViewModel(
     private fun load(departure: Departure = Departure.None, readsSaved: Boolean = false, fromSource: Boolean = false) {
         val request = synchronized(openLock) {
             OpenRequest(openTickets.incrementAndGet(), pendingChapterId, departure, fromSource)
-                .also { openRequest = it }
+                .also {
+                    openRequest = it
+                    loadState.value = ReaderLoadState.Loading(it.requested)
+                }
         }
         // An explicit open is the reader asking for chapters afresh, so nothing a previous warm
         // recorded may go on suppressing one. Without this the window strands on a chapter that has
@@ -1321,7 +1330,6 @@ class NovelReaderViewModel(
         // Waiting on an open is not reading
         setOpening(true)
         val firstNamed = request.requested
-        loadState.value = ReaderLoadState.Loading(firstNamed)
         viewModelScope.launchIO {
             try {
                 // The text is processed for the renderer the novel keeps, read at open, so the first chapter
@@ -1416,26 +1424,31 @@ class NovelReaderViewModel(
                         markReadOnSkip(left)
                     }
                     failedRequest = null
-                    reloadOwed = null
-                    endOpen(request)
+                    val owed = reloadOwed.also { reloadOwed = null }
+                    endOpen(request, ReaderLoadState.Idle)
+                    // Translate tapped as this open's own run ended for its deleted translation pays for a run of its own
+                    if (owed?.chapterId == row.id && reopens(row.id, text.translation)) {
+                        reloadChapter(owed.fromSource, owed.keepCached)
+                    }
                 }
-                loadState.value = ReaderLoadState.Idle
             } catch (e: Throwable) {
                 // Leaving the reader cancels this scope, and swallowing that would report a load
                 // failure for a chapter nobody is waiting for any more.
                 if (e is CancellationException) throw e
-                if (request.ticket != openTickets.get()) return@launchIO
-                logTranslationFailure(e) { "Failed to load novel chapter ${request.target}" }
-                // A failed step stamped nothing, and the reader goes on in the chapter it left; Retry repeats the step.
-                failedRequest = request
-                reloadOwed = null
-                endOpen(request)
-                loadState.value = ReaderLoadState.Failed(
-                    with(context) { e.loadFailureMessage },
-                    canKeepReading = chapter.value != null,
-                    chapterId = request.target,
-                    blockedUrl = e.cloudflareBlockedUrl(),
-                )
+                lane.withLock {
+                    if (request.ticket != openTickets.get()) return@launchIO
+                    logTranslationFailure(e) { "Failed to load novel chapter ${request.target}" }
+                    // A failed step stamped nothing, and the reader goes on in the chapter it left; Retry repeats the step.
+                    failedRequest = request
+                    reloadOwed = null
+                    val failed = ReaderLoadState.Failed(
+                        with(context) { e.loadFailureMessage },
+                        canKeepReading = chapter.value != null,
+                        chapterId = request.target,
+                        blockedUrl = e.cloudflareBlockedUrl(),
+                    )
+                    endOpen(request, failed)
+                }
             }
         }
     }
@@ -1544,11 +1557,15 @@ class NovelReaderViewModel(
         readingLog.record(ContentType.NOVELS, chapterId, now, duration)
     }
 
-    /** Ends [request]'s hold on the reader, unless a newer open has replaced it and still holds it. */
-    private fun endOpen(request: OpenRequest) = synchronized(openLock) {
+    /**
+     * Ends [request]'s hold on the reader as [state], unless a newer open has replaced it and still holds it. With the
+     * lane held: a reload that took the lane while this open still read as loading would be left owed, and never run.
+     */
+    private fun endOpen(request: OpenRequest, state: ReaderLoadState) = synchronized(openLock) {
         if (openRequest === request) {
             openRequest = null
             setOpening(false)
+            loadState.value = state
         }
     }
 
@@ -2035,7 +2052,7 @@ class NovelReaderViewModel(
         consent: Consent = Consent.FREE,
         wanted: () -> Boolean = { true },
     ): NovelChapterText = try {
-        textLoader.load(chapter, renderingMode.value, fromSource, consent, wanted)
+        textLoader.load(chapter, renderingMode.value, fromSource, consent, wanted = wanted)
     } catch (e: EmptyChapterException) {
         throw Exception(context.stringResource(e.reason), e)
     }
@@ -2088,14 +2105,6 @@ private const val SAVED_VIEW = "novel_reader_view"
 /** Chapters held in the forward-prefetch cache. Small: it exists to make one step instant, not to
  *  keep a session's reading in memory. */
 private const val MAX_CACHED_CHAPTERS = 5
-
-/** Why a chapter crossed into as its original is opened again: nobody could pay when it was warmed, or nobody wanted it.
- *  Not a model not ready: one landing since re-prepared it ([NovelReaderViewModel.chapterChanges]), and one that cannot
- *  arrive (offline, Wi-Fi only on mobile data) would reload the reader at every seam for nothing. */
-private val REOPENED_ON_ARRIVAL = setOf(
-    TranslationStatus.Reason.NOT_ASKED,
-    TranslationStatus.Reason.STOPPED,
-)
 
 /** A reload [NovelReaderViewModel.reloadChapter] turned away. Two for one chapter keep the most either asked:
  *  a fetch from the source, and the cache dropped. */

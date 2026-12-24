@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.translate.Billing
+import reikai.translate.Deletion
 import reikai.translate.Payees
 
 /**
@@ -35,6 +36,7 @@ class ChapterTranslationVerbsTest {
     ) = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
         val payees = billing?.let { Payees("$it:account") }
+        var charging = billing
         val queued = mutableListOf<Triple<List<Long>, Boolean, Payees?>>()
         val verbs = ChapterTranslationVerbs<Long>(
             scope,
@@ -42,13 +44,13 @@ class ChapterTranslationVerbsTest {
             SnackbarHostState(),
             mockk(relaxed = true),
             clearSelection = {},
-            billing = { billing?.let { Billing(it, Payees("$it:account")) } },
+            billing = { charging?.let { Billing(it, Payees("$it:account")) } },
             askAbove = { 0 },
             queue = { chapters, anew, agreed ->
                 queued += Triple(chapters, anew, agreed)
                 chapters.size
             },
-            forget = { true },
+            forget = { Deletion.WHOLE },
         )
 
         verbs.translate(listOf(7L), again)
@@ -56,6 +58,8 @@ class ChapterTranslationVerbsTest {
 
         val asked = verbs.asking.value != null
         val queuedFirst = queued.isNotEmpty()
+        // Changed while the ask is up, which the yes does not cover
+        charging = "DeepL"
         verbs.asking.value?.let(verbs::confirm)
         advanceUntilIdle()
 
@@ -78,7 +82,7 @@ class ChapterTranslationVerbsTest {
             billing = { null },
             askAbove = { above },
             queue = { chapters, _, _ -> chapters.size.also { queued += it } },
-            forget = { true },
+            forget = { Deletion.WHOLE },
         )
 
         verbs.translate(List(count) { it.toLong() }, again = false)
@@ -89,7 +93,7 @@ class ChapterTranslationVerbsTest {
     }
 
     @ParameterizedTest(name = "the delete {0}: failure shown {1}")
-    @CsvSource("succeeds, false", "fails, true", "throws, true")
+    @CsvSource("WHOLE, false", "PARTLY, true", "NOT_SAVED, true", "throws, true")
     fun `a delete asks before deleting anything, and says so when it fails or throws`(
         outcome: String,
         shown: Boolean,
@@ -112,10 +116,7 @@ class ChapterTranslationVerbsTest {
             queue = { _, _, _ -> 0 },
             forget = {
                 deleted += it
-                when (outcome) {
-                    "throws" -> error("disk")
-                    else -> outcome == "succeeds"
-                }
+                if (outcome == "throws") error("disk") else Deletion.valueOf(outcome)
             },
         )
 

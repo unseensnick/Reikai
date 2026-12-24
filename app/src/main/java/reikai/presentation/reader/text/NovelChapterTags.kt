@@ -260,11 +260,6 @@ internal class BilingualOriginalSpan : MetricAffectingSpan() {
 
     override fun updateDrawState(paint: TextPaint) {
         paint.textSize *= NovelTextScale.BILINGUAL_ORIGINAL
-        paint.alpha = (paint.alpha * ALPHA).toInt()
-    }
-
-    private companion object {
-        // reader.css dims the WebView page's original by the same amount
-        const val ALPHA = 0.6f
+        paint.alpha = (paint.alpha * NovelTextScale.BILINGUAL_ORIGINAL_ALPHA).toInt()
     }
 }

@@ -82,7 +82,9 @@ class TranslationQueueAgreeTest {
             }
         }
         val actions = mockk<TranslationActions> {
-            every { billing(held.type) } returns Billing("Paid", PAYEES).takeIf { charges }
+            // Another engine by the time the ask is answered, which the yes does not cover
+            every { billing(held.type) } returnsMany
+                listOf(Billing("Paid", PAYEES).takeIf { charges }, Billing("Other", Payees("other:1")))
         }
         restubDefaultDispatcher()
         return TranslationQueueScreenModel(

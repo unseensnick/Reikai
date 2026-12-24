@@ -104,6 +104,28 @@ class TranslationStorageTest {
         retired shouldBe listOf(chapter)
     }
 
+    // What ends a reader's tap ([AskedChapters]): marked as the delete begins, so a tap made while it runs stands
+    @ParameterizedTest(name = "{0}: the chapter {1}, another {2}")
+    @CsvSource("Clear, true, true", "Delete, true, false", "Translate again, false, false")
+    fun `a delete is recorded for the chapters it reaches from when it begins, and Translate again never`(
+        what: String,
+        chapterDeleted: Boolean,
+        otherDeleted: Boolean,
+    ) = runTest {
+        val before = storage.deletions.now()
+        var during = before
+        when (what) {
+            "Clear" -> storage.clear()
+            "Delete" -> storage.forget(listOf(chapter)) { during = storage.deletions.now() }
+            else -> storage.renew(listOf(chapter), "en") {}
+        }
+        fun deletedSince(moment: Long) = listOf(chapter.key, chapter.key.copy(chapterId = 99))
+            .map { storage.deletions.isDeletedSince(it, moment) }
+
+        deletedSince(before) shouldBe listOf(chapterDeleted, otherDeleted)
+        (what == "Delete" && deletedSince(during).any { it }) shouldBe false
+    }
+
     // A read takes no lock, so a page or a units file is read while another chapter's write is out on the folder
     @Test
     fun `a read does not wait for a write under way`() = runTest {

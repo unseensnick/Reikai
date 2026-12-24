@@ -2,9 +2,11 @@ package reikai.presentation.translate
 
 import androidx.lifecycle.viewModelScope
 import io.kotest.matchers.shouldBe
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -16,6 +18,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.character.CharacterRepository
 import reikai.domain.character.CharacterText
@@ -25,10 +28,15 @@ import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryName
+import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.TranslationPreferences
+import reikai.domain.translate.TranslationPrompt
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.TranslationPlanning
+import reikai.translate.TranslationPlanning.PageReaderSetup
+import reikai.translate.TranslationPlanning.SelectedEngine
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 
@@ -83,6 +91,81 @@ class GlossaryModelEditTest {
         (glossary.announced - before) shouldBe 1
         glossary.terms(StoredType.MANGA, 1) shouldBe action.left
         model.terms.value shouldBe action.left
+    }
+
+    // The first edit's read of what it left takes longer than the second edit and its read
+    @Test
+    fun `two edits at once end showing what both left`() = runTest {
+        val stored = FakeGlossaryRepository().apply {
+            this.stored[StoredType.MANGA to 1L] = leon.spellings + reon.spellings
+        }
+        val delays = mutableListOf<Long>()
+        val slow = object : GlossaryRepository by stored {
+            override suspend fun terms(type: StoredType, entryId: Long) =
+                stored.terms(type, entryId).also { delay(delays.removeFirstOrNull() ?: 0) }
+        }
+        val model = model(slow, this)
+        advanceUntilIdle()
+        delays += 100L
+
+        model.delete(leon)
+        model.delete(reon)
+        advanceUntilIdle()
+
+        model.terms.value shouldBe emptyList()
+    }
+
+    // ML Kit reads no prompt; a page reader the phone's detector leads only transcribes, so neither uses the series' own
+    @ParameterizedTest(name = "{0}, text by {1}, backup {2}, pages read by {3}: shown {4}, Improve {5}")
+    @CsvSource(
+        "MANGA, ai, none, phone, true, true",
+        "NOVELS, ai, none, phone, true, true",
+        "MANGA, plain, none, whole, true, false",
+        "NOVELS, plain, none, whole, false, false",
+        "MANGA, plain, none, led, false, false",
+        "MANGA, plain, none, phone, false, false",
+        "NOVELS, plain, ai, phone, true, false",
+        "MANGA, plain, plain, phone, false, false",
+    )
+    fun `a series' own prompt shows while any engine translating it reads one`(
+        type: StoredType,
+        text: String,
+        backup: String,
+        reader: String,
+        shown: Boolean,
+        improves: Boolean,
+    ) = runTest {
+        val global = TranslationPlanning.Global(
+            isOn = true,
+            translateNovels = true,
+            engine = engine(text),
+            backup = engine(backup),
+            target = "en",
+            prompts = TranslationPrompt.BUILT_IN,
+            promptId = TranslationPrompt.TRANSLATE,
+            chunkSize = 20,
+            contextUnits = 3,
+            sourceLanguage = "auto",
+            manga = TranslationPlanning.MangaGlobal(
+                reader = if (reader == "phone") {
+                    PageReaderSetup.Phone
+                } else {
+                    PageReaderSetup.Engine(engine("ai")!!, leads = reader == "led", PageReaderSetup.Checks.OFF)
+                },
+            ),
+        )
+        val entry = if (type == StoredType.MANGA) EntryId.Manga(1) else EntryId.Novel(1)
+
+        val model = model(FakeGlossaryRepository(), this, entry, planning = mockk { every { global() } returns global })
+        advanceUntilIdle()
+
+        model.own.value.let { (it != null) to (it?.improves == true) } shouldBe (shown to improves)
+    }
+
+    private fun engine(kind: String) = if (kind == "none") {
+        null
+    } else {
+        SelectedEngine(mockk(relaxed = true) { every { takesPrompt } returns (kind == "ai") }, kind)
     }
 
     /** A dismissal is kept with those of every series, so one turned down here is still offered by another series. */
@@ -152,18 +235,19 @@ class GlossaryModelEditTest {
     }
 
     private fun model(
-        glossary: FakeGlossaryRepository,
+        glossary: GlossaryRepository,
         scope: TestScope,
         entry: EntryId = EntryId.Manga(1),
         preferences: TranslationPreferences = TranslationPreferences(EmittingPreferenceStore()),
         characters: CharacterRepository = FakeCharacterRepository(),
+        planning: TranslationPlanning = mockk(relaxed = true),
     ) = GlossaryModel(
         entry,
         glossary,
         mockk(relaxed = true),
         mockk(relaxed = true),
         preferences,
-        mockk(relaxed = true),
+        planning,
         mockk(relaxed = true),
         characters,
         scope,

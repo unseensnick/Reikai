@@ -141,7 +141,7 @@ class MangaPageTranslatorTest {
             "true, true, null, ja, phone, ja",
             // A series of no one language is read as Japanese, the only one the phone's reader reads
             "true, true, null, auto, phone, ja",
-            "true, true, null, ko, phone, unsupported",
+            "true, true, null, ko, phone, unreadable",
             "true, true, null, en, phone, skip",
             // An engine that finds the bubbles reads any language; one picked but not set up reads none
             "true, true, null, ko, engine, ko",
@@ -151,14 +151,14 @@ class MangaPageTranslatorTest {
             "true, true, null, ja, local, ja",
             "true, true, null, ko, local, ko",
             "true, true, null, zh, local, zh",
-            "true, true, null, fr, local, unsupported",
+            "true, true, null, fr, local, unreadable",
             "true, true, null, auto, local, ja",
             // A scanlation in the reading language is cleaned only when switched on by hand, by an engine finding
             // the bubbles, which reads the English already there; any other reader is said to be unable to
             "true, true, true, en, engine, en",
             "true, true, null, en, engine, skip",
-            "true, true, true, en, phone, unsupported",
-            "true, true, true, en, local, unsupported",
+            "true, true, true, en, phone, unreadable",
+            "true, true, true, en, local, unreadable",
         ],
     )
     fun `a manga chapter is translated by its switch, its language and what reads its pages`(
@@ -174,7 +174,7 @@ class MangaPageTranslatorTest {
         val shown = when (plan) {
             is MangaPageTranslator.Plan.Run -> plan.text.from
             is MangaPageTranslator.Plan.Skip -> when (plan.status) {
-                UNSUPPORTED -> "unsupported"
+                UNREADABLE -> "unreadable"
                 NO_ENGINE -> "no engine"
                 else -> "skip"
             }
@@ -820,7 +820,7 @@ class MangaPageTranslatorTest {
 
     private companion object {
         const val IMAGE = "image"
-        val UNSUPPORTED = TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE)
+        val UNREADABLE = TranslationStatus.Original(TranslationStatus.Reason.UNREADABLE_LANGUAGE)
         val NO_ENGINE = TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE)
         const val MATCHED_STAMP = 7L
         const val MB = 1024L * 1024

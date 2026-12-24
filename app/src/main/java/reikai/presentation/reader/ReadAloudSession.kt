@@ -13,6 +13,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -65,11 +66,14 @@ import reikai.novel.source.NovelSourceManager
 import reikai.presentation.reader.text.NovelChapterFinish
 import reikai.presentation.reader.text.chapterParagraphs
 import reikai.translate.AskedChapters
+import reikai.translate.Billing
 import reikai.translate.NovelChapterTranslation
+import reikai.translate.Payees
+import reikai.translate.TranslationDeletions
 import reikai.translate.TranslationQueue
-import reikai.translate.TranslationStatus
 import reikai.translate.engine.logTranslationFailure
 import reikai.translate.spokenLanguage
+import reikai.translate.waitsForTranslate
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
@@ -80,6 +84,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.TimeSource
 
@@ -160,6 +165,7 @@ class ReadAloudSession(
     private val chapterTextCache: NovelChapterTextCache,
     private val chapterTranslation: NovelChapterTranslation,
     translationQueue: TranslationQueue,
+    translationDeletions: TranslationDeletions,
     private val downloadManagerProvider: () -> NovelDownloadManager,
     private val orderResolver: NovelReadingOrderResolver,
     private val progressSlot: NovelProgressSlot,
@@ -180,7 +186,8 @@ class ReadAloudSession(
     private val clock: Clock = Clock.System,
 ) {
     // Moving on is automatic, so a charging engine translates only a chapter a tap queued for that engine
-    private val asked = AskedChapters(StoredType.NOVELS, translationQueue.asked) { chapterTranslation.payees }
+    private val asked =
+        AskedChapters(StoredType.NOVELS, translationQueue.asked, { chapterTranslation.payees }, translationDeletions)
 
     private fun consent(chapterId: Long) = asked.consent(chapterId, chapterTranslation.payees)
 
@@ -327,7 +334,7 @@ class ReadAloudSession(
         val spokenLanguages = ConcurrentHashMap<Long, String>()
 
         // The engines each loaded chapter waits on, shown as its original until the user agrees to pay
-        val asks = ConcurrentHashMap<Long, String>()
+        val asks = ConcurrentHashMap<Long, Billing>()
 
         var pauseReason = TtsPauseReason.User
 
@@ -481,7 +488,7 @@ class ReadAloudSession(
                 val next = navigation.chapterAfter(at.chapterId) ?: error("No chapter after ${at.chapterId}")
                 withIOContext {
                     val row = chapterRepo.getById(next) ?: error("Chapter not found: $next")
-                    textLoader.load(row, ownMode.await(), consent = consent(next))
+                    textLoader.load(row, ownMode.await(), consent = consent(next), fetchWithin = FETCH_TIMEOUT)
                 }.also { prefetched = next }
             }
         }
@@ -493,11 +500,21 @@ class ReadAloudSession(
         suspend fun textOf(chapterId: Long, row: NovelChapter): NovelChapterText {
             val fetched = prefetch?.second?.takeIf { prefetched == chapterId || !it.isCompleted }
             if (fetched != null) {
-                val text = runCatchingCancellable { fetched.await() }.getOrNull()
-                if (text != null && prefetched == chapterId) return text
+                val text = try {
+                    runCatchingCancellable { fetched.await() }.getOrNull()
+                } catch (_: TimeoutCancellationException) {
+                    // Its limit began as the chapter before was spoken; the one waiting now gets a fetch of its own
+                    null
+                }
+                // Fetched before the tap that lets it be translated, it is read again
+                if (text != null && prefetched == chapterId && !asked.reopens(chapterId, text.translation)) return text
             }
             // A chapter's stored translation is read; an engine that charges translates nothing not asked for
-            return textLoader.load(row, ownMode.await(), consent = consent(chapterId))
+            suspend fun read() =
+                textLoader.load(row, ownMode.await(), consent = consent(chapterId), fetchWithin = FETCH_TIMEOUT)
+            // Cleared as it was translated, it is translated once more where nothing charges or a tap came since, rather
+            // than spoken as its original
+            return read().let { if (asked.reopens(chapterId, it.translation)) read() else it }
         }
 
         /** History and the reading log for the time heard since the last write, kept through a process kill. */
@@ -559,10 +576,8 @@ class ReadAloudSession(
                 val (html, baseUrl) = loaded
                 val language = loaded.translation.spokenLanguage
                 if (language == null) spokenLanguages.remove(chapterId) else spokenLanguages[chapterId] = language
-                val waits =
-                    (loaded.translation as? TranslationStatus.Original)?.reason == TranslationStatus.Reason.NOT_ASKED
-                val engines = chapterTranslation.payees?.joined?.takeIf { waits }
-                if (engines == null) asks.remove(chapterId) else asks[chapterId] = engines
+                val billing = chapterTranslation.billing?.takeIf { loaded.translation.waitsForTranslate }
+                if (billing == null) asks.remove(chapterId) else asks[chapterId] = billing
                 if (!incognito.of(row.novelId)) {
                     paceRepository.setLength(ContentType.NOVELS, chapterId, NovelWords.ofHtml(html))
                 }
@@ -571,10 +586,10 @@ class ReadAloudSession(
 
             override fun languageOf(chapterId: Long): String? = spokenLanguages[chapterId]
 
-            override fun asksFor(chapterId: Long): String? = asks[chapterId]
+            override fun asksFor(chapterId: Long): Billing? = asks[chapterId]
 
-            override fun agree(chapterId: Long) {
-                asked.ask(chapterId)
+            override fun agree(chapterId: Long, payees: Payees) {
+                asked.ask(chapterId, payees)
                 // A prefetch may hold it as its original, which the load after this would otherwise take
                 prefetch = null
                 prefetched = null
@@ -660,6 +675,9 @@ class ReadAloudSession(
     private companion object {
         /** How long a paused session waits for someone to come back to it. */
         val PAUSED_STOP = 30.minutes
+
+        /** How long speech waits on the next chapter's text, which is a network fetch and a plugin starting. */
+        val FETCH_TIMEOUT = 90.seconds
 
         /** How near a chapter's end, in paragraphs, the next chapter is fetched. */
         const val PREFETCH_PARAGRAPHS = 3

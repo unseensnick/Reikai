@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.library.StoredType
 
 /**
@@ -38,7 +39,7 @@ class AskedChaptersTest {
         translates: Boolean,
     ) {
         val queued = MutableStateFlow(emptyMap<ChapterKey, Payees>())
-        val chapters = AskedChapters(StoredType.MANGA, queued) { askedOn?.let(::Payees) }
+        val chapters = AskedChapters(StoredType.MANGA, queued, { askedOn?.let(::Payees) }, TranslationDeletions())
         when (askedBy) {
             "the reader" -> chapters.ask(askedFor)
             "the queue" -> queued.value = mapOf(ChapterKey(type, askedFor) to Payees(askedOn!!))
@@ -50,7 +51,8 @@ class AskedChaptersTest {
     // What one tap already asked is remembered by it, so its runs must share it and another tap must not
     @Test
     fun `every run under one tap is that tap's, and another tap's its own`() {
-        val chapters = AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap())) { Payees("Claude") }
+        val chapters =
+            AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { Payees("Claude") }, TranslationDeletions())
         fun tap() = (chapters.consent(7, Payees("Claude")) as Consent.Agreed).tap
 
         chapters.ask(7)
@@ -83,7 +85,7 @@ class AskedChaptersTest {
         translates: Boolean,
     ) = runTest {
         val queued = MutableStateFlow(emptyMap<ChapterKey, Payees>())
-        val chapters = AskedChapters(StoredType.MANGA, queued) { Payees("Claude") }
+        val chapters = AskedChapters(StoredType.MANGA, queued, { Payees("Claude") }, TranslationDeletions())
         val following = launch { chapters.queuedAsks.collect {} }
         fun ask(by: String) {
             if (by == "both" || by == "the reader") chapters.ask(7)
@@ -111,6 +113,67 @@ class AskedChaptersTest {
         following.cancel()
     }
 
+    // The run out goes by the same rule, and a later tap pays for a run of its own, never for that one
+    @ParameterizedTest(name = "{0} deleted {1} the tap: it still pays {2}")
+    @CsvSource(
+        "everything, after, false",
+        "the chapter, after, false",
+        "the chapter among others, after, false",
+        "another chapter, after, true",
+        "a novel's chapter of its number, after, true",
+        "everything, before, true",
+        "the chapter, before, true",
+    )
+    fun `deleting a chapter's translation ends the tap that paid for it and the run out under it, not a later tap`(
+        what: String,
+        moment: String,
+        mayPay: Boolean,
+    ) {
+        val deletions = TranslationDeletions()
+        val chapters = AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { Payees("Claude") }, deletions)
+        val claude = Payees("Claude")
+        val key = ChapterKey(StoredType.MANGA, 7)
+        val delete = {
+            when (what) {
+                "everything" -> deletions.allDeleted()
+                "the chapter" -> deletions.deleted(listOf(key))
+                "the chapter among others" -> deletions.deleted(listOf(key.copy(chapterId = 6), key))
+                "another chapter" -> deletions.deleted(listOf(key.copy(chapterId = 6)))
+                else -> deletions.deleted(listOf(key.copy(type = StoredType.NOVELS)))
+            }
+        }
+        if (moment == "before") delete()
+        chapters.ask(7)
+        val out = chapters.consent(7, claude) as Consent.Agreed
+        if (moment == "after") delete()
+
+        chapters.mayTranslate(7, claude) shouldBe mayPay
+        (chapters.consent(7, claude) is Consent.Agreed) shouldBe mayPay
+        chapters.ask(7)
+        chapters.mayTranslate(7, claude) shouldBe true
+        out.engines() shouldBe claude.takeIf { mayPay }
+    }
+
+    // As a manga run asks for its consent only once its pages have loaded
+    @ParameterizedTest(name = "tapped again in {0}")
+    @ValueSource(strings = ["the reader", "the queue"])
+    fun `a run planned before its translation was deleted is not paid for by a tap made since`(askedBy: String) {
+        val key = ChapterKey(StoredType.MANGA, 7)
+        val claude = Payees("Claude")
+        val queued = MutableStateFlow(emptyMap<ChapterKey, Payees>())
+        val deletions = TranslationDeletions()
+        val chapters = AskedChapters(StoredType.MANGA, queued, { claude }, deletions)
+        val planned = chapters.now()
+        deletions.deleted(listOf(key))
+        if (askedBy == "the queue") queued.value = mapOf(key to claude) else chapters.ask(7)
+        val since = chapters.consent(7, claude) as Consent.Agreed
+
+        chapters.consent(7, claude, planned) shouldBe Consent.KeptOnly
+        since.engines() shouldBe claude
+        deletions.allDeleted()
+        since.engines() shouldBe null
+    }
+
     // The reader agreed to Claude, the queue to DeepL; the plan billed Claude, then DeepL starts charging too
     @ParameterizedTest(name = "billed {0} at start, now {1}: may pay {2}")
     @CsvSource(
@@ -125,7 +188,7 @@ class AskedChaptersTest {
         mayPay: Boolean,
     ) {
         val queued = MutableStateFlow(mapOf(ChapterKey(StoredType.MANGA, 7) to Payees("DeepL")))
-        val chapters = AskedChapters(StoredType.MANGA, queued) { Payees("Claude") }
+        val chapters = AskedChapters(StoredType.MANGA, queued, { Payees("Claude") }, TranslationDeletions())
         chapters.ask(7)
 
         val consent = chapters.consent(7, Payees(atStart))

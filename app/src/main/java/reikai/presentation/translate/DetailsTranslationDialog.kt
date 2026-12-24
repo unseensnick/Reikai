@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
 import reikai.domain.entry.EntryId
+import reikai.presentation.details.DetailsChapterTranslation
 import reikai.translate.SeriesLanguage
 import reikai.translate.TitleTranslator
 import reikai.translate.creditedAs
@@ -73,10 +74,17 @@ class DetailsTranslationModel(
         field = MutableStateFlow<DetailsTranslation?>(null)
 
     private var asking: Job? = null
+    private var asked: List<Any?>? = null
 
-    /** [series]' text, read in the language its chapters are; [chapter], the text a passage was selected from, is
-     *  identified in place of the passage where nothing names a language, since a few words are too few to tell. */
+    /**
+     * [series]' text, read in the language its chapters are; [chapter], the text a passage was selected from, is
+     * identified in place of the passage where nothing names a language, since a few words are too few to tell. Asked
+     * the same again, as a rotated dialog does, the answer held or on its way stands until [close].
+     */
     fun translate(series: EntryId, title: String, description: String?, tags: List<String>, chapter: String?) {
+        val request = listOf(series, title, description, tags, chapter)
+        if (request == asked) return
+        asked = request
         translation.value = null
         // The page's text changed while one was out, whose answer is for the text before
         asking?.cancel()
@@ -104,6 +112,13 @@ class DetailsTranslationModel(
             )
         }
     }
+
+    /** The dialog was closed: this outlives it, so its answer would show first in the next one opened. */
+    fun close() {
+        asking?.cancel()
+        asked = null
+        translation.value = null
+    }
 }
 
 /**
@@ -115,7 +130,20 @@ internal fun tagsOf(tags: List<String>, answers: Map<String, String>): List<Stri
 
 /** Whether translation is switched on, and whether an engine is set up, which Translate title and description needs. */
 @Immutable
-data class DetailsTranslationSetup(val isOn: Boolean = false, val hasEngine: Boolean = false)
+data class DetailsTranslationSetup(val isOn: Boolean = false, val hasEngine: Boolean = false) {
+
+    /** What a details page offers of its chapters' translation, one rule for both types; null while off. */
+    fun chapters(
+        translateDownloaded: (() -> Unit)?,
+        translateSelected: (again: Boolean) -> Unit,
+        deleteSelected: () -> Unit,
+        exportSelected: (() -> Unit)? = null,
+    ): DetailsChapterTranslation? = if (isOn) {
+        DetailsChapterTranslation(hasEngine, translateDownloaded, translateSelected, deleteSelected, exportSelected)
+    } else {
+        null
+    }
+}
 
 /**
  * What a details page and the library offer of translation, for manga and novels alike: while off no translation
@@ -145,8 +173,12 @@ fun DetailsTranslationDialog(
     val model = metroViewModel<DetailsTranslationModel>()
     LaunchedEffect(series, title, description, tags) { model.translate(series, title, description, tags, null) }
     val translation by model.translation.collectAsState()
+    val close = {
+        model.close()
+        onDismissRequest()
+    }
     AlertDialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = close,
         title = { Text(stringResource(MR.strings.action_translate_details)) },
         text = {
             val shown = translation
@@ -181,7 +213,7 @@ fun DetailsTranslationDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismissRequest) { Text(stringResource(MR.strings.action_close)) } },
+        confirmButton = { TextButton(onClick = close) { Text(stringResource(MR.strings.action_close)) } },
     )
 }
 
@@ -193,8 +225,12 @@ fun PassageTranslationDialog(novelId: Long, text: String, chapter: String?, onDi
         model.translate(EntryId.Novel(novelId), text, description = null, tags = emptyList(), chapter)
     }
     val translation by model.translation.collectAsState()
+    val close = {
+        model.close()
+        onDismissRequest()
+    }
     AlertDialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = close,
         title = { Text(stringResource(MR.strings.translation_translate)) },
         text = {
             SelectionContainer {
@@ -227,7 +263,7 @@ fun PassageTranslationDialog(novelId: Long, text: String, chapter: String?, onDi
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismissRequest) { Text(stringResource(MR.strings.action_close)) } },
+        confirmButton = { TextButton(onClick = close) { Text(stringResource(MR.strings.action_close)) } },
     )
 }
 

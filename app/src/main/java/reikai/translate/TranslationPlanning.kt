@@ -83,6 +83,12 @@ class TranslationPlanning(
         /** The engines [billing] names, each as consent is bound to it ([Spending.payee]): what a tap agrees to. */
         fun payees(roles: Set<EngineRole>): Payees? = charging(roles, Spending::payee)?.let(::Payees)
 
+        /** What an ask over [roles] shows and what a yes to it agrees to, null when none charges. */
+        fun billed(roles: Set<EngineRole>): Billing? {
+            val engine = billing(roles) ?: return null
+            return Billing(engine, payees(roles) ?: return null)
+        }
+
         private fun charging(roles: Set<EngineRole>, of: (TranslationEngine) -> String) = EngineRole.entries
             .filter { it in roles }
             .mapNotNull { role -> engineFor(role)?.takeIf { it.charges }?.engine?.let(of) }
@@ -98,6 +104,16 @@ class TranslationPlanning(
             manga.reader !is PageReaderSetup.Engine -> EngineRole.TEXT_WITH_BACKUP
             cleans && !rewrites -> setOf(EngineRole.IMAGE_READER)
             else -> EngineRole.TEXT_WITH_BACKUP + EngineRole.IMAGE_READER
+        }
+
+        /**
+         * Whether a series of [type] is translated by an engine that reads its prompt and names what it meets: the text
+         * engine, its backup, or for a manga a page reader that translates as it reads. One the phone's detector leads
+         * only transcribes.
+         */
+        fun readsPrompt(type: StoredType): Boolean {
+            val reader = (manga.reader as? PageReaderSetup.Engine)?.takeIf { type == StoredType.MANGA && !it.leads }
+            return listOfNotNull(engine, backup, reader?.selected).any { it.engine.takesPrompt }
         }
 
         /** Whether a request may go to an engine off the phone, which the pacing settings then apply to. */
@@ -358,6 +374,10 @@ class TranslationPlanning(
             TranslationStatus.Reason.ENGINE_FAILED,
             TranslationResult.ErrorCode.STORAGE_FAILED,
         )
+
+        /** Whether [status] is [FOLDER_UNREADABLE], whatever part of the chapter it shows translated. */
+        fun isFolderUnreadable(status: TranslationStatus?) = status is TranslationStatus.Original &&
+            status.copy(mostlyIn = null) == FOLDER_UNREADABLE
 
         /**
          * Whether a tap that [agreed] to the engines it was asked about may pay for [billing] ([Global.billing]'s

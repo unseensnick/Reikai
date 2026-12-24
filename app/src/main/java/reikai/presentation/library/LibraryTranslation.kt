@@ -1,15 +1,14 @@
 package reikai.presentation.library
 
-import kotlinx.coroutines.CancellationException
+import dev.icerock.moko.resources.StringResource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import logcat.LogPriority
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
+import reikai.presentation.translate.deleteFailure
 import reikai.translate.Payees
 import reikai.translate.TranslationActions
-import tachiyomi.core.common.util.system.logcat
 
 /** How many of the selection's chapters are downloaded and how many are not, for the Translate dialog. */
 data class TranslateCounts(val downloaded: Int, val notDownloaded: Int)
@@ -50,20 +49,9 @@ class LibraryTranslation(
         }
     }
 
-    /** Deletes every translation [entries]' chapters have, calling [onFailed] when a file could not be deleted. */
-    fun deleteTranslations(entries: Set<EntryId>, onFailed: () -> Unit) {
+    /** Deletes every translation [entries]' chapters have, handing [onFailed] what to say when any stays. */
+    fun deleteTranslations(entries: Set<EntryId>, onFailed: (StringResource) -> Unit) {
         val ids = members(ownIds(entries))
-        appScope.launch {
-            // A delete that throws is reported as one that failed, as the details page reports it
-            val deleted = try {
-                actions.deleteAll(type, ids)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e) { "Deleting a series' translations failed" }
-                false
-            }
-            if (!deleted) onFailed()
-        }
+        appScope.launch { deleteFailure(actions.deleteAll(type, ids))?.let(onFailed) }
     }
 }

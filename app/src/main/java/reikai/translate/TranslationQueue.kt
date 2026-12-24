@@ -126,6 +126,8 @@ class TranslationQueue(
     private val settingsVersion: (EntryId) -> Long,
     /** How many chapters [run] translates at once, read each time it takes one. */
     private val parallel: () -> Int,
+    /** What was deleted and when, which ends what a running chapter's tap agreed to. */
+    private val deletions: TranslationDeletions,
     /** Starts the foreground job, which calls [run]. */
     private val startJob: () -> Unit,
 ) {
@@ -149,6 +151,9 @@ class TranslationQueue(
     private var cleared = emptyMap<ChapterKey, QueueEntry>()
     private var unsaved: List<QueueEntry>? = null
     private var saver: Job? = null
+
+    // Held by each save from what it reads to its end, so none lands after a newer one
+    private val saving = Mutex()
 
     // Every chapter once, in queuing order; written only under [lock], and every list below is a view of it
     private val entries = MutableStateFlow<Map<ChapterKey, QueueEntry>>(emptyMap())
@@ -256,6 +261,15 @@ class TranslationQueue(
             }
         }
         all.keys.toList().forEach { all.drop(it) }
+    }
+
+    /**
+     * Takes back what every tap so far agreed to pay, as Clear translations does: a chapter stays queued, and waits for
+     * a new tap where its engine charges. One running stops at its next paid request.
+     */
+    suspend fun endTaps() = edit { all ->
+        all.replaceAll { _, entry -> entry.copy(asked = null) }
+        cleared = cleared.mapValues { it.value.copy(asked = null) }
     }
 
     /**
@@ -369,9 +383,11 @@ class TranslationQueue(
 
     private suspend fun translate(entry: QueueEntry) {
         var retried = false
-        val tap = Tap()
+        var tap = Tap()
         while (true) {
             val settings = settingsVersion(entry.series)
+            val planned = deletions.now()
+            val isDeleted = { deletions.isDeletedSince(entry.key, planned) }
             var roles = emptySet<EngineRole>()
             val outcome = try {
                 when (val plan = planOf(entry)) {
@@ -382,9 +398,10 @@ class TranslationQueue(
                     is QueuePlan.Run -> {
                         roles = plan.roles
                         // Pays only the engine a tap agreed to, read at each request, so one that starts charging
-                        // mid-run is refused and the next plan holds the chapter
+                        // mid-run is refused and the next plan holds the chapter; a tap made since its translation was
+                        // deleted pays for the next plan alone
                         val agreed = Consent.Agreed(tap) {
-                            entries.value[ChapterKey(entry.type, entry.chapterId)]?.agreed
+                            entries.value[entry.key]?.agreed.takeUnless { tap.unstored || isDeleted() }
                         }
                         val caller = TranslationCaller(agreed) {
                             !pausedFlag.value && isWanted(entry) && settingsVersion(entry.series) == settings
@@ -398,8 +415,10 @@ class TranslationQueue(
                 logTranslationFailure(e) { "Translating chapter ${entry.chapterId} in the background failed" }
                 ChapterOutcome.Failed((e as? TranslationFailure)?.code ?: ErrorCode.UNKNOWN)
             }.let {
-                // Planned again or left queued, a chapter nothing could store would be paid for twice under one tap
+                // Planned again or left queued, a chapter nothing could store would be paid for twice under one tap; its
+                // translation deleted ended that tap, so only one made since pays again
                 val again = it == ChapterOutcome.SettingsChanged || it == ChapterOutcome.Stopped
+                if (isDeleted()) tap = Tap()
                 if (again && tap.unstored && payees(roles) != null) {
                     ChapterOutcome.Failed(ErrorCode.STORAGE_FAILED)
                 } else {
@@ -525,24 +544,35 @@ class TranslationQueue(
     }
 
     private suspend fun saveLatest() {
-        while (true) {
-            val latest = lock.withLock {
-                val next = unsaved
-                unsaved = null
-                if (next == null) saver = null
-                next
-            } ?: return
-            var wait = SAVE_RETRY_FIRST
-            while (!store.save(latest)) {
-                notSaved.value = true
+        var wait = SAVE_RETRY_FIRST
+        while (lock.withLock { (unsaved != null).also { if (!it) saver = null } }) {
+            if (saving.withLock { trySave() }) {
+                wait = SAVE_RETRY_FIRST
+            } else {
                 delay(wait)
                 wait = minOf(wait * 2, SAVE_RETRY_MOST)
-                // An edit meanwhile saves its own newer queue
-                if (lock.withLock { unsaved } != null) break
             }
-            if (lock.withLock { unsaved } == null) notSaved.value = false
         }
     }
+
+    // Under [saving]: one try at the queue as it is now, which stays unsaved until one lands
+    private suspend fun trySave(): Boolean {
+        val latest = lock.withLock { unsaved } ?: return true
+        val saved = store.save(latest)
+        lock.withLock {
+            if (saved && unsaved === latest) unsaved = null
+            notSaved.value = !saved
+        }
+        return saved
+    }
+
+    /**
+     * Saves the queue now, for a verb about to delete what its taps paid for: a tap read back after the app is killed
+     * would pay with no new one. Where it cannot be written (a full disk) the saved queue is dropped instead, so a
+     * kill before a later save loses the list rather than charges. False when neither could be done.
+     */
+    suspend fun saveNow(): Boolean =
+        saving.withLock { trySave() || store.save(emptyList()) } && lock.withLock { loaded }
 
     // A file that could not be read is read again at the next edit; the edits made meanwhile win over it and are saved
     // with it once it is read
@@ -600,7 +630,8 @@ internal fun skippedState(status: TranslationStatus): QueueState? = when (status
         TranslationStatus.Reason.MODELS_FAILED,
         -> QueueState.Held(HoldReason.MODELS)
         TranslationStatus.Reason.LANGUAGE_MODEL_FAILED -> QueueState.Failed.of(ErrorCode.MODEL_DOWNLOAD_FAILED)
-        TranslationStatus.Reason.UNSUPPORTED_LANGUAGE -> QueueState.Failed.of(ErrorCode.LANGUAGE_NOT_SUPPORTED)
+        TranslationStatus.Reason.UNSUPPORTED_LANGUAGE, TranslationStatus.Reason.UNREADABLE_LANGUAGE,
+        -> QueueState.Failed.of(ErrorCode.LANGUAGE_NOT_SUPPORTED)
         TranslationStatus.Reason.ENGINE_FAILED -> QueueState.Failed.of(status.error ?: ErrorCode.UNKNOWN)
         TranslationStatus.Reason.INCOMPLETE -> QueueState.Failed.of(null)
         // A run's own ends, and the reader's own renderer rule, never a queue plan's; taken off, since queued again it

@@ -17,6 +17,8 @@ import reikai.data.novel.withoutPageCount
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.LocalChapterTombstones
+import reikai.domain.download.ChapterSaved
+import reikai.domain.entry.EntryId
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.interactor.FilterNovelChaptersForDownload
@@ -45,6 +47,7 @@ class NovelPageFetcher(
     private val saver: NovelChapterSaver,
     private val novelDownloadManager: () -> NovelDownloadManager,
     private val filterChaptersForDownload: FilterNovelChaptersForDownload,
+    private val savedAsDownload: ChapterSaved,
 ) {
 
     // Each chapter whose text a page replaced since the process began, to how many times it was
@@ -108,6 +111,11 @@ class NovelPageFetcher(
         when (saver.save(novel, chapter, source, text)) {
             SaveResult.SAVED -> ChapterFromPage.SAVED.also {
                 saves.update { it + (chapterId to (it[chapterId] ?: 0) + 1) }
+                // Never fails the save it follows, as with a download
+                runCatchingCancellable {
+                    savedAsDownload.saved(EntryId.Novel(novel.id), chapterId, chapter.sourceOrder)
+                }
+                    .onFailure { logcat(LogPriority.WARN, it) { "Queueing a saved page's translation failed" } }
             }
             SaveResult.NAME_TAKEN -> ChapterFromPage.NAME_TAKEN
             SaveResult.FAILED -> ChapterFromPage.UNREADABLE

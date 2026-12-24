@@ -51,6 +51,7 @@ import reikai.domain.translate.PromptStyle
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.font.NovelFont
 import reikai.presentation.reader.builtInReaderFonts
+import reikai.translate.Deletion
 import reikai.translate.SpendGate
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationPlanning.PageReaderSetup
@@ -64,6 +65,8 @@ import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.engine.shownAddress
+import reikai.translate.engine.wordsOf
 import reikai.translate.page.ImageCheck
 import reikai.translate.page.RegionKind
 import tachiyomi.core.common.i18n.stringResource
@@ -130,11 +133,12 @@ data object SettingsTranslationScreen : SearchableSettings {
             subtitle = stringResource(MR.strings.about_translation_summary),
             onClick = { navigator.push(AboutTranslationRoute) },
         )
+        // Off: the switch alone, and no engine is built. About stays, so it can be read before turning it on
+        if (!isOn) return listOf(master, about)
         // Settings search composes every screen to index it: there the rows come from defaults, so it lists no engines
         // and restores no queue, which would start translating
         val model = if (LocalSettingsIndexing.current) null else metroViewModel<SettingsTranslationModel>()
-        // Off: the switch alone, and no engine is built. About stays, so it can be read before turning it on
-        return if (isOn) listOf(master) + translationGroups(prefs, model) + about else listOf(master, about)
+        return listOf(master) + translationGroups(prefs, model) + about
     }
 
     @Composable
@@ -437,7 +441,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                 } catch (e: TranslationFailure) {
                     "${reasons.getValue(e.code)}\n${e.message}"
                 } catch (e: Exception) {
-                    "${reasons.getValue(ErrorCode.UNKNOWN)}\n${e.message ?: e.javaClass.simpleName}"
+                    "${reasons.getValue(ErrorCode.UNKNOWN)}\n${engine.wordsOf(e)}"
                 }
                 withUIContext {
                     result = answer
@@ -526,14 +530,7 @@ data object SettingsTranslationScreen : SearchableSettings {
         // An engine's settings can depend on one another, as the AI engine's on its provider
         val changed by produceState(0, prefs) { prefs.changes().collect { value++ } }
         val all = remember(engine, changed) { engine.settings() }
-        val settings = all.map { setting ->
-            // Picked from the server's own list where the engine can ask for it, else typed
-            if (setting is EngineSetting.Model && engine.listsModels) {
-                modelPicker(engine, setting, screenModel)
-            } else {
-                setting.item()
-            }
-        }
+        val settings = all.map { it.item(engine, screenModel) }
         val watched = all.mapNotNull {
             when (it) {
                 is EngineSetting.Key -> it.preference
@@ -545,7 +542,10 @@ data object SettingsTranslationScreen : SearchableSettings {
     }
 
     @Composable
-    private fun EngineSetting.item(): Preference.PreferenceItem<out Any, out Any> = when (this) {
+    private fun EngineSetting.item(
+        engine: TranslationEngine,
+        screenModel: SettingsTranslationModel?,
+    ): Preference.PreferenceItem<out Any, out Any> = when (this) {
         is EngineSetting.Choice -> Preference.PreferenceItem.ListPreference(
             preference = preference,
             entries = entries,
@@ -558,22 +558,21 @@ data object SettingsTranslationScreen : SearchableSettings {
         )
         is EngineSetting.Address -> {
             val address by preference.collectAsState()
+            val shown = if (address in own) address else shownAddress(address)
             Preference.PreferenceItem.EditTextPreference(
                 preference = preference,
                 title = stringResource(MR.strings.pref_translation_server_address),
-                subtitle = default?.let { address.ifBlank { defaultOf(it) }.escaped() },
+                subtitle = when {
+                    address.isBlank() -> defaultOf(default).escaped()
+                    shown == null -> stringResource(MR.strings.translation_set)
+                    else -> shown.escaped()
+                },
+                isSecret = masked || (address.isNotBlank() && address.removeSuffix("/") != shown?.removeSuffix("/")),
                 canClear = true,
             )
         }
         is EngineSetting.Key -> keyItem(preference)
-        is EngineSetting.Model -> {
-            val model by preference.collectAsState()
-            Preference.PreferenceItem.EditTextPreference(
-                preference = preference,
-                title = stringResource(MR.strings.pref_translation_model),
-                subtitle = model.ifBlank { defaultOf(default) }.escaped(),
-            )
-        }
+        is EngineSetting.Model -> modelPicker(engine, this, screenModel)
         is EngineSetting.Text -> {
             val text by preference.collectAsState()
             Preference.PreferenceItem.EditTextPreference(
@@ -625,9 +624,9 @@ data object SettingsTranslationScreen : SearchableSettings {
                 preference = prefs.promptTone(),
                 entries = mapOf(
                     PromptStyle.NEUTRAL to stringResource(MR.strings.translation_style_default),
-                    "formal" to stringResource(MR.strings.translation_tone_formal),
-                    "casual" to stringResource(MR.strings.translation_tone_casual),
-                    "humorous" to stringResource(MR.strings.translation_tone_humorous),
+                    PromptStyle.FORMAL to stringResource(MR.strings.translation_tone_formal),
+                    PromptStyle.CASUAL to stringResource(MR.strings.translation_tone_casual),
+                    PromptStyle.HUMOROUS to stringResource(MR.strings.translation_tone_humorous),
                 ),
                 title = stringResource(MR.strings.pref_translation_tone),
             ),
@@ -635,9 +634,9 @@ data object SettingsTranslationScreen : SearchableSettings {
                 preference = prefs.promptContent(),
                 entries = mapOf(
                     PromptStyle.GENERAL to stringResource(MR.strings.translation_style_default),
-                    "literary" to stringResource(MR.strings.translation_content_literary),
-                    "conversational" to stringResource(MR.strings.translation_content_conversational),
-                    "poetic" to stringResource(MR.strings.translation_content_poetic),
+                    PromptStyle.LITERARY to stringResource(MR.strings.translation_content_literary),
+                    PromptStyle.CONVERSATIONAL to stringResource(MR.strings.translation_content_conversational),
+                    PromptStyle.POETIC to stringResource(MR.strings.translation_content_poetic),
                 ),
                 title = stringResource(MR.strings.pref_translation_content),
             ),
@@ -942,6 +941,7 @@ data object SettingsTranslationScreen : SearchableSettings {
         var confirming by rememberSaveable { mutableStateOf(false) }
         val cleared = stringResource(MR.strings.translations_cleared)
         val clearedPartly = stringResource(MR.strings.translations_cleared_partly)
+        val notSaved = stringResource(MR.strings.translation_delete_not_saved)
         if (confirming) {
             val dismiss = { confirming = false }
             AlertDialog(
@@ -954,8 +954,12 @@ data object SettingsTranslationScreen : SearchableSettings {
                         onClick = {
                             dismiss()
                             graph.appCoroutineScope.launch {
-                                val whole = graph.translationStorage.clear()
-                                withUIContext { context.toast(if (whole) cleared else clearedPartly) }
+                                val said = when (graph.translationActions.clear()) {
+                                    Deletion.WHOLE -> cleared
+                                    Deletion.PARTLY -> clearedPartly
+                                    Deletion.NOT_SAVED -> notSaved
+                                }
+                                withUIContext { context.toast(said) }
                             }
                         },
                     ) { Text(stringResource(MR.strings.action_ok)) }

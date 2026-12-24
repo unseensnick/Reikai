@@ -60,6 +60,7 @@ object Spending {
     // Whole words of the name (x-api-key, apiKey, access_token), so a model setting such as max_tokens is no credential
     private fun isCredential(name: String) = WORD_BREAK.split(name).any { it.lowercase() in CREDENTIAL_WORDS }
 
+    // Decides only whether it charges; what of an address may be on show is [shownAddress]'s
     private fun addressCarries(address: String) =
         address.toHttpUrlOrNull()?.queryParameterNames?.any(::isCredential) ?: false
 

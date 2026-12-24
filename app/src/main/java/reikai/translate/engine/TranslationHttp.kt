@@ -85,14 +85,20 @@ class TranslationHttp(
                     }
                 }
             } catch (e: IOException) {
-                throw TranslationFailure(e.message ?: "Network error", ErrorCode.NETWORK_ERROR)
+                throw TranslationFailure(
+                    engine.withoutTyped(e.message ?: "Network error"),
+                    ErrorCode.NETWORK_ERROR,
+                )
             }
             if (code in 200..299) return body
             val error = errorOf(code)
             val asked = retryAfter?.trim()?.toLongOrNull()?.seconds
             // A server asking for longer than a minute will not clear by the next try: failing now spares the wait
             if (attempt >= RETRIES || (code != 429 && code < 500) || (asked != null && asked > MAX_RETRY_AFTER)) {
-                throw TranslationFailure(listOfNotNull("HTTP $code", serverMessage(body)).joinToString(": "), error)
+                // Cut to length only once clean, or a key across the cut would leave its start
+                val reason = serverMessage(body)?.let { engine.withoutTyped(startOf(it)).ifBlank { TOO_LONG } }
+                    ?.take(MESSAGE_LENGTH)
+                throw TranslationFailure(listOfNotNull("HTTP $code", reason).joinToString(": "), error)
             }
             delay(maxOf(BACKOFF * (1 shl attempt), asked ?: Duration.ZERO))
             attempt++
@@ -115,6 +121,12 @@ class TranslationHttp(
         // is not failed inside its own window; only the seconds form is read
         private val MAX_RETRY_AFTER = 60.seconds
         private const val MESSAGE_LENGTH = 300
+
+        // Of a message to clean, which is searched for every typed word, however long a page the server answered with
+        private const val CLEANED_LENGTH = 4_000
+
+        // For one with no space before that cut, which may all be a key
+        private const val TOO_LONG = "The server's message is too long to show"
         private val BACKOFF = 1_000.milliseconds
 
         /**
@@ -131,7 +143,14 @@ class TranslationHttp(
             val error = json?.get("error")
             val field = (error as? JsonObject)?.get("message") ?: error ?: json?.get("message") ?: json?.get("detail")
             val text = (field as? JsonPrimitive)?.contentOrNull ?: body.takeIf { json == null && '<' !in it }
-            return text?.trim()?.take(MESSAGE_LENGTH)?.ifBlank { null }
+            return text?.trim()?.ifBlank { null }
+        }
+
+        // [message]'s start, less the word its cut falls inside, which may be the start of a key
+        private fun startOf(message: String): String {
+            val start = message.take(CLEANED_LENGTH)
+            val cutsAWord = message.getOrNull(CLEANED_LENGTH)?.isWhitespace() == false
+            return if (cutsAWord) start.dropLastWhile { !it.isWhitespace() } else start
         }
 
         fun errorOf(status: Int): ErrorCode = when (status) {

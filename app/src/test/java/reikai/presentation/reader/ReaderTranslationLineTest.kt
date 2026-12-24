@@ -51,6 +51,36 @@ class ReaderTranslationLineTest {
         picked shouldBe listOf("de")
     }
 
+    // The language translated into is not at fault, so the line offers no change of it
+    @Test
+    fun `a manga in a language its page reader cannot read blames the reader, not the engine`() {
+        compose.setContent {
+            ComposeTestHost {
+                ReaderTranslationLine(
+                    status = TranslationStatus.Original(TranslationStatus.Reason.UNREADABLE_LANGUAGE),
+                    ownTranslation = null,
+                    targetLanguage = "en",
+                    onPickLanguage = {},
+                    onShowOriginal = {},
+                    onTranslate = {},
+                    onRetry = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("The page reader can't read this language").assertExists()
+        compose.onNodeWithText("Change language").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a long original scrolls to its end`() {
+        compose.setContent {
+            ComposeTestHost { ReaderOriginalDialog(List(200) { "<p>Line $it</p>" }, onDismissRequest = {}) }
+        }
+
+        compose.onNode(hasScrollAction()).assertExists()
+    }
+
     @Test
     fun `a dialog opened from the line is still open once the screen is recreated`() {
         val restoration = StateRestorationTester(compose)

@@ -10,6 +10,7 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,6 +21,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.character.CharacterRepository
 import reikai.domain.entry.EntryId
@@ -63,6 +66,7 @@ class GlossaryModel(
 
     private val type = entry.storedType
     private val entryId = entry.rawId
+    private val lane = Mutex()
 
     /** Null until the glossary is first read. */
     val terms: StateFlow<List<GlossaryTerm>?>
@@ -99,7 +103,7 @@ class GlossaryModel(
     // Dismissals are kept in one set for every series, so each carries its series
     private val dismissedPrefix get() = "${type.name}:$entryId:"
 
-    /** The series' own prompt and learning, shown only while an AI engine is picked. */
+    /** The series' own prompt and learning, shown only while an AI engine translates it. */
     val own: StateFlow<OwnTranslation?>
         field = MutableStateFlow<OwnTranslation?>(null)
 
@@ -113,11 +117,22 @@ class GlossaryModel(
 
     init {
         viewModelScope.launch {
-            reload()
-            reloadOwn()
-            reloadLanguage()
-            reloadKinds()
+            lane.withLock {
+                reload()
+                reloadOwn()
+                reloadLanguage()
+                reloadKinds()
+            }
         }
+    }
+
+    /**
+     * Runs [block], a write then a read of what it left, after every one asked before it: two at once could read in one
+     * order and show in the other, or save two quick answers the wrong way round. Undispatched, so each takes its place
+     * as it is called.
+     */
+    private fun inOrder(block: suspend () -> Unit) {
+        val _ = appScope.launch(start = CoroutineStart.UNDISPATCHED) { lane.withLock { withIOContext { block() } } }
     }
 
     fun setPrompt(promptId: String?) = writeOwn { translation.setPrompt(entry, promptId) }
@@ -128,7 +143,7 @@ class GlossaryModel(
     fun setImprove(promptId: String?, on: Boolean?) = writeOwn { translation.setImprove(entry, on, promptId) }
 
     fun setSourceLanguage(code: String?) {
-        appScope.launch {
+        inOrder {
             translation.setSourceLanguage(entry, code)
             reloadLanguage()
         }
@@ -143,7 +158,7 @@ class GlossaryModel(
     /** The series' own kinds of page text, null to follow the global Text to translate. */
     fun setPageKinds(kinds: Set<RegionKind>?) {
         val manga = entry as? EntryId.Manga ?: return
-        appScope.launch {
+        inOrder {
             translation.setPageKinds(manga, kinds)
             reloadKinds()
         }
@@ -155,17 +170,15 @@ class GlossaryModel(
         ownKinds.value = OwnKinds(held, RegionKind.named(preferences.pageKinds().get()))
     }
 
-    private fun writeOwn(block: suspend () -> Unit) {
-        appScope.launch {
-            block()
-            reloadOwn()
-        }
+    private fun writeOwn(block: suspend () -> Unit) = inOrder {
+        block()
+        reloadOwn()
     }
 
     private suspend fun reloadOwn() {
         // Off Main: the first read builds the engines
         val global = withIOContext { planning.global() }
-        if (global.engine?.engine?.takesPrompt != true) return
+        if (!global.readsPrompt(type)) return
         own.value = ownTranslation(global, settings.of(entry))
     }
 
@@ -221,11 +234,9 @@ class GlossaryModel(
         appScope.launch { actions.retranslate(entry) }
     }
 
-    private fun write(block: suspend () -> Unit) {
-        appScope.launch {
-            block()
-            reload()
-        }
+    private fun write(block: suspend () -> Unit) = inOrder {
+        block()
+        reload()
     }
 
     private suspend fun reload() {
@@ -254,6 +265,8 @@ data class OwnTranslation(
     val learnNames: Boolean,
     val improve: OwnAnswer,
     val improveChoices: List<OwnChoice>,
+    /** Whether Improve can run at all: only the picked text engine rewrites, never its backup or a page reader. */
+    val improves: Boolean,
     /** The language translated into, blank for the device's, which Improve is named after. */
     val language: String,
 )
@@ -294,6 +307,7 @@ fun ownTranslation(global: TranslationPlanning.Global, held: EntryTranslationSet
             global.prompts.filter { it.rewrite }.map {
                 OwnChoice(OwnAnswer(it.name, follows = false), on == true && it.id == wording.id, it.id, on = true)
             },
+        improves = global.engine?.engine?.takesPrompt == true,
         language = global.target,
     )
 }

@@ -13,12 +13,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelChapterSyncRules
 import reikai.data.novel.NovelRepositoryImpl
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.entry.EntryId
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
@@ -63,6 +66,7 @@ class NovelPageFetcherTest {
             saver = mockk(),
             novelDownloadManager = { mockk(relaxed = true) },
             filterChaptersForDownload = mockk(),
+            savedAsDownload = { _, _, _ -> },
         ).useForDetails(1L, "https://src.example/1", "<html/>")
     }
 
@@ -114,6 +118,7 @@ class NovelPageFetcherTest {
             saver = mockk(),
             novelDownloadManager = { downloads },
             filterChaptersForDownload = mockk { coEvery { await(any(), any()) } answers { secondArg() } },
+            savedAsDownload = { _, _, _ -> },
         ).useForChapters(stored.id, "https://src.example/1", "<html/>")
         driver.close()
 
@@ -125,6 +130,8 @@ class NovelPageFetcherTest {
         lastTextProgress = 0L, chapterNumber = 7.0, sourceOrder = 0L,
         dateFetch = Instant.fromEpochMilliseconds(0L), dateUpload = null, page = "",
     )
+
+    private val savedAsDownload = mutableListOf<Triple<EntryId, Long, Long>>()
 
     private fun textFetcher(text: suspend () -> String, saved: SaveResult = SaveResult.SAVED): NovelPageFetcher {
         val fetch = mockk<NovelPageFetch> { coEvery { chapterText(any(), any(), any()) } coAnswers { text() } }
@@ -142,7 +149,17 @@ class NovelPageFetcherTest {
             saver = mockk { coEvery { save(any(), any(), any(), any()) } returns saved },
             novelDownloadManager = { mockk(relaxed = true) },
             filterChaptersForDownload = mockk(),
+            savedAsDownload = { series, chapterId, order -> savedAsDownload += Triple(series, chapterId, order) },
         )
+    }
+
+    // What follows a download, such as translating it ahead, follows a page saved as one
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("SAVED, 1", "NAME_TAKEN, 0", "FAILED, 0")
+    fun `a page saved as a chapter's download is told of as one`(result: SaveResult, told: Int) = runTest {
+        val _ = textFetcher({ "<p>Text</p>" }, result).useForChapterText(7L, "https://src.example/1/7", "<html/>")
+
+        savedAsDownload shouldBe List(told) { Triple(EntryId.Novel(1L), 7L, 0L) }
     }
 
     /** The reader reloads an open chapter, or retries a failed one, on this. */

@@ -55,10 +55,10 @@ interface TranslationEngine {
     /** Whether this phone can run the engine at all; one that cannot is not offered. Asks the device, so off Main. */
     suspend fun isAvailable(): Boolean = true
 
-    /** Whether [models] can list the models the server offers, for picking one rather than typing it. */
-    val listsModels: Boolean get() = false
-
-    /** The models the server offers that can translate; throws [TranslationFailure] when it cannot be asked. */
+    /**
+     * The models the server offers that can translate, for an engine with an [EngineSetting.Model]; throws
+     * [TranslationFailure] when it cannot be asked.
+     */
     suspend fun models(): List<ListedModel> = emptyList()
 }
 
@@ -161,11 +161,18 @@ fun answeredUnder(engine: TranslationEngine, key: String): Boolean = engine.cach
 class TranslationFailure(message: String, val code: TranslationResult.ErrorCode) : Exception(message)
 
 /**
- * Logs [e] as [what] failing; a [TranslationFailure] by its code alone, since its message is the server's own text,
- * which can quote the key sent, and logcat reaches the crash-log dump users attach to bug reports.
+ * Logs [e] as [what] failing: a [TranslationFailure] by its code, anything else by its kinds and where it was thrown.
+ * Never a message, which can quote the key sent or the address asked, since logcat reaches the crash-log dump users
+ * attach to bug reports.
  */
 fun Any.logTranslationFailure(e: Throwable, what: () -> String) = if (e is TranslationFailure) {
     logcat(LogPriority.ERROR) { "${what()} (${e.code})" }
 } else {
-    logcat(LogPriority.ERROR, e, what)
+    logcat(LogPriority.ERROR) {
+        val kinds = generateSequence(e) { it.cause }.take(CAUSES).joinToString(" from ") { it.javaClass.name }
+        "${what()} ($kinds)" + e.stackTrace.joinToString("") { "\n\tat $it" }
+    }
 }
+
+// A cause can lead back to itself
+private const val CAUSES = 5

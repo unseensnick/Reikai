@@ -28,6 +28,7 @@ import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationEngines
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.engine.wordsOf
 import tachiyomi.core.common.util.lang.launchUI
 import tachiyomi.core.common.util.lang.withIOContext
 
@@ -135,7 +136,7 @@ class SettingsTranslationModel(
             } catch (e: TranslationFailure) {
                 ModelListing.Failed(key, e.code, e.message.orEmpty())
             } catch (e: Exception) {
-                ModelListing.Failed(key, ErrorCode.UNKNOWN, e.message ?: e.javaClass.simpleName)
+                ModelListing.Failed(key, ErrorCode.UNKNOWN, engine.wordsOf(e))
             }
         }
     }

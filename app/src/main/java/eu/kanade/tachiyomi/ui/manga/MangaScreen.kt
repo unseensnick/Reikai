@@ -47,7 +47,6 @@ import reikai.presentation.browse.components.EntryDuplicateDialog
 import reikai.presentation.browse.components.toDuplicateCard
 import reikai.presentation.browse.source.preferencesRoute
 import reikai.presentation.details.DETAILS_ADAPTER_KEY // RK
-import reikai.presentation.details.DetailsChapterTranslation
 import reikai.presentation.details.DetailsViewedSource
 import reikai.presentation.details.EntryDetailsContent
 import reikai.presentation.details.EntryDetailsDialog
@@ -156,8 +155,6 @@ fun MangaScreen(
         if (tree != null) viewModel.exportSelectedPages(tree)
     }
     val translationSetup = detailsTranslationSetup()
-    val hasEngine = translationSetup.hasEngine
-    val translationOn = translationSetup.isOn
     // RK: tint the details screen from the cover color
     TachiyomiTheme(seedColor = successState.seedColor.takeIf { viewModel.themeCoverBased }) {
         EntryDetailsContent(
@@ -210,15 +207,13 @@ fun MangaScreen(
                 },
                 onMorePreviews = { navigator.push(PagePreviewRoute(successState.manga.id)) },
                 onOpenFolder = { scope.launch { openDownloadFolder(context, viewModel.viewedDownloadDir()) } },
-                translatesDetails = hasEngine, // RK
-                // Translate downloaded and the selected chapters' translation, as novels have
-                chapterTranslation = DetailsChapterTranslation(
-                    translates = hasEngine,
+                // RK: Translate downloaded and the selected chapters' translation, as novels have
+                chapterTranslation = translationSetup.chapters(
                     translateDownloaded = viewModel::translateDownloaded,
                     translateSelected = viewModel::translateSelected,
                     deleteSelected = viewModel::deleteSelectedTranslations,
                     exportSelected = { pagesFolder.launchOrToast(context, null) },
-                ).takeIf { translationOn },
+                ),
                 // The viewed source, as the metadata viewer resolves it, so a merged entry
                 // opens the settings of the source its chip is showing.
                 onOpenSourceSettings = successState.shownSource

@@ -38,8 +38,14 @@ fun GlossaryTerm.appliesTo(use: Int): Boolean = GlossaryUses.has(uses, use)
 data class GlossaryName(val target: String, val spellings: List<GlossaryTerm>) {
     val kind: String get() = spellings.firstOrNull { it.kind.isNotBlank() }?.kind.orEmpty()
 
-    /** The uses its entries share, null (all) where they differ. */
-    val uses: Int? get() = spellings.map { it.uses }.distinct().singleOrNull()
+    /**
+     * The uses every one of its entries has, null for all. Where they differ this is less than all, so all can still be
+     * picked for the whole name.
+     */
+    val uses: Int? get() = spellings.fold(GlossaryUses.ALL) { shared, term ->
+        shared and (term.uses ?: GlossaryUses.ALL)
+    }
+        .takeIf { it != GlossaryUses.ALL }
 }
 
 /** [terms] as names, one per target spelling, each spelling and each name in alphabetical order. */

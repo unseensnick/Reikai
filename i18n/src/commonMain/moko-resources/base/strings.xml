@@ -2315,6 +2315,7 @@
     <string name="translation_nothing_to_queue">No chapters to translate</string>
     <string name="translation_already_queued">Already in the translation queue</string>
     <string name="translation_delete_failed">Couldn't delete every translation</string>
+    <string name="translation_delete_not_saved">Couldn't save the translation queue; no translations were deleted</string>
     <string name="translation_delete_summary">Each is translated again when you open it</string>
     <string name="translation_ask_paid">%1$s charges for every chapter it translates</string>
     <string name="translation_ask_rereads">Check page readings may read some speech bubbles again, one more paid request each</string>
@@ -2329,7 +2330,7 @@
     <string name="translation_error_key_missing">no API key is set</string>
     <string name="translation_error_rate_limited">too many requests, try again shortly</string>
     <string name="translation_error_quota">the account is out of credit or quota</string>
-    <string name="translation_error_language">the engine can't translate this language</string>
+    <string name="translation_error_language">this language isn't supported</string>
     <string name="translation_error_too_long">the text is too long for the engine</string>
     <string name="translation_error_unavailable">the engine's server is down</string>
     <string name="translation_error_model">the language model could not be downloaded</string>
@@ -2341,6 +2342,7 @@
     <string name="translation_downloading">Downloading the language model</string>
     <string name="translation_model_failed">The language model could not be downloaded</string>
     <string name="translation_unsupported">This engine can't translate this language</string>
+    <string name="translation_page_language_unsupported">The page reader can't read this language</string>
     <string name="translation_untranslated">Shown untranslated</string>
     <string name="pref_translation_enabled">Use translation</string>
     <string name="pref_translation_enabled_summary">Set up translation for titles, novels and manga</string>
@@ -2367,7 +2369,7 @@
     <string name="pref_page_models">Page models</string>
     <string name="pref_category_manga_pages">Manga pages</string>
     <string name="pref_read_pages_with">Read manga pages with</string>
-    <string name="page_reader_phone">This device (free)</string>
+    <string name="page_reader_phone">This device (free, Japanese only)</string>
     <string name="page_reader_same">Same as the engine</string>
     <string name="page_reader_not_set_up">%s, not set up yet</string>
     <string name="page_reader_reads_no_images">%s, which doesn't read images</string>
@@ -2443,7 +2445,6 @@
     <string name="engine_sent_deepl">Sends text to DeepL, which keeps it on a free key</string>
     <string name="engine_sent_own_server">Sends text to the server you set</string>
     <string name="engine_sent_own_server_pages">Sends text and manga pages to the server you set</string>
-    <string name="translation_models">Translation models</string>
     <string name="translation_model_files">Model files</string>
     <string name="translation_model_files_summary">Sources, changes and licences</string>
     <string name="translation_model_share_alike">%1$s, share-alike</string>

@@ -35,11 +35,6 @@ class FakeGlossaryRepository : GlossaryRepository {
         names.filter { name -> terms(type, entryId).none { it.source == name.source } }
             .forEach { name -> stored[type to entryId] = terms(type, entryId) + name.copy(learned = true) }
 
-    override suspend fun delete(type: StoredType, entryId: Long, source: String) {
-        stored[type to entryId] = terms(type, entryId).filter { it.source != source }
-        userTermsChanged.tryEmit(type to entryId)
-    }
-
     /** How many times a change was announced, for a test that one edit announces once. */
     var announced = 0
 
