@@ -2,6 +2,7 @@ package reikai.presentation.novel.details
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
@@ -73,7 +74,7 @@ fun NovelExportDialog(
                     }
                     if (dialog.translates) {
                         Text(stringResource(MR.strings.export_epub_text), style = MaterialTheme.typography.titleSmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
                             listOf(
                                 EpubTextMode.ORIGINAL to MR.strings.export_epub_text_original,
                                 EpubTextMode.TRANSLATED to MR.strings.export_epub_text_translated,
@@ -88,7 +89,7 @@ fun NovelExportDialog(
                         }
                     }
                     Text(stringResource(MR.strings.chapters), style = MaterialTheme.typography.titleSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
                         FilterChip(
                             selected = wholeBook,
                             onClick = { wholeBook = true },

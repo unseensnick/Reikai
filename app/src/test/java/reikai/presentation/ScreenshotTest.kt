@@ -34,6 +34,8 @@ import reikai.presentation.migrate.flow.EntryMigrationListViewModel.Dialog
 import reikai.presentation.migrate.flow.EntryMigrationListViewModel.State
 import reikai.presentation.migrate.flow.MigrationDataFlag
 import reikai.presentation.migrate.flow.MigrationListDialogs
+import reikai.presentation.novel.details.NovelDetailsDialog
+import reikai.presentation.novel.details.NovelExportDialog
 import reikai.presentation.reader.NeighbourChapterRetry
 import reikai.presentation.reader.settings.MangaSheetProbe
 import reikai.presentation.reader.settings.NovelSheetProbe
@@ -217,6 +219,13 @@ class ScreenshotTest {
                 onStatsClicked = {},
             )
         }
+        capture()
+    }
+
+    @Test
+    fun `novel export dialog`() {
+        val counted = NovelDetailsDialog.ExportEpub(onDevice = 3, total = 5, missing = emptyList(), translates = true)
+        show { NovelExportDialog(counted, {}, { _, _, _, _ -> }, {}) }
         capture()
     }
 
