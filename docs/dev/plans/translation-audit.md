@@ -175,7 +175,7 @@ On the A22 (benchmark build of `f8854c8c7e`, Qwen3-VL 32B over USB):
 - **EPUB export, internal storage:** Translated asks before the picker; declining, and backing out of the picker after a yes, sent and wrote nothing. Saving wrote both chapters in English from kept answers, 0 requests.
 - **Pause and resume (chapter 252):** Pause let the request in flight end and sent nothing more; Resume finished the chapter. 480 lines went out, none twice, and the only ones asked before were the 8 the cut-off answer had lost.
 - **Lettering font:** a finished chapter was drawn again in Lora, then in a font added to the fonts folder, with 0 requests; the original shows for the seconds a redraw takes. With that font's file deleted and the app restarted, both pages showed at once as they were lettered.
-- **Still to check:** Retry while neighbouring pages translate, a font changed while a line is failed, export to a card and with no chapters, storage full.
+- **Still to check:** Retry while neighbouring pages translate, a font changed while a line is failed, export with no chapters. The A22 has no memory card, so export to one is not checked; storage full waits for an emulator, since filling the phone would make Android clear other apps' caches.
 
 **First and engine batches, A22, 2026-12-24** (benchmark build of `3420040c9c`, local model):
 
