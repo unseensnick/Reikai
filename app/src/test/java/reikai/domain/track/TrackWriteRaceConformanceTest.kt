@@ -1,11 +1,13 @@
 package reikai.domain.track
 
 import android.content.Context
+import eu.kanade.domain.track.interactor.AddTracks
 import eu.kanade.domain.track.interactor.RefreshTracks
 import eu.kanade.domain.track.interactor.TrackChapter
 import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.data.track.BaseTracker
+import eu.kanade.tachiyomi.data.track.DeletableTracker
 import eu.kanade.tachiyomi.data.track.TrackerDependencies
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
@@ -30,10 +32,12 @@ import reikai.domain.manga.GetTracksInGroup
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelTrackRepository
+import reikai.domain.novel.interactor.AddNovelTrack
 import reikai.domain.novel.interactor.GetNovelTracks
 import reikai.domain.novel.interactor.RefreshNovelTracks
 import reikai.domain.novel.interactor.UpsertNovelTrack
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.novel.model.NovelHistory
 import reikai.domain.novel.model.NovelTrack
 import reikai.domain.novel.track.NovelDelayedTrackingStore
 import reikai.domain.novel.track.NovelTrackUpdater
@@ -46,6 +50,8 @@ import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.resetVirtualDispatchers
 import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
+import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.history.model.History
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
 import tachiyomi.domain.track.model.Track
@@ -114,6 +120,7 @@ class TrackWriteRaceConformanceTest {
 
         start { editChapter(LOW, 1) }
         start { refresh(LOW) }
+        service.refreshes shouldBe 0
         landed.complete(Unit)
         settle()
 
@@ -140,6 +147,20 @@ class TrackWriteRaceConformanceTest {
         push(LOW, 10.1)
 
         waiting(LOW) shouldBe null
+    }
+
+    /** MyAnimeList and Hikka count whole chapters, so the row they answer with is behind the chapter sent. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a waiting half chapter leaves the queue once a service of whole ones took it`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.wholeChapters = true
+        queue.add(rowId(LOW), 10.5)
+
+        retry(LOW)
+
+        waiting(LOW) shouldBe null
+        progress(LOW) shouldBe 10.0
     }
 
     /** The service then shows the last chapter read, which is the one just pushed. */
@@ -171,6 +192,36 @@ class TrackWriteRaceConformanceTest {
 
         service.updates shouldBe listOf(12.0)
         waiting(LOW) shouldBe null
+    }
+
+    /** The queue keeps single precision, where 10.1 reads back a little above the row's own. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a queued chapter with a fraction counts as reached by the same one`(type: Type) = racing(type) {
+        put(LOW, progress = 10.1)
+        queue.add(rowId(LOW), 10.1)
+
+        retry(LOW)
+
+        waiting(LOW) shouldBe null
+        service.updates shouldBe emptyList()
+    }
+
+    /** Where rereads are followed the push made meanwhile replaces the chapter waiting, so none is left to send. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a queued retry reads what waits only at its turn`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        queue.add(rowId(LOW), 12.0)
+        followRereads()
+        val landed = service.holdUpdate()
+
+        start { push(LOW, 10.0) }
+        start { retry(LOW) }
+        landed.complete(Unit)
+        settle()
+
+        service.updates shouldBe listOf(10.0)
     }
 
     @ParameterizedTest
@@ -255,6 +306,48 @@ class TrackWriteRaceConformanceTest {
         progress(LOW) shouldBe null
     }
 
+    /** A refresh finding the entry gone adds it again on some services, so the delete there waits as well. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a removal from the service too waits for the refresh under way`(type: Type) = racing(type) {
+        put(LOW, progress = 5.0)
+        val answer = service.holdRefresh()
+
+        start { refresh(LOW) }
+        remove(LOW, alsoFromService = true)
+        settle()
+        service.deleted shouldBe false
+        answer.complete(Unit)
+        settle()
+
+        service.deleted shouldBe true
+        progress(LOW) shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `another title bound while a refresh is out is not undone by it`(type: Type) = racing(type) {
+        put(LOW, progress = 5.0)
+        val answer = service.holdRefresh()
+
+        start { refresh(LOW) }
+        start { bind(LOW, picked(remoteId = 11L)) }
+        answer.complete(Unit)
+        settle()
+
+        stored(LOW)?.remote_id shouldBe 11L
+    }
+
+    /** The read chapter completes the entry, and the start date is sent after it. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `binding a series read to its end leaves it completed`(type: Type) = racing(type) {
+        bind(LOW, picked(remoteId = 9L).apply { total_chapters = 5L })
+
+        stored(LOW)?.status shouldBe COMPLETED
+        stored(LOW)?.started_reading_date shouldBe FIRST_READ_AT
+    }
+
     /** Only novels have a tracker that moves back on unread. */
     @Test
     fun `a novel's unread made while a refresh is out is not undone by it`() = runTest {
@@ -286,6 +379,8 @@ class TrackWriteRaceConformanceTest {
         var progress = 5.0
         val updates = mutableListOf<Double>()
         var refreshes = 0
+        var wholeChapters = false
+        var deleted = false
         private var refreshGate: CompletableDeferred<Unit>? = null
         private var updateGate: CompletableDeferred<Unit>? = null
 
@@ -304,6 +399,7 @@ class TrackWriteRaceConformanceTest {
             updateGate.also { updateGate = null }?.await()
             progress = track.last_chapter_read
             updates += progress
+            if (wholeChapters) track.last_chapter_read = progress.toInt().toDouble()
             return track
         }
     }
@@ -311,12 +407,17 @@ class TrackWriteRaceConformanceTest {
     /** A tracker over [service] that can follow rereads and move back on unread, as NovelUpdates does. */
     class SlowTracker(private val service: Service, dependencies: TrackerDependencies) :
         BaseTracker(1L, "Tracker", dependencies),
+        DeletableTracker,
         RereadPushTracker,
         UnreadPushTracker {
         override var followsRereads = false
         override val isLoggedIn = true
         override suspend fun refresh(track: DbTrack) = service.refresh(track)
         override suspend fun update(track: DbTrack, didReadChapter: Boolean) = service.update(track)
+        override suspend fun delete(track: Track) {
+            service.deleted = true
+        }
+
         override suspend fun pushUnread(track: DbTrack, unread: List<NovelChapter>) =
             track.apply { last_chapter_read = 3.0 }
 
@@ -359,6 +460,14 @@ class TrackWriteRaceConformanceTest {
         fun rowId(entry: Long) = entry * 10
         fun waiting(entry: Long): Float? = queue.getItems().find { it.trackId == rowId(entry) }?.lastChapterRead
         fun progress(entry: Long): Double? = row(entry)?.last_chapter_read
+        fun stored(entry: Long): DbTrack? = row(entry)
+
+        /** A search result as the tracking sheet hands it over. */
+        fun picked(remoteId: Long): DbTrack = DbTrack.create(1L).apply {
+            remote_id = remoteId
+            title = "title"
+            status = READING
+        }
 
         abstract fun put(entry: Long, progress: Double)
         protected abstract fun row(entry: Long): DbTrack?
@@ -367,15 +476,18 @@ class TrackWriteRaceConformanceTest {
         abstract suspend fun retry(entry: Long)
         abstract suspend fun refresh(entry: Long)
 
+        /** Binds [item] to an entry whose chapter 5 is read. */
+        abstract suspend fun bind(entry: Long, item: DbTrack)
+
         suspend fun editChapter(entry: Long, chapter: Int) =
             writer.setRemoteLastChapterRead(tracker, row(entry)!!, chapter)
 
         suspend fun editStartDate(entry: Long) = writer.setRemoteStartDate(tracker, row(entry)!!, 1_000L)
 
-        /** The tracking sheet's removal, from this app alone. */
-        fun remove(entry: Long) {
+        /** The tracking sheet's removal, from this app alone unless [alsoFromService]. */
+        fun remove(entry: Long, alsoFromService: Boolean = false) {
             val port = mockk<EntryTrackPort> { coEvery { unbindInGroup(any()) } answers { forget(entry) } }
-            port.removeTrack(RemoteFirstRemoval(context, scope), tracker, sheetRow(entry), alsoFromService = false)
+            port.removeTrack(RemoteFirstRemoval(context, scope), tracker, sheetRow(entry), alsoFromService)
         }
 
         private fun sheetRow(entry: Long) = mangaRow(entry, row(entry)!!.last_chapter_read)
@@ -394,7 +506,8 @@ class TrackWriteRaceConformanceTest {
         override val mangaRows = mockk<TrackRepository> {
             coEvery { getTrackById(any()) } answers { rows.values.find { it.id == firstArg<Long>() } }
             coEvery { getTracksByMangaId(any()) } answers { listOfNotNull(rows[firstArg()]) }
-            coEvery { upsert(any()) } answers { firstArg<Track>().let { rows[it.mangaId] = it } }
+            coEvery { upsert(any()) } answers
+                { firstArg<Track>().let { rows[it.mangaId] = it.copy(id = rowId(it.mangaId)) } }
         }
         override val queue = DelayedTrackingStore(context)
         override val writer = MangaTrackWriter
@@ -432,6 +545,22 @@ class TrackWriteRaceConformanceTest {
         override suspend fun refresh(entry: Long) {
             val _ = refreshTracks.await(entry)
         }
+
+        override suspend fun bind(entry: Long, item: DbTrack) {
+            item.manga_id = entry
+            val read = Chapter.create().copy(id = 1L, mangaId = entry, chapterNumber = 5.0, read = true)
+            AddTracks(
+                upsertTrack = upsertTrack,
+                syncChapterProgressWithTrack = mockk(relaxed = true),
+                getChaptersByMangaId = mockk { coEvery { await(entry) } returns listOf(read) },
+                getHistory = mockk {
+                    coEvery { await(entry) } returns
+                        listOf(History.create().copy(readAt = Instant.fromEpochMilliseconds(FIRST_READ_AT)))
+                },
+                autoBindTrackers = mockk(),
+                getTracks = getTracks,
+            ).bind(tracker, item, entry)
+        }
     }
 
     class NovelWorld(scope: TestScope) : World(scope) {
@@ -440,7 +569,7 @@ class TrackWriteRaceConformanceTest {
             coEvery { getTrackById(any()) } answers { rows.values.find { it.id == firstArg<Long>() } }
             coEvery { getTracksByNovelId(any()) } answers { listOfNotNull(rows[firstArg()]) }
             coEvery { upsert(any()) } answers {
-                firstArg<NovelTrack>().let { rows[it.novelId] = it }
+                firstArg<NovelTrack>().let { rows[it.novelId] = it.copy(id = rowId(it.novelId)) }
                 true
             }
         }
@@ -481,14 +610,25 @@ class TrackWriteRaceConformanceTest {
             val _ = refreshTracks.await(entry)
         }
 
-        fun unread(entry: Long) = pushUnread.launch(
-            listOf(
-                NovelChapter(
-                    id = 1L, novelId = entry, url = "", name = "", read = true, bookmark = false,
-                    lastTextProgress = 0L, chapterNumber = 4.0, sourceOrder = 1L,
-                    dateFetch = Instant.fromEpochMilliseconds(0L), dateUpload = null, page = "",
-                ),
-            ),
+        override suspend fun bind(entry: Long, item: DbTrack) {
+            val _ = AddNovelTrack(
+                upsertNovelTrack = upsertNovelTrack,
+                getNovelTracks = getNovelTracks,
+                novelTrackUpdater = writer,
+                novelChapterRepository = mockk { coEvery { getByNovelId(entry) } returns listOf(chapter(entry, 5.0)) },
+                novelHistoryRepository = mockk {
+                    coEvery { getHistoryByNovelId(entry) } returns
+                        listOf(NovelHistory(1L, Instant.fromEpochMilliseconds(FIRST_READ_AT), 0L))
+                },
+            ).bind(tracker, item, entry)
+        }
+
+        fun unread(entry: Long) = pushUnread.launch(listOf(chapter(entry, 4.0)))
+
+        private fun chapter(entry: Long, number: Double) = NovelChapter(
+            id = 1L, novelId = entry, url = "", name = "", read = true, bookmark = false,
+            lastTextProgress = 0L, chapterNumber = number, sourceOrder = 1L,
+            dateFetch = Instant.fromEpochMilliseconds(0L), dateUpload = null, page = "",
         )
     }
 
@@ -498,6 +638,7 @@ class TrackWriteRaceConformanceTest {
         const val READING = 1L
         const val COMPLETED = 2L
         const val REREADING = 3L
+        const val FIRST_READ_AT = 1_700_000_000_000L
 
         fun mangaRow(entry: Long, progress: Double) = Track(
             id = entry * 10, mangaId = entry, trackerId = 1L, remoteId = 9L, libraryId = null, title = "title",

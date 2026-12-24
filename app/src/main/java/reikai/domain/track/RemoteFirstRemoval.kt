@@ -28,12 +28,20 @@ class RemoteFirstRemoval(
     @AppCoroutineScope private val scope: CoroutineScope,
 ) {
 
-    /** [name] is who the remote call went to, for the failure toast. */
-    fun launch(name: String, alsoRemote: Boolean, remote: suspend () -> Unit, local: suspend () -> Unit) {
+    /** [name] is who the remote call went to, for the failure toast; [within] runs both steps, under a lock say. */
+    fun launch(
+        name: String,
+        alsoRemote: Boolean,
+        remote: suspend () -> Unit,
+        local: suspend () -> Unit,
+        within: suspend (steps: suspend () -> Unit) -> Unit = { it() },
+    ) {
         scope.launch {
             runCatchingCancellable {
-                if (alsoRemote) remote()
-                local()
+                within {
+                    if (alsoRemote) remote()
+                    local()
+                }
             }.onFailure { e ->
                 logcat(LogPriority.ERROR, e) { "Failed to remove from $name" }
                 withUIContext { context.toast(context.trackerErrorMessage(name, e)) }

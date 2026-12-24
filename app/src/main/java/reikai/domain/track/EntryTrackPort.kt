@@ -62,8 +62,9 @@ fun EntryTrackPort.removeTrack(removal: RemoteFirstRemoval, tracker: Tracker, tr
         name = tracker.name,
         alsoRemote = alsoFromService,
         remote = { (tracker as DeletableTracker).delete(track) },
-        // After any write of the row under way, whose save would bind the tracker again
-        local = { TrackRowLock.around(track.toDbTrack()) { unbindInGroup(tracker.id) } },
+        local = { unbindInGroup(tracker.id) },
+        // After any write of the row under way, which would bind the tracker again or put the entry back on its list
+        within = { steps -> TrackRowLock.around(track.toDbTrack(), steps) },
     )
 
 /** The one place an [EntryId] picks its tracking engine, so nothing above it branches on the type. */

@@ -38,7 +38,7 @@ object TrackRowLock {
             var moved = false
             val written = around(row) {
                 val stored = reread(id) ?: return@around null
-                // A refresh can give the row another remote id (Kitsu, NovelUpdates), and so another lock
+                // A refresh can give the row another remote id (Kitsu, MangaBaka), and so another lock
                 moved = keyOf(stored) != keyOf(row)
                 row = stored
                 if (moved) null else write(stored)

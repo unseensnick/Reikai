@@ -42,6 +42,7 @@ import reikai.domain.manga.GetTracksInGroup
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.source.ReikaiSourcePreferences
 import reikai.domain.source.SourceKey
+import reikai.domain.track.TrackRowLock
 import reikai.presentation.browse.MangaLibraryAdder
 import reikai.util.notificationIcon
 import reikai.util.runCatchingCancellable
@@ -285,15 +286,21 @@ class MangaDexSyncWorker(private val context: Context, workerParams: WorkerParam
             showProgress(name, i, favourites.size)
             runCatchingCancellable {
                 // A binding on another member of the series counts, so a merged entry is not bound twice.
-                val bound = getTracksInGroup.await(manga.id).firstOrNull { it.trackerId == TrackerManager.MDLIST }
-                    ?: trackerManager.mdList.createInitialTracker(manga).toDomainTrack(idRequired = false)!!
-                // Read only: a refreshed row carries the account's dates and no progress, so it is never saved.
-                val account = trackerManager.mdList.refresh(bound.toDbTrack())
-                val pushing = followToPush(bound, account.status, account.score)
-                if (pushing != null) {
-                    val updated = trackerManager.mdList.update(pushing.toDbTrack())
-                    upsertTrack.await(updated.toDomainTrack(idRequired = false)!!)
-                    pushed++
+                val known = getTracksInGroup.await(manga.id).firstOrNull { it.trackerId == TrackerManager.MDLIST }
+                    ?.toDbTrack() ?: trackerManager.mdList.createInitialTracker(manga)
+                val _ = TrackRowLock.onStoredRow(
+                    known,
+                    reread = { getTracksInGroup.awaitOne(it)?.toDbTrack() },
+                ) { row ->
+                    val bound = row.toDomainTrack(idRequired = false)!!
+                    // Read only: a refreshed row carries the account's dates and no progress, so it is never saved.
+                    val account = trackerManager.mdList.refresh(bound.toDbTrack())
+                    val pushing = followToPush(bound, account.status, account.score)
+                    if (pushing != null) {
+                        val updated = trackerManager.mdList.update(pushing.toDbTrack())
+                        upsertTrack.await(updated.toDomainTrack(idRequired = false)!!)
+                        pushed++
+                    }
                 }
             }.onFailure {
                 failed += name

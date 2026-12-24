@@ -33,7 +33,8 @@ suspend fun Tracker.pushToStoredRow(
             if (this is RereadPushTracker && followsRereads) {
                 queue.remove(id)
             } else {
-                queue.removeUpTo(id, pushed.last_chapter_read)
+                // Some services answer 10.5 with a whole 10, which must not leave the 10.5 just sent waiting
+                queue.removeUpTo(id, maxOf(number, pushed.last_chapter_read))
             }
         }
     } catch (e: Exception) {

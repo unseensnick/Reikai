@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.source.Source
 import reikai.domain.track.BindChapter
+import reikai.domain.track.TrackRowLock
 import reikai.domain.track.autobind.AutoBindEntry // RK
 import reikai.domain.track.autobind.AutoBindTrackers // RK
 import reikai.domain.track.autobind.bindOnAdd // RK
@@ -15,6 +16,7 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
 
 @Inject
@@ -23,7 +25,10 @@ class AddTracks(
     private val syncChapterProgressWithTrack: SyncChapterProgressWithTrack,
     private val getChaptersByMangaId: GetChaptersByMangaId,
     private val getHistory: GetHistory,
-    private val autoBindTrackers: AutoBindTrackers, // RK
+    // RK -->
+    private val autoBindTrackers: AutoBindTrackers,
+    private val getTracks: GetTracks,
+    // RK <--
 ) {
 
     // TODO: update all trackers based on common data
@@ -34,7 +39,11 @@ class AddTracks(
 
         var track = item.toDomainTrack(idRequired = false) ?: return@withIOContext
 
-        upsertTrack.await(track)
+        // RK --> after any write of the row this binding replaces, whose save would put the old one back; read
+        // again from here on, so each step below works from what the one before it stored
+        TrackRowLock.around((stored(mangaId, tracker) ?: track).toDbTrack()) { upsertTrack.await(track) }
+        track = stored(mangaId, tracker) ?: track
+        // RK <--
 
         // TODO: merge into [SyncChapterProgressWithTrack]?
         // Update chapter progress if newer chapters marked read locally
@@ -45,17 +54,24 @@ class AddTracks(
             track.startDate,
         ) { getHistory.await(mangaId).map { it.readAt } }
         backfill.lastChapterRead?.let {
-            track = track.copy(lastChapterRead = it)
             tracker.setRemoteLastChapterRead(track.toDbTrack(), it.toInt())
         }
         backfill.startDate?.let {
-            track = track.copy(startDate = it)
             tracker.setRemoteStartDate(track.toDbTrack(), it.toEpochMilliseconds())
         }
         // RK <--
 
-        syncChapterProgressWithTrack.await(mangaId, track, tracker)
+        // RK --> on the stored row too, for the server trackers it writes back to
+        val _ = TrackRowLock.onStoredRow(
+            (stored(mangaId, tracker) ?: track).toDbTrack(),
+            reread = { getTracks.awaitOne(it)?.toDbTrack() },
+        ) { row -> syncChapterProgressWithTrack.await(mangaId, row.toDomainTrack(idRequired = false)!!, tracker) }
+        // RK <--
     }
+
+    // RK
+    private suspend fun stored(mangaId: Long, tracker: Tracker) =
+        getTracks.await(mangaId).firstOrNull { it.trackerId == tracker.id }
 
     suspend fun bindEnhancedTrackers(manga: Manga, source: Source) = withIOContext {
         // RK --> the routine novels bind through too; which trackers take part is the capability's call
