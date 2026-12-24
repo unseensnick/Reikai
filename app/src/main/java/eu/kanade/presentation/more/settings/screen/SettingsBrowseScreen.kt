@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.source.AndroidSourceManager
 import eu.kanade.tachiyomi.util.system.AuthenticatorUtil.authenticate
 import mihon.app.di.appGraph
 import mihon.domain.extension.model.ContentWarning
+import reikai.domain.source.SourceLatestButtonStyle
 import reikai.presentation.browse.repos.RepositoriesScreen
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
@@ -76,10 +77,10 @@ object SettingsBrowseScreen : SearchableSettings {
                         title = stringResource(MR.strings.pref_hide_in_library_items),
                     ),
                     // RK -->
-                    Preference.PreferenceItem.SwitchPreference(
-                        preference = reikaiSourcePreferences.hideSourceLatestButton,
-                        title = stringResource(MR.strings.pref_hide_source_latest_button),
-                        subtitle = stringResource(MR.strings.pref_hide_source_latest_button_summary),
+                    Preference.PreferenceItem.ListPreference(
+                        preference = reikaiSourcePreferences.sourceLatestButton,
+                        entries = SourceLatestButtonStyle.entries.associateWith { stringResource(it.titleRes) },
+                        title = stringResource(MR.strings.pref_source_latest_button),
                     ),
                     Preference.PreferenceItem.SliderPreference(
                         preference = uiPreferences.previewsRowCount,

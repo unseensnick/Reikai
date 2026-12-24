@@ -45,4 +45,18 @@ class ApkExtensionsProviderTest {
         apkExtensionRows(extensions, emptyMap()) { ExtensionKey.Manga(it.pkgName) }!!.single().updateVersion shouldBe
             "1.6.8"
     }
+
+    @Test
+    fun `one package two stores list draws as two rows the list can key apart`() {
+        fun listing(store: String) = mockk<Extension.Available>(relaxed = true) {
+            every { pkgName } returns "pkg-1"
+            every { lang } returns "en"
+            every { this@mockk.store } returns mockk(relaxed = true) { every { indexUrl } returns store }
+        }
+        val extensions = Extensions(emptyList(), emptyList(), listOf(listing("a"), listing("b")), emptyList())
+
+        val rows = apkExtensionRows(extensions, emptyMap()) { ExtensionKey.Manga(it.pkgName) }!!
+
+        sectionExtensions(rows).map { it.listKey }.toSet().size shouldBe 3
+    }
 }

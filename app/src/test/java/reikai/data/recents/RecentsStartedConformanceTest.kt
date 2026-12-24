@@ -88,7 +88,6 @@ class RecentsStartedConformanceTest {
                 keptBySql = { database, started ->
                     UpdatesRepositoryImpl(database).subscribeAll(
                         after = Instant.fromEpochMilliseconds(0),
-                        limit = 10,
                         unread = null,
                         started = started,
                         bookmarked = null,
@@ -119,7 +118,6 @@ class RecentsStartedConformanceTest {
                 keptBySql = { database, started ->
                     NovelRepositoryImpl(database).getFilteredNovelUpdatesAsFlow(
                         after = Instant.fromEpochMilliseconds(0),
-                        limit = 10,
                         unread = null,
                         started = started,
                         bookmarked = null,

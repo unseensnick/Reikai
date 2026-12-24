@@ -32,6 +32,7 @@ import reikai.novel.download.NovelDownloadCache
 import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.history.NovelHistoryViewModel
 import reikai.presentation.updates.NovelUpdatesViewModel
+import reikai.util.testAppScope
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.RemoveHistory
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -124,8 +125,8 @@ class RecentsFeedSurfaceTest {
 
         private val novelUpdates = FeedProbe("novel updates") { surface, preferences, main, asked ->
             val repository = mockk<NovelRepository> {
-                every { getFilteredNovelUpdatesAsFlow(any(), any(), any(), any(), any(), any(), any()) } answers {
-                    asked(arg(6))
+                every { getFilteredNovelUpdatesAsFlow(any(), any(), any(), any(), any(), any()) } answers {
+                    asked(arg(5))
                     flowOf(emptyList())
                 }
             }
@@ -162,6 +163,7 @@ class RecentsFeedSurfaceTest {
                     getHistory = getHistory,
                     removeHistory = mockk<RemoveHistory>(),
                     reikaiSourcePreferences = preferences,
+                    appScope = testAppScope(),
                 ),
             ).state
         }
@@ -183,6 +185,7 @@ class RecentsFeedSurfaceTest {
                     },
                     removeNovelHistory = mockk<RemoveNovelHistory>(),
                     sourcePreferences = preferences,
+                    appScope = testAppScope(),
                 ),
             ).state
         }

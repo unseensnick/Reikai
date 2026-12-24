@@ -8,9 +8,9 @@ interface UpdatesRepository {
 
     suspend fun awaitWithRead(read: Boolean, after: Instant, limit: Long): List<UpdatesWithRelations>
 
+    // RK: no limit on either subscribe, the feed is bounded in whole days
     fun subscribeAll(
         after: Instant,
-        limit: Long,
         unread: Boolean?,
         started: Boolean?,
         bookmarked: Boolean?,
@@ -19,5 +19,5 @@ interface UpdatesRepository {
         excludedCategories: List<Long>,
     ): Flow<List<UpdatesWithRelations>>
 
-    fun subscribeWithRead(read: Boolean, after: Instant, limit: Long): Flow<List<UpdatesWithRelations>>
+    fun subscribeWithRead(read: Boolean, after: Instant): Flow<List<UpdatesWithRelations>>
 }

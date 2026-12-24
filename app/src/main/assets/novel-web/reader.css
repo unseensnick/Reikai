@@ -76,6 +76,19 @@ body {
     var(--rk-margin-bottom) var(--rk-margin-left);
 }
 
+/*
+ * Each paragraph runs in the direction of its own first letter, as the text renderer's do, unless the
+ * source says which. Its dir attribute is most often on a page element its chapters leave out. Blocks
+ * only: on an inline element it would isolate the word from the sentence around it.
+ */
+.rk-chapter,
+.rk-chapter
+  :where(p, div, center, section, article, main, aside, header, footer, blockquote, address, li, dd, dt):where(:not([dir], [dir] *)),
+.rk-chapter
+  :where(h1, h2, h3, h4, h5, h6, td, th, caption, pre, figure, figcaption, details, summary):where(:not([dir], [dir] *)) {
+  unicode-bidi: plaintext;
+}
+
 .rk-chapter p {
   text-indent: var(--rk-paragraph-indent);
   margin: 0 0 var(--rk-paragraph-spacing) 0;
@@ -270,7 +283,7 @@ th,
 td {
   border: 1px solid var(--rk-text);
   padding: 0.4em;
-  text-align: left;
+  text-align: start;
 }
 
 th {

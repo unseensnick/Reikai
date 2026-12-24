@@ -24,9 +24,13 @@ class ExtensionInstallActivity : Activity() {
     private var ignoreResult = false
     private var hasIgnoredResult = false
 
+    // RK: the installer waits for each Legacy install to settle before starting the next
+    private var reported = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         appGraph.inject(this)
+        extensionManager.onLegacyInstallScreenShown(intent.extras!!.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID)) // RK
 
         @Suppress("DEPRECATION")
         val installIntent = Intent(Intent.ACTION_INSTALL_PACKAGE)
@@ -45,6 +49,10 @@ class ExtensionInstallActivity : Activity() {
             // Either install package can't be found (probably bots) or there's a security exception
             // with the download manager. Nothing we can workaround.
             toast(error.message)
+            // RK --> settled, so the next queued install is not held behind this one
+            checkInstallationResult(RESULT_FIRST_USER)
+            finish()
+            // RK <--
         }
     }
 
@@ -69,10 +77,13 @@ class ExtensionInstallActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // RK: a screen closed with no result (the task removed, for one) still settles its install
+        if (isFinishing && !reported) checkInstallationResult(RESULT_CANCELED)
         intent.data?.let { contentResolver.delete(it, null, null) }
     }
 
     private fun checkInstallationResult(resultCode: Int) {
+        reported = true // RK
         val downloadId = intent.extras!!.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID)
         val newStep = when (resultCode) {
             RESULT_OK -> InstallStep.Installed

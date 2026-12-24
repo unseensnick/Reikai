@@ -32,6 +32,7 @@ import mihon.icons.materialsymbols.rounded.FilterList
 import mihon.icons.materialsymbols.rounded.TravelExplore
 import reikai.domain.library.ContentType
 import reikai.domain.source.SourceKey
+import reikai.domain.source.SourceLatestButtonStyle
 import reikai.novel.source.NovelSource
 import reikai.presentation.browse.EntrySourceOptionsDialog
 import reikai.presentation.browse.ReikaiBrowseViewModel
@@ -41,7 +42,6 @@ import reikai.presentation.browse.components.BrowseSectionHeader
 import reikai.presentation.browse.components.ContentWarningBadge
 import reikai.presentation.browse.components.NovelSourceRow
 import reikai.presentation.browse.components.formatLabel
-import reikai.presentation.browse.components.sourceDetail
 import reikai.presentation.browse.globalsearch.EntryGlobalSearchScreen
 import reikai.presentation.browse.sourceLanguageLabel
 import reikai.presentation.components.ContentTypeBadge
@@ -122,7 +122,7 @@ fun Screen.reikaiSourcesTab(browseViewModel: ReikaiBrowseViewModel): TabContent 
                         listState = rememberChipListState(state.contentType),
                         showContentType = state.contentType == ContentType.ALL,
                         showsFormat = state.showsFormat,
-                        showLatest = state.showLatest,
+                        latestButton = state.latestButton,
                         contentPadding = contentPadding,
                         onClickItem = { row, latest ->
                             navigator.push(EntryCatalogueScreen(row.key, startLatest = latest))
@@ -173,7 +173,7 @@ private fun SourcesList(
     showContentType: Boolean,
     /** Novel sources of more than one packaging are listed, so each row names its own. */
     showsFormat: Boolean,
-    showLatest: Boolean,
+    latestButton: SourceLatestButtonStyle,
     listState: LazyListState,
     contentPadding: PaddingValues,
     /** The row that was tapped, and whether it was its Latest button rather than the row. */
@@ -208,7 +208,7 @@ private fun SourcesList(
                     row = item.row,
                     showContentType = showContentType,
                     showsFormat = showsFormat,
-                    showLatest = showLatest,
+                    latestButton = latestButton,
                     onClickItem = onClickItem,
                     onClickPin = onClickPin,
                     onLongClickItem = onLongClickItem,
@@ -224,28 +224,27 @@ private fun SourceRow(
     row: BrowseSourceRow,
     showContentType: Boolean,
     showsFormat: Boolean,
-    /** Whether a row that supports Latest shows its button. */
-    showLatest: Boolean,
+    /** How a row that supports Latest draws its button. */
+    latestButton: SourceLatestButtonStyle,
     /** The row that was tapped, and whether it was its Latest button rather than the row. */
     onClickItem: (BrowseSourceRow, Boolean) -> Unit,
     onClickPin: (BrowseSourceRow) -> Unit,
     onLongClickItem: (BrowseSourceRow) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val languageLabel = sourceLanguageLabel(row.lang, LocalContext.current)
+    val detail = sourceLanguageLabel(row.lang, formatLabel(row.format, showsFormat), LocalContext.current)
     val badge: @Composable () -> Unit = {
         if (showContentType) ContentTypeBadge(row.key.contentType)
         ContentWarningBadge(row.contentWarning)
     }
-    val latestShown = showLatest && row.supportsLatest
     when (row.key) {
         is SourceKey.Manga -> {
             SourceItem(
                 modifier = modifier,
                 source = row.source as Source,
                 title = row.title,
-                languageLabel = languageLabel,
-                showLatest = latestShown,
+                languageLabel = detail,
+                latestButton = latestButton,
                 onClickItem = { _, listing -> onClickItem(row, listing == Listing.Latest) },
                 onLongClickItem = { onLongClickItem(row) },
                 onClickPin = { onClickPin(row) },
@@ -257,17 +256,14 @@ private fun SourceRow(
             NovelSourceRow(
                 modifier = modifier,
                 name = row.title,
-                subtitle = sourceDetail(
-                    language = languageLabel,
-                    format = formatLabel(row.format, showsFormat),
-                ),
+                subtitle = detail.ifEmpty { null },
                 iconUrl = source.iconUrl,
                 onClickItem = { onClickItem(row, false) },
                 onLongClickItem = { onLongClickItem(row) },
                 badge = badge,
                 action = {
-                    if (latestShown) {
-                        SourceLatestButton(onClick = { onClickItem(row, true) })
+                    if (row.supportsLatest) {
+                        SourceLatestButton(latestButton, onClick = { onClickItem(row, true) })
                     }
                     SourcePinButton(
                         isPinned = row.isPinned,

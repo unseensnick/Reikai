@@ -32,6 +32,9 @@ class PackageInstallerInstaller(private val service: Service) : Installer(servic
 
     private val packageActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            // RK: abandoning a committed session still reports it, after the queue has moved on
+            val reportedSessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+            if (isStaleSessionReport(reportedSessionId, activeSession?.second)) return
             val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
             when (status) {
                 PackageInstaller.STATUS_PENDING_USER_ACTION -> {
@@ -51,8 +54,12 @@ class PackageInstallerInstaller(private val service: Service) : Installer(servic
                                 .sanitizeByFiltering(this)
                         }
                     if (userAction == null) {
-                        // RK --> the error keeps its message, logged at error level (upstream-sync.md)
+                        // RK --> the error keeps its message, logged at error level (upstream-sync.md), and the
+                        //     session is abandoned as when nothing can show the screen
                         logcat(LogPriority.ERROR) { "Fatal error for $intent" }
+                        activeSession?.let { (_, sessionId) ->
+                            runCatching { packageInstaller.abandonSession(sessionId) }
+                        }
                         continueQueue(InstallStep.Error("The system installer asked for an action it didn't provide"))
                         // RK <--
                         return
@@ -171,3 +178,7 @@ class PackageInstallerInstaller(private val service: Service) : Installer(servic
 }
 
 private const val INSTALL_ACTION = "PackageInstallerInstaller.INSTALL_ACTION"
+
+// RK: a report naming a session other than the active one is stale; one naming none is still read
+internal fun isStaleSessionReport(reportedSessionId: Int, activeSessionId: Int?): Boolean =
+    reportedSessionId != -1 && reportedSessionId != activeSessionId

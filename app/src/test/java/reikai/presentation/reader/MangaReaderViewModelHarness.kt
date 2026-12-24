@@ -88,6 +88,10 @@ class MangaReaderViewModelHarness private constructor(
     private val history = HistoryRepositoryImpl(database)
     private val titles = mutableMapOf<Long, String>()
 
+    /** What the open model saves for a process-death restore. */
+    var savedState: SavedStateHandle? = null
+        private set
+
     /** Stores a manga under a chosen [id], so a test can name its chapters' owners. */
     suspend fun manga(id: Long, source: Long, title: String, chapterFlags: Long = 0L): Manga {
         driver.execute(
@@ -113,13 +117,14 @@ class MangaReaderViewModelHarness private constructor(
         scanlator: String? = null,
         read: Boolean = false,
         order: Long = (1_000 - number * 10).toLong(),
+        name: String = "$id",
     ): Chapter {
         val scanlatorValue = scanlator?.let { "'$it'" } ?: "NULL"
         driver.execute(
             null,
             "INSERT INTO chapter(id, manga_id, remote_url, remote_name, remote_scanlator, user_read, " +
                 "user_bookmark, user_last_page_read, remote_chapter_number, remote_order, state_date_fetch, " +
-                "remote_date_upload, remote_memo) VALUES ($id, ${manga.id}, '/$id', '$id', $scanlatorValue, " +
+                "remote_date_upload, remote_memo) VALUES ($id, ${manga.id}, '/$id', '$name', $scanlatorValue, " +
                 "${if (read) 1 else 0}, 0, 0, $number, $order, 0, 0, '{}')",
             0,
         ).await()
@@ -137,6 +142,10 @@ class MangaReaderViewModelHarness private constructor(
     /** The chapters of [mangaId] the reader recorded in History. */
     suspend fun historyOf(mangaId: Long): List<Long> = history.getHistoryByMangaId(mangaId).map { it.chapterId }
 
+    /** The time History holds for [chapterId], null when it holds no row. */
+    suspend fun readTimeOf(mangaId: Long, chapterId: Long): Long? =
+        history.getHistoryByMangaId(mangaId).firstOrNull { it.chapterId == chapterId }?.readDuration
+
     /** A group of [manga] alone, as the provider resolves an unmerged series. */
     suspend fun single(manga: Manga): MergedChapterProvider.Group = MergedChapterProvider.Group(
         mangaById = mapOf(manga.id to manga),
@@ -147,10 +156,10 @@ class MangaReaderViewModelHarness private constructor(
     /**
      * Opens [chapterId] of [manga], waits for the first chapter to land, then asks [probe]. [preferences]
      * seeds the store the reader, download and library settings read, by key. The page loader throws for
-     * a chapter in [failing], as a dropped connection does, and the sources in [incognito] are private. A
-     * source in [missingSources] resolves to a stub, as an uninstalled extension's does. The device is on
-     * Wi-Fi only when [wifi] is set, so by default the next chapter's eager preload is held. A first open
-     * that fails throws its error, unless [allowInitError] hands the failed state to [probe] instead.
+     * a chapter in [failing], as a dropped connection does; sources in [incognito] are private and those in
+     * [missingSources] resolve to a stub. The device is on Wi-Fi only when [wifi] is set, so by default the
+     * next chapter's eager preload is held. A first open that fails throws, unless [allowInitError] hands the
+     * failed state to [probe]. [restored] is the chapter and page a process death saved.
      */
     suspend fun <T> open(
         manga: Manga,
@@ -165,9 +174,11 @@ class MangaReaderViewModelHarness private constructor(
         missingSources: Set<Long> = emptySet(),
         wifi: Boolean = false,
         allowInitError: Boolean = false,
+        launchPage: Int? = null,
         onDownload: (List<Chapter>) -> Unit = {},
         onDelete: (List<Chapter>) -> Unit = {},
         onEnqueueDelete: (List<Chapter>) -> Unit = {},
+        restored: Pair<Long, Int>? = null,
         probe: suspend (ReaderViewModel, ReaderViewModel.State) -> T,
     ): T {
         val resolved = group ?: single(manga)
@@ -214,8 +225,13 @@ class MangaReaderViewModelHarness private constructor(
             val model = ReaderViewModel(
                 appScope = testAppScope(),
                 savedState = SavedStateHandle(
-                    mapOf("manga" to manga.id, "chapter" to chapterId, "source_scoped" to sourceScoped),
-                ),
+                    mapOf(
+                        "manga" to manga.id,
+                        "chapter" to chapterId,
+                        "source_scoped" to sourceScoped,
+                        "launch_page" to launchPage,
+                    ) + restored?.let { (id, page) -> mapOf("chapter_id" to id, "page_index" to page) }.orEmpty(),
+                ).also { savedState = it },
                 context = mockk<Context>(relaxed = true),
                 sourceManager = sourceManager,
                 downloadManager = downloadManager,

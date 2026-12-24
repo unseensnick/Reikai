@@ -21,6 +21,7 @@ import reikai.domain.entry.EntryId // RK
 import reikai.domain.library.ContentType // RK
 import reikai.domain.manga.MangaGroupCategories
 import reikai.domain.manga.MangaMergeManager
+import reikai.domain.migration.afterMigrationSwap // RK
 import reikai.domain.readinglog.ReadingLogRepository // RK
 import reikai.domain.readinglog.sessionMoves // RK
 import reikai.domain.track.source.SourceTrackerDispatcher // RK
@@ -30,6 +31,7 @@ import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.chapter.model.NoChaptersException // RK
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.history.interactor.GetHistory // RK
 import tachiyomi.domain.history.interactor.UpsertHistory // RK
@@ -105,6 +107,8 @@ class MigrateMangaUseCase(
             if (!skipTargetRefresh) {
                 updateMangaFromRemote(target, fetchChapters = true).getOrThrow()
             }
+            // RK: a local target may list none without failing, and would replace a series that has them
+            if (getChaptersByMangaId.await(target.id).isEmpty()) throw NoChaptersException()
 
             // Update chapters read, bookmark and dateFetch
             if (MigrationFlag.CHAPTER in flags) {
@@ -195,14 +199,6 @@ class MigrateMangaUseCase(
                 .takeIf { it.isNotEmpty() }
                 ?.let { upsertTrack.awaitAll(it) }
 
-            // Delete downloaded
-            // RK: through the stub, which names the same folder, so a source whose extension is uninstalled,
-            // the usual reason to migrate, loses its downloads too, as a novel's does
-            if (MigrationFlag.REMOVE_DOWNLOAD in flags) {
-                // Not awaited, so a slow storage delete doesn't hold up the migration
-                scope.launch { downloadManager.deleteManga(current, sourceManager.getOrStub(current.source)) }
-            }
-
             // Update custom cover (recheck if custom cover exists)
             // RK: pass the injected cache rather than letting hasCustomCover resolve its own from
             // Injekt. Same singleton in production, but it was the one dependency this use case did
@@ -225,7 +221,9 @@ class MigrateMangaUseCase(
                 favoriteAt = current.favoriteAt?.takeIf { replace } ?: Clock.System.now()
                 chapterFlags = current.chapterFlags
                 viewerFlags = current.viewerFlags
-                if (MigrationFlag.NOTES in flags) notes = current.notes
+                // RK -->
+                if (MigrationFlag.NOTES in flags && current.notes.isNotBlank()) notes = current.notes
+                // RK <--
             }
 
             // RK --> the favorite swap and the merge-group rewrite are ONE unit of work, with the
@@ -248,12 +246,19 @@ class MigrateMangaUseCase(
                     "Migration favorite swap failed (${current.id} -> ${target.id})"
                 }
             }
-            groupCategories.fileMigrationTarget(target.id, categoryIds, mangaMergeManager)
-            sourceTracker.migrated(
-                EntryId.Manga(current.id),
-                EntryId.Manga(target.id),
-                replace,
+            sourceTracker.afterMigrationSwap(
+                from = EntryId.Manga(current.id),
+                to = EntryId.Manga(target.id),
+                replace = replace,
                 carriedChapters = MigrationFlag.CHAPTER in flags,
+                fileCategories = { groupCategories.fileMigrationTarget(target.id, categoryIds, mangaMergeManager) },
+                // Upstream deletes before the swap. Through the stub, which names the same folder, so a source
+                // whose extension is uninstalled, the usual reason to migrate, loses its downloads too, as a
+                // novel's does. Not awaited, so a slow storage delete doesn't hold up the migration
+                deleteDownloads = suspend {
+                    scope.launch { downloadManager.deleteManga(current, sourceManager.getOrStub(current.source)) }
+                    Unit
+                }.takeIf { MigrationFlag.REMOVE_DOWNLOAD in flags },
             )
             // RK <--
         } catch (e: Throwable) {

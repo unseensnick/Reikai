@@ -111,6 +111,11 @@ class LibraryQueryMatchTest {
     }
 
     @Test
+    fun `score compares the mean rounded to one decimal`() {
+        matches("score=7.7", Row(score = 23.0 / 3)) shouldBe true
+    }
+
+    @Test
     fun `tracker matches a whole tracker name`() {
         matches("tracker:anilist") shouldBe true
     }

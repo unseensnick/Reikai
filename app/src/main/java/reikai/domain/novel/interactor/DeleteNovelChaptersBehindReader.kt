@@ -6,6 +6,7 @@ import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.expandToUnits
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelPreferences
+import reikai.domain.reader.ChapterIncognito
 import reikai.domain.reader.chapterToDeleteBehind
 import reikai.domain.reader.duplicatesOfRead
 import reikai.novel.download.NovelDownloadManager
@@ -34,7 +35,13 @@ class DeleteNovelChaptersBehindReader(
     /** [orderedIds] is the session's reading order, so the slots count positions the user actually
      *  moves through rather than raw chapter numbers. [memberIds] and [stitch] are the merge group's,
      *  as [reikai.presentation.reader.text.NovelChapterFinish] takes them. */
-    suspend fun await(orderedIds: List<Long>, readChapterId: Long, memberIds: List<Long>, stitch: List<ChapterUnit>) {
+    suspend fun await(
+        orderedIds: List<Long>,
+        readChapterId: Long,
+        memberIds: List<Long>,
+        stitch: List<ChapterUnit>,
+        incognito: ChapterIncognito,
+    ) {
         val slots = novelPreferences.removeAfterReadSlots().get()
         val targetId = orderedIds.chapterToDeleteBehind(readChapterId, slots) { it } ?: return
         val target = chapterRepository.getById(targetId) ?: return
@@ -54,6 +61,8 @@ class DeleteNovelChaptersBehindReader(
                     idOf = { it.id },
                     ownerOf = { it.novelId },
                 )
+                // A private source's copy is not marked read, so it stays too
+                .filterNot { incognito.of(it.novelId) }
                 .map { it.copy(read = true) }
         }
         val removable = removableDownloads(listOf(target) + duplicates)
@@ -64,6 +73,8 @@ class DeleteNovelChaptersBehindReader(
     suspend fun deletePending() {
         val ids = pendingDeleter.takePendingChapterIds()
         if (ids.isEmpty()) return
-        downloadManager().deleteChapters(ids.mapNotNull { chapterRepository.getById(it) })
+        // As stored now, by the rule await queued them by: one may since be bookmarked, unread or not saved as read
+        val removable = removableDownloads(ids.mapNotNull { chapterRepository.getById(it) }.filter { it.read })
+        if (removable.isNotEmpty()) downloadManager().deleteChapters(removable)
     }
 }

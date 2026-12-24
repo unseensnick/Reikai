@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -140,6 +139,10 @@ class ExtensionManager(
     @Volatile
     private var scannedContentWarnings: ContentWarningScan? = null
 
+    /** The store keys and the extensions trusted by hand that the latest scan judged trust against. */
+    @Volatile
+    private var scannedTrust: Pair<Set<String>, Set<String>>? = null
+
     /**
      * The keys of the added stores that have one, read at each scan and listing fetch. The first scan
      * finishes before the install receiver is registered, so every status sees stored keys.
@@ -155,15 +158,20 @@ class ExtensionManager(
             ExtensionInstallReceiver(InstallationListener(), scope).register(context)
 
             // Everything the load decision rests on can change while running, so decide again
-            // RK --> content warnings compare against what the scan used rather than drop(1), which
-            // lost a write landing during the first scan (the upgrade carry, a backup restore).
+            // RK --> content warnings and trust compare against what the scan used rather than drop(1),
+            // which lost a write landing during the first scan (the upgrade carry, a backup restore, a
+            // store added).
             launch {
                 preferences.contentWarningScanChanges()
                     .reloadWhenScanStale({ scannedContentWarnings }) { loadExtensions() }
             }
-            trustExtension.changes()
-                // RK <--
-                .collectLatest { loadExtensions() }
+            combine(
+                extensionStoreRepository.getAllAsFlow().map { it.signingKeys },
+                preferences.trustedExtensions.changes(),
+                ::Pair,
+            )
+                .reloadWhenScanStale({ scannedTrust }) { loadExtensions() }
+            // RK <--
         }
 
         // Extensions are only reloaded when the set of signing keys changes, which misses a store being
@@ -172,6 +180,12 @@ class ExtensionManager(
         scope.launchIO {
             initialized.await()
             extensionStoreRepository.getAllAsFlow().collect(::assignStores)
+        }
+
+        // RK: the EH gate decides what the badge and the notice count, so flipping it recounts them
+        scope.launchIO {
+            initialized.await()
+            exhPreferences.isHentaiEnabled().changes().collect { updatePendingUpdatesCount() }
         }
     }
 
@@ -249,6 +263,7 @@ class ExtensionManager(
             // RK --> read before the loader reads them, so a write in between costs only a spare scan
             val contentWarnings = preferences.contentWarningScan()
             readStores()
+            val trust = storeKeys to preferences.trustedExtensions.get()
             // RK <--
             // RK --> novel extensions go back in too, so a reload keeps their source instances
             val (extensions, novelExtensions) = ExtensionLoader.loadExtensions(
@@ -274,6 +289,7 @@ class ExtensionManager(
                 .associateBy { it.pkgName }
             // RK: recorded once the scan lands, since a cancelled one judged nothing
             scannedContentWarnings = contentWarnings
+            scannedTrust = trust // RK
 
             // Newly loaded extensions have no status derived from the store index yet
             refreshStatuses()
@@ -331,6 +347,7 @@ class ExtensionManager(
         setAvailableExtensions(extensions)
 
         val names = (loadedExtensionMapFlow.value.values + notLoadedExtensionMapFlow.value.values)
+            .notGated() // RK
             // RK: novel apks share the notice, since one store index lists both
             .plus(loadedNovelExtensionMapFlow.value.values + notLoadedNovelExtensionMapFlow.value.values)
             // RK: a badge a store outage kept has nothing to install, so it is left out of the notice
@@ -453,6 +470,9 @@ class ExtensionManager(
     fun updateInstallStep(downloadId: Long, step: InstallStep) {
         installer.updateInstallStep(downloadId, step)
     }
+
+    // RK: a Legacy install screen opened, so the installer waits on its result rather than its start
+    fun onLegacyInstallScreenShown(downloadId: Long) = installer.onLegacyScreenShown(downloadId)
 
     /**
      * Uninstalls the extension that matches the given package name.
@@ -654,6 +674,7 @@ class ExtensionManager(
 
     private fun updatePendingUpdatesCount() {
         val pendingUpdateCount = (loadedExtensionMapFlow.value.values + notLoadedExtensionMapFlow.value.values)
+            .notGated() // RK
             .count { it.hasUpdate }
         preferences.extensionUpdatesCount.set(pendingUpdateCount)
         // RK: the notice lists novel apks too, so it stays while either has one pending
@@ -663,6 +684,12 @@ class ExtensionManager(
             extensionUpdateNotifier.dismiss()
         }
     }
+
+    // RK: the EH gate, one rule for the list, the badge and the notice: the stock E-Hentai extension is
+    //     hidden while built-in EH is on
+    private fun <T : Extension> Collection<T>.notGated(
+        hentaiEnabled: Boolean = exhPreferences.isHentaiEnabled().get(),
+    ): List<T> = filterNot { hentaiEnabled && it.pkgName in BlacklistedSources.BLACKLISTED_EXTENSIONS }
 
     private operator fun <T : Extension> Map<String, T>.plus(extension: T) = plus(extension.pkgName to extension)
 
@@ -678,7 +705,7 @@ class ExtensionManager(
                 .map { listings ->
                     listings.maxWith(compareBy<Extension.Available> { it.versionCode }.thenBy { it.libVersion })
                 }
-                .filterNot { hentaiEnabled && it.pkgName in BlacklistedSources.BLACKLISTED_EXTENSIONS }
+                .notGated(hentaiEnabled)
         }.stateIn(scope, SharingStarted.Lazily, emptyList())
     }
 
@@ -692,7 +719,7 @@ class ExtensionManager(
     private fun <T : Extension> StateFlow<Map<String, T>>.mapExtensionsWhenInitialized(): Flow<List<T>> {
         return onStart { initialized.await() }
             .combine(exhPreferences.isHentaiEnabled().changes()) { map, hentaiEnabled ->
-                map.values.filterNot { hentaiEnabled && it.pkgName in BlacklistedSources.BLACKLISTED_EXTENSIONS }
+                map.values.notGated(hentaiEnabled)
             }
     }
     // RK <--

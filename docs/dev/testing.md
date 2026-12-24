@@ -18,7 +18,8 @@ bundle in `gradle/libs.versions.toml`.
 ```powershell
 .\gradlew.bat :domain:testDebugUnitTest
 .\gradlew.bat :app:testDebugUnitTest --tests "reikai.domain.download.PausedNoticeConformanceTest"
-.\gradlew.bat test                      # everything, as CI runs it
+.\gradlew.bat test                      # everything
+.\gradlew.bat test -PtestShard=1/3      # one of three parts, as each CI machine runs it
 ```
 
 Run the one class you changed rather than the suite.
@@ -39,9 +40,9 @@ run them as separate calls. Never run CLI Gradle while Android Studio is buildin
 
 | Workflow | Trigger | Checks |
 |---|---|---|
-| `build_check.yml` | pull request touching sources, `.kts`, `.pro` or `gradle/` | four parallel jobs: `spotlessCheck`, `scripts/di-interop-check.ps1` and `verifySqlDelightMigration`; `test` with the screenshot comparison (JUnit report published); `:app:lintDebug` against `app/lint-baseline.xml`; `assembleRelease` |
-| `nightly.yml` | push to `main`, `feat/**`, `release/**`, `fix/**` on the same paths | the guard, then two parallel jobs (`di-interop-check.ps1`, `verifySqlDelightMigration` and `test`; `assembleNightly`), then `scripts/ci/release-notes-test.sh` and the publish once both pass |
-| `release.yml` | a `v*` tag | three parallel jobs (`test`, `assembleRelease`, `assembleFoss`), then `release-notes-test.sh` and a draft release once all pass |
+| `build_check.yml` | pull request touching sources, `.kts`, `.pro` or `gradle/` | parallel jobs: `spotlessCheck`, `scripts/di-interop-check.ps1` and `verifySqlDelightMigration`; `test` with the screenshot comparison, split over three machines (a JUnit report published for each); `:app:lintDebug` against `app/lint-baseline.xml`; `assembleRelease` |
+| `nightly.yml` | push to `main`, `feat/**`, `release/**`, `fix/**` on the same paths | the guard, then parallel jobs (`test` split over three machines, the first also running `di-interop-check.ps1` and `verifySqlDelightMigration`; `assembleNightly`), then `scripts/ci/release-notes-test.sh` and the publish once all pass |
+| `release.yml` | a `v*` tag | parallel jobs (`test` split over three machines, `assembleRelease`, `assembleFoss`), then `release-notes-test.sh` and a draft release once all pass |
 | `commit-standards.yml` | every pull request | `.githooks/commit-msg` over each commit, `scripts/commit-msg-test.sh`, `.claude/hooks/tests/run-all.sh` |
 | `docs-lint.yml` | pull request, push to `main`, on docs, scripts and Kotlin/SQL | `scripts/lint-docs-test.sh`, every blocking `scripts/lint-docs.sh` mode (the `history-words` warning runs only in the hook), `scripts/dup-check-test.ps1`, `scripts/dup-check.ps1`, `scripts/comment-cap-test.ps1` and `scripts/comment-cap.ps1` against a blobless Mihon clone |
 | `dependency-availability.yml` | weekly, and a pull request touching the version catalogs | `scripts/check-external-artifacts.sh` |
@@ -143,13 +144,14 @@ A screen not listed here can stop rendering, or lose a button's wiring, with the
 | Migration list | `EntryMigrationListTest`, `MigrationListDialogsTest` | back and up ask before stopping; each dialog renders |
 | Browse long-press dialogs | `EntryAddDialogsTest` | remove, categories, add anyway and group add reach the flow, for manga and novels |
 | Saved search chips | `SavedSearchChipTest` | a tap applies, a long press offers deletion |
+| Source rows | `SourceRowTextTest` | the badges take no width from the name; the Latest icon is labelled and opens Latest |
 | Recents selection bar | `RecentsToolbarTest` | select all, inverse and cancel reach their handlers |
 
 Not covered yet, among the larger surfaces: details, the library grid and lists, the recents rows, the downloads queue, the browse grids, Statistics, settings, and tracking. The reader's page rendering is View-based and stays on a device.
 
 ### Screenshot tests
 
-`ScreenshotTest` (`app/src/test/java/reikai/presentation/`) captures each covered screen with Roborazzi into `app/src/test/screenshots/`, and CI's `build_check.yml` compares them with `-Proborazzi.test.verify=true`, uploading the actual and diff images as `screenshot-diffs` when one changes. A plain `./gradlew test` renders them without comparing. Robolectric's native graphics bring their own fonts and renderer, so Windows and Linux produce the same pixels and the images can be recorded anywhere.
+`ScreenshotTest` (`app/src/test/java/reikai/presentation/`) captures each covered screen with Roborazzi into `app/src/test/screenshots/`, and CI's `build_check.yml` compares them with `-Proborazzi.test.verify=true`, uploading the actual and diff images as `screenshot-diffs-<shard>`, one per test machine, when one changes. A plain `./gradlew test` renders them without comparing. Robolectric's native graphics bring their own fonts and renderer, so Windows and Linux produce the same pixels and the images can be recorded anywhere.
 
 - **Variants:** a method-level `@Config(qualifiers = "+night")` renders the dark theme, and `TABLET` a 1280x800 landscape screen, where the reader sheet becomes a dialog. Give layout-sensitive screens both.
 - **Add one** as a test in `ScreenshotTest` (or any class under `@GraphicsMode(NATIVE)`) ending in `capture()`, which waits for Compose to settle (the Roborazzi call alone does not, and caught a sheet mid-animation) and then draws every window, dialogs and sheets included.

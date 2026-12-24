@@ -58,7 +58,7 @@ class MigrateNovelUseCaseTest {
     fun `remove-download flag drops the whole source entry, not its downloaded chapters`() = runTest {
         val repo = mockk<NovelChapterRepository>(relaxed = true) {
             coEvery { getByNovelId(1L) } returns listOf(chapter(1, 1.0), chapter(2, 2.0))
-            coEvery { getByNovelId(2L) } returns emptyList()
+            coEvery { getByNovelId(2L) } returns listOf(chapter(10, 1.0).copy(novelId = 2L))
         }
         val downloadManager = mockk<NovelDownloadManager>(relaxed = true)
 

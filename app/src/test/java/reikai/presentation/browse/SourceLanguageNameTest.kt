@@ -26,6 +26,16 @@ class SourceLanguageNameTest {
 
     @Test
     fun `the flagged row line is empty for a source declaring no language`() {
-        sourceLanguageLabel("", context) shouldBe ""
+        sourceLanguageLabel("", null, context) shouldBe ""
+    }
+
+    @Test
+    fun `the row line names the format before the language`() {
+        sourceLanguageLabel("fr", "APK", context) shouldBe "🇫🇷 APK • Français"
+    }
+
+    @Test
+    fun `a source declaring no language still names its format`() {
+        sourceLanguageLabel("", "APK", context) shouldBe "APK"
     }
 }

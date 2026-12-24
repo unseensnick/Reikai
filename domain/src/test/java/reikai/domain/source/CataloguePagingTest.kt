@@ -1,8 +1,5 @@
 package reikai.domain.source
 
-import androidx.paging.PagingConfig
-import androidx.paging.PagingSource
-import androidx.paging.PagingState
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 
@@ -57,15 +54,6 @@ class CataloguePagingTest {
         val paging = paging().apply { take(1, true, listOf("a", "b"), CatalogueEnd.Reported(true)) }
 
         paging.take(2, false, listOf("b", "c"), CatalogueEnd.Reported(true))?.fresh shouldBe listOf("c")
-    }
-
-    @Test
-    fun `a refresh reloads from the key beside the page the reader was looking at`() {
-        val page = PagingSource.LoadResult.Page(data = listOf("a"), prevKey = null, nextKey = 3L)
-        val state =
-            PagingState(listOf(page), anchorPosition = 0, config = PagingConfig(20), leadingPlaceholderCount = 0)
-
-        state.catalogueRefreshKey() shouldBe 3L
     }
 
     private fun paging() = CataloguePaging<String> { it }

@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceViewModel
 import exh.source.ExhPreferences
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -64,6 +65,25 @@ class SavedSearchConformanceTest {
         behavior.applySearch(null, saved)
 
         behavior.captureSearch().filtersJson shouldBe saved
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `resetting and dismissing the filter sheet keeps the visible results filters when saving`(
+        probe: SavedSearchProbe,
+    ) = runTest {
+        val behavior = probe.open()
+        probe.applyFromSheet("saved")
+        behavior.search("series")
+        val expected = behavior.captureSearch()
+        expected.query shouldBe "series"
+        expected.filtersJson shouldNotBe null
+
+        behavior.openFilterSheet()
+        behavior.resetFilters()
+        behavior.dismissDialog()
+
+        behavior.captureSearch() shouldBe expected
     }
 
     companion object {

@@ -51,7 +51,6 @@ class RecentsFilterQueriesTest {
 
     private suspend fun mangaUpdateIds(started: Boolean?): List<Long> = updates.subscribeAll(
         after = Instant.fromEpochMilliseconds(0),
-        limit = 100,
         unread = null,
         started = started,
         bookmarked = null,
@@ -62,7 +61,6 @@ class RecentsFilterQueriesTest {
 
     private suspend fun novelUpdateIds(started: Boolean?): List<Long> = novels.getFilteredNovelUpdatesAsFlow(
         after = Instant.fromEpochMilliseconds(0),
-        limit = 100,
         unread = null,
         started = started,
         bookmarked = null,

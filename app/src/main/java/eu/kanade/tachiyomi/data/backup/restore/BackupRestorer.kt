@@ -11,7 +11,6 @@ import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupCustomMangaInfo
 import eu.kanade.tachiyomi.data.backup.models.BackupCustomNovelInfo
 import eu.kanade.tachiyomi.data.backup.models.BackupExtension
-import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupFeedRow
 import eu.kanade.tachiyomi.data.backup.models.BackupFields
 import eu.kanade.tachiyomi.data.backup.models.BackupMangaMergeGroup
@@ -28,7 +27,6 @@ import eu.kanade.tachiyomi.data.backup.models.BooleanPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.LegacyCustomInfo
 import eu.kanade.tachiyomi.data.backup.models.novelSourceName
 import eu.kanade.tachiyomi.data.backup.restore.restorers.CategoriesRestorer
-import eu.kanade.tachiyomi.data.backup.restore.restorers.ExtensionStoreRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.FeedRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.NovelRestorer
@@ -45,6 +43,7 @@ import logcat.LogPriority
 import reikai.data.backup.ApprovedRepos
 import reikai.data.backup.RestoreExtensionInstaller
 import reikai.data.backup.RestoreInstallSources
+import reikai.data.backup.backedUpNovelSources
 import reikai.data.backup.mangaTrackScores
 import reikai.data.backup.novelTrackScores
 import reikai.data.backup.rescaleKitsu
@@ -85,7 +84,7 @@ class BackupRestorer(
     private val downloadCache: DownloadCache,
     private val categoriesRestorer: CategoriesRestorer,
     private val preferenceRestorer: PreferenceRestorer,
-    private val extensionStoreRestorer: ExtensionStoreRestorer,
+    // RK: no ExtensionStoreRestorer, a backup store comes back only through RestoreExtensionInstaller.addTrusted
     private val mangaRestorer: MangaRestorer,
     private val parser: ProtoBuf, // RK: the streaming restore decodes field by field, no BackupDecoder
     private val sourceManager: SourceManager,
@@ -164,7 +163,10 @@ class BackupRestorer(
 
         if (options.libraryEntries) {
             restoreSourceNames(summary.backupSources)
-            novelSourceManager.rememberBackedUpNames(summary.novelSourceNames) // RK
+            // RK: whole records, so the App settings carry after it is not refused as a source already known
+            novelSourceManager.rememberBackedUp(
+                backedUpNovelSources(summary.novelSourceNames, summary.backupPreferences),
+            )
             restoreAmount += summary.mangaCount + summary.novelCount
         }
         if (options.categories) {
@@ -172,9 +174,6 @@ class BackupRestorer(
         }
         if (options.appSettings) {
             restoreAmount += 1
-        }
-        if (options.extensionStores) {
-            restoreAmount += summary.backupExtensionStores.size // RK: from the pass-1 summary
         }
         if (options.sourceSettings) {
             restoreAmount += 1
@@ -212,9 +211,6 @@ class BackupRestorer(
                     summary, // RK: the merge groups, older custom info and pref-era grouping inputs
                 )
             }
-            if (options.extensionStores) {
-                restoreExtensionStores(summary.backupExtensionStores) // RK: from the pass-1 summary
-            }
             // RK -->
             if (options.savedSearches) {
                 restoreIsolated("saved searches") {
@@ -231,8 +227,10 @@ class BackupRestorer(
 
     // RK --> once the rest is back: the backup repos the user trusted, then the apps and plugins it lacks
     private suspend fun restoreExtensions(summary: BackupSummary, options: RestoreOptions, trusted: ApprovedRepos) {
-        restoreIsolated("extension repos") {
-            restoreExtensionInstaller.addTrusted(trusted).forEach { errors.add(Date() to it) }
+        if (options.extensionStores) {
+            restoreIsolated("extension repos") {
+                restoreExtensionInstaller.addTrusted(trusted).forEach { errors.add(Date() to it) }
+            }
         }
         if (!options.extensions) return
         notifier.showRestoreProgress(
@@ -259,7 +257,6 @@ class BackupRestorer(
         val backupSources = mutableListOf<BackupSource>()
         val backupPreferences = mutableListOf<BackupPreference>()
         val backupSourcePreferences = mutableListOf<BackupSourcePreferences>()
-        val backupExtensionStores = mutableListOf<BackupExtensionStore>()
         val backupExtensions = mutableListOf<BackupExtension>() // RK
         val backupMangaMerges = mutableListOf<BackupMangaMergeGroup>()
         val backupCustomMangaInfo = mutableListOf<BackupCustomMangaInfo>()
@@ -296,8 +293,6 @@ class BackupRestorer(
                 BackupFields.SOURCE_PREFERENCES -> backupSourcePreferences.add(
                     parser.decodeFromByteArray(BackupSourcePreferences.serializer(), data),
                 )
-                BackupFields.EXTENSION_STORES ->
-                    backupExtensionStores.add(parser.decodeFromByteArray(BackupExtensionStore.serializer(), data))
                 BackupFields.EXTENSIONS -> // RK
                     backupExtensions.add(parser.decodeFromByteArray(BackupExtension.serializer(), data))
                 BackupFields.MANGA_MERGES ->
@@ -334,7 +329,6 @@ class BackupRestorer(
             backupSources = backupSources,
             backupPreferences = backupPreferences,
             backupSourcePreferences = backupSourcePreferences,
-            backupExtensionStores = backupExtensionStores,
             backupExtensions = backupExtensions, // RK
             backupMangaMerges = backupMangaMerges,
             legacyCustomInfo = LegacyCustomInfo(backupCustomMangaInfo, backupCustomNovelInfo),
@@ -363,7 +357,6 @@ class BackupRestorer(
         val backupSources: List<BackupSource>,
         val backupPreferences: List<BackupPreference>,
         val backupSourcePreferences: List<BackupSourcePreferences>,
-        val backupExtensionStores: List<BackupExtensionStore>,
         val backupExtensions: List<BackupExtension>, // RK
         val backupMangaMerges: List<BackupMangaMergeGroup>,
         // An older backup's root custom-info lists, folded onto each entry as it is decoded.
@@ -421,6 +414,7 @@ class BackupRestorer(
             restoreEntryStream(
                 uri,
                 fieldNumber = BackupFields.NOVELS,
+                kind = "Novel",
                 decode = {
                     summary.legacyCustomInfo.decodeNovel(parser, it).rescaleKitsu(kitsuScale).apply {
                         if (!summary.novelDisplayBitStored) chapterFlags = withDisplayBitFromSort(chapterFlags)
@@ -514,6 +508,7 @@ class BackupRestorer(
         restoreEntryStream(
             uri,
             fieldNumber = BackupFields.MANGA,
+            kind = "Manga",
             decode = {
                 legacyCustomInfo.decodeManga(parser, it).rescaleKitsu(summary.kitsuScoreScale).also { manga ->
                     if (!summary.mergeGroupsStored && manga.favorite) {
@@ -560,6 +555,7 @@ class BackupRestorer(
     private suspend fun <B> restoreEntryStream(
         uri: Uri,
         fieldNumber: Int,
+        kind: String,
         decode: (ByteArray) -> B,
         restore: suspend (B) -> Unit,
         title: (B) -> String,
@@ -585,10 +581,22 @@ class BackupRestorer(
             batch.clear()
         }
 
+        var read = 0
         BackupProtoReader(context).read(uri) { field, data ->
             if (field != fieldNumber) return@read
             currentCoroutineContext().ensureActive()
-            batch.add(decode(data))
+            read++
+            // The summary pass reads only a few fields of each entry, so one unreadable elsewhere shows up here,
+            // and is skipped as a failed restore of it is.
+            val entry = try {
+                decode(data)
+                // Any failure, not only the serializer's: decoding runs no suspension, so nothing here is a cancel.
+            } catch (e: Exception) {
+                errors.add(Date() to "$kind entry $read could not be read: ${e.message}")
+                restoreProgress.addAndFetch(1)
+                return@read
+            }
+            batch.add(entry)
             if (batch.size >= RESTORE_CHUNK) flush()
         }
         flush()
@@ -631,32 +639,6 @@ class BackupRestorer(
             restoreAmount,
             isSync,
         )
-    }
-
-    private fun CoroutineScope.restoreExtensionStores(
-        backupExtensionStores: List<BackupExtensionStore>,
-    ) = launch {
-        backupExtensionStores
-            .chunked(RESTORE_CHUNK) // RK
-            .forEach { chunk ->
-                chunk.forEach {
-                    ensureActive()
-
-                    try {
-                        extensionStoreRestorer(it)
-                    } catch (e: Exception) {
-                        errors.add(Date() to "Error Adding Repo: ${it.name} : ${e.message}")
-                    }
-
-                    restoreProgress.incrementAndFetch()
-                }
-                notifier.showRestoreProgress(
-                    context.stringResource(MR.strings.extensionStores),
-                    restoreProgress.load(),
-                    restoreAmount,
-                    isSync,
-                )
-            }
     }
 
     private fun writeErrorLog(): File {

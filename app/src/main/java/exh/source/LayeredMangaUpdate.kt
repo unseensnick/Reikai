@@ -22,7 +22,10 @@ suspend fun DelegatedHttpSource.layeredMangaUpdate(
     parseOver: suspend (base: SManga, response: Response) -> SManga,
 ): SMangaUpdate {
     val own = delegate.getMangaUpdate(manga, chapters, fetchDetails, fetchChapters)
-    if (!fetchDetails) return own
+    // An extension may return details and chapters whatever it was asked for; what it was not asked for
+    // would be saved over this source's metadata or the stored chapters.
+    val ownChapters = if (fetchChapters) own.chapters else chapters
+    if (!fetchDetails) return SMangaUpdate(manga, ownChapters)
     // A details parse may leave the url and title unset, and the metadata keys its row on the url
     // and copies the title, so both fall back to the stored entry.
     val base = own.manga.also {
@@ -34,5 +37,5 @@ suspend fun DelegatedHttpSource.layeredMangaUpdate(
         }
     }
     val response = client.newCall(detailsRequest(manga)).awaitSuccess()
-    return SMangaUpdate(parseOver(base, response), own.chapters)
+    return SMangaUpdate(parseOver(base, response), ownChapters)
 }

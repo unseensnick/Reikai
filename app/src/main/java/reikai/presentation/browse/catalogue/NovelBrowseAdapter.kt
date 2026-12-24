@@ -167,7 +167,7 @@ class NovelBrowseAdapter(
         val run = NovelSavedSearchRun.of(state.source?.filters?.applyToSearch == true, query)
         return SavedSearchDraft(
             query = query,
-            filtersJson = state.filterDraft
+            filtersJson = state.appliedFilters
                 .takeUnless { run is NovelSavedSearchRun.PlainSearch }
                 ?.let(savedSearchFilters::encode),
         )

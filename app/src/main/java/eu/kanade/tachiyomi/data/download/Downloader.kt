@@ -15,9 +15,9 @@ import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.DiskUtil.NOMEDIA_FILE
-import eu.kanade.tachiyomi.util.storage.saveTo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +52,9 @@ import mihon.core.archive.ZipWriter
 import mihon.core.metro.AppCoroutineScope
 import nl.adaptivity.xmlutil.serialization.XML
 import okhttp3.Response
+import okio.buffer
+import okio.source
+import reikai.data.download.ResumedImageDownload
 import reikai.domain.download.DownloadRetry
 import reikai.domain.download.SeriesCompletions
 import reikai.domain.download.hasRoomToDownload // RK
@@ -653,13 +656,21 @@ class Downloader(
                 ?: tmpDir.createFile("$filename.tmp")!!
 
             try {
-                source.getImage(page, file.length()).use {
-                    it.body.source().saveTo(
-                        // If the server supports partial downloads (HTTP 206),
-                        // append to the existing file.
-                        // Otherwise, start from scratch and overwrite the file.
-                        stream = file.openOutputStream(it.code == 206),
-                    )
+                // RK -->
+                // A resume is appended only when it continues the bytes on disk: a source that decrypts its
+                // images decodes the shortened answer from its own start (ResumedImageDownload).
+                ResumedImageDownload.write(
+                    existingSize = file.length(),
+                    stored = { from ->
+                        file.openInputStream().source().buffer().use {
+                            it.skip(from)
+                            it.readByteArray()
+                        }
+                    },
+                    fetch = { from -> source.getImage(page, from) },
+                    open = { append -> file.openOutputStream(append) },
+                ).use {
+                    // RK <--
                     val extension = getImageExtension(it, file)
                     file.renameTo("$filename.$extension")
                 }
@@ -762,9 +773,15 @@ class Downloader(
     ) {
         val zip = mangaDir.createFile("$dirname.cbz$TMP_DIR_SUFFIX")!!
         ZipWriter(context, zip).use { writer ->
-            tmpDir.listFiles()?.forEach { file ->
-                writer.write(file)
-            }
+            // RK --> pages in reading order, so the archive reads sequentially (mihonapp/mihon#4208)
+            tmpDir.listFiles()
+                ?.sortedWith { first, second ->
+                    first.name.orEmpty().compareToCaseInsensitiveNaturalOrder(second.name.orEmpty())
+                }
+                ?.forEach { file ->
+                    writer.write(file)
+                }
+            // RK <--
         }
         zip.renameTo("$dirname.cbz")
         tmpDir.delete()

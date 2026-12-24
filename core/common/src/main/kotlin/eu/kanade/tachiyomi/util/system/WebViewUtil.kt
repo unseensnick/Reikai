@@ -152,8 +152,10 @@ fun Headers.toWebViewHeaders(): Map<String, String> {
         .filter { (name, value) ->
             isRequestHeaderSafe(name, value)
         }
-        .groupBy(keySelector = { (name, _) -> name }) { (_, value) -> value }
-        .mapValues { it.value.getOrNull(0).orEmpty() }
+        // RK: header names are case-insensitive, so one spelt two ways is sent once, under its first spelling.
+        //     Names keep the source's casing, so a reader looks one up ignoring case.
+        .distinctBy { (name, _) -> name.lowercase(Locale.ENGLISH) }
+        .associate { (name, value) -> name to value }
 }
 
 // RK: backticks, since the KDoc link check reads brackets as a Kotlin symbol

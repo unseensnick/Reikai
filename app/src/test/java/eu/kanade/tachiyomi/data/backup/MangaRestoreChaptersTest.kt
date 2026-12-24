@@ -9,8 +9,9 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 
 /**
- * A manga chapter's page count survives a restore from either side. The read-state merge both types
- * share is pinned by RestoreMergeConformanceTest. Runs the real restore over real SQL.
+ * A manga chapter whose read state differs from the backup's keeps the device's larger page count,
+ * which the shared length case in RestoreMergeConformanceTest cannot reach: there every other field
+ * matches. Runs the real restore over real SQL.
  */
 class MangaRestoreChaptersTest {
 
@@ -36,9 +37,9 @@ class MangaRestoreChaptersTest {
     }
 
     @Test
-    fun `a page count in the backup fills one the device does not have`() = runTest {
-        val backup = BackupChapter(url = "c1", name = "C1", read = true, lastPageRead = 37, pageCount = 38)
-        val device = Chapter.create().copy(url = "c1", name = "C1", read = false, lastPageRead = 0)
+    fun `a larger page count in the backup is taken when nothing else differs`() = runTest {
+        val backup = BackupChapter(url = "c1", name = "C1", chapterNumber = 0f, pageCount = 38)
+        val device = Chapter.create().copy(url = "c1", name = "C1", chapterNumber = 0.0, pageCount = 20)
 
         restoredPageCount(backup, device) shouldBe 38
     }

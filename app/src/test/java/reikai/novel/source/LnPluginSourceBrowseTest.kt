@@ -1,6 +1,8 @@
 package reikai.novel.source
 
+import androidx.paging.PagingConfig
 import androidx.paging.PagingSource
+import androidx.paging.PagingState
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -67,6 +69,20 @@ class LnPluginSourceBrowseTest {
     }
 
     // The format cannot say a page is the last, and some plugins answer past the end with a repeat.
+    // Coming back from the WebView refreshes the list, which used to start it at the page after the one on screen.
+    @Test
+    fun `a refresh starts the catalogue again at its first page`() = runTest {
+        val host = mockk<LnPluginHost> {
+            coEvery { popularNovels(any(), any(), any()) } returns listOf(NovelItem("a", "a"))
+        }
+        val source = LnPluginSource(host, LnPluginInfo(id = "p", name = "P"))
+        val pager = NovelListingPagingSource(source, NovelListing.Popular, null)
+        val shown = pager.load(PagingSource.LoadParams.Refresh(null, 20, false)) as PagingSource.LoadResult.Page
+
+        shown.nextKey shouldBe 2L
+        pager.getRefreshKey(PagingState(listOf(shown), 0, PagingConfig(20), 0)) shouldBe null
+    }
+
     @Test
     fun `a plugin repeating its last page ends the listing`() = runTest {
         val repeating = mockk<LnPluginHost> {

@@ -75,9 +75,16 @@ jobs:
   # Tests and the signed build run side by side on separate runners (they compile different variants,
   # so they share almost no work), and publish waits for both, so a failing test still publishes
   # nothing.
+  #
+  # The tests are split over a machine per shard (TestShard.kt).
   test:
-    name: Unit tests
+    name: Unit tests ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-latest
+    strategy:
+      # Every part reports, so one failure does not hide another's.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     needs: check
     if: needs.check.outputs.skip != 'true'
     steps:
@@ -89,24 +96,27 @@ jobs:
       # Writes the Gradle cache rather than only reading it: nightly builds run almost entirely
       # from the release branch, so read-only meant every one of them restored whatever main last
       # wrote and discarded its own. Not done on release.yml, where a tag ref's cache is restorable
-      # only by that same tag, so a written one would never be read again.
+      # only by that same tag, so a written one would never be read again. One shard writes for all
+      # three, since they compile the same code and the repo's cache space is limited.
       - name: Set up the build
         uses: ./.github/actions/setup-build
         with:
-          cache-read-only: false
+          cache-read-only: ${{ matrix.shard != 1 }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       # DI ownership, as in build_check.yml. The pre-commit hook runs it too, but a hook can be
       # skipped or missing on a clone, and the release branch has no PR to run build_check on.
       - name: Check DI ownership
+        if: matrix.shard == 1
         run: pwsh -NoProfile -File scripts/di-interop-check.ps1
 
       # build_check.yml runs this on PRs only, and the release branch has none until the cut.
       - name: Verify SQLDelight migrations
+        if: matrix.shard == 1
         run: ./gradlew verifySqlDelightMigration
 
       - name: Run unit tests
-        run: ./gradlew test
+        run: ./gradlew test -PtestShard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   build:
     name: Build signed nightly

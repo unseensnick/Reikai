@@ -54,12 +54,12 @@ class LnPluginSource(
     override suspend fun browse(listing: NovelListing, page: Int, filters: NovelFilterState?): NovelItemsPage {
         val values = (filters as? NovelFilterState.LnValues)?.values.orEmpty()
         val options = buildOptions(info.filters, values, showLatest = listing == NovelListing.Latest)
-        return listingOrFailedFetch { host.popularNovels(info.id, page, options).toPage() }
+        return listingOrFailedFetch(page) { host.popularNovels(info.id, page, options).toPage() }
     }
 
     // The plugin's search takes only a query, so filters narrow the listings and never reach here.
     override suspend fun search(query: String, page: Int, filters: NovelFilterState?): NovelItemsPage =
-        listingOrFailedFetch { host.searchNovels(info.id, query, page).toPage() }
+        listingOrFailedFetch(page) { host.searchNovels(info.id, query, page).toPage() }
 
     override suspend fun parseNovel(novelPath: String): SourceNovel =
         novelOrFailedFetch { host.parseNovel(info.id, novelPath) }

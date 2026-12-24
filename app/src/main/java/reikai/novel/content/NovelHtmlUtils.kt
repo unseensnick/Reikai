@@ -398,8 +398,17 @@ object NovelHtmlUtils {
         }
         if (blockMedia) doc.select(MEDIA_ELEMENTS).remove()
         dropComments(doc.body())
+        doc.select("ul, ol").forEach(::directByItsText)
 
         return doc.body().html()
+    }
+
+    /**
+     * A page puts a list's markers and indent on the side its `dir` names, which reader.css cannot work out from the
+     * text, so an Arabic list's bullets stood across the page from it. One inside markup with a `dir` keeps that.
+     */
+    private fun directByItsText(list: Element) {
+        if (list.closest("[dir]") == null) list.attr("dir", "auto")
     }
 
     /** A `pre` shows the same literal text, held as ordinary escaped text rather than raw. */

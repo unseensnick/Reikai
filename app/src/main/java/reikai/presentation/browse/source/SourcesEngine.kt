@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.update
 import reikai.domain.library.ContentType
 import reikai.domain.library.includes
 import reikai.domain.source.ReikaiSourcePreferences
+import reikai.domain.source.SourceLatestButtonStyle
 import reikai.novel.source.NovelExtensionFormat
 import reikai.presentation.browse.ProviderList
 import reikai.presentation.browse.ProviderLoad
@@ -74,7 +75,7 @@ class SourcesEngine(
         // Combined in afterwards rather than being inputs above, so none of them re-sections the list.
         // The typed query is not debounced, so the empty-state message answers to what is in the field.
         .combine(dialog) { state, dialog -> state.copy(dialog = dialog) }
-        .combine(sourcePreferences.hideSourceLatestButton.changes()) { state, hide -> state.copy(showLatest = !hide) }
+        .combine(sourcePreferences.sourceLatestButton.changes()) { state, style -> state.copy(latestButton = style) }
         .combine(query) { state, typed -> state.copy(query = typed) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), State())
 
@@ -121,8 +122,8 @@ class SourcesEngine(
         override val hasPending: Boolean = true,
         override val items: List<SourcesListItem> = emptyList(),
         val dialog: SourceOptionsDialog? = null,
-        /** Whether a row that supports Latest shows its button. */
-        val showLatest: Boolean = true,
+        /** How a row that supports Latest draws its button. */
+        val latestButton: SourceLatestButtonStyle = SourceLatestButtonStyle.TEXT,
         val query: String? = null,
     ) : ProviderList {
         val isSearching get() = !query.isNullOrBlank()

@@ -36,8 +36,13 @@ class FakeMigrationFlowAdapter(
     private val onResolve: suspend (MigrationCandidate) -> ResolvedTarget? = { ResolvedTarget(it, syncedNow = true) },
     /** Runs before a manual search answers, so a test can hold one back or make it throw. */
     private val beforeCandidates: suspend (query: String) -> Unit = {},
+    /** The options the entries are offered. */
+    private val offered: Set<MigrationDataFlag> = MigrationDataFlag.entries.toSet(),
 ) : MigrationFlowAdapter {
     val migrated = mutableListOf<EntryId>()
+
+    /** The options each migration ran with. */
+    val migratedWith = mutableListOf<Set<MigrationDataFlag>>()
     val blocked = CompletableDeferred<Unit>()
 
     /** What the automatic per-row search was asked to run under. */
@@ -84,7 +89,7 @@ class FakeMigrationFlowAdapter(
         entries.firstOrNull()?.takeIf { id in storedIds }?.let(::candidateFor)
     override fun savedFlags(): Set<MigrationDataFlag> = emptySet()
     override fun persistFlags(flags: Set<MigrationDataFlag>) = Unit
-    override suspend fun applicableFlags(entries: List<MigrationEntry>): Set<MigrationDataFlag> = emptySet()
+    override suspend fun applicableFlags(entries: List<MigrationEntry>): Set<MigrationDataFlag> = offered
 
     override suspend fun migrate(
         entry: MigrationEntry,
@@ -96,6 +101,7 @@ class FakeMigrationFlowAdapter(
         if (entry.id == blockOn) blocked.await()
         if (entry.id in failFor) error("migrate failed for ${entry.id}")
         migrated += entry.id
+        migratedWith += flags
     }
 
     private fun candidateFor(entry: MigrationEntry) = MigrationCandidate(

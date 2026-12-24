@@ -30,7 +30,7 @@ permissions:
   checks: write
 
 jobs:
-  # Four jobs run side by side: the tests build the debug variant and the APK the release one, so
+  # The jobs run side by side: the tests build the debug variant and the APK the release one, so
   # they share almost no work, and one runner doing both in turn took about 21 minutes.
   checks:
     name: Checks
@@ -62,9 +62,15 @@ jobs:
       - name: Verify SQLDelight migrations
         run: ./gradlew verifySqlDelightMigration
 
+  # The tests are split over a machine per shard (TestShard.kt).
   test:
-    name: Unit tests
+    name: Unit tests ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-latest
+    strategy:
+      # Every part reports, so one failure does not hide another's.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
 
     steps:
       - name: Clone repo
@@ -79,13 +85,13 @@ jobs:
 
       # The verify flag also compares the screenshot tests against app/src/test/screenshots.
       - name: Run unit tests
-        run: ./gradlew test -Proborazzi.test.verify=true
+        run: ./gradlew test -Proborazzi.test.verify=true -PtestShard=${{ matrix.shard }}/${{ strategy.job-total }}
 
       - name: Upload screenshot diffs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: screenshot-diffs
+          name: screenshot-diffs-${{ matrix.shard }}
           path: app/build/outputs/roborazzi
           if-no-files-found: ignore
 
@@ -93,6 +99,7 @@ jobs:
         uses: mikepenz/action-junit-report@v5
         if: success() || failure()
         with:
+          check_name: Test report ${{ matrix.shard }}
           include_passed: true
           detailed_summary: true
           report_paths: '**/build/test-results/test*/TEST-*.xml'

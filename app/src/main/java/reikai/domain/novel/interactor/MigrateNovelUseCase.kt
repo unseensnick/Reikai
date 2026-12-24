@@ -12,6 +12,7 @@ import reikai.domain.chapter.isRecognizedChapterNumber
 import reikai.domain.db.Transactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
+import reikai.domain.migration.afterMigrationSwap
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelGroupCategories
 import reikai.domain.novel.NovelHistoryRepository
@@ -30,6 +31,7 @@ import reikai.domain.track.source.SourceTrackerDispatcher
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.source.NovelSourceManager
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.chapter.model.NoChaptersException
 import tachiyomi.domain.library.service.LibraryPreferences
 import kotlin.time.Clock
 
@@ -110,9 +112,11 @@ class MigrateNovelUseCase(
                 )
             }
 
+            val targetChapters = novelChapterRepository.getByNovelId(target.id)
+            if (targetChapters.isEmpty()) throw NoChaptersException()
+
             if (NovelMigrationFlag.CHAPTER in flags) {
                 val currentChapters = novelChapterRepository.getByNovelId(current.id)
-                val targetChapters = novelChapterRepository.getByNovelId(target.id)
                 val carried = computeChapterMigration(currentChapters, targetChapters)
                 // One transaction, the twin of the manga carry's repository write, and checked: a
                 // half-carried read state is exactly what the Failed row + retry exist to prevent. The
@@ -147,17 +151,6 @@ class MigrateNovelUseCase(
                 getNovelTracks.await(current.id).map { it.copy(novelId = target.id) },
             )
 
-            // Delete the old source's downloaded chapters (parity with manga's REMOVE_DOWNLOAD). The
-            // file delete is a no-op when nothing is downloaded. Downloads are never auto re-fetched
-            // onto the target: parity with manga, and a silent re-download costs metered data.
-            if (NovelMigrationFlag.REMOVE_DOWNLOAD in flags) {
-                // The whole entry, not its downloaded chapters: filtering by the disk cache misses
-                // everything still queued, which then keeps downloading into the source being left,
-                // and misses everything on disk when the cache has not warmed up yet. Awaited, unlike
-                // manga's detached delete, so a failure can fail the row.
-                novelDownloadManager.awaitDeleteNovel(current)
-            }
-
             if (NovelMigrationFlag.COVER in flags && current.hasCustomCover(coverCache)) {
                 coverCache.getCustomCoverFile(EntryId.Novel(current.id)).inputStream().use { input ->
                     coverCache.setCustomCoverToCache(EntryId.Novel(target.id), input)
@@ -183,7 +176,7 @@ class MigrateNovelUseCase(
                 // the target unconditionally, matching manga migration.
                 chapterFlags = current.chapterFlags
                 viewerFlags = current.viewerFlags
-                if (NovelMigrationFlag.NOTES in flags) notes = current.notes
+                if (NovelMigrationFlag.NOTES in flags && current.notes.isNotBlank()) notes = current.notes
             }
             transactions.run {
                 // Keep the merge consistent: the target takes the source's place in the group on a
@@ -200,12 +193,17 @@ class MigrateNovelUseCase(
                     "Migration favorite swap failed (${current.id} -> ${target.id})"
                 }
             }
-            groupCategories.fileMigrationTarget(target.id, categoryIds, novelMergeManager)
-            sourceTracker.migrated(
-                EntryId.Novel(current.id),
-                EntryId.Novel(target.id),
-                replace,
+            sourceTracker.afterMigrationSwap(
+                from = EntryId.Novel(current.id),
+                to = EntryId.Novel(target.id),
+                replace = replace,
                 carriedChapters = NovelMigrationFlag.CHAPTER in flags,
+                fileCategories = { groupCategories.fileMigrationTarget(target.id, categoryIds, novelMergeManager) },
+                // Never auto re-fetched onto the target: parity with manga, and a silent re-download costs metered
+                // data. The whole entry, not its downloaded chapters: filtering by the disk cache misses
+                // everything still queued, and everything on disk when the cache has not warmed up yet.
+                deleteDownloads = suspend { novelDownloadManager.awaitDeleteNovel(current) }
+                    .takeIf { NovelMigrationFlag.REMOVE_DOWNLOAD in flags },
             )
         } catch (e: Throwable) {
             if (e is CancellationException) throw e

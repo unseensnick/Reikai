@@ -38,6 +38,7 @@
 # - Novel repository implementations: one-line query-and-map methods (by id, by ids, as a flow) over
 #   different tables.
 app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsMangaReaderScreen.kt	app/src/main/java/reikai/presentation/recommendation/SettingsRecommendationsScreen.kt	4c95e27df5c79ab2
+app/src/main/java/eu/kanade/tachiyomi/data/backup/create/creators/MangaBackupCreator.kt	app/src/main/java/eu/kanade/tachiyomi/data/backup/create/creators/NovelBackupCreator.kt	0f725ad22a25af1c
 app/src/main/java/eu/kanade/tachiyomi/data/backup/models/BackupCustomMangaInfo.kt	app/src/main/java/eu/kanade/tachiyomi/data/backup/models/BackupCustomNovelInfo.kt	3f25b0ac5f1f9294
 app/src/main/java/eu/kanade/tachiyomi/data/backup/models/BackupManga.kt	app/src/main/java/eu/kanade/tachiyomi/data/backup/models/BackupNovel.kt	eb95fab0158a498f
 app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadStore.kt	app/src/main/java/reikai/novel/download/NovelDownloadStore.kt	165a5301275c7653
@@ -54,12 +55,12 @@ app/src/main/java/exh/eh/EHentaiUpdateWorker.kt	app/src/main/java/reikai/data/no
 app/src/main/java/exh/eh/EHentaiUpdateWorker.kt	app/src/main/java/reikai/data/track/TrackerRefreshWorker.kt	2c29e37627a0b44e
 app/src/main/java/exh/md/MangaDexSyncWorker.kt	app/src/main/java/reikai/data/novel/update/NovelUpdateWorker.kt	1730026bbb3617ab
 app/src/main/java/exh/md/MangaDexSyncWorker.kt	app/src/main/java/reikai/data/track/TrackerRefreshWorker.kt	2c29e37627a0b44e
+app/src/main/java/exh/util/MangaType.kt	app/src/main/java/reikai/util/MangaLewd.kt	64ea0f137ea77c7e
 app/src/main/java/exh/util/MangaType.kt	app/src/main/java/reikai/util/MangaLewd.kt	7c09e819292482f9
-app/src/main/java/exh/util/MangaType.kt	app/src/main/java/reikai/util/MangaLewd.kt	ab7a4a180d52c1ff
 app/src/main/java/exh/util/MangaType.kt	app/src/main/java/reikai/util/MangaLewd.kt	abfb0aee4c193079
-app/src/main/java/exh/util/MangaType.kt	app/src/main/java/reikai/util/MangaLewd.kt	f8fd4931f292a0fc
+app/src/main/java/exh/util/MangaType.kt	app/src/main/java/reikai/util/MangaLewd.kt	d8a45d731bac3777
 app/src/main/java/exh/util/MangaType.kt	app/src/main/java/reikai/util/MangaLewd.kt	f95131f6c1c7530a
-app/src/main/java/mihon/domain/migration/usecases/MigrateMangaUseCase.kt	app/src/main/java/reikai/domain/novel/interactor/MigrateNovelUseCase.kt	9ea2311ff0388e98
+app/src/main/java/mihon/domain/migration/usecases/MigrateMangaUseCase.kt	app/src/main/java/reikai/domain/novel/interactor/MigrateNovelUseCase.kt	d480dc9e0a5b2d34
 app/src/main/java/reikai/data/novel/update/NovelUpdateWorker.kt	app/src/main/java/reikai/data/track/TrackerRefreshWorker.kt	2ec218252f58acee
 app/src/main/java/reikai/domain/library/ReikaiLibraryPreferences.kt	app/src/main/java/reikai/domain/recommendation/ReikaiRecommendationPreferences.kt	09165fda2d9f7232
 app/src/main/java/reikai/domain/library/updateerror/LibraryUpdateErrorInteractors.kt	app/src/main/java/reikai/domain/novel/updateerror/NovelUpdateErrorInteractors.kt	2f49a3018a725c47
@@ -71,6 +72,7 @@ app/src/main/java/reikai/domain/novel/interactor/MigrateNovelUseCase.kt	app/src/
 app/src/main/java/reikai/domain/novel/interactor/MigrateNovelUseCase.kt	app/src/main/java/reikai/presentation/reader/NovelReaderViewModel.kt	d8aab149a550040d
 app/src/main/java/reikai/domain/novel/NovelChapterAggregation.kt	domain/src/main/java/reikai/domain/manga/ChapterAggregation.kt	e2cf44be35ccfceb
 app/src/main/java/reikai/novel/source/TachiyomiNovelSource.kt	app/src/main/java/reikai/novel/source/ireader/IReaderNovelSource.kt	29c26324d163de81
+app/src/main/java/reikai/presentation/browse/BulkFavoriteViewModel.kt	app/src/main/java/reikai/presentation/novel/browse/NovelBulkFavoriteViewModel.kt	5748b5483baf5230
 app/src/main/java/reikai/presentation/browse/catalogue/SavedSearchDialogs.kt	app/src/main/java/reikai/presentation/browse/feed/FeedDialogs.kt	09675367cbee9fc1
 app/src/main/java/reikai/presentation/details/MangaEntryAdapter.kt	app/src/main/java/reikai/presentation/details/NovelEntryAdapter.kt	1251013858540a0e
 app/src/main/java/reikai/presentation/details/MangaEntryAdapter.kt	app/src/main/java/reikai/presentation/details/NovelEntryAdapter.kt	8f17f13a0a79b2a2

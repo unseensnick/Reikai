@@ -1,0 +1,85 @@
+package eu.kanade.tachiyomi.data.backup.create
+
+import android.app.Application
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import eu.kanade.tachiyomi.BuildConfig
+import eu.kanade.tachiyomi.data.backup.BackupFileValidator
+import eu.kanade.tachiyomi.data.backup.create.creators.CategoriesBackupCreator
+import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.protobuf.ProtoBuf
+import org.junit.After
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.io.IOException
+
+/** Automatic backups keep the newest four, and a run that fails costs none of them. */
+@RunWith(RobolectricTestRunner::class)
+class AutoBackupRotationTest {
+
+    private val context = ApplicationProvider.getApplicationContext<Application>()
+    private val folder = File(context.cacheDir, "autobackup").apply {
+        deleteRecursively()
+        mkdirs()
+    }
+    private val old = (1..4).map { "${BuildConfig.APPLICATION_ID}_2020-01-0${it}_10-00.tachibk" }
+
+    @After
+    fun tearDown() {
+        folder.deleteRecursively()
+    }
+
+    private suspend fun backUp(valid: Boolean): Result<String> {
+        old.forEach { File(folder, it).writeText("backup") }
+        val creator = BackupCreator(
+            isAutoBackup = true,
+            context = context,
+            parser = ProtoBuf,
+            backupPreferences = mockk(relaxed = true),
+            mangaRepository = mockk(),
+            mergeGroupRepository = mockk(),
+            categoriesBackupCreator = mockk<CategoriesBackupCreator> {
+                coEvery { this@mockk.invoke() } returns listOf(BackupCategory("Queue"))
+            },
+            mangaBackupCreator = mockk(),
+            preferenceBackupCreator = mockk(),
+            extensionStoresBackupCreator = mockk(),
+            sourcesBackupCreator = mockk(relaxed = true),
+            backupFileValidator = mockk<BackupFileValidator> {
+                coEvery { checkReadable(any()) } answers { if (!valid) throw IOException("damaged") }
+            },
+            novelBackupCreator = mockk(relaxed = true),
+            extensionBackupCreator = mockk(relaxed = true),
+            feedBackupCreator = mockk(),
+        )
+        val options = BackupOptions(
+            libraryEntries = false,
+            appSettings = false,
+            extensionStores = false,
+            sourceSettings = false,
+            savedSearches = false,
+        )
+        return runCatching { creator.backup(Uri.fromFile(folder), options) }
+    }
+
+    @Test
+    fun `a backup that fails keeps every older one`() = runTest {
+        backUp(valid = false)
+
+        folder.list().orEmpty().sorted() shouldBe old
+    }
+
+    @Test
+    fun `a backup that works replaces the oldest one`() = runTest {
+        backUp(valid = true).getOrThrow()
+
+        folder.list().orEmpty().sorted().take(3) shouldBe old.drop(1)
+        folder.list().orEmpty().size shouldBe 4
+    }
+}

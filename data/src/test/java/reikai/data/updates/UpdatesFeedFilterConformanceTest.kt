@@ -56,6 +56,15 @@ class UpdatesFeedFilterConformanceTest {
         type.chapterIds(database, Case.NONE).contains(7L) shouldBe type.cutsOffOnFetch
     }
 
+    /** Entry 1 re-lists 600 chapters, all fetched after the six others: a row cap would show only those. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a series re-listing hundreds of chapters leaves the other series in the feed`(type: Type) = runTest {
+        type.seed(driver, type.statements + type.flood)
+
+        type.query(database, Case.NONE).takeLast(6).sorted() shouldBe Case.NONE.expected
+    }
+
     /**
      * Entry 1 is in category 1, entry 2 in category 2, entry 3 in none and entry 4 in both. Chapters, all
      * fetched and uploaded after the entry was added: 1 read, 2 started, 3 bookmarked, 4 untouched, 5 read
@@ -83,6 +92,7 @@ class UpdatesFeedFilterConformanceTest {
         val statements: List<String>,
         val uploadUnknown: String,
         val cutsOffOnFetch: Boolean,
+        val flood: String,
     ) {
         MANGA(
             listOf(
@@ -109,12 +119,15 @@ class UpdatesFeedFilterConformanceTest {
                 "user_bookmark, user_last_page_read, remote_chapter_number, remote_order, state_date_fetch, " +
                 "remote_date_upload, remote_memo) VALUES (7, 1, 'c7', 'n', NULL, 0, 0, 0, 3.0, 2, 2000, 0, '{}')",
             cutsOffOnFetch = false,
+            flood = "INSERT INTO chapter(id, manga_id, remote_url, remote_name, remote_scanlator, user_read, " +
+                "user_bookmark, user_last_page_read, remote_chapter_number, remote_order, state_date_fetch, " +
+                "remote_date_upload, remote_memo) VALUES " +
+                (100L..699L).joinToString { "($it, 1, 'c$it', 'n', NULL, 0, 0, 0, 1.0, 0, ${3000 + it}, 3000, '{}')" },
         ) {
             // The excluded-scanlator filter is manga only, so it stays off to compare like with like.
             override suspend fun query(database: Database, case: Case) = UpdatesRepositoryImpl(database)
                 .subscribeAll(
                     after = AFTER,
-                    limit = Long.MAX_VALUE,
                     unread = case.unread,
                     started = case.started,
                     bookmarked = case.bookmarked,
@@ -145,11 +158,13 @@ class UpdatesFeedFilterConformanceTest {
                 "chapter_number, source_order, date_fetch, date_upload) VALUES " +
                 "(7, 1, 'c7', 'n', 0, 0, 0, 3.0, 2, 2000, 0)",
             cutsOffOnFetch = true,
+            flood = "INSERT INTO novel_chapters(_id, novel_id, url, name, read, bookmark, last_text_progress, " +
+                "chapter_number, source_order, date_fetch, date_upload) VALUES " +
+                (100L..699L).joinToString { "($it, 1, 'c$it', 'n', 0, 0, 0, 1.0, 0, ${3000 + it}, 3000)" },
         ) {
             override suspend fun query(database: Database, case: Case) = NovelRepositoryImpl(database)
                 .getFilteredNovelUpdatesAsFlow(
                     after = AFTER,
-                    limit = Long.MAX_VALUE,
                     unread = case.unread,
                     started = case.started,
                     bookmarked = case.bookmarked,
@@ -161,7 +176,8 @@ class UpdatesFeedFilterConformanceTest {
         },
         ;
 
-        protected abstract suspend fun query(database: Database, case: Case): List<Long>
+        /** In the order the feed returns them. */
+        abstract suspend fun query(database: Database, case: Case): List<Long>
 
         suspend fun chapterIds(database: Database, case: Case) = query(database, case).sorted()
 

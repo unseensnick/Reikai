@@ -28,6 +28,7 @@ import mihon.core.archive.archiveReader
 import mihon.core.archive.epubReader
 import nl.adaptivity.xmlutil.core.AndroidXmlReader
 import nl.adaptivity.xmlutil.serialization.XML
+import reikai.storage.listFilesOrNull
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.extension
@@ -40,6 +41,7 @@ import tachiyomi.core.metadata.comicinfo.ComicInfo
 import tachiyomi.core.metadata.comicinfo.copyFromComicInfo
 import tachiyomi.core.metadata.comicinfo.getComicInfo
 import tachiyomi.core.metadata.tachiyomi.MangaDetails
+import tachiyomi.domain.chapter.model.NoChaptersException
 import tachiyomi.domain.chapter.service.ChapterRecognition
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
@@ -289,7 +291,9 @@ class LocalSource(
 
     // Chapters
     private suspend fun getChapterList(manga: SManga): List<SChapter> = withIOContext {
-        val chapters = fileSystem.getFilesInMangaDirectory(manga.url)
+        // RK: a folder that cannot be listed fails the refresh, since an empty list deletes every chapter row
+        // of the series and its read state with it
+        val chapters = listedOrFail(fileSystem.getMangaDirectory(manga.url), manga.url)
             // Only keep supported formats
             .filterNot { it.name.orEmpty().startsWith('.') }
             .filter { it.isDirectory || Archive.isSupported(it) || it.extension.equals("epub", true) }
@@ -328,6 +332,9 @@ class LocalSource(
                 c2.name.compareToCaseInsensitiveNaturalOrder(c1.name)
             }
 
+        // RK: a folder with no chapter at all fails too, rather than deleting every row
+        if (chapters.isEmpty()) throw NoChaptersException()
+
         // Copy the cover from the first chapter found if not available
         if (manga.thumbnail_url.isNullOrBlank()) {
             chapters.lastOrNull()?.let { chapter ->
@@ -358,6 +365,12 @@ class LocalSource(
             throw e
         }
     }
+
+    // RK: [dir]'s files, or a failed refresh when it is missing or its listing fails, which an empty or short
+    // list would read as chapters deleted
+    private fun listedOrFail(dir: UniFile?, path: String): List<UniFile> =
+        dir?.listFilesOrNull(context)
+            ?: throw Exception(context.stringResource(MR.strings.local_folder_unreadable, path))
 
     private fun updateCover(chapter: SChapter, manga: SManga): UniFile? {
         return try {

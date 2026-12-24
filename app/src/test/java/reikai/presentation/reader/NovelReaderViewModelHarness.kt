@@ -230,6 +230,8 @@ class NovelReaderViewModelHarness private constructor(
     /** The stored row of [url] on [sourceId], if opening it stored one. */
     suspend fun storedNovel(sourceId: String, url: String): Novel? = novelRepo.getByUrlAndSource(url, sourceId)
 
+    suspend fun chapterFlagsOf(novelId: Long): Long = novelRepo.getById(novelId)!!.chapterFlags
+
     /** Rewrites [novelId]'s stored row, as a refresh does. */
     suspend fun updateNovel(novelId: Long, block: NovelUpdate.() -> Unit) {
         novelRepo.update(NovelUpdate(novelId, block))
@@ -493,7 +495,11 @@ class NovelReaderViewModelHarness private constructor(
         diskProbeGate?.open()
         pluginLoadGate.complete(Unit)
         viewModels.clear()
-        withContext(NonCancellable) { (modelJobs + appScope.coroutineContext.job.children).joinAll() }
+        withContext(NonCancellable) {
+            modelJobs.joinAll()
+            // After the models, since a model's last held position is written onto the app scope as it ends
+            appScope.coroutineContext.job.children.toList().joinAll()
+        }
         driver.close()
         unmockkStatic(SystemClock::class)
     }

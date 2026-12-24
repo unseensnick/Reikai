@@ -1,6 +1,8 @@
 package tachiyomi.data.source
 
+import androidx.paging.PagingConfig
 import androidx.paging.PagingSource
+import androidx.paging.PagingState
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.SManga
@@ -50,6 +52,16 @@ class SourcePagingSourceTest {
         pager.load(refresh())
 
         (pager.load(append(2)) as PagingSource.LoadResult.Page).nextKey shouldBe 3L
+    }
+
+    // Coming back from the WebView refreshes the list, which used to start it at the page after the one on screen.
+    @Test
+    fun `a refresh starts the catalogue again at its first page`() = runTest {
+        val pager = pager(MangasPage(listOf(manga("a")), hasNextPage = true))
+        val shown = pager.load(PagingSource.LoadParams.Refresh(null, 20, false)) as PagingSource.LoadResult.Page
+
+        shown.nextKey shouldBe 2L
+        pager.getRefreshKey(PagingState(listOf(shown), 0, PagingConfig(20), 0)) shouldBe null
     }
 
     private fun pager(vararg pages: MangasPage): SourcePopularPagingSource {

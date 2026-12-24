@@ -755,13 +755,14 @@ class MangaViewModel(
     // RK --> the heart's confirmed remove. Which entries leave is the details removal rule novels share
     //        (DetailsRemoval); the downloads prompt sees exactly those.
     fun removeFromLibrary(mangaIds: List<Long>) {
-        viewModelScope.launchIO {
+        // On the app scope from the confirm on, the re-check included: the removal is several writes, and a page
+        // closed before or between them leaves the entry in the library or a member half removed. Only the
+        // downloads prompt needs the page.
+        appScope.launchIO {
             // A confirm left open while the entry left the library elsewhere does nothing.
             val targets = mangaIds.map { getMangaAndChapters.awaitManga(it) }.filter { it.favorite }
             if (targets.isEmpty()) return@launchIO
-            // On the app scope: the removal is several writes, and a page closed between them leaves a member
-            // half removed. Only the downloads prompt needs the page.
-            appScope.launch { removeNow(targets) }
+            removeNow(targets)
         }
     }
 
@@ -909,7 +910,8 @@ class MangaViewModel(
     }
 
     fun setFetchInterval(manga: Manga, interval: Int) {
-        viewModelScope.launch {
+        appScope.launch {
+            // RK: outlives a details screen closed right after the dialog
             updateManga.awaitUpdateFetchInterval(
                 // Custom intervals are negative
                 manga.copy(fetchInterval = -interval),
@@ -1533,7 +1535,8 @@ class MangaViewModel(
      * @param chapters the list of chapters to bookmark.
      */
     fun bookmarkChapters(chapters: List<Chapter>, bookmarked: Boolean) {
-        viewModelScope.launchIO {
+        appScope.launchIO {
+            // RK: outlives a details screen closed right after the tap
             // RK: bookmark the matching chapter in every grouped source too
             expandToGroup(chapters)
                 .filterNot { it.bookmark == bookmarked }
@@ -1595,7 +1598,7 @@ class MangaViewModel(
             TriState.ENABLED_IS -> Manga.CHAPTER_SHOW_UNREAD
             TriState.ENABLED_NOT -> Manga.CHAPTER_SHOW_READ
         }
-        changeChapterSettings(manga) { setMangaChapterFlags.awaitSetUnreadFilter(manga, flag) } // RK
+        changeChapterSettings(manga) { setMangaChapterFlags.awaitSetUnreadFilter(it, flag) } // RK
     }
 
     /**
@@ -1611,7 +1614,7 @@ class MangaViewModel(
             TriState.ENABLED_NOT -> Manga.CHAPTER_SHOW_NOT_DOWNLOADED
         }
 
-        changeChapterSettings(manga) { setMangaChapterFlags.awaitSetDownloadedFilter(manga, flag) } // RK
+        changeChapterSettings(manga) { setMangaChapterFlags.awaitSetDownloadedFilter(it, flag) } // RK
     }
 
     /**
@@ -1627,7 +1630,7 @@ class MangaViewModel(
             TriState.ENABLED_NOT -> Manga.CHAPTER_SHOW_NOT_BOOKMARKED
         }
 
-        changeChapterSettings(manga) { setMangaChapterFlags.awaitSetBookmarkFilter(manga, flag) } // RK
+        changeChapterSettings(manga) { setMangaChapterFlags.awaitSetBookmarkFilter(it, flag) } // RK
     }
 
     /**
@@ -1637,7 +1640,7 @@ class MangaViewModel(
     fun setDisplayMode(mode: Long) {
         val manga = successState?.manga ?: return
 
-        changeChapterSettings(manga) { setMangaChapterFlags.awaitSetDisplayMode(manga, mode) } // RK
+        changeChapterSettings(manga) { setMangaChapterFlags.awaitSetDisplayMode(it, mode) } // RK
     }
 
     /**
@@ -1647,7 +1650,7 @@ class MangaViewModel(
     fun setSorting(sort: Long) {
         val manga = successState?.manga ?: return
 
-        changeChapterSettings(manga) { setMangaChapterFlags.awaitSetSortingModeOrFlipOrder(manga, sort) } // RK
+        changeChapterSettings(manga) { setMangaChapterFlags.awaitSetSortingModeOrFlipOrder(it, sort) } // RK
     }
 
     fun setCurrentSettingsAsDefault(applyToExisting: Boolean) {
@@ -1665,12 +1668,12 @@ class MangaViewModel(
 
     fun resetToDefaultSettings() {
         val manga = successState?.manga ?: return
-        changeChapterSettings(manga) { setMangaDefaultChapterFlags.await(manga) } // RK
+        changeChapterSettings(manga) { setMangaDefaultChapterFlags.await(it) } // RK
     }
 
-    // RK --> a merged series shares one chapter setting, so [change] writes the opened manga from the
+    // RK --> a merged series shares one chapter setting, so [change] writes the opened manga, read fresh, from the
     // setting it shows, the settings owner's, and every other member takes the result (GroupChapterSettings)
-    private fun changeChapterSettings(manga: Manga, change: suspend () -> Unit) {
+    private fun changeChapterSettings(manga: Manga, change: suspend (Manga) -> Unit) {
         appScope.launch {
             chapterSettings.change(manga.id, mergeGroup.relatedIds.asList(), change)
         }

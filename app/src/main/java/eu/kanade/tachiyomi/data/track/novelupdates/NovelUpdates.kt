@@ -306,8 +306,10 @@ class NovelUpdates(id: Long) :
 
     suspend fun readingLists(): List<Pair<String, String>> = signedInAccount().lists
 
-    private fun NovelUpdatesSeries.toTrackSearch(): TrackSearch = TrackSearch.create(this@NovelUpdates.id).also {
-        it.remote_id = id?.toLongOrNull() ?: 0L
+    internal fun NovelUpdatesSeries.toTrackSearch(): TrackSearch = TrackSearch.create(this@NovelUpdates.id).also {
+        // The search tells its rows apart by this alone, so one without an id gets its own below zero, which
+        // bind resolves as it does a zero
+        it.remote_id = id?.toLongOrNull() ?: (-1L - (seriesUrl.hashCode().toLong() and Int.MAX_VALUE.toLong()))
         it.title = title
         it.cover_url = coverUrl
         it.summary = summary

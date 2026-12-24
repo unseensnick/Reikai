@@ -104,7 +104,7 @@ class NovelRestorer(
             val update = novelFetchInterval(stored, { chapters }, currentFetchWindow, timeZone, now).apply {
                 nextUpdate = restoredNextUpdate(restored.nextUpdate, nextUpdate, currentFetchWindow)
             }
-            novelRepository.update(update)
+            check(novelRepository.update(update)) { "Failed to update novel ${novel.url}" }
         }
         restoreCategoryMembership(novelId, backupNovel.categories, backupCategories)
         restoreTracks(novelId, backupNovel.tracking)
@@ -136,6 +136,7 @@ class NovelRestorer(
             status = details.status,
             thumbnailUrl = details.thumbnailUrl,
             updateStrategy = details.updateStrategy,
+            totalPages = details.totalPages,
             initialized = dbNovel.initialized || novel.initialized,
             nextUpdate = dbNovel.nextUpdate ?: novel.nextUpdate,
         )

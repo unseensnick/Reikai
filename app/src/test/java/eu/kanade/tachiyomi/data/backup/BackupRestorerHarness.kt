@@ -13,6 +13,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.serialization.protobuf.ProtoBuf
 import reikai.data.backup.ApprovedRepos
+import reikai.data.backup.RestoreExtensionInstaller
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.merge.AlignGroupCategories
@@ -21,6 +22,7 @@ import reikai.novel.source.NovelSourceManager
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.source.repository.StubSourceRepository
 import tachiyomi.domain.source.service.SourceManager
+import java.io.File
 
 /** Runs the real [BackupRestorer] over [backup] encoded as a file, every collaborator relaxed but those passed. */
 suspend fun restoreEncoded(
@@ -33,11 +35,43 @@ suspend fun restoreEncoded(
     stubSourceRepository: StubSourceRepository = mockk(relaxed = true),
     novelSourceManager: NovelSourceManager = mockk(relaxed = true),
     alignGroupCategories: AlignGroupCategories = mockk(relaxed = true),
+    restoreExtensionInstaller: RestoreExtensionInstaller = mockk(relaxed = true),
+    trusted: ApprovedRepos = ApprovedRepos(),
+) = restoreFile(
+    ProtoBuf.encodeToByteArray(Backup.serializer(), backup),
+    options,
+    categoriesRestorer,
+    mangaRestorer,
+    novelRestorer,
+    sourceManager,
+    stubSourceRepository,
+    novelSourceManager,
+    alignGroupCategories,
+    restoreExtensionInstaller = restoreExtensionInstaller,
+    trusted = trusted,
+)
+
+/** [restoreEncoded] over a [file] already encoded, for one no [Backup] would encode to. */
+suspend fun restoreFile(
+    file: ByteArray,
+    options: RestoreOptions,
+    categoriesRestorer: CategoriesRestorer = mockk(relaxed = true),
+    mangaRestorer: MangaRestorer = mockk(relaxed = true),
+    novelRestorer: NovelRestorer = mockk(relaxed = true),
+    sourceManager: SourceManager = mockk(relaxed = true),
+    stubSourceRepository: StubSourceRepository = mockk(relaxed = true),
+    novelSourceManager: NovelSourceManager = mockk(relaxed = true),
+    alignGroupCategories: AlignGroupCategories = mockk(relaxed = true),
+    // Where the restore writes its error log; a test whose restore records an error passes a temporary folder.
+    cacheDir: File? = null,
+    restoreExtensionInstaller: RestoreExtensionInstaller = mockk(relaxed = true),
+    trusted: ApprovedRepos = ApprovedRepos(),
 ) {
     val uri = mockk<Uri>()
     val context = mockk<Context>(relaxed = true) {
+        if (cacheDir != null) every { externalCacheDir } returns cacheDir
         every { contentResolver.openInputStream(uri) } answers {
-            ProtoBuf.encodeToByteArray(Backup.serializer(), backup).inputStream()
+            file.inputStream()
         }
     }
     BackupRestorer(
@@ -47,7 +81,6 @@ suspend fun restoreEncoded(
         downloadCache = mockk(relaxed = true),
         categoriesRestorer = categoriesRestorer,
         preferenceRestorer = mockk(relaxed = true),
-        extensionStoreRestorer = mockk(relaxed = true),
         mangaRestorer = mangaRestorer,
         parser = ProtoBuf,
         sourceManager = sourceManager,
@@ -66,7 +99,7 @@ suspend fun restoreEncoded(
         transactions = PassThroughTransactions,
         reikaiLibraryPreferences = ReikaiLibraryPreferences(InMemoryPreferenceStore()),
         alignGroupCategories = alignGroupCategories,
-        restoreExtensionInstaller = mockk(relaxed = true),
+        restoreExtensionInstaller = restoreExtensionInstaller,
         restoreInstallSources = mockk(relaxed = true),
-    ).restore(uri, options, ApprovedRepos())
+    ).restore(uri, options, trusted)
 }

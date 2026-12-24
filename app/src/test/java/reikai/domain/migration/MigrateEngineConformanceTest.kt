@@ -49,6 +49,7 @@ import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.chapter.model.NoChaptersException
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.UpsertHistory
@@ -108,6 +109,22 @@ class MigrateEngineConformanceTest {
         outcome.error.shouldBeInstanceOf<Injected>()
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a target with no chapters fails the row and keeps the original and its downloads`(
+        engine: MigrateEngine,
+    ) = runTest {
+        val outcome = engine.migrate(
+            Setup(targetChapters = emptyList()),
+            replace = true,
+            flags = setOf(Flag.REMOVE_DOWNLOAD),
+        )
+
+        outcome.error.shouldBeInstanceOf<NoChaptersException>()
+        outcome.swap shouldBe null
+        outcome.downloadsDeleted shouldBe emptyList()
+    }
+
     // The favorite swap
 
     @ParameterizedTest(name = "{0}")
@@ -137,8 +154,11 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
-    fun `a failed favorite swap fails the row`(engine: MigrateEngine) = runTest {
-        engine.migrate(Setup(swapFails = true), replace = true).error.shouldBeInstanceOf<IllegalStateException>()
+    fun `a failed favorite swap fails the row and keeps the original downloads`(engine: MigrateEngine) = runTest {
+        val outcome = engine.migrate(Setup(swapFails = true), replace = true, flags = setOf(Flag.REMOVE_DOWNLOAD))
+
+        outcome.error.shouldBeInstanceOf<IllegalStateException>()
+        outcome.downloadsDeleted shouldBe emptyList()
     }
 
     @ParameterizedTest(name = "{0}")
@@ -155,6 +175,14 @@ class MigrateEngineConformanceTest {
         val outcome = engine.migrate(Setup(notes = "my note"), replace = false, flags = setOf(Flag.NOTES))
 
         outcome.targetSwap?.notes shouldBe "my note"
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a blank source note leaves the target note alone even with the notes flag`(engine: MigrateEngine) = runTest {
+        val outcome = engine.migrate(Setup(notes = " \t"), replace = true, flags = setOf(Flag.NOTES))
+
+        checkNotNull(outcome.targetSwap).notes shouldBe null
     }
 
     @ParameterizedTest(name = "{0}")
@@ -473,6 +501,20 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
+    fun `a step that fails after the swap does not fail the row`(engine: MigrateEngine) = runTest {
+        val setup = Setup(
+            group = longArrayOf(SOURCE),
+            categories = mapOf(SOURCE to listOf(5L)),
+            categoryWriteFails = true,
+        )
+
+        engine.migrate(setup, replace = true, flags = setOf(Flag.CATEGORY, Flag.REMOVE_DOWNLOAD)).let {
+            it.error to it.downloadsDeleted
+        } shouldBe (null to listOf(SOURCE))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
     fun `a failed swap tells the source tracker nothing`(engine: MigrateEngine) = runTest {
         engine.migrate(Setup(swapFails = true), replace = true).sourceTrackerCalls shouldBe emptyList()
     }
@@ -506,7 +548,7 @@ data class Hist(val chapterId: Long, val readAt: Long, val duration: Long)
 /** What the stored world looks like before the migration, and which write to break. */
 data class Setup(
     val sourceChapters: List<Ch> = emptyList(),
-    val targetChapters: List<Ch> = emptyList(),
+    val targetChapters: List<Ch> = listOf(Ch(10, 1.0)),
     /** Stored history rows, on either entry's chapters. */
     val history: List<Hist> = emptyList(),
     val group: LongArray = longArrayOf(),
@@ -524,6 +566,7 @@ data class Setup(
     val sourceUninstalled: Boolean = false,
     val carryWriteFails: Boolean = false,
     val swapFails: Boolean = false,
+    val categoryWriteFails: Boolean = false,
 )
 
 /** The manga source id no installed extension answers for, used by [Setup.sourceUninstalled]. */
@@ -806,7 +849,10 @@ class MangaEngine : MigrateEngine {
                 coEvery { await(any<Long>()) } answers { setup.categories[firstArg()].orEmpty().map(::category) }
             },
             setMangaCategories = mockk {
-                coEvery { await(any(), any()) } answers { rec.categoryWrites[firstArg()] = secondArg() }
+                coEvery { await(any(), any()) } answers {
+                    if (setup.categoryWriteFails) throw Injected()
+                    rec.categoryWrites[firstArg()] = secondArg()
+                }
             },
             getTracks = getTracks,
             upsertTrack = upsertTrack,
@@ -983,7 +1029,10 @@ class NovelEngine : MigrateEngine {
                 coEvery { awaitByNovelId(any()) } answers { setup.categories[firstArg()].orEmpty().map(::category) }
             },
             setNovelCategories = mockk {
-                coEvery { await(any(), any()) } answers { rec.categoryWrites[firstArg()!!] = secondArg() }
+                coEvery { await(any(), any()) } answers {
+                    if (setup.categoryWriteFails) throw Injected()
+                    rec.categoryWrites[firstArg()!!] = secondArg()
+                }
             },
             novelMergeManager = merge,
             novelDownloadManagerProvider = { downloadManager },
