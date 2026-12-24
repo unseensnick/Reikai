@@ -13,6 +13,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.serialization.protobuf.ProtoBuf
 import reikai.data.backup.ApprovedRepos
+import reikai.data.backup.RestoreExtensionInstaller
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.merge.AlignGroupCategories
@@ -34,6 +35,8 @@ suspend fun restoreEncoded(
     stubSourceRepository: StubSourceRepository = mockk(relaxed = true),
     novelSourceManager: NovelSourceManager = mockk(relaxed = true),
     alignGroupCategories: AlignGroupCategories = mockk(relaxed = true),
+    restoreExtensionInstaller: RestoreExtensionInstaller = mockk(relaxed = true),
+    trusted: ApprovedRepos = ApprovedRepos(),
 ) = restoreFile(
     ProtoBuf.encodeToByteArray(Backup.serializer(), backup),
     options,
@@ -44,6 +47,8 @@ suspend fun restoreEncoded(
     stubSourceRepository,
     novelSourceManager,
     alignGroupCategories,
+    restoreExtensionInstaller = restoreExtensionInstaller,
+    trusted = trusted,
 )
 
 /** [restoreEncoded] over a [file] already encoded, for one no [Backup] would encode to. */
@@ -59,6 +64,8 @@ suspend fun restoreFile(
     alignGroupCategories: AlignGroupCategories = mockk(relaxed = true),
     // Where the restore writes its error log; a test whose restore records an error passes a temporary folder.
     cacheDir: File? = null,
+    restoreExtensionInstaller: RestoreExtensionInstaller = mockk(relaxed = true),
+    trusted: ApprovedRepos = ApprovedRepos(),
 ) {
     val uri = mockk<Uri>()
     val context = mockk<Context>(relaxed = true) {
@@ -92,7 +99,7 @@ suspend fun restoreFile(
         transactions = PassThroughTransactions,
         reikaiLibraryPreferences = ReikaiLibraryPreferences(InMemoryPreferenceStore()),
         alignGroupCategories = alignGroupCategories,
-        restoreExtensionInstaller = mockk(relaxed = true),
+        restoreExtensionInstaller = restoreExtensionInstaller,
         restoreInstallSources = mockk(relaxed = true),
-    ).restore(uri, options, ApprovedRepos())
+    ).restore(uri, options, trusted)
 }
