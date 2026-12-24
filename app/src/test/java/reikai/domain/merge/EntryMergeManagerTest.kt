@@ -178,12 +178,12 @@ class EntryMergeManagerTest {
     fun `handOutTrackersBeforeRemoval hands each group its members once`(type: ContentType) = runTest {
         // Two members of one group are being removed together; the hand-out is per group, not per entry.
         val repo = mockk<MergeGroupRepository>(relaxed = true) {
-            coEvery { getGroupId(type, 1L) } returns 7L
-            coEvery { getGroupId(type, 2L) } returns 7L
+            // Read once for the whole removal, so a big one does not ask about each entry.
+            coEvery { getAllMemberships(type) } returns mapOf(1L to 7L, 2L to 7L, 3L to 7L, 4L to 8L)
             coEvery { getFavoriteMembers(type, 7L) } returns listOf(1L, 2L, 3L)
         }
 
-        manager(type, repo).handOutTrackersBeforeRemoval(listOf(1L, 2L))
+        manager(type, repo).handOutTrackersBeforeRemoval(listOf(1L, 2L, 9L))
 
         dissolved shouldContainExactly listOf(listOf(1L, 2L, 3L))
     }

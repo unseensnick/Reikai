@@ -243,10 +243,8 @@ open class EntryMergeManager(
      * switch hides a group but keeps its one shared binding, which a member leaving would take with it.
      */
     suspend fun handOutTrackersBeforeRemoval(entryIds: List<Long>) {
-        val handled = HashSet<Long>()
-        entryIds.distinct().forEach { id ->
-            val groupId = repository.getGroupId(contentType, id) ?: return@forEach
-            if (!handled.add(groupId)) return@forEach
+        val groupIds = repository.getAllMemberships(contentType)
+        entryIds.mapNotNullTo(LinkedHashSet()) { groupIds[it] }.forEach { groupId ->
             onBeforeDissolve(repository.getFavoriteMembers(contentType, groupId))
         }
     }
