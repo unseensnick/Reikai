@@ -80,7 +80,12 @@ class TranslationStorage(
      * Whether Translate again, Delete translation or a local move reached [chapter] after the plan that took [stamp],
      * so nothing it is answered is kept: a run of it stops, pays for nothing more, and is planned anew.
      */
-    fun isEnded(chapter: TranslatedChapter, stamp: Long) = stamp <= forgottenAt(chapter)
+    fun isEnded(chapter: TranslatedChapter, stamp: Long) = (stamp <= forgottenAt(chapter)).also { ended ->
+        if (ended) renewing.computeIfPresent(chapter.key) { _, _ -> true }
+    }
+
+    // The chapters whose Translate again mark is being written, each with whether a run was told meanwhile that it is over
+    private val renewing = ConcurrentHashMap<ChapterKey, Boolean>()
 
     // Stamped before the work it ends is stopped or deleted, so a run that begins meanwhile already asks for nothing; a
     // plan waits for the lock to take its own, later stamp, so it reads what the work left
@@ -104,16 +109,27 @@ class TranslationStorage(
      * same lock. Nothing is deleted, not even a finished mark: the database marks each chapter in [to], one transaction
      * however many, and until it finishes whole into [to] or is deleted its runs count only what it was answered since
      * (by id, [renewal]) and answers any chapter paid for since, so it asks anew for every line and page, while what it
-     * held before stays shown ([previous]) until each new answer replaces it. A restart keeps the mark. Where the mark
-     * cannot be written (a full phone) it throws, and the runs go on.
+     * held before stays shown ([previous]) until each new answer replaces it. Where the mark cannot be written (a full
+     * phone) it throws and the runs go on, but for the chapters handed to [cutShort], told meanwhile they were over.
      */
-    suspend fun renew(chapters: List<TranslatedChapter>, to: String, stop: () -> Unit) = writing.withLock {
+    suspend fun renew(
+        chapters: List<TranslatedChapter>,
+        to: String,
+        cutShort: (Set<ChapterKey>) -> Unit = {},
+        stop: () -> Unit,
+    ) = writing.withLock {
         val keys = chapters.map { it.key }
         val before = keys.associateWith { forgotten[it] }
+        keys.forEach { renewing[it] = false }
         // Ended before the mark is written, or a run would find nothing kept under it and pay for all of it again
         end(keys)
-        runCatching { cache.renew(chapters.map { it.renewedIn(to) }, System.currentTimeMillis()) }.onFailure { e ->
+        val renewed = runCatching { cache.renew(chapters.map { it.renewedIn(to) }, System.currentTimeMillis()) }
+        if (renewed.isFailure) {
             before.forEach { (key, at) -> if (at == null) forgotten -= key else forgotten[key] = at }
+        }
+        val told = keys.filterTo(HashSet()) { renewing.remove(it) == true }
+        renewed.onFailure { e ->
+            cutShort(told)
             throw e
         }
         stop()

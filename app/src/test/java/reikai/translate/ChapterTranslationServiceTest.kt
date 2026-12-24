@@ -158,8 +158,13 @@ class ChapterTranslationServiceTest {
     private val cache = object : TranslationCacheRepository by rows {
         var failing = false
 
-        override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) =
+        // Run as a mark is written, as a run checks whether it goes on
+        var renewing: () -> Unit = {}
+
+        override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) {
+            renewing()
             if (failing) error("disk") else rows.renew(chapters, at)
+        }
 
         override suspend fun forget(keys: Collection<String>, chapters: Collection<CachedChapter>) =
             if (failing) error("disk") else rows.forget(keys, chapters)
@@ -688,6 +693,28 @@ class ChapterTranslationServiceTest {
 
         thrown?.message shouldBe "disk"
         replans shouldBe listOf(Replan.Ended(setOf(ChapterKey(StoredType.NOVELS, chapter.id)))).filter { again }
+    }
+
+    // Told it was over while the mark was being written, the run is not taken up again by itself
+    @ParameterizedTest(name = "asked while the mark is written {0}, the mark written {1}: planned again {2} times")
+    @CsvSource("true, false, 1", "false, false, 0", "true, true, 1")
+    fun `a chapter whose run ends as Translate again fails is planned again`(
+        asked: Boolean,
+        written: Boolean,
+        times: Int,
+    ) = runTest {
+        val service = service()
+        val replans = mutableListOf<Replan>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { service.replans.toList(replans) }
+        val (running, beside) = translatedChapter(novel, chapter).let { it to it.copy(chapterId = 77) }
+        val stamp = storage.planStamp()
+        cache.failing = !written
+        cache.renewing = { if (asked) storage.isEnded(running, stamp) shouldBe true }
+
+        val _ = runCatching { service.renew(if (written) listOf(running) else listOf(running, beside)) }
+
+        replans shouldBe List(times) { Replan.Ended(setOf(running.key)) }
+        storage.isEnded(running, stamp) shouldBe written
     }
 
     // A reader replanning on the change writes anew, so the old files must be gone by then

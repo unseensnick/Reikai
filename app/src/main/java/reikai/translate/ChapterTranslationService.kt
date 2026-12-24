@@ -130,8 +130,13 @@ class ChapterTranslationService(
     suspend fun renew(chapters: List<TranslatedChapter>) {
         if (chapters.isEmpty()) return
         val reach = Reach(chapters)
-        // One that could not be marked stopped no run, so no reader draws its pages again for it
-        storage.renew(chapters, planning.target()) { stop(reach) }
+        // Of the chapters that could not be marked, only those whose run was cut short meanwhile are planned again
+        var cutShort = emptySet<ChapterKey>()
+        try {
+            storage.renew(chapters, planning.target(), { cutShort = it }) { stop(reach) }
+        } finally {
+            if (cutShort.isNotEmpty()) ended.emit(cutShort)
+        }
         announce(reach)
     }
 

@@ -235,7 +235,7 @@ class ChapterTranslatorTest {
         if (verb == "Delete") {
             val _ = storage.forget(listOf(chapter), stop = stop)
         } else {
-            storage.renew(listOf(chapter), "en", stop)
+            storage.renew(listOf(chapter), "en", stop = stop)
         }
         val next = spec().stamped(storage.planStamp())
 

@@ -575,7 +575,7 @@ class TranslationRunTest {
                 if (verb == "Delete") {
                     val _ = storage.forget(listOf(chapter), stop = stop)
                 } else {
-                    storage.renew(listOf(chapter), "en", stop)
+                    storage.renew(listOf(chapter), "en", stop = stop)
                 }
             }
             runCurrent()
@@ -627,7 +627,7 @@ class TranslationRunTest {
             "Delete" -> {
                 val _ = storage.forget(listOf(chapter), stop = stop)
             }
-            "Translate again" -> storage.renew(listOf(chapter), "en", stop)
+            "Translate again" -> storage.renew(listOf(chapter), "en", stop = stop)
         }
         val next = Subject(listOf("a"), stamp = storage.planStamp())
         val fresh = async { runs.run(next, always) }

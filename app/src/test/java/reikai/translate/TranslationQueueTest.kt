@@ -1108,7 +1108,7 @@ class TranslationQueueTest {
                 queue.dequeue(listOf(chapter.key))
                 val _ = counted.storage.forget(listOf(chapter), stop = stop)
             } else {
-                counted.storage.renew(listOf(chapter), "en", stop)
+                counted.storage.renew(listOf(chapter), "en", stop = stop)
             }
             tap()
             planning.complete(Unit)
