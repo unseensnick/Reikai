@@ -29,13 +29,18 @@ class NovelTrackUpdaterTest {
         coEvery { update(any(), any()) } answers { firstArg() }
     }
 
+    private var stored: NovelTrack? = null
     private val inserted = mutableListOf<NovelTrack>()
     private val repository = mockk<NovelTrackRepository> {
         coEvery { upsert(any()) } answers { inserted.add(firstArg<NovelTrack>()) }
     }
 
     // Only reached to toast a remote failure, which none of these cases takes.
-    private val updater = NovelTrackUpdater(UpsertNovelTrack(repository), mockk(relaxed = true))
+    private val updater = NovelTrackUpdater(
+        UpsertNovelTrack(repository),
+        mockk { coEvery { awaitOne(any()) } answers { stored } },
+        mockk(relaxed = true),
+    )
 
     private fun dbTrack(lastRead: Double = 0.0, total: Long = 0, status: Long = 0): DbTrack =
         TrackImpl().also {
@@ -46,6 +51,7 @@ class NovelTrackUpdaterTest {
             it.last_chapter_read = lastRead
             it.total_chapters = total
             it.status = status
+            stored = it.toNovelTrack(idRequired = true)
         }
 
     @Test

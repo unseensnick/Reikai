@@ -189,7 +189,7 @@ class NovelChapterFinishTest {
         val store = mockk<NovelDelayedTrackingStore>(relaxed = true)
         val refusing = TrackNovelChapter(
             getNovelTracks = mockk {
-                coEvery { groupIds(any()) } answers { listOf(firstArg()) }
+                coEvery { awaitOne(any()) } returns novelTrack()
                 coEvery { awaitGroup(2L) } returns listOf(novelTrack())
             },
             trackerManager = refusingTracker(),

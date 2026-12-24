@@ -192,8 +192,7 @@ class TrackedChapterNumberConformanceTest {
                 val chapter = ChapterRepositoryImpl(t.database).getChapterById(chapterId)!!
                 val _ = TrackChapter(
                     getTracks = mockk {
-                        coEvery { groupIds(any()) } answers { listOf(firstArg()) }
-
+                        coEvery { awaitOne(any()) } returns mangaTrack(chapter.mangaId)
                         coEvery { await(chapter.mangaId) } returns listOf(mangaTrack(chapter.mangaId))
                     },
                     trackerManager = refusingTracker(),
@@ -246,8 +245,7 @@ class TrackedChapterNumberConformanceTest {
                 val chapter = NovelChapterRepositoryImpl(t.database).getById(chapterId)!!
                 val _ = TrackNovelChapter(
                     getNovelTracks = mockk {
-                        coEvery { groupIds(any()) } answers { listOf(firstArg()) }
-
+                        coEvery { awaitOne(any()) } returns novelTrack(chapter.novelId)
                         coEvery { awaitGroup(chapter.novelId) } returns listOf(novelTrack(chapter.novelId))
                     },
                     trackerManager = refusingTracker(),

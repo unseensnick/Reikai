@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * One run of a delayed-tracking job: a queued id whose track is gone leaves the queue, the rest are
- * pushed with their queued chapter, and the work retries while anything is left. A push that lands
+ * pushed, and the work retries while anything is left. A push that lands
  * takes its own item off the queue, so [push] never removes, and a row [trackOf] fails to read stays
  * queued. Both the manga and the novel job run this over their own queue file.
  */
@@ -27,7 +27,7 @@ suspend fun <T : Any> drainDelayedTracking(
     items: () -> List<DelayedTrackingItem>,
     remove: (trackId: Long) -> Unit,
     trackOf: suspend (trackId: Long) -> T?,
-    push: suspend (track: T, lastChapterRead: Double) -> Unit,
+    push: suspend (track: T) -> Unit,
 ): ListenableWorker.Result {
     if (runAttemptCount > 3) {
         return ListenableWorker.Result.failure()
@@ -48,11 +48,10 @@ suspend fun <T : Any> drainDelayedTracking(
                 remove(item.trackId)
                 return@forEach
             }
-            val lastChapterRead = item.lastChapterRead.toDouble()
             logcat(LogPriority.DEBUG) {
-                "Updating delayed track item: ${item.trackId}, last chapter read: $lastChapterRead"
+                "Updating delayed track item: ${item.trackId}, last chapter read: ${item.lastChapterRead}"
             }
-            push(track, lastChapterRead)
+            push(track)
         }
     }
 

@@ -1,6 +1,6 @@
 # Merge 0.5.2 into 0.6.0
 
-Status: stage 1 is merged on its own branch and checked, waiting to be moved onto `feat/0.6.0`; the record is at the end. Stage 2 has not started. The plan below was written from git objects only (`feat/0.6.0` at `3cec9af378`, `origin/main` at `8d961eaf06`, merge base `4c0361327a`).
+Status: stage 1 is merged on its own branch and checked, waiting to be moved onto `feat/0.6.0`; the record is at the end. Stage 2 is under way on `fix/audit-stage-2`. The plan below was written from git objects only (`feat/0.6.0` at `3cec9af378`, `origin/main` at `8d961eaf06`, merge base `4c0361327a`).
 
 ## What holds and what changes from the original brief
 
@@ -182,3 +182,24 @@ Not tested on the phone:
 - A migration that carries only a glossary: a local series cannot be a target, so it would have to ask a real source. Tests cover it for both types.
 - Trackers signed in, installed plugins, and reinstalling missing extensions, since the app was offline.
 - Statistics before and after on the larger library; on the smaller one every number both versions show matched.
+
+## Stage 2: the tracker rule's design
+
+Today one lock per merge group covers the pushes and refreshes. It is taken on a row read before waiting, manual edits and the unread push ignore it, and turning sharing off changes its key while a refresh is in flight.
+
+**The rule.** Every write of a tracker row that starts from its stored state goes through one helper: take the lock of the tracker and the remote entry, read the row again, act on that row, save it, release.
+
+1. **Key.** Tracker id plus remote id, or the address when the remote id is 0 (Komga and Kavita are known by address). Merging, unmerging and the sharing switch cannot change it. NovelUpdates and Kitsu can replace a row's remote id during a refresh, so the helper compares the key again after reading the row, and starts over on the new key if it moved.
+2. **A row gone while waiting is left alone.** The save is an upsert, so writing would bind the tracker again.
+3. **The "is it behind" check moves inside the lock**, on the row just read, for the push and the retry.
+4. **Edits change the row just read**, not the copy the sheet holds, so an edit keeps what a refresh stored and a refresh cannot undo an edit.
+5. **The lock is not re-entrant, so it stays narrow.** `pushTrackEdit` takes it itself. A bind calls `setRemoteLastChapterRead` and `setRemoteStartDate` with a row that has no id yet, so there is nothing to read again and its own copy is used, as today. Nothing holding the lock calls a bind, an edit or another push; `SyncChapterProgressWithTrack` runs inside a refresh and takes no lock.
+6. **The unread push takes it too**, and moves the site back from the row just read.
+7. **Waiting progress is cleared only up to what was stored.** A push of 10 leaves a waiting 12. The retry reads the waiting value under the lock, so one another push already sent is not sent again, and one the row has caught up with is cleared, where today it stays and retries for nothing. Compared as the store holds them, in single precision.
+8. **Locks are dropped after the last waiter**, so a refresh of a large library keeps none.
+
+**A lower push where rereads are followed** (NovelUpdates with "Never move backwards" off). The setting means the site shows the last chapter read, and today a push that lands clears anything waiting. That stays: the later read replaces the waiting one. For every other tracker, point 7 applies.
+
+**Left for the owner, today's behaviour kept.** A waiting 12 still goes out after a lower chapter is set by hand in the tracking sheet, or after chapters are marked unread. Options: keep it; or let an explicit edit or unread drop the waiting progress above it. Recommended: the second, since the user's own choice is newer than the queued one.
+
+Tests, on both content types: an edit during a slow refresh in both orders, a lower push keeping a higher waiting one, a retry after a push that already covered it, a caught-up waiting value cleared, sharing turned off during a refresh, the caller having the higher id of a group, a binding removed while waiting, an unread push during a refresh, and no lock left over.

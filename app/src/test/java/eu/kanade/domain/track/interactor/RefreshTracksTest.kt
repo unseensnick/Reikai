@@ -38,6 +38,7 @@ class RefreshTracksTest {
         getTracks = mockk<GetTracks> {
             coEvery { await(VIEWED) } returns emptyList()
             coEvery { await(SERVER_COPY) } returns listOf(serverRow())
+            coEvery { awaitOne(any()) } returns serverRow()
         },
         mergeManager = mockk<MangaMergeManager> {
             every { relatedIdsChanges() } returns flowOf(Unit)

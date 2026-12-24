@@ -13,6 +13,7 @@ import reikai.domain.novel.interactor.GetNovelTracks
 import reikai.domain.novel.interactor.UpsertNovelTrack
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelTrack
+import reikai.domain.track.TrackRowLock
 import tachiyomi.core.common.util.system.logcat
 
 /**
@@ -40,8 +41,15 @@ class PushNovelUnread(
                 val tracker = trackerManager.get(track.trackerId)
                 if (tracker !is UnreadPushTracker || !tracker.isLoggedIn) return@forEach
                 try {
-                    val _ = tracker.pushUnread(track.toDbTrack(), reached)
-                        ?.let { upsertNovelTrack.await(it.toNovelTrack(idRequired = true)!!) }
+                    val _ = TrackRowLock.onStoredRow(
+                        track.toDbTrack(),
+                        reread = { getNovelTracks.awaitOne(it)?.toDbTrack() },
+                    ) { row ->
+                        val moved = tracker.pushUnread(row, reached)?.toNovelTrack(idRequired = true)
+                        if (moved != null) {
+                            val _ = upsertNovelTrack.await(moved)
+                        }
+                    }
                 } catch (e: Exception) {
                     logcat(LogPriority.WARN, e) { "Could not move ${tracker.name} back for unread chapters" }
                 }

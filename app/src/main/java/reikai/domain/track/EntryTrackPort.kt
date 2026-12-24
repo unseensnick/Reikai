@@ -2,6 +2,7 @@ package reikai.domain.track
 
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.track.interactor.RefreshTracks
+import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.tachiyomi.data.track.DeletableTracker
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
@@ -61,7 +62,8 @@ fun EntryTrackPort.removeTrack(removal: RemoteFirstRemoval, tracker: Tracker, tr
         name = tracker.name,
         alsoRemote = alsoFromService,
         remote = { (tracker as DeletableTracker).delete(track) },
-        local = { unbindInGroup(tracker.id) },
+        // After any write of the row under way, whose save would bind the tracker again
+        local = { TrackRowLock.around(track.toDbTrack()) { unbindInGroup(tracker.id) } },
     )
 
 /** The one place an [EntryId] picks its tracking engine, so nothing above it branches on the type. */

@@ -29,6 +29,8 @@ import mihon.app.di.injekt.MetroInjektRegistrar
 import mihon.core.metro.GraphProvider
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.domain.track.interactor.GetTracks
+import tachiyomi.domain.track.interactor.UpsertTrack
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.InjektScope
 
@@ -40,12 +42,15 @@ import uy.kohesive.injekt.api.InjektScope
 fun trackerTestDependencies(
     network: NetworkHelper = mockk(relaxed = true),
     preferences: PreferenceStore = InMemoryPreferenceStore(),
+    getTracks: GetTracks = mockk(relaxed = true),
+    upsertTrack: UpsertTrack = mockk(relaxed = true),
 ): TrackerDependencies = TrackerDependencies(
     context = mockk(relaxed = true),
     trackPreferences = TrackPreferences(preferences),
     networkHelper = lazyOf(network),
     addTracks = lazy { mockk(relaxed = true) },
-    upsertTrack = lazy { mockk(relaxed = true) },
+    upsertTrack = lazyOf(upsertTrack),
+    getTracks = lazyOf(getTracks),
 )
 
 /** Every tracker over [dependencies], as the graph builds the manager; their own collaborators are relaxed. */

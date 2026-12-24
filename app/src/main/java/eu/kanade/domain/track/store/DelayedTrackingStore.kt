@@ -37,6 +37,18 @@ open class DelayedTrackingStore(context: Context, name: String) {
         }
     }
 
+    // RK -->
+
+    /** The progress waiting for [trackId], or null when none is. */
+    fun waiting(trackId: Long): Double? =
+        preferences.getFloat(trackId.toString(), 0f).takeIf { it > 0f }?.toDouble()
+
+    /** Drops what waits for [trackId] unless it is ahead of [chapter], compared as it is kept, in single precision. */
+    fun removeUpTo(trackId: Long, chapter: Double) {
+        if ((waiting(trackId) ?: return) <= chapter.toFloat()) remove(trackId)
+    }
+    // RK <--
+
     fun getItems(): List<DelayedTrackingItem> {
         return preferences.all.mapNotNull {
             DelayedTrackingItem(

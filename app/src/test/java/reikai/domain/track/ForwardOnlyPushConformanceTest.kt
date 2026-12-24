@@ -30,7 +30,7 @@ class ForwardOnlyPushConformanceTest {
             override suspend fun push(h: Harness) {
                 val _ = TrackChapter(
                     getTracks = mockk {
-                        coEvery { groupIds(any()) } answers { listOf(firstArg()) }
+                        coEvery { awaitOne(any()) } returns mangaTrack()
                         coEvery { await(ENTRY_ID) } returns listOf(mangaTrack())
                     },
                     trackerManager = h.trackerManager,
@@ -45,7 +45,7 @@ class ForwardOnlyPushConformanceTest {
             override suspend fun push(h: Harness) {
                 val _ = TrackNovelChapter(
                     getNovelTracks = mockk {
-                        coEvery { groupIds(any()) } answers { listOf(firstArg()) }
+                        coEvery { awaitOne(any()) } returns novelTrack()
                         coEvery { awaitGroup(ENTRY_ID) } returns listOf(novelTrack())
                     },
                     trackerManager = h.trackerManager,

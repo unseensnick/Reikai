@@ -11,17 +11,27 @@ import tachiyomi.core.common.util.system.logcat
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
 /**
- * Push one edited field to the tracker and persist the row through [persist], the content type's own
- * table. Both the manga and the novel writer end here, so a server binding nobody has started is kept
- * from its 0 ([sendsProgressTo]) on both, and a failure is toasted rather than thrown.
+ * Make one [edit] to the stored row, push it to the tracker and persist it through [persist], the content
+ * type's own table. The edit lands on the row [reread] finds, not on [track], the copy the sheet holds. Both
+ * the manga and the novel writer end here, so a server binding nobody has started is kept from its 0
+ * ([sendsProgressTo]) on both, and a failure is toasted rather than thrown.
  */
-suspend fun Tracker.pushTrackEdit(context: Context, track: DbTrack, persist: suspend (DbTrack) -> Unit): Unit =
+suspend fun Tracker.pushTrackEdit(
+    context: Context,
+    track: DbTrack,
+    reread: suspend (id: Long) -> DbTrack?,
+    persist: suspend (DbTrack) -> Unit,
+    edit: (DbTrack) -> Unit,
+): Unit =
     withIOContext {
         try {
-            if (sendsProgressTo(this@pushTrackEdit, track.last_chapter_read)) {
-                val _ = update(track)
+            val _ = TrackRowLock.onStoredRow(track, reread) { row ->
+                edit(row)
+                if (sendsProgressTo(this@pushTrackEdit, row.last_chapter_read)) {
+                    val _ = update(row)
+                }
+                persist(row)
             }
-            persist(track)
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Failed to update remote track data id=$id" }
             withUIContext { context.toast(context.trackerErrorMessage(name, e)) }

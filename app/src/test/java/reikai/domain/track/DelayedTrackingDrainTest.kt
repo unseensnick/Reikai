@@ -14,14 +14,14 @@ class DelayedTrackingDrainTest {
 
     private class Queue(vararg items: Pair<Long, Float>) {
         val items = items.associate { it }.toMutableMap()
-        val pushed = mutableListOf<Pair<String, Double>>()
+        val pushed = mutableListOf<String>()
 
         suspend fun drain(runAttemptCount: Int = 0, tracks: Map<Long, String>) = drainDelayedTracking(
             runAttemptCount = runAttemptCount,
             items = { items.map { DelayedTrackingItem(it.key, it.value) } },
             remove = { items.remove(it) },
             trackOf = { if (it == UNREADABLE) error("database read failed") else tracks[it] },
-            push = { track, chapter -> pushed += track to chapter },
+            push = { pushed += it },
         )
     }
 
@@ -44,12 +44,12 @@ class DelayedTrackingDrainTest {
     }
 
     @Test
-    fun `a queued track is pushed with its queued chapter`() = runTest {
+    fun `a queued track is pushed`() = runTest {
         val queue = Queue(TRACKED to 12.5f)
 
         val _ = queue.drain(tracks = mapOf(TRACKED to "series"))
 
-        queue.pushed shouldBe listOf("series" to 12.5)
+        queue.pushed shouldBe listOf("series")
     }
 
     @Test
@@ -59,7 +59,7 @@ class DelayedTrackingDrainTest {
         val result = queue.drain(tracks = mapOf(TRACKED to "series"))
 
         queue.items.keys shouldBe setOf(UNREADABLE, TRACKED)
-        queue.pushed shouldBe listOf("series" to 12.5)
+        queue.pushed shouldBe listOf("series")
         result shouldBe ListenableWorker.Result.retry()
     }
 
@@ -79,7 +79,7 @@ class DelayedTrackingDrainTest {
 
         val _ = queue.drain(runAttemptCount = 3, tracks = mapOf(TRACKED to "series"))
 
-        queue.pushed shouldBe listOf("series" to 1.0)
+        queue.pushed shouldBe listOf("series")
     }
 
     @Test

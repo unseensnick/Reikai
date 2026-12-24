@@ -607,6 +607,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Changing a tracker's status, score or dates no longer sends an older reading progress back to the tracker.**
+- **A change to a manga or novel's tracker is no longer undone by a refresh or a chapter update running at the same time.** Removing a tracker then holds too.
+- **Progress waiting to be sent to a tracker is kept when an earlier chapter is sent first, on manga and novels.**
 - **Logging in to MyAnimeList, MangaBaka, the MDList tracker or the Comick tracker now completes when Android closes Reikai while you sign in (partly from Komikku).** A sign-in link opened with no sign-in in progress no longer signs you out.
 - **Confirming the tracker's chapter picker without moving it no longer rounds progress like 12.5 down to 12.**
 - **Tapping a self-hosted server tracker whose server can't be reached now says why instead of reporting no match.**
