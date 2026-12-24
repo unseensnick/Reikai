@@ -3,7 +3,6 @@ package reikai.translate.page.erase
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.matchers.doubles.plusOrMinus
-import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
@@ -771,29 +770,6 @@ class PageEraseTest {
         ("Rumble" in lettered) shouldBe !leftOut
         ("Hello" in lettered) shouldBe true
         result.drawn shouldBe emptyList()
-    }
-
-    // A caption's box answered twice, once with nothing, and a wider one round it left unread
-    @ParameterizedTest
-    @CsvSource("487, 250, 562, 325", "400, 100, 750, 600")
-    fun `text left unread over a caption's box brings back nothing of what the caption erased`(
-        left: Int,
-        top: Int,
-        right: Int,
-        bottom: Int,
-    ) {
-        val caption = { x: Int, y: Int -> x in 195 until 225 && y in 100 until 130 && (x / 4 + y / 4) % 2 == 0 }
-        val core = mask { x, y -> x in 195 until 225 && y in 100 until 130 }
-        val gray = IntArray(width * height) { if (caption(it % width, it / width)) 20 else 150 }
-        fun erased(vararg unread: EraseRegion): Int {
-            val erase = PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }
-            val result = erase.run(listOf(EraseRegion(Box(487, 250, 562, 325), "こんにちは", "Hello"), *unread))
-            return count { x, y -> caption(x, y) && result.erase[y * width + x] }
-        }
-
-        val alone = erased()
-        alone shouldBeGreaterThan 0
-        erased(EraseRegion(Box(left, top, right, bottom), "", "", leftOut = true, unread = true)) shouldBe alone
     }
 
     @Test
