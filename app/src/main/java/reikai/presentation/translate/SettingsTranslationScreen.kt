@@ -60,6 +60,7 @@ import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSetting
 import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
@@ -590,7 +591,7 @@ data object SettingsTranslationScreen : SearchableSettings {
         is EngineSetting.Charges -> {
             // Read again as the screen redraws on any setting written, a key typed included; while the rule finds a
             // credential it charges whatever the switch says, so no switch is offered
-            if (finds()) {
+            if (Spending.findsCredential(engine)) {
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.pref_translation_charges),
                     subtitle = stringResource(MR.strings.pref_translation_charges_found),

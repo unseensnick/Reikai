@@ -51,7 +51,7 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
         // A service of the user's own may take its key anywhere in either, under any name
         EngineSetting.Address(preferences.customHttpUrl(), masked = true),
         EngineSetting.Key(preferences.customHttpApiKey()),
-        EngineSetting.Charges(preferences.customHttpCharges()) { Spending.findsCredential(this) },
+        EngineSetting.Charges(preferences.customHttpCharges()),
         EngineSetting.Choice(
             preferences.customHttpMethod(),
             MR.strings.pref_translation_method,

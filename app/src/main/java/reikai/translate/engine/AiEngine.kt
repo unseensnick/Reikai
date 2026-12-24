@@ -166,8 +166,7 @@ class AiEngine(
         ),
         EngineSetting.Address(preferences.aiBaseUrl(preset.name), default = preset.baseUrl),
         EngineSetting.Key(preferences.aiApiKey(preset.name)).takeIf { preset.needsKey || preset == AiPreset.CUSTOM },
-        EngineSetting.Charges(preferences.aiCharges(preset.name)) { Spending.findsCredential(this) }
-            .takeIf { preset == AiPreset.CUSTOM },
+        EngineSetting.Charges(preferences.aiCharges(preset.name)).takeIf { preset == AiPreset.CUSTOM },
         EngineSetting.Model(modelOf(preset.name), default = preset.model, preset.recommended),
         EngineSetting.Options(
             thinkingOf(preset.name),

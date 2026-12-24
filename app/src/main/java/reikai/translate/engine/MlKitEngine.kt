@@ -100,7 +100,7 @@ class MlKitEngine(
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "Downloading the $language translation model failed" }
                 // Before the state, so a FAILED that readiness sees always has its time
-                failures[language] = ChapterRetryCooldown.Failure(now(), e.message)
+                failures[language] = ChapterRetryCooldown.Failure(now(), null)
                 ModelsState.FAILED
             }
             models.update { it + (language to ended) }
