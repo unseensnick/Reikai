@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.translate.Billing
+import reikai.translate.Deletion
 import reikai.translate.Payees
 
 /**
@@ -49,7 +50,7 @@ class ChapterTranslationVerbsTest {
                 queued += Triple(chapters, anew, agreed)
                 chapters.size
             },
-            forget = { true },
+            forget = { Deletion.WHOLE },
         )
 
         verbs.translate(listOf(7L), again)
@@ -81,7 +82,7 @@ class ChapterTranslationVerbsTest {
             billing = { null },
             askAbove = { above },
             queue = { chapters, _, _ -> chapters.size.also { queued += it } },
-            forget = { true },
+            forget = { Deletion.WHOLE },
         )
 
         verbs.translate(List(count) { it.toLong() }, again = false)
@@ -92,7 +93,7 @@ class ChapterTranslationVerbsTest {
     }
 
     @ParameterizedTest(name = "the delete {0}: failure shown {1}")
-    @CsvSource("succeeds, false", "fails, true", "throws, true")
+    @CsvSource("WHOLE, false", "PARTLY, true", "NOT_SAVED, true", "throws, true")
     fun `a delete asks before deleting anything, and says so when it fails or throws`(
         outcome: String,
         shown: Boolean,
@@ -115,10 +116,7 @@ class ChapterTranslationVerbsTest {
             queue = { _, _, _ -> 0 },
             forget = {
                 deleted += it
-                when (outcome) {
-                    "throws" -> error("disk")
-                    else -> outcome == "succeeds"
-                }
+                if (outcome == "throws") error("disk") else Deletion.valueOf(outcome)
             },
         )
 

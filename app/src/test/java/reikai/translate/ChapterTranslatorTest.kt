@@ -297,6 +297,24 @@ class ChapterTranslatorTest {
         fresh.await().shouldBeInstanceOf<Translated>()
     }
 
+    // After a clear a second job takes the first one's place, so a delete stops only the second by name
+    @Test
+    fun `a job another took the place of ends as stopped once its translation is deleted, not as failed`() = runTest {
+        val translator = translator()
+        engine.gate = CompletableDeferred()
+        val first = async { translator.translate(spec(listOf("가")).stamped(storage.planStamp()), always) }
+        runCurrent()
+        val _ = storage.clear()
+        val second = async { translator.translate(spec(listOf("가")).stamped(storage.planStamp()), always) }
+        runCurrent()
+
+        val _ = storage.forget(listOf(chapter)) { translator.stop { it.key == chapter.key } }
+        engine.gate?.complete(Unit)
+
+        listOf(first, second).map { it.await().shouldBeInstanceOf<Original>().reason } shouldBe
+            listOf(Reason.STOPPED, Reason.STOPPED)
+    }
+
     // Answers stored under the keys made before keys were made from what is sent hold no text, so they are found by
     // their old key and filed under the new one: nothing paid for is asked again, and the next read needs no old key
     @ParameterizedTest(name = "stored in {0}")

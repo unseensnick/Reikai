@@ -2314,6 +2314,7 @@
     <string name="translation_nothing_to_queue">No chapters to translate</string>
     <string name="translation_already_queued">Already in the translation queue</string>
     <string name="translation_delete_failed">Couldn't delete every translation</string>
+    <string name="translation_delete_not_saved">Couldn't save the translation queue; no translations were deleted</string>
     <string name="translation_delete_summary">Each is translated again when you open it</string>
     <string name="translation_ask_paid">%1$s charges for every chapter it translates</string>
     <string name="translation_ask_rereads">Check page readings may read some speech bubbles again, one more paid request each</string>

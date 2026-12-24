@@ -3,6 +3,8 @@ package reikai.translate
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
+import logcat.LogPriority
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
@@ -10,6 +12,18 @@ import reikai.domain.merge.MergeScope
 import reikai.domain.translate.TranslationPreferences
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.engine.EngineRole
+import tachiyomi.core.common.util.system.logcat
+
+/** How a Clear or Delete ended. */
+enum class Deletion {
+    WHOLE,
+
+    /** Something stored could not be deleted. */
+    PARTLY,
+
+    /** Nothing was deleted: the saved queue still holds the taps it ends, which an app killed next would pay on. */
+    NOT_SAVED,
+}
 
 /**
  * What the details page and the library do with chapters a user picked, for either content type through its
@@ -88,9 +102,9 @@ class TranslationActions(
         return translate(type, picked, members, agreed, scope)
     }
 
-    /** Deletes [picked]'s translations, taking them off the queue too; false when a file could not be deleted. */
-    suspend fun delete(type: StoredType, picked: List<PickedChapter>, scope: MergeScope = MergeScope.Group): Boolean =
-        forget(type, withCopies(type, picked, scope))
+    /** Deletes [picked]'s translations, taking them off the queue too. */
+    suspend fun delete(type: StoredType, picked: List<PickedChapter>, scope: MergeScope = MergeScope.Group): Deletion =
+        forget(type) { withCopies(type, picked, scope) }
 
     /**
      * Retranslate this series: Translate again for every chapter of [series] under one mark ([TranslationStorage.renew]),
@@ -100,21 +114,33 @@ class TranslationActions(
         service.renew(locate(series.storedType, subject(series.storedType).allChapters(listOf(series.rawId))))
 
     /** Deletes every translation [seriesIds]' chapters have; every copy is among them already. */
-    suspend fun deleteAll(type: StoredType, seriesIds: Collection<Long>): Boolean =
-        forget(type, subject(type).allChapters(seriesIds.distinct()))
+    suspend fun deleteAll(type: StoredType, seriesIds: Collection<Long>): Deletion =
+        forget(type) { subject(type).allChapters(seriesIds.distinct()) }
 
-    /**
-     * Clear translations: deletes every stored one, ending every tap that paid; false when a file could not be deleted,
-     * or when the saved queue still holds those taps, and then nothing is.
-     */
-    suspend fun clear(): Boolean {
+    /** Clear translations: deletes every stored one, ending every tap that paid. */
+    suspend fun clear(): Deletion = deletion {
         queue.endTaps()
-        return queue.saveNow() && service.clearTranslated()
+        if (queue.saveNow()) service.clearTranslated() else null
     }
 
-    private suspend fun forget(type: StoredType, chapters: List<PickedChapter>): Boolean {
+    private suspend fun forget(type: StoredType, find: suspend () -> List<PickedChapter>): Deletion = deletion {
+        val chapters = find()
         queue.dequeue(chapters.map { ChapterKey(type, it.id) })
-        return queue.saveNow() && service.forgetTranslated(locate(type, chapters))
+        if (queue.saveNow()) service.forgetTranslated(locate(type, chapters)) else null
+    }
+
+    // [delete] says whether every file went, null where nothing was tried; one that throws may have deleted some
+    private suspend fun deletion(delete: suspend () -> Boolean?): Deletion = try {
+        when (delete()) {
+            true -> Deletion.WHOLE
+            false -> Deletion.PARTLY
+            null -> Deletion.NOT_SAVED
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        logcat(LogPriority.ERROR, e) { "Deleting translations failed" }
+        Deletion.PARTLY
     }
 
     /**

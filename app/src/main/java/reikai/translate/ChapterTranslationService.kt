@@ -130,8 +130,7 @@ class ChapterTranslationService(
     suspend fun renew(chapters: List<TranslatedChapter>) {
         if (chapters.isEmpty()) return
         val reach = Reach(chapters)
-        storage.renew(chapters, planning.target()) { stop(reach) }
-        announce(reach)
+        announcing(reach) { storage.renew(chapters, planning.target()) { stop(reach) } }
     }
 
     /** Deletes every stored translation; false when a file could not be deleted. */
@@ -158,17 +157,17 @@ class ChapterTranslationService(
      */
     private suspend fun invalidate(reach: Reach): Boolean {
         val stop = { stop(reach) }
-        val whole = storage.forget(
-            reach.chapters,
-            { kept ->
-                kept.groupBy { it.series }.forEach { (series, own) ->
-                    seriesSettings.retire(series, own.map { it.chapterUrl })
-                }
-            },
-            stop,
-        )
-        announce(reach)
-        return whole
+        return announcing(reach) {
+            storage.forget(
+                reach.chapters,
+                { kept ->
+                    kept.groupBy { it.series }.forEach { (series, own) ->
+                        seriesSettings.retire(series, own.map { it.chapterUrl })
+                    }
+                },
+                stop,
+            )
+        }
     }
 
     // Every run planned before of what [reach] reaches: its jobs and page runs
@@ -178,8 +177,13 @@ class ChapterTranslationService(
     }
 
     // Only once the storage is changed, so a reader planning again finds what the verb left; by name ([Replan.Ended]),
-    // since no other chapter of the series plans otherwise for it
-    private suspend fun announce(reach: Reach) = ended.emit(reach.chapters.mapTo(HashSet()) { it.key })
+    // since no other chapter of the series plans otherwise for it. One that throws part way is announced too: its runs
+    // are over by then, so a reader not told would wait on them
+    private suspend fun <T> announcing(reach: Reach, change: suspend () -> T): T = try {
+        change()
+    } finally {
+        ended.emit(reach.chapters.mapTo(HashSet()) { it.key })
+    }
 
     /** [series]' own prompt, null for the global one. */
     suspend fun setPrompt(series: EntryId, promptId: String?) {

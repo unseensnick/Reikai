@@ -51,6 +51,7 @@ import reikai.domain.translate.PromptStyle
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.font.NovelFont
 import reikai.presentation.reader.builtInReaderFonts
+import reikai.translate.Deletion
 import reikai.translate.SpendGate
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationPlanning.PageReaderSetup
@@ -940,6 +941,7 @@ data object SettingsTranslationScreen : SearchableSettings {
         var confirming by rememberSaveable { mutableStateOf(false) }
         val cleared = stringResource(MR.strings.translations_cleared)
         val clearedPartly = stringResource(MR.strings.translations_cleared_partly)
+        val notSaved = stringResource(MR.strings.translation_delete_not_saved)
         if (confirming) {
             val dismiss = { confirming = false }
             AlertDialog(
@@ -952,8 +954,12 @@ data object SettingsTranslationScreen : SearchableSettings {
                         onClick = {
                             dismiss()
                             graph.appCoroutineScope.launch {
-                                val whole = graph.translationActions.clear()
-                                withUIContext { context.toast(if (whole) cleared else clearedPartly) }
+                                val said = when (graph.translationActions.clear()) {
+                                    Deletion.WHOLE -> cleared
+                                    Deletion.PARTLY -> clearedPartly
+                                    Deletion.NOT_SAVED -> notSaved
+                                }
+                                withUIContext { context.toast(said) }
                             }
                         },
                     ) { Text(stringResource(MR.strings.action_ok)) }

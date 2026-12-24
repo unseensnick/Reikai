@@ -537,6 +537,48 @@ class TranslationRunTest {
             (engine.requests.size to rows.rows.size) shouldBe (2 to 4)
         }
 
+    // A reader closed leaves its part in flight with no run of its own, which a verb then finds no run to stop for
+    @ParameterizedTest(name = "{0}, the part in flight on its {1}: asked by the new run {2}")
+    @CsvSource(
+        "Translate again, text, true",
+        "Translate again, read, true",
+        "Delete, text, true",
+        "Delete, read, true",
+        "nothing, text, false",
+        "nothing, read, false",
+    )
+    fun `a part left in flight is joined by a later run, unless its translation ended meanwhile`(
+        verb: String,
+        phase: String,
+        anew: Boolean,
+    ) = runTest {
+        val runs = runs()
+        val held = CompletableDeferred<Unit>()
+        if (phase == "text") engine.gate = held
+        val left = Subject(listOf("a"), stamp = storage.planStamp(), readGate = held.takeIf { phase == "read" })
+        val closed = async { runs.run(left, always) }
+        runCurrent()
+        closed.cancel()
+        runCurrent()
+
+        val stop = { runs.stop { it.key == chapter.key } }
+        when (verb) {
+            "Delete" -> {
+                val _ = storage.forget(listOf(chapter), stop = stop)
+            }
+            "Translate again" -> storage.renew(listOf(chapter), "en", stop)
+        }
+        val next = Subject(listOf("a"), stamp = storage.planStamp())
+        val fresh = async { runs.run(next, always) }
+        runCurrent()
+        held.complete(Unit)
+
+        fresh.await().parts["a"] shouldBe PartResult.Whole(mapOf("a-1" to "EN a-1", "a-2" to "EN a-2"), engine.name)
+        next.reads shouldBe listOf(listOf("a")).filter { anew }
+        // One paid request for what is kept, beside the one already out as the translation ended
+        engine.requests.size shouldBe if (anew && phase == "text") 2 else 1
+    }
+
     @Test
     fun `a chapter renewed mid-run reads no further part, though its caller still wants it`() = runTest {
         val runs = runs()

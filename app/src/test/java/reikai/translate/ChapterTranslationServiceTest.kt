@@ -15,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -35,6 +36,7 @@ import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.FakeEntryTranslationSettings
@@ -45,6 +47,7 @@ import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
+import reikai.domain.translate.RenewedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
@@ -152,7 +155,16 @@ class ChapterTranslationServiceTest {
     }
 
     private val engine = Engine()
-    private val cache = MemoryTranslationCache()
+    private val rows = MemoryTranslationCache()
+    private val cache = object : TranslationCacheRepository by rows {
+        var failing = false
+
+        override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) =
+            if (failing) error("disk") else rows.renew(chapters, at)
+
+        override suspend fun forget(keys: Collection<String>, chapters: Collection<CachedChapter>) =
+            if (failing) error("disk") else rows.forget(keys, chapters)
+    }
     private val folder = Folder()
     private val epochs = FakeEpochFiles()
     private val storage = TranslationStorage(cache, folder, NoPendingCarries)
@@ -398,7 +410,7 @@ class ChapterTranslationServiceTest {
     fun `a caller that may not pay is shown what is stored, the rest in the original`() = runTest {
         val _ = translate()
         engine.requests.clear()
-        cache.rows.remove(
+        rows.rows.remove(
             ChapterTranslator.unitKey(
                 service().plan(chapter, html("<p>가</p><p>나</p>")).let {
                     (it as ChapterTranslationService.Planned.Job).spec
@@ -627,6 +639,28 @@ class ChapterTranslationServiceTest {
         folder.written shouldBe emptyList()
     }
 
+    // Its runs are stopped before the work that fails, so a reader not told would sit on a run that is over
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Delete translation", "Translate again"])
+    fun `a verb that fails part way still has an open reader plan again, and still fails`(verb: String) = runTest {
+        val service = service()
+        val replans = mutableListOf<Replan>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { service.replans.toList(replans) }
+        cache.failing = true
+
+        val thrown = runCatching {
+            when (verb) {
+                "Delete translation" -> {
+                    val _ = service.forgetTranslated(listOf(translatedChapter(novel, chapter)))
+                }
+                else -> service.renew(listOf(translatedChapter(novel, chapter)))
+            }
+        }.exceptionOrNull()
+
+        thrown?.message shouldBe "disk"
+        replans shouldBe listOf(Replan.Ended(setOf(ChapterKey(StoredType.NOVELS, chapter.id))))
+    }
+
     // A reader replanning on the change writes anew, so the old files must be gone by then
     @Test
     fun `old units files are deleted before Delete translation is announced`() = runTest {
@@ -762,7 +796,7 @@ class ChapterTranslationServiceTest {
         runTest {
             folder.lost = true
             val spec = (service().plan(chapter, html("<p>가</p><p>나</p>")) as ChapterTranslationService.Planned.Job).spec
-            cache.rows += spec.units.flatMap { listOf(it) + TranslationSegments.fallbackTexts(it) }
+            rows.rows += spec.units.flatMap { listOf(it) + TranslationSegments.fallbackTexts(it) }
                 .associate { ChapterTranslator.legacyKey(spec, it)!! to "old $it" }
             val _ = translate()
             val before = engine.requests.size

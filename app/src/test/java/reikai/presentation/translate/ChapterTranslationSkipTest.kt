@@ -13,6 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import reikai.translate.Billing
+import reikai.translate.Deletion
 import reikai.translate.Payees
 
 /** A details page's Translate on picked chapters, some not downloaded: what its snackbar says. */
@@ -37,7 +38,7 @@ class ChapterTranslationSkipTest(
             billing = { Billing("Claude", Payees("Claude:account")).takeIf { paid } },
             askAbove = { 0 },
             queue = { chapters, _, _ -> chapters.size },
-            forget = { true },
+            forget = { Deletion.WHOLE },
         )
 
         verbs.translate(List(picked) { it.toLong() }, again = false, left = left)

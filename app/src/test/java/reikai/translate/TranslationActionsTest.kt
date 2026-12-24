@@ -75,15 +75,17 @@ class TranslationActionsTest {
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
         override suspend fun delete(chapters: List<TranslatedChapter>): Boolean {
             onDelete()
-            return deleted.addAll(chapters)
+            deleted += chapters
+            return !stays
         }
 
         override suspend fun clearAll(): Boolean {
             onDelete()
-            return true
+            return !stays
         }
 
         var onDelete: () -> Unit = {}
+        var stays = false
     }
 
     private class Store : TranslationQueueStore {
@@ -452,9 +454,37 @@ class TranslationActionsTest {
 
         val done = if (verb == "Clear") actions().clear() else actions().delete(type, listOf(picked(10, 2)))
 
-        done shouldBe saves
+        done shouldBe if (saves) Deletion.WHOLE else Deletion.NOT_SAVED
         val savedThen = if (verb == "Clear") listOf(null) else emptyList()
         clearedAt shouldBe listOf(savedThen).filter { saves }
+    }
+
+    @ParameterizedTest(name = "{0} of {1}, a file that {2}")
+    @CsvSource(
+        "Clear, NOVELS, stays",
+        "Clear, NOVELS, throws",
+        "Delete, NOVELS, stays",
+        "Delete, NOVELS, throws",
+        "Delete, MANGA, stays",
+        "Delete, MANGA, throws",
+        "Delete all, NOVELS, throws",
+        "Delete all, MANGA, stays",
+    )
+    fun `a delete short of whole says some translations stay, one that throws included`(
+        verb: String,
+        type: StoredType,
+        file: String,
+    ) = scope.runTest {
+        folder.stays = file == "stays"
+        folder.onDelete = { if (file == "throws") error("disk") }
+
+        val done = when (verb) {
+            "Clear" -> actions().clear()
+            "Delete" -> actions().delete(type, listOf(picked(10, 2)))
+            else -> actions().deleteAll(type, listOf(2L))
+        }
+
+        done shouldBe Deletion.PARTLY
     }
 
     // Retranslate this series follows Translate again: every chapter of the series renewed, nothing deleted or queued
