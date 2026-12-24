@@ -420,7 +420,7 @@ class ChapterTranslationServiceTest {
         val result = translate(consent = Consent.KeptOnly)
 
         (result.status to engine.requests) shouldBe
-            (TranslationStatus.Original(Reason.NOT_ASKED) to emptyList<List<String>>())
+            (TranslationStatus.Original(Reason.NOT_ASKED, partly = true) to emptyList<List<String>>())
         result.content.text shouldBe "<p><span data-rk-src=\"0\">EN 가</span></p><p>나</p>"
         result.answeredBy shouldBe "Engine"
     }
@@ -1165,7 +1165,7 @@ class ChapterTranslationServiceTest {
 
         val result = translate()
 
-        result.status shouldBe TranslationStatus.Original(Reason.INCOMPLETE)
+        result.status shouldBe TranslationStatus.Original(Reason.INCOMPLETE, partly = true)
         result.content.text shouldContain "EN 가"
     }
 

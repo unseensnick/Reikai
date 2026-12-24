@@ -1,5 +1,8 @@
 package reikai.presentation.reader
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -49,6 +52,29 @@ class ReaderTranslationLineTest {
         compose.onNodeWithText("German").performClick()
 
         picked shouldBe listOf("de")
+    }
+
+    @Test
+    fun `a chapter waiting for Translate is called untranslated only with none of it translated`() {
+        var partly by mutableStateOf(true)
+        compose.setContent {
+            ComposeTestHost {
+                ReaderTranslationLine(
+                    status = TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED, partly = partly),
+                    ownTranslation = null,
+                    targetLanguage = "en",
+                    onPickLanguage = {},
+                    onShowOriginal = {},
+                    onTranslate = {},
+                    onRetry = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Only partly translated").assertExists()
+        compose.onNodeWithText("Translate").assertExists()
+        partly = false
+        compose.onNodeWithText("Shown untranslated").assertExists()
     }
 
     // The language translated into is not at fault, so the line offers no change of it

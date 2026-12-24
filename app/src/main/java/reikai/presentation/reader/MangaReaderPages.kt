@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -251,8 +252,15 @@ class MangaReaderPages(
         return PageId(own.chapter.chapter.id, own.index)
     }
 
-    /** What [chapterId] shows as: translated, or why it is not. */
-    fun statusOf(chapterId: Long): Flow<TranslationStatus> =
+    /** What [chapterId] shows as: translated, or why it is not, and whether some of its pages are drawn translated. */
+    fun statusOf(chapterId: Long): Flow<TranslationStatus> = combine(
+        reasonOf(chapterId),
+        images.map { all -> all.any { (page, shown) -> page.chapterId == chapterId && shown.source != null } },
+    ) { status, partly ->
+        if (status is TranslationStatus.Original) status.copy(partly = partly) else status
+    }.distinctUntilChanged()
+
+    private fun reasonOf(chapterId: Long): Flow<TranslationStatus> =
         combine(plans, unasked, failures, answeredBy, short) { all, waiting, failed, engines, whyShort ->
             failed[chapterId]?.let { return@combine it }
             whyShort[chapterId]?.let { return@combine it }
@@ -268,7 +276,7 @@ class MangaReaderPages(
                 is MangaPageTranslator.Plan.Skip -> plan.status
                 null -> TranslationStatus.Off
             }
-        }.distinctUntilChanged()
+        }
 
     /** [chapterId]'s pages translated so far, of its pages, while its run translates them. */
     fun progress(chapterId: Long): Flow<TranslationProgress?> = combine(

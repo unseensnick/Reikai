@@ -1035,7 +1035,8 @@ class MangaReaderPagesTest {
 
         readAgain.size shouldBe 1
         drawn(translation, chapter) shouldBe listOf(null, listOf<Byte>(9, 1))
-        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
+        translation.statusOf(7).first() shouldBe
+            TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED, partly = true)
         scope.cancel()
     }
 
@@ -1432,7 +1433,8 @@ class MangaReaderPagesTest {
         advanceUntilIdle()
 
         drawn(translation, chapter) shouldBe listOf(listOf<Byte>(5))
-        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.MODELS_MISSING)
+        translation.statusOf(7).first() shouldBe
+            TranslationStatus.Original(TranslationStatus.Reason.MODELS_MISSING, partly = true)
         (readAgain to subjectsMade) shouldBe (emptyList<List<Byte>>() to 0)
         scope.cancel()
     }
@@ -1453,7 +1455,8 @@ class MangaReaderPagesTest {
         changes.emit(Replan.Type(StoredType.MANGA))
         advanceUntilIdle()
 
-        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
+        translation.statusOf(7).first() shouldBe
+            TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING, partly = true)
         arrived shouldBe listOf(PageId(7, 0))
         scope.cancel()
     }
@@ -1469,7 +1472,8 @@ class MangaReaderPagesTest {
         translation.follow(listOf(chapter(pages = 2, unreadable = 1))) { Manga.create() }
         advanceUntilIdle()
 
-        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.MODELS_MISSING)
+        translation.statusOf(7).first() shouldBe
+            TranslationStatus.Original(TranslationStatus.Reason.MODELS_MISSING, partly = true)
         scope.cancel()
     }
 
@@ -1509,7 +1513,8 @@ class MangaReaderPagesTest {
         chapter.pages!![1].status = Page.State.Ready
         advanceUntilIdle()
 
-        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.MODELS_FAILED)
+        translation.statusOf(7).first() shouldBe
+            TranslationStatus.Original(TranslationStatus.Reason.MODELS_FAILED, partly = true)
         scope.cancel()
     }
 
@@ -1531,7 +1536,7 @@ class MangaReaderPagesTest {
         translation.follow(listOf(chapter)) { Manga.create() }
         advanceUntilIdle()
 
-        translation.statusOf(7).first() shouldBe unready
+        translation.statusOf(7).first() shouldBe unready.copy(partly = true)
         scope.cancel()
     }
 
@@ -1570,7 +1575,7 @@ class MangaReaderPagesTest {
         translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
         advanceUntilIdle()
 
-        translation.statusOf(7).first() shouldBe unready
+        translation.statusOf(7).first() shouldBe unready.copy(partly = true)
         scope.cancel()
     }
 
@@ -1626,7 +1631,8 @@ class MangaReaderPagesTest {
         translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
         advanceUntilIdle()
 
-        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.MODELS_MISSING)
+        translation.statusOf(7).first() shouldBe
+            TranslationStatus.Original(TranslationStatus.Reason.MODELS_MISSING, partly = true)
         scope.cancel()
     }
 
@@ -1644,7 +1650,8 @@ class MangaReaderPagesTest {
         chapter.pages!![1].status = Page.State.Ready
         advanceUntilIdle()
 
-        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.MODELS_MISSING)
+        translation.statusOf(7).first() shouldBe
+            TranslationStatus.Original(TranslationStatus.Reason.MODELS_MISSING, partly = true)
         scope.cancel()
     }
 
@@ -1760,7 +1767,8 @@ class MangaReaderPagesTest {
         translation.follow(listOf(chapter)) { Manga.create() }
         advanceUntilIdle()
 
-        before shouldBe (TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED) to listOf(true, false))
+        before shouldBe
+            (TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED, partly = true) to listOf(true, false))
         chapter.pages!!.map { translation.image(it) != null } shouldBe listOf(true, true)
         scope.cancel()
     }
@@ -1777,7 +1785,8 @@ class MangaReaderPagesTest {
             translation.follow(listOf(chapter)) { Manga.create() }
             advanceUntilIdle()
 
-            translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
+            translation.statusOf(7).first() shouldBe
+                TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED, partly = true)
             chapter.pages!!.map { translation.image(it) != null } shouldBe listOf(true, false)
             scope.cancel()
         }
@@ -1917,7 +1926,8 @@ class MangaReaderPagesTest {
         translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
         advanceUntilIdle()
 
-        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.INCOMPLETE)
+        translation.statusOf(7).first() shouldBe
+            TranslationStatus.Original(TranslationStatus.Reason.INCOMPLETE, partly = true)
         scope.cancel()
     }
 

@@ -37,12 +37,18 @@ fun TranslateAskDialog(count: Int, billing: Billing?, onConfirm: () -> Unit, onD
     )
 }
 
+/** Asked before [count] chapters' translations go, naming what charges ([billing]) to translate them again, if any. */
 @Composable
-fun DeleteTranslationsDialog(count: Int, onConfirm: () -> Unit, onDismissRequest: () -> Unit) {
+fun DeleteTranslationsDialog(count: Int, billing: Billing?, onConfirm: () -> Unit, onDismissRequest: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
         title = { Text(pluralStringResource(MR.plurals.translation_delete_title, count, count)) },
-        text = { Text(stringResource(MR.strings.translation_delete_summary)) },
+        text = {
+            Text(
+                billing?.let { stringResource(MR.strings.translation_delete_summary_paid, it.engine) }
+                    ?: stringResource(MR.strings.translation_delete_summary),
+            )
+        },
         confirmButton = {
             TextButton(onClick = {
                 onDismissRequest()

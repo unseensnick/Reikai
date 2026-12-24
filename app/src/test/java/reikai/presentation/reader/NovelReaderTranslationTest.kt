@@ -152,7 +152,7 @@ class NovelReaderTranslationTest {
     ) =
         readerTest { harness ->
             val translation = Scripted(payees = Payees("Claude")) { _, _, _ ->
-                TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED, error, mostlyIn)
+                TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED, error, mostlyIn, partly = true)
             }
             harness.translation = translation
             val novel = harness.novel(harness.source("src"))

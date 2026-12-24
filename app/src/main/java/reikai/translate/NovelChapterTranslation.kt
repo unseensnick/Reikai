@@ -28,11 +28,13 @@ sealed interface TranslationStatus {
 
     /** Shown as its original, for [reason]; never final, so a Retry or a settings change asks again. [error] is why
      *  the engine failed, for [Reason.ENGINE_FAILED], null where it did not say. [mostlyIn] is the language most of its
-     *  text is shown translated into, null while most of it is the original. */
+     *  text is shown translated into, null while most of it is the original, and [partly] whether any of it is shown
+     *  translated. */
     data class Original(
         val reason: Reason,
         val error: TranslationResult.ErrorCode? = null,
         val mostlyIn: String? = null,
+        val partly: Boolean = false,
     ) : TranslationStatus
 
     enum class Reason {

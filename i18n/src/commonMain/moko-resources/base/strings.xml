@@ -2318,6 +2318,7 @@
     <string name="translation_delete_failed">Couldn't delete every translation</string>
     <string name="translation_delete_not_saved">Couldn't save the translation queue; no translations were deleted</string>
     <string name="translation_delete_summary">Each is translated again when you open it</string>
+    <string name="translation_delete_summary_paid">%1$s will charge to translate them again</string>
     <string name="translation_ask_paid">%1$s charges for every chapter it translates</string>
     <string name="translation_ask_rereads">Check page readings may read some speech bubbles again, one more paid request each</string>
     <string name="translation_library_fetch">These chapters are fetched from the source as they are translated</string>
@@ -2345,6 +2346,7 @@
     <string name="translation_unsupported">This engine can't translate this language</string>
     <string name="translation_page_language_unsupported">The page reader can't read this language</string>
     <string name="translation_untranslated">Shown untranslated</string>
+    <string name="translation_partly">Only partly translated</string>
     <string name="pref_translation_enabled">Use translation</string>
     <string name="pref_translation_enabled_summary">Set up translation for titles, novels and manga</string>
     <string name="pref_translate_novels">Translate novels</string>
@@ -2553,5 +2555,5 @@
     <string name="glossary_import_hint">One name a line, its spelling first: Leon = Reon, 레온</string>
     <string name="glossary_export">Copy names</string>
     <string name="action_retranslate_series">Retranslate this series</string>
-    <string name="retranslate_series_confirm">Each chapter is translated again as you open it. An engine that charges will charge again.</string>
+    <string name="retranslate_series_confirm">Each chapter is translated again as you open it. On an engine that charges, tap Translate in each to pay for it again.</string>
 </resources>

@@ -30,6 +30,8 @@ import tachiyomi.i18n.MR
  */
 class ChapterTranslationVerbsTest {
 
+    private val claude = Billing("Claude", Payees("Claude"))
+
     // Translate again rides along on both paths, as only it makes the queue pass over what is already kept
     @ParameterizedTest(name = "billing {0}, again {1}: asks {2}")
     @CsvSource(
@@ -118,7 +120,7 @@ class ChapterTranslationVerbsTest {
             snackbar,
             mockk(relaxed = true),
             clearSelection = {},
-            billing = { null },
+            billing = { claude },
             askAbove = { 0 },
             queue = { _, _, _ -> 0 },
             forget = {
@@ -130,6 +132,7 @@ class ChapterTranslationVerbsTest {
         verbs.delete(listOf(7L))
         advanceUntilIdle()
         deleted shouldBe emptyList()
+        verbs.asking.value shouldBe ChapterTranslationVerbs.Ask.Delete(listOf(7L), claude)
 
         verbs.confirm(checkNotNull(verbs.asking.value))
         advanceUntilIdle()

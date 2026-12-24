@@ -57,7 +57,9 @@ class ChapterTranslationVerbs<C>(
             val billing: Billing?,
             val left: Int,
         ) : Ask<C>
-        data class Delete<C>(val chapters: List<C>) : Ask<C>
+
+        /** [billing] is what charges to translate them again, null where nothing does. */
+        data class Delete<C>(val chapters: List<C>, val billing: Billing?) : Ask<C>
     }
 
     val asking: StateFlow<Ask<C>?>
@@ -93,7 +95,7 @@ class ChapterTranslationVerbs<C>(
 
     /** Asks before deleting [chapters]' translations. */
     fun delete(chapters: List<C>) {
-        if (chapters.isNotEmpty()) asking.value = Ask.Delete(chapters)
+        if (chapters.isNotEmpty()) scope.launch { asking.value = Ask.Delete(chapters, billing()) }
     }
 
     fun confirm(ask: Ask<C>) {
@@ -173,6 +175,7 @@ fun <C> ChapterTranslationDialogs(verbs: ChapterTranslationVerbs<C>) {
         )
         is ChapterTranslationVerbs.Ask.Delete -> DeleteTranslationsDialog(
             count = shown.chapters.size,
+            billing = shown.billing,
             onConfirm = { verbs.confirm(shown) },
             onDismissRequest = verbs::dismiss,
         )

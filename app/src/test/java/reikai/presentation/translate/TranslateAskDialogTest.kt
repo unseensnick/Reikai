@@ -1,5 +1,8 @@
 package reikai.presentation.translate
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -48,5 +51,18 @@ class TranslateAskDialogTest {
         compose.onNodeWithText("Cancel").performClick()
 
         answers shouldBe listOf("no")
+    }
+
+    // An engine that charges translates nothing on an open, so the delete says what doing it again costs
+    @Test
+    fun `a delete on an engine that charges says so, and on a free one that opening translates again`() {
+        var billing by mutableStateOf<Billing?>(Billing("Claude", Payees("Claude")))
+        compose.setContent {
+            ComposeTestHost { DeleteTranslationsDialog(count = 2, billing, onConfirm = {}, onDismissRequest = {}) }
+        }
+
+        compose.onNodeWithText("Claude will charge to translate them again").assertExists()
+        billing = null
+        compose.onNodeWithText("Each is translated again when you open it").assertExists()
     }
 }
