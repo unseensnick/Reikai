@@ -463,6 +463,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Novel plugin sources whose sites block in-app browsers now load instead of failing with HTTP 403.** FlareSolverr could not help with these.
 - **A light-novel plugin that two of your repos offer now installs at its newest version, from Browse -> Extensions and when a backup is restored.** Before, whichever repo you added first decided.
 - **Cancelling an extension update no longer lets it install anyway, whether its store listing was still loading or its install was just starting.**
+- **Adding several titles to your library at once now adds the rest when one fails, and says how many failed.**
 - **A long-press add to library that hits an error now says it failed instead of closing the app.**
 - **Browse -> Extensions now says so when the extension language list fails to load (from Mihon).**
 - **Pages from a site FlareSolverr answers for now load side by side instead of one at a time.** Chapters and downloads from such a site were taking minutes.

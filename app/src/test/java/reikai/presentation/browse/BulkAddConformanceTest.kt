@@ -5,9 +5,12 @@ import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
@@ -64,6 +67,13 @@ class BulkAddConformanceTest {
         probe.failureAcrossClose()?.message shouldBe FILING_FAILED
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `one title that fails is told of and leaves the rest of the batch added`(probe: BulkAddProbe) = runTest {
+        probe.addThreeFirstFailing() shouldBe
+            (1 to listOf(emptyList(), listOf(DEFAULT_CATEGORY), listOf(DEFAULT_CATEGORY)))
+    }
+
     companion object {
         const val DEFAULT_CATEGORY = 3L
         const val STORED_CATEGORY = 5L
@@ -86,6 +96,28 @@ interface BulkAddProbe {
 
     /** As [addAcrossClose], with the filing failing once the screen is gone: what the app scope's handler got. */
     suspend fun failureAcrossClose(): Throwable?
+
+    /** Adds three entries, filing the first of them failing: how many it says failed, and the categories of each. */
+    suspend fun addThreeFirstFailing(): Pair<Int, List<List<Long>>>
+}
+
+/** Adds [model]'s selection and answers how many of it the screen is told failed. */
+private suspend fun failuresOfAdding(model: EntryBulkFavoriteViewModel<*>): Int = coroutineScope {
+    val told = async(start = CoroutineStart.UNDISPATCHED) { model.failures.first() }
+    model.addFavorite()
+    model.state.first { !it.selectionMode }
+    told.await()
+}
+
+/** A filing hook that fails on its first call alone. */
+private fun failingOnce(): suspend () -> Unit {
+    var failed = false
+    return {
+        if (!failed) {
+            failed = true
+            error(BulkAddConformanceTest.FILING_FAILED)
+        }
+    }
 }
 
 /** Adds [model]'s selection, closes its screen while [holdFiling] holds the add, then lets the add go on. */
@@ -165,6 +197,19 @@ class MangaBulkAddProbe : BulkAddProbe {
         model.select(library.put(1L, favorite = false))
         closeScreenMidFiling(model, appScope, failing = true) { library.beforeFiling = it }
     }
+
+    override suspend fun addThreeFirstFailing(): Pair<Int, List<List<Long>>> {
+        val library = FakeMangaLibrary(
+            userCategories = listOf(libraryCategory(BulkAddConformanceTest.DEFAULT_CATEGORY)),
+            defaultCategoryId = BulkAddConformanceTest.DEFAULT_CATEGORY.toInt(),
+        )
+        library.beforeFiling = failingOnce()
+        val model = BulkFavoriteViewModel(library.adder, appScope())
+
+        (1L..3L).forEach { model.select(library.put(it, favorite = false)) }
+
+        return failuresOfAdding(model) to (1L..3L).map { library.filed[it].orEmpty() }
+    }
 }
 
 class NovelBulkAddProbe : BulkAddProbe {
@@ -211,5 +256,21 @@ class NovelBulkAddProbe : BulkAddProbe {
 
         model.toggleSelection(FakeNovelLibrary.SOURCE_ID, NovelItem(name = "a", path = "/a", cover = null))
         closeScreenMidFiling(model, appScope, failing = true) { library.beforeFiling = it }
+    }
+
+    override suspend fun addThreeFirstFailing(): Pair<Int, List<List<Long>>> {
+        val library = FakeNovelLibrary(
+            userCategories = listOf(libraryCategory(BulkAddConformanceTest.DEFAULT_CATEGORY)),
+            defaultCategoryId = BulkAddConformanceTest.DEFAULT_CATEGORY.toInt(),
+        )
+        library.beforeFiling = failingOnce()
+        val model = NovelBulkFavoriteViewModel(library.adder, appScope())
+
+        (1L..3L).forEach {
+            library.put(it, "/$it", favorite = false)
+            model.toggleSelection(FakeNovelLibrary.SOURCE_ID, NovelItem(name = "$it", path = "/$it", cover = null))
+        }
+
+        return failuresOfAdding(model) to (1L..3L).map { library.filed[it].orEmpty() }
     }
 }

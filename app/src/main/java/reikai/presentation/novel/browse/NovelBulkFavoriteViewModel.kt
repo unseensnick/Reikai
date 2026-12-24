@@ -10,6 +10,7 @@ import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.CoroutineScope
 import mihon.core.metro.AppCoroutineScope
 import reikai.novel.host.NovelItem
+import reikai.presentation.browse.AddOutcome
 import reikai.presentation.browse.BatchCategories
 import reikai.presentation.browse.EntryBulkFavoriteViewModel
 
@@ -31,9 +32,8 @@ class NovelBulkFavoriteViewModel(
 
     override suspend fun resolveBatchCategories(): BatchCategories = libraryAdder.resolveBatchCategories()
 
-    override suspend fun addToLibrary(items: List<SelectedNovel>, categoryIds: List<Long>) {
-        items.forEach { val _ = libraryAdder.addToBatch(it.item, it.sourceId, categoryIds) }
-    }
+    override suspend fun addToLibrary(item: SelectedNovel, categoryIds: List<Long>): AddOutcome =
+        libraryAdder.addToBatch(item.item, item.sourceId, categoryIds)
 
     override suspend fun isInLibrary(item: SelectedNovel): Boolean = libraryAdder.isInLibrary(item.item, item.sourceId)
 

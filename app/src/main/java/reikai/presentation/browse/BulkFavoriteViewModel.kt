@@ -29,9 +29,8 @@ class BulkFavoriteViewModel(
 
     override suspend fun resolveBatchCategories(): BatchCategories = libraryAdder.resolveBatchCategories()
 
-    override suspend fun addToLibrary(items: List<Manga>, categoryIds: List<Long>) {
-        items.forEach { val _ = libraryAdder.addToBatch(it.id, categoryIds) }
-    }
+    override suspend fun addToLibrary(item: Manga, categoryIds: List<Long>): AddOutcome =
+        libraryAdder.addToBatch(item.id, categoryIds)
 
     override suspend fun isInLibrary(item: Manga): Boolean = libraryAdder.isInLibrary(item.id)
 }
