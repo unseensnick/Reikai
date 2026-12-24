@@ -18,6 +18,8 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -140,6 +142,66 @@ class ResumedImageDownloadTest {
 
         resume(decrypting, cutAt = 9_999).contentEquals(image) shouldBe true
         ranges.size shouldBe 1
+    }
+
+    /** Answers each fetch in turn with one of [answers], over [onDisk] bytes, and gives what is left on disk. */
+    private suspend fun writeOver(onDisk: Int, vararg answers: Response): ByteArray {
+        val disk = ByteArrayOutputStream().apply { write(image, 0, onDisk) }
+        val left = answers.toMutableList()
+        ResumedImageDownload.write(
+            existingSize = onDisk.toLong(),
+            stored = { from -> disk.toByteArray().copyOfRange(from.toInt(), disk.size()) },
+            fetch = { left.removeFirst() },
+            open = { append -> disk.apply { if (!append) reset() } },
+        ).close()
+        return disk.toByteArray()
+    }
+
+    private fun answer(
+        code: Int,
+        from: Int,
+        until: Int,
+        contentRange: String? = "bytes $from-${until - 1}/${image.size}",
+        askedRange: String? = null,
+    ): Response = Response.Builder()
+        .request(Request.Builder().url(url).apply { askedRange?.let { header("Range", it) } }.build())
+        .protocol(Protocol.HTTP_1_1).code(code).message("")
+        .apply { if (code == 206 && contentRange != null) header("Content-Range", contentRange) }
+        .body(image.copyOfRange(from, until).toResponseBody())
+        .build()
+
+    /** 4 KB on disk, and the server sends the next 2 KB of the 20 KB image rather than the rest of it. */
+    @Test
+    fun `a resume answered with only part of the rest is fetched again whole`() = runTest {
+        val saved = writeOver(4096, answer(206, 3072, 5120), answer(200, 0, image.size))
+
+        saved.contentEquals(image) shouldBe true
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["none", "bytes 3072-19999/*", "bytes 2048-19999/20000"])
+    fun `a resume whose range does not say it is the rest is fetched again whole`(range: String) = runTest {
+        val resumed = answer(206, 3072, 5120, contentRange = range.takeIf { it != "none" })
+
+        writeOver(4096, resumed, answer(200, 0, image.size)).contentEquals(image) shouldBe true
+    }
+
+    @Test
+    fun `a whole image answered with only part of it fails rather than being kept`() = runTest {
+        val _ = shouldThrow<IOException> { writeOver(0, answer(206, 0, 5120)) }
+    }
+
+    /** Some sources pack pages in one file and ask for each page's own bytes. */
+    @Test
+    fun `a slice the source itself asks for is kept`() = runTest {
+        val slice = answer(206, 1000, 3000, askedRange = "bytes=1000-2999")
+
+        writeOver(0, slice).contentEquals(image.copyOfRange(1000, 3000)) shouldBe true
+    }
+
+    @Test
+    fun `a whole image sent as a 206 that names no range is kept`() = runTest {
+        writeOver(0, answer(206, 0, image.size, contentRange = null)).contentEquals(image) shouldBe true
     }
 
     @Test

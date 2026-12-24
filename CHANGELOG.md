@@ -179,6 +179,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A manga chapter's downloaded pages are no longer lost when saving it as an archive goes wrong.** The download fails instead, and a retry carries on from the pages it has.
 - **A storage hiccup while downloading no longer starts a second "Title (1)" folder that the app never reads.** For manga and novels alike; the download fails and can be retried instead.
 - **Merging the downloads of a series that was in the library twice no longer deletes the old chapter folders.** Anything that wasn't copied stays in a hidden folder beside them.
+- **A manga page picked up again after a dropped connection is no longer saved cut short.**
 - **Manga chapters in the download queue are no longer lost or brought back when you queue, reorder, cancel or delete right after opening the app.**
 - **A novel chapter downloaded again keeps its old file until the new one is written whole.** A failed download or rename keeps the old file, and a smaller chapter leaves nothing of it behind.
 - **Closing the app, or the phone losing power, while the novel download index is saved no longer makes downloaded novel chapters read as missing until a full rescan.**
