@@ -233,6 +233,14 @@ class AiContractTest {
 
     // Beside a blank, two lines are too few to tell what the batch's usual length is
     @Test
+    fun `a tag the model invents on a line does not make the lines after it a merge`() {
+        val answer = """{"translations": {"1": "<b1>Aaaaaaaa</b1>", "2": "Bbbbbbbb", "3": "Cccccccc"}}"""
+
+        AiContract.contractAnswer(answer, List(4) { "가나다라" }).texts shouldBe
+            listOf("<b1>Aaaaaaaa</b1>", "Bbbbbbbb", "Cccccccc", null)
+    }
+
+    @Test
     fun `a blank last answer in a small batch costs no line beside it`() {
         val answer = """{"translations": {"1": "Aaaaaaaa", "2": "Bbbbbbbb", "3": ""}}"""
 
@@ -353,6 +361,21 @@ class AiContractTest {
         val instruction = AiContract.instruction(TranslationRequest(listOf("가"), "ko", "en", prompt = prose))
 
         instruction.substringAfter(prose) shouldContain AiContract.CONTRACT.trim()
+        instruction.substringAfter(prose) shouldContain "returned unchanged"
+    }
+
+    @Test
+    fun `a rewrite in its own language is told how tags are kept only with a tagged text`() {
+        fun told(text: String) = AiContract.instruction(TranslationRequest(listOf("Yes.", text), "en", "en"))
+            .contains(TAG_RULE)
+
+        (told("He <b1>go</b1> home.") to told("He go home.")) shouldBe (true to false)
+    }
+
+    @ParameterizedTest(name = "{0}: tag rule {1}")
+    @CsvSource("가, false", "가 <b1>나</b1>, true", "가|나 <i2>다</i2>, true")
+    fun `only a request with a tagged text is told how tags are kept`(texts: String, told: Boolean) {
+        AiContract.instruction(TranslationRequest(texts.split('|'), "ko", "en")).contains(TAG_RULE) shouldBe told
     }
 
     @Test
@@ -365,6 +388,7 @@ class AiContractTest {
 
     private companion object {
         fun line(id: Int) = "\"Line %02d\"".format(id)
+        const val TAG_RULE = "<b1>...</b1> or <i2>...</i2> marks formatting"
         const val CURLY = "\"“Broken”"
         const val BLANK = "\"\""
         val OWN = (1..10).associateWith(::line)

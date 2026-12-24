@@ -18,6 +18,7 @@ import reikai.translate.engine.LearnedName
 import reikai.translate.engine.Meter
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.Spending
+import reikai.translate.engine.TagMarkup
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationHttp
@@ -75,9 +76,10 @@ class PaidRequests {
 
     /**
      * [asks] answered by [engine], in batches its limits allow, each built by [request]. [cached] gives what is kept
-     * for asks, as the kept form; [judge] makes an answer's kept form or refuses it, and [store] keeps a request's
-     * judged answers as it lands. A refused or missing ask is asked again as [again] says, once; an answer no text can
-     * be matched to, each of its texts alone. Nothing is sent, or kept, once the engine's key is no longer [under].
+     * for asks, as the kept form; [judge] makes an answer's kept form or refuses it, given it without the tags
+     * its text does not have ([TagMarkup.withoutInvented]), and [store] keeps a request's judged answers as it lands.
+     * A refused or missing ask is asked again as [again] says, once; an answer no text can be matched to, each of its
+     * texts alone. Nothing is sent, or kept, once the engine's key is no longer [under].
      */
     suspend fun texts(
         engine: TranslationEngine,
@@ -339,7 +341,7 @@ class PaidRequests {
             val broken = result.broken
             val landed = LinkedHashMap<Ask, String>()
             batch.zip(texts).forEach { (ask, answer) ->
-                val kept = answer?.let { judge(ask, it) }
+                val kept = answer?.let { judge(ask, TagMarkup.withoutInvented(ask.text, it)) }
                 if (kept != null) {
                     landed[ask] = kept
                 } else if (answer != null || broken == null) {

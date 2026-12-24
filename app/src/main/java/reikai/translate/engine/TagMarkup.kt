@@ -8,6 +8,12 @@ import org.jsoup.parser.Parser
  */
 object TagMarkup {
 
+    /** The elements a unit's inline formatting is written in, so the names a numbered tag can have. */
+    val FORMATTING = setOf("b", "strong", "i", "em", "u", "s", "a", "small", "mark", "sup", "sub", "span")
+
+    /** Put after the `<` of a tag the text itself spells, unseen, so it is never taken for one of the unit's. */
+    const val WORD_JOINER = '\u2060'
+
     private const val NAME = "[a-z]+(\\d+)"
 
     /** A numbered tag, the one grammar every reader of the tags shares: whether it closes, its name, its number. */
@@ -35,6 +41,19 @@ object TagMarkup {
             }
         }
         return unescaped(tagged)
+    }
+
+    /**
+     * [answer] without the formatting tags [unit] does not have, their words kept: a model told of tags writes some
+     * onto plain lines. A tag [unit] has, or spells in its words, stays, to be checked, and so does what no formatting
+     * is named (`<level5>` for `<레벨5>`), which is words.
+     */
+    fun withoutInvented(unit: String, answer: String): String {
+        val own = tag.findAll(unit.replace(WORD_JOINER.toString(), "")).map { it.groupValues[2] }.toSet()
+        return tag.replace(answer) { m ->
+            val name = m.groupValues[2]
+            if (name in own || name.trimEnd(Char::isDigit) !in FORMATTING) m.value else ""
+        }
     }
 
     /** [unit] with the text between its tags put through [transform], each tag kept, or written by [tagAs]. */

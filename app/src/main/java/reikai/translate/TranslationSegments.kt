@@ -6,6 +6,7 @@ import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
 import reikai.domain.novel.text.TextSegments
+import reikai.translate.engine.TagMarkup
 import reikai.translate.engine.TagMarkup.tag
 import java.util.Locale
 
@@ -96,8 +97,6 @@ class TranslationSegments private constructor(
         private val anySpace = Regex("[\\s\\p{Z}]+")
         private val edges = setOf("br", "img", "hr")
         private val untouched = setOf("style", "script", "pre", "textarea", "code", "noscript")
-        private val formatting = setOf("b", "strong", "i", "em", "u", "s", "a", "small", "mark", "sup", "sub")
-        private val WORD_JOINER = Char(0x2060)
         private val UNSPACED = setOf("ja", "zh", "th", "lo", "km", "my")
 
         /** Whether [language] separates words with spaces, so a word's edges can be matched. */
@@ -349,7 +348,7 @@ class TranslationSegments private constructor(
         private fun Element.isMark() = normalName() !in setOf("rt", "rp") && !letter.containsMatchIn(wholeText())
 
         private fun Element.isFormatting() =
-            normalName() in formatting || (normalName() == "span" && hasAttr("style"))
+            normalName() in TagMarkup.FORMATTING && (normalName() != "span" || hasAttr("style"))
 
         /** Marks in [this], outermost only, moved after the text. */
         private fun Node.marks(): List<Element> = when {
@@ -362,7 +361,11 @@ class TranslationSegments private constructor(
         private fun Node.tagged(into: StringBuilder, tags: MutableList<Element>) {
             when {
                 // A tag written as text would be taken for one of ours, so a word joiner breaks it, unseen
-                this is TextNode -> into.append(wholeText.replace(tag) { "<" + WORD_JOINER + it.value.drop(1) })
+                this is TextNode -> into.append(
+                    wholeText.replace(tag) {
+                        "<" + TagMarkup.WORD_JOINER + it.value.drop(1)
+                    },
+                )
                 this !is Element || isMark() || normalName() in setOf("rt", "rp") -> Unit
                 isFormatting() -> {
                     tags.add(this)

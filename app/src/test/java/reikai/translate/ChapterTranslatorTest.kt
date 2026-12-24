@@ -62,6 +62,9 @@ class ChapterTranslatorTest {
         var blanks = emptySet<String>()
         var echoes = emptySet<String>()
 
+        // Units answered so, as a model told of tags writes some onto a line with none
+        var answersAs = emptyMap<String, String>()
+
         // Left out of the answer, as a model merging two sentences leaves one
         var gaps = emptySet<String>()
         var onRequest: () -> Unit = {}
@@ -89,6 +92,7 @@ class ChapterTranslatorTest {
                     it in gaps -> null
                     it in blanks -> ""
                     it in echoes -> it
+                    it in answersAs -> answersAs.getValue(it)
                     dropTags -> "EN " + TranslationSegments.plainOf(it)
                     else -> "EN $it"
                 }
@@ -147,6 +151,41 @@ class ChapterTranslatorTest {
         val second = async { translator.translate(spec(), TranslationCaller(Consent.FREE) { true }) }
 
         (first.await() to engine.requests.size) shouldBe (second.await() to 2)
+    }
+
+    // An engine that charges is asked nothing again, so a line refused for them would stay in the original
+    @ParameterizedTest(name = "{0}: {1} answered {2}")
+    @CsvSource(
+        "NOVELS, 가, <b1>EN</b1>, EN",
+        "MANGA, 가, <b1>EN</b1>, EN",
+        "NOVELS, <b1>가</b1> 나, <b1>EN</b1> <i2>B</i2>, <b1>EN</b1> B",
+    )
+    fun `a paid line answered with tags it does not have is kept without them`(
+        type: StoredType,
+        unit: String,
+        answer: String,
+        kept: String,
+    ) = runTest {
+        engine.chargesPerUse = true
+        engine.answersAs = mapOf(unit to answer)
+        val spec = spec(listOf(unit, "다")).copy(chapter = chapter.copy(series = EntryId.of(type, 1)))
+        val agreed = TranslationCaller(Consent.Agreed(Tap()) { Payees(Spending.payee(engine)) }) { true }
+
+        val result = translator().translate(spec, agreed)
+
+        result.shouldBeInstanceOf<ChapterTranslationResult.Translated>()
+            .translations shouldBe mapOf(unit to kept, "다" to "EN 다")
+        engine.requests shouldBe listOf(listOf(unit, "다"))
+        cache.rows[ChapterTranslator.unitKey(spec, unit)] shouldBe kept
+    }
+
+    @Test
+    fun `a line handed back untranslated in tags it does not have is still an echo`() = runTest {
+        engine.answersAs = mapOf("가" to "<b1>가</b1>")
+
+        val result = translator().translate(spec(listOf("가")), always)
+
+        result.translations shouldBe emptyMap()
     }
 
     @ParameterizedTest(name = "main fails {0}: answered by {1}")

@@ -65,6 +65,9 @@ class TitleTranslatorTest {
         override val batchCount get() = if (failsFrom != null) 1 else Int.MAX_VALUE
         var echoes = emptySet<String>()
         var blanks = emptySet<String>()
+
+        // Answered in formatting tags, as a model told of them does to a line with none
+        var tagged = emptySet<String>()
         var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         override var cacheKey = "engine"
 
@@ -83,6 +86,7 @@ class TitleTranslatorTest {
                 when (it) {
                     in echoes -> it
                     in blanks -> ""
+                    in tagged -> "<b1>${request.to.uppercase()} $it</b1>"
                     else -> "${request.to.uppercase()} $it"
                 }
             }
@@ -177,6 +181,16 @@ class TitleTranslatorTest {
         val shown = translator.translate(listOf("가", "나"), "ko", engine).translations
 
         (shown.keys to engine.requests.flatten().count { it == "나" }) shouldBe (setOf("가") to 2)
+    }
+
+    @Test
+    fun `a title answered in tags it does not have is shown and kept without them`() = runTest {
+        engine.tagged = setOf("나")
+
+        val shown = translator.translate(listOf("가", "나"), "ko", engine).translations
+
+        shown shouldBe mapOf("가" to "EN 가", "나" to "EN 나")
+        cache.rows.values.toSet() shouldBe setOf("EN 가", "EN 나")
     }
 
     @Test
