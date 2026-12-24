@@ -75,13 +75,20 @@ class UpdateMangaFromRemote(
                 fetchChapters = fetchChapters,
             )
             awaitUpdateFromSource(manga, update.manga, fetchDetails, manualFetch)
-            val newChapters = syncChaptersWithSource.await(
-                rawSourceChapters = update.chapters,
-                manga = manga,
-                source = source,
-                manualFetch = manualFetch,
-                fetchWindow = fetchWindow,
-            )
+            // RK --> chapters nobody asked for are the stored rows handed back, or none at all: synced, they
+            // record a corrected number as the source's own, or fail the details just saved
+            val newChapters = if (fetchChapters) {
+                syncChaptersWithSource.await(
+                    rawSourceChapters = update.chapters,
+                    manga = manga,
+                    source = source,
+                    manualFetch = manualFetch,
+                    fetchWindow = fetchWindow,
+                )
+            } else {
+                emptyList()
+            }
+            // RK <--
             val updatedManga = mangaRepository.getMangaById(manga.id)
 
             Result.success(RemoteMangaUpdate(manga = updatedManga, newChapters = newChapters))

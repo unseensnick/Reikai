@@ -45,11 +45,22 @@ class MangaMigrationTargetDetailsTest {
     }
 
     @Test
+    fun `a target that got its details since it was suggested is not asked for them again`() = runTest {
+        resolve(initialized = false, storedChapters = 3, initializedSince = true)
+
+        detailFetches shouldBe 0
+    }
+
+    @Test
     fun `a target whose details cannot be fetched still resolves`() = runTest {
         resolve(initialized = false, storedChapters = 3)?.candidate?.chapterCount shouldBe 3
     }
 
-    private suspend fun resolve(initialized: Boolean, storedChapters: Int): ResolvedTarget? {
+    private suspend fun resolve(
+        initialized: Boolean,
+        storedChapters: Int,
+        initializedSince: Boolean = initialized,
+    ): ResolvedTarget? {
         val target = Manga.create().copy(
             id = 1L,
             source = 2L,
@@ -66,7 +77,9 @@ class MangaMigrationTargetDetailsTest {
         val adapter = MangaMigrationFlowAdapter(
             sourceManager = mockk<SourceManager> { coEvery { get(2L) } returns mockk<HttpSource>(relaxed = true) },
             sourcePreferences = mockk(relaxed = true),
-            getManga = mockk<GetManga> { coEvery { await(1L) } returns target },
+            getManga = mockk<GetManga> {
+                coEvery { await(1L) } returnsMany listOf(target, target.copy(initialized = initializedSince))
+            },
             getChaptersByMangaId = mockk<GetChaptersByMangaId> {
                 coEvery { await(any(), any()) } returns
                     List(storedChapters) { Chapter.create().copy(id = it + 1L, chapterNumber = it + 1.0) }

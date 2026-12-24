@@ -32,6 +32,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Tapping a cover in its full view now closes it with the high quality renderer on.**
 - **Removing a manga from the library on its page now finishes even when you leave the page right after confirming, as a novel's does.**
 - **Share and Open in WebView on a series page now open only web addresses, so a light-novel source can no longer hand another app one of Reikai's own files.**
+- **A corrected chapter number can still be put back to the source's own after only the manga's details are fetched.**
 
 ### Merged series
 
