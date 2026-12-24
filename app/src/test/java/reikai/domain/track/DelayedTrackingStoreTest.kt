@@ -55,9 +55,30 @@ class DelayedTrackingStoreTest {
     fun `lowering never raises what waits`() {
         queue.add(1L, 12.0, "title")
 
-        queue.lower(1L, queue.waiting(1L)!!, 15.0) shouldBe true
+        queue.lower(1L, 15.0)
 
         queue.waiting(1L)?.chapter shouldBe 12.0
+    }
+
+    @Test
+    fun `a chapter an older version queued takes the title of the next one read`() {
+        file.edit().putFloat("1", 12f).apply()
+
+        queue.add(1L, 3.0, "title")
+
+        queue.waiting(1L) shouldBe DelayedTrackingStore.Waiting(12.0, "title")
+    }
+
+    /** The chapter unread was the one read since, so what is left of it is too. */
+    @Test
+    fun `a chapter read since a moment and then lowered is still kept`() {
+        val before = queue.mark()
+        queue.add(1L, 13.0, "title")
+        queue.lower(1L, 11.0)
+
+        queue.keepSince(1L, before)
+
+        queue.waiting(1L)?.chapter shouldBe 11.0
     }
 
     @Test

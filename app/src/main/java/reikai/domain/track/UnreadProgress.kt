@@ -2,9 +2,14 @@ package reikai.domain.track
 
 import eu.kanade.domain.track.store.DelayedTrackingStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import logcat.LogPriority
 import logcat.asLog
 import logcat.logcat
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 
 /**
@@ -20,11 +25,28 @@ internal fun unreadTakesBack(unread: List<Double>, stillRead: Double?, reached: 
 }
 
 /**
+ * Runs an unread's [takeBack] of what waits, then [afterwards]. Undispatched, so a push that reads the queue from
+ * here on waits for it. [scope] is the app's, since the screen may be closed before it is done. A failure, which a
+ * tracker's site can cause, is logged and never crashes a debug build.
+ */
+internal fun DelayedTrackingStore.launchTakeBack(
+    scope: CoroutineScope,
+    takeBack: suspend () -> Unit,
+    afterwards: suspend () -> Unit = {},
+) {
+    val logFailure = CoroutineExceptionHandler { _, e -> logcat(LogPriority.WARN, e) }
+    scope.launch(logFailure, CoroutineStart.UNDISPATCHED) {
+        settled { withIOContext { takeBack() } }
+        afterwards()
+    }
+}
+
+/**
  * Lowers the chapter waiting for [trackId] to the highest one still read when an unread took it back, since the
  * chapters below it were waiting along with it, or drops it when none is. [unread] and [stillRead] are numbered
  * as a push sends them ([TrackedChapterNumber]), since that is what waits, and are asked for only when something
- * does, again when a chapter was read meanwhile. A failed read of them keeps it waiting. Not under the row's
- * [TrackRowLock], which a push holds while it sends: this is what stops it ([pushToStoredRow]).
+ * does. A failed read of them keeps it waiting. Called with the queue [DelayedTrackingStore.settled], and not
+ * under the row's [TrackRowLock], which a push holds while it sends: this is what stops it ([pushToStoredRow]).
  */
 internal suspend fun DelayedTrackingStore.lowerTakenBack(
     trackId: Long,
@@ -32,11 +54,9 @@ internal suspend fun DelayedTrackingStore.lowerTakenBack(
     stillRead: suspend () -> List<Double>,
 ) {
     try {
-        do {
-            val waiting = waiting(trackId) ?: return
-            val highest = highestStillRead(stillRead(), { true }, { it })
-            val settled = !unreadTakesBack(unread(), highest, waiting.chapter) || lower(trackId, waiting, highest)
-        } while (!settled)
+        val waiting = waiting(trackId) ?: return
+        val highest = highestStillRead(stillRead(), { true }, { it })
+        if (unreadTakesBack(unread(), highest, waiting.chapter)) lower(trackId, highest)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

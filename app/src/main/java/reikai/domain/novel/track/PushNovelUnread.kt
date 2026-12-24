@@ -4,9 +4,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.data.track.TrackerManager
-import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.novel.NovelChapterRepository
@@ -16,6 +14,7 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelTrack
 import reikai.domain.track.TrackRowLock
 import reikai.domain.track.TrackedChapterNumber
+import reikai.domain.track.launchTakeBack
 import reikai.domain.track.lowerTakenBack
 import reikai.domain.track.takeBackUnreadSince
 import tachiyomi.core.common.util.lang.withIOContext
@@ -39,31 +38,33 @@ class PushNovelUnread(
     private val delayedTrackingStore: NovelDelayedTrackingStore,
 ) {
 
-    // A site write that fails is expected, so it is logged and never crashes a debug build.
-    private val logFailure = CoroutineExceptionHandler { _, e -> logcat(LogPriority.WARN, e) }
-
     /** One call per track, however many merged sources the unread spans. */
     fun launch(unread: List<NovelChapter>) {
         if (unread.isEmpty()) return
-        scope.launch(logFailure) {
-            // Every queue first: a site write can be slow, and a push of the next track must not get ahead
-            takeBack(unread)
-            tracksFor(unread).forEach { (track, reached) ->
-                val tracker = trackerManager.get(track.trackerId)
-                if (tracker !is UnreadPushTracker || !tracker.isLoggedIn) return@forEach
-                try {
-                    val _ = TrackRowLock.onStoredRow(
-                        track.toDbTrack(),
-                        reread = { getNovelTracks.awaitOne(it)?.toDbTrack() },
-                    ) { row ->
-                        val moved = tracker.pushUnread(row, reached)?.toNovelTrack(idRequired = true)
-                        if (moved != null) {
-                            val _ = upsertNovelTrack.await(moved)
-                        }
+        // Every queue first: a site write can be slow, and a push of the next track must not get ahead
+        delayedTrackingStore.launchTakeBack(
+            scope,
+            takeBack = { takeBack(unread) },
+            afterwards = { moveSitesBack(unread) },
+        )
+    }
+
+    private suspend fun moveSitesBack(unread: List<NovelChapter>) {
+        tracksFor(unread).forEach { (track, reached) ->
+            val tracker = trackerManager.get(track.trackerId)
+            if (tracker !is UnreadPushTracker || !tracker.isLoggedIn) return@forEach
+            try {
+                val _ = TrackRowLock.onStoredRow(
+                    track.toDbTrack(),
+                    reread = { getNovelTracks.awaitOne(it)?.toDbTrack() },
+                ) { row ->
+                    val moved = tracker.pushUnread(row, reached)?.toNovelTrack(idRequired = true)
+                    if (moved != null) {
+                        val _ = upsertNovelTrack.await(moved)
                     }
-                } catch (e: Exception) {
-                    logcat(LogPriority.WARN, e) { "Could not move ${tracker.name} back for unread chapters" }
                 }
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "Could not move ${tracker.name} back for unread chapters" }
             }
         }
     }

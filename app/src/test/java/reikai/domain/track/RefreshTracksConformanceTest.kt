@@ -37,7 +37,7 @@ class RefreshTracksConformanceTest {
                         coEvery { await(any()) } answers { h.stored += firstArg<Track>().lastChapterRead }
                     },
                     syncChapterProgressWithTrack = mockk(relaxed = true),
-                    delayedTrackingStore = mockk(relaxed = true),
+                    delayedTrackingStore = mangaTrackingQueue(),
                 )
                 return { interactor.await(ENTRY_ID) }
             }
@@ -56,7 +56,7 @@ class RefreshTracksConformanceTest {
                             true
                         }
                     },
-                    delayedTrackingStore = mockk(relaxed = true),
+                    delayedTrackingStore = novelTrackingQueue(),
                 )
                 return { interactor.await(ENTRY_ID) }
             }

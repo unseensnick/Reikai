@@ -6,16 +6,13 @@ import dev.zacsweers.metro.SingleIn
 import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
-import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.track.TrackedChapterNumber
+import reikai.domain.track.launchTakeBack
 import reikai.domain.track.lowerTakenBack
 import reikai.domain.track.takeBackUnreadSince
 import tachiyomi.core.common.util.lang.withIOContext
-import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
 
@@ -36,12 +33,10 @@ class DropUnreadProgress(
     private val delayedTrackingStore: DelayedTrackingStore,
 ) {
 
-    private val logFailure = CoroutineExceptionHandler { _, e -> logcat(LogPriority.WARN, e) }
-
     /** [unread]: the chapters just marked unread that had been read. */
     fun launch(unread: List<Chapter>) {
         if (unread.isEmpty()) return
-        scope.launch(logFailure) { takeBack(unread) }
+        delayedTrackingStore.launchTakeBack(scope, takeBack = { takeBack(unread) })
     }
 
     /** Takes back those of [read], just queued for a push, that were marked unread before they got there. */

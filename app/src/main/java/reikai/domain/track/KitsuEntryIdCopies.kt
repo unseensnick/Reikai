@@ -36,8 +36,10 @@ class KitsuEntryIdCopies(
             .map { it.copy(remoteId = mangaId, libraryId = entryId) }
             .takeIf { it.isNotEmpty() }
             ?.let { healed ->
-                upsertTrack.awaitAll(healed)
-                healed.forEach { delayedTrackingStore.retitle(it.id, from, to) }
+                delayedTrackingStore.settled {
+                    upsertTrack.awaitAll(healed)
+                    healed.forEach { delayedTrackingStore.retitle(it.id, from, to) }
+                }
             }
 
         novelTrackRepository.getTracksAsFlow().first()
@@ -45,8 +47,10 @@ class KitsuEntryIdCopies(
             .map { it.copy(remoteId = mangaId, libraryId = entryId) }
             .takeIf { it.isNotEmpty() }
             ?.let { healed ->
-                val _ = upsertNovelTrack.awaitAll(healed)
-                healed.forEach { novelDelayedTrackingStore.retitle(it.id, from, to) }
+                novelDelayedTrackingStore.settled {
+                    val _ = upsertNovelTrack.awaitAll(healed)
+                    healed.forEach { novelDelayedTrackingStore.retitle(it.id, from, to) }
+                }
             }
     }
 }

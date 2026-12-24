@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test
 import reikai.domain.novel.NovelTrackRepository
 import reikai.domain.novel.interactor.UpsertNovelTrack
 import reikai.domain.novel.model.NovelTrack
+import reikai.domain.track.novelTrackingQueue
 import kotlin.time.Instant
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
@@ -40,7 +41,7 @@ class NovelTrackUpdaterTest {
         UpsertNovelTrack(repository),
         mockk { coEvery { awaitOne(any()) } answers { stored } },
         mockk(relaxed = true),
-        mockk(relaxed = true),
+        novelTrackingQueue(),
     )
 
     private fun dbTrack(lastRead: Double = 0.0, total: Long = 0, status: Long = 0): DbTrack =

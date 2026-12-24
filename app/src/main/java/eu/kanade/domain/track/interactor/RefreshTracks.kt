@@ -46,8 +46,10 @@ class RefreshTracks(
                                 val title = row.titleKey
                                 val refreshed = service!!.refresh(row)
                                 val updatedTrack = refreshed.toDomainTrack()!!
-                                upsertTrack.await(updatedTrack)
-                                delayedTrackingStore.retitle(updatedTrack.id, title, refreshed.titleKey)
+                                delayedTrackingStore.settled {
+                                    upsertTrack.await(updatedTrack)
+                                    delayedTrackingStore.retitle(updatedTrack.id, title, refreshed.titleKey)
+                                }
                                 // the row's own manga, since a group row may sit on a sibling source and a
                                 // server's chapter numbers belong to the source it serves
                                 syncChapterProgressWithTrack.await(updatedTrack.mangaId, updatedTrack, service)

@@ -5,6 +5,8 @@ import androidx.core.content.edit
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import reikai.domain.track.titleKey
 import tachiyomi.core.common.util.system.logcat
@@ -26,79 +28,84 @@ open class DelayedTrackingStore(context: Context, name: String) {
     // to it and SQLite gives a deleted row's id out again. It is written before the push it belongs to, so an
     // unread or an edit made meanwhile finds it here. Upstream keeps a bare chapter, only of a push that failed.
 
-    /** How often each row was added to, so a change worked out from an older entry is not made to a newer one. */
-    private val revisions = HashMap<Long, Int>()
+    private val lock = Mutex()
 
-    /** Queues [lastChapterRead] unless as much waits for [title] already. What waits for another title goes. */
-    @Synchronized
+    /**
+     * Runs [block], a change of the queue together with the reads or the write of the rows it goes by, on its own:
+     * a push must not see a chapter whose unread is still being worked out, nor a row without the title change of
+     * what waits for it. Never around a service's answer, and not re-entrant.
+     */
+    suspend fun <T> settled(block: suspend () -> T): T = lock.withLock { block() }
+
+    private data class Read(val order: Int, val chapter: Double)
+
+    @Volatile
+    private var order = 0
+
+    /** What was read for each row's title in this process, without those a later and higher one covers. */
+    private val reads = HashMap<Long, List<Read>>()
+
+    /** This moment, for [keepSince]. */
+    fun mark(): Int = order
+
+    /** Queues [lastChapterRead], or keeps a higher one waiting for [title]. What waits for another title goes. */
     fun add(trackId: Long, lastChapterRead: Double, title: String) {
-        val previous = waiting(trackId)
-        if (previous != null && previous.isFor(title) && previous.chapter >= lastChapterRead) {
-            revise(trackId)
-        } else {
-            replace(trackId, lastChapterRead, title)
-        }
+        if (lastChapterRead <= 0) return
+        val previous = waiting(trackId)?.takeIf { it.isFor(title) } ?: return replace(trackId, lastChapterRead, title)
+        reads[trackId] = reads[trackId].orEmpty().filter { it.chapter > lastChapterRead } +
+            Read(++order, lastChapterRead)
+        put(trackId, maxOf(previous.chapter, lastChapterRead), title)
     }
 
     /** Queues [lastChapterRead] even in place of a higher one. */
-    @Synchronized
     fun replace(trackId: Long, lastChapterRead: Double, title: String) {
         if (lastChapterRead <= 0) return
         logcat(LogPriority.DEBUG) { "Queuing track item: $trackId, last chapter read: $lastChapterRead" }
-        revise(trackId)
+        reads[trackId] = listOf(Read(++order, lastChapterRead))
         put(trackId, lastChapterRead, title)
     }
 
-    @Synchronized
     fun remove(trackId: Long) {
+        reads.remove(trackId)
         preferences.edit {
             remove(trackId.toString())
         }
     }
 
     /** What waits for [trackId], whichever title it is for, or null when nothing does. */
-    @Synchronized
     fun waiting(trackId: Long): Waiting? = when (val stored = preferences.all[trackId.toString()]) {
         // As queued before an entry named its title; by way of text, or 10.1 reads back a little above itself
-        is Float -> Waiting(stored.toString().toDouble(), title = null, revisions[trackId])
+        is Float -> Waiting(stored.toString().toDouble(), title = null)
         is String -> Waiting(
             stored.substringBefore(' ').toDouble(),
             stored.substringAfter(' ', "").ifEmpty { null },
-            revisions[trackId],
         )
         else -> null
     }
 
     /** Drops what waits for [trackId] unless it is ahead of [chapter], in single precision, as some services count. */
-    @Synchronized
     fun removeUpTo(trackId: Long, chapter: Double) {
         if ((waiting(trackId) ?: return).chapter.toFloat() <= chapter.toFloat()) remove(trackId)
     }
 
-    /**
-     * Lowers [seen] to [to], or drops it for null. False, changing nothing, when the entry is no longer the one
-     * [seen], as after a chapter read meanwhile.
-     */
-    @Synchronized
-    fun lower(trackId: Long, seen: Waiting, to: Double?): Boolean {
-        val now = waiting(trackId)
-        if (now == null || now.chapter != seen.chapter || now.revision != seen.revision) return false
-        when {
-            to == null || to <= 0 -> remove(trackId)
-            to < now.chapter -> put(trackId, to, now.title)
-        }
-        return true
+    /** Lowers what waits for [trackId] to [to], or drops it for null. */
+    fun lower(trackId: Long, to: Double?) {
+        val waiting = waiting(trackId) ?: return
+        if (to == null || to <= 0) return remove(trackId)
+        reads[trackId] = reads[trackId].orEmpty().map { it.copy(chapter = minOf(it.chapter, to)) }
+        put(trackId, minOf(waiting.chapter, to), waiting.title)
+    }
+
+    /** Leaves for [trackId] only what was read after [mark], which can be lower than what waits. */
+    fun keepSince(trackId: Long, mark: Int) {
+        val newer = reads[trackId].orEmpty().filter { it.order > mark }
+        lower(trackId, newer.maxOfOrNull { it.chapter })
     }
 
     /** Keeps what waits for [trackId] with its title when the service gave that title another id. */
-    @Synchronized
     fun retitle(trackId: Long, from: String, to: String) {
         val waiting = waiting(trackId) ?: return
         if (from != to && waiting.title == from) put(trackId, waiting.chapter, to)
-    }
-
-    private fun revise(trackId: Long) {
-        revisions[trackId] = (revisions[trackId] ?: 0) + 1
     }
 
     private fun put(trackId: Long, chapter: Double, title: String?) {
@@ -110,7 +117,7 @@ open class DelayedTrackingStore(context: Context, name: String) {
     }
 
     /** A null [title] is an entry an older version queued, which goes to whatever the row is bound to. */
-    data class Waiting(val chapter: Double, val title: String?, val revision: Int?) {
+    data class Waiting(val chapter: Double, val title: String?) {
         fun isFor(title: String) = this.title == null || this.title == title
     }
     // RK <--

@@ -41,7 +41,7 @@ class TrackNovelChapter(
         read: List<NovelChapter>,
         setupJobOnFailure: Boolean = true,
     ): ChapterPushOutcome = queueThenPush(
-        trackerManager.signedIn(getNovelTracks.awaitGroup(novelId), NovelTrack::trackerId),
+        { trackerManager.signedIn(getNovelTracks.awaitGroup(novelId), NovelTrack::trackerId) },
         { it.toDbTrack() },
         chapterNumber,
         delayedTrackingStore,

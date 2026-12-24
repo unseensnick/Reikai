@@ -44,10 +44,12 @@ class TrackChapter(
         read: List<Chapter>,
         setupJobOnFailure: Boolean = true,
     ): ChapterPushOutcome = queueThenPush(
-        // A server's chapter numbers belong to the source it serves, so a group row a server tracker holds on a
-        // sibling source never takes the number read here
-        trackerManager.signedIn(getTracks.await(mangaId), Track::trackerId)
-            .filterNot { (track, service) -> service is EnhancedTracker && track.mangaId != mangaId },
+        {
+            // A server's chapter numbers belong to the source it serves, so a group row a server tracker holds on
+            // a sibling source never takes the number read here
+            trackerManager.signedIn(getTracks.await(mangaId), Track::trackerId)
+                .filterNot { (track, service) -> service is EnhancedTracker && track.mangaId != mangaId }
+        },
         { it.toDbTrack() },
         chapterNumber,
         delayedTrackingStore,

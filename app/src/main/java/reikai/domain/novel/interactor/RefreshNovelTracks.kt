@@ -42,8 +42,10 @@ class RefreshNovelTracks(
                             ) { row ->
                                 val title = row.titleKey
                                 val refreshed = service!!.refresh(row)
-                                val _ = upsertNovelTrack.await(refreshed.toNovelTrack()!!)
-                                delayedTrackingStore.retitle(track.id, title, refreshed.titleKey)
+                                delayedTrackingStore.settled {
+                                    val _ = upsertNovelTrack.await(refreshed.toNovelTrack()!!)
+                                    delayedTrackingStore.retitle(track.id, title, refreshed.titleKey)
+                                }
                             }
                             null
                         } catch (e: Throwable) {
