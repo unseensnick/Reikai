@@ -78,18 +78,18 @@ class ClaudeEngine(
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
         // One user turn, the context first, so the context is read as text before the units rather than as a turn
         val content = listOfNotNull(
-            AiEngine.contextOf(request.context)?.let { Block(text = it) },
-            Block(text = AiEngine.contractInput(texts, request)),
+            AiContract.contextOf(request.context)?.let { Block(text = it) },
+            Block(text = AiContract.contractInput(texts, request)),
         )
         val body = Body(
             model = model,
             maxTokens = MAX_TOKENS,
-            system = AiEngine.instruction(request),
+            system = AiContract.instruction(request),
             messages = listOf(Message("user", content)),
             outputConfig = Effort(EFFORT),
         )
         val answer = call(engineJson.encodeToString(body))
-        return AiEngine.answerOf(texts, cut = cutShort(answer)) { textOf(answer) }
+        return AiContract.answerOf(texts, cut = cutShort(answer)) { textOf(answer) }
     }
 
     override val boxes = BoxStyle.PIXELS
@@ -124,7 +124,7 @@ class ClaudeEngine(
     }
 
     private suspend fun call(json: String) =
-        http.call(this, post(json)).also { AiEngine.meter(it, "input_tokens", "output_tokens") }
+        http.call(this, post(json)).also { AiContract.meter(it, "input_tokens", "output_tokens") }
 
     private fun post(json: String) = Request.Builder()
         .url(URL)

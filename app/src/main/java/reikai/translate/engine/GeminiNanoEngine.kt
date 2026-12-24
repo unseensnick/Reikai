@@ -97,8 +97,8 @@ class GeminiNanoEngine(
     }
 
     private suspend fun ask(text: String, request: TranslationRequest): String {
-        val prompt = "Translate the following text from ${AiEngine.languageName(request.from)} to " +
-            "${AiEngine.languageName(request.to)}. Reply with only the translation, nothing else.\n\n" + text
+        val prompt = "Translate the following text from ${AiContract.languageName(request.from)} to " +
+            "${AiContract.languageName(request.to)}. Reply with only the translation, nothing else.\n\n" + text
         return oneAtATime.withLock { nano.generate(prompt) }.trim()
     }
 

@@ -4,7 +4,6 @@ import ai.onnxruntime.OrtSession
 import kotlinx.coroutines.CancellationException
 import logcat.LogPriority
 import logcat.logcat
-import reikai.translate.engine.AiEngine
 import reikai.translate.page.free.MangaOcr
 import reikai.translate.page.free.TextRecogniser
 import reikai.translate.page.image.Box
@@ -12,6 +11,7 @@ import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlock
 import reikai.translate.page.model.PageModel
 import java.io.File
+import reikai.translate.engine.AiContract as AiEngine
 
 /**
  * Check readings: an image-reading engine's transcription of a region set against the phone's two recognisers

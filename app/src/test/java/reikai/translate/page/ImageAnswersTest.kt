@@ -16,9 +16,9 @@ import reikai.domain.translate.TranslationFilesStub
 import reikai.translate.PaidRequests
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationStorage
-import reikai.translate.engine.AiEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult
+import reikai.translate.engine.AiContract as AiEngine
 
 class ImageAnswersTest {
 

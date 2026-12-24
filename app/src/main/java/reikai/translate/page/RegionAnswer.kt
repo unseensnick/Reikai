@@ -1,8 +1,8 @@
 package reikai.translate.page
 
 import reikai.translate.TargetScripts
-import reikai.translate.engine.AiEngine
 import reikai.translate.engine.stringOrNull
+import reikai.translate.engine.AiContract as AiEngine
 
 /** What a page region's answer is worth: the one judgement every read of a page makes, numbered, checked or alone. */
 enum class RegionAnswer {

@@ -4,9 +4,9 @@ import eu.kanade.tachiyomi.util.lang.Hash
 import reikai.translate.PaidRequests
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationStorage
-import reikai.translate.engine.AiEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.engine.AiContract as AiEngine
 
 /**
  * The engine's answers to questions about page images, kept in the translation cache as each comes, so a run cut short

@@ -58,7 +58,6 @@ import reikai.translate.TranslationSegments
 import reikai.translate.TranslationStatus
 import reikai.translate.TranslationStorage
 import reikai.translate.TranslationSubject
-import reikai.translate.engine.AiEngine
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.LearnedName
 import reikai.translate.engine.ReadsImages
@@ -83,6 +82,7 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
+import reikai.translate.engine.AiContract as AiEngine
 
 /**
  * Translates a manga chapter's pages on the phone, the reader and the background queue alike: planned by the rules a

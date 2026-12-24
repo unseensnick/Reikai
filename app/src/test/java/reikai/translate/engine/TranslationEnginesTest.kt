@@ -217,11 +217,11 @@ class TranslationEnginesTest {
             result shouldBe TranslationResult.Success(listOf("A", "B"))
             call.header("x-api-key") shouldBe "ck"
             call.header("anthropic-version") shouldBe "2026-10-21"
-            body.getValue("system").jsonPrimitive.content shouldContain AiEngine.CONTRACT.trim()
+            body.getValue("system").jsonPrimitive.content shouldContain AiContract.CONTRACT.trim()
             turn.getValue("role").jsonPrimitive.content shouldBe "user"
             turn.getValue("content").jsonArray.map { it.jsonObject.getValue("text").jsonPrimitive.content } shouldBe
                 listOf(
-                    AiEngine.CONTEXT_LEAD + "앞",
+                    AiContract.CONTEXT_LEAD + "앞",
                     "Translate each string from Korean to English:\n" + """{"1":"가","2":"나"}""",
                 )
             body.keys shouldBe setOf("model", "max_tokens", "system", "messages", "output_config")
@@ -744,23 +744,10 @@ class TranslationEnginesTest {
 
         val body = sent.single().text()
         sent.single().url.toString() shouldBe "http://host:1234/v1/chat/completions"
-        body shouldContain AiEngine.CONTRACT.trim().lines().first().replace("\"", "\\\"")
-        body shouldContain """{"role":"user","content":"${AiEngine.CONTEXT_LEAD.replace("\n", "\\n")}앞"}"""
+        body shouldContain AiContract.CONTRACT.trim().lines().first().replace("\"", "\\\"")
+        body shouldContain """{"role":"user","content":"${AiContract.CONTEXT_LEAD.replace("\n", "\\n")}앞"}"""
         body shouldContain """{"role":"user","content":"Translate each string from Korean to English:\n""" +
             """{\"1\":\"가\",\"2\":\"나\"}"}"""
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @CsvSource(
-        "every unit translated, true",
-        "one unit untranslated, false",
-    )
-    fun `context reads as its text, then its translation where every unit has one`(case: String, whole: Boolean) {
-        val context = listOf(ContextUnit("앞", "Front"), ContextUnit("뒤", "Back".takeIf { whole }))
-
-        val translated = if (whole) AiEngine.CONTEXT_TRANSLATED + listOf("Front", "Back").joinToString("\n") else ""
-
-        AiEngine.contextOf(context) shouldBe AiEngine.CONTEXT_LEAD + listOf("앞", "뒤").joinToString("\n") + translated
     }
 
     @Test
@@ -1170,23 +1157,6 @@ class TranslationEnginesTest {
 
     private fun chat(content: String) =
         """{"choices":[{"message":{"content":${JsonPrimitive(content)}}}]}"""
-
-    @Test
-    fun `a prompt asking for prose still has the answer's contract after it`() {
-        val prose = "Reply in flowing prose, never JSON."
-
-        val instruction = AiEngine.instruction(request("가").copy(prompt = prose))
-
-        instruction.substringAfter(prose) shouldContain AiEngine.CONTRACT.trim()
-    }
-
-    @Test
-    fun `a rewrite in its own language is asked to rewrite each line, with no rule to return any unchanged`() {
-        val instruction = AiEngine.instruction(TranslationRequest(listOf("He go home."), "en", "en"))
-
-        (instruction.contains(AiEngine.REWRITE_CONTRACT.trim()) to instruction.contains("unchanged")) shouldBe
-            (true to false)
-    }
 
     private companion object {
         // A test asks each engine as a tap would, agreed to pay it
