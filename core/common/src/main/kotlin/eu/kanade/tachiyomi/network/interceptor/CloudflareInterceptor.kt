@@ -370,8 +370,9 @@ class CloudflareInterceptor(
 
     // RK: a redirect can put the challenge on a different host than the one asked for, so both are
     //     cleared. Removal expands to the parent domains, which is where Cloudflare stores this.
+    //     By scheme too, since an http address does not see the Secure clearance its https one holds.
     private fun clearClearance(vararg urls: HttpUrl) =
-        urls.distinctBy { it.host }.forEach { cookieManager.remove(it, COOKIE_NAMES, 0) }
+        urls.distinctBy { it.scheme to it.host }.forEach { cookieManager.remove(it, COOKIE_NAMES, 0) }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun resolveWithWebView(originalRequest: Request, challengeUrl: HttpUrl, originalClearance: String?) {
