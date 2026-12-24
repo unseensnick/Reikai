@@ -22,7 +22,7 @@ value class Payees(val joined: String)
 class Tap(private val onUnstored: () -> Unit = {}) : TapRecord {
     override val taps get() = setOf(this)
 
-    /** The name jobs no engine answered, by their keys, one that is free included. */
+    /** The name jobs no engine answered, by their chapter's place and their keys, one that is free included. */
     val unanswered: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     // The questions an engine that charges answered to no use, each by its place and key

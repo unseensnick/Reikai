@@ -417,6 +417,34 @@ class TranslationRunTest {
             .distinct() shouldBe listOf(times)
     }
 
+    // Free or not, the tap that queued the chapter stands
+    @ParameterizedTest(name = "engine charges {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a name no engine answers is asked once more after Retranslate, under the same tap`(charges: Boolean) =
+        runTest {
+            engine.blanks = setOf(chapter.nameLine)
+            engine.chargesPerUse = charges
+            val runs = runs()
+            val caller = TranslationCaller(Consent.Agreed(Tap()) { Payees(Spending.payee(engine)) }) { true }
+            suspend fun run() = runs.run(Subject(listOf("a"), namesApart = true), caller)
+            fun asked() = engine.requests.count { it == listOf(chapter.nameLine) }
+            val _ = run()
+            val before = asked()
+
+            storage.renew(listOf(chapter), "en") {}
+            repeat(2) { val _ = run() }
+
+            asked() shouldBe before * 2
+        }
+
+    // The first part's failure names its chapter's, and a table of parts keeps no order of its own
+    @Test
+    fun `a run gives its parts in the order it came to them`() = runTest {
+        val ids = listOf("c", "a", "d", "b")
+
+        runs().run(Subject(ids), always).parts.keys.toList() shouldBe ids
+    }
+
     @Test
     fun `a chapter whose name fails is still recorded, with no name`() = runTest {
         engine.failing = setOf(chapter.chapterName)

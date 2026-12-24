@@ -125,7 +125,9 @@ class UnfinishedPageTest {
         override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
             if (prompt.startsWith("This manga page has numbered")) {
                 asked += "page"
-                return pageAnswers.removeFirstOrNull() ?: pageAnswer
+                val answer = pageAnswers.removeFirstOrNull() ?: pageAnswer
+                if (answer.startsWith("!")) throw TranslationFailure("page", ErrorCode.valueOf(answer.drop(1)))
+                return answer
             }
             val crop = crops.getOrPut(jpeg.toList()) { "again ${crops.size + 1}" }
             asked += crop
@@ -988,31 +990,24 @@ class UnfinishedPageTest {
         }
     }
 
-    // A page left for the engine being stopped is no page waiting for a tap: queued again, it would be paid for again
-    // under the tap that paid for it
-    @Test
-    fun `a queued chapter whose shorter lines run away fails, and is asked nothing more until a tap`() = runTest {
-        answersCramped(LONG)
-        val page = pageAnswer
-        cramped = List(3) { "$LONG $it" }
-        pageAnswers += cramped.map { page.replace(LONG, it) }
-        // Past what a queue that keeps paying shows, the engine shortens, so the run ends
-        shorten = { if (asked.count { it != "page" } > 6) leavesOut(it) else failing(ErrorCode.CUT_OFF)(it) }
+    // A queue whose one chapter has [pages] pages, no two alike
+    private fun TestScope.queueOf(pages: Int): TranslationQueue {
         val paid = PaidRequests()
         val (translator, runs) = translator(paid) to runs(paid)
+        restubDefaultDispatcher()
         val subject = mockk<QueueSubject> {
             every { type } returns StoredType.MANGA
             every { roles } returns setOf(EngineRole.TEXT)
             coEvery { plan(any()) } coAnswers {
                 val plan = planned()
                 QueuePlan.Run(setOf(EngineRole.TEXT)) { caller ->
-                    val parts = List(3) { MangaPart(it, "k$it", "r$it", WIDTH, HEIGHT) { imageOf(it) } }
-                    val pages = translator.subject(plan, parts.asFlow(), 3, SourceHold {}, { _, _ -> }, {})
-                    chapterOutcome(runs.run(pages, caller).parts.values, 3, caller.wanted())
+                    val parts = List(pages) { MangaPart(it, "k$it", "r$it", WIDTH, HEIGHT) { imageOf(it) } }
+                    val run = translator.subject(plan, parts.asFlow(), pages, SourceHold {}, { _, _ -> }, {})
+                    chapterOutcome(runs.run(run, caller).parts.values, pages, caller.wanted())
                 }
             }
         }
-        val queue = TranslationQueue(
+        return TranslationQueue(
             listOf(subject),
             object : TranslationQueueStore {
                 override suspend fun load() = emptyList<QueueEntry>()
@@ -1023,14 +1018,68 @@ class UnfinishedPageTest {
             object : EngineSelection {
                 override fun selected() = engine
             },
-            payees = { payees },
+            payees = { payees.takeIf { charges } },
             isOn = { true },
             settingsVersion = { 0L },
             parallel = { 1 },
             storage.deletions,
         ) {}
-        restubDefaultDispatcher()
-        val _ = queue.enqueue(chapter.series, listOf(chapter.chapterId to 1L), tap = true, agreed = payees)
+    }
+
+    // Named by the garbled page, the chapter's failure would lose it the retry the fault is worth, whichever page came
+    // first. One that charges is never tried again unasked, so its tap pays for no page twice
+    private suspend fun TestScope.garbledBesideNoNetwork(garbledFirst: Boolean, asks: Int, left: List<QueueState>) {
+        online = true
+        // A free engine is asked for a garbled page twice in a run
+        val garbled = List(if (charges) 1 else 2) { "garbled" }
+        val down = listOf("!NETWORK_ERROR")
+        pageAnswers += if (garbledFirst) garbled + down else down + garbled
+        val queue = queueOf(2)
+        val agreed = payees.takeIf { charges }
+        val _ = queue.enqueue(chapter.series, listOf(chapter.chapterId to 1L), tap = true, agreed = agreed)
+
+        repeat(2) { queue.run() }
+
+        queue.failed.value.map { it.state } shouldBe left
+        asked.count { it == "page" } shouldBe asks
+    }
+
+    @Test
+    fun `a garbled page before one the network failed leaves a free engine's chapter its one more try`() = runTest {
+        charges = false
+        garbledBesideNoNetwork(garbledFirst = true, asks = 5, left = emptyList())
+    }
+
+    @Test
+    fun `a garbled page after one the network failed leaves a free engine's chapter its one more try`() = runTest {
+        charges = false
+        garbledBesideNoNetwork(garbledFirst = false, asks = 5, left = emptyList())
+    }
+
+    @Test
+    fun `a garbled page beside one the network failed is paid for once, its chapter failed for the network`() =
+        runTest {
+            val left = listOf(QueueState.Failed.of(ErrorCode.NETWORK_ERROR))
+            garbledBesideNoNetwork(garbledFirst = true, asks = 2, left)
+        }
+
+    // A page left for the engine being stopped is no page waiting for a tap: queued again, it would be paid for again
+    // under the tap that paid for it
+    @Test
+    fun `a queued chapter whose shorter lines run away fails, and is asked nothing more until a tap`() = runTest {
+        answersCramped(LONG)
+        val page = pageAnswer
+        cramped = List(3) { "$LONG $it" }
+        pageAnswers += cramped.map { page.replace(LONG, it) }
+        // Past what a queue that keeps paying shows, the engine shortens, so the run ends
+        shorten = { if (asked.count { it != "page" } > 6) leavesOut(it) else failing(ErrorCode.CUT_OFF)(it) }
+        val queue = queueOf(3)
+        val _ = queue.enqueue(
+            chapter.series,
+            listOf(chapter.chapterId to 1L),
+            tap = true,
+            agreed = payees,
+        )
 
         repeat(2) { queue.run() }
 

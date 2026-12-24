@@ -166,6 +166,9 @@ sealed interface TranslationResult {
 
         /** Whether the engine did answer, to no use: unreadable, or declining. An engine that charges was paid for it. */
         val isReply get() = isUnreadable || this == DECLINED
+
+        /** Whether it may pass on its own; any other would fail the same way again. */
+        val mayPass get() = this == NETWORK_ERROR || this == SERVICE_UNAVAILABLE
     }
 }
 

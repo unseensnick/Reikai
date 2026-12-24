@@ -22,7 +22,6 @@ import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.util.changedKeys
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -141,9 +140,9 @@ fun ChapterTranslationResult.toPart(): PartResult = when (this) {
 
 /**
  * What a chapter's [parts] of its [expected] come to, one rule for the queue's outcome and a reader's status: translated
- * when every part is whole, else its original for the first reason in [SHORTFALLS] a part gives, with the first error
- * found, one nothing could store before any other, as a caller stops paying on it. A part failed outright, or never
- * reached, counts as the engine failing.
+ * when every part is whole, else its original for the first reason in [SHORTFALLS] a part gives, with the error that
+ * ranks first ([rank]), of two alike the earlier part's. A part failed outright, or never reached, counts as the engine
+ * failing.
  */
 fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTranslationResult {
     val answers = buildMap { parts.forEach { putAll(it.answers) } }
@@ -160,20 +159,31 @@ fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTransl
     return ChapterTranslationResult.Original(
         reason,
         answers,
-        parts.mapNotNull { it.error }.let { errors ->
-            ErrorCode.STORAGE_FAILED.takeIf { it in errors } ?: errors.firstOrNull()
-        },
+        parts.mapNotNull { it.error }.minByOrNull { it.rank },
         previous = buildMap {
             parts.forEach { putAll((it as? PartResult.Partial)?.previous.orEmpty()) }
         } - answers.keys,
     )
 }
 
+// One nothing could store before any other, as a caller stops paying on it; then what every later part would meet too,
+// so no retry is spent on it; then what the queue tries again on its own, which an answer of no use must not hide
+private val ErrorCode.rank
+    get() = when {
+        this == ErrorCode.STORAGE_FAILED -> 0
+        this in TranslationRun.FATAL -> 1
+        mayPass -> 2
+        else -> 3
+    }
+
 // Settings changed and stopped say the chapter runs again; a part left partly blank outranks one the engine failed
 private val SHORTFALLS =
     listOf(Reason.SETTINGS_CHANGED, Reason.STOPPED, Reason.NOT_ASKED, Reason.INCOMPLETE, Reason.ENGINE_FAILED)
 
-/** [parts] by part id; [name] is the chapter's name translated, for a chapter recorded finished only. */
+/**
+ * [parts] by part id, in the order the run came to them; [name] is the chapter's name translated, for a chapter recorded
+ * finished only.
+ */
 data class RunResult(val parts: Map<String, PartResult>, val name: String?)
 
 /** A run's parts done of [parts], and the units done of [units] across the parts in flight. */
@@ -334,7 +344,8 @@ class TranslationRun(
         val runningAs = enter(plan)
         tallies.update { it + (chapter.key to it[chapter.key].orEmpty() + Tally(owner, 0, subject.partCount)) }
         val results = ConcurrentHashMap<String, PartResult>()
-        val seen = AtomicInteger()
+        // Each part's id as it comes, as [results] keeps no order; read once the run's work has ended
+        val order = mutableListOf<String>()
         val previous = AtomicReference<Pair<P, List<ContextUnit>>?>()
         fun report() = tallies.update { all ->
             all.withOwn(chapter.key, owner) { Tally(owner, results.size, it.parts) }
@@ -347,7 +358,7 @@ class TranslationRun(
                 // Kept parts are counted as they come, so a group in flight never holds them back
                 launch {
                     subject.parts.collect { part ->
-                        seen.incrementAndGet()
+                        order += subject.partId(part)
                         val settled = subject.kept(part)
                         if (settled != null) {
                             results[subject.partId(part)] = settled
@@ -414,19 +425,20 @@ class TranslationRun(
                 }
             }
         }
-        val whole = seen.get() == subject.partCount && results.values.all { it is PartResult.Whole }
+        val ended = order.associateWith(results::getValue)
+        val whole = order.size == subject.partCount && ended.values.all { it is PartResult.Whole }
         // A chapter in the reading language (a rewrite, a cleaned scanlation) records nothing finished, but made whole it
         // ends a Translate again mark all the same, or its earlier paid rewrites would be asked again
         if (whole && plan.inReadingLanguage && session.endRenewal(chapter, plan.text.to, plan.text.stamp)) {
             finishes.update { it + (chapter.key to (it[chapter.key] ?: 0) + 1) }
         }
-        if (!whole || plan.inReadingLanguage) return RunResult(results, name = null)
-        val name = nameOf(plan, results.values, caller)
+        if (!whole || plan.inReadingLanguage) return RunResult(ended, name = null)
+        val name = nameOf(plan, ended.values, caller)
         // Announced only when new, or a reader drawing a finished chapter again would announce it again, and again
         if (session.finish(chapter, plan.text.to, name, plan.text.stamp)) {
             finishes.update { it + (chapter.key to (it[chapter.key] ?: 0) + 1) }
         }
-        return RunResult(results, name = name)
+        return RunResult(ended, name = name)
     }
 
     private fun Map<ChapterKey, List<Tally>>.withOwn(key: ChapterKey, owner: Any, change: (Tally) -> Tally?) =

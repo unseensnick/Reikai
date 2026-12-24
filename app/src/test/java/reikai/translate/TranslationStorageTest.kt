@@ -254,6 +254,40 @@ class TranslationStorageTest {
         endedAtMark shouldBe listOf(true)
     }
 
+    // What a tap remembers its questions by, so each may be asked once more where the chapter was asked for anew
+    @ParameterizedTest(name = "{0}: another place {1}")
+    @CsvSource(
+        "Translate again, true",
+        "Delete, true",
+        "Translate again that cannot be marked, false",
+        "another chapter's Delete, false",
+    )
+    fun `a chapter's questions are asked at another place once it is asked for anew`(what: String, another: Boolean) =
+        runTest {
+            val rows = MemoryTranslationCache()
+            var full = false
+            val cache = object : TranslationCacheRepository by rows {
+                override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) =
+                    if (full) error("database or disk is full") else rows.renew(chapters, at)
+            }
+            val storage = TranslationStorage(cache, files, NoPendingCarries)
+            // Asked for anew before, which a mark that fails leaves as it was
+            storage.renew(listOf(chapter), "en") {}
+            val before = storage.session().placeOf(chapter)
+
+            when (what) {
+                "Translate again" -> storage.renew(listOf(chapter), "en") {}
+                "Delete" -> storage.forget(listOf(chapter)) {}
+                "another chapter's Delete" -> storage.forget(listOf(chapter.copy(chapterId = 99))) {}
+                else -> {
+                    full = true
+                    runCatching { storage.renew(listOf(chapter), "en") {} }.isSuccess shouldBe false
+                }
+            }
+
+            (storage.session().placeOf(chapter) != before) shouldBe another
+        }
+
     // One ended before stays ended, whatever a later Translate again comes to
     @Test
     fun `Translate again that cannot be marked leaves a run ended before it ended, and one since going`() = runTest {
