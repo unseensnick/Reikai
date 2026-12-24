@@ -55,7 +55,6 @@ import reikai.domain.translate.TranslationPrompt
 import reikai.novel.content.NovelChapterContent
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.TranslationStatus.Reason
-import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.Readiness
@@ -197,8 +196,7 @@ class ChapterTranslationServiceTest {
 
         override val modelsChanged = this@ChapterTranslationServiceTest.modelsChanged
 
-        override fun engine(role: EngineRole) =
-            if (role == EngineRole.IMAGE_READER) imageReader else super.engine(role)
+        override fun imageReader() = imageReader
     }
 
     private val imageReader = mockk<TranslationEngine>(relaxed = true, moreInterfaces = arrayOf(ReadsImages::class))
