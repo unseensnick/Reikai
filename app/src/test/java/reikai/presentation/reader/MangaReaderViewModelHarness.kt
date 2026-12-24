@@ -26,6 +26,7 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -34,6 +35,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import reikai.domain.download.MangaChapterDownloadActions
 import reikai.domain.manga.MangaPreferences
 import reikai.domain.manga.MergedChapterProvider
@@ -289,6 +291,15 @@ class MangaReaderViewModelHarness private constructor(
             }
             val state = settled(model) { it.viewerChapters != null || it.initError != null }
                 .also { if (!allowInitError) it.initError?.let { error -> throw error } }
+            // The model stamps the opening page just after it publishes the chapter, which this reads from
+            // another thread. A page that never lands is left for the test to report.
+            if (launchPage != null || restored != null) {
+                withContext(Dispatchers.Default) {
+                    withTimeoutOrNull(2_000) {
+                        while (state.viewerChapters?.currChapter?.requestedPage == 0) delay(5)
+                    }
+                }
+            }
             return probe(model, state)
         } finally {
             store.clear()
