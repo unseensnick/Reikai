@@ -262,23 +262,27 @@ class TranslationEnginesTest {
         sent.map { (it.body as FormBody).value(0) } shouldBe listOf("둘.\n반.", "하나.\n셋.")
     }
 
-    // A line too many may stand anywhere, so none of the lines can be matched to the texts joined
-    @Test
-    fun `free Google answering its joined texts with a line too many is unreadable beside a text sent alone`() =
+    // A line too many or too few may be anywhere, so none is matched to a joined text; the one sent alone is kept
+    @ParameterizedTest(name = "joined texts answered as {0}")
+    @ValueSource(strings = ["One.\\n\\nThree.", "One. Three."])
+    fun `free Google miscounting its joined texts asks only those again, one at a time`(miscounted: String) =
         runTest(AGREED) {
             answers += 200 to """[[["Two.\n","둘.\n",null,null,10],["Half.","반.",null,null,10]],null,"ko",null]"""
-            answers += 200 to """[[["One.\n\nThree.","하나.\n셋.",null,null,10]],null,"ko",null]"""
+            answers += 200 to """[[["$miscounted","하나.\n셋.",null,null,10]],null,"ko",null]"""
+            answers += 200 to """[[["First.","하나.",null,null,10]],null,"ko",null]"""
+            answers += 200 to """[[["Third.","셋.",null,null,10]],null,"ko",null]"""
 
-            val result = GoogleFreeEngine(http()).translate(request("하나.", "둘.\n반.", "셋."))
+            val result = GoogleFreeEngine(http()).asked(request("하나.", "둘.\n반.", "셋."))
 
-            (result as TranslationResult.Error).code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+            result shouldBe TranslationResult.Success(listOf("First.", "Two.\nHalf.", "Third."))
+            sent.map { (it.body as FormBody).value(0) } shouldBe listOf("둘.\n반.", "하나.\n셋.", "하나.", "셋.")
         }
 
-    // A chapter's text is anything, a placeholder's own name included
+    // A chapter's text is anything: a placeholder's own name, or what a regex replacement would read as a group
     @ParameterizedTest(name = "GET {0}")
     @ValueSource(booleans = [false, true])
     fun `a placeholder's name inside a text reaches a custom service as written`(get: Boolean) = runTest(AGREED) {
-        val text = "Write \"{text}\" from {source} to {target}, {texts}"
+        val text = "Write \"{text}\" from {source} to {target}, {texts}, \$1 \${text} C:\\n"
         preferences.customHttpUrl().set("https://mt.example/api" + if (get) "?q={text}&to={target}" else "")
         preferences.customHttpMethod().set(if (get) "GET" else "POST")
         preferences.customHttpTemplate().set("""{"q": {texts}, "first": {text}, "to": "{target}"}""")

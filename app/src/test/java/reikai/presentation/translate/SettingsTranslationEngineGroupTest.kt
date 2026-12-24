@@ -206,11 +206,13 @@ class SettingsTranslationChargesRowTest(private val engine: String, private val 
         val http = TranslationHttp(OkHttpClient(), { Duration.ZERO })
         val built = if (engine == "AI") AiEngine(http, preferences) else CustomHttpEngine(http, preferences)
 
-        val switches = SettingsTranslationEngineGroupTest.engineRows(compose, preferences, built, {
-            it is Preference.PreferenceItem.SwitchPreference
+        var isSwitch: Boolean? = null
+        val rows = SettingsTranslationEngineGroupTest.engineRows(compose, preferences, built, {
+            if (it.title == "Charges per use") isSwitch = it is Preference.PreferenceItem.SwitchPreference
+            true
         })
 
-        ("Charges per use" in switches) shouldBe key.isEmpty()
+        (("Charges per use" in rows) to isSwitch) shouldBe (true to key.isEmpty())
     }
 
     companion object {

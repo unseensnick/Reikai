@@ -26,13 +26,18 @@ class GoogleFreeEngine(http: TranslationHttp) : NetworkTranslationEngine(http) {
 
     override suspend fun send(texts: List<String>, request: TranslationRequest): Answer {
         val (alone, joined) = texts.withIndex().partition { SEPARATOR in it.value }
-        val answered = (alone.map(::listOf) + listOf(joined)).filter { it.isNotEmpty() }.flatMap { group ->
+        val answers = arrayOfNulls<String>(texts.size)
+        var broken: TranslationResult.Broken? = null
+        (alone.map(::listOf) + listOf(joined)).filter { it.isNotEmpty() }.forEach { group ->
             val answer = ask(group.map { it.value }, request)
-            // Checked here, since pairing it with the texts sent would drop the lines of one too long and pass for whole
-            require(answer.size == group.size) { "$name answered with the wrong number of texts" }
-            group.map { it.index }.zip(answer)
+            // Of another count, no line says which text it answers, so its texts are left out and the others kept
+            if (answer.size == group.size) {
+                group.zip(answer) { sent, text -> answers[sent.index] = text }
+            } else {
+                broken = TranslationResult.Broken.MISCOUNTED
+            }
         }
-        return Answer(answered.sortedBy { (index) -> index }.map { (_, text) -> text })
+        return Answer(answers.toList(), broken = broken)
     }
 
     /** [texts] in one request, their translations read by position. */
