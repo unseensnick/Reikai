@@ -18,6 +18,7 @@ import io.mockk.mockkObject
 import io.mockk.unmockkAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -31,10 +32,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.translate.Answered
+import reikai.translate.AskedChapters
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.ChapterTranslator
@@ -291,8 +294,9 @@ class UnfinishedPageTest {
         joined: MutableList<List<Byte>>? = null,
         tap: Tap? = null,
         wanted: () -> Boolean = { true },
+        asked: AskedChapters? = null,
     ): PartResult {
-        listOf(asked, shown, shownUnfinished, failures, lettered).forEach { it.clear() }
+        listOf(this@UnfinishedPageTest.asked, shown, shownUnfinished, failures, lettered).forEach { it.clear() }
         val spec = ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp())
         val plan = MangaPageTranslator.Plan.Run(
             chapter,
@@ -325,7 +329,11 @@ class UnfinishedPageTest {
             failed = { if (whole === shown) failures += it },
             shownBefore = { _, bytes -> before += bytes.toList() },
         )
-        val consent = if (mayPay) Consent.Agreed(tap) { Payees(Spending.payee(engine)) } else Consent.KeptOnly
+        val consent = when {
+            asked != null -> asked.consent(chapter.chapterId, payees)
+            mayPay -> Consent.Agreed(tap) { payees }
+            else -> Consent.KeptOnly
+        }
         val caller = TranslationCaller(consent, wanted)
         if (joined != null) {
             onAsk = {
@@ -596,6 +604,60 @@ class UnfinishedPageTest {
         pageRead(leaves = true, full = false, marks = false)
     }
 
+    private val payees get() = Payees(Spending.payee(engine))
+
+    private fun tapped() =
+        AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, storage.deletions).apply { ask(7) }
+
+    // Its answers are in the database, so drawing it again on return costs nothing
+    @Test
+    fun `a page the folder refused is shown again on return under the same tap, asking nothing`() = runTest {
+        online = true
+        refuses = Refused.entries.toSet()
+        val tapped = tapped()
+        val _ = run(asked = tapped)
+        val paid = shownUnfinished.toList()
+
+        val _ = run(asked = tapped)
+
+        (asked to shownUnfinished) shouldBe (emptyList<String>() to paid)
+        paid.size shouldBe 1
+    }
+
+    // Deleted while it waits for Retry on what it lacks, a page is paid for anew only by a tap made since
+    private suspend fun TestScope.deletedWaiting(asks: List<String>) {
+        val tapped = tapped()
+        val _ = run(asked = tapped)
+        asked shouldBe asks
+        val _ = storage.forget(listOf(chapter)) {}
+
+        val left = run(asked = tapped)
+        assertSoftly {
+            (left as? PartResult.Partial)?.reason shouldBe Reason.NOT_ASKED
+            (asked + shown + shownUnfinished) shouldBe emptyList()
+        }
+
+        online = true
+        shorten = { TranslationResult.Success(listOf(it.take(3))) }
+        tapped.ask(7)
+        (run(asked = tapped) is PartResult.Whole) shouldBe true
+        asked shouldBe asks
+        (run(asked = tapped) is PartResult.Whole) shouldBe true
+        asked shouldBe emptyList()
+    }
+
+    @Test
+    fun `a page deleted with a bubble still unread is paid for again only by another tap`() = runTest {
+        deletedWaiting(listOf("page", "again 1", "again 2"))
+    }
+
+    @Test
+    fun `a page deleted with a line left cramped is paid for again only by another tap`() = runTest {
+        answersCramped(LONG)
+        shorten = failing(ErrorCode.NETWORK_ERROR)
+        deletedWaiting(listOf("page", LONG))
+    }
+
     // Two pages alike in two batches, as a strip's band is read again in the next one: one run pays for a question once,
     // whatever came of it, and Retry, a run of its own, asks again
     @Test
@@ -849,6 +911,33 @@ class UnfinishedPageTest {
         }
     }
 
+    // One run, two batches: a line the engine refused for the first is not paid for again for the second
+    @Test
+    fun `a line refused for one page is not asked again in the run for another, only on Retry`() = runTest {
+        restubDefaultDispatcher()
+        cramped = listOf(LONG)
+        shorten = leavesOut
+        val spec = ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp())
+        val plan = MangaPageTranslator.Plan.Run(chapter, "ja", "en", "Engine", "", "decision", spec)
+        val translator = translator(PaidRequests())
+        suspend fun runs() = translator.subject(plan, flowOf(part), 2, SourceHold {}, { _, _ -> }, {}).let { subject ->
+            List(2) { i ->
+                val region = PageRegion(PageBox(0f, 0f, 1f, 1f), "あいう$i", "", letterBox = null)
+                val page = Answered(
+                    MangaPart(i, "k$i", "r$i", WIDTH, HEIGHT) { image },
+                    PageRead(listOf(region), BooleanArray(WIDTH * HEIGHT)),
+                    PartResult.Whole(mapOf("あいう$i" to LONG), "Engine"),
+                )
+                (subject as MangaSubject).apply(listOf(page), SpendGate({ true }) { true }).single().error
+            }
+        }
+
+        runs() shouldBe List(2) { ErrorCode.BAD_ANSWER }
+        asked shouldBe listOf(LONG)
+        val _ = runs()
+        asked shouldBe listOf(LONG, LONG)
+    }
+
     // One line a request: a line the garbled first reply kept from being sent was never refused by the engine
     @Test
     fun `a line never sent is still asked for once the engine gave up on another`() = runTest {
@@ -857,7 +946,7 @@ class UnfinishedPageTest {
 
         val runs = List(3) { (run() is PartResult.Whole) to asked.filter { it != "page" } }
 
-        runs shouldBe listOf(false to listOf(LONG), false to listOf(LONG), true to listOf("Longer still"))
+        runs shouldBe listOf(false to listOf(LONG), true to listOf("Longer still", LONG), true to emptyList())
     }
 
     @Test

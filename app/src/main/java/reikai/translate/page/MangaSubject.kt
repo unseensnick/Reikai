@@ -13,6 +13,7 @@ import reikai.translate.SourceHold
 import reikai.translate.SpendGate
 import reikai.translate.TranslationStorage
 import reikai.translate.TranslationSubject
+import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.fold
 import java.util.concurrent.ConcurrentHashMap
@@ -113,6 +114,9 @@ internal class MangaSubject(
     // What this run asked about its pages' images, in whichever batch ([ImageAnswers])
     private val asked = mutableMapOf<String, String?>()
 
+    // The cramped lines this run was refused, in whichever batch ([ShorterLines])
+    private val refused = mutableMapOf<String, TranslationFailure>()
+
     // The pages drawn that the folder could not take, for a run that joined them
     private val unkept = ConcurrentHashMap<String, ByteArray>()
 
@@ -190,5 +194,5 @@ internal class MangaSubject(
     override suspend fun apply(parts: List<Answered<MangaPart, PageRead>>, gate: SpendGate): List<PartResult> =
         pages.draw(run, parts, session(), gate, shown, shownBefore, { part, bytes ->
             unkept[partId(part)] = bytes
-        }, failed)
+        }, refused, failed)
 }

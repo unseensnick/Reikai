@@ -9,6 +9,7 @@ import reikai.translate.SpendGate
 import reikai.translate.Stopped
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationStorage
+import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
@@ -30,6 +31,11 @@ internal class ShorterLines(
     private val chapter: TranslatedChapter,
     /** The stamp its run was planned at: a line answered after Translate again or Delete translation is not kept. */
     private val stamp: Long,
+    /**
+     * Each line, by its key, an engine that charges replied to this run with nothing usable, and why: the run's own,
+     * handed to each of its draws, as pages in different batches can hold one line.
+     */
+    private val refused: MutableMap<String, TranslationFailure> = mutableMapOf(),
 ) {
     /** Whether an answer could be kept nowhere, as the phone is full: it is used, and nothing more is to be asked. */
     var unstored = false
@@ -61,13 +67,35 @@ internal class ShorterLines(
             asks.filter { it.key !in kept }.forEach { missing[it.text] = null }
             return asks.map { shorterOf(kept[it.key], it.text) }
         }
-        val sent = mutableSetOf<String>()
+        val answers = mutableMapOf<Ask, String>()
+        val (before, open) = asks.partition { it.key in refused && !Spending.mayAskAgain(engine) }
+        before.forEach { missing[it.text] = refused.getValue(it.key) }
+        // One refused before goes alone, so a line is never settled for another's sake
+        val marks = session.get(open.map { REFUSED + it.key }, chapter, to)
+        val (alone, together) = open.partition { REFUSED + it.key in marks }
+        val groups = listOf(together).filter { it.isNotEmpty() } + alone.map(::listOf)
+        for ((at, group) in groups.withIndex()) {
+            val why = ask(group, answers, marks) ?: continue
+            // Not answered at all, so the lines after it would come to the same end
+            groups.drop(at + 1).flatten().forEach { missing[it.text] = why.failure }
+            break
+        }
+        return asks.map { shorterOf(answers[it], it.text) }
+    }
+
+    // Why nothing more is to be asked, null [failure] where nobody agreed to pay
+    private class Ended(val failure: TranslationFailure?)
+
+    // [group] asked in one call, its answers added to [answers]
+    private suspend fun ask(group: List<Ask>, answers: MutableMap<Ask, String>, marks: Map<String, String>): Ended? {
+        // The texts of each request
+        val sent = mutableListOf<List<String>>()
         val asked = withContext(gate) {
             paid.texts(
                 engine,
-                asks,
+                group,
                 {
-                    sent += it
+                    sent.add(it)
                     TranslationRequest(it, to, to, prompt = PROMPT)
                 },
                 cached = { asks ->
@@ -79,6 +107,7 @@ internal class ShorterLines(
                 chapter = chapter.key,
             )
         }
+        answers += asked.answers
         val why = when (val end = asked.end) {
             is Asked.End.Failed -> TranslationFailure(end.error.message, end.error.code)
             is Asked.End.Stopped -> if (end.notAgreed) null else throw Stopped()
@@ -86,9 +115,10 @@ internal class ShorterLines(
             null -> TranslationFailure("A cramped line was left unanswered", ErrorCode.BAD_ANSWER)
         }
         if (why?.code == ErrorCode.STORAGE_FAILED) unstored = true
-        val left = asks.filter { it !in asked.answers }
+        val left = group.filter { it !in asked.answers }
         val replied = why?.code == ErrorCode.BAD_ANSWER || why?.code == ErrorCode.DECLINED
-        val given = if (replied) settled(left.filter { it.text in sent }) else emptySet()
+        val refusals = if (replied) left.filter { ask -> sent.any { ask.text in it } } else emptyList()
+        val settled = settled(refusals, { listOf(it.text) in sent }, marks)
         val cause = if (unstored) {
             TranslationFailure(
                 "The answers could not be stored",
@@ -97,24 +127,30 @@ internal class ShorterLines(
         } else {
             why
         }
-        left.filter { it !in given }.forEach { missing[it.text] = cause }
-        return asks.map { shorterOf(asked.answers[it], it.text) }
+        left.filter { it !in settled }.forEach {
+            missing[it.text] = cause
+            if (it in refusals && cause != null) refused[it.key] = cause
+        }
+        return Ended(cause).takeIf { unstored || !replied && asked.end != null }
     }
 
-    // Of [refused], lines the engine was sent and replied to with nothing usable, those it did so to once before: kept as
-    // answered no shorter, or an engine that never shortens one would leave its page offering a paid Retry for good
-    private suspend fun settled(refused: List<Ask>): Set<Ask> {
-        if (refused.isEmpty()) return emptySet()
-        val before = session.get(refused.map { REFUSED + it.key }, chapter, to)
-        val again = refused.filterTo(mutableSetOf()) { REFUSED + it.key in before }
+    // Of [left], the lines the engine was sent and replied to with nothing usable, the one it did so to twice [alone]:
+    // kept as answered no shorter, or an engine that never shortens one would leave its page offering a paid Retry for
+    // good. A reply to several counts against none of them, so a line costs one request with others and two of its own
+    private suspend fun settled(left: List<Ask>, alone: (Ask) -> Boolean, marks: Map<String, String>): Set<Ask> {
+        if (left.isEmpty()) return emptySet()
+        val again = left.filterTo(mutableSetOf()) { alone(it) && marks[REFUSED + it.key] == ALONE }
         try {
             val _ = session.put(
-                refused.associate { if (it in again) it.key to it.text else REFUSED + it.key to it.text },
+                left.associate {
+                    if (it in again) it.key to it.text else REFUSED + it.key to if (alone(it)) ALONE else TOGETHER
+                },
                 chapter,
                 stamp,
             )
         } catch (_: TranslationFailure) {
             unstored = true
+            gate.unstored()
         }
         return again
     }
@@ -128,8 +164,10 @@ internal class ShorterLines(
     companion object {
         private const val SHORTER = "shorter"
 
-        // Before a line's key in the cache: the engine replied once with no shorter English for it
+        // Before a line's key in the cache: the engine replied with no shorter English for it, sent alone or not
         private const val REFUSED = "refused:"
+        private const val ALONE = "alone"
+        private const val TOGETHER = "together"
 
         const val PROMPT = "Each string is the lettering of one speech bubble in a comic, already in " +
             "{TARGET_LANG}, too long for its bubble to be read. Shorten each to about half its length or less: keep " +

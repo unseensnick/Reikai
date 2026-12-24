@@ -23,6 +23,7 @@ import reikai.translate.TranslationStorage
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 
@@ -309,6 +310,103 @@ class ShorterLinesTest {
         sent shouldBe requests
         again shouldBe listOf("Where", "Not h")
         asked shouldBe listOf(listOf("Not here either"))
+    }
+
+    // One line spoils every request it is in. Each Retry is a draw of its own; an innocent line comes back shorter once
+    // it goes alone, and the bad one is given up on after two requests of its own, three in all
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("DECLINED", "BAD_ANSWER")
+    fun `a line that went out with a refused one is asked again alone, never settled for the other's sake`(
+        code: TranslationResult.ErrorCode,
+    ) = runTest {
+        val bad = "Not here either"
+        val spoiled = object : TranslationEngine by engine(charges = true) {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
+                asked += request.texts
+                if (bad in request.texts) return TranslationResult.Error("no", code)
+                return TranslationResult.Success(request.texts.map { it.take(5) })
+            }
+        }
+        val both = listOf("Where did everyone go", bad)
+
+        val draws = List(4) {
+            asked.clear()
+            val drawing = lines(spoiled)
+            Triple(drawing.of(both), asked.toList(), drawing.missing.keys.toList())
+        }
+
+        val good = both.first()
+        draws shouldBe listOf(
+            Triple(listOf(null, null), listOf(both), both),
+            Triple(listOf("Where", null), listOf(listOf(good), listOf(bad)), listOf(bad)),
+            Triple(listOf("Where", null), listOf(listOf(bad)), emptyList()),
+            Triple(listOf("Where", null), emptyList(), emptyList()),
+        )
+    }
+
+    // Its next answer may be usable at no cost; one that charges is asked for it once a run
+    @ParameterizedTest(name = "engine charges {0}: asked again {1}")
+    @CsvSource("true, false", "false, true")
+    fun `a line refused for one page of a run is asked for another by a free engine alone`(
+        charges: Boolean,
+        again: Boolean,
+    ) = runTest {
+        val refusing = object : TranslationEngine by engine(charges) {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
+                asked += request.texts
+                return TranslationResult.Error("no", TranslationResult.ErrorCode.DECLINED)
+            }
+        }
+        val refused = mutableMapOf<String, TranslationFailure>()
+        suspend fun draw() {
+            val gate = SpendGate({ true }) { true }
+            ShorterLines(refusing, "en", storage.session(), gate, paid, IMAGE_CHAPTER, Long.MAX_VALUE, refused)
+                .of(listOf("Where did everyone go"))
+        }
+        draw()
+        asked.clear()
+
+        draw()
+
+        asked.isNotEmpty() shouldBe again
+    }
+
+    // Else a reader opened again would ask it again under the same tap, never settling it
+    @Test
+    fun `a refusal nothing could note ends the tap`() = runTest {
+        cache.full = true
+        val refusing = object : TranslationEngine by engine(charges = true) {
+            override suspend fun translate(request: TranslationRequest) =
+                TranslationResult.Error("no", TranslationResult.ErrorCode.DECLINED)
+        }
+        var told = false
+        val gate = SpendGate({ true }, unstored = { told = true }) { true }
+
+        val _ = ShorterLines(refusing, "en", storage.session(), gate, paid, IMAGE_CHAPTER, Long.MAX_VALUE)
+            .of(listOf("Where did everyone go"))
+
+        told shouldBe true
+    }
+
+    // Asked alone, each line is a request of its own, so a limit met on one leaves the rest unasked
+    @Test
+    fun `a limit met on one line asked alone ends the draw, the rest still to be asked`() = runTest {
+        var code = TranslationResult.ErrorCode.DECLINED
+        val refusing = object : TranslationEngine by engine(charges = true) {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
+                asked += request.texts
+                return TranslationResult.Error("no", code)
+            }
+        }
+        val both = listOf("Where did everyone go", "Not here either")
+        val _ = lines(refusing).of(both)
+        code = TranslationResult.ErrorCode.RATE_LIMITED
+
+        val drawing = lines(refusing)
+        val _ = drawing.of(both)
+
+        asked shouldBe listOf(both, both.take(1))
+        drawing.missing.mapValues { it.value?.code } shouldBe both.associateWith { code }
     }
 
     // Two pages drawing at once, as two runs of one chapter do, meet the same cramped line
