@@ -2,6 +2,7 @@ package reikai.translate
 
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationResult
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -12,27 +13,31 @@ import java.util.concurrent.ConcurrentHashMap
 value class Payees(val joined: String)
 
 /**
- * One tap, and what it paid for to no use, which only another tap asks again: [unanswered] and, for the text answers
- * an engine cuts off at its cap, its stop. One such answer costs a whole cap and ends only what asked it, as one odd
- * page must not keep the pages after it from being asked; [MOST] with no text answered whole between them are a model
- * that runs away on whatever it is sent. Never saved, so all of it is lost as the app is killed. [onUnstored] is told
- * once it is [unstored], whoever ran the chapter under it.
+ * One tap, and what it paid for to no use, which only another tap asks again: each question, where it was asked, and
+ * for the text answers an engine cuts off at its cap, its stop. One such answer costs a whole cap and ends only what
+ * asked it, as one odd page must not keep the pages after it from being asked; [MOST] with no text answered whole
+ * between them are a model that runs away on whatever it is sent. Never saved, so all of it is lost as the app is
+ * killed. [onUnstored] is told once it is [unstored], whoever ran the chapter under it.
  */
-class Tap(private val onUnstored: () -> Unit = {}) : CutOffs {
+class Tap(private val onUnstored: () -> Unit = {}) : TapRecord {
     override val taps get() = setOf(this)
 
-    /** The name jobs no engine answered, and the questions an engine that charges cut off, each by its key. */
+    /** The name jobs no engine answered, by their keys, one that is free included. */
     val unanswered: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    // The questions an engine that charges answered to no use, each by its place and key
+    private val spent = ConcurrentHashMap<String, Unusable>()
 
     // The text answers each engine cut off in a row, in the order they arrive, whichever run asked
     private val inARow = ConcurrentHashMap<String, Int>()
 
-    override fun mayAsk(engine: TranslationEngine, question: String?, text: Boolean) =
-        (question == null || question !in unanswered) && !(text && (inARow[engine.cacheKey] ?: 0) >= MOST)
+    override fun refusal(engine: TranslationEngine, question: String?, text: Boolean) =
+        question?.let(spent::get) ?: STOPPED.takeIf { text && (inARow[engine.cacheKey] ?: 0) >= MOST }
 
-    override fun cutOff(engine: TranslationEngine, questions: Collection<String>, text: Boolean) {
-        unanswered += questions
-        if (text) inARow.merge(engine.cacheKey, 1, Int::plus)
+    override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>) = spent.putAll(questions)
+
+    override fun cutOff(engine: TranslationEngine) {
+        inARow.merge(engine.cacheKey, 1, Int::plus)
     }
 
     // One already stopped stays so, whatever was still out
@@ -54,6 +59,9 @@ class Tap(private val onUnstored: () -> Unit = {}) : CutOffs {
 
     private companion object {
         const val MOST = 2
+        val STOPPED = Unusable(
+            TranslationResult.Error(Stopped(cutOff = true).message.orEmpty(), TranslationResult.ErrorCode.CUT_OFF),
+        )
     }
 }
 
@@ -75,12 +83,12 @@ sealed interface Consent {
     /** The consent of every caller of a part shared between runs, as [gate] reads and tells them. */
     class Shared(val gate: SpendGate) : Consent
 
-    /** What this may not be asked again, being paid for and cut off. */
-    val cutOffs: CutOffs
+    /** What this may not be asked again, being paid for to no use. */
+    val record: TapRecord
         get() = when (this) {
-            KeptOnly -> CutOffs.None
-            is Agreed -> tap ?: CutOffs.None
-            is Shared -> gate.cutOffs
+            KeptOnly -> TapRecord.None
+            is Agreed -> tap ?: TapRecord.None
+            is Shared -> gate.record
         }
 
     /** An answer paid for under this could be kept nowhere, so its taps pay for no other run ([Tap.unstored]). */

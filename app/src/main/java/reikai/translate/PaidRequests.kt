@@ -105,7 +105,8 @@ class PaidRequests {
     /**
      * One question by [key]: [cached]'s kept reply, else the reply [ask] gets, kept by [keep] where [takes] it. A
      * question out for another call is waited for, and that call's reply taken or nothing (null), never asked again;
-     * one that call failed to get an answer to is asked here.
+     * one that call failed to get an answer to is asked here. [spent] gives, or throws, what this caller's tap already
+     * paid for the question to no use, so it is not asked again and counts as no request.
      */
     suspend fun question(
         key: String,
@@ -113,6 +114,7 @@ class PaidRequests {
         takes: (String) -> Boolean,
         keep: suspend (String) -> Boolean,
         chapter: ChapterKey?,
+        spent: () -> String? = { null },
         ask: suspend () -> String,
     ): String? {
         cached()?.let { return it.also { record(chapter) { s -> s.copy(cached = s.cached + 1) } } }
@@ -123,6 +125,8 @@ class PaidRequests {
                 try {
                     // Another call may have kept one since
                     cached()?.let { return it.also { answered = true } }
+                    // Let go unanswered, since a waiter may be under a tap that never paid for it
+                    spent()?.let { return it }
                     val meter = Meter()
                     var returned = false
                     val reply = try {
@@ -262,7 +266,7 @@ class PaidRequests {
 
         private suspend fun send(asks: List<Ask>, alone: Boolean, reask: Boolean) {
             val gate = currentCoroutineContext()[SpendGate]
-            var refused = false
+            var refused: TranslationResult.Error? = null
             for (all in batchesOf(asks, alone)) {
                 // The engine reads its settings as it sends, so none goes out once they changed from [under]
                 if (end != null || engine.cacheKey != under) {
@@ -273,14 +277,19 @@ class PaidRequests {
                 var batch = all
                 val result = try {
                     gate?.check(engine)
-                    // Those cut off before under the same tap are not sent again, the others are
-                    if (gate != null) batch = all.filter { gate.mayAsk(engine, it.key) }
-                    refused = refused || batch.size < all.size
+                    // Those its tap paid for before, here and to no use, are not sent again, the others are
+                    val before = all.associateWith { gate?.refusal(engine, it.key) }
+                    batch = all.filter { before[it] == null }
+                    refused = refused ?: before.values.firstNotNullOfOrNull { it?.error }
                     if (batch.isEmpty()) continue
                     withContext(meter) { engine.translate(request(batch.map { it.text })) }
                 } catch (e: Stopped) {
                     // Its engine stopped, it ends as cut off, but nothing was paid for, so nothing is counted
-                    end = if (e.cutOff) cutOffBefore() else Asked.End.Stopped(e.notAgreed)
+                    end = if (e.cutOff) {
+                        Asked.End.Failed(TranslationResult.Error(e.message.orEmpty(), ErrorCode.CUT_OFF))
+                    } else {
+                        Asked.End.Stopped(e.notAgreed)
+                    }
                     return
                 }
                 record(chapter) { it.sent(meter, batch.size, reask) }
@@ -291,11 +300,14 @@ class PaidRequests {
                 }
                 read(batch, result, reask)
             }
-            if (refused && end == null) end = cutOffBefore()
+            // As it ended when they were paid for; one left out or refused as no translation ended nothing
+            if (end == null) end = refused?.let(Asked.End::Failed)
         }
 
-        private fun cutOffBefore() =
-            Asked.End.Failed(TranslationResult.Error(Stopped(cutOff = true).message.orEmpty(), ErrorCode.CUT_OFF))
+        // Each paid for to no use, so not again here under the same tap
+        private suspend fun spent(asks: List<Ask>, error: TranslationResult.Error?) {
+            currentCoroutineContext()[SpendGate]?.unusable(engine, asks.associate { it.key to Unusable(error) })
+        }
 
         // [asks] whose answer could not be read ([error]) go back a text at a time, the free engine's one re-ask; on an
         // engine that charges the call ends there, but where only quotes broke the answer, which costs no more than any
@@ -305,9 +317,8 @@ class PaidRequests {
                 Spending.mayAskAgain(engine) -> unmatched += asks
                 !goesOn -> {
                     end = Asked.End.Failed(error)
-                    if (error.code == ErrorCode.CUT_OFF) {
-                        currentCoroutineContext()[SpendGate]?.cutOffs?.cutOff(engine, asks.map { it.key })
-                    }
+                    spent(asks, error)
+                    if (error.code == ErrorCode.CUT_OFF) currentCoroutineContext()[SpendGate]?.record?.cutOff(engine)
                 }
             }
         }
@@ -321,6 +332,7 @@ class PaidRequests {
                     unread(batch, error, reask, goesOn = false)
                 } else {
                     end = Asked.End.Failed(error)
+                    if (error.code.isReply) spent(batch, error)
                 }
                 return
             }
@@ -335,6 +347,8 @@ class PaidRequests {
                     if (!reask) failed += ask to answer
                 }
             }
+            // Those a broken answer ends the call for are told why below
+            spent(batch.filter { it !in landed }, error = null)
             names += result.names
             // Kept as it lands, whatever cancels the call meanwhile: a failure, a stop or a cancel after this request
             // costs none of it, and a key is let go as answered only once its answer is kept: one a fence refused (its
@@ -354,7 +368,7 @@ class PaidRequests {
             }
             val missing = batch.filterIndexed { i, _ -> texts[i] == null }
             // Cut off past its last text, it gave all it was asked for, as a whole answer does
-            if (broken == null || missing.isEmpty()) currentCoroutineContext()[SpendGate]?.cutOffs?.whole(engine)
+            if (broken == null || missing.isEmpty()) currentCoroutineContext()[SpendGate]?.record?.whole(engine)
             // Nothing storing the lines it gave ends the call whatever the rest of the answer was
             if (broken != null && missing.isNotEmpty() && end == null) {
                 val code = if (broken == Broken.CUT_OFF) ErrorCode.CUT_OFF else ErrorCode.BAD_ANSWER

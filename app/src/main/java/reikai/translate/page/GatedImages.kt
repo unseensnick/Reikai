@@ -4,13 +4,15 @@ package reikai.translate.page
 
 import kotlinx.coroutines.withContext
 import reikai.translate.SpendGate
-import reikai.translate.engine.AiContract
+import reikai.translate.Unusable
+import reikai.translate.at
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
-import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.engine.TranslationResult
+import reikai.translate.ofImages
 
 /**
  * Questions about a page's images as a reader asks them, each answer read by the asker's one rule ([readAboutImage]).
@@ -42,7 +44,7 @@ internal class GatedImages(
     gate: SpendGate,
     private val answers: ImageAnswers,
 ) : ImageQuestions {
-    private val gate = gate.with(gate.cutOffs.ofImages())
+    private val gate = gate.with(gate.record.ofImages().at(answers.place))
 
     // What charges for its answers, as [ReadsImages] says nothing of
     private val charging = engine as? TranslationEngine
@@ -51,15 +53,27 @@ internal class GatedImages(
 
     override suspend fun <T : Any> readAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? {
         gate.check()
-        return answers.of(jpeg, prompt, read) { key ->
-            if (charging != null && !gate.mayAsk(charging, key)) throw AiContract.cutOff()
+        return answers.of(jpeg, prompt, read, spent = ::spentOn) { key ->
+            // Agreed to still, or no tap would be left to say what it had paid for
+            charging?.let(gate::check)
             try {
                 withContext(gate) { engine.askAboutImage(jpeg, prompt) }
+                    .also { if (read(it) == null) unusable(key, Unusable(reply = it)) }
             } catch (e: TranslationFailure) {
-                if (e.code == ErrorCode.CUT_OFF) charging?.let { gate.cutOffs.cutOff(it, listOf(key)) }
+                if (e.code.isReply) unusable(key, Unusable(TranslationResult.Error(e.message.orEmpty(), e.code)))
                 throw e
             }
         }
+    }
+
+    private fun unusable(key: String, came: Unusable) {
+        charging?.let { gate.unusable(it, mapOf(key to came)) }
+    }
+
+    // The reply its tap paid for before is read as it was then, so a page ends the same however often it is run
+    private fun spentOn(key: String) = charging?.let { gate.refusal(it, key) }?.let { before ->
+        before.error?.let { throw TranslationFailure(it.message, it.code) }
+        before.reply
     }
 
     override suspend fun <T : Any> keptAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?) =

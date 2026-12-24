@@ -332,6 +332,10 @@ class UnfinishedPageTest {
         tap: Tap = Tap(),
         wanted: () -> Boolean = { true },
         asked: AskedChapters? = null,
+        // As the reader joins: once this crop is out, under this tap, after this
+        joinsAt: String = "again 1",
+        joinedBy: Tap = tap,
+        joining: () -> Unit = {},
     ): PartResult {
         listOf(this@UnfinishedPageTest.asked, shown, shownUnfinished, failures, lettered).forEach { it.clear() }
         val plan = planned()
@@ -355,11 +359,16 @@ class UnfinishedPageTest {
         }
         val caller = TranslationCaller(consent, wanted)
         if (joined != null) {
+            val second =
+                if (joinedBy === tap) caller else TranslationCaller(Consent.Agreed(joinedBy) { payees }, wanted)
             onAsk = {
-                onAsk = {}
-                launch { val _ = runs.run(subject(joined, joined), caller) }
-                // Virtual time moves on only once the second run waits on the first one's page
-                delay(1)
+                if (this@UnfinishedPageTest.asked.last() == joinsAt) {
+                    onAsk = {}
+                    joining()
+                    launch { val _ = runs.run(subject(joined, joined), second) }
+                    // Virtual time moves on only once the second run waits on the first one's page
+                    delay(1)
+                }
             }
         }
         val result = runs.run(subject(shown, shownUnfinished), caller).parts.values.single()
@@ -433,6 +442,42 @@ class UnfinishedPageTest {
         (run() is PartResult.Whole) shouldBe true
         asked shouldBe retries
         lettered shouldBe listOf(listOf("One", "Better"))
+        isFinished() shouldBe true
+    }
+
+    // As the queue resumed or the chapter reopened runs it, under the tap that paid for the bubble's read
+    @Test
+    fun `a page with text answered to no use ends the same under its tap, asking nothing`() = runTest {
+        val cases = listOf("!DECLINED", "!CUT_OFF", "!BAD_ANSWER", "{", """{"text": "あやゆよわ", "translation": ""}""")
+
+        cases.associateWith { answer ->
+            cache.clear()
+            storage = started()
+            shownShortPage()
+            cutCrop = "again 1"
+            cutAnswer = answer
+            val tap = Tap()
+            val first = run(tap = tap)
+            val paid = asked.toList()
+            val again = run(tap = tap)
+            Triple(paid.count { it == "again 1" }, asked.toList(), again == first && again !is PartResult.Whole)
+        } shouldBe cases.associateWith { Triple(1, emptyList<String>(), true) }
+    }
+
+    // The bubble's read alone came back to no use, and the page's other question is still out as the reader taps Retry
+    @Test
+    fun `Retry on a page still being read asks anew what was answered to no use`() = runTest {
+        shownShortPage()
+        // The first bubble's text is doubted too, so its check goes out after the second one's read
+        pageAnswer = pageAnswer.replace("かかかかか", "あいうえお")
+        cutCrop = "again 1"
+        cutAnswer = "{"
+        val joined = mutableListOf<List<Byte>>()
+
+        val _ = run(joined = joined, joinsAt = "again 2", joinedBy = Tap(), joining = { online = true })
+
+        asked shouldBe listOf("page", "again 1", "again 2", "again 1")
+        lettered.last() shouldBe listOf("Better", "Better")
         isFinished() shouldBe true
     }
 

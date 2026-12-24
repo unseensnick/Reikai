@@ -31,7 +31,7 @@ import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 
 /**
- * What one chapter pays an engine that cuts its answers off, once the queue has paid it under a tap and was paused:
+ * What one chapter pays an engine whose answers are of no use, once the queue has paid it under a tap and was paused:
  * the real queue, run, jobs and reader's asks, over a chapter whose pages each send one text or one shorter line.
  */
 class PaidOncePerTapTest {
@@ -42,10 +42,21 @@ class PaidOncePerTapTest {
 
     private enum class Form { TEXT, LINE }
 
-    // How many cut-off answers in a row the engine gave before: one with a whole answer after it, one, or two
-    enum class Before(val pages: List<String>) { NONE(listOf("q", "w")), ONE(listOf("q")), STOPPED(listOf("q", "p")) }
+    // What the engine answers every line but "w" with
+    private enum class Answer(val result: (List<String>) -> TranslationResult) {
+        CUT_OFF({ texts ->
+            TranslationResult.Success(texts.map { null }, broken = TranslationResult.Broken.CUT_OFF)
+        }),
+        BLANK({ texts -> TranslationResult.Success(texts.map { "" }) }),
+        DECLINED({ TranslationResult.Error("declined", TranslationResult.ErrorCode.DECLINED) }),
+        UNREADABLE({ TranslationResult.Error("no JSON", TranslationResult.ErrorCode.BAD_ANSWER) }),
+    }
 
-    private class Engine : TranslationEngine {
+    // How many such answers in a row the engine gave before: one with a whole answer after it, one, or two, which stop
+    // an engine that cuts them off
+    enum class Before(val pages: List<String>) { NONE(listOf("q", "w")), ONE(listOf("q")), TWO(listOf("q", "p")) }
+
+    private class Engine(private val answer: Answer) : TranslationEngine {
         override val id = 9L
         override val name = "Engine"
         override val requiresApiKey = false
@@ -59,15 +70,16 @@ class PaidOncePerTapTest {
             requests += request.texts
             onRequest()
             val whole = request.texts.any { it.startsWith("w") }
-            return TranslationResult.Success(
-                request.texts.map { text -> "EN $text".takeIf { whole } },
-                broken = TranslationResult.Broken.CUT_OFF.takeIf { !whole },
-            )
+            return if (whole) {
+                TranslationResult.Success(request.texts.map { "EN $it" })
+            } else {
+                answer.result(request.texts)
+            }
         }
     }
 
-    private class Chapter(private val scope: TestScope, private val lines: Set<String>) {
-        val engine = Engine()
+    private class Chapter(private val scope: TestScope, private val lines: Set<String>, answer: Answer) {
+        val engine = Engine(answer)
         private val payees = Payees(Spending.payee(engine))
         private val chapter = TranslatedChapter(EntryId.Manga(1), 10, "src", "/m", "Chapter 1", "/c1")
         private val files = object : TranslationFilesStub() {
@@ -150,7 +162,9 @@ class PaidOncePerTapTest {
             override fun hold() = {}
             override suspend fun kept(part: String): PartResult? = null
             override suspend fun read(parts: List<String>, gate: SpendGate) = parts.map { PartRead.Ok(it) }
-            override fun units(read: String) = if (read in lines) emptyList() else listOf(read)
+
+            // A page named "x=q" holds the line "q"
+            override fun units(read: String) = if (read in lines) emptyList() else listOf(read.substringAfter('='))
 
             override suspend fun apply(parts: List<Answered<String, String>>, gate: SpendGate) = parts.map {
                 if (it.part in lines) shortened(it.part, gate) else it.result
@@ -158,17 +172,17 @@ class PaidOncePerTapTest {
 
             // As a page's cramped line is asked shorter while the page is drawn
             private suspend fun shortened(line: String, gate: SpendGate): PartResult {
-                val end = withContext(gate) {
+                val asked = withContext(gate) {
                     paid.texts(
                         engine,
                         listOf(Ask(line, "shorter $line")),
                         { TranslationRequest(it, "en", "en") },
                         cached = { emptyMap() },
-                        judge = { _, answer -> answer },
+                        judge = { _, answer -> answer.takeIf(String::isNotBlank) },
                         store = { true },
                     )
-                }.end
-                return when (end) {
+                }
+                return when (val end = asked.end) {
                     is Asked.End.Failed -> PartResult.Failed(end.error.code)
                     is Asked.End.Stopped -> PartResult.Partial(
                         emptyMap(),
@@ -178,41 +192,58 @@ class PaidOncePerTapTest {
                             ChapterTranslationResult.Reason.STOPPED
                         },
                     )
-                    else -> PartResult.Whole(emptyMap(), engine.name)
+                    else -> if (asked.answers.isEmpty()) {
+                        PartResult.Failed(TranslationResult.ErrorCode.BAD_ANSWER)
+                    } else {
+                        PartResult.Whole(emptyMap(), engine.name)
+                    }
                 }
             }
         }
     }
 
-    // Under the same tap nothing cut off is paid for again; another tap pays for each once more, up to two in a row
-    @ParameterizedTest(name = "{0} tap, {1} question, cut off before: {2}")
+    private data class Case(val answer: Answer, val form: Form, val who: Who, val since: Since)
+
+    // Under the same tap nothing answered to no use is paid for again; another tap pays for each once more, up to two
+    // cut off in a row. The same line on another page is another question, but for a shorter line, asked once for all
+    // the pages of a batch that hold it
+    @ParameterizedTest(name = "{0} tap, {1} question, unusable before: {2}")
     @CsvSource(
-        "same, same, NONE, 0",
-        "same, same, ONE, 0",
-        "same, same, STOPPED, 0",
-        "same, other, NONE, 1",
-        "same, other, ONE, 1",
-        "same, other, STOPPED, 0",
-        "new, same, NONE, 1",
-        "new, same, ONE, 1",
-        "new, same, STOPPED, 2",
-        "new, other, NONE, 2",
-        "new, other, ONE, 2",
-        "new, other, STOPPED, 2",
+        "same, same, NONE, 0, 0",
+        "same, same, ONE, 0, 0",
+        "same, same, TWO, 0, 0",
+        "same, other, NONE, 1, 1",
+        "same, other, ONE, 1, 1",
+        "same, other, TWO, 0, 1",
+        "same, elsewhere, NONE, 1, 1",
+        "same, elsewhere, ONE, 1, 1",
+        "same, elsewhere, TWO, 0, 1",
+        "new, same, NONE, 1, 1",
+        "new, same, ONE, 1, 1",
+        "new, same, TWO, 2, 2",
+        "new, other, NONE, 2, 2",
+        "new, other, ONE, 2, 2",
+        "new, other, TWO, 2, 3",
+        "new, elsewhere, NONE, 2, 2",
+        "new, elsewhere, ONE, 2, 2",
+        "new, elsewhere, TWO, 2, 3",
     )
-    fun `a question cut off is paid for once under each tap, whoever asks it and whatever happened since`(
+    fun `a question answered to no use is paid for once under each tap, whoever asks it and whatever happened since`(
         tap: String,
         question: String,
         before: Before,
-        paid: Int,
+        cutOff: Int,
+        otherwise: Int,
     ) = runTest {
-        val cases = Form.entries.flatMap { form ->
-            Who.entries.flatMap { who -> Since.entries.map { since -> Triple(form, who, since) } }
+        val cases = Answer.entries.flatMap { answer ->
+            Form.entries.filter { it == Form.TEXT || question != "elsewhere" }.flatMap { form ->
+                Who.entries.flatMap { who -> Since.entries.map { since -> Case(answer, form, who, since) } }
+            }
         }
 
-        val counts = cases.associateWith { (form, who, since) ->
+        val counts = cases.associateWith { (answer, form, who, since) ->
             val asked = if (question == "same") "q" else "x"
-            val chapter = Chapter(this, setOf(asked).filterTo(mutableSetOf()) { form == Form.LINE })
+            val chapter = Chapter(this, setOf(asked).filterTo(mutableSetOf()) { form == Form.LINE }, answer)
             chapter.pages = before.pages
             chapter.engine.onRequest = {
                 if (chapter.engine.requests.size == before.pages.size) chapter.paused.value = true
@@ -223,6 +254,7 @@ class PaidOncePerTapTest {
             chapter.engine.onRequest = {}
 
             if (question == "other") chapter.pages += "x"
+            if (question == "elsewhere") chapter.pages += "x=q"
             if (since == Since.SETTINGS) chapter.version++
             if (tap == "new") if (who == Who.READER) chapter.tapReader() else chapter.tapQueue()
             if (since == Since.REOPENED) chapter.openReader()
@@ -234,6 +266,6 @@ class PaidOncePerTapTest {
             chapter.engine.requests.size - before.pages.size
         }
 
-        counts shouldBe cases.associateWith { paid }
+        counts shouldBe cases.associateWith { if (it.answer == Answer.CUT_OFF) cutOff else otherwise }
     }
 }

@@ -512,16 +512,16 @@ class ChapterTranslatorTest {
     fun `a chapter's name answered leaves its tap's count of cut-off answers as it was`() = runTest {
         engine.chargesPerUse = true
         val tap = Tap()
-        tap.cutOff(engine, listOf("a page"))
+        tap.cutOff(engine)
 
         val _ = translator().translate(
             spec(listOf("가")).copy(nameUnit = "가", alone = true),
             TranslationCaller(Consent.Agreed(tap) { Payees(Spending.payee(engine)) }) { true },
         )
         engine.requests.size shouldBe 1
-        tap.cutOff(engine, listOf("the next page"))
+        tap.cutOff(engine)
 
-        tap.mayAsk(engine) shouldBe false
+        (tap.refusal(engine) != null) shouldBe true
     }
 
     // The join lands while the job reads its callers, as one from another thread can

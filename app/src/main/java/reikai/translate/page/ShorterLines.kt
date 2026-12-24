@@ -9,6 +9,7 @@ import reikai.translate.SpendGate
 import reikai.translate.Stopped
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationStorage
+import reikai.translate.at
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
@@ -92,7 +93,8 @@ internal class ShorterLines(
     private suspend fun ask(group: List<Ask>, answers: MutableMap<Ask, String>, marks: Map<String, String>): Ended? {
         // The texts of each request
         val sent = mutableListOf<List<String>>()
-        val asked = withContext(gate) {
+        // A line is asked once for every page of the draw that holds it, so it is the chapter's question, not a page's
+        val asked = withContext(gate.with(gate.record.at(chapter.key.toString()))) {
             paid.texts(
                 engine,
                 group,
@@ -118,7 +120,7 @@ internal class ShorterLines(
         }
         if (why?.code == ErrorCode.STORAGE_FAILED) unstored = true
         val left = group.filter { it !in asked.answers }
-        val replied = why?.code?.isUnreadable == true || why?.code == ErrorCode.DECLINED
+        val replied = why?.code?.isReply == true
         val refusals = if (replied) left.filter { ask -> sent.any { ask.text in it } } else emptyList()
         val settled = settled(refusals, { listOf(it.text) in sent }, marks)
         val cause = if (unstored) {

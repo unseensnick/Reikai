@@ -283,6 +283,8 @@ data class ChapterJobSpec(
      * ([reikai.domain.translate.EntryTranslationSettings.chapterKeyedAs]), null where that is its own.
      */
     val keyedAs: String? = null,
+    /** The part of the chapter [units] are, where it goes by parts; not in the keys an answer is kept under. */
+    val part: String? = null,
 ) {
     /** The series its answers belong to, by what survives a reinstall and a local move: type, source and address. */
     val seriesKey: String
@@ -322,9 +324,12 @@ data class ChapterJobSpec(
     // Its units' keys, so a caller joins only a job answering its own text under its own inputs: a manga page is one of
     // several per chapter; its own inputs too, as a page with no text still names the engine that answered it
     internal val jobKey: String by lazy {
-        "${chapter.key}|" + Hash.sha256(sentInputs.joinToString("\u0000")) + "|" +
+        "$place|" + Hash.sha256(sentInputs.joinToString("\u0000")) + "|" +
             Hash.sha256(units.joinToString("\n") { ChapterTranslator.unitKey(this, it) })
     }
+
+    /** Where its units are asked, which a tap remembers what it paid for by ([at]). */
+    internal val place: String get() = listOfNotNull(chapter.key, part).joinToString("|")
 
     /** The job answering this spec beside [other], the chapter's other engine, whose answers it reads too. */
     internal fun keyWith(other: ChapterJobSpec?) = jobKey + other?.let { "|" + it.engineKey }.orEmpty()
@@ -450,7 +455,7 @@ class ChapterTranslator(
      * [spec]'s chapter, through its job, and through its backup's job for the units it left unanswered, when its engine
      * fails or leaves some blank; each job reads what the other stored, so neither pays for a unit the other answered,
      * and the chapter is named for the engines that answered it. A caller that may not translate is given what either
-     * stored, and one whose tap had what is asked cut off before is failed as that, asking nothing ([CutOffs]).
+     * stored, and one whose tap paid for what is asked before, to no use, ends as it did then ([TapRecord]).
      */
     suspend fun translate(
         spec: ChapterJobSpec,
@@ -559,10 +564,10 @@ class ChapterTranslator(
     private fun gateOf(job: Job) = SpendGate(
         { wanted(job) },
         unstored = { synchronized(jobs) { job.consents.toList() }.forEach(Consent::unstored) },
-        cutOffs = SharedCutOffs(
+        record = SharedRecord(
             { synchronized(jobs) { job.callers.toList() } },
             { synchronized(jobs) { job.consents.toList() } },
-        ).let { if (job.spec.alone) it.ofSideRequests() else it },
+        ).let { if (job.spec.alone) it.ofSideRequests() else it }.at(job.spec.place),
     ) { engine -> anyCaller(job) { it.mayPay(engine) } }
 
     private suspend fun run(job: Job): ChapterTranslationResult {

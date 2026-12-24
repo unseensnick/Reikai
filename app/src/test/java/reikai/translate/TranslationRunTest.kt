@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
@@ -150,6 +151,8 @@ class TranslationRunTest {
         private val readHeld: (String) -> Boolean = { true },
         // Run as each part is applied, as a page asks its shorter lines
         private val applying: suspend (String, SpendGate) -> Unit = { _, _ -> },
+        // A part's lines, where another part holds one of them too
+        private val lines: Map<String, List<String>> = emptyMap(),
     ) : TranslationSubject<String, String> {
         val order = ids
         val reads = mutableListOf<List<String>>()
@@ -192,7 +195,7 @@ class TranslationRunTest {
             reads += parts
             return parts.map { failures[it]?.let { code -> PartRead.Failed(code) } ?: PartRead.Ok(it, ends[it]) }
         }
-        override fun units(read: String) = listOf("$read-1", "$read-2")
+        override fun units(read: String) = lines[read] ?: listOf("$read-1", "$read-2")
 
         override fun from(read: String) = ownFrom[read] ?: plan.text.from
 
@@ -734,7 +737,7 @@ class TranslationRunTest {
             listOf(Ask(line, "shorter $line")),
             { TranslationRequest(it, "en", "en") },
             cached = { emptyMap() },
-            judge = { _, answer -> answer },
+            judge = { _, answer -> answer.takeIf(String::isNotBlank) },
             store = { true },
         )
     }
@@ -791,7 +794,162 @@ class TranslationRunTest {
         engine.requests.map { it.first() } shouldBe
             if (applied) listOf("a-1", "b-1", "line a", "line b") else listOf("a-1", "b-1")
         subjects.map { it.reads.toList() } shouldBe listOf(listOf(pages), emptyList())
-        taps.map { it.mayAsk(engine) } shouldBe listOf(false, false)
+        taps.map { it.refusal(engine) != null } shouldBe listOf(true, true)
+    }
+
+    // How the engine leaves every line in [lines] unanswered
+    private fun leaveUnanswered(cutOff: Boolean, lines: Set<String>) {
+        engine.broken = TranslationResult.Broken.CUT_OFF.takeIf { cutOff }
+        engine.breaking = lines.takeIf { cutOff }.orEmpty()
+        engine.blanks = lines.takeIf { !cutOff }.orEmpty()
+    }
+
+    // Only where the line was asked is it known to be of no use, as a page's own request may well answer it
+    @ParameterizedTest(name = "cut off {0}, the line held by another chapter {1}")
+    @CsvSource("true, false", "true, true", "false, false", "false, true")
+    fun `a line one page was left without is asked for the next page that holds it, under the same tap`(
+        cutOff: Boolean,
+        anotherChapter: Boolean,
+    ) = runTest {
+        engine.chargesPerUse = true
+        leaveUnanswered(cutOff, setOf("え？"))
+        engine.onRequest = { if (engine.requests.size == 2) leaveUnanswered(cutOff, emptySet()) }
+        val lines = mapOf("a" to listOf("a-1", "え？"), "b" to listOf("b-1", "え？"))
+        val tap = Tap()
+        val runs = runs()
+
+        val results = if (anotherChapter) {
+            val first = runs.run(Subject(listOf("a"), lines = lines), tapped(tap))
+            val second = Subject(listOf("a"), chapter.copy(chapterId = 11), lines = mapOf("a" to lines.getValue("b")))
+            first.parts.values + runs.run(second, tapped(tap)).parts.values
+        } else {
+            runs.run(Subject(listOf("a", "b"), lines = lines), tapped(tap)).parts.values
+        }
+
+        engine.requests shouldBe listOf(lines.getValue("a"), lines.getValue("b"))
+        results.map { it is PartResult.Whole } shouldBe listOf(false, true)
+    }
+
+    // The rest stays shown, and only a tap asks for the line again
+    @ParameterizedTest(name = "cut off {0}")
+    @ValueSource(booleans = [false, true])
+    fun `a page short of one line ends the same each time it is run, until a tap asks for that line alone`(
+        cutOff: Boolean,
+    ) = runTest {
+        engine.chargesPerUse = true
+        leaveUnanswered(cutOff, setOf("a-2"))
+        val tap = Tap()
+        val runs = runs()
+
+        val ends = List(3) { runs.run(Subject(listOf("a")), tapped(tap)).parts.getValue("a") }
+        val asked = engine.requests.toList()
+        leaveUnanswered(cutOff, emptySet())
+        val retried = runs.run(Subject(listOf("a")), tapped()).parts.getValue("a")
+
+        ends.distinct().single().let {
+            it.answers shouldBe mapOf("a-1" to "EN a-1")
+            it.error shouldBe ErrorCode.CUT_OFF.takeIf { cutOff }
+        }
+        asked shouldBe listOf(listOf("a-1", "a-2"))
+        engine.requests.drop(1) shouldBe listOf(listOf("a-2"))
+        (retried is PartResult.Whole) shouldBe true
+    }
+
+    // The page's answer landed before the tap was made, its group still busy with the page after it
+    @ParameterizedTest(name = "cut off {0}, joined under another tap {1}")
+    @CsvSource("true, true", "true, false", "false, true", "false, false")
+    fun `Retry on a page whose group is still working asks it anew, a run under the same tap does not`(
+        cutOff: Boolean,
+        another: Boolean,
+    ) = runTest {
+        engine.chargesPerUse = true
+        leaveUnanswered(cutOff, setOf("a-2"))
+        engine.gate = CompletableDeferred()
+        engine.gated = { it == "b-1" }
+        val runs = runs()
+        val tap = Tap()
+        val first = async { runs.run(Subject(listOf("a", "b"), batch = 2), tapped(tap)) }
+        runCurrent()
+
+        leaveUnanswered(cutOff, emptySet())
+        val second = async {
+            runs.run(Subject(listOf("a", "b"), batch = 2), if (another) tapped() else tapped(tap))
+        }
+        runCurrent()
+        engine.gate!!.complete(Unit)
+
+        (first.await().parts.getValue("a") is PartResult.Whole) shouldBe false
+        (second.await().parts.getValue("a") is PartResult.Whole) shouldBe another
+        engine.requests shouldBe
+            listOf(listOf("a-1", "a-2"), listOf("b-1", "b-2")) + listOf(listOf("a-2")).filter { another }
+    }
+
+    // The same on the backup engine, once the main one is down
+    @Test
+    fun `a line the backup left out on one page is asked for the next page that holds it`() = runTest {
+        engine.failing = setOf("a-1", "b-1")
+        val backup = Engine("Backup").apply {
+            chargesPerUse = true
+            blanks = setOf("え？")
+            onRequest = { if (requests.size == 2) blanks = emptySet() }
+        }
+        val lines = mapOf("a" to listOf("a-1", "え？"), "b" to listOf("b-1", "え？"))
+        val consent = Consent.Agreed(Tap()) { Payees(Spending.payee(backup)) }
+
+        val _ = runs().run(
+            Subject(listOf("a", "b"), lines = lines, backup = backup),
+            TranslationCaller(consent) { true },
+        )
+
+        backup.requests shouldBe listOf(lines.getValue("a"), lines.getValue("b"))
+    }
+
+    // Nobody paid a free engine, and a caller under no tap has nothing to ask one that charges with
+    @ParameterizedTest(name = "charging {0}")
+    @ValueSource(booleans = [false, true])
+    fun `a part joined under no tap is not asked again for the line it was left without`(charges: Boolean) = runTest {
+        engine.chargesPerUse = charges
+        engine.blanks = setOf("a-2")
+        engine.gate = CompletableDeferred()
+        val runs = runs()
+        val first = async { runs.run(Subject(listOf("a")), if (charges) tapped() else always) }
+        runCurrent()
+        val second = async { runs.run(Subject(listOf("a")), always) }
+        runCurrent()
+        engine.gate!!.complete(Unit)
+
+        second.await() shouldBe first.await()
+        // A free engine is asked once more by the call itself
+        engine.requests.size shouldBe if (charges) 1 else 2
+    }
+
+    // A limit would only be met again, and a page made whole needs nothing more, whatever a side request came to
+    @ParameterizedTest
+    @EnumSource(ErrorCode::class, names = ["UNKNOWN", "RATE_LIMITED"])
+    fun `a part joined that ended by a failure, or whole, is not asked again for what it went without`(
+        ends: ErrorCode,
+    ) = runTest {
+        engine.chargesPerUse = true
+        engine.blanks = setOf("one")
+        val drawing = CompletableDeferred<Unit>()
+        val runs = runs()
+        fun subject() = Subject(
+            listOf("a"),
+            applying = { _, gate ->
+                shorten("one", gate).answers shouldBe emptyMap()
+                drawing.await()
+            },
+            applyFailures = mapOf("a" to ends).filterValues { it == ErrorCode.RATE_LIMITED },
+        )
+        val first = async { runs.run(subject(), tapped()) }
+        runCurrent()
+        engine.blanks = emptySet()
+        val second = async { runs.run(subject(), tapped()) }
+        runCurrent()
+        drawing.complete(Unit)
+
+        second.await() shouldBe first.await()
+        engine.requests.map { it.first() } shouldBe listOf("a-1", "one")
     }
 
     @Test

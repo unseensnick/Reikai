@@ -163,6 +163,9 @@ sealed interface TranslationResult {
 
         /** Whether the engine did answer, in words that could not be read. */
         val isUnreadable get() = this == BAD_ANSWER || this == CUT_OFF
+
+        /** Whether the engine did answer, to no use: unreadable, or declining. An engine that charges was paid for it. */
+        val isReply get() = isUnreadable || this == DECLINED
     }
 }
 

@@ -41,18 +41,22 @@ internal class ImageAnswers(
     // What ends every later question: a refusal they would meet too, or an answer nothing could keep
     private var ended: TranslationFailure? = null
 
+    /** The chapter its questions are asked for, which a tap remembers them by: a page's own image is in the key. */
+    val place = chapter.key.toString()
+
     /** Whether an answer could be kept nowhere, as the phone is full: it is used, and nothing more is asked. */
     var unstored = false
         private set
 
     /**
      * [ask]'s answer, asked by the key it is kept under, as [read] makes it out; one it makes nothing of is neither
-     * kept nor replayed, so Retry asks again.
+     * kept nor replayed, so Retry asks again. [spent] is [PaidRequests.question]'s, told the same key.
      */
     suspend fun <T : Any> of(
         jpeg: ByteArray,
         prompt: String,
         read: (String) -> T?,
+        spent: (String) -> String? = { null },
         ask: suspend (String) -> String,
     ): T? {
         val question = questionOf(prompt)
@@ -73,6 +77,7 @@ internal class ImageAnswers(
                 // waiting on it is under them too, so it is told answered and pays nothing. A fence refusing it lets it go
                 keep = { !answeredUnder() || put(key, it) },
                 chapter = chapter.key,
+                spent = { spent(key) },
                 ask = {
                     ended?.let { throw it }
                     ask(key)

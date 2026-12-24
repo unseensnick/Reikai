@@ -208,9 +208,9 @@ class PaidRequestsTest {
         }
         var told = false
         // One cut off already, so another stops the engine
-        val tap = Tap().apply { cutOff(engine, listOf("other")) }
+        val tap = Tap().apply { cutOff(engine) }
 
-        val asked = withContext(SpendGate({ true }, unstored = { told = true }, cutOffs = tap) { true }) {
+        val asked = withContext(SpendGate({ true }, unstored = { told = true }, record = tap) { true }) {
             PaidRequests().ask(
                 engine,
                 "가",
@@ -227,7 +227,7 @@ class PaidRequestsTest {
         asked.answers.entries.first().let { (ask, answer) -> ask.text to answer } shouldBe ("가" to "EN 가")
         ((asked.end as? Asked.End.Failed)?.error?.code to charging.requests.size) shouldBe (ends to requests)
         (told to kept["key 가"]) shouldBe (full to "EN 가".takeUnless { full })
-        tap.mayAsk(engine) shouldBe (ends != ErrorCode.CUT_OFF)
+        (tap.refusal(engine) == null) shouldBe (ends != ErrorCode.CUT_OFF)
     }
 
     @ParameterizedTest(name = "after an answer {0}, stopped by the next cut off {1}")
@@ -237,7 +237,7 @@ class PaidRequestsTest {
         stops: Boolean,
     ) = runTest {
         val engine = Engine(chargesPerUse = true)
-        val tap = Tap().apply { cutOff(engine, listOf("other")) }
+        val tap = Tap().apply { cutOff(engine) }
         engine.script += {
             when (between) {
                 "whole" -> TranslationResult.Success(listOf("EN"))
@@ -246,20 +246,20 @@ class PaidRequestsTest {
                 else -> TranslationResult.Success(listOf("EN"), broken = Broken.CUT_OFF)
             }
         }
-        val _ = withContext(SpendGate({ true }, cutOffs = tap) { true }) { PaidRequests().ask(engine, "가") }
+        val _ = withContext(SpendGate({ true }, record = tap) { true }) { PaidRequests().ask(engine, "가") }
 
-        tap.cutOff(engine, listOf("another"))
+        tap.cutOff(engine)
 
-        tap.mayAsk(engine) shouldBe !stops
+        (tap.refusal(engine) != null) shouldBe stops
     }
 
     // Agreed to and wanted, so a chapter that ends on it must fail with why, not wait for a tap or be run again
     @Test
     fun `a stopped engine is sent nothing, and the call ends as cut off`() = runTest {
         val engine = Engine(chargesPerUse = true)
-        val tap = Tap().apply { repeat(2) { cutOff(engine, listOf("other $it")) } }
+        val tap = Tap().apply { repeat(2) { cutOff(engine) } }
 
-        val asked = withContext(SpendGate({ true }, cutOffs = tap) { true }) { PaidRequests().ask(engine, "가") }
+        val asked = withContext(SpendGate({ true }, record = tap) { true }) { PaidRequests().ask(engine, "가") }
 
         (asked.end as? Asked.End.Failed)?.error?.code shouldBe ErrorCode.CUT_OFF
         engine.requests.size shouldBe 0
@@ -272,7 +272,7 @@ class PaidRequestsTest {
         engine.script += { TranslationResult.Success(listOf("EN 가", null), broken = Broken.CUT_OFF) }
         val paid = PaidRequests()
         suspend fun ask(tap: Tap, vararg texts: String) =
-            withContext(SpendGate({ true }, cutOffs = tap) { true }) { paid.ask(engine, *texts) }
+            withContext(SpendGate({ true }, record = tap) { true }) { paid.ask(engine, *texts) }
         val tap = Tap()
         val _ = ask(tap, "가", "나")
 
@@ -299,18 +299,18 @@ class PaidRequestsTest {
         val engine = Engine(chargesPerUse = true)
         val consents = listOf(own, other).filter { it != "none" }.map { answers ->
             val tap = Tap()
-            answers.split(" ").forEachIndexed { i, answer ->
+            answers.split(" ").forEach { answer ->
                 when (answer) {
                     "whole" -> tap.whole(engine)
-                    "cut" -> tap.cutOff(engine, listOf("other $i"))
-                    "cut-this" -> tap.cutOff(engine, listOf("key 가"))
+                    "cut" -> tap.cutOff(engine)
+                    "cut-this" -> tap.unusable(engine, mapOf("key 가" to Unusable()))
                 }
             }
             Consent.Agreed(tap) { Payees(Spending.payee(engine)).takeUnless { answers == "unpaid" } }
         }
-        val cutOffs = SharedCutOffs({ consents.map { TranslationCaller(it) { true } } }, { consents })
+        val record = SharedRecord({ consents.map { TranslationCaller(it) { true } } }, { consents })
 
-        val _ = withContext(SpendGate({ true }, cutOffs = cutOffs) { true }) { PaidRequests().ask(engine, "가") }
+        val _ = withContext(SpendGate({ true }, record = record) { true }) { PaidRequests().ask(engine, "가") }
 
         engine.requests.isNotEmpty() shouldBe asked
     }
@@ -381,6 +381,40 @@ class PaidRequestsTest {
         val _ = owner.await()
 
         waiter.await() shouldBe "reply 2"
+    }
+
+    @ParameterizedTest
+    @EnumSource(ErrorCode::class, names = ["NETWORK_ERROR", "RATE_LIMITED", "DECLINED", "BAD_ANSWER"])
+    fun `a text is asked again under the same tap exactly when no answer to it was paid for`(code: ErrorCode) =
+        runTest {
+            val engine = Engine(chargesPerUse = true)
+            repeat(2) { engine.script += { TranslationResult.Error("no", code) } }
+            val gate = SpendGate({ true }, record = Tap()) { true }
+
+            val ends = List(2) { withContext(gate) { PaidRequests().ask(engine, "가") }.end }
+
+            ends.map { (it as? Asked.End.Failed)?.error?.code } shouldBe listOf(code, code)
+            engine.requests.size shouldBe if (code.isReply) 1 else 2
+        }
+
+    // Its reply is of no use to the waiter, whose own tap may never have paid for it
+    @Test
+    fun `a call answered by what its tap paid for before costs nothing and lets a waiting one ask`() = runTest {
+        val paid = PaidRequests()
+        val held = CompletableDeferred<Unit>()
+        val owner = async {
+            // Held once it claimed the question, as a slow database does
+            var reads = 0
+            val cached = suspend { null.also { if (++reads == 2) held.await() } }
+            paid.question("q", cached, { false }, { false }, chapter, spent = { "garbled" }) { "never" }
+        }
+        runCurrent()
+        val waiter = async { paid.question("q", { null }, { true }, { true }, chapter) { "asked" } }
+        runCurrent()
+        held.complete(Unit)
+
+        (owner.await() to waiter.await()) shouldBe ("garbled" to "asked")
+        paid.spend.value.getValue(chapter).requests shouldBe 1
     }
 
     // Kept under NonCancellable: what was paid for lands even when its call is cancelled as it is being kept

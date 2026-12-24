@@ -19,6 +19,7 @@ import reikai.domain.translate.NoPendingCarries
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
+import reikai.translate.Tap
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.TagHandling
@@ -112,6 +113,26 @@ class ShorterLinesTest {
 
         shorter shouldBe listOf(answer.takeIf { used })
         asked.size shouldBe 1
+    }
+
+    // An export spends one tap over every chapter it holds
+    @Test
+    fun `a cramped line left out is asked once in each chapter under one tap`() = runTest {
+        val leaves = object : TranslationEngine by engine(charges = true) {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
+                asked += request.texts
+                return TranslationResult.Success(request.texts.map { null })
+            }
+        }
+        val gate = SpendGate({ true }, record = Tap()) { true }
+
+        listOf(1L, 1L, 2L).forEach { id ->
+            val chapter = IMAGE_CHAPTER.copy(chapterId = id)
+            val lines = ShorterLines(leaves, "en", storage.session(), gate, paid, chapter, Long.MAX_VALUE)
+            lines.of(listOf("Where did everyone go")) shouldBe listOf(null)
+        }
+
+        asked.size shouldBe 2
     }
 
     /** How a call for two cramped lines, one request each, of an engine that charges, comes to an end. */
