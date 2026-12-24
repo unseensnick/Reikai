@@ -303,8 +303,7 @@ class DownloadManager(
     }
 
     // RK --> automatic removal, which leaves what the categories kept from removal protect;
-    // deleteChapters is the manual delete and does not ask them. The reader's pending delete filtered
-    // when it queued (enqueueChaptersToDelete), and its saved rows carry no read state to ask again
+    // deleteChapters is the manual delete and does not ask them
     suspend fun deleteRemovableChapters(chapters: List<Chapter>, manga: Manga, source: Source) {
         deleteChapters(getChaptersToDelete(chapters, manga), manga, source)
     }
@@ -365,9 +364,13 @@ class DownloadManager(
     suspend fun deletePendingChapters() {
         val pendingChapters = pendingDeleter.getPendingChapters()
         for ((manga, chapters) in pendingChapters) {
-            // RK: the stub names the same folder; skipping an uninstalled source lost its chapters, read clears them
+            // RK --> the rows as stored now, as the novel reader's: since they were queued one may have been
+            // bookmarked, marked unread or never saved as read, and only a read one was ever meant to go
+            val read = chapters.mapNotNull { getChapter.await(it.id) }.filter { it.read }
+            // The stub names the same folder; skipping an uninstalled source lost its chapters, read clears them
             val source = sourceManager.getOrStub(manga.source)
-            deleteChapters(chapters, manga, source)
+            deleteRemovableChapters(read, manga, source)
+            // RK <--
         }
     }
 
