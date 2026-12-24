@@ -277,6 +277,7 @@ class PaidRequests {
                 }
                 val meter = Meter()
                 var batch = all
+                var to = ""
                 val result = try {
                     gate?.check(engine)
                     // Those its tap paid for before, here and to no use, are not sent again, the others are
@@ -284,7 +285,8 @@ class PaidRequests {
                     batch = all.filter { before[it] == null }
                     refused = refused ?: before.values.firstNotNullOfOrNull { it?.error }
                     if (batch.isEmpty()) continue
-                    withContext(meter) { engine.translate(request(batch.map { it.text })) }
+                    val sent = request(batch.map { it.text }).also { to = it.to }
+                    withContext(meter) { engine.translate(sent) }
                 } catch (e: Stopped) {
                     // Its engine stopped, it ends as cut off, but nothing was paid for, so nothing is counted
                     end = if (e.cutOff) {
@@ -300,7 +302,7 @@ class PaidRequests {
                     end = Asked.End.SettingsChanged
                     return
                 }
-                read(batch, result, reask)
+                read(batch, result, reask, TranslationSegments.isSpaced(to))
             }
             // As it ended when they were paid for; one left out or refused as no translation ended nothing
             if (end == null) end = refused?.let(Asked.End::Failed)
@@ -325,7 +327,7 @@ class PaidRequests {
             }
         }
 
-        private suspend fun read(batch: List<Ask>, result: TranslationResult, reask: Boolean) {
+        private suspend fun read(batch: List<Ask>, result: TranslationResult, reask: Boolean, spaced: Boolean) {
             val texts = (result as? TranslationResult.Success)?.texts?.takeIf { it.size == batch.size }
             if (texts == null) {
                 val error = result as? TranslationResult.Error
@@ -341,7 +343,7 @@ class PaidRequests {
             val broken = result.broken
             val landed = LinkedHashMap<Ask, String>()
             batch.zip(texts).forEach { (ask, answer) ->
-                val kept = answer?.let { judge(ask, TagMarkup.withoutInvented(ask.text, it)) }
+                val kept = answer?.let { judge(ask, TagMarkup.withoutInvented(ask.text, it, spaced)) }
                 if (kept != null) {
                     landed[ask] = kept
                 } else if (answer != null || broken == null) {

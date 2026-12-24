@@ -231,7 +231,6 @@ class AiContractTest {
         texts.indices.filter { !texts[it].isNullOrBlank() }.map { it + 1 }.toSet() shouldBe case.read
     }
 
-    // Beside a blank, two lines are too few to tell what the batch's usual length is
     @Test
     fun `a tag the model invents on a line does not make the lines after it a merge`() {
         val answer = """{"translations": {"1": "<b1>Aaaaaaaa</b1>", "2": "Bbbbbbbb", "3": "Cccccccc"}}"""
@@ -240,6 +239,7 @@ class AiContractTest {
             listOf("<b1>Aaaaaaaa</b1>", "Bbbbbbbb", "Cccccccc", null)
     }
 
+    // Beside a blank, two lines are too few to tell what the batch's usual length is
     @Test
     fun `a blank last answer in a small batch costs no line beside it`() {
         val answer = """{"translations": {"1": "Aaaaaaaa", "2": "Bbbbbbbb", "3": ""}}"""
@@ -321,6 +321,14 @@ class AiContractTest {
         // Every case's source but the last is in what was sent, so each is kept or dropped by its own rule
         val sent = "金田が来た。Kaneda came. 金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金"
         AiContract.learnedNames(answer, sent).isNotEmpty() shouldBe learned
+    }
+
+    @ParameterizedTest(name = "{0} spelled {1}")
+    @CsvSource("金田, <b1>Kaneda</b1>", "<b1>金田</b1>, <b1>Kaneda</b1>", "金田, <b>Kaneda</b>")
+    fun `a name is learned without tags`(source: String, target: String) {
+        val answer = Json.parseToJsonElement("""{"names": [{"source": "$source", "target": "$target"}]}""").jsonObject
+
+        AiContract.learnedNames(answer, "<b1>金田</b1>が来た。") shouldBe listOf(LearnedName("金田", "Kaneda", ""))
     }
 
     // A model that is handed the strings with no task beside them can copy dialogue back untranslated

@@ -177,9 +177,12 @@ Also add "names" to the object: the proper names the strings contain (characters
     fun learnedNames(answer: JsonObject, sent: String): List<LearnedName> = runCatching {
         answer["names"]?.jsonArray.orEmpty().mapNotNull { name ->
             val fields = name as? JsonObject ?: return@mapNotNull null
+            // A name is learned as words: neither the tags of the text it is in nor those a model invents
+            val source = fields["source"]?.stringOrNull()?.replace(TagMarkup.tag, "") ?: return@mapNotNull null
+            val target = fields["target"]?.stringOrNull() ?: return@mapNotNull null
             LearnedName(
-                fields["source"]?.stringOrNull()?.trim() ?: return@mapNotNull null,
-                fields["target"]?.stringOrNull()?.trim() ?: return@mapNotNull null,
+                source.trim(),
+                TagMarkup.withoutInvented(source, target, spaced = false).trim(),
                 fields["kind"]?.stringOrNull().orEmpty(),
             )
         }
@@ -333,7 +336,7 @@ Also add "names" to the object: the proper names the strings contain (characters
         val missing = texts.indices.filter { texts[it] == null }
         // Without the tags a model invents, whose length would fit a line to two units and lose the batch
         val worded = texts.mapIndexed { i, text ->
-            text?.let { TagMarkup.withoutInvented(sent[i], it) }?.takeUnless { it.isBlank() }
+            text?.let { TagMarkup.withoutInvented(sent[i], it, spaced = false) }?.takeUnless { it.isBlank() }
         }
         val last = worded.indexOfLast { it != null }
         fun mergedFrom(i: Int, through: Int, clear: Boolean): Boolean {

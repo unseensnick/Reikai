@@ -29,6 +29,7 @@ import reikai.translate.engine.ContextUnit
 import reikai.translate.engine.LearnedName
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
+import reikai.translate.engine.TagMarkup
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
@@ -739,7 +740,8 @@ class ChapterTranslator(
 
         /** What the cache now holds of [texts], taken up as this job's: another job's answers since [load]. */
         suspend fun refresh(texts: List<String>): Map<String, String> {
-            val byKey = texts.associateBy(::keyOf)
+            // With each tagged text's plain one, or a fallback read here would stand for words this job does not hold
+            val byKey = (texts + texts.map(TranslationSegments::plainOf)).associateBy(::keyOf)
             val answers = answers(
                 session.get(byKey.keys, spec.chapter, spec.to),
                 byKey,
@@ -748,7 +750,7 @@ class ChapterTranslator(
                 TranslationSegments.accepts(text, answer) || answer == FALLBACK
             }
             add(answers)
-            return answers
+            return answers.filterKeys { it in texts }
         }
 
         // One stored before echoes were caught reads as unanswered, so the line is asked again
@@ -814,7 +816,8 @@ class ChapterTranslator(
      * One chunk, sent through [PaidRequests] with the kernel's tags kept where the engine keeps them and the fallback
      * where not. Whatever a unit failed by (left out, its tags broken, blank, an echo), it is asked again once with the
      * chunk's other failures, a unit whose tags broke as its plain text and runs; an engine that charges is asked
-     * nothing again without a tap, so the unit is left unanswered and the chapter incomplete.
+     * nothing again without a tap, so a unit whose tags broke keeps its words without them, and any other is left
+     * unanswered and the chapter incomplete.
      */
     private inner class Chunk(
         val job: Job,
@@ -830,6 +833,9 @@ class ChapterTranslator(
 
         // The tagged units sent plain and run by run, each answered so once its plain run lands
         private val fellBack = if (tagged) mutableListOf() else units.toMutableList()
+
+        // The words of a tagged unit whose paid answer lost its tags, to be kept as its plain text's
+        private val unformatted = mutableMapOf<String, String>()
 
         /** Why a request failed, which the reader names. */
         var error: TranslationResult.ErrorCode? = null
@@ -903,19 +909,34 @@ class ChapterTranslator(
         // has words, and not its text handed back untranslated
         private suspend fun judged(ask: Ask, answer: String): String? {
             val restored = spec.swapOf(ask.text).restore(answer, spacedTarget)
-            if (!TranslationSegments.accepts(ask.text, restored)) return null
-            return echoes.dropFrom(mapOf(ask.text to restored), spec.from, spec.to, spec::sentAs)[ask.text]
+            usable(ask.text, restored)?.let { return it }
+            val plain = TranslationSegments.plainOf(ask.text)
+            // A free engine is asked for the formatting first; one that charges is not asked again, so its words are kept
+            if (plain == ask.text || Spending.mayAskAgain(spec.engine)) return null
+            val words = usable(plain, TagMarkup.withoutInvented(plain, restored, spacedTarget)) ?: return null
+            if (!stored.has(plain)) unformatted[ask.text] = words
+            return FALLBACK
+        }
+
+        private suspend fun usable(text: String, answer: String): String? {
+            if (!TranslationSegments.accepts(text, answer)) return null
+            return echoes.dropFrom(mapOf(text to answer), spec.from, spec.to, spec::sentAs)[text]
         }
 
         // Nothing once the chapter's translation is deleted: what it was sent is not stored. Carried away, the storage keeps
         // it for its text alone ([TranslationStorage.Session.put]). Failing to store them, it still has them to file and show
         private suspend fun keep(answers: Map<Ask, String>): Boolean {
             if (job.stopped && !job.carried) return false
-            val entries = answers.mapKeys { (ask, _) -> ask.key }
+            // Under its plain text's own key, as a fallback's is, unless that text was answered itself
+            val plain = answers.keys.mapNotNull { ask ->
+                unformatted[ask.text]?.let { askOf(TranslationSegments.plainOf(ask.text)) to it }
+            }
+            val landed = plain.toMap() + answers
+            val entries = landed.mapKeys { (ask, _) -> ask.key }
             val put = runCatchingCancellable { session.put(entries, spec.chapter, spec.stamp) }
             if (put.getOrDefault(true)) {
                 fresh.getOrPut(session, ::mutableMapOf) += entries
-                stored.add(answers.mapKeys { (ask, _) -> ask.text })
+                stored.add(landed.mapKeys { (ask, _) -> ask.text })
             }
             return put.getOrThrow()
         }
