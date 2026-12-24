@@ -2,6 +2,9 @@ package reikai.data.dedupe
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.database.Cursor
+import android.net.Uri
+import android.provider.DocumentsContract
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadProvider
@@ -15,12 +18,15 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -64,6 +70,8 @@ class MergedDuplicateDownloadsTest {
     /** Storage as Android's shared storage is: a lookup finds a name in any letter case, and a rename avoids one. */
     private var caseBlind = false
 
+    /** Every folder by its uri, which is also its children's, for the count a trusted listing is checked against. */
+    private val folders = mutableMapOf<Uri, FakeDir>()
     private val mangaRoot = FakeDir("downloads", parent = null)
     private val novelRoot = FakeDir("novel_downloads", parent = null)
 
@@ -98,6 +106,10 @@ class MergedDuplicateDownloadsTest {
     private val context = mockk<Context> {
         every { getSharedPreferences(any(), any()) } answers
             { preferences.getOrPut(firstArg()) { FakeSharedPreferences() } }
+        every { contentResolver.query(any(), any(), null, null, null) } answers {
+            val held = folders.getValue(firstArg()).held
+            mockk<Cursor>(relaxed = true) { every { count } returns held }
+        }
     }
     private val downloadStore = DownloadStore(context, sourceManager, Json, getManga, getChapter)
     private val novelStore = NovelDownloadStore(context, novelChapterRepository)
@@ -229,6 +241,31 @@ class MergedDuplicateDownloadsTest {
         downloads.carryFolders(listOf(duplicate(type, OLD)))
 
         sourceDir(type).names() shouldContainExactlyInAnyOrder listOf(KEPT, OLD)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a merged-away folder that lists short is kept whole`(type: Type) = runTest {
+        type.chapter(sourceDir(type).dir(KEPT), CH1, "kept")
+        type.chapter(sourceDir(type).dir(OLD), CH2, "old")
+        type.chapter(sourceDir(type).dir(OLD), CH3, "old")
+        checkNotNull(sourceDir(type).dir(OLD).node(type.entryName(CH3))).missed = true
+
+        val finished = downloads.carryFolders(listOf(duplicate(type, OLD)))
+
+        (finished to type.read(sourceDir(type).dir(OLD), CH3)) shouldBe (false to "old")
+    }
+
+    @Test
+    fun `a manga chapter whose pages list short stays in the merged-away folder`() = runTest {
+        val old = sourceDir(Type.MANGA).dir(OLD)
+        sourceDir(Type.MANGA).dir(KEPT)
+        old.dir(CH2).file("001.jpg", "one")
+        old.dir(CH2).file("002.jpg", "two").missed = true
+
+        downloads.carryFolders(listOf(duplicate(Type.MANGA, OLD)))
+
+        old.node(CH2)?.node("002.jpg")?.text() shouldBe "two"
     }
 
     @ParameterizedTest
@@ -461,8 +498,17 @@ class MergedDuplicateDownloadsTest {
         every { DiskUtil.getAvailableStorageSpace(any<UniFile>()) } returns bytes
     }
 
+    @BeforeEach
+    fun setUp() {
+        mockkStatic(DocumentsContract::class)
+        every { DocumentsContract.isTreeUri(any()) } returns true
+        every { DocumentsContract.getDocumentId(any()) } returns ""
+        every { DocumentsContract.buildChildDocumentsUriUsingTree(any(), any()) } answers { firstArg() }
+    }
+
     @AfterEach
     fun tearDown() {
+        unmockkStatic(DocumentsContract::class)
         unmockkObject(DiskUtil)
     }
 
@@ -505,6 +551,11 @@ class MergedDuplicateDownloadsTest {
         private val children = linkedMapOf<String, FakeDir>()
         private var bytes = ByteArray(0)
 
+        /** Left out of its folder's listing, as a query cut short leaves it, while the folder still counts it. */
+        var missed = false
+        val held get() = children.size
+        private val uri = mockk<Uri>().also { folders[it] = this }
+
         val file: UniFile = mockk {
             every { this@mockk.name } answers { this@FakeDir.name }
             every { isDirectory } returns isDir
@@ -517,7 +568,10 @@ class MergedDuplicateDownloadsTest {
                 (children[asked] ?: children.entries.firstOrNull { caseBlind && it.key.equals(asked, true) }?.value)
                     ?.file
             }
-            every { listFiles() } answers { if (isDir) children.values.map { it.file }.toTypedArray() else null }
+            every { uri } returns this@FakeDir.uri
+            every { listFiles() } answers {
+                if (isDir) children.values.filterNot { it.missed }.map { it.file }.toTypedArray() else null
+            }
             every { createDirectory(any()) } answers { create(firstArg(), directory = true)?.file }
             every { createFile(any()) } answers { create(firstArg(), directory = false)?.file }
             every { renameTo(any()) } answers { rename(firstArg()) }
@@ -591,6 +645,7 @@ class MergedDuplicateDownloadsTest {
         const val KEPT = "Kept Title"
         const val CH1 = "Chapter 1_aaaaaa"
         const val CH2 = "Chapter 2_bbbbbb"
+        const val CH3 = "Chapter 3_cccccc"
         const val PAGE = "001.jpg"
     }
 }

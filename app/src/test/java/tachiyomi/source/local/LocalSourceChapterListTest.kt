@@ -1,11 +1,13 @@
 package tachiyomi.source.local
 
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.source.model.SManga
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Test
@@ -50,9 +52,40 @@ class LocalSourceChapterListTest {
     }
 
     @Test
-    fun `a series folder that is there and empty still lists nothing`() = runTest {
-        File(root, "Saga").mkdirs()
+    fun `a series folder that lists no chapter file fails the refresh`() = runTest {
+        File(root, "Empty").mkdirs()
 
-        chapterUrls("Saga") shouldBe emptyList()
+        runCatching { chapterUrls("Empty") }.isFailure shouldBe true
+    }
+
+    @Test
+    fun `a series folder's chapters are listed`() = runTest {
+        File(root, "Saga/Ch 1").mkdirs()
+
+        chapterUrls("Saga") shouldBe listOf("Saga/Ch 1")
+    }
+
+    @Test
+    fun `a series folder on picked storage that cannot be listed whole fails the refresh`() = runTest {
+        File(root, "Saga/Ch 1").mkdirs()
+        // No provider answers this picked folder's count, so its listing cannot be told whole.
+        val picked = spyk(UniFile.fromFile(File(root, "Saga"))!!) {
+            every { uri } returns Uri.parse(
+                "content://com.android.externalstorage.documents/tree/primary%3AManga/document/primary%3AManga%2FSaga",
+            )
+        }
+        val pickedRoot = spyk(UniFile.fromFile(root)!!) { every { findFile("Saga") } returns picked }
+        val source = LocalSource(
+            context,
+            LocalSourceFileSystem(mockk<StorageManager> { every { getLocalSourceDirectory() } returns pickedRoot }),
+            mockk(relaxed = true),
+        )
+        val saga = SManga.create().apply {
+            url = "Saga"
+            title = "Saga"
+        }
+
+        runCatching { source.getMangaUpdate(saga, emptyList(), fetchDetails = false, fetchChapters = true) }
+            .isFailure shouldBe true
     }
 }

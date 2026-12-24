@@ -18,6 +18,7 @@ import reikai.domain.novel.NovelRepository
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadProvider
 import reikai.novel.download.NovelDownloadStore
+import reikai.storage.listFilesOrNull
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.interactor.GetChapter
@@ -33,7 +34,7 @@ import tachiyomi.domain.source.service.SourceManager
  */
 @Inject
 class MergedDuplicateDownloads(
-    context: Context,
+    private val context: Context,
     private val downloadProvider: DownloadProvider,
     private val downloadCache: DownloadCache,
     private val downloadStore: DownloadStore,
@@ -122,11 +123,12 @@ class MergedDuplicateDownloads(
         // A case-blind disk finds the copy itself under a name apart only in letter case, so then only a folder
         // listed under the survivor's exact name is its own
         val own = if (discarded.name.equals(survivorName, ignoreCase = true)) {
-            discarded.parentFile?.listFiles()?.firstOrNull { it.name == survivorName }
+            val siblings = discarded.parentFile?.let { it.listFilesOrNull(context) ?: return UNREADABLE }
+            siblings?.firstOrNull { it.name == survivorName }
         } else {
             survivor
         }
-        if (own != null) return DownloadFolderMerge.merge(from = discarded, into = own)
+        if (own != null) return DownloadFolderMerge.merge(context, from = discarded, into = own)
         val renamed = renameDownloadFolder(discarded, survivorName)
         return FolderCarry(finished = renamed, changed = renamed)
     }
@@ -159,5 +161,6 @@ class MergedDuplicateDownloads(
 
     private companion object {
         val NOTHING_TO_DO = FolderCarry(finished = true, changed = false)
+        val UNREADABLE = FolderCarry(finished = false, changed = false)
     }
 }
