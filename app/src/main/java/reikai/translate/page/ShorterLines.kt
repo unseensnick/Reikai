@@ -118,7 +118,7 @@ internal class ShorterLines(
         }
         if (why?.code == ErrorCode.STORAGE_FAILED) unstored = true
         val left = group.filter { it !in asked.answers }
-        val replied = why?.code == ErrorCode.BAD_ANSWER || why?.code == ErrorCode.DECLINED
+        val replied = why?.code?.isUnreadable == true || why?.code == ErrorCode.DECLINED
         val refusals = if (replied) left.filter { ask -> sent.any { ask.text in it } } else emptyList()
         val settled = settled(refusals, { listOf(it.text) in sent }, marks)
         val cause = if (unstored) {

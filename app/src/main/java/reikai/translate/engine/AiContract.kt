@@ -207,7 +207,7 @@ Also add "names" to the object: the proper names the strings contain (characters
         return lead + "\n" + engineJson.encodeToString(texts.withIndex().associate { (i, text) -> idOf(i) to text })
     }
 
-    internal fun cutOff() = TranslationFailure(Broken.CUT_OFF.message, ErrorCode.BAD_ANSWER)
+    internal fun cutOff() = TranslationFailure(Broken.CUT_OFF.message, ErrorCode.CUT_OFF)
 
     private fun idOf(index: Int) = (index + 1).toString()
 

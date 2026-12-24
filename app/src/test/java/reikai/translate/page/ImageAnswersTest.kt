@@ -360,7 +360,7 @@ class ImageAnswersTest {
         ) { true }
         val first = answers.of(ByteArray(1), "whole page", { it }) {
             asked += "q"
-            throw TranslationFailure("cut off", TranslationResult.ErrorCode.BAD_ANSWER)
+            throw TranslationFailure("cut off", TranslationResult.ErrorCode.CUT_OFF)
         }
 
         val second = answers.of(ByteArray(1), "whole page", { it }) { "answer".also { asked += "q" } }

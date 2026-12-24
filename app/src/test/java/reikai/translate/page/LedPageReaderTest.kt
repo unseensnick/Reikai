@@ -54,7 +54,7 @@ class LedPageReaderTest {
 
         override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
             asked++
-            return left.removeFirst() ?: throw TranslationFailure("cut off", TranslationResult.ErrorCode.BAD_ANSWER)
+            return left.removeFirst() ?: throw TranslationFailure("cut off", TranslationResult.ErrorCode.CUT_OFF)
         }
     }
 

@@ -145,6 +145,9 @@ sealed interface TranslationResult {
         SERVICE_UNAVAILABLE,
         BAD_ANSWER,
 
+        /** The answer ran to its length cap, which on an engine that charges was paid for in full. */
+        CUT_OFF,
+
         /** The model or its provider declined the content, where another model may answer it. */
         DECLINED,
 
@@ -156,6 +159,10 @@ sealed interface TranslationResult {
 
         /** The chapter opened with no pages to translate. */
         NO_PAGES,
+        ;
+
+        /** Whether the engine did answer, in words that could not be read. */
+        val isUnreadable get() = this == BAD_ANSWER || this == CUT_OFF
     }
 }
 

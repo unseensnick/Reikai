@@ -44,7 +44,7 @@ internal class LedPageReader(
                 (engine.readAboutImage(jpeg, PROMPT, read) ?: engine.readAboutImage(jpeg, PROMPT, read))
                     ?: if (replied) "" else throw TranslationFailure("No reply for a block", ErrorCode.BAD_ANSWER)
             } catch (e: TranslationFailure) {
-                if (e.code != ErrorCode.DECLINED && e.code != ErrorCode.BAD_ANSWER) throw e
+                if (e.code != ErrorCode.DECLINED && !e.code.isUnreadable) throw e
                 refused = refused ?: e
                 unread += PageRegion(block.box.onPage(w, h), "", "", letterBox = null, unread = true)
                 return@mapNotNull null

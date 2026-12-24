@@ -64,6 +64,10 @@ class TranslationRunTest {
         var blanks = emptySet<String>()
         var failing = emptySet<String>()
 
+        // The texts an answer is broken before, and how
+        var breaking = emptySet<String>()
+        var broken: TranslationResult.Broken? = null
+
         // A request holding a text [gated] picks waits for this
         var gate: CompletableDeferred<Unit>? = null
         var gated: (String) -> Boolean = { true }
@@ -82,7 +86,17 @@ class TranslationRunTest {
             onRequest()
             if (request.texts.any(gated)) gate?.await()
             if (request.texts.any { it in failing }) return TranslationResult.Error("down")
-            return TranslationResult.Success(request.texts.map { if (it in blanks) "" else "EN $it" })
+            val broken = broken?.takeIf { request.texts.any(breaking::contains) }
+            return TranslationResult.Success(
+                request.texts.map {
+                    when {
+                        broken != null && it in breaking -> null
+                        it in blanks -> ""
+                        else -> "EN $it"
+                    }
+                },
+                broken = broken,
+            )
         }
     }
 
@@ -130,6 +144,8 @@ class TranslationRunTest {
         backup: TranslationEngine? = null,
         // A read waits for this, as a page's read takes its time
         private val readGate: CompletableDeferred<Unit>? = null,
+        // Run as each part is applied, as a page asks its shorter lines
+        private val applying: (String, SpendGate) -> Unit = { _, _ -> },
     ) : TranslationSubject<String, String> {
         val order = ids
         val reads = mutableListOf<List<String>>()
@@ -178,6 +194,7 @@ class TranslationRunTest {
 
         override suspend fun apply(parts: List<Answered<String, String>>, gate: SpendGate): List<PartResult> {
             if (parts.any { held(it.part) }) applyGate?.await()
+            parts.forEach { applying(it.part, gate) }
             applied += parts.map { it.part }
             stored += parts.filter { it.result is PartResult.Whole }.map { it.part }
             return parts.map { answered ->
@@ -649,6 +666,78 @@ class TranslationRunTest {
             (listOf(listOf("a")) to setOf(PartResult.Failed(ErrorCode.RATE_LIMITED)))
         val _ = second.await()
         (11L in folder.finished) shouldBe true
+    }
+
+    // A manga page is a part, so a runaway model would else be paid its full cap on every page after the first
+    @ParameterizedTest(name = "charging {0}, answers broken as {1}, a backup {2}: asked {3}, the backup {4}")
+    @CsvSource(
+        nullValues = ["null"],
+        value = [
+            "true, CUT_OFF, null, a, null, 1",
+            "true, MISQUOTED, null, a|b|c, null, 3",
+            "false, CUT_OFF, null, a|b|c, null, 3",
+            // The backup goes on alone, and ends the run only once its own answer is cut off
+            "true, CUT_OFF, whole, a, a|b|c, 3",
+            "true, CUT_OFF, blank, a, a|b|c, 3",
+            "true, CUT_OFF, cut off, a, a, 1",
+        ],
+    )
+    fun `a cut-off text answer that was charged for is the last its engine is paid for in the run`(
+        charging: Boolean,
+        broken: TranslationResult.Broken,
+        backup: String?,
+        asked: String,
+        backupAsked: String?,
+        reads: Int,
+    ) = runTest {
+        val last = setOf("a-2", "b-2", "c-2")
+        val second = backup?.let { Engine("Backup") }
+        listOfNotNull(engine, second).forEach {
+            it.chargesPerUse = charging
+            it.offline = false
+        }
+        engine.breaking = last
+        engine.broken = broken
+        second?.breaking = last
+        if (backup == "blank") second?.blanks = last
+        second?.broken = broken.takeIf { backup == "cut off" }
+        val subject = Subject(listOf("a", "b", "c"), backup = second)
+        val agreed = Payees(
+            listOfNotNull(
+                engine,
+                second,
+            ).joinToString(TranslationPlanning.BILLED_TOGETHER, transform = Spending::payee),
+        )
+        fun parts(engine: Engine) = engine.requests.map { it.first().substringBefore('-') }.distinct().joinToString("|")
+
+        val result = runs().run(subject, TranslationCaller(Consent.Agreed { agreed }) { true })
+
+        (parts(engine) to second?.let(::parts)) shouldBe (asked to backupAsked)
+        subject.reads.size shouldBe reads
+        val whole = backup == "whole"
+        result.parts.values.map { it is PartResult.Whole } shouldBe List(3) { whole }
+        if (reads == 1) result.parts.values.map { it.error }.distinct() shouldBe listOf(ErrorCode.CUT_OFF)
+    }
+
+    // A page's shorter lines go to the same engine as its text, so one cut off is that engine's last answer too
+    @Test
+    fun `an engine cut off as a part is applied is asked nothing more in the run`() = runTest {
+        engine.chargesPerUse = true
+        val open = mutableListOf<Boolean>()
+        val subject = Subject(
+            listOf("a", "b"),
+            applyFailures = mapOf("a" to ErrorCode.CUT_OFF),
+            applying = { _, gate ->
+                open += gate.mayPay(engine)
+                gate.cutOff(engine)
+                open += gate.mayPay(engine)
+            },
+        )
+
+        val result = runs().run(subject, TranslationCaller(Consent.Agreed { Payees(Spending.payee(engine)) }) { true })
+
+        (open to engine.requests.map { it.first() }) shouldBe (listOf(true, false) to listOf("a-1"))
+        result.parts shouldBe List(2) { PartResult.Failed(ErrorCode.CUT_OFF) }.let { mapOf("a" to it[0], "b" to it[1]) }
     }
 
     @Test

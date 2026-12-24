@@ -890,6 +890,7 @@ class UnfinishedPageTest {
             Triple("left out", leavesOut, 2),
             Triple("garbled", failing(ErrorCode.BAD_ANSWER), 2),
             Triple("declined", failing(ErrorCode.DECLINED), 2),
+            Triple("cut off", failing(ErrorCode.CUT_OFF), 2),
             Triple("no network", failing(ErrorCode.NETWORK_ERROR), null),
         )
         val before = pageAnswer

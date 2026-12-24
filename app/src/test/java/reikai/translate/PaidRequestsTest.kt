@@ -126,7 +126,7 @@ class PaidRequestsTest {
             val _ = runCatching {
                 paid.question("q", { null }, { true }, { true }, chapter) {
                     metered(10, 5)
-                    throw TranslationFailure("cut off", ErrorCode.BAD_ANSWER)
+                    throw TranslationFailure("cut off", ErrorCode.CUT_OFF)
                 }
             }
 
@@ -189,7 +189,7 @@ class PaidRequestsTest {
     // Its whole lines are paid for: kept where they can be, else used, and the tap told, whatever broke the rest
     @ParameterizedTest(name = "{0} with the phone full {1}: ends {2} after {3} requests")
     @CsvSource(
-        "CUT_OFF, false, BAD_ANSWER, 1",
+        "CUT_OFF, false, CUT_OFF, 1",
         "CUT_OFF, true, STORAGE_FAILED, 1",
         "MISQUOTED, false, , 2",
         "MISQUOTED, true, STORAGE_FAILED, 1",
@@ -206,8 +206,9 @@ class PaidRequestsTest {
             override val batchCount = 2
         }
         var told = false
+        var cut = false
 
-        val asked = withContext(SpendGate({ true }, unstored = { told = true }) { true }) {
+        val asked = withContext(SpendGate({ true }, unstored = { told = true }, cutOff = { cut = true }) { true }) {
             PaidRequests().ask(
                 engine,
                 "가",
@@ -224,6 +225,7 @@ class PaidRequestsTest {
         asked.answers.entries.first().let { (ask, answer) -> ask.text to answer } shouldBe ("가" to "EN 가")
         ((asked.end as? Asked.End.Failed)?.error?.code to charging.requests.size) shouldBe (ends to requests)
         (told to kept["key 가"]) shouldBe (full to "EN 가".takeUnless { full })
+        cut shouldBe (ends == ErrorCode.CUT_OFF)
     }
 
     // A text is let go as asked only once its answer is kept, so a waiter reads it back; any other end lets the waiter

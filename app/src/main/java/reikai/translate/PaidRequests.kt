@@ -287,11 +287,14 @@ class PaidRequests {
 
         // [asks] whose answer could not be read ([error]) go back a text at a time, the free engine's one re-ask; on an
         // engine that charges the call ends there, but where only quotes broke the answer, which costs no more than any
-        private fun unread(asks: List<Ask>, error: TranslationResult.Error, reask: Boolean, goesOn: Boolean) {
+        private suspend fun unread(asks: List<Ask>, error: TranslationResult.Error, reask: Boolean, goesOn: Boolean) {
             when {
                 reask -> unreadable = error
                 Spending.mayAskAgain(engine) -> unmatched += asks
-                !goesOn -> end = Asked.End.Failed(error)
+                !goesOn -> {
+                    end = Asked.End.Failed(error)
+                    if (error.code == ErrorCode.CUT_OFF) currentCoroutineContext()[SpendGate]?.cutOff(engine)
+                }
             }
         }
 
@@ -300,7 +303,7 @@ class PaidRequests {
             if (texts == null) {
                 val error = result as? TranslationResult.Error
                     ?: TranslationResult.Error("The answer holds another number of texts", ErrorCode.BAD_ANSWER)
-                if (error.code == ErrorCode.BAD_ANSWER) {
+                if (error.code.isUnreadable) {
                     unread(batch, error, reask, goesOn = false)
                 } else {
                     end = Asked.End.Failed(error)
@@ -338,7 +341,8 @@ class PaidRequests {
             val missing = batch.filterIndexed { i, _ -> texts[i] == null }
             // Nothing storing the lines it gave ends the call whatever the rest of the answer was
             if (broken != null && missing.isNotEmpty() && end == null) {
-                val error = TranslationResult.Error(broken.message, ErrorCode.BAD_ANSWER)
+                val code = if (broken == Broken.CUT_OFF) ErrorCode.CUT_OFF else ErrorCode.BAD_ANSWER
+                val error = TranslationResult.Error(broken.message, code)
                 unread(missing, error, reask, goesOn = broken == Broken.MISQUOTED)
             }
         }

@@ -187,6 +187,8 @@ class SpendGate(
     val keptOnly: Boolean = false,
     /** Told that an answer could be kept nowhere, so the taps that paid for it pay for no other run ([Tap.unstored]). */
     val unstored: () -> Unit = {},
+    /** Told that an engine that charges was paid for an answer that ran to its cap. */
+    val cutOff: (TranslationEngine) -> Unit = {},
     /** Whether a request to this engine may be paid for: free, or agreed to by a caller who still wants it. */
     val mayPay: (TranslationEngine) -> Boolean,
 ) : AbstractCoroutineContextElement(SpendGate) {
@@ -208,9 +210,9 @@ class SpendGate(
  * Translates a chapter of either type as its parts, the one place a chapter is recorded translated whole. A part in
  * flight is joined, with its callers, by any run answering alike, so two callers never pay for one part; it stops at
  * its next paid call once none of them wants it. A caller that may not pay reads nothing anew: it gets the parts kept,
- * what the text jobs stored, and parts drawn again from what they read before. A rate limit or a key the engine refuses ends the rest of its own run. A group of parts
- * is read and answered while the group before it is applied, so a manga page's model requests are out while the
- * page before is drawn.
+ * what the text jobs stored, and parts drawn again from what they read before. A rate limit, a refused key, or paid
+ * answers cut off at their cap by every text engine end the rest of its own run. A group of parts is read and answered
+ * while the group before it is applied, so a page's model requests are out while the page before is drawn.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -263,6 +265,9 @@ class TranslationRun(
     // Under [jobs]: the runs of each plan, by key, and those [stop] ended, which a plan made after it never joins
     private class Running(val chapter: TranslatedChapter, val stamp: Long) {
         var runs = 0
+
+        // The text engines that charge whose answer ran to its cap, paid in full, by key: asked nothing more
+        val capped: MutableSet<String> = ConcurrentHashMap.newKeySet()
     }
     private val running = mutableMapOf<String, Running>()
     private val stopped = mutableSetOf<Running>()
@@ -368,7 +373,8 @@ class TranslationRun(
                                 read.complete(it)
                             }
                             group.zip(answered).forEach { (part, result) -> results[subject.partId(part)] = result }
-                            answered.firstNotNullOfOrNull(::fatalOf)?.let { fatal.compareAndSet(null, it) }
+                            answered.firstNotNullOfOrNull { fatalOf(it, plan, runningAs) }
+                                ?.let { fatal.compareAndSet(null, it) }
                             report()
                         } finally {
                             read.complete(false)
@@ -435,6 +441,7 @@ class TranslationRun(
             // before its translation ended but begun after may go on too: it asks for nothing and finds none of the old
             return work(
                 subject,
+                runningAs,
                 group,
                 SpendGate({ caller.wanted() && synchronized(jobs) { runningAs !in stopped } }, keptOnly = true) {
                     false
@@ -525,7 +532,7 @@ class TranslationRun(
         appScope.launch {
             try {
                 val caller = TranslationCaller(Consent.Shared(gate.unstored, gate.mayPay), gate.isOpen)
-                val results = work(subject, parts, gate, caller, previous, backup) { ending ->
+                val results = work(subject, runningAs, parts, gate, caller, previous, backup) { ending ->
                     own.values.forEach { it.read.complete(ending) }
                     own.values.forEach { it.turn.await() }
                 }
@@ -573,6 +580,7 @@ class TranslationRun(
 
     private suspend fun <P, R> work(
         subject: TranslationSubject<P, R>,
+        runningAs: Running,
         parts: List<P>,
         gate: SpendGate,
         caller: TranslationCaller,
@@ -597,7 +605,8 @@ class TranslationRun(
                 val asker = if (full) TranslationCaller(Consent.KeptOnly, caller.wanted) else caller
                 val lead = previous.get()?.takeIf { (before) -> subject.follows(before, part) }?.second.orEmpty()
                 val units = subject.units(it.read)
-                val result = text(subject.plan, units, lead, subject.from(it.read), asker, backup()).let { result ->
+                val from = subject.from(it.read)
+                val result = text(subject.plan, units, lead, from, asker, backup(), runningAs.capped).let { result ->
                     // Unasked for that alone, so it ends the run as that
                     if (full && (result as? PartResult.Partial)?.reason == Reason.NOT_ASKED) {
                         PartResult.Partial(result.answers, Reason.ENGINE_FAILED, ErrorCode.STORAGE_FAILED)
@@ -612,9 +621,14 @@ class TranslationRun(
         }
         read(
             reads.any { (it as? PartRead.Failed)?.code in FATAL || (it as? PartRead.Ok)?.ends in FATAL } ||
-                answered.any { fatalOf(it.result) != null },
+                answered.any { fatalOf(it.result, subject.plan, runningAs) != null },
         )
-        val applied = subject.apply(answered, gate).iterator()
+        // A page's shorter lines are asked as it is applied: they too cap the engine, and ask nothing of one capped
+        val lines =
+            SpendGate(gate.isOpen, gate.keptOnly, gate.unstored, { runningAs.capped += it.cacheKey }) { engine ->
+                engine.cacheKey !in runningAs.capped && gate.mayPay(engine)
+            }
+        val applied = subject.apply(answered, lines).iterator()
         return reads.map { read ->
             when (read) {
                 is PartRead.Failed -> PartResult.Failed(read.code)
@@ -635,6 +649,7 @@ class TranslationRun(
         from: String,
         caller: TranslationCaller,
         backup: ChapterJobSpec?,
+        capped: MutableSet<String>,
     ): PartResult {
         val spec = plan.text.copy(
             units = units,
@@ -645,14 +660,19 @@ class TranslationRun(
         val keys = listOfNotNull(spec, spec.backup).map { it.jobKey }
         texts.update { it + keys.associateWith { spec.chapter.key } }
         val result = try {
-            translator.translate(spec, caller)
+            translator.translate(spec, caller, capped)
         } finally {
             texts.update { it - keys.toSet() }
         }
         return result.toPart()
     }
 
-    private fun fatalOf(result: PartResult): ErrorCode? = result.error?.takeIf { it in FATAL }
+    // A page read cut off ends that page alone, as Retry reads it from the start: ending the run there, no page after it
+    // would ever be reached
+    private fun fatalOf(result: PartResult, plan: RunPlan, running: Running): ErrorCode? {
+        val spent = listOfNotNull(plan.text, plan.text.backup).all { it.engineKey in running.capped }
+        return result.error?.takeIf { it in FATAL || (spent && it == ErrorCode.CUT_OFF) }
+    }
 
     internal companion object {
         // Every later part would meet the same refusal, and each refusal may still be billed or count against a limit

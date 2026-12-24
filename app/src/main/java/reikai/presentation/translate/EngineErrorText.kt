@@ -19,6 +19,7 @@ fun engineErrorText(code: ErrorCode): String = stringResource(
         ErrorCode.TEXT_TOO_LONG -> MR.strings.translation_error_too_long
         ErrorCode.SERVICE_UNAVAILABLE -> MR.strings.translation_error_unavailable
         ErrorCode.BAD_ANSWER -> MR.strings.translation_error_bad_answer
+        ErrorCode.CUT_OFF -> MR.strings.translation_error_cut_off
         ErrorCode.DECLINED -> MR.strings.translation_error_declined
         ErrorCode.MODEL_DOWNLOAD_FAILED -> MR.strings.translation_error_model
         ErrorCode.STORAGE_FAILED -> MR.strings.translation_error_storage

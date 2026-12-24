@@ -73,7 +73,7 @@ internal class ImageAnswers(
         } catch (e: TranslationFailure) {
             if (e.code in TranslationRun.FATAL) ended = e
             // An answer the engine could not read (cut off at its cap) is one nothing can be read from
-            if (e.code != ErrorCode.BAD_ANSWER) throw e
+            if (!e.code.isUnreadable) throw e
             null
         }
         asked[key] = answer

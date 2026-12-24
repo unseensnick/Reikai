@@ -562,21 +562,21 @@ class TranslationEnginesTest {
 
     // A question about an image goes out at most twice: a cut-off answer is the caller's to ask again (ImageAnswers)
     @Test
-    fun `an image answer cut off at its cap fails as unreadable, not sent again by the engine`() = runTest(AGREED) {
+    fun `an image answer cut off at its cap fails as cut off, not sent again by the engine`() = runTest(AGREED) {
         preferences.aiPreset().set(AiPreset.OLLAMA.name)
         answers += 200 to """{"choices":[{"message":{"content":"{\"tr"},"finish_reason":"length"}]}"""
         answers += 200 to chat("seen")
 
         val failure = runCatching { AiEngine(http(), preferences).askAboutImage(byteArrayOf(1), "?") }.exceptionOrNull()
 
-        (failure as TranslationFailure).code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+        (failure as TranslationFailure).code shouldBe TranslationResult.ErrorCode.CUT_OFF
         sent.size shouldBe 1
     }
 
     // Claude ends an answer at the cap in other words than an OpenAI-compatible server
     @ParameterizedTest
     @ValueSource(strings = ["max_tokens", "model_context_window_exceeded"])
-    fun `a Claude image answer cut off at its cap fails as unreadable, whatever it holds`(reason: String) =
+    fun `a Claude image answer cut off at its cap fails as cut off, whatever it holds`(reason: String) =
         runTest(AGREED) {
             preferences.claudeApiKey().set("k")
             answers += 200 to claude("""[{"box": [1, 1, 9, 9], "text": "x"}, {"box": [""").replace("end_turn", reason)
@@ -584,7 +584,7 @@ class TranslationEnginesTest {
             val failure =
                 runCatching { ClaudeEngine(http(), preferences).askAboutImage(byteArrayOf(1), "?") }.exceptionOrNull()
 
-            (failure as? TranslationFailure)?.code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+            (failure as? TranslationFailure)?.code shouldBe TranslationResult.ErrorCode.CUT_OFF
             sent.size shouldBe 1
         }
 
@@ -946,7 +946,7 @@ class TranslationEnginesTest {
 
         texts.take(3) shouldBe listOf("A", "B", null)
         (sent.size to (end as? Asked.End.Failed)?.error?.code) shouldBe
-            (requests to TranslationResult.ErrorCode.BAD_ANSWER.takeIf { requests == 1 })
+            (requests to TranslationResult.ErrorCode.CUT_OFF.takeIf { requests == 1 })
     }
 
     // A complete draft reads as the answer, so a cut one is read only where the answer itself opens it
@@ -966,7 +966,7 @@ class TranslationEnginesTest {
         val result = charging(engine).asked(request("가", "나"))
 
         result shouldBe
-            TranslationResult.Error("The answer was cut off at its length cap", TranslationResult.ErrorCode.BAD_ANSWER)
+            TranslationResult.Error("The answer was cut off at its length cap", TranslationResult.ErrorCode.CUT_OFF)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -1008,7 +1008,7 @@ class TranslationEnginesTest {
         val result = AiEngine(http(), preferences).asked(request("가")) as TranslationResult.Error
 
         (result.code to result.message) shouldBe
-            (TranslationResult.ErrorCode.BAD_ANSWER to "The answer was cut off at its length cap")
+            (TranslationResult.ErrorCode.CUT_OFF to "The answer was cut off at its length cap")
     }
 
     // Google Free and a custom service join the texts and read them back by position, so a wrong count says nothing
