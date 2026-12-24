@@ -1079,8 +1079,6 @@ class MangaPageTranslator(
         shownUnfinished: (Int, ByteArray) -> Unit = shown,
         // Beside [shownUnfinished], a page no file holds
         unkept: (MangaPart, ByteArray) -> Unit = { _, _ -> },
-        // The cramped lines this run was refused, in whichever batch ([ShorterLines])
-        refused: MutableMap<String, TranslationFailure> = mutableMapOf(),
         reported: (ErrorCode?) -> Unit,
     ): List<PartResult> = withIOContext {
         // Answered whole, though nothing could store the answers: made as any whole page, then ended for it
@@ -1184,7 +1182,7 @@ class MangaPageTranslator(
         val (drawing, blank) = lettered.partition { (_, regions) -> regions.any { it.lettering.isNotBlank() } }
         // A page nothing was answered on holds text still, so it is not kept as left as it was
         blank.forEach { (i, _) -> results[i] = shorts[i]?.invoke() ?: keep(i, NOTHING) }
-        val shorter = shorter(run, session, gate, refused)
+        val shorter = shorter(run, session, gate)
 
         if (drawing.isEmpty()) return@withIOContext results.map { it!! }
         try {
@@ -1330,12 +1328,8 @@ class MangaPageTranslator(
 
     private fun sentOf(run: Plan.Run, region: PageRegion) = if (run.readsWhole) region.lettering else region.original
 
-    private fun shorter(
-        run: Plan.Run,
-        session: TranslationStorage.Session,
-        gate: SpendGate,
-        refused: MutableMap<String, TranslationFailure>,
-    ) = run.shortens?.let { ShorterLines(it, run.to, session, gate, paid, run.chapter, run.text.stamp, refused) }
+    private fun shorter(run: Plan.Run, session: TranslationStorage.Session, gate: SpendGate) =
+        run.shortens?.let { ShorterLines(it, run.to, session, gate, paid, run.chapter, run.text.stamp) }
 
     private suspend fun pipeline(run: Plan.Run): PagePipeline {
         val lettering = painter(run.font) { LetterPainter.bundled(context.assets) }

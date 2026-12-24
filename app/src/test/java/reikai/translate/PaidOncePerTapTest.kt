@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeGlossaryRepository
@@ -43,7 +44,7 @@ class PaidOncePerTapTest {
     private enum class Form { TEXT, LINE }
 
     // What the engine answers every line but "w" with
-    private enum class Answer(val result: (List<String>) -> TranslationResult) {
+    enum class Answer(val result: (List<String>) -> TranslationResult) {
         CUT_OFF({ texts ->
             TranslationResult.Success(texts.map { null }, broken = TranslationResult.Broken.CUT_OFF)
         }),
@@ -130,6 +131,8 @@ class PaidOncePerTapTest {
         ) {}
         private val asked = AskedChapters(StoredType.MANGA, queue.asked, { payees }, storage.deletions)
 
+        suspend fun retranslate() = storage.renew(listOf(chapter), "en") {}
+
         suspend fun tapQueue() =
             queue.enqueue(chapter.series, listOf(chapter.chapterId to 1L), tap = true, agreed = payees)
 
@@ -158,7 +161,11 @@ class PaidOncePerTapTest {
             )
             override val parts = pages.asFlow()
             override val partCount = pages.size
-            override fun partId(part: String) = part
+
+            // Named by the settings too, as a page's file is
+            private val named = version
+            override fun partId(part: String) = "$part.$named"
+            override fun place(part: String) = part
             override fun hold() = {}
             override suspend fun kept(part: String): PartResult? = null
             override suspend fun read(parts: List<String>, gate: SpendGate) = parts.map { PartRead.Ok(it) }
@@ -201,6 +208,24 @@ class PaidOncePerTapTest {
             }
         }
     }
+
+    // Retranslate is the user asking for the whole chapter again, though the tap that queued it stands
+    @ParameterizedTest
+    @EnumSource(Answer::class)
+    fun `a chapter given Retranslate while paused is asked once more for what came to no use`(answer: Answer) =
+        runTest {
+            val chapter = Chapter(this, emptySet(), answer)
+            chapter.pages = listOf("q", "w")
+            chapter.engine.onRequest = { if (chapter.engine.requests.size == 2) chapter.paused.value = true }
+            val _ = chapter.tapQueue()
+            chapter.runQueue()
+
+            chapter.retranslate()
+            repeat(2) { chapter.runQueue() }
+            chapter.openReader()
+
+            chapter.engine.requests.count { it == "q" } shouldBe 2
+        }
 
     private data class Case(val answer: Answer, val form: Form, val who: Who, val since: Since)
 

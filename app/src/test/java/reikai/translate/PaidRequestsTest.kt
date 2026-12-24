@@ -397,6 +397,21 @@ class PaidRequestsTest {
             engine.requests.size shouldBe if (code.isReply) 1 else 2
         }
 
+    // Two cut-off texts stop an engine for its texts alone
+    @Test
+    fun `a stopped engine still leaves an image question to ask, and no text`() {
+        val engine = Engine(chargesPerUse = true)
+        fun consent(tap: Tap) = Consent.Agreed(tap) { Payees(Spending.payee(engine)) }
+        fun shared() = SharedRecord({ emptyList() }, { listOf(consent(Tap())) })
+        val question = mapOf("q" to Unusable())
+        val image = shared().also { it.at("page").ofImages().unusable(engine, question) }
+        val text = shared().also { it.unusable(engine, question) }
+
+        val later = TranslationCaller(consent(Tap().apply { repeat(2) { cutOff(engine) } })) { true }
+
+        (image.leaves(later) to text.leaves(later)) shouldBe (true to false)
+    }
+
     // Its reply is of no use to the waiter, whose own tap may never have paid for it
     @Test
     fun `a call answered by what its tap paid for before costs nothing and lets a waiting one ask`() = runTest {

@@ -12,6 +12,8 @@ import reikai.translate.TargetScripts
 import reikai.translate.engine.AiContract
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.LearnedName
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.engine.stringOrNull
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.TextBlock
@@ -166,6 +168,8 @@ class PageReader(
     private fun unanswered(region: PageRegion) =
         RegionAnswer.judge(region.original, region.lettering, to) == RegionAnswer.UNANSWERED
 
+    private fun unreadable() = TranslationFailure("A page read could not be read twice", ErrorCode.BAD_ANSWER)
+
     /** [page]'s regions, the page in [from] (the series' language, Japanese when unknown). */
     suspend fun read(page: PageImage, mode: PageMode, from: String, targetLanguage: String): List<PageRegion> {
         if (mode == PageMode.RAW) return readNumbered(page, from, targetLanguage)
@@ -175,7 +179,7 @@ class PageReader(
         // kept, so Retry asks afresh rather than replaying it
         val answer = engine.readAboutImage(sent.jpeg, wholePrompt(sent), regionsOf)
             ?: engine.readAboutImage(sent.jpeg, wholePrompt(sent), regionsOf)
-            ?: throw IllegalArgumentException("A page read could not be read twice")
+            ?: throw unreadable()
         val lines = textLines.of(page)
         val read = answer.mapNotNull { (it as? JsonObject)?.region(sent) }
         // Before anything is asked about them, so an invented region costs no further request
@@ -206,7 +210,7 @@ class PageReader(
         // Retry asks twice afresh rather than replaying it
         val answer = engine.readAboutImage(sent.jpeg, prompt, ::numberedAnswer)
             ?: engine.readAboutImage(sent.jpeg, prompt, ::numberedAnswer)
-            ?: throw IllegalArgumentException("A page read could not be read twice")
+            ?: throw unreadable()
         learn?.let { learned ->
             val originals = ((answer["boxes"] as JsonArray) + (answer["outside"] as? JsonArray).orEmpty())
                 .mapNotNull { (it as? JsonObject)?.text("text")?.takeIf(String::isNotBlank) }

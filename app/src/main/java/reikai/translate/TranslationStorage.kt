@@ -235,6 +235,12 @@ class TranslationStorage(
 
     inner class Session internal constructor(private val since: Int) {
         /**
+         * [chapter] as a tap remembers its questions by ([TapRecord.at]): another once it was given Translate again or
+         * deleted, as each of its questions may then be asked anew, under the tap it is queued with too.
+         */
+        fun placeOf(chapter: TranslatedChapter) = "${chapter.key}@${endedAt(chapter)}"
+
+        /**
          * [keys] as the cache holds them. Reads take no lock, so none waits on a write's folder I/O: what a read finds is
          * only kept again through a write, which is fenced.
          */

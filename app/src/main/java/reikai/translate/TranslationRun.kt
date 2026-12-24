@@ -62,6 +62,12 @@ interface TranslationSubject<P, R> {
 
     fun partId(part: P): String
 
+    /**
+     * Where [part] is in its chapter, whatever it is drawn under, which a tap remembers what it paid for by
+     * ([TapRecord.at]): a changed font names a page anew, but its text is the question asked before.
+     */
+    fun place(part: P): String = partId(part)
+
     /** Holds what [parts] are read again from for a part job that may outlive this run; returns its release. */
     fun hold(): () -> Unit
 
@@ -633,7 +639,7 @@ class TranslationRun(
                 val from = subject.from(it.read)
                 val result = text(
                     subject.plan,
-                    subject.partId(part),
+                    subject.place(part),
                     units,
                     lead,
                     from,

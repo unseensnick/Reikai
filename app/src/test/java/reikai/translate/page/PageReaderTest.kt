@@ -1810,11 +1810,13 @@ class PageReaderTest {
         read(Engine(BoxStyle.XY_1000, "{}")) shouldBe emptyList()
     }
 
-    @Test
-    fun `a numbered read answered garbled twice fails the page`() = runTest {
-        val engine = Engine(BoxStyle.XY_1000, "not json", """{"regions": []}""")
+    @ParameterizedTest
+    @EnumSource(PageMode::class)
+    fun `a page read answered garbled twice fails the page as an unreadable answer`(mode: PageMode) = runTest {
+        val engine = Engine(BoxStyle.XY_1000, "not json", "not json")
 
-        shouldThrow<IllegalArgumentException> { read(engine, PageMode.RAW, blocks = BLOCKS.take(1)) }
+        shouldThrow<TranslationFailure> { read(engine, mode, blocks = BLOCKS.take(1)) }
+            .code shouldBe ErrorCode.BAD_ANSWER
     }
 
     // An engine answering in pixels answers in the image it scaled to, so the page goes no larger than that

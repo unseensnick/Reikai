@@ -42,7 +42,7 @@ internal class ImageAnswers(
     private var ended: TranslationFailure? = null
 
     /** The chapter its questions are asked for, which a tap remembers them by: a page's own image is in the key. */
-    val place = chapter.key.toString()
+    val place = session.placeOf(chapter)
 
     /** Whether an answer could be kept nowhere, as the phone is full: it is used, and nothing more is asked. */
     var unstored = false

@@ -34,7 +34,8 @@ class Tap(private val onUnstored: () -> Unit = {}) : TapRecord {
     override fun refusal(engine: TranslationEngine, question: String?, text: Boolean) =
         question?.let(spent::get) ?: STOPPED.takeIf { text && (inARow[engine.cacheKey] ?: 0) >= MOST }
 
-    override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>) = spent.putAll(questions)
+    override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) =
+        spent.putAll(questions)
 
     override fun cutOff(engine: TranslationEngine) {
         inARow.merge(engine.cacheKey, 1, Int::plus)

@@ -486,6 +486,18 @@ class UnfinishedPageTest {
             """{"n": 2, "kind": "speech", "text": "あやゆよわ", "translation": ""}]}"""
     }
 
+    // Paid for twice by nobody, and said as what it is, so a run that joined it under a later tap asks it anew
+    @Test
+    fun `a page whose read is garbled fails as an unreadable answer, asked once under its tap`() = runTest {
+        pageAnswer = "garbled"
+        val tap = Tap()
+
+        run(tap = tap) shouldBe PartResult.Failed(ErrorCode.BAD_ANSWER)
+        asked shouldBe listOf("page")
+        run(tap = tap) shouldBe PartResult.Failed(ErrorCode.BAD_ANSWER)
+        asked shouldBe emptyList()
+    }
+
     private val blankLeft = PartResult.Partial(emptyMap(), Reason.INCOMPLETE)
 
     @Test
@@ -1036,6 +1048,7 @@ class UnfinishedPageTest {
         val plan = MangaPageTranslator.Plan.Run(chapter, "ja", "en", "Engine", "", "decision", spec)
         val translator = translator(PaidRequests())
         suspend fun runs() = translator.subject(plan, flowOf(part), 2, SourceHold {}, { _, _ -> }, {}).let { subject ->
+            val gate = SpendGate({ true }, record = Tap()) { true }
             List(2) { i ->
                 val region = PageRegion(PageBox(0f, 0f, 1f, 1f), "あいう$i", "", letterBox = null)
                 val page = Answered(
@@ -1043,7 +1056,7 @@ class UnfinishedPageTest {
                     PageRead(listOf(region), BooleanArray(WIDTH * HEIGHT)),
                     PartResult.Whole(mapOf("あいう$i" to LONG), "Engine"),
                 )
-                (subject as MangaSubject).apply(listOf(page), SpendGate({ true }) { true }).single().error
+                (subject as MangaSubject).apply(listOf(page), gate).single().error
             }
         }
 

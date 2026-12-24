@@ -10,7 +10,6 @@ import reikai.translate.Stopped
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationStorage
 import reikai.translate.at
-import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
@@ -32,11 +31,6 @@ internal class ShorterLines(
     private val chapter: TranslatedChapter,
     /** The stamp its run was planned at: a line answered after Translate again or Delete translation is not kept. */
     private val stamp: Long,
-    /**
-     * Each line, by its key, an engine that charges replied to this run with nothing usable, and why: the run's own,
-     * handed to each of its draws, as pages in different batches can hold one line.
-     */
-    private val refused: MutableMap<String, TranslationFailure> = mutableMapOf(),
 ) {
     /** Whether an answer could be kept nowhere, as the phone is full: it is used, and nothing more is to be asked. */
     var unstored = false
@@ -69,13 +63,9 @@ internal class ShorterLines(
             return asks.map { shorterOf(kept[it.key], it.text) }
         }
         val answers = mutableMapOf<Ask, String>()
-        val (before, open) = asks.partition { it.key in refused && !Spending.mayAskAgain(engine) }
-        // Another run may have been answered since
-        answers += before.associateWithKept(session.get(before.map { it.key }, chapter, to))
-        before.filter { it !in answers }.forEach { missing[it.text] = refused.getValue(it.key) }
         // One refused before goes alone, so a line is never settled for another's sake
-        val marks = session.get(open.map { REFUSED + it.key }, chapter, to)
-        val (alone, together) = open.partition { REFUSED + it.key in marks }
+        val marks = session.get(asks.map { REFUSED + it.key }, chapter, to)
+        val (alone, together) = asks.partition { REFUSED + it.key in marks }
         val groups = listOf(together).filter { it.isNotEmpty() } + alone.map(::listOf)
         for ((at, group) in groups.withIndex()) {
             val why = ask(group, answers, marks) ?: continue
@@ -94,7 +84,7 @@ internal class ShorterLines(
         // The texts of each request
         val sent = mutableListOf<List<String>>()
         // A line is asked once for every page of the draw that holds it, so it is the chapter's question, not a page's
-        val asked = withContext(gate.with(gate.record.at(chapter.key.toString()))) {
+        val asked = withContext(gate.with(gate.record.at(session.placeOf(chapter)))) {
             paid.texts(
                 engine,
                 group,
@@ -131,10 +121,7 @@ internal class ShorterLines(
         } else {
             why
         }
-        left.filter { it !in settled }.forEach {
-            missing[it.text] = cause
-            if (it in refusals && cause != null) refused[it.key] = cause
-        }
+        left.filter { it !in settled }.forEach { missing[it.text] = cause }
         return Ended(cause).takeIf { unstored || (!replied && asked.end != null) }
     }
 

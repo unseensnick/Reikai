@@ -135,6 +135,25 @@ class ShorterLinesTest {
         asked.size shouldBe 2
     }
 
+    @Test
+    fun `a cramped line left out is asked once more after Translate again, under the same tap`() = runTest {
+        val leaves = object : TranslationEngine by engine(charges = true) {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
+                asked += request.texts
+                return TranslationResult.Success(request.texts.map { null })
+            }
+        }
+        val gate = SpendGate({ true }, record = Tap()) { true }
+        suspend fun draw() = ShorterLines(leaves, "en", storage.session(), gate, paid, IMAGE_CHAPTER, Long.MAX_VALUE)
+            .of(listOf("Where did everyone go"))
+
+        repeat(2) { draw() }
+        storage.renew(listOf(IMAGE_CHAPTER), "en") {}
+        draw()
+
+        asked.size shouldBe 2
+    }
+
     /** How a call for two cramped lines, one request each, of an engine that charges, comes to an end. */
     enum class End(val requests: Int, val lines: String) {
         NEVER_AGREED(0, "refused|refused"),
@@ -378,24 +397,25 @@ class ShorterLinesTest {
                 return TranslationResult.Error("no", TranslationResult.ErrorCode.DECLINED)
             }
         }
-        val refused = mutableMapOf<String, TranslationFailure>()
-        suspend fun draw() {
-            val gate = SpendGate({ true }) { true }
-            ShorterLines(refusing, "en", storage.session(), gate, paid, IMAGE_CHAPTER, Long.MAX_VALUE, refused)
-                .of(listOf("Where did everyone go"))
-        }
-        draw()
+        val gate = SpendGate({ true }, record = Tap()) { true }
+        fun drawing() = ShorterLines(refusing, "en", storage.session(), gate, paid, IMAGE_CHAPTER, Long.MAX_VALUE)
+        val line = "Where did everyone go"
+        val _ = drawing().of(listOf(line))
         asked.clear()
 
-        draw()
+        val next = drawing()
+        val _ = next.of(listOf(line))
 
         asked.isNotEmpty() shouldBe again
+        // Settled by a free engine's second refusal alone; one not asked again says why its page is short
+        next.missing.mapValues { it.value?.code } shouldBe
+            if (again) emptyMap() else mapOf(line to TranslationResult.ErrorCode.DECLINED)
     }
 
     @Test
     fun `a line refused earlier in a run is read back once another run was answered`() = runTest {
         val line = "Where did everyone go"
-        val refused = mutableMapOf<String, TranslationFailure>()
+        val gate = SpendGate({ true }, record = Tap()) { true }
         val refusing = object : TranslationEngine by engine(charges = true) {
             override suspend fun translate(request: TranslationRequest) =
                 TranslationResult.Error("no", TranslationResult.ErrorCode.DECLINED)
@@ -404,11 +424,10 @@ class ShorterLinesTest {
             of,
             "en",
             storage.session(),
-            SpendGate({ true }) { true },
+            gate,
             paid,
             IMAGE_CHAPTER,
             Long.MAX_VALUE,
-            refused,
         )
         drawing(refusing).of(listOf(line))
         val kept = lines(engine(charges = true)).of(listOf(line))

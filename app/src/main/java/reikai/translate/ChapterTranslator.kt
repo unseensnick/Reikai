@@ -324,12 +324,9 @@ data class ChapterJobSpec(
     // Its units' keys, so a caller joins only a job answering its own text under its own inputs: a manga page is one of
     // several per chapter; its own inputs too, as a page with no text still names the engine that answered it
     internal val jobKey: String by lazy {
-        "$place|" + Hash.sha256(sentInputs.joinToString("\u0000")) + "|" +
+        listOfNotNull(chapter.key, part, Hash.sha256(sentInputs.joinToString("\u0000"))).joinToString("|") + "|" +
             Hash.sha256(units.joinToString("\n") { ChapterTranslator.unitKey(this, it) })
     }
-
-    /** Where its units are asked, which a tap remembers what it paid for by ([at]). */
-    internal val place: String get() = listOfNotNull(chapter.key, part).joinToString("|")
 
     /** The job answering this spec beside [other], the chapter's other engine, whose answers it reads too. */
     internal fun keyWith(other: ChapterJobSpec?) = jobKey + other?.let { "|" + it.engineKey }.orEmpty()
@@ -567,7 +564,8 @@ class ChapterTranslator(
         record = SharedRecord(
             { synchronized(jobs) { job.callers.toList() } },
             { synchronized(jobs) { job.consents.toList() } },
-        ).let { if (job.spec.alone) it.ofSideRequests() else it }.at(job.spec.place),
+        ).let { if (job.spec.alone) it.ofSideRequests() else it }
+            .at(listOfNotNull(storage.session().placeOf(job.spec.chapter), job.spec.part).joinToString("|")),
     ) { engine -> anyCaller(job) { it.mayPay(engine) } }
 
     private suspend fun run(job: Job): ChapterTranslationResult {

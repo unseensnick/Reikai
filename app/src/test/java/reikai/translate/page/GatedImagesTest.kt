@@ -137,6 +137,7 @@ class GatedImagesTest {
         GARBLED({ "?" }),
         CUT_OFF({ throw AiContract.cutOff() }),
         UNREADABLE({ throw TranslationFailure("no JSON", ErrorCode.BAD_ANSWER) }),
+        MALFORMED({ throw IllegalArgumentException("No message in the answer") }),
         DECLINED({ throw TranslationFailure("declined", ErrorCode.DECLINED) }),
     }
 
@@ -163,7 +164,8 @@ class GatedImagesTest {
                 val end = runCatching {
                     images.readAboutImage(ByteArray(1), "page") { reply -> null.also { replies += reply } }
                 }
-                return (end.exceptionOrNull() as? TranslationFailure)?.code to replies.distinct()
+                val failure = end.exceptionOrNull()
+                return ((failure as? TranslationFailure)?.code ?: failure) to replies.distinct()
             }
             val tap = Tap()
 
@@ -195,6 +197,33 @@ class GatedImagesTest {
                 GatedImages(charging as ReadsImages, gate, answers).readAboutImage(ByteArray(1), "page") { it }
             }.code shouldBe ErrorCode.NETWORK_ERROR
         }
+
+        asked.size shouldBe 2
+    }
+
+    @Test
+    fun `a question answered to no use is asked once more after Translate again, under the same tap`() = runTest {
+        val charging = chargingEngine { "garbled" }
+        val storage = TranslationStorage(MemoryTranslationCache(), mockk(relaxed = true), NoPendingCarries)
+        val gate = SpendGate({ true }, record = Tap()) { true }
+        suspend fun ask() {
+            val answers = ImageAnswers(
+                storage.session(),
+                IMAGE_CHAPTER,
+                "en",
+                storage.planStamp(),
+                "reader",
+                null,
+                PaidRequests(),
+                { true },
+            ) { false }
+            val asking = GatedImages(charging as ReadsImages, gate, answers)
+            asking.readAboutImage<String>(ByteArray(1), "page") { null } shouldBe null
+        }
+
+        repeat(2) { ask() }
+        storage.renew(listOf(IMAGE_CHAPTER), "en") {}
+        repeat(2) { ask() }
 
         asked.size shouldBe 2
     }

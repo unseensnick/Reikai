@@ -62,6 +62,11 @@ internal class GatedImages(
             } catch (e: TranslationFailure) {
                 if (e.code.isReply) unusable(key, Unusable(TranslationResult.Error(e.message.orEmpty(), e.code)))
                 throw e
+            } catch (e: IllegalArgumentException) {
+                // A reply that is no answer of the engine's own form, paid for as any other
+                val error = TranslationResult.Error(e.message.orEmpty(), TranslationResult.ErrorCode.BAD_ANSWER)
+                unusable(key, Unusable(error))
+                throw TranslationFailure(error.message, error.code)
             }
         }
     }

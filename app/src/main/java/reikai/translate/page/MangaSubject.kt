@@ -127,9 +127,6 @@ internal class MangaSubject(
     // What this run asked about its pages' images, in whichever batch ([ImageAnswers])
     private val asked = mutableMapOf<String, String?>()
 
-    // The cramped lines this run was refused, in whichever batch ([ShorterLines])
-    private val refused = mutableMapOf<String, TranslationFailure>()
-
     // The pages drawn that the folder could not take, for a run that joined them
     private val unkept = ConcurrentHashMap<String, ByteArray>()
 
@@ -150,6 +147,8 @@ internal class MangaSubject(
     override fun follows(before: MangaPart, part: MangaPart) = !run.readsWhole && before.index == part.index - 1
 
     override fun partId(part: MangaPart) = "${part.index}.${part.key}"
+
+    override fun place(part: MangaPart) = "${part.index}"
 
     override fun hold() = source.take()
 
@@ -207,5 +206,5 @@ internal class MangaSubject(
     override suspend fun apply(parts: List<Answered<MangaPart, PageRead>>, gate: SpendGate): List<PartResult> =
         pages.draw(run, parts, session(), gate, shown, shownBefore, { part, bytes ->
             unkept[partId(part)] = bytes
-        }, refused, failed)
+        }, failed)
 }

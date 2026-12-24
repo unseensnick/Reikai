@@ -28,8 +28,8 @@ interface TapRecord {
      */
     fun refusal(engine: TranslationEngine, question: String? = null, text: Boolean = true): Unusable?
 
-    /** [engine] was paid for [questions], each to no use. */
-    fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>)
+    /** [engine] was paid for [questions], each to no use; [text] false for questions about images, as in [refusal]. */
+    fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean = true)
 
     /** A text answer of [engine]'s was cut off before its last line, which counts towards its stop. */
     fun cutOff(engine: TranslationEngine)
@@ -40,7 +40,7 @@ interface TapRecord {
     data object None : TapRecord {
         override val taps = emptySet<Tap>()
         override fun refusal(engine: TranslationEngine, question: String?, text: Boolean) = null
-        override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>) = Unit
+        override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) = Unit
         override fun cutOff(engine: TranslationEngine) = Unit
         override fun whole(engine: TranslationEngine) = Unit
     }
@@ -57,6 +57,9 @@ fun TapRecord.ofSideRequests(): TapRecord = object : TapRecord by this {
 fun TapRecord.ofImages(): TapRecord = object : TapRecord by this {
     override fun refusal(engine: TranslationEngine, question: String?, text: Boolean) =
         this@ofImages.refusal(engine, question, text = false)
+
+    override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) =
+        this@ofImages.unusable(engine, questions, text = false)
 }
 
 /** This for what is asked at [place], a chapter or one part of it: asked elsewhere, it is another question. */
@@ -64,8 +67,8 @@ fun TapRecord.at(place: String): TapRecord = object : TapRecord by this {
     override fun refusal(engine: TranslationEngine, question: String?, text: Boolean) =
         this@at.refusal(engine, question?.let(::placed), text)
 
-    override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>) =
-        this@at.unusable(engine, questions.mapKeys { placed(it.key) })
+    override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) =
+        this@at.unusable(engine, questions.mapKeys { placed(it.key) }, text)
 
     private fun placed(question: String) = "$place\u0000$question"
 }
@@ -93,9 +96,9 @@ class SharedRecord(
     }
 
     // Through every record between it and the taps, so each knows what its work went without
-    override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>) {
-        without += questions.keys.map { Question(engine, it, text = true) }
-        consents().forEach { it.record.unusable(engine, questions) }
+    override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) {
+        without += questions.keys.map { Question(engine, it, text) }
+        consents().forEach { it.record.unusable(engine, questions, text) }
     }
 
     override fun cutOff(engine: TranslationEngine) = taps.forEach { it.cutOff(engine) }
