@@ -869,10 +869,11 @@ class PageReader(
     private class JoinedAnswer(val region: PageRegion?, val at: Piece, val covers: List<Piece>)
 
     /**
-     * [whole], a refused join's own answer, where one of its blocks has none; null where each has. It takes the place
-     * of a block's read only where its original holds that read's and more, so no text goes unlettered: read
-     * otherwise, both are, as a sentence twice costs less than one lost. The block the page read gave its text to
-     * ([translated], to that text) reads near enough the same where it reads the same line.
+     * [whole], a refused join's own answer, where one of its blocks has none, or one of its own the join says nothing of
+     * ([Piece.isApart]); null where each has. It takes the place of a block's read only where its original holds that
+     * read's and more, so no text goes unlettered: read otherwise, both are, as a sentence twice costs less than one
+     * lost. The block the page read gave its text to ([translated], to that text) reads near enough the same where it
+     * reads the same line.
      */
     private fun joinedAnswer(
         refused: Refused,
@@ -884,7 +885,7 @@ class PageReader(
     ): JoinedAnswer? {
         val (own, others) = pieces.partition { it.refused === refused }
         val open = own.filter { it.region == null }
-        if (open.isEmpty()) return null
+        if (open.isEmpty() && own.none { it.isApart }) return null
         fun left(text: String, p: Piece, read: String, short: Boolean = false) =
             withoutReading(text, read, translated[p.block], short)
         // Text a block read as its own and the join's lacks is still unanswered
@@ -893,11 +894,14 @@ class PageReader(
         }
         // Lettered already as another region's
         if (others.any { it.region != null && isCopy(whole.original, it.region.original) }) {
-            return JoinedAnswer(null, open.first(), answered)
+            return open.firstOrNull()?.let { JoinedAnswer(null, it, answered) }
         }
+        // Every block with an answer of its own, the one the page read gave this line to says part of it, however short
+        fun isItsLine(p: Piece) = open.isEmpty() && translated[p.block]?.trim() == whole.original
         fun held(short: Boolean) = own.filter { it.region != null && !it.isApart }
             .fold(emptyList<Piece>() to whole.original) { (held, text), p ->
-                left(text, p, p.region!!.original, short)?.takeIf { bare(p.region.original).isNotEmpty() }
+                left(text, p, p.region!!.original, short || isItsLine(p))
+                    ?.takeIf { bare(p.region.original).isNotEmpty() }
                     ?.let { held + p to it } ?: (held to text)
             }
         // Reads that between them say all of it leave it nothing of its own to add, the short ones too
@@ -910,8 +914,10 @@ class PageReader(
             val beside = o.region ?: o.asked.takeIf { o.refused != null || (written && !o.settled) }
             o !in covers && beside != null && beside.box.inPixels(page.width, page.height).overlaps(around)
         }
-        // Else on the block that answered for them, where that one has no other answer
-        val at = covers.firstOrNull { it.block in translated } ?: covers.firstOrNull() ?: open.first()
+        // Else on the block that answered for them, where that one has no other answer; every block with one of its own,
+        // the line it was given to was read alone as another
+        val at = covers.firstOrNull { it.block in translated } ?: covers.firstOrNull() ?: open.firstOrNull()
+            ?: return null
         return JoinedAnswer(whole.copy(box = if (crosses) at.asked.box else whole.box), at, covers)
     }
 

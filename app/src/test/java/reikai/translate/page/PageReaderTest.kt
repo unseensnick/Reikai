@@ -2297,6 +2297,35 @@ class PageReaderTest {
         read.map { it.lettering }.sorted() shouldBe listOf("Hola", "Huh?", "Two")
     }
 
+    // The rest of the longer line is in the refused join's answer alone, so it stands in place of the part read. Said
+    // twice where the short line is the end of it, which costs less than a line lost
+    @ParameterizedTest(name = "{0} read alone as {1}, beside {2} read alone as {3}: {4}")
+    @CsvSource(
+        "まえに言ったでしょ, まえに, え, {, Hola|Huh?|Two",
+        "まえに言ったでしょ, まえに, え, え, Hola|Huh?|Two",
+        "네가 했잖아, 네가, 네, {, Hola|Huh?|Two",
+        "だから、そうだ, だから, そうだ, {, Hola|Huh?|Two",
+        // Read alone as all of it, or as another line, the block speaks for itself
+        "まえに言ったでしょ, まえに言ったでしょ, え, {, Huh?|One|Two",
+        "まえに言ったでしょ, イロハニ, え, {, Huh?|One|Two",
+    )
+    fun `a line read alone in part is lettered whole beside a short line the page answered itself`(
+        long: String,
+        part: String,
+        short: String,
+        own: String,
+        lettered: String,
+    ) = runTest {
+        val page = """{"boxes": [{"n": 1, "with": [3], "kind": "caption", "text": "$long", "translation": "Hola"}, """ +
+            """{"n": 2, "kind": "none"}, """ +
+            """{"n": 3, "with": [1], "kind": "caption", "text": "$short", "translation": "Huh?"}]}"""
+        val replies = arrayOf(alone(part, "One"), alone("イイイイ", "Two"), alone(own, "Huh?"))
+
+        val read = read(Numbered(page, *replies), PageMode.RAW, blocks = AROUND)
+
+        read.map { it.lettering }.sorted() shouldBe lettered.split('|')
+    }
+
     // The page wrote え there, but its own read found no text
     @Test
     fun `a short line its own read found no text for is not lettered`() = runTest {
