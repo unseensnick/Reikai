@@ -498,13 +498,30 @@ class ChapterTranslatorTest {
         val first = async { translator.translate(spec(), TranslationCaller(Consent.FREE) { wanted }) }
         runCurrent()
 
-        val agreed = TranslationCaller(Consent.Agreed { Payees(Spending.payee(engine)) }) { true }
+        val agreed = TranslationCaller(Consent.Agreed(Tap()) { Payees(Spending.payee(engine)) }) { true }
         val second = async { translator.translate(spec(), agreed) }
         runCurrent()
         files.writing!!.complete(Unit)
 
         first.await().shouldBeInstanceOf<Original>()
         second.await().shouldBeInstanceOf<Translated>().translations.keys shouldBe setOf("가", "나", "다", "라")
+    }
+
+    // Asked beside the chapter's text or before it, a name is short, so a model that runs away on text still answers it
+    @Test
+    fun `a chapter's name answered leaves its tap's count of cut-off answers as it was`() = runTest {
+        engine.chargesPerUse = true
+        val tap = Tap()
+        tap.cutOff(engine, listOf("a page"))
+
+        val _ = translator().translate(
+            spec(listOf("가")).copy(nameUnit = "가", alone = true),
+            TranslationCaller(Consent.Agreed(tap) { Payees(Spending.payee(engine)) }) { true },
+        )
+        engine.requests.size shouldBe 1
+        tap.cutOff(engine, listOf("the next page"))
+
+        tap.mayAsk(engine) shouldBe false
     }
 
     // The join lands while the job reads its callers, as one from another thread can
@@ -991,7 +1008,7 @@ class ChapterTranslatorTest {
             engine.dropTags = true
             engine.chargesPerUse = true
 
-            val agreed = TranslationCaller(Consent.Agreed { Payees(Spending.payee(engine)) }) { true }
+            val agreed = TranslationCaller(Consent.Agreed(Tap()) { Payees(Spending.payee(engine)) }) { true }
             val result = translator().translate(spec(listOf("그는 <b1>검</b1>을 들었다.")), agreed)
 
             (engine.requests.size to result.shouldBeInstanceOf<Original>().reason) shouldBe (1 to Reason.INCOMPLETE)

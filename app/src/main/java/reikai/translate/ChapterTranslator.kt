@@ -345,14 +345,7 @@ data class TranslationProgress(val done: Int, val total: Int)
  * One caller of a job: what it may spend ([consent], read live at each paid request, so an engine that starts charging
  * mid-run is refused rather than paid) and whether it still wants the chapter.
  */
-class TranslationCaller(
-    val consent: Consent,
-    /** Where the answers it pays for are counted, by [TranslationRun]; null for a job run on its own. */
-    val cutOffs: CutOffs?,
-    val wanted: () -> Boolean,
-) {
-    constructor(consent: Consent, wanted: () -> Boolean) : this(consent, null, wanted)
-
+class TranslationCaller(val consent: Consent, val wanted: () -> Boolean) {
     val canTranslate get() = consent != Consent.KeptOnly
 
     /** Whether [engine] may be paid for this caller now: it still wants the chapter, and the engine is free or agreed. */
@@ -421,7 +414,6 @@ class ChapterTranslator(
 
         // What its callers came under, kept past a caller that left while its answer was out
         val consents = mutableSetOf<Consent>()
-        val cutOffs = mutableSetOf<CutOffs>()
         val result = CompletableDeferred<ChapterTranslationResult>()
 
         // Under [jobs]: how many callers have joined, so a verdict on its callers knows whether one came meanwhile
@@ -458,7 +450,7 @@ class ChapterTranslator(
      * [spec]'s chapter, through its job, and through its backup's job for the units it left unanswered, when its engine
      * fails or leaves some blank; each job reads what the other stored, so neither pays for a unit the other answered,
      * and the chapter is named for the engines that answered it. A caller that may not translate is given what either
-     * stored, and one whose [CutOffs] stopped an engine is failed as cut off rather than have it asked.
+     * stored, and one whose tap had what is asked cut off before is failed as that, asking nothing ([CutOffs]).
      */
     suspend fun translate(
         spec: ChapterJobSpec,
@@ -521,7 +513,6 @@ class ChapterTranslator(
             joined.also {
                 it.callers += caller
                 it.consents += caller.consent
-                caller.cutOffs?.let(it.cutOffs::add)
                 it.joins++
             }
         }
@@ -568,7 +559,10 @@ class ChapterTranslator(
     private fun gateOf(job: Job) = SpendGate(
         { wanted(job) },
         unstored = { synchronized(jobs) { job.consents.toList() }.forEach(Consent::unstored) },
-        cutOffs = { synchronized(jobs) { job.cutOffs.toList() } },
+        cutOffs = SharedCutOffs(
+            { synchronized(jobs) { job.callers.toList() } },
+            { synchronized(jobs) { job.consents.toList() } },
+        ).let { if (job.spec.alone) it.ofSideRequests() else it },
     ) { engine -> anyCaller(job) { it.mayPay(engine) } }
 
     private suspend fun run(job: Job): ChapterTranslationResult {

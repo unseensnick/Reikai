@@ -14,6 +14,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.StoredType
 import reikai.translate.engine.EngineTransport
+import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
@@ -31,12 +32,12 @@ class PaidRequestsTest {
         override val id: Long = 1L,
         override var cacheKey: String = "engine",
         private val prefix: String = "EN",
+        override val batchCount: Int = 1,
     ) : TranslationEngine {
         override val name = "Engine"
         override val requiresApiKey = false
         override val isOffline = true
         override val tags = TagHandling.AS_WRITTEN
-        override val batchCount = 1
         val requests = mutableListOf<List<String>>()
         var gaps = emptySet<String>()
 
@@ -207,9 +208,9 @@ class PaidRequestsTest {
         }
         var told = false
         // One cut off already, so another stops the engine
-        val count = CutOffs().apply { add(engine.cacheKey, whole = false) }
+        val tap = Tap().apply { cutOff(engine, listOf("other")) }
 
-        val asked = withContext(SpendGate({ true }, unstored = { told = true }, cutOffs = { listOf(count) }) { true }) {
+        val asked = withContext(SpendGate({ true }, unstored = { told = true }, cutOffs = tap) { true }) {
             PaidRequests().ask(
                 engine,
                 "가",
@@ -226,7 +227,7 @@ class PaidRequestsTest {
         asked.answers.entries.first().let { (ask, answer) -> ask.text to answer } shouldBe ("가" to "EN 가")
         ((asked.end as? Asked.End.Failed)?.error?.code to charging.requests.size) shouldBe (ends to requests)
         (told to kept["key 가"]) shouldBe (full to "EN 가".takeUnless { full })
-        count.stops(engine.cacheKey) shouldBe (ends == ErrorCode.CUT_OFF)
+        tap.mayAsk(engine) shouldBe (ends != ErrorCode.CUT_OFF)
     }
 
     @ParameterizedTest(name = "after an answer {0}, stopped by the next cut off {1}")
@@ -236,7 +237,7 @@ class PaidRequestsTest {
         stops: Boolean,
     ) = runTest {
         val engine = Engine(chargesPerUse = true)
-        val count = CutOffs().apply { add(engine.cacheKey, whole = false) }
+        val tap = Tap().apply { cutOff(engine, listOf("other")) }
         engine.script += {
             when (between) {
                 "whole" -> TranslationResult.Success(listOf("EN"))
@@ -245,42 +246,71 @@ class PaidRequestsTest {
                 else -> TranslationResult.Success(listOf("EN"), broken = Broken.CUT_OFF)
             }
         }
-        val _ =
-            withContext(SpendGate({ true }, cutOffs = { listOf(count) }) { true }) { PaidRequests().ask(engine, "가") }
+        val _ = withContext(SpendGate({ true }, cutOffs = tap) { true }) { PaidRequests().ask(engine, "가") }
 
-        count.add(engine.cacheKey, whole = false)
+        tap.cutOff(engine, listOf("another"))
 
-        count.stops(engine.cacheKey) shouldBe stops
+        tap.mayAsk(engine) shouldBe !stops
     }
 
     // Agreed to and wanted, so a chapter that ends on it must fail with why, not wait for a tap or be run again
     @Test
     fun `a stopped engine is sent nothing, and the call ends as cut off`() = runTest {
         val engine = Engine(chargesPerUse = true)
-        val count = CutOffs().apply { repeat(2) { add(engine.cacheKey, whole = false) } }
+        val tap = Tap().apply { repeat(2) { cutOff(engine, listOf("other $it")) } }
 
-        val asked = withContext(SpendGate({ true }, cutOffs = { listOf(count) }) { true }) {
-            PaidRequests().ask(engine, "가")
-        }
+        val asked = withContext(SpendGate({ true }, cutOffs = tap) { true }) { PaidRequests().ask(engine, "가") }
 
         (asked.end as? Asked.End.Failed)?.error?.code shouldBe ErrorCode.CUT_OFF
         engine.requests.size shouldBe 0
     }
 
-    // Each count is one tap's, an answer already out as its engine was stopped arriving after
-    @ParameterizedTest(name = "answers {0}, another tap''s {1}: asked {2}")
-    @CsvSource("cut cut, none, false", "cut cut whole, none, false", "cut cut, cut, true", "cut cut, cut cut, false")
-    fun `an engine is asked while one tap's count still allows it`(
-        own: String,
-        other: String,
-        asked: Boolean,
-    ) = runTest {
-        val engine = Engine(chargesPerUse = true)
-        val counts = listOf(own, other).filter { it != "none" }.map { answers ->
-            CutOffs().apply { answers.split(" ").forEach { add(engine.cacheKey, whole = it == "whole") } }
-        }
+    // Its first line kept, the rest of a cut-off answer was paid for too; a line never sent is another question
+    @Test
+    fun `the lines a cut-off answer left out are not sent again under its tap, the others are`() = runTest {
+        val engine = Engine(chargesPerUse = true, batchCount = 2)
+        engine.script += { TranslationResult.Success(listOf("EN 가", null), broken = Broken.CUT_OFF) }
+        val paid = PaidRequests()
+        suspend fun ask(tap: Tap, vararg texts: String) =
+            withContext(SpendGate({ true }, cutOffs = tap) { true }) { paid.ask(engine, *texts) }
+        val tap = Tap()
+        val _ = ask(tap, "가", "나")
 
-        val _ = withContext(SpendGate({ true }, cutOffs = { counts }) { true }) { PaidRequests().ask(engine, "가") }
+        val again = ask(tap, "나", "다")
+        val _ = ask(Tap(), "나")
+
+        engine.requests shouldBe listOf(listOf("가", "나"), listOf("다"), listOf("나"))
+        (again.end as? Asked.End.Failed)?.error?.code shouldBe ErrorCode.CUT_OFF
+        again.answers.keys.map { it.text } shouldBe listOf("다")
+    }
+
+    // Each tap is one caller's, an answer already out as its engine was stopped arriving after. Two that refuse for
+    // reasons of their own allow nothing between them, and one that did not agree to the engine allows nothing
+    @ParameterizedTest(name = "answers {0}, another tap''s {1}: asked {2}")
+    @CsvSource(
+        "cut cut, none, false",
+        "cut cut whole, none, false",
+        "cut cut, cut, true",
+        "cut cut, cut cut, false",
+        "cut cut, cut-this, false",
+        "cut-this, unpaid, false",
+    )
+    fun `an engine is asked while one tap still allows it`(own: String, other: String, asked: Boolean) = runTest {
+        val engine = Engine(chargesPerUse = true)
+        val consents = listOf(own, other).filter { it != "none" }.map { answers ->
+            val tap = Tap()
+            answers.split(" ").forEachIndexed { i, answer ->
+                when (answer) {
+                    "whole" -> tap.whole(engine)
+                    "cut" -> tap.cutOff(engine, listOf("other $i"))
+                    "cut-this" -> tap.cutOff(engine, listOf("key 가"))
+                }
+            }
+            Consent.Agreed(tap) { Payees(Spending.payee(engine)).takeUnless { answers == "unpaid" } }
+        }
+        val cutOffs = SharedCutOffs({ consents.map { TranslationCaller(it) { true } } }, { consents })
+
+        val _ = withContext(SpendGate({ true }, cutOffs = cutOffs) { true }) { PaidRequests().ask(engine, "가") }
 
         engine.requests.isNotEmpty() shouldBe asked
     }

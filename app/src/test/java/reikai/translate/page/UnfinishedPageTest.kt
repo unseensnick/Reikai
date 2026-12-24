@@ -329,7 +329,7 @@ class UnfinishedPageTest {
     private suspend fun TestScope.run(
         mayPay: Boolean = true,
         joined: MutableList<List<Byte>>? = null,
-        tap: Tap? = null,
+        tap: Tap = Tap(),
         wanted: () -> Boolean = { true },
         asked: AskedChapters? = null,
     ): PartResult {

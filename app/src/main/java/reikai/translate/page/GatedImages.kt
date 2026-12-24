@@ -4,9 +4,13 @@ package reikai.translate.page
 
 import kotlinx.coroutines.withContext
 import reikai.translate.SpendGate
+import reikai.translate.engine.AiContract
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult.ErrorCode
 
 /**
  * Questions about a page's images as a reader asks them, each answer read by the asker's one rule ([readAboutImage]).
@@ -35,15 +39,27 @@ interface ImageQuestions {
  */
 internal class GatedImages(
     private val engine: ReadsImages,
-    private val gate: SpendGate,
+    gate: SpendGate,
     private val answers: ImageAnswers,
 ) : ImageQuestions {
+    private val gate = gate.with(gate.cutOffs.ofImages())
+
+    // What charges for its answers, as [ReadsImages] says nothing of
+    private val charging = engine as? TranslationEngine
 
     override val boxes get() = engine.boxes
 
     override suspend fun <T : Any> readAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? {
         gate.check()
-        return answers.of(jpeg, prompt, read) { withContext(gate) { engine.askAboutImage(jpeg, prompt) } }
+        return answers.of(jpeg, prompt, read) { key ->
+            if (charging != null && !gate.mayAsk(charging, key)) throw AiContract.cutOff()
+            try {
+                withContext(gate) { engine.askAboutImage(jpeg, prompt) }
+            } catch (e: TranslationFailure) {
+                if (e.code == ErrorCode.CUT_OFF) charging?.let { gate.cutOffs.cutOff(it, listOf(key)) }
+                throw e
+            }
+        }
     }
 
     override suspend fun <T : Any> keptAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?) =

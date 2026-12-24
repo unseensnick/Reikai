@@ -45,8 +45,16 @@ internal class ImageAnswers(
     var unstored = false
         private set
 
-    /** [ask]'s answer as [read] makes it out; one it makes nothing of is neither kept nor replayed, so Retry asks again. */
-    suspend fun <T : Any> of(jpeg: ByteArray, prompt: String, read: (String) -> T?, ask: suspend () -> String): T? {
+    /**
+     * [ask]'s answer, asked by the key it is kept under, as [read] makes it out; one it makes nothing of is neither
+     * kept nor replayed, so Retry asks again.
+     */
+    suspend fun <T : Any> of(
+        jpeg: ByteArray,
+        prompt: String,
+        read: (String) -> T?,
+        ask: suspend (String) -> String,
+    ): T? {
         val question = questionOf(prompt)
         val key = keyOf(readKey, jpeg, question)
         // Asked again in this run, a question goes out again to a free engine, since its first answer could not be
@@ -67,7 +75,7 @@ internal class ImageAnswers(
                 chapter = chapter.key,
                 ask = {
                     ended?.let { throw it }
-                    ask()
+                    ask(key)
                 },
             )
         } catch (e: TranslationFailure) {

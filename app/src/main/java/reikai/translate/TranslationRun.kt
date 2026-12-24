@@ -187,8 +187,8 @@ class SpendGate(
     val keptOnly: Boolean = false,
     /** Told that an answer could be kept nowhere, so the taps that paid for it pay for no other run ([Tap.unstored]). */
     val unstored: () -> Unit = {},
-    /** The counts of cut-off answers this work adds to, one for each tap it is done for. */
-    private val cutOffs: () -> Collection<CutOffs> = ::emptyList,
+    /** What the taps this work is done for were cut off, read before each paid request and told after it. */
+    val cutOffs: CutOffs = CutOffs.None,
     /** Whether a request to this engine may be paid for: free, or agreed to by a caller who still wants it. */
     val mayPay: (TranslationEngine) -> Boolean,
 ) : AbstractCoroutineContextElement(SpendGate) {
@@ -196,17 +196,20 @@ class SpendGate(
         if (!isOpen()) throw Stopped()
     }
 
-    /** As [check], and refused unless [engine] is free, or a caller agreed to pay it and its answers do not run away. */
+    /** As [check], and refused unless [engine] is free, or a caller agreed to pay it under a tap that did not stop it. */
     fun check(engine: TranslationEngine) {
         check()
         // Kept only asks no engine at all, a free one included: what was answered before is all it uses
         if (keptOnly || (engine.chargesPerUse && !mayPay(engine))) throw Stopped(notAgreed = true)
-        val counts = if (engine.chargesPerUse) cutOffs() else emptyList()
-        if (counts.isNotEmpty() && counts.all { it.stops(engine.cacheKey) }) throw Stopped(cutOff = true)
+        if (!mayAsk(engine)) throw Stopped(cutOff = true)
     }
 
-    /** Counts a text answer [engine] was paid for, [whole] or run to its cap. */
-    fun answered(engine: TranslationEngine, whole: Boolean) = cutOffs().forEach { it.add(engine.cacheKey, whole) }
+    /** Whether [engine] may be sent [question], or anything where null: free, or not cut off before ([CutOffs]). */
+    fun mayAsk(engine: TranslationEngine, question: String? = null) =
+        !engine.chargesPerUse || cutOffs.mayAsk(engine, question)
+
+    /** This gate for work whose answers count by [cutOffs]. */
+    fun with(cutOffs: CutOffs) = SpendGate(isOpen, keptOnly, unstored, cutOffs, mayPay)
 
     companion object Key : CoroutineContext.Key<SpendGate>
 }
@@ -248,11 +251,10 @@ class TranslationRun(
         val session: TranslationStorage.Session,
         val by: Running,
         val subject: TranslationSubject<*, *>,
-        val cutOffs: CutOffs,
     ) {
         val callers = mutableSetOf<TranslationCaller>()
 
-        // Cut off as its run's engine was stopped ([CutOffs]), not by an answer of its own
+        // Refused as cut off before under every tap it was done for ([CutOffs]), not cut off by an answer of its own
         @Volatile var unasked = false
 
         // What its callers came under, kept past a caller that left while its answer was out
@@ -274,12 +276,6 @@ class TranslationRun(
     // Under [jobs]: the runs of each plan, by key, and those [stop] ended, which a plan made after it never joins
     private class Running(val chapter: TranslatedChapter, val stamp: Long) {
         var runs = 0
-
-        // By the tap a run came under, so Retry asks an engine an earlier tap stopped, and the runs of one tap share it
-        private val cutOffs = ConcurrentHashMap<Any, CutOffs>()
-
-        fun cutOffsOf(caller: TranslationCaller) =
-            cutOffs.getOrPut((caller.consent as? Consent.Agreed)?.tap ?: this, ::CutOffs)
     }
     private val running = mutableMapOf<String, Running>()
     private val stopped = mutableSetOf<Running>()
@@ -325,7 +321,6 @@ class TranslationRun(
         val session = storage.session()
         val owner = Any()
         val runningAs = enter(plan)
-        val cutOffs = runningAs.cutOffsOf(caller)
         tallies.update { it + (chapter.key to it[chapter.key].orEmpty() + Tally(owner, 0, subject.partCount)) }
         val results = ConcurrentHashMap<String, PartResult>()
         val seen = AtomicInteger()
@@ -386,7 +381,7 @@ class TranslationRun(
                                 read.complete(it)
                             }
                             group.zip(answered).forEach { (part, result) -> results[subject.partId(part)] = result }
-                            answered.firstNotNullOfOrNull { fatalOf(it, plan, cutOffs) }
+                            answered.firstNotNullOfOrNull { fatalOf(it, plan, caller) }
                                 ?.let { fatal.compareAndSet(null, it) }
                             report()
                         } finally {
@@ -466,7 +461,6 @@ class TranslationRun(
                 turn()
             }
         }
-        val cutOffs = runningAs.cutOffsOf(caller)
         val keys = group.map { "${subject.plan.key}|${subject.partId(it)}" }
         lateinit var started: Set<String>
         val own = synchronized(jobs) {
@@ -474,7 +468,7 @@ class TranslationRun(
             if (isOver(runningAs)) return group.map { PartResult.Partial(emptyMap(), Reason.STOPPED) }
             val session = storage.session()
             val fresh = keys.filter { key -> jobs[key].let { it == null || it.session !== session || isOver(it.by) } }
-                .associateWith { PartJob(session, runningAs, subject, cutOffs) }
+                .associateWith { PartJob(session, runningAs, subject) }
             jobs += fresh
             started = fresh.keys
             if (fresh.isNotEmpty()) {
@@ -486,7 +480,6 @@ class TranslationRun(
                     },
                     fresh,
                     previous,
-                    cutOffs,
                 )
             }
             keys.map {
@@ -519,8 +512,9 @@ class TranslationRun(
         group.forEachIndexed { i, part ->
             if (keys[i] !in started && !subject.handed(part, own[i].subject)) subject.kept(part)
         }
-        // One joined that another tap's run left unasked is asked under this one's, now that the other has let it go
-        val left = group.indices.filter { keys[it] !in started && own[it].unasked && own[it].cutOffs !== cutOffs }
+        // One joined that was refused is asked again under this caller's tap, which it may have joined after, now that the
+        // run that made it let it go; where this tap was refused too, nothing is sent
+        val left = group.indices.filter { keys[it] !in started && own[it].unasked }
         if (left.isEmpty()) return results
         val anew = translate(subject, runningAs, left.map(group::get), caller, previous, turn, read)
         return results.toMutableList().also { left.zip(anew).forEach { (i, result) -> it[i] = result } }
@@ -532,14 +526,21 @@ class TranslationRun(
         parts: List<P>,
         own: Map<String, PartJob>,
         previous: AtomicReference<Pair<P, List<ContextUnit>>?>,
-        cutOffs: CutOffs,
     ) {
+        val refusals = AtomicInteger()
+        val cutOffs = SharedCutOffs(
+            { synchronized(jobs) { own.values.flatMap { it.callers } } },
+            { synchronized(jobs) { own.values.flatMap { it.consents } } },
+            refused = { refusals.incrementAndGet() },
+        )
+
         // A shared part pays an engine for any caller still wanting it that agreed to that engine
         val gate = SpendGate(
             { anyCaller(runningAs, own) { it.wanted() } },
             unstored = {
                 synchronized(jobs) { own.values.flatMap { it.consents } }.forEach(Consent::unstored)
             },
+            cutOffs = cutOffs,
         ) { engine -> anyCaller(runningAs, own) { it.mayPay(engine) } }
         // Read outside the lock, as a caller's checks take locks of their own
         val backup = {
@@ -550,9 +551,9 @@ class TranslationRun(
         val release = subject.hold()
         appScope.launch {
             try {
-                val caller = TranslationCaller(Consent.Shared(gate.unstored, gate.mayPay), cutOffs, gate.isOpen)
+                val caller = TranslationCaller(Consent.Shared(gate), gate.isOpen)
                 val unasked = { i: Int -> own.values.elementAt(i).unasked = true }
-                val results = work(subject, parts, gate, caller, previous, backup, unasked) { ending ->
+                val results = work(subject, parts, gate, caller, previous, backup, refusals::get, unasked) { ending ->
                     own.values.forEach { it.read.complete(ending) }
                     own.values.forEach { it.turn.await() }
                 }
@@ -605,7 +606,9 @@ class TranslationRun(
         caller: TranslationCaller,
         previous: AtomicReference<Pair<P, List<ContextUnit>>?>,
         backup: () -> ChapterJobSpec?,
-        // Told each part, by its place, cut off with an engine already stopped, so another tap's run may ask it
+        // How many questions were refused so far as cut off before
+        refusals: () -> Int = { 0 },
+        // Told each part, by its place, that ended on such a refusal, so a run that joined it may ask under its own tap
         unasked: (Int) -> Unit = {},
         // Told when the parts are read and answered, then returns once they may be applied
         read: suspend (ending: Boolean) -> Unit,
@@ -619,11 +622,10 @@ class TranslationRun(
         // One part at a time, so each reads the answers of the part before it; only its lines are held, not its read,
         // which for a page holds a mask of the whole page. Nothing is asked after an answer nothing could store
         var full = false
-        fun isStopped() = caller.cutOffs?.let { subject.plan.engineKeys.any(it::stops) } == true
         val answered = parts.zip(reads).withIndex().mapNotNull { (i, pair) ->
             val (part, read) = pair
             (read as? PartRead.Ok)?.let {
-                val stopped = isStopped()
+                val before = refusals()
                 full = full || it.ends == ErrorCode.STORAGE_FAILED
                 val ends = if (full) ErrorCode.STORAGE_FAILED else it.ends
                 val asker = if (full) TranslationCaller(Consent.KeptOnly, caller.wanted) else caller
@@ -639,24 +641,25 @@ class TranslationRun(
                     }
                 }
                 full = full || result.error == ErrorCode.STORAGE_FAILED
-                if (stopped && result.error == ErrorCode.CUT_OFF) unasked(i)
+                if (refusals() != before && result.error == ErrorCode.CUT_OFF) unasked(i)
                 previous.set(part to leadOf(units, result))
                 Answered(part, it.read, result, ends)
             }
         }
         read(
             reads.any { (it as? PartRead.Failed)?.code in FATAL || (it as? PartRead.Ok)?.ends in FATAL } ||
-                answered.any { fatalOf(it.result, subject.plan, caller.cutOffs) != null },
+                answered.any { fatalOf(it.result, subject.plan, caller) != null },
         )
-        // A page's shorter lines are asked as it is applied, their answers counted with its text's
-        val stopped = isStopped()
-        val lines = SpendGate(gate.isOpen, gate.keptOnly, gate.unstored, { listOfNotNull(caller.cutOffs) }, gate.mayPay)
-        val applied = subject.apply(answered, lines).iterator()
+        // A page's shorter lines are asked as it is applied
+        val before = refusals()
+        val applied = subject.apply(answered, gate.with(gate.cutOffs.ofSideRequests())).iterator()
         return reads.mapIndexed { i, read ->
             when (read) {
                 is PartRead.Failed -> PartResult.Failed(read.code)
                 PartRead.NotAsked -> PartResult.Partial(emptyMap(), Reason.NOT_ASKED)
-                is PartRead.Ok -> applied.next().also { if (stopped && it.error == ErrorCode.CUT_OFF) unasked(i) }
+                is PartRead.Ok -> applied.next().also {
+                    if (refusals() != before && it.error == ErrorCode.CUT_OFF) unasked(i)
+                }
             }
         }
     }
@@ -691,13 +694,11 @@ class TranslationRun(
 
     // A page cut off ends that page alone while an engine is left to ask: ending the run there, no page after it would
     // ever be reached, as Retry reads it from the start
-    private fun fatalOf(result: PartResult, plan: RunPlan, cutOffs: CutOffs?): ErrorCode? {
-        val spent = cutOffs != null && plan.engineKeys.all(cutOffs::stops)
+    private fun fatalOf(result: PartResult, plan: RunPlan, caller: TranslationCaller): ErrorCode? {
+        val engines = listOfNotNull(plan.text, plan.text.backup).map { it.engine }
+        val spent = engines.none { !it.chargesPerUse || caller.consent.cutOffs.mayAsk(it) }
         return result.error?.takeIf { it in FATAL || (spent && it == ErrorCode.CUT_OFF) }
     }
-
-    // Its text engine's and that one's backup's
-    private val RunPlan.engineKeys get() = listOfNotNull(text, text.backup).map { it.engineKey }
 
     internal companion object {
         // Every later part would meet the same refusal, and each refusal may still be billed or count against a limit

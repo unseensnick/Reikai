@@ -261,23 +261,26 @@ class PaidRequests {
         }
 
         private suspend fun send(asks: List<Ask>, alone: Boolean, reask: Boolean) {
-            for (batch in batchesOf(asks, alone)) {
+            val gate = currentCoroutineContext()[SpendGate]
+            var refused = false
+            for (all in batchesOf(asks, alone)) {
                 // The engine reads its settings as it sends, so none goes out once they changed from [under]
                 if (end != null || engine.cacheKey != under) {
                     if (end == null) end = Asked.End.SettingsChanged
                     return
                 }
                 val meter = Meter()
+                var batch = all
                 val result = try {
-                    currentCoroutineContext()[SpendGate]?.check(engine)
+                    gate?.check(engine)
+                    // Those cut off before under the same tap are not sent again, the others are
+                    if (gate != null) batch = all.filter { gate.mayAsk(engine, it.key) }
+                    refused = refused || batch.size < all.size
+                    if (batch.isEmpty()) continue
                     withContext(meter) { engine.translate(request(batch.map { it.text })) }
                 } catch (e: Stopped) {
                     // Its engine stopped, it ends as cut off, but nothing was paid for, so nothing is counted
-                    end = if (e.cutOff) {
-                        Asked.End.Failed(TranslationResult.Error(e.message.orEmpty(), ErrorCode.CUT_OFF))
-                    } else {
-                        Asked.End.Stopped(e.notAgreed)
-                    }
+                    end = if (e.cutOff) cutOffBefore() else Asked.End.Stopped(e.notAgreed)
                     return
                 }
                 record(chapter) { it.sent(meter, batch.size, reask) }
@@ -288,7 +291,11 @@ class PaidRequests {
                 }
                 read(batch, result, reask)
             }
+            if (refused && end == null) end = cutOffBefore()
         }
+
+        private fun cutOffBefore() =
+            Asked.End.Failed(TranslationResult.Error(Stopped(cutOff = true).message.orEmpty(), ErrorCode.CUT_OFF))
 
         // [asks] whose answer could not be read ([error]) go back a text at a time, the free engine's one re-ask; on an
         // engine that charges the call ends there, but where only quotes broke the answer, which costs no more than any
@@ -298,7 +305,9 @@ class PaidRequests {
                 Spending.mayAskAgain(engine) -> unmatched += asks
                 !goesOn -> {
                     end = Asked.End.Failed(error)
-                    if (error.code == ErrorCode.CUT_OFF) currentCoroutineContext()[SpendGate]?.answered(engine, false)
+                    if (error.code == ErrorCode.CUT_OFF) {
+                        currentCoroutineContext()[SpendGate]?.cutOffs?.cutOff(engine, asks.map { it.key })
+                    }
                 }
             }
         }
@@ -345,7 +354,7 @@ class PaidRequests {
             }
             val missing = batch.filterIndexed { i, _ -> texts[i] == null }
             // Cut off past its last text, it gave all it was asked for, as a whole answer does
-            if (broken == null || missing.isEmpty()) currentCoroutineContext()[SpendGate]?.answered(engine, true)
+            if (broken == null || missing.isEmpty()) currentCoroutineContext()[SpendGate]?.cutOffs?.whole(engine)
             // Nothing storing the lines it gave ends the call whatever the rest of the answer was
             if (broken != null && missing.isNotEmpty() && end == null) {
                 val code = if (broken == Broken.CUT_OFF) ErrorCode.CUT_OFF else ErrorCode.BAD_ANSWER

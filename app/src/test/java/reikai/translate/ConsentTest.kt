@@ -34,6 +34,8 @@ class ConsentTest {
         "agreed, '', true, false",
         "agreed, Claude, true, true",
         "agreed, DeepL, true, false",
+        "untapped, '', false, true",
+        "untapped, Claude, true, false",
         "agreed, Claude + DeepL, true, true",
         "shared, Claude, true, true",
         "shared, '', true, false",
@@ -52,8 +54,9 @@ class ConsentTest {
             ?.let(::Payees)
         val consent = mapOf(
             "kept" to Consent.KeptOnly,
-            "agreed" to Consent.Agreed { engines },
-            "shared" to Consent.Shared({}) { engines != null },
+            "agreed" to Consent.Agreed(Tap()) { engines },
+            "untapped" to Consent.Agreed { engines },
+            "shared" to Consent.Shared(SpendGate({ true }) { engines != null }),
         ).getValue(kind)
 
         consent.mayPay(engine) shouldBe mayPay

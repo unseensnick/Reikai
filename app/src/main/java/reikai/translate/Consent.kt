@@ -12,11 +12,33 @@ import java.util.concurrent.ConcurrentHashMap
 value class Payees(val joined: String)
 
 /**
- * One tap, and the jobs asked under it that no engine answered, which only another tap asks again. [onUnstored] is told
+ * One tap, and what it paid for to no use, which only another tap asks again: [unanswered] and, for the text answers
+ * an engine cuts off at its cap, its stop. One such answer costs a whole cap and ends only what asked it, as one odd
+ * page must not keep the pages after it from being asked; [MOST] with no text answered whole between them are a model
+ * that runs away on whatever it is sent. Never saved, so all of it is lost as the app is killed. [onUnstored] is told
  * once it is [unstored], whoever ran the chapter under it.
  */
-class Tap(private val onUnstored: () -> Unit = {}) {
+class Tap(private val onUnstored: () -> Unit = {}) : CutOffs {
+    override val taps get() = setOf(this)
+
+    /** The name jobs no engine answered, and the questions an engine that charges cut off, each by its key. */
     val unanswered: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    // The text answers each engine cut off in a row, in the order they arrive, whichever run asked
+    private val inARow = ConcurrentHashMap<String, Int>()
+
+    override fun mayAsk(engine: TranslationEngine, question: String?, text: Boolean) =
+        (question == null || question !in unanswered) && !(text && (inARow[engine.cacheKey] ?: 0) >= MOST)
+
+    override fun cutOff(engine: TranslationEngine, questions: Collection<String>, text: Boolean) {
+        unanswered += questions
+        if (text) inARow.merge(engine.cacheKey, 1, Int::plus)
+    }
+
+    // One already stopped stays so, whatever was still out
+    override fun whole(engine: TranslationEngine) {
+        inARow.computeIfPresent(engine.cacheKey) { _, count -> count.takeIf { it >= MOST } }
+    }
 
     /**
      * Whether an answer paid for under it could be kept nowhere, as the phone is full: its chapter run again would pay
@@ -29,6 +51,10 @@ class Tap(private val onUnstored: () -> Unit = {}) {
             field = value
             if (first) onUnstored()
         }
+
+    private companion object {
+        const val MOST = 2
+    }
 }
 
 /** A tap on a chapter, and the engines it agreed to pay. */
@@ -43,24 +69,34 @@ sealed interface Consent {
     /** Shows what is kept and asks no engine. */
     data object KeptOnly : Consent
 
-    /** May ask a free engine, and a charging one only if [engines] holds it, by [tap] where a reader's own agreed. */
+    /** May ask a free engine, and a charging one only if [engines] holds it and [tap], which remembers it, is there. */
     class Agreed(val tap: Tap? = null, val engines: () -> Payees?) : Consent
 
-    /** The consent of every caller of a part shared between runs, as [mayPayFor] reads them and [notKept] tells them. */
-    class Shared(val notKept: () -> Unit, val mayPayFor: (TranslationEngine) -> Boolean) : Consent
+    /** The consent of every caller of a part shared between runs, as [gate] reads and tells them. */
+    class Shared(val gate: SpendGate) : Consent
+
+    /** What this may not be asked again, being paid for and cut off. */
+    val cutOffs: CutOffs
+        get() = when (this) {
+            KeptOnly -> CutOffs.None
+            is Agreed -> tap ?: CutOffs.None
+            is Shared -> gate.cutOffs
+        }
 
     /** An answer paid for under this could be kept nowhere, so its taps pay for no other run ([Tap.unstored]). */
     fun unstored() = when (this) {
         KeptOnly -> Unit
         is Agreed -> tap?.unstored = true
-        is Shared -> notKept()
+        is Shared -> gate.unstored()
     }
 
     /** Whether [engine] may be asked now: it costs nothing, or a tap agreed to pay it. */
     fun mayPay(engine: TranslationEngine) = when (this) {
         KeptOnly -> false
-        is Agreed -> !engine.chargesPerUse || TranslationPlanning.covers(engines(), Payees(Spending.payee(engine)))
-        is Shared -> mayPayFor(engine)
+        is Agreed ->
+            !engine.chargesPerUse ||
+                (tap != null && TranslationPlanning.covers(engines(), Payees(Spending.payee(engine))))
+        is Shared -> gate.mayPay(engine)
     }
 
     companion object {

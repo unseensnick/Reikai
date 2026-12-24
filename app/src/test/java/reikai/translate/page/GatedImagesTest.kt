@@ -4,6 +4,8 @@ package reikai.translate.page
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -19,10 +21,13 @@ import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
+import reikai.translate.Tap
 import reikai.translate.TranslationStorage
+import reikai.translate.engine.AiContract
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.TranslationEngine
 
 class GatedImagesTest {
 
@@ -89,7 +94,39 @@ class GatedImagesTest {
 
         val _ = GatedImages(seeing, gate, answers).readAboutImage(ByteArray(0), "whole page") { it }
 
-        carried shouldBe gate
+        carried?.isOpen shouldBe gate.isOpen
+    }
+
+    // One for a page read again under the tap that paid for it, as the queue or a reopened reader reads it. A stopped
+    // engine still reads pages for the backup to translate, and no answer about an image counts towards its stop
+    @Test
+    fun `an image answer cut off is paid for once under each tap, and stops no engine`() = runTest {
+        val cut = mockk<TranslationEngine>(relaxed = true, moreInterfaces = arrayOf(ReadsImages::class)) {
+            every { chargesPerUse } returns true
+            every { cacheKey } returns "cut"
+            coEvery { (this@mockk as ReadsImages).askAboutImage(any(), any()) } answers {
+                asked += secondArg<String>()
+                throw AiContract.cutOff()
+            }
+        }
+        val storage = TranslationStorage(MemoryTranslationCache(), mockk(relaxed = true), NoPendingCarries)
+        suspend fun read(tap: Tap, prompt: String) = GatedImages(
+            cut as ReadsImages,
+            SpendGate({ true }, cutOffs = tap) { true },
+            ImageAnswers(storage.session(), IMAGE_CHAPTER, "en", Long.MAX_VALUE, "reader", null, PaidRequests(), {
+                true
+            }) { false },
+        ).readAboutImage(ByteArray(1), prompt) { it }
+        val tap = Tap()
+
+        repeat(2) { read(tap, "page 1") shouldBe null }
+        repeat(2) { read(tap, "page 2") shouldBe null }
+        tap.mayAsk(cut) shouldBe true
+        repeat(2) { tap.cutOff(cut, listOf("text $it")) }
+        read(tap, "page 3") shouldBe null
+        read(Tap(), "page 1") shouldBe null
+
+        asked shouldBe listOf("page 1", "page 2", "page 3", "page 1")
     }
 
     // Two runs of one chapter, as a reader and the queue are, ask the same page the same question at once
