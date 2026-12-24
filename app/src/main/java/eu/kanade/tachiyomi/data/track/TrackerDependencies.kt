@@ -4,6 +4,7 @@ import android.content.Context
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.track.interactor.AddTracks
 import eu.kanade.domain.track.service.TrackPreferences
+import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.network.NetworkHelper
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.UpsertTrack
@@ -16,4 +17,5 @@ class TrackerDependencies(
     val addTracks: Lazy<AddTracks>,
     val upsertTrack: Lazy<UpsertTrack>,
     val getTracks: Lazy<GetTracks>, // RK
+    val delayedTrackingStore: Lazy<DelayedTrackingStore>, // RK
 )

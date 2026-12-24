@@ -139,6 +139,7 @@ class MangaMarkReadHalf : MarkReadHalf {
                 coEvery { updateAll(any()) } answers { if (writeFails) throw IllegalStateException() }
             },
             sourceTracker = mockk(relaxed = true),
+            dropUnreadProgress = mockk(relaxed = true),
         )
 
         val _ = setReadStatus.await(

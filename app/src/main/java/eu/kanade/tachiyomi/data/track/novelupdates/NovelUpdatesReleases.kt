@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.track.novelupdates
 
 import org.jsoup.nodes.Document
 import reikai.data.track.NovelTrackerStatuses
+import reikai.domain.track.unreadTakesBack
 import tachiyomi.domain.chapter.service.ChapterRecognition
 
 /** One release of a series on the site: a translation group's post of one chapter, bookmarked by [id]. */
@@ -75,15 +76,11 @@ internal class HeldReleases(private val fetch: suspend (novelId: String) -> List
 
 /**
  * The site's progress after unreading the chapters numbered [unread]: the highest chapter still read,
- * never above what the site had. Null, leaving the site alone, when the unread moved nothing it could
- * carry: no numbered chapter (a prologue has no position), the lowest one above the site's progress
- * (never marked there), or the highest one still below [stillRead] (the app's own progress is unchanged,
- * and the site may be ahead from reading elsewhere).
+ * never above what the site had. Null, leaving the site alone, when the unread took none of it back
+ * ([unreadTakesBack]); the site may be ahead from reading elsewhere.
  */
 internal fun progressAfterUnread(unread: List<Double>, stillRead: Double?, onSite: Int?): Double? {
-    val numbered = unread.filter { it > 0 }.ifEmpty { return null }
-    if (onSite != null && numbered.min() > onSite) return null
-    if (stillRead != null && stillRead >= numbered.max()) return null
+    if (!unreadTakesBack(unread, stillRead, onSite?.toDouble())) return null
     val left = stillRead ?: 0.0
     return if (onSite != null) minOf(left, onSite.toDouble()) else left
 }

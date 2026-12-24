@@ -26,7 +26,7 @@ object MangaTrackWriter : TrackWriter {
     }
 
     override suspend fun setRemoteLastChapterRead(tracker: Tracker, track: Track, chapterNumber: Int) {
-        tracker.setRemoteLastChapterRead(track, chapterNumber)
+        tracker.setRemoteLastChapterRead(track, chapterNumber, replacesWaiting = true)
     }
 
     override suspend fun setRemoteScore(tracker: Tracker, track: Track, scoreString: String) {

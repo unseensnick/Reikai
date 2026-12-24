@@ -50,6 +50,14 @@ open class DelayedTrackingStore(context: Context, name: String) {
     fun removeUpTo(trackId: Long, chapter: Double) {
         if ((waiting(trackId) ?: return) <= chapter.toFloat()) remove(trackId)
     }
+
+    /** Replaces the [from] waiting for [trackId] with [to], or drops it for null; anything ahead of either stays. */
+    @Synchronized
+    fun lower(trackId: Long, from: Double, to: Double?) {
+        if (to != null && to.toFloat() >= from.toFloat()) return
+        removeUpTo(trackId, from)
+        to?.let { add(trackId, it) }
+    }
     // RK <--
 
     fun getItems(): List<DelayedTrackingItem> {

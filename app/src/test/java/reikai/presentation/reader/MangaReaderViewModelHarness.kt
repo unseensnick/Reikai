@@ -423,6 +423,7 @@ class MangaReaderViewModelHarness private constructor(
                     mangas,
                     chapters,
                     mockk(relaxed = true),
+                    mockk(relaxed = true),
                 ),
                 getChapter = GetChapter(chapters),
                 chapterDownloadActions = MangaChapterDownloadActions(downloadManager, getManga, sourceManager),

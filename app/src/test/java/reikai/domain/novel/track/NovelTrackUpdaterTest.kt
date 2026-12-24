@@ -40,6 +40,7 @@ class NovelTrackUpdaterTest {
         UpsertNovelTrack(repository),
         mockk { coEvery { awaitOne(any()) } answers { stored } },
         mockk(relaxed = true),
+        mockk(relaxed = true),
     )
 
     private fun dbTrack(lastRead: Double = 0.0, total: Long = 0, status: Long = 0): DbTrack =

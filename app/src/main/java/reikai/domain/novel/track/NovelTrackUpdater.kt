@@ -21,13 +21,18 @@ class NovelTrackUpdater(
     private val upsertNovelTrack: UpsertNovelTrack,
     private val getNovelTracks: GetNovelTracks,
     private val context: Context,
+    private val delayedTrackingStore: NovelDelayedTrackingStore,
 ) : TrackWriter {
 
     override suspend fun setRemoteStatus(tracker: Tracker, track: DbTrack, status: Long) =
         updateRemote(tracker, track) { TrackFieldMutations.applyStatus(tracker, it, status) }
 
     override suspend fun setRemoteLastChapterRead(tracker: Tracker, track: DbTrack, chapterNumber: Int) =
-        updateRemote(tracker, track) { TrackFieldMutations.applyLastChapterRead(tracker, it, chapterNumber) }
+        setChapter(tracker, track, chapterNumber, replacesWaiting = delayedTrackingStore)
+
+    /** A bind's catch-up, which the user did not pick, so what waits for the row still goes out. */
+    suspend fun backfillLastChapterRead(tracker: Tracker, track: DbTrack, chapterNumber: Int) =
+        setChapter(tracker, track, chapterNumber, replacesWaiting = null)
 
     override suspend fun setRemoteScore(tracker: Tracker, track: DbTrack, scoreString: String) =
         updateRemote(tracker, track) { TrackFieldMutations.applyScore(tracker, it, scoreString) }
@@ -41,7 +46,21 @@ class NovelTrackUpdater(
     override suspend fun setRemotePrivate(tracker: Tracker, track: DbTrack, private: Boolean) =
         updateRemote(tracker, track) { it.private = private }
 
-    private suspend fun updateRemote(tracker: Tracker, track: DbTrack, edit: (DbTrack) -> Unit) =
+    private suspend fun setChapter(
+        tracker: Tracker,
+        track: DbTrack,
+        chapterNumber: Int,
+        replacesWaiting: NovelDelayedTrackingStore?,
+    ) = updateRemote(tracker, track, replacesWaiting) {
+        TrackFieldMutations.applyLastChapterRead(tracker, it, chapterNumber)
+    }
+
+    private suspend fun updateRemote(
+        tracker: Tracker,
+        track: DbTrack,
+        replacesWaiting: NovelDelayedTrackingStore? = null,
+        edit: (DbTrack) -> Unit,
+    ) =
         tracker.pushTrackEdit(
             context,
             track,
@@ -49,6 +68,7 @@ class NovelTrackUpdater(
             persist = { pushed ->
                 pushed.toNovelTrack(idRequired = false)?.let { val _ = upsertNovelTrack.await(it) }
             },
+            replacesWaiting = replacesWaiting,
             edit = edit,
         )
 }

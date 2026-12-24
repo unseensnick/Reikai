@@ -59,6 +59,7 @@ class ReadStatusHandOffConformanceTest {
                     mangaRepository = mockk(relaxed = true),
                     chapterRepository = mockk(relaxed = true),
                     sourceTracker = tracker,
+                    dropUnreadProgress = mockk(relaxed = true),
                 ).await(
                     read,
                     *rows.map {

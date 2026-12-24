@@ -8,7 +8,8 @@ import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
  * One chapter push to [track]'s row, which both chapter interactors make. [chapterNumber] is the chapter read,
  * or null for a queued retry, which sends whatever [queue] holds for the row by then: another push may have
  * sent it already. Nothing goes out unless the row is behind, judged on the row as it is once the lock is
- * held. A failure is queued and thrown.
+ * held. A failure is queued and thrown, queued before the row is let go when the push had its turn, or an
+ * unread waiting for it would find nothing to drop.
  */
 suspend fun Tracker.pushToStoredRow(
     track: DbTrack,
@@ -18,6 +19,11 @@ suspend fun Tracker.pushToStoredRow(
     save: suspend (DbTrack) -> Unit,
 ) {
     val id = track.id!!
+    var queued = false
+    fun keepWaiting() {
+        if (!queued) chapterNumber?.let { queue.add(id, it) }
+        queued = true
+    }
     try {
         val _ = TrackRowLock.onStoredRow(track, reread) { row ->
             val number = chapterNumber ?: queue.waiting(id) ?: return@onStoredRow
@@ -26,8 +32,12 @@ suspend fun Tracker.pushToStoredRow(
                 queue.removeUpTo(id, row.last_chapter_read)
                 return@onStoredRow
             }
-            val pushed = pushChapterProgress(refresh(row), number)
-            save(pushed)
+            val pushed = try {
+                pushChapterProgress(refresh(row), number).also { save(it) }
+            } catch (e: Exception) {
+                keepWaiting()
+                throw e
+            }
             // Where rereads are followed the service shows the last chapter read, so this one replaces a
             // higher one still waiting; anywhere else that one is progress not sent yet
             if (this is RereadPushTracker && followsRereads) {
@@ -38,7 +48,7 @@ suspend fun Tracker.pushToStoredRow(
             }
         }
     } catch (e: Exception) {
-        chapterNumber?.let { queue.add(id, it) }
+        keepWaiting()
         throw e
     }
 }

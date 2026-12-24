@@ -9,25 +9,32 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
+import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.interactor.GetNovelTracks
 import reikai.domain.novel.interactor.UpsertNovelTrack
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelTrack
 import reikai.domain.track.TrackRowLock
+import reikai.domain.track.TrackedChapterNumber
+import reikai.domain.track.lowerTakenBack
 import tachiyomi.core.common.util.system.logcat
 
 /**
- * Tells the novel's trackers that move back on unread ([UnreadPushTracker]) which chapters were just
- * marked unread. Off the mark itself, which a screen waits on, and on the app's lifetime rather than
- * the screen's, so leaving it does not cut the site write short.
+ * Takes back the progress still waiting to reach a novel's trackers when the chapters just marked unread cover
+ * it ([lowerTakenBack]), and tells the trackers that move back on unread ([UnreadPushTracker]). Off the mark
+ * itself, which a screen waits on, and on the app's lifetime rather than the screen's, so leaving it does not
+ * cut the site write short.
  */
 @Inject
 @SingleIn(AppScope::class)
 class PushNovelUnread(
     @AppCoroutineScope private val scope: CoroutineScope,
     private val getNovelTracks: GetNovelTracks,
+    private val novelChapterRepository: NovelChapterRepository,
+    private val trackedChapterNumber: TrackedChapterNumber,
     private val trackerManager: TrackerManager,
     private val upsertNovelTrack: UpsertNovelTrack,
+    private val delayedTrackingStore: NovelDelayedTrackingStore,
 ) {
 
     // A site write that fails is expected, so it is logged and never crashes a debug build.
@@ -38,6 +45,17 @@ class PushNovelUnread(
         if (unread.isEmpty()) return
         scope.launch(logFailure) {
             tracksFor(unread).forEach { (track, reached) ->
+                TrackRowLock.around(track.toDbTrack()) {
+                    delayedTrackingStore.lowerTakenBack(
+                        track.id,
+                        unread = { trackedChapterNumber.ofNovels(reached) },
+                        stillRead = {
+                            val read = getNovelTracks.groupIds(track.novelId)
+                                .flatMap { novelChapterRepository.getByNovelId(it) }.filter { it.read }
+                            trackedChapterNumber.ofNovels(read)
+                        },
+                    )
+                }
                 val tracker = trackerManager.get(track.trackerId)
                 if (tracker !is UnreadPushTracker || !tracker.isLoggedIn) return@forEach
                 try {

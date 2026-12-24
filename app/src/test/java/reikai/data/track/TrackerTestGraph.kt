@@ -2,6 +2,7 @@ package reikai.data.track
 
 import android.app.Application
 import eu.kanade.domain.track.service.TrackPreferences
+import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.data.track.TrackerDependencies
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.anilist.Anilist
@@ -44,6 +45,7 @@ fun trackerTestDependencies(
     preferences: PreferenceStore = InMemoryPreferenceStore(),
     getTracks: GetTracks = mockk(relaxed = true),
     upsertTrack: UpsertTrack = mockk(relaxed = true),
+    delayedTrackingStore: DelayedTrackingStore = mockk(relaxed = true),
 ): TrackerDependencies = TrackerDependencies(
     context = mockk(relaxed = true),
     trackPreferences = TrackPreferences(preferences),
@@ -51,6 +53,7 @@ fun trackerTestDependencies(
     addTracks = lazy { mockk(relaxed = true) },
     upsertTrack = lazyOf(upsertTrack),
     getTracks = lazyOf(getTracks),
+    delayedTrackingStore = lazyOf(delayedTrackingStore),
 )
 
 /** Every tracker over [dependencies], as the graph builds the manager; their own collaborators are relaxed. */
