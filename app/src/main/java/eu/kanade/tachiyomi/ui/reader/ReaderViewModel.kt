@@ -1303,8 +1303,7 @@ class ReaderViewModel(
         // RK: only when it is the chapter held: a skip finishes the chapter left, not the one opened
         if (chapterToDownload?.chapter?.id == currentChapter.chapter.id) chapterToDownload = null
 
-        // RK: or as stored, since a copy the duplicate pass marked is read only there, while the chapter
-        // being finished is read only in memory until its save lands
+        // RK: or as stored, since a copy the duplicate pass marked is read only there
         if (chapterToDelete == null) return
         if (!chapterToDelete.chapter.read && getChapter.await(chapterToDelete.chapter.id)?.read != true) return
 
@@ -1337,11 +1336,9 @@ class ReaderViewModel(
             val read = wasRead || progress.isChapterComplete // RK: the kernel's completion rule
             readerChapter.update { it.copy(lastPageRead = pageIndex, read = read) }
 
-            if (progress.isChapterComplete) {
-                updateChapterProgressOnComplete(readerChapter, wasRead) // RK: wasRead
-            }
-
-            updateChapter.await(
+            // RK: written before the finish below, where upstream finishes first: a mark the database refuses
+            // must not reach the trackers or line the download up for removal
+            val stored = updateChapter.await(
                 ChapterUpdate(readerChapter.chapter.id) {
                     this.read = read
                     lastPageRead = pageIndex
@@ -1351,6 +1348,16 @@ class ReaderViewModel(
                     pageCount = readerChapter.pages?.size
                 },
             )
+            // RK -->
+            if (!stored) {
+                readerChapter.update { it.copy(read = wasRead) }
+                return
+            }
+            // RK <--
+
+            if (progress.isChapterComplete) {
+                updateChapterProgressOnComplete(readerChapter, wasRead) // RK: wasRead
+            }
         }
     }
 
@@ -1377,7 +1384,9 @@ class ReaderViewModel(
             // RK: a copy on a source in incognito is not written, as its own chapter would not be
             .filterNot { it.read || incognito.of(it.mangaId) }
         // RK --> kept as chapters until written, so the source's own tracker hears which entry each is in
-        updateChapter.awaitAll(duplicateUnreadChapters.map { ChapterUpdate(it.id) { read = true } })
+        if (!updateChapter.awaitAll(duplicateUnreadChapters.map { ChapterUpdate(it.id) { read = true } })) {
+            return sourceTracker.readStateWritten(true, listOfNotNull(newlyRead))
+        }
         // The chapters held too, as a sheet mark does: every resume gate reads them, so a pick of the
         // copy would otherwise reopen it at its old page instead of its start.
         chapterCopies(duplicateUnreadChapters.mapTo(HashSet()) { it.id }).forEach { copy ->
@@ -1393,8 +1402,8 @@ class ReaderViewModel(
 
     // RK --> mark-read-on-skip: mark the chapter the user skipped past (forward only) as read, opt-in.
     // Reuses updateChapterProgressOnComplete for tracker sync / delete-on-read / duplicates;
-    // it does not persist the read flag itself (its normal caller does during a page-progress
-    // save, which a forward skip never reaches), so we persist it here. Twin of
+    // it does not persist the read flag itself (its normal caller does in a page-progress save
+    // first, which a forward skip never reaches), so we persist it here. Twin of
     // NovelReaderViewModel.markReadOnSkip, pinned by MarkReadOnSkipConformanceTest.
     fun markChapterReadOnSkip(readerChapter: ReaderChapter) {
         if (readerChapter.chapter.read || !readerPreferences.markReadOnSkip.get()) return
@@ -1402,11 +1411,9 @@ class ReaderViewModel(
             // Asked of the row as well, as the novel twin does: a copy the duplicate pass marked is read there
             if (incognito.of(readerChapter.chapter.mangaId)) return@launch
             if (getChapter.await(readerChapter.chapter.id)?.read == true) return@launch
+            if (!updateChapter.await(ChapterUpdate(readerChapter.chapter.id) { read = true })) return@launch
             readerChapter.update { it.copy(read = true) }
             updateChapterProgressOnComplete(readerChapter, wasRead = false)
-            updateChapter.await(
-                ChapterUpdate(readerChapter.chapter.id) { read = true },
-            )
         }
     }
     // RK <--

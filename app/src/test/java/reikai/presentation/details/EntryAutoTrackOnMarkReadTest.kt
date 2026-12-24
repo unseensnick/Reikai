@@ -129,6 +129,13 @@ class EntryAutoTrackOnMarkReadTest {
     }
 
     @Test
+    fun `a mark that failed to store tells no tracker`() = runTest {
+        step(state = AutoTrackState.ALWAYS, stored = false).setRead(1L, listOf(marked), read = true)
+
+        pushed shouldBe emptyList()
+    }
+
+    @Test
     fun `a dismissed prompt tells no tracker`() = runTest {
         step(prompt = SnackbarResult.Dismissed).setRead(entryId = 1L, chapters = listOf(marked), read = true)
 
@@ -205,6 +212,7 @@ class EntryAutoTrackOnMarkReadTest {
         refreshFailed: List<Pair<Tracker, Throwable>> = emptyList(),
         pushFailed: List<Pair<Tracker, Throwable>> = emptyList(),
         lastRead: Double = 0.0,
+        stored: Boolean = true,
         prompt: SnackbarResult = SnackbarResult.ActionPerformed,
         staleRows: List<Pair<Long, Double>> = emptyList(),
     ) = EntryAutoTrackOnMarkRead<Copy>(
@@ -224,6 +232,7 @@ class EntryAutoTrackOnMarkReadTest {
         writeRead = { chapters, read ->
             written += chapters
             writtenRead += read
+            stored
         },
         trackedNumbers = { chapters -> chapters.map { trunkNumbers[it] ?: it.number } },
         refresh = { refreshFailed },

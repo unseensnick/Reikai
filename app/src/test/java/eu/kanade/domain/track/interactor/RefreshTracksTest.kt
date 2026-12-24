@@ -51,7 +51,7 @@ class RefreshTracksTest {
         upsertTrack = mockk(relaxed = true),
         syncChapterProgressWithTrack = SyncChapterProgressWithTrack(
             updateChapter = mockk<UpdateChapter> {
-                coEvery { awaitAll(any()) } answers { marked += firstArg<List<ChapterUpdate>>() }
+                coEvery { awaitAll(any()) } answers { marked.addAll(firstArg<List<ChapterUpdate>>()) }
             },
             upsertTrack = mockk(relaxed = true),
             getChaptersByMangaId = mockk<GetChaptersByMangaId> {

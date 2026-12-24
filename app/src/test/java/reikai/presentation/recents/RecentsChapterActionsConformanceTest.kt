@@ -182,6 +182,7 @@ class MangaActionsHarness(private val entryMissing: Boolean = false) : ActionsHa
     private val updateChapter = mockk<UpdateChapter> {
         coEvery { awaitAll(any()) } answers {
             firstArg<List<ChapterUpdate>>().filter { it.bookmark == true }.forEach { bookmarked += it.id }
+            true
         }
     }
     private val downloadManager = mockk<DownloadManager>(relaxed = true) {

@@ -34,7 +34,8 @@ class EntryAutoTrackOnMarkRead<C>(
     private val trackerManager: TrackerManager,
     private val trackPreferences: TrackPreferences,
     private val expandToGroup: suspend (chapters: List<C>) -> List<C>,
-    private val writeRead: suspend (chapters: List<C>, read: Boolean) -> Unit,
+    // Whether the write landed, which a tracker push rests on.
+    private val writeRead: suspend (chapters: List<C>, read: Boolean) -> Boolean,
     // The numbers a push sends for chapters, the trunk's copy's on a merged series (TrackedChapterNumber).
     private val trackedNumbers: suspend (List<C>) -> List<Double>,
     private val refresh: suspend (entryId: Long) -> List<Pair<Tracker?, Throwable>>,
@@ -50,8 +51,10 @@ class EntryAutoTrackOnMarkRead<C>(
      */
     suspend fun setRead(entryId: Long, chapters: List<C>, read: Boolean) {
         // The read state is written even if the screen closes, the tracking prompt isn't
-        appScope.launch { writeRead(expandToGroup(chapters), read) }.join()
-        if (read) reportFailures(push(entryId, chapters))
+        var stored = false
+        appScope.launch { stored = writeRead(expandToGroup(chapters), read) }.join()
+        // Never told of a chapter still unread here: nothing would bring the tracker back
+        if (read && stored) reportFailures(push(entryId, chapters))
     }
 
     /** Every tracker that failed along the way, at the refresh or at the push. */

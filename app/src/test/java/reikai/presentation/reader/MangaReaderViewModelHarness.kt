@@ -8,6 +8,7 @@ import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.chapter.interactor.SetReadStatus
 import eu.kanade.domain.download.interactor.DeleteDownload
 import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
+import eu.kanade.domain.track.interactor.TrackChapter
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
@@ -158,6 +159,23 @@ class MangaReaderViewModelHarness private constructor(
     suspend fun setRead(id: Long, read: Boolean) {
         driver.execute(null, "UPDATE chapter SET user_read = ${if (read) 1 else 0} WHERE id = $id", 0).await()
     }
+
+    /** Makes every write that marks a chapter read fail, as a full or locked database does. */
+    suspend fun refuseReadMarks() {
+        driver.execute(
+            null,
+            "CREATE TRIGGER refuse_read BEFORE UPDATE ON chapter WHEN NEW.user_read = 1 " +
+                "BEGIN SELECT RAISE(ABORT, 'refused'); END",
+            0,
+        ).await()
+    }
+
+    suspend fun allowReadMarks() {
+        driver.execute(null, "DROP TRIGGER refuse_read", 0).await()
+    }
+
+    /** The tracker push of the models opened. */
+    val trackChapter = mockk<TrackChapter>(relaxed = true)
 
     /** [id] as the database holds it now. */
     @IgnorableReturnValue
@@ -334,7 +352,7 @@ class MangaReaderViewModelHarness private constructor(
                 },
                 downloadPreferences = downloadPreferences,
                 trackPreferences = TrackPreferences(prefs),
-                trackChapter = mockk(relaxed = true),
+                trackChapter = trackChapter,
                 sourceTracker = mockk(relaxed = true),
                 getManga = getManga,
                 getCustomMangaInfo = mockk { every { subscribe(any()) } returns flowOf(null) },

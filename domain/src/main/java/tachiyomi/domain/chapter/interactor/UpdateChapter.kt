@@ -11,19 +11,27 @@ class UpdateChapter(
     private val chapterRepository: ChapterRepository,
 ) {
 
-    suspend fun await(chapterUpdate: ChapterUpdate) {
+    // RK --> both answer whether the write landed, which a finish in the reader rests its tracker push on
+    @IgnorableReturnValue
+    suspend fun await(chapterUpdate: ChapterUpdate): Boolean {
         try {
             chapterRepository.update(chapterUpdate)
+            return true
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
+            return false
         }
     }
 
-    suspend fun awaitAll(chapterUpdates: List<ChapterUpdate>) {
+    @IgnorableReturnValue
+    suspend fun awaitAll(chapterUpdates: List<ChapterUpdate>): Boolean {
         try {
             chapterRepository.updateAll(chapterUpdates)
+            return true
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
+            return false
         }
     }
+    // RK <--
 }
