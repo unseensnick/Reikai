@@ -19,6 +19,7 @@ Backlog, grouped by area. Unordered within an area.
 ### UI & design
 
 - **Reikai design refresh (off stock Material 3)** `[L]` - move shape, typography, component styling, spacing and layout off stock Material 3 across the shared `Entry*` surfaces, under whichever theme the reader picked. Exploratory; `DESIGN.md` holds a seed, and its tokens are captured once there is code to take them from. [Doc](docs/dev/subsystems/content-layer.md).
+- **Let app updates finish on a slow connection** `[S]` - the update download shares the two-minute limit every request has, so it needs roughly 0.4 to 1.2 MB/s to finish (`NewUpdateScreenModel.downloadApk`, read in code, not reproduced); page models had the same limit and lost it in `b97138787d`.
 
 ### Local files
 
