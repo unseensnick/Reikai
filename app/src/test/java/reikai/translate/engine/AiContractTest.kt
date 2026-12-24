@@ -231,6 +231,14 @@ class AiContractTest {
         texts.indices.filter { !texts[it].isNullOrBlank() }.map { it + 1 }.toSet() shouldBe case.read
     }
 
+    @Test
+    fun `a tag the model invents on a line does not make the lines after it a merge`() {
+        val answer = """{"translations": {"1": "<b1>Aaaaaaaa</b1>", "2": "Bbbbbbbb", "3": "Cccccccc"}}"""
+
+        AiContract.contractAnswer(answer, List(4) { "가나다라" }).texts shouldBe
+            listOf("<b1>Aaaaaaaa</b1>", "Bbbbbbbb", "Cccccccc", null)
+    }
+
     // Beside a blank, two lines are too few to tell what the batch's usual length is
     @Test
     fun `a blank last answer in a small batch costs no line beside it`() {
@@ -315,6 +323,21 @@ class AiContractTest {
         AiContract.learnedNames(answer, sent).isNotEmpty() shouldBe learned
     }
 
+    @ParameterizedTest(name = "{0} spelled {1}")
+    @CsvSource("金田, <b1>Kaneda</b1>", "<b1>金田</b1>, <b1>Kaneda</b1>", "金田, <b>Kaneda</b>")
+    fun `a name is learned without tags`(source: String, target: String) {
+        val answer = Json.parseToJsonElement("""{"names": [{"source": "$source", "target": "$target"}]}""").jsonObject
+
+        AiContract.learnedNames(answer, "<b1>金田</b1>が来た。") shouldBe listOf(LearnedName("金田", "Kaneda", ""))
+    }
+
+    @Test
+    fun `a name spelled with half a tag is not learned`() {
+        val answer = Json.parseToJsonElement("""{"names": [{"source": "金田", "target": "<b>Kaneda"}]}""").jsonObject
+
+        AiContract.learnedNames(answer, "金田が来た。") shouldBe emptyList()
+    }
+
     // A model that is handed the strings with no task beside them can copy dialogue back untranslated
     @ParameterizedTest(name = "{0} into {1}")
     @CsvSource(
@@ -353,6 +376,21 @@ class AiContractTest {
         val instruction = AiContract.instruction(TranslationRequest(listOf("가"), "ko", "en", prompt = prose))
 
         instruction.substringAfter(prose) shouldContain AiContract.CONTRACT.trim()
+        instruction.substringAfter(prose) shouldContain "returned unchanged"
+    }
+
+    @Test
+    fun `a rewrite in its own language is told how tags are kept only with a tagged text`() {
+        fun told(text: String) = AiContract.instruction(TranslationRequest(listOf("Yes.", text), "en", "en"))
+            .contains(TAG_RULE)
+
+        (told("He <b1>go</b1> home.") to told("He go home.")) shouldBe (true to false)
+    }
+
+    @ParameterizedTest(name = "{0}: tag rule {1}")
+    @CsvSource("가, false", "가 <b1>나</b1>, true", "가|나 <i2>다</i2>, true")
+    fun `only a request with a tagged text is told how tags are kept`(texts: String, told: Boolean) {
+        AiContract.instruction(TranslationRequest(texts.split('|'), "ko", "en")).contains(TAG_RULE) shouldBe told
     }
 
     @Test
@@ -365,6 +403,7 @@ class AiContractTest {
 
     private companion object {
         fun line(id: Int) = "\"Line %02d\"".format(id)
+        const val TAG_RULE = "<b1>...</b1> or <i2>...</i2> marks formatting"
         const val CURLY = "\"“Broken”"
         const val BLANK = "\"\""
         val OWN = (1..10).associateWith(::line)

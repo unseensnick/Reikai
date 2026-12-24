@@ -30,26 +30,27 @@ object AiContract {
     /** The one list an object holds under [key], which an answer may give bare: it counts if every item [holds]. */
     class BareList(val key: String, val holds: (JsonElement) -> Boolean)
 
-    // Worded as it always was, so the translate contract is unchanged; a rewrite answers under the same JSON field
-    private const val TAGS = "Text such as <b1>...</b1> or <i2>...</i2> marks formatting: keep every such tag, " +
+    // Sent only with a text that holds a tag: a model told of tags copies the example onto plain lines
+    private const val TAGS = "\nText such as <b1>...</b1> or <i2>...</i2> marks formatting: keep every such tag, " +
         "with the same name and number, around the words that carry it in your translation, each one closed " +
         "and nested as in the input."
 
-    /** Appended after the user's prompt, where no edit reaches it, so no prompt can break the answer's shape. */
-    const val CONTRACT = """
-
-The input is a JSON object of strings, each under its own id. Translate each one and reply with only a JSON object, with no other text and no code fence: {"translations": {"1": "...", ...}}, holding every id of the input with the translation of its own string. Never join two strings under one id, even where they read as one sentence.
-$TAGS
-A string already in the target language is returned unchanged."""
+    // Not in a rewrite, whose input is already in the target language: it would contradict a prompt asking to smooth
+    // every line, so what changes is the prompt's to say
+    private const val UNCHANGED = "\nA string already in the target language is returned unchanged."
 
     /**
-     * [CONTRACT] for a rewrite (Improve), whose input is already in the target language: "returned unchanged"
-     * would contradict a prompt asking to smooth every line, so what changes is the prompt's to say.
+     * Appended after the user's prompt, where no edit reaches it, so no prompt can break the answer's shape. In no
+     * key ([reikai.translate.ChapterTranslator.inputsOf]), so a change of its words asks for nothing again.
      */
+    const val CONTRACT = """
+
+The input is a JSON object of strings, each under its own id. Translate each one and reply with only a JSON object, with no other text and no code fence: {"translations": {"1": "...", ...}}, holding every id of the input with the translation of its own string. Never join two strings under one id, even where they read as one sentence."""
+
+    /** [CONTRACT] for a rewrite (Improve), which answers under the same JSON field. */
     const val REWRITE_CONTRACT = """
 
-The input is a JSON object of strings, each under its own id. Rewrite each one as asked above and reply with only a JSON object, with no other text and no code fence: {"translations": {"1": "...", ...}}, holding every id of the input with the rewrite of its own string. Never join two strings under one id, even where they read as one sentence.
-$TAGS"""
+The input is a JSON object of strings, each under its own id. Rewrite each one as asked above and reply with only a JSON object, with no other text and no code fence: {"translations": {"1": "...", ...}}, holding every id of the input with the rewrite of its own string. Never join two strings under one id, even where they read as one sentence."""
 
     /** How [spellings] starts, so a question can be told apart from the names it lists. */
     const val SPELLINGS = "\nSpell these names as given:\n"
@@ -153,7 +154,10 @@ Also add "names" to the object: the proper names the strings contain (characters
 
     fun instruction(request: TranslationRequest): String = buildString {
         append(filled(request.prompt ?: TranslationPrompt.TRANSLATE_TEXT, request.from, request.to))
-        append(if (sameLanguage(request.from, request.to)) REWRITE_CONTRACT else CONTRACT)
+        val rewrite = sameLanguage(request.from, request.to)
+        append(if (rewrite) REWRITE_CONTRACT else CONTRACT)
+        if (request.texts.any(TagMarkup.tag::containsMatchIn)) append(TAGS)
+        if (!rewrite) append(UNCHANGED)
         append(spellings(request.terms))
         if (request.learnNames) append(NAMES)
     }
@@ -173,9 +177,12 @@ Also add "names" to the object: the proper names the strings contain (characters
     fun learnedNames(answer: JsonObject, sent: String): List<LearnedName> = runCatching {
         answer["names"]?.jsonArray.orEmpty().mapNotNull { name ->
             val fields = name as? JsonObject ?: return@mapNotNull null
+            // A name is learned as words: neither the tags of the text it is in nor those a model invents
+            val source = fields["source"]?.stringOrNull()?.replace(TagMarkup.tag, "") ?: return@mapNotNull null
+            val target = fields["target"]?.stringOrNull() ?: return@mapNotNull null
             LearnedName(
-                fields["source"]?.stringOrNull()?.trim() ?: return@mapNotNull null,
-                fields["target"]?.stringOrNull()?.trim() ?: return@mapNotNull null,
+                source.trim(),
+                TagMarkup.cleaned(source, target)?.trim() ?: return@mapNotNull null,
                 fields["kind"]?.stringOrNull().orEmpty(),
             )
         }
@@ -327,7 +334,10 @@ Also add "names" to the object: the proper names the strings contain (characters
      */
     private fun withoutMerges(texts: List<String?>, sent: List<String>, lost: List<Int>): List<String?> {
         val missing = texts.indices.filter { texts[it] == null }
-        val worded = texts.map { text -> text?.takeUnless { it.isBlank() } }
+        // Without the tags a model invents, whose length would fit a line to two units and lose the batch
+        val worded = texts.mapIndexed { i, text ->
+            text?.let { TagMarkup.cleaned(sent[i], it) ?: it }?.takeUnless { it.isBlank() }
+        }
         val last = worded.indexOfLast { it != null }
         fun mergedFrom(i: Int, through: Int, clear: Boolean): Boolean {
             val answer = worded[i] ?: return false

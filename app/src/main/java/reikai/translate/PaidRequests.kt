@@ -18,6 +18,7 @@ import reikai.translate.engine.LearnedName
 import reikai.translate.engine.Meter
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.Spending
+import reikai.translate.engine.TagMarkup
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationHttp
@@ -75,9 +76,11 @@ class PaidRequests {
 
     /**
      * [asks] answered by [engine], in batches its limits allow, each built by [request]. [cached] gives what is kept
-     * for asks, as the kept form; [judge] makes an answer's kept form or refuses it, and [store] keeps a request's
-     * judged answers as it lands. A refused or missing ask is asked again as [again] says, once; an answer no text can
-     * be matched to, each of its texts alone. Nothing is sent, or kept, once the engine's key is no longer [under].
+     * for asks, as the kept form; [judge] makes an answer's kept form or refuses it, given it without the tags its text
+     * does not have, one that cannot be so cleaned refused unseen ([TagMarkup.cleaned]); [salvage] may keep a refused
+     * one, as it came; [store] keeps a request's answers as it lands. A refused or missing ask is asked again as [again]
+     * says, once; an answer no text can be matched to, each of its texts alone. Nothing is sent, or kept, once the
+     * engine's key is no longer [under].
      */
     suspend fun texts(
         engine: TranslationEngine,
@@ -86,10 +89,14 @@ class PaidRequests {
         cached: suspend (List<Ask>) -> Map<Ask, String>,
         judge: suspend (Ask, String) -> String?,
         store: suspend (Map<Ask, String>) -> Boolean,
+        salvage: suspend (Ask, String) -> String? = { _, _ -> null },
         again: (Ask, String?) -> List<Ask> = { ask, _ -> listOf(ask) },
         chapter: ChapterKey? = null,
         under: String = engine.cacheKey,
-    ): Asked = Texts(engine, request, cached, judge, store, again, chapter, under).run(asks.distinctBy { it.key })
+    ): Asked {
+        val texts = Texts(engine, request, cached, judge, store, salvage, again, chapter, under)
+        return texts.run(asks.distinctBy { it.key })
+    }
 
     /**
      * [texts] for a caller that keeps nothing (Settings' test of an engine): each text claimed under the engine's own
@@ -190,6 +197,7 @@ class PaidRequests {
         val cached: suspend (List<Ask>) -> Map<Ask, String>,
         val judge: suspend (Ask, String) -> String?,
         val store: suspend (Map<Ask, String>) -> Boolean,
+        val salvage: suspend (Ask, String) -> String?,
         val again: (Ask, String?) -> List<Ask>,
         val chapter: ChapterKey?,
         val under: String,
@@ -339,7 +347,9 @@ class PaidRequests {
             val broken = result.broken
             val landed = LinkedHashMap<Ask, String>()
             batch.zip(texts).forEach { (ask, answer) ->
-                val kept = answer?.let { judge(ask, it) }
+                val kept = answer?.let {
+                    TagMarkup.cleaned(ask.text, it)?.let { cleaned -> judge(ask, cleaned) } ?: salvage(ask, it)
+                }
                 if (kept != null) {
                     landed[ask] = kept
                 } else if (answer != null || broken == null) {

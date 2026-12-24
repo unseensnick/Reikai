@@ -65,6 +65,10 @@ class TitleTranslatorTest {
         override val batchCount get() = if (failsFrom != null) 1 else Int.MAX_VALUE
         var echoes = emptySet<String>()
         var blanks = emptySet<String>()
+
+        // Answered in formatting tags, as a model told of them does to a line with none
+        var tagged = emptySet<String>()
+        var halfTagged = emptySet<String>()
         var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         override var cacheKey = "engine"
 
@@ -83,6 +87,8 @@ class TitleTranslatorTest {
                 when (it) {
                     in echoes -> it
                     in blanks -> ""
+                    in tagged -> "<b1>${request.to.uppercase()} $it</b1>"
+                    in halfTagged -> "<b>${request.to.uppercase()} $it"
                     else -> "${request.to.uppercase()} $it"
                 }
             }
@@ -163,8 +169,8 @@ class TitleTranslatorTest {
 
     // Asked again once in the same pass, as every unit a request leaves unanswered is, then left out
     @ParameterizedTest(name = "answered {0}, cached before: {1}")
-    @CsvSource("untranslated, false", "untranslated, true", "blank, false", "blank, true")
-    fun `a title answered untranslated or blank is not shown and is asked again once`(
+    @CsvSource("untranslated, false", "untranslated, true", "blank, false", "blank, true", "half a tag, false")
+    fun `a title answered untranslated, blank or with half a tag is not shown and is asked again once`(
         answered: String,
         cachedBefore: Boolean,
     ) = runTest {
@@ -172,11 +178,25 @@ class TitleTranslatorTest {
         if (cachedBefore) {
             cache.rows[listOf("title", engine.cacheKey, "ko", "en", Hash.sha256("나")).joinToString("|")] = answer
         }
-        if (answered == "blank") engine.blanks = setOf("나") else engine.echoes = setOf("나")
+        when (answered) {
+            "blank" -> engine.blanks = setOf("나")
+            "untranslated" -> engine.echoes = setOf("나")
+            else -> engine.halfTagged = setOf("나")
+        }
 
         val shown = translator.translate(listOf("가", "나"), "ko", engine).translations
 
         (shown.keys to engine.requests.flatten().count { it == "나" }) shouldBe (setOf("가") to 2)
+    }
+
+    @Test
+    fun `a title answered in tags it does not have is shown and kept without them`() = runTest {
+        engine.tagged = setOf("나")
+
+        val shown = translator.translate(listOf("가", "나"), "ko", engine).translations
+
+        shown shouldBe mapOf("가" to "EN 가", "나" to "EN 나")
+        cache.rows.values.toSet() shouldBe setOf("EN 가", "EN 나")
     }
 
     @Test

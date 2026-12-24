@@ -37,6 +37,12 @@ class TranslationSegmentsTest {
     }
 
     @Test
+    fun `a span is sent as a tag only where it is styled`() {
+        segments("<p>그는 <span>검</span>을 <span style=\"color:red\">들었다</span>.</p>").texts shouldBe
+            listOf("그는 검을 <span1>들었다</span1>.")
+    }
+
+    @Test
     fun `an answer's tags come back as the elements they stand for`() {
         html("<p>그는 <b>검</b>을 들었다.</p>", "그는 <b1>검</b1>을 들었다." to "He took <b1>the sword</b1>.") shouldBe
             "<p>He took <b>the sword</b>.</p>"

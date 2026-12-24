@@ -62,6 +62,9 @@ class ChapterTranslatorTest {
         var blanks = emptySet<String>()
         var echoes = emptySet<String>()
 
+        // Units answered so, as a model told of tags writes some onto a line with none
+        var answersAs = emptyMap<String, String>()
+
         // Left out of the answer, as a model merging two sentences leaves one
         var gaps = emptySet<String>()
         var onRequest: () -> Unit = {}
@@ -89,6 +92,7 @@ class ChapterTranslatorTest {
                     it in gaps -> null
                     it in blanks -> ""
                     it in echoes -> it
+                    it in answersAs -> answersAs.getValue(it)
                     dropTags -> "EN " + TranslationSegments.plainOf(it)
                     else -> "EN $it"
                 }
@@ -139,6 +143,8 @@ class ChapterTranslatorTest {
 
     private val always = TranslationCaller(Consent.FREE) { true }
 
+    private fun agreed() = TranslationCaller(Consent.Agreed(Tap()) { Payees(Spending.payee(engine)) }) { true }
+
     @Test
     fun `two callers of one chapter make one job and one call per chunk`() = runTest {
         val translator = translator()
@@ -147,6 +153,43 @@ class ChapterTranslatorTest {
         val second = async { translator.translate(spec(), TranslationCaller(Consent.FREE) { true }) }
 
         (first.await() to engine.requests.size) shouldBe (second.await() to 2)
+    }
+
+    // An engine that charges is asked nothing again, so a line refused for them would stay in the original
+    @ParameterizedTest(name = "{0}: {1} answered {2}")
+    @CsvSource(
+        "NOVELS, 가, <b1>EN</b1>, EN",
+        "MANGA, 가, <b1>EN</b1>, EN",
+        "NOVELS, 【레벨업】, <b1>[Level up]</b1>, [Level up]",
+        "NOVELS, <a href=x>여기</a>를, Click <a href=x>here</a>, Click <a href=x>here</a>",
+        "NOVELS, <b1>[레벨]</b1> 상승, <b1>[Level]</b1> <i2>up</i2>, <b1>[Level]</b1> up",
+        "NOVELS, <b1>가</b1> 나, <b1>EN</b1> <i2>B</i2>, <b1>EN</b1> B",
+    )
+    fun `a paid line answered with tags it does not have is kept without them`(
+        type: StoredType,
+        unit: String,
+        answer: String,
+        kept: String,
+    ) = runTest {
+        engine.chargesPerUse = true
+        engine.answersAs = mapOf(unit to answer)
+        val spec = spec(listOf(unit, "다")).copy(chapter = chapter.copy(series = EntryId.of(type, 1)))
+
+        val result = translator().translate(spec, agreed())
+
+        result.shouldBeInstanceOf<ChapterTranslationResult.Translated>()
+            .translations shouldBe mapOf(unit to kept, "다" to "EN 다")
+        engine.requests shouldBe listOf(listOf(unit, "다"))
+        cache.rows[ChapterTranslator.unitKey(spec, unit)] shouldBe kept
+    }
+
+    @Test
+    fun `a line handed back untranslated in tags it does not have is still an echo`() = runTest {
+        engine.answersAs = mapOf("가" to "<b1>가</b1>")
+
+        val result = translator().translate(spec(listOf("가")), always)
+
+        result.translations shouldBe emptyMap()
     }
 
     @ParameterizedTest(name = "main fails {0}: answered by {1}")
@@ -1002,17 +1045,137 @@ class ChapterTranslatorTest {
             result.shouldBeInstanceOf<Original>().translations.keys shouldNotContain "가"
         }
 
+    // The formatting is lost and the words shown, as after a free engine's re-ask, and a reopen asks nothing
     @Test
-    fun `an engine that charges is not asked again for an answer that lost its tags, leaving the chapter incomplete`() =
-        runTest {
-            engine.dropTags = true
-            engine.chargesPerUse = true
+    fun `an engine that charges and loses a line's tags is not asked again, its words kept without them`() = runTest {
+        engine.dropTags = true
+        engine.chargesPerUse = true
+        val units = listOf("그는 <b1>검</b1>을 들었다.")
+        val translator = translator()
 
-            val agreed = TranslationCaller(Consent.Agreed(Tap()) { Payees(Spending.payee(engine)) }) { true }
-            val result = translator().translate(spec(listOf("그는 <b1>검</b1>을 들었다.")), agreed)
+        val result = translator.translate(spec(units), agreed())
+        val reopened = translator.translate(spec(units), TranslationCaller(Consent.KeptOnly) { true })
 
-            (engine.requests.size to result.shouldBeInstanceOf<Original>().reason) shouldBe (1 to Reason.INCOMPLETE)
+        val kept = mapOf(units[0] to ChapterTranslator.FALLBACK, "그는 검을 들었다." to "EN 그는 검을 들었다.")
+        result.shouldBeInstanceOf<Translated>().translations shouldBe kept
+        reopened.shouldBeInstanceOf<Translated>().translations shouldBe kept
+        engine.requests shouldBe listOf(units)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "its text handed back, 그는 검을 들었다.",
+        "nothing in its tags, <b1></b1>",
+        "a tag never closed, He took <b1>the sword.",
+        "an unnumbered tag never closed, He took <b>the sword.",
+    )
+    fun `a paid line whose words cannot be used either is left unanswered`(case: String, answer: String) = runTest {
+        engine.chargesPerUse = true
+        engine.answersAs = mapOf("그는 <b1>검</b1>을 들었다." to answer)
+
+        val result = translator().translate(spec(listOf("그는 <b1>검</b1>을 들었다.")), agreed())
+
+        (engine.requests.size to result.shouldBeInstanceOf<Original>().reason) shouldBe (1 to Reason.INCOMPLETE)
+    }
+
+    @ParameterizedTest(name = "{0} answered {1}")
+    @CsvSource(
+        "<b1>【레벨】</b1> 상승, <b>[Level]</b> up, 【레벨】 상승, [Level] up",
+        "<b1>【레벨】</b1> 상승, <B1>[Level]</B1> up, 【레벨】 상승, [Level] up",
+        "<b1>그는</b1> 떠났다, <b1>He</b> left., 그는 떠났다, He left.",
+    )
+    fun `a paid line whose own tag came back misspelled is kept as its words alone`(
+        unit: String,
+        answer: String,
+        plain: String,
+        words: String,
+    ) = runTest {
+        engine.chargesPerUse = true
+        engine.answersAs = mapOf(unit to answer)
+
+        val result = translator().translate(spec(listOf(unit)), agreed())
+
+        result.shouldBeInstanceOf<Translated>().translations shouldBe
+            mapOf(unit to ChapterTranslator.FALLBACK, plain to words)
+    }
+
+    @Test
+    fun `a paid line's words are the engine's own though its backup answered the plain text`() = runTest {
+        engine.dropTags = true
+        engine.chargesPerUse = true
+        val alone = spec(listOf("<b1>가</b1> 나"))
+        val backed = alone.copy(backup = alone.copy(engine = backupEngine, engineKey = "backup"))
+        cache.rows[ChapterTranslator.unitKey(backed.backup!!, "가 나")] = "Backup's"
+        val translator = translator()
+        val _ = translator.translate(backed, agreed())
+
+        val withoutBackup = translator.translate(alone, TranslationCaller(Consent.KeptOnly) { true })
+
+        withoutBackup.shouldBeInstanceOf<Translated>().translations["가 나"] shouldBe "EN 가 나"
+        engine.requests.size shouldBe 1
+    }
+
+    // As one stored beside a backup's words is, once that backup is gone
+    @Test
+    fun `a kept fallback with no words is asked again on the next tap`() = runTest {
+        engine.dropTags = true
+        engine.chargesPerUse = true
+        val spec = spec(listOf("<b1>가</b1> 나"))
+        cache.rows[ChapterTranslator.unitKey(spec, "<b1>가</b1> 나")] = ChapterTranslator.FALLBACK
+
+        val result = translator().translate(spec, agreed())
+
+        result.shouldBeInstanceOf<Translated>().translations["가 나"] shouldBe "EN 가 나"
+        engine.requests.size shouldBe 1
+    }
+
+    @Test
+    fun `a line another job kept meanwhile as its words counts as one line found kept`() = runTest {
+        val spec = spec(listOf("다", "<b1>가</b1> 나")).copy(chunkSize = 1)
+        engine.onRequest = {
+            cache.rows[ChapterTranslator.unitKey(spec, "<b1>가</b1> 나")] = ChapterTranslator.FALLBACK
+            cache.rows[ChapterTranslator.unitKey(spec, "가 나")] = "A B"
         }
+
+        val result = translator().translate(spec, always)
+
+        result.shouldBeInstanceOf<Translated>()
+        engine.requests shouldBe listOf(listOf("다"))
+        paid.spend.value.getValue(chapter.key).cached shouldBe 1
+    }
+
+    @ParameterizedTest(name = "the plain line {0}")
+    @CsvSource("answered in the same request", "kept from before")
+    fun `a line answered itself keeps its answer over a formatted twin's words`(plain: String) = runTest {
+        engine.chargesPerUse = true
+        engine.answersAs = mapOf("<b1>가</b1> 나" to "Twin")
+        val units = listOf("<b1>가</b1> 나", "가 나")
+        if (plain == "kept from before") cache.rows[ChapterTranslator.unitKey(spec(), "가 나")] = "EN 가 나"
+
+        val result = translator().translate(spec(units), agreed())
+
+        result.shouldBeInstanceOf<Translated>().translations["가 나"] shouldBe "EN 가 나"
+        cache.rows[ChapterTranslator.unitKey(spec(), "가 나")] shouldBe "EN 가 나"
+    }
+
+    @Test
+    fun `a chapter waiting on another's line that lost its tags reads its words too`() = runTest {
+        engine.dropTags = true
+        engine.chargesPerUse = true
+        engine.gate = CompletableDeferred()
+        val translator = translator()
+        val here = spec(listOf("<b1>가</b1> 나"))
+        val first = async { translator.translate(here, agreed()) }
+        runCurrent()
+        val elsewhere = here.copy(chapter = chapter.copy(chapterId = 11, chapterUrl = "/c2"))
+        val second = async { translator.translate(elsewhere, agreed()) }
+        runCurrent()
+
+        engine.gate?.complete(Unit)
+
+        listOf(first, second).forEach { it.await().shouldBeInstanceOf<Translated>() }
+        engine.requests.size shouldBe 1
+    }
 
     @Test
     fun `a chapter nobody wants any more mid-chunk sends no further request`() = runTest {
