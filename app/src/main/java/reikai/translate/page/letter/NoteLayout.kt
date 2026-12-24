@@ -91,7 +91,7 @@ class NoteLayout(private val measure: Measure) {
             if (length > axis.length * ALONG) continue
             val thick = size * LINE_HEIGHT
             val gap = maxOf(2, size / 3)
-            val glow = GLOW * maxOf(2, size / 8)
+            val glow = glow(size)
             for ((nx, ny) in sides) {
                 val halfT = size * HALF_HEIGHT + glow
                 val reach = axis.thickness / 2 + gap + halfT
@@ -174,12 +174,14 @@ class NoteLayout(private val measure: Measure) {
     // The width and height [rows] take at [size], with the glow's reach and room for the glyphs past their line's band
     private fun extent(rows: List<String>, size: Int): Pair<Int, Int> {
         val pad = pad(size)
-        val glow = GLOW * maxOf(2, size / 8)
+        val glow = glow(size)
         return (ceil(rows.maxOf { measure.width(it, size) }).toInt() + 2 * glow) to
             (ceil(rows.size * size * LINE_HEIGHT).toInt() + 2 * pad)
     }
 
-    private fun pad(size: Int) = GLOW * maxOf(2, size / 8) + ceil(size * (HALF_HEIGHT - LINE_HEIGHT / 2)).toInt()
+    private fun glow(size: Int) = GLOW * LetterLine.outlineAt(size)
+
+    private fun pad(size: Int) = glow(size) + ceil(size * (HALF_HEIGHT - LINE_HEIGHT / 2)).toInt()
 
     private fun note(rows: List<String>, box: Box, size: Int, style: DrawnStyle) = Note(
         box,

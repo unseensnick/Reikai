@@ -130,8 +130,9 @@ internal object MissedText {
     /** Whether [text] holds Hangul, which only Korean is written in. */
     fun isKorean(text: String) = UnicodeScript.HANGUL in TargetScripts.originalsOf(text)
 
-    /** Whether [region]'s original got no answer into [to] at all ([RegionAnswer.missing]). */
-    fun unanswered(region: PageRegion, to: String) = RegionAnswer.missing(region.original, region.lettering, to)
+    /** Whether [region]'s original got no answer into [to] at all ([RegionAnswer.missing]), or was never read. */
+    fun unanswered(region: PageRegion, to: String) = region.unread ||
+        RegionAnswer.missing(region.original, region.lettering, to)
 
     /**
      * The glyphs [text] is lettered in, one a character: kana, the kana blocks' marks (ー, ・), CJK ideographs and Hangul

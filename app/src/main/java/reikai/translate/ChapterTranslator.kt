@@ -30,9 +30,11 @@ import reikai.translate.engine.LearnedName
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.answeredUnder
+import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.source.local.LocalSource
 
@@ -101,6 +103,22 @@ interface TranslationFiles {
      * answers [PageWrite.SUPERSEDED].
      */
     suspend fun writePage(
+        chapter: TranslatedChapter,
+        to: String,
+        index: Int,
+        key: String,
+        bytes: ByteArray,
+        isCurrent: () -> Boolean,
+    ): PageWrite
+
+    /** Page [index] as its first reading lettered it, kept under [key] by [writeUnfinishedPage]. */
+    suspend fun readUnfinishedPage(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage
+
+    /**
+     * Keeps page [index] lettered from a first reading whose second was cut off, by [writePage]'s rules but beside the
+     * page's other files, since it is in place of none; [writePage] of the page takes it away.
+     */
+    suspend fun writeUnfinishedPage(
         chapter: TranslatedChapter,
         to: String,
         index: Int,
@@ -393,6 +411,9 @@ class ChapterTranslator(
         val session: TranslationStorage.Session,
     ) {
         val callers = mutableSetOf<TranslationCaller>()
+
+        // What its callers came under, kept past a caller that left while its answer was out
+        val consents = mutableSetOf<Consent>()
         val result = CompletableDeferred<ChapterTranslationResult>()
 
         // Under [jobs]: how many callers have joined, so a verdict on its callers knows whether one came meanwhile
@@ -488,6 +509,7 @@ class ChapterTranslator(
                 }
             joined.also {
                 it.callers += caller
+                it.consents += caller.consent
                 it.joins++
             }
         }
@@ -531,7 +553,10 @@ class ChapterTranslator(
     private fun wanted(job: Job) = anyCaller(job) { it.wanted() }
 
     // A shared job pays an engine for any caller still wanting it that agreed to that engine
-    private fun gateOf(job: Job) = SpendGate({ wanted(job) }) { engine -> anyCaller(job) { it.mayPay(engine) } }
+    private fun gateOf(job: Job) = SpendGate(
+        { wanted(job) },
+        unstored = { synchronized(jobs) { job.consents.toList() }.forEach(Consent::unstored) },
+    ) { engine -> anyCaller(job) { it.mayPay(engine) } }
 
     private suspend fun run(job: Job): ChapterTranslationResult {
         val spec = job.spec
@@ -834,9 +859,14 @@ class ChapterTranslator(
                 }
             }
             if (plainly.isNotEmpty() && !job.stopped && asked.end != Asked.End.SettingsChanged) {
-                val _ = keep(plainly.associate { askOf(it) to FALLBACK })
+                try {
+                    val _ = keep(plainly.associate { askOf(it) to FALLBACK })
+                } catch (e: TranslationFailure) {
+                    error = e.code
+                }
             }
             return when (val end = asked.end) {
+                null if error != null -> ChapterTranslationResult.Reason.ENGINE_FAILED
                 null -> null
                 is Asked.End.Stopped -> if (end.notAgreed) {
                     ChapterTranslationResult.Reason.NOT_ASKED
@@ -868,14 +898,16 @@ class ChapterTranslator(
         }
 
         // Nothing once the chapter's translation is deleted: what it was sent is not stored. Carried away, the storage keeps
-        // it for its text alone ([TranslationStorage.Session.put])
+        // it for its text alone ([TranslationStorage.Session.put]). Failing to store them, it still has them to file and show
         private suspend fun keep(answers: Map<Ask, String>): Boolean {
             if (job.stopped && !job.carried) return false
             val entries = answers.mapKeys { (ask, _) -> ask.key }
-            if (!session.put(entries, spec.chapter, spec.stamp)) return false
-            fresh.getOrPut(session, ::mutableMapOf) += entries
-            stored.add(answers.mapKeys { (ask, _) -> ask.text })
-            return true
+            val put = runCatchingCancellable { session.put(entries, spec.chapter, spec.stamp) }
+            if (put.getOrDefault(true)) {
+                fresh.getOrPut(session, ::mutableMapOf) += entries
+                stored.add(answers.mapKeys { (ask, _) -> ask.text })
+            }
+            return put.getOrThrow()
         }
     }
 
@@ -991,7 +1023,16 @@ internal suspend fun GlossaryRepository.learnFound(
 ) {
     val names = found.filter { name -> terms.none { it.target == name.source } }
     if (names.isEmpty() || names.size > maxOf(MAX_NAMES, sent)) return
-    learn(series.storedType, series.rawId, names.map { GlossaryTerm(it.source, it.target, it.kind, learned = true) })
+    // Names are worth less than the text paid for with them, which a failure here would lose
+    val _ = runCatchingCancellable {
+        learn(
+            series.storedType,
+            series.rawId,
+            names.map {
+                GlossaryTerm(it.source, it.target, it.kind, learned = true)
+            },
+        )
+    }.onFailure { e -> logcat(LogPriority.WARN, e) { "Names met in a translation could not be stored" } }
 }
 
 private const val MAX_NAMES = 20

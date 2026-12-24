@@ -69,10 +69,32 @@ class ChapterOutcomeTest {
                 ChapterOutcome.Failed(ErrorCode.RATE_LIMITED),
             ),
             Arguments.of(
-                "a part left partly blank fails as a bad answer",
+                "a part left partly blank fails as that, not as an answer nobody could read",
                 listOf(whole, partial(Reason.INCOMPLETE)),
                 true,
-                ChapterOutcome.Failed(ErrorCode.BAD_ANSWER),
+                ChapterOutcome.Failed(null, partlyBlank = true),
+            ),
+            Arguments.of(
+                "a part left blank beside one the network failed is both, the fault being worth another try",
+                listOf(partial(Reason.INCOMPLETE), PartResult.Failed(ErrorCode.NETWORK_ERROR)),
+                true,
+                ChapterOutcome.Failed(ErrorCode.NETWORK_ERROR, partlyBlank = true),
+            ),
+            // The queue pauses on it, or the next chapters are each paid for with nowhere to keep them
+            Arguments.of(
+                "a part nothing could store outranks one that failed before it",
+                listOf(PartResult.Failed(ErrorCode.DECLINED), PartResult.Failed(ErrorCode.STORAGE_FAILED)),
+                true,
+                ChapterOutcome.Failed(ErrorCode.STORAGE_FAILED),
+            ),
+            Arguments.of(
+                "a part nothing could store outranks a network fault beside one left partly blank",
+                listOf(
+                    partial(Reason.INCOMPLETE, ErrorCode.NETWORK_ERROR),
+                    partial(Reason.ENGINE_FAILED, ErrorCode.STORAGE_FAILED),
+                ),
+                true,
+                ChapterOutcome.Failed(ErrorCode.STORAGE_FAILED, partlyBlank = true),
             ),
             Arguments.of(
                 "an engine failure with no code fails as unknown",
@@ -109,7 +131,7 @@ class ChapterOutcomeTest {
                 "a part left partly blank outranks one the engine failed",
                 listOf(partial(Reason.ENGINE_FAILED), partial(Reason.INCOMPLETE)),
                 true,
-                ChapterOutcome.Failed(ErrorCode.BAD_ANSWER),
+                ChapterOutcome.Failed(null, partlyBlank = true),
             ),
         )
     }

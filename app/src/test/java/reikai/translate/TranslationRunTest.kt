@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -41,6 +42,7 @@ import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.engine.ContextUnit
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.EngineTransport
+import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
@@ -50,15 +52,15 @@ import reikai.translate.engine.TranslationResult.ErrorCode
 /** A chapter as one run of parts, over a fake subject whose parts each send two units to a fake engine. */
 class TranslationRunTest {
 
-    private class Engine : TranslationEngine {
+    private class Engine(override val name: String = "Engine") : TranslationEngine {
         override val id = 9L
-        override val name = "Engine"
         override val requiresApiKey = false
         var offline = true
         override val isOffline get() = offline
         override val tags = TagHandling.AS_WRITTEN
-        override val cacheKey = "engine"
+        override val cacheKey = name.lowercase()
         val requests = mutableListOf<List<String>>()
+        override var chargesPerUse = false
         var blanks = emptySet<String>()
         var failing = emptySet<String>()
 
@@ -118,6 +120,8 @@ class TranslationRunTest {
         private val held: (String) -> Boolean = { true },
         // Parts whose apply fails, as a page the folder cannot keep
         private val applyFailures: Map<String, ErrorCode> = emptyMap(),
+        // What ends the run after a part's read, as an answer nothing could store
+        private val ends: Map<String, ErrorCode> = emptyMap(),
         // A part's own language, as a manga page read on no one language shows by its script
         private val ownFrom: Map<String, String> = emptyMap(),
         // When its plan began, as a plan is stamped before it reads the settings
@@ -166,7 +170,7 @@ class TranslationRunTest {
             if (gate.keptOnly) return parts.map { PartRead.NotAsked }
             readFails?.let { throw it }
             reads += parts
-            return parts.map { failures[it]?.let { code -> PartRead.Failed(code) } ?: PartRead.Ok(it) }
+            return parts.map { failures[it]?.let { code -> PartRead.Failed(code) } ?: PartRead.Ok(it, ends[it]) }
         }
         override fun units(read: String) = listOf("$read-1", "$read-2")
 
@@ -213,8 +217,9 @@ class TranslationRunTest {
     }
     private val engines = object : EngineSelection {
         override fun selected() = engine
-        override fun backup() = null
+        override fun backup() = this@TranslationRunTest.backup
     }
+    private var backup: TranslationEngine? = null
     private val always = TranslationCaller(Consent.FREE) { true }
 
     private fun TestScope.runs(): TranslationRun {
@@ -347,6 +352,45 @@ class TranslationRunTest {
         val _ = runs().run(subject, always)
 
         (chapter.chapterId in folder.finished) shouldBe finished
+    }
+
+    // The name is its job's only line, so a job counted whole without it never reached the backup
+    @Test
+    fun `a name the main engine leaves blank is filled by the backup`() = runTest {
+        engine.blanks = setOf(chapter.nameLine)
+        backup = Engine("Backup")
+
+        runs().run(Subject(listOf("a"), namesApart = true), always).name shouldBe "EN ${chapter.nameLine}"
+    }
+
+    // A reader runs a chapter again each time it draws it anew, and no engine's blank is stored
+    @ParameterizedTest(name = "main {0}, tapped again {1}: asked {2} times each")
+    @CsvSource("blank, false, 1", "blank, true, 2", "failing, false, 1", "blank with a failing backup, false, 1")
+    fun `a name no engine answers is asked of each engine once under one tap`(
+        main: String,
+        tappedAgain: Boolean,
+        times: Int,
+    ) = runTest {
+        if (main == "failing") engine.failing = setOf(chapter.nameLine) else engine.blanks = setOf(chapter.nameLine)
+        val second = Engine("Backup").apply {
+            if ("backup" in main) failing = setOf(chapter.nameLine) else blanks = setOf(chapter.nameLine)
+        }
+        backup = second
+        listOf(engine, second).forEach { it.chargesPerUse = true }
+        val agreed =
+            Payees(
+                listOf(engine, second).joinToString(TranslationPlanning.BILLED_TOGETHER, transform = Spending::payee),
+            )
+        val runs = runs()
+        val tap = Tap()
+
+        listOf(tap, if (tappedAgain) Tap() else tap).forEach {
+            val caller = TranslationCaller(Consent.Agreed(it) { agreed }) { true }
+            val _ = runs.run(Subject(listOf("a"), namesApart = true), caller)
+        }
+
+        listOf(engine, second).map { asked -> asked.requests.count { it == listOf(chapter.nameLine) } }
+            .distinct() shouldBe listOf(times)
     }
 
     @Test
@@ -680,6 +724,169 @@ class TranslationRunTest {
 
         (joiner.reads to joiner.shown) shouldBe (emptyList<List<String>>() to listOf("a"))
     }
+
+    // Whatever is asked after an answer nothing could store is billed and lost the same way
+    @ParameterizedTest(name = "the {0}: asked {1}")
+    @CsvSource("read's answer, 0", "text's answer, 1")
+    fun `no part's text is asked once an answer could be kept nowhere`(unstored: String, requests: Int) = runTest {
+        rows.full = true
+        val ends = if (unstored == "read's answer") mapOf("a" to ErrorCode.STORAGE_FAILED) else emptyMap()
+
+        val _ = runs().run(Subject(listOf("a", "b", "c"), batch = 2, ends = ends), always)
+
+        engine.requests.size shouldBe requests
+    }
+
+    // A reader runs a chapter again each time it comes back within reach, all under the one tap. Kept nowhere, the
+    // answer paid for would be paid for each time; another tap asks for it anew
+    @ParameterizedTest(name = "asked by {0}, charges {1}, scrolled away as it {2}: {3} requests, {4} after another tap")
+    @CsvSource(
+        "the reader, true, ended, 1, 2",
+        "the reader, true, drew, 1, 2",
+        "the reader, true, asked, 1, 2",
+        "the queue, true, ended, 1, 2",
+        "the queue, true, drew, 1, 2",
+        "the reader, false, ended, 4, 5",
+    )
+    fun `a chapter nothing could store is paid for once a tap, however often the reader comes back`(
+        askedBy: String,
+        charges: Boolean,
+        left: String,
+        requests: Int,
+        afterTap: Int,
+    ) = runTest {
+        engine.chargesPerUse = charges
+        rows.full = true
+        val payees = { Payees(Spending.payee(engine)).takeIf { charges } }
+        val queued = MutableStateFlow(emptyMap<ChapterKey, TapAsk>())
+        val chapters = AskedChapters(StoredType.MANGA, queued, payees, TranslationDeletions())
+        val runs = runs()
+        suspend fun visit(leaves: String) {
+            val drawing = CompletableDeferred<Unit>()
+            val asking = CompletableDeferred<Unit>()
+            engine.gate = asking.takeIf { leaves == "asked" }
+            var here = true
+            val caller = TranslationCaller(chapters.consent(chapter.chapterId, payees())) { here }
+            val visit = launch {
+                val _ = runs.run(Subject(listOf("a"), applyGate = drawing.takeIf { leaves == "drew" }), caller)
+            }
+            runCurrent()
+            here = leaves == "ended"
+            if (!here) visit.cancel()
+            asking.complete(Unit)
+            drawing.complete(Unit)
+            advanceUntilIdle()
+        }
+        if (askedBy == "the queue") {
+            val ask = TapAsk(Payees(Spending.payee(engine)))
+            queued.value = mapOf(ChapterKey(StoredType.MANGA, chapter.chapterId) to ask)
+        } else {
+            chapters.ask(chapter.chapterId)
+        }
+
+        visit(left)
+        repeat(3) { visit("ended") }
+        engine.requests.size shouldBe requests
+
+        chapters.ask(chapter.chapterId)
+        visit("ended")
+        engine.requests.size shouldBe afterTap
+    }
+
+    private suspend fun TestScope.visit(runs: TranslationRun, chapters: AskedChapters) {
+        val payees = Payees(Spending.payee(engine))
+        val caller = TranslationCaller(chapters.consent(chapter.chapterId, payees)) { true }
+        val _ = runs.run(Subject(listOf("a"), stamp = storage.planStamp()), caller)
+        advanceUntilIdle()
+    }
+
+    private fun askedChapters() = Payees(Spending.payee(engine)).let { payees ->
+        AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, storage.deletions)
+    }
+
+    // The reader closed while its request is out, for the chapter's text or for its name asked alone
+    @ParameterizedTest(name = "stored {0}, the {1} out: the tap is spent {2}")
+    @CsvSource("false, name, true", "false, text, true", "true, name, false")
+    fun `a caller that left while its answer was out has its tap spent where nothing could keep it`(
+        stored: Boolean,
+        out: String,
+        spent: Boolean,
+    ) = runTest {
+        engine.chargesPerUse = true
+        engine.gate = CompletableDeferred()
+        engine.gated = { (it == chapter.nameLine) == (out == "name") }
+        val tap = Tap()
+        val caller = TranslationCaller(Consent.Agreed(tap) { Payees(Spending.payee(engine)) }) { true }
+        val runs = runs()
+        val reader = async { runs.run(Subject(listOf("a"), namesApart = true), caller) }
+        runCurrent()
+
+        reader.cancel()
+        rows.full = !stored
+        engine.gate?.complete(Unit)
+        advanceUntilIdle()
+
+        tap.unstored shouldBe spent
+    }
+
+    @Test
+    fun `Clear after an unstored answer leaves its tap spent, and another pays once and is kept`() = runTest {
+        engine.chargesPerUse = true
+        rows.full = true
+        val runs = runs()
+        val chapters = askedChapters().apply { ask(chapter.chapterId) }
+        visit(runs, chapters)
+
+        val _ = storage.clear()
+        rows.full = false
+        visit(runs, chapters)
+        val afterClear = engine.requests.size
+        chapters.ask(chapter.chapterId)
+        repeat(2) { visit(runs, chapters) }
+
+        (afterClear to engine.requests.size) shouldBe (1 to 2)
+        rows.rows.size shouldBe 2
+    }
+
+    // Translate again ends no tap, so the run planned after it may pay once; what neither run could store then ends it
+    @Test
+    fun `Translate again with an answer out that nothing can store pays for one more, and no other`() = runTest {
+        engine.chargesPerUse = true
+        engine.gate = CompletableDeferred()
+        val runs = runs()
+        val chapters = askedChapters().apply { ask(chapter.chapterId) }
+        val out = launch { visit(runs, chapters) }
+        runCurrent()
+
+        rows.full = true
+        storage.renew(listOf(chapter), "en") { runs.stop { it.key == chapter.key } }
+        engine.gate?.complete(Unit)
+        out.join()
+        repeat(3) { visit(runs, chapters) }
+
+        engine.requests.size shouldBe 2
+        chapters.mayTranslate(chapter.chapterId, Payees(Spending.payee(engine))) shouldBe false
+    }
+
+    // An output the folder refused is made again for free from the answers kept, so its tap still stands
+    @ParameterizedTest(name = "text not stored {0}, applied as {1}: the tap pays for no other run {2}")
+    @CsvSource("true, DECLINED, true", "false, STORAGE_FAILED, false", "true, , true", "false, , false")
+    fun `a tap is told of an answer nothing could store, not of an output`(
+        full: Boolean,
+        applied: ErrorCode?,
+        told: Boolean,
+    ) =
+        runTest {
+            engine.chargesPerUse = true
+            rows.full = full
+            val tap = Tap()
+            val caller = TranslationCaller(Consent.Agreed(tap) { Payees(Spending.payee(engine)) }) { true }
+            val failures = applied?.let { mapOf("a" to it) }.orEmpty()
+
+            val _ = runs().run(Subject(listOf("a"), applyFailures = failures), caller)
+
+            tap.unstored shouldBe told
+        }
 
     // A run whose plan names a backup joins the part a run without one started, and its backup fills what that left
     @Test

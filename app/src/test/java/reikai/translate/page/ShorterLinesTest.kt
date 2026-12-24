@@ -14,9 +14,8 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.StoredType
-import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
-import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.PaidRequests
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
@@ -29,19 +28,6 @@ import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 
 class ShorterLinesTest {
-
-    private class Cache : TranslationCacheRepository {
-        val rows = mutableMapOf<String, String>()
-        override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
-        override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
-        override suspend fun forget(
-            keys: Collection<String>,
-            chapters: Collection<CachedChapter>,
-        ) {
-            val _ = rows.keys.removeAll(keys.toSet())
-        }
-        override suspend fun clear() = rows.clear()
-    }
 
     private val asked = mutableListOf<List<String>>()
 
@@ -65,7 +51,8 @@ class ShorterLinesTest {
             }
         }
 
-    private val storage = TranslationStorage(Cache(), mockk(relaxed = true), NoPendingCarries)
+    private val cache = MemoryTranslationCache()
+    private val storage = TranslationStorage(cache, mockk(relaxed = true), NoPendingCarries)
     private val paid = PaidRequests()
 
     private fun lines(
@@ -134,7 +121,7 @@ class ShorterLinesTest {
         SETTINGS_CHANGED_DURING_THE_FIRST(1, "stopped"),
     }
 
-    // Nobody agreeing to pay leaves a line to wait for Translate, as a kept-only draw does, never kept cramped for good;
+    // Nobody agreeing to pay leaves a line still to be asked, as a kept-only draw does, never kept cramped for good;
     // an answer under settings changed meanwhile is not this draw's, so the draw stops
     @ParameterizedTest(name = "{0}")
     @EnumSource(End::class)
@@ -158,16 +145,18 @@ class ShorterLinesTest {
 
         val both = listOf("Where did everyone go", "Not here either")
 
-        val shorter = runCatching {
-            ShorterLines(charging, "en", storage.session(), gate, paid, IMAGE_CHAPTER, Long.MAX_VALUE).of(both)
-        }
+        val shortens = ShorterLines(charging, "en", storage.session(), gate, paid, IMAGE_CHAPTER, Long.MAX_VALUE)
+
+        val shorter = runCatching { shortens.of(both) }
 
         asked.size shouldBe end.requests
-        val lines = shorter.getOrNull()?.joinToString("|") { it?.replace(ShorterLines.REFUSED, "refused").toString() }
+        val refused = shortens.missing.filterValues { it == null }.keys
+        val lines = shorter.getOrNull()?.zip(both)?.joinToString("|") { (short, line) ->
+            short ?: "refused".takeIf { line in refused }.toString()
+        }
         (lines ?: "stopped".takeIf { shorter.exceptionOrNull() is Stopped }) shouldBe end.lines
     }
 
-    /** A page redrawn from what is kept fails here, so it stays as it was rather than be kept with the line cramped. */
     @ParameterizedTest(name = "engine charges {0}")
     @CsvSource("true", "false")
     fun `drawing only from what is kept, no engine is asked and a line kept shorter is still used`(
@@ -176,24 +165,54 @@ class ShorterLinesTest {
         lines(engine(charges = charges)).of(listOf("Where did everyone go"))
         asked.clear()
 
-        val shorter = lines(engine(charges = charges), agreed = false, keptOnly = true)
-            .of(listOf("Where did everyone go", "Nobody is here at all"))
+        val drawing = lines(engine(charges = charges), agreed = false, keptOnly = true)
+        val shorter = drawing.of(listOf("Where did everyone go", "Nobody is here at all"))
 
-        shorter shouldBe listOf("Where", ShorterLines.REFUSED)
+        shorter shouldBe listOf("Where", null)
+        drawing.missing shouldBe mapOf("Nobody is here at all" to null)
         asked shouldBe emptyList()
     }
 
     @Test
-    fun `a failed request fails and keeps nothing, so the line is asked again`() = runTest {
+    fun `a failed request leaves the line as it is and keeps nothing, so it is asked again`() = runTest {
         var down = true
         val engine = engine { if (down) null else "Where?" }
 
-        val failure = shouldThrow<TranslationFailure> { lines(engine).of(listOf("Where did everyone go")) }
+        val failing = lines(engine)
+        val shorter = failing.of(listOf("Where did everyone go"))
         down = false
         val again = lines(engine).of(listOf("Where did everyone go"))
 
-        failure.code shouldBe TranslationResult.ErrorCode.NETWORK_ERROR
+        shorter shouldBe listOf(null)
+        failing.missing.mapValues { it.value?.code } shouldBe
+            mapOf("Where did everyone go" to TranslationResult.ErrorCode.NETWORK_ERROR)
         again shouldBe listOf("Where?")
+    }
+
+    @Test
+    fun `a line answered with the phone full is used, and says nothing more is to be asked`() = runTest {
+        cache.full = true
+        val lines = lines(engine())
+
+        lines.of(listOf("Where did everyone go")) shouldBe listOf("Where")
+
+        (lines.unstored to lines.missing) shouldBe (true to emptyMap())
+    }
+
+    // Else the run would go on to pay for the next page, with nowhere to keep that either
+    @Test
+    fun `a line left out with the phone full says the phone is full`() = runTest {
+        cache.full = true
+        val silent = object : TranslationEngine by engine() {
+            override suspend fun translate(request: TranslationRequest) =
+                TranslationResult.Success(request.texts.map { null })
+        }
+        val lines = lines(silent)
+
+        lines.of(listOf("Where did everyone go")) shouldBe listOf(null)
+
+        lines.missing.mapValues { it.value?.code } shouldBe
+            mapOf("Where did everyone go" to TranslationResult.ErrorCode.STORAGE_FAILED)
     }
 
     @Test
@@ -215,13 +234,15 @@ class ShorterLinesTest {
             }
         }
 
-        val shorter = runCatching { lines(dropping).of(listOf("Where did everyone go", "Not here either")) }
+        val drawing = lines(dropping)
+        val shorter = drawing.of(listOf("Where did everyone go", "Not here either"))
 
-        shorter.getOrNull() shouldBe listOf("Not h", "Not h").takeIf { !charges }
+        shorter shouldBe if (charges) listOf(null, null) else listOf("Not h", "Not h")
+        drawing.missing.size shouldBe if (charges) 2 else 0
         asked.size shouldBe requests
     }
 
-    /** A stop (no error) ends the draw as stopped; a later batch failing ends it with the engine's own code. */
+    /** A stop (no error) ends the draw as stopped; a later batch failing leaves its lines for the engine's own code. */
     @ParameterizedTest(name = "cut short by {0}")
     @CsvSource("STOPPED", "RATE_LIMITED")
     fun `a request cut short keeps the lines answered before it, so they are not paid for again`(
@@ -244,21 +265,21 @@ class ShorterLinesTest {
         }
         val both = listOf("Where did everyone go", "Not here either")
 
-        val thrown = runCatching {
-            val gate = SpendGate({ open }) { true }
-            ShorterLines(cutShort, "en", storage.session(), gate, paid, IMAGE_CHAPTER, Long.MAX_VALUE).of(both)
-        }.exceptionOrNull()
+        val gate = SpendGate({ open }) { true }
+        val cut = ShorterLines(cutShort, "en", storage.session(), gate, paid, IMAGE_CHAPTER, Long.MAX_VALUE)
+        val thrown = runCatching { cut.of(both) }.exceptionOrNull()
         asked.clear()
         val again = lines(engine()).of(both)
 
-        (thrown as? TranslationFailure)?.code shouldBe error?.code
+        cut.missing.mapValues { it.value?.code } shouldBe
+            if (error == null) emptyMap() else mapOf("Not here either" to error.code)
         (thrown is Stopped) shouldBe (error == null)
         asked shouldBe listOf(listOf("Not here either"))
         again shouldBe listOf("Where", "Not h")
     }
 
     // A line the engine left out (after the one re-ask on a free engine, at once on one that charges) is marked so its
-    // page is drawn again rather than kept cramped; the line answered is kept, so the redraw asks only the other
+    // page is not kept as done with it cramped; the line answered is kept, so the redraw asks only the other
     @ParameterizedTest(name = "engine charges {0}: requests {1}")
     @CsvSource("false, 2", "true, 1")
     fun `a line the engine left unanswered is marked so, keeping the line it answered`(
@@ -277,31 +298,142 @@ class ShorterLinesTest {
         }
         val both = listOf("Where did everyone go", "Not here either")
 
-        val first = lines(gappy).of(both)
+        val drawing = lines(gappy)
+        val first = drawing.of(both)
         val sent = asked.size
         asked.clear()
         val again = lines(engine()).of(both)
 
-        first shouldBe listOf("Where", ShorterLines.UNANSWERED)
+        first shouldBe listOf("Where", null)
+        drawing.missing.mapValues { it.value?.code } shouldBe
+            mapOf("Not here either" to TranslationResult.ErrorCode.BAD_ANSWER)
         sent shouldBe requests
         again shouldBe listOf("Where", "Not h")
         asked shouldBe listOf(listOf("Not here either"))
     }
 
-    // Two pages in one draw, each owning one cramped line, the second left unanswered: only the page owning it fails, the
-    // other is lettered with its shorter line; a refused line holds its page for Translate instead
-    @ParameterizedTest(name = "second line {0}")
-    @CsvSource("unanswered, TranslationFailure", "refused, KeptOnly")
-    fun `only the page owning a line left without shorter English fails`(second: String, failure: String) {
-        val marker = mapOf("unanswered" to ShorterLines.UNANSWERED, "refused" to ShorterLines.REFUSED).getValue(second)
-        val shorts = mapOf("Where did everyone go" to "Where", "Not here either" to marker)
+    // One line spoils every request it is in. Each Retry is a draw of its own; an innocent line comes back shorter once
+    // it goes alone, and the bad one is given up on after two requests of its own, three in all
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("DECLINED", "BAD_ANSWER")
+    fun `a line that went out with a refused one is asked again alone, never settled for the other's sake`(
+        code: TranslationResult.ErrorCode,
+    ) = runTest {
+        val bad = "Not here either"
+        val spoiled = object : TranslationEngine by engine(charges = true) {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
+                asked += request.texts
+                if (bad in request.texts) return TranslationResult.Error("no", code)
+                return TranslationResult.Success(request.texts.map { it.take(5) })
+            }
+        }
+        val both = listOf("Where did everyone go", bad)
 
-        val pages = listOf("Where did everyone go", "Not here either").map {
-            runCatching { ShorterLines.forPage(listOf(it), shorts) }
+        val draws = List(4) {
+            asked.clear()
+            val drawing = lines(spoiled)
+            Triple(drawing.of(both), asked.toList(), drawing.missing.keys.toList())
         }
 
-        pages.first().getOrNull() shouldBe mapOf("Where did everyone go" to "Where")
-        pages.last().exceptionOrNull()?.javaClass?.simpleName shouldBe failure
+        val good = both.first()
+        draws shouldBe listOf(
+            Triple(listOf(null, null), listOf(both), both),
+            Triple(listOf("Where", null), listOf(listOf(good), listOf(bad)), listOf(bad)),
+            Triple(listOf("Where", null), listOf(listOf(bad)), emptyList()),
+            Triple(listOf("Where", null), emptyList(), emptyList()),
+        )
+    }
+
+    // Its next answer may be usable at no cost; one that charges is asked for it once a run
+    @ParameterizedTest(name = "engine charges {0}: asked again {1}")
+    @CsvSource("true, false", "false, true")
+    fun `a line refused for one page of a run is asked for another by a free engine alone`(
+        charges: Boolean,
+        again: Boolean,
+    ) = runTest {
+        val refusing = object : TranslationEngine by engine(charges) {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
+                asked += request.texts
+                return TranslationResult.Error("no", TranslationResult.ErrorCode.DECLINED)
+            }
+        }
+        val refused = mutableMapOf<String, TranslationFailure>()
+        suspend fun draw() {
+            val gate = SpendGate({ true }) { true }
+            ShorterLines(refusing, "en", storage.session(), gate, paid, IMAGE_CHAPTER, Long.MAX_VALUE, refused)
+                .of(listOf("Where did everyone go"))
+        }
+        draw()
+        asked.clear()
+
+        draw()
+
+        asked.isNotEmpty() shouldBe again
+    }
+
+    @Test
+    fun `a line refused earlier in a run is read back once another run was answered`() = runTest {
+        val line = "Where did everyone go"
+        val refused = mutableMapOf<String, TranslationFailure>()
+        val refusing = object : TranslationEngine by engine(charges = true) {
+            override suspend fun translate(request: TranslationRequest) =
+                TranslationResult.Error("no", TranslationResult.ErrorCode.DECLINED)
+        }
+        fun drawing(of: TranslationEngine) = ShorterLines(
+            of,
+            "en",
+            storage.session(),
+            SpendGate({ true }) { true },
+            paid,
+            IMAGE_CHAPTER,
+            Long.MAX_VALUE,
+            refused,
+        )
+        drawing(refusing).of(listOf(line))
+        val kept = lines(engine(charges = true)).of(listOf(line))
+
+        val again = drawing(refusing)
+
+        (kept to again.of(listOf(line))) shouldBe (listOf("Where") to listOf("Where"))
+        again.missing shouldBe emptyMap()
+    }
+
+    // Else a reader opened again would ask it again under the same tap, never settling it
+    @Test
+    fun `a refusal nothing could note ends the tap`() = runTest {
+        cache.full = true
+        val refusing = object : TranslationEngine by engine(charges = true) {
+            override suspend fun translate(request: TranslationRequest) =
+                TranslationResult.Error("no", TranslationResult.ErrorCode.DECLINED)
+        }
+        var told = false
+        val gate = SpendGate({ true }, unstored = { told = true }) { true }
+
+        val _ = ShorterLines(refusing, "en", storage.session(), gate, paid, IMAGE_CHAPTER, Long.MAX_VALUE)
+            .of(listOf("Where did everyone go"))
+
+        told shouldBe true
+    }
+
+    // Asked alone, each line is a request of its own, so a limit met on one leaves the rest unasked
+    @Test
+    fun `a limit met on one line asked alone ends the draw, the rest still to be asked`() = runTest {
+        var code = TranslationResult.ErrorCode.DECLINED
+        val refusing = object : TranslationEngine by engine(charges = true) {
+            override suspend fun translate(request: TranslationRequest): TranslationResult {
+                asked += request.texts
+                return TranslationResult.Error("no", code)
+            }
+        }
+        val both = listOf("Where did everyone go", "Not here either")
+        val _ = lines(refusing).of(both)
+        code = TranslationResult.ErrorCode.RATE_LIMITED
+
+        val drawing = lines(refusing)
+        val _ = drawing.of(both)
+
+        asked shouldBe listOf(both, both.take(1))
+        drawing.missing.mapValues { it.value?.code } shouldBe both.associateWith { code }
     }
 
     // Two pages drawing at once, as two runs of one chapter do, meet the same cramped line

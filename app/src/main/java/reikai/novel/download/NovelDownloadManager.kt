@@ -183,8 +183,11 @@ class NovelDownloadManager(
     fun getDownloadCount(novel: Novel): Int = cache.getDownloadCount(novel)
 
     /** The downloaded HTML for a chapter, or null when it isn't downloaded. No host involvement. */
+    // An emptied file fails to read, rather than reading or exporting blank
     fun getChapterText(novel: Novel, chapter: NovelChapter): String? =
-        provider.readChapter(novel, chapter)
+        provider.readChapter(novel, chapter)?.ifBlank {
+            throw EmptyChapterException(MR.strings.novel_download_empty)
+        }
 
     /** Queue [chapters], dropping any already on disk, as Mihon's Downloader.queueChapters does, so no
      *  caller can fetch a downloaded chapter again. Suspends to look up each chapter's own novel. */

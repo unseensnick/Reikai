@@ -59,20 +59,43 @@ class TranslationQueueRowsTest {
         shown shouldBe listOf("Novel 2" to listOf(ChapterKey(StoredType.NOVELS, 11) to "Novel chapter 11"))
     }
 
-    // Each series the queue model shows, by title, with its chapters by key and name
-    private fun shownFor(queued: List<QueueEntry>, subjects: List<QueueSubject>): List<Pair<String, Any>> {
+    // The queue changes with every chapter done, and naming reads every chapter of the series
+    @Test
+    fun `a chapter's name is read once however often the queue changes, and a chapter queued later still named`() {
+        var reads = 0
+        val novels = subject(StoredType.NOVELS, "Novel")
+        coEvery { novels.chapterNames(any()) } answers {
+            reads++
+            mapOf(11L to "Eleven", 12L to "Twelve")
+        }
+        val first = QueueEntry(1, 1, 11, 1, StoredType.NOVELS)
+        val second = QueueEntry(2, 1, 12, 2, StoredType.NOVELS)
+
+        val shown = shownFor(listOf(first, second), listOf(novels), then = listOf(listOf(first), listOf(first, second)))
+
+        shown.single().second shouldBe listOf(first.key to "Eleven", second.key to "Twelve")
+        reads shouldBe 1
+    }
+
+    // Each series the queue model shows, by title, with its chapters by key and name, once the queue became each of [then]
+    private fun shownFor(
+        queued: List<QueueEntry>,
+        subjects: List<QueueSubject>,
+        then: List<List<QueueEntry>> = emptyList(),
+    ): List<Pair<String, Any>> {
+        val queue = MutableStateFlow(queued)
         virtualDispatchers()
         var shown: List<Pair<String, Any>> = emptyList()
         runTest {
-            val queue = mockk<TranslationQueue>(relaxed = true) {
-                every { this@mockk.queued } returns MutableStateFlow(queued)
+            val translationQueue = mockk<TranslationQueue>(relaxed = true) {
+                every { this@mockk.queued } returns queue
                 every { running } returns MutableStateFlow(emptySet())
                 every { failed } returns MutableStateFlow(emptyList())
                 every { paused } returns MutableStateFlow(false)
             }
             restubDefaultDispatcher()
             val model = TranslationQueueScreenModel(
-                queue,
+                translationQueue,
                 subjects,
                 mockk(),
                 mockk(relaxed = true) { every { state } returns MutableStateFlow(ModelsState.READY) },
@@ -80,6 +103,10 @@ class TranslationQueueRowsTest {
             ).also { model = it }
             val collecting = launch { model.state.collect {} }
             advanceUntilIdle()
+            then.forEach {
+                queue.value = it
+                advanceUntilIdle()
+            }
 
             shown = model.state.value.series.map { series ->
                 series.title to series.chapters.map { it.key to it.name }

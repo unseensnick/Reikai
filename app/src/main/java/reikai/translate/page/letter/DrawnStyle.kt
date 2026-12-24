@@ -1,6 +1,8 @@
 package reikai.translate.page.letter
 
 import reikai.translate.page.image.Box
+import reikai.translate.page.image.Mask
+import reikai.translate.page.image.MaskOps
 import kotlin.math.pow
 
 /**
@@ -44,34 +46,21 @@ data class DrawnStyle(val fill: Int, val rim: Int, val glow: Int) {
          */
         fun of(argb: IntArray, width: Int, height: Int, ink: IntArray): DrawnStyle {
             if (ink.isEmpty()) return PLAIN
-            var left = width
-            var top = height
-            var right = 0
-            var bottom = 0
-            for (p in ink) {
-                left = minOf(left, p % width)
-                right = maxOf(right, p % width)
-                top = minOf(top, p / width)
-                bottom = maxOf(bottom, p / width)
+            val inked = Mask.page(width, height, BooleanArray(width * height)).also { mask ->
+                ink.forEach {
+                    mask[it] =
+                        true
+                }
             }
-            left = maxOf(0, left - GLOW)
-            top = maxOf(0, top - GLOW)
-            right = minOf(width - 1, right + GLOW)
-            bottom = minOf(height - 1, bottom + GLOW)
-            val w = right - left + 1
-            val h = bottom - top + 1
-            val near = distances(ink, width, left, top, w, h)
+            // A square kernel this wide reaches that far each way
+            val rimmed = MaskOps.dilate(inked, 2 * RIM + 1)
             val rimMean = Mean()
             val glowMean = Mean()
-            for (y in 0 until h) {
-                for (x in 0 until w) {
-                    val d = near[y * w + x]
-                    val c = argb[(top + y) * width + left + x]
-                    if (d in 1..RIM) {
-                        rimMean.add(c)
-                    } else if (d in RIM + 1..GLOW) {
-                        glowMean.add(c)
-                    }
+            MaskOps.dilate(inked, 2 * GLOW + 1).forEachSet {
+                if (!rimmed[it]) {
+                    glowMean.add(argb[it])
+                } else if (!inked[it]) {
+                    rimMean.add(argb[it])
                 }
             }
             if (rimMean.n == 0) return PLAIN
@@ -106,38 +95,6 @@ data class DrawnStyle(val fill: Int, val rim: Int, val glow: Int) {
             }
             return 0.2126 * channel(c shr 16 and 0xFF) + 0.7152 * channel(c shr 8 and 0xFF) +
                 0.0722 * channel(c and 0xFF)
-        }
-
-        // Each pixel's chessboard distance to the ink in a w by h window at (left, top), 0 on it, GLOW + 1 past reach
-        private fun distances(ink: IntArray, width: Int, left: Int, top: Int, w: Int, h: Int): IntArray {
-            val far = GLOW + 1
-            val d = IntArray(w * h) { far }
-            for (p in ink) d[(p / width - top) * w + p % width - left] = 0
-            for (y in 0 until h) {
-                for (x in 0 until w) {
-                    var v = d[y * w + x]
-                    if (x > 0) v = minOf(v, d[y * w + x - 1] + 1)
-                    if (y > 0) {
-                        v = minOf(v, d[(y - 1) * w + x] + 1)
-                        if (x > 0) v = minOf(v, d[(y - 1) * w + x - 1] + 1)
-                        if (x < w - 1) v = minOf(v, d[(y - 1) * w + x + 1] + 1)
-                    }
-                    d[y * w + x] = v
-                }
-            }
-            for (y in h - 1 downTo 0) {
-                for (x in w - 1 downTo 0) {
-                    var v = d[y * w + x]
-                    if (x < w - 1) v = minOf(v, d[y * w + x + 1] + 1)
-                    if (y < h - 1) {
-                        v = minOf(v, d[(y + 1) * w + x] + 1)
-                        if (x < w - 1) v = minOf(v, d[(y + 1) * w + x + 1] + 1)
-                        if (x > 0) v = minOf(v, d[(y + 1) * w + x - 1] + 1)
-                    }
-                    d[y * w + x] = v
-                }
-            }
-            return d
         }
     }
 

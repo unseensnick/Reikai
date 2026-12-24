@@ -3,12 +3,21 @@ package reikai.novel.export
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.domain.novel.model.NovelChapter
 import reikai.novel.content.NovelChapterContent
+import reikai.presentation.reader.StoredNovelTranslation
+import reikai.translate.Consent
+import reikai.translate.CountedStorage
 import reikai.translate.NovelChapterTranslation.Translation
+import reikai.translate.TapAsk
 import reikai.translate.TranslationStatus
 
 /** What a translated EPUB export writes for a chapter, from the reader's own result for it. */
@@ -50,6 +59,27 @@ class TranslatedExportTest {
         val text = export.text("c", "<p>stored</p>", result(TranslationStatus.Off), "en")
 
         (text.html to export.untranslated) shouldBe ("<p>stored</p>" to 1)
+    }
+
+    // One tap pays for every book, so the first answer the full phone cannot keep is the last one paid for
+    @ParameterizedTest(name = "phone full {0}: {1} requests for the two novels left")
+    @CsvSource("true, 1", "false, 6")
+    fun `an export pays for nothing more once an answer could be kept nowhere`(full: Boolean, requests: Int) = runTest {
+        val counted = CountedStorage()
+        val translation = StoredNovelTranslation(this, counted, charges = true)
+        val content = NovelChapterContent("<p>가</p>", isPlainText = false)
+        fun chapterOf(novel: Long) = mockk<NovelChapter> { every { id } returns novel }
+        suspend fun export(novels: List<Long>, ask: TapAsk?) = novels.map {
+            translation.translate(chapterOf(it), content, Consent.ofExport(ask, translation.payees)) { true }.status
+        }
+        export(listOf(3), TapAsk(translation.payees!!))
+        translation.engine.requests = 0
+        counted.full = full
+
+        val statuses = export(listOf(1, 2, 3), TapAsk(translation.payees!!))
+
+        translation.engine.requests shouldBe requests
+        statuses.map { it is TranslationStatus.Translated } shouldBe listOf(!full, !full, true)
     }
 
     // The reader shows what is stored of a chapter not asked further, as the CBZ keeps its translated pages

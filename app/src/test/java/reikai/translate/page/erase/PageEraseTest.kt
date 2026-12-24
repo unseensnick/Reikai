@@ -204,6 +204,48 @@ class PageEraseTest {
         erased.getValue("normal") shouldBeLessThan erased.getValue("more")
     }
 
+    @ParameterizedTest(name = "\"{0}\" beside \"{1}\"")
+    @CsvSource(
+        "I said no, No",
+        "Father said we have to leave now!, We have to leave now!",
+        "...We have to leave now!, We have to leave now!",
+        "他不知道我们要去哪里, 知道我们要去哪里",
+    )
+    fun `a region keeps all its words, a neighbour's whole line among them`(english: String, neighbour: String) {
+        val gray = IntArray(width * height) { if (text(it % width, it / width)) 20 else 245 }
+        val erase = PageErase(gray, core, width, height, raw = false) { _, _ -> shape { _, _ -> false } }
+
+        val result = erase.run(
+            listOf(
+                EraseRegion(Box(462, 450, 538, 550), "こんにちは", english),
+                EraseRegion(Box(100, 100, 150, 150), "やあ", neighbour),
+            ),
+        )
+
+        result.letters.single { it.from == listOf(0) }.lettering shouldBe english
+    }
+
+    @Test
+    fun `a bubble's outline stays under a caption cleaned after it, whatever was cleaned before`() {
+        val gray = IntArray(width * height) { if (ring(it % width, it / width)) 20 else 245 }
+        val columns = mask { x, y ->
+            text(x, y) || (x in 40 until 60 && y in 40 until 60) || (x in 280 until 310 && y in 190 until 210)
+        }
+        val before = EraseRegion(Box(100, 100, 150, 150), "まえ", "Before")
+        val crossing = listOf(
+            EraseRegion(Box(462, 450, 538, 550), "こんにちは", "Hello"),
+            EraseRegion(Box(645, 475, 775, 525), "あと", "After"),
+        )
+        fun outlineTaken(regions: List<EraseRegion>): Int {
+            val erase = PageErase(gray, columns, width, height, raw = false) { box, _ ->
+                shape { x, y -> box.holds(200, 200) && disk(x, y) }
+            }.run(regions).erase
+            return count { x, y -> ring(x, y) && erase[y * width + x] }
+        }
+
+        outlineTaken(listOf(before) + crossing) shouldBe outlineTaken(crossing)
+    }
+
     @ParameterizedTest(name = "box read round all its text: {0}")
     @CsvSource("true", "false")
     fun `a box read round all of its text is erased whole, not shrunk to the glyph the detector found`(whole: Boolean) {
@@ -700,10 +742,11 @@ class PageEraseTest {
         captionLeft shouldBe 0
     }
 
-    @ParameterizedTest(name = "left out: {0}")
-    @CsvSource("true", "false")
+    @ParameterizedTest(name = "left out: {0}, unread: {1}")
+    @CsvSource("true, false", "true, true", "false, false")
     fun `a kind left as drawn keeps its pixels beside a caption's sweep, with no lettering and no note`(
         leftOut: Boolean,
+        unread: Boolean,
     ) {
         // A sound effect's strokes on mid-grey art, a caption close enough for its sweep to reach them
         val sfx = { x: Int, y: Int -> x in 100 until 178 && y in 100 until 130 && (x / 4 + y / 4) % 2 == 0 }
@@ -716,7 +759,7 @@ class PageEraseTest {
 
         val result = erase.run(
             listOf(
-                EraseRegion(Box(250, 250, 400, 325), "ドドド", "Rumble", leftOut = leftOut),
+                EraseRegion(Box(250, 250, 400, 325), "ドドド", "Rumble", leftOut = leftOut, unread = unread),
                 EraseRegion(Box(487, 250, 562, 325), "こんにちは", "Hello"),
             ),
         )
@@ -727,6 +770,23 @@ class PageEraseTest {
         ("Rumble" in lettered) shouldBe !leftOut
         ("Hello" in lettered) shouldBe true
         result.drawn shouldBe emptyList()
+    }
+
+    // The model's box holds a second line apart from the caption's own, erased with it
+    @Test
+    fun `text left unread in a box twice as wide brings back nothing inside an answered one's`() {
+        val text = { x: Int, y: Int -> x in 185 until 215 && (y in 100 until 130 || y in 188 until 202) }
+        val gray = IntArray(width * height) {
+            val (x, y) = it % width to it / width
+            if (text(x, y) && (x / 4 + y / 4) % 2 == 0) 20 else 150
+        }
+        fun erased(vararg unread: EraseRegion): Int {
+            val erase = PageErase(gray, mask(text), width, height, raw = true) { _, _ -> shape { _, _ -> false } }
+            val result = erase.run(listOf(EraseRegion(Box(450, 237, 675, 500), "こんにちは", "Hello"), *unread))
+            return count { x, y -> x in 180 until 270 && y in 95 until 200 && result.erase[y * width + x] }
+        }
+
+        erased(EraseRegion(Box(450, 237, 920, 500), "", "", leftOut = true, unread = true)) shouldBe erased()
     }
 
     @Test

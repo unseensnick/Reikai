@@ -11,6 +11,9 @@ class CountedStorage(private val rows: MemoryTranslationCache = MemoryTranslatio
     var kept = 0
         private set
 
+    /** As on a full phone ([MemoryTranslationCache.full]). */
+    var full by rows::full
+
     private val cache = object : TranslationCacheRepository by rows {
         override suspend fun putPaid(entries: Map<String, String>, chapter: CachedChapter?, paidAt: Long) {
             kept += entries.size

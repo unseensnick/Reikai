@@ -11,6 +11,7 @@ import reikai.translate.page.image.Point
 import reikai.translate.page.image.ShapeOps
 import reikai.translate.page.image.hull
 import reikai.translate.page.letter.DrawnStyle
+import reikai.translate.page.letter.Lettering
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -21,7 +22,7 @@ import kotlin.math.roundToInt
  * A region of lettering the erase cleans: [box] and [letterBox] in thousandths of the page, as the readers give them;
  * [drawing] for lettering drawn into the scene, which stays as drawn; [whole] for a box read round all of its text, never shrunk to
  * the part of it the detector found; [leftOut] for a kind of text the user leaves as drawn, kept as a drawing is but
- * with no note.
+ * with no note; [unread] for one of those whose text nothing answered.
  */
 data class EraseRegion(
     val box: Box,
@@ -31,6 +32,7 @@ data class EraseRegion(
     val drawing: Boolean = false,
     val whole: Boolean = false,
     val leftOut: Boolean = false,
+    val unread: Boolean = false,
     /** Answered as a caption, which is lettered in the caption font. */
     val caption: Boolean = false,
 )
@@ -137,6 +139,10 @@ class PageErase(
     private val captionErased = BooleanArray(size)
     private val erase = BooleanArray(size)
     private val outlineInk = BooleanArray(size)
+
+    // Both label the whole page and every caption reads them, so each is kept until a bubble changes what it is of
+    private var outlineParts: Components? = null
+    private var blankPaper: Components? = null
     private val innerAll = BooleanArray(size)
     private val labels = IntArray(size)
     private val drawings = BooleanArray(size)
@@ -156,6 +162,7 @@ class PageErase(
         val drawing = source.drawing
         val whole = source.whole
         val leftOut = source.leftOut
+        val unread = source.unread
         val caption = source.caption
 
         /** Lines the box held that the main block rule left out: another block's text, or the next column. */
@@ -180,16 +187,21 @@ class PageErase(
         // Drawn lettering is still a neighbour no other region's box may grow onto
         val regions = all.filter { r -> !r.leftOut && drawn.none { r.box.shareIn(it.box) > 0.5 } }
             .filter { r -> r.lettering.isBlank() || cleaned(r, all, drawnColumns) }
+        // Where the model boxed the lettered regions: text there is a paid answer's, which one left unread on it does not
+        // bring back beside its English. Off it, an unread region keeps its own from a neighbour's erase
+        val answered = regions.filter { it.lettering.isNotBlank() }.mapNotNull { it.model }
         if (raw) sweep(regions)
         // Lettering left as drawn stays whole, whatever box round it another region's erase took
         // As far as a left-out region's own restore reaches, so a translated neighbour's strokes past its shrunk box stay
         // erased
         val cleanedBoxes = regions.map { drawnArea(px(it.box)) }
         for (d in kept) {
+            if (d.unread && answered.any { px(d.box).shareIn(it) > 0.5 }) continue
             forEachIn(drawnArea(px(d.box), if (d.drawing) others else null)) { i ->
                 // A kind left out keeps only its own pixels: a translated neighbour's text is not brought back under its
                 // English
-                if (d.drawing || cleanedBoxes.none { it.holdsIndex(i, width) }) erase[i] = false
+                val isAnswered = d.unread && answered.any { it.holdsIndex(i, width) }
+                if (d.drawing || (!isAnswered && cleanedBoxes.none { it.holdsIndex(i, width) })) erase[i] = false
             }
         }
         // A line one bubble kept stays even where a neighbour bubble's wipe covers it; a caption keeps its own rules. Not
@@ -682,6 +694,7 @@ class PageErase(
             }
         }
         if (labelled) {
+            blankPaper = null
             lastBubble = maxOf(lastBubble, bubble)
             bubbles[bubble] = bubbles[bubble]?.union(solid.win) ?: solid.win
         }
@@ -705,6 +718,7 @@ class PageErase(
         ShapeOps.dilateEllipse(solid, OUTLINE_BAND).forEachSet {
             if (!solid[it] && gray[it] < bg - 60) outlineInk[it] = true
         }
+        outlineParts = null
         var sx = 0.0
         var sy = 0.0
         var n = 0
@@ -872,7 +886,9 @@ class PageErase(
         unlistedBubbles(m)
         m = Mask.of(width, height, m.win) { m[it] && !innerAll[it] }
         // Only the outline's ink that runs on past the box: a letter's stroke lying on the outline stops inside it
-        m = keepRunningOn(MaskOps.components(Mask.page(width, height, outlineInk), eight = true), m)
+        val outlines = outlineParts
+            ?: MaskOps.components(Mask.page(width, height, outlineInk), eight = true).also { outlineParts = it }
+        m = keepRunningOn(outlines, m)
         // A panel's border running on past the box stays too: with it gone, the fill pulls the gutter's white in
         m = keepRunningOn(borderParts, m)
         m.forEachSet {
@@ -938,10 +954,10 @@ class PageErase(
     // kept like a listed bubble's. The paper's parts are the whole page's, since a part is judged by its whole size
     private fun unlistedBubbles(m: Mask) {
         val grown = MaskOps.dilate(m, 41)
-        val paper = MaskOps.components(
+        val paper = blankPaper ?: MaskOps.components(
             Mask.page(width, height, BooleanArray(size) { gray[it] > 200 && labels[it] == 0 }),
             eight = true,
-        )
+        ).also { blankPaper = it }
         val ring = sortedSetOf<Int>()
         grown.forEachSet { if (!m[it] && labels[it] == 0 && paper.label(it) > 0) ring += paper.label(it) }
         for (j in ring) {
@@ -956,7 +972,13 @@ class PageErase(
             // Rounded out: on a smeared scan the shape hugs the lettering's edge, and its band would keep that ink
             val filled = ShapeOps.closeEllipse(Contours.fill(big, contourParts), 41)
             val bg = buildList { mine.forEachSet { add(gray[it]) } }.median()!!
-            outlineBand(filled, bg).into(outlineInk)
+            // A bubble an earlier caption already found adds nothing, so its outline's parts stand
+            outlineBand(filled, bg).forEachSet {
+                if (!outlineInk[it]) {
+                    outlineInk[it] = true
+                    outlineParts = null
+                }
+            }
         }
     }
 
@@ -1048,8 +1070,6 @@ class PageErase(
         return more
     }
 
-    // Long straight ink, a panel's border: segments of the dark ink's edges, drawn back at the ink's width
-
     // Each region kept, with its place in [input], by which the lettering reports a cramped one
     private fun filtered(input: List<EraseRegion>): List<Pair<Int, EraseRegion>> {
         // A reader's box held to the page; one of no size in pixels, or wholly off it, has no text to erase
@@ -1061,21 +1081,9 @@ class PageErase(
             MissedText.hasOriginal(it.original) || it.original.isBlank() || bare(it.original) != bare(it.lettering)
         }
         // A model sometimes lists one region twice: the same English over much the same spot keeps only the first
-        val once = kept.filterIndexed { k, (_, r) ->
+        return kept.filterIndexed { k, (_, r) ->
             kept.take(k).none { (_, o) -> o.lettering.trim() == r.lettering.trim() && overlap(o.box, r.box) > 0.5 }
         }
-        // A model sometimes repeats a neighbouring region's line at the end of another
-        val lettering = once.map { it.second.lettering }.toMutableList()
-        for (k in once.indices) {
-            for (j in once.indices) {
-                val e = lettering[k].trim()
-                val oe = lettering[j].trim()
-                if (j != k && oe.isNotEmpty() && e.lowercase().endsWith(oe.lowercase()) && e.length > oe.length) {
-                    lettering[k] = e.dropLast(oe.length).trimEnd(' ', '.')
-                }
-            }
-        }
-        return once.mapIndexed { k, (at, r) -> at to r.copy(lettering = lettering[k]) }
     }
 
     private fun onPage(b: Box) = Box(
@@ -1129,11 +1137,8 @@ class PageErase(
     // Twice a line's deepest pixel: its strokes' thickness, whatever its box
     private fun band(i: Int) = 2f * ShapeOps.distance(lines.maskOf(i), 5).max()
 
-    private fun overlap(a: Box, b: Box): Double {
-        val ix = maxOf(0, minOf(a.right, b.right) - maxOf(a.left, b.left))
-        val iy = maxOf(0, minOf(a.bottom, b.bottom) - maxOf(a.top, b.top))
-        return ix * iy.toDouble() / maxOf(1, minOf(a.area, b.area))
-    }
+    // The share of the smaller box the two share
+    private fun overlap(a: Box, b: Box) = maxOf(a.shareIn(b), b.shareIn(a))
 
     private fun bare(text: String) = text.replace(NOT_WORD, "").lowercase()
 
@@ -1224,11 +1229,7 @@ class PageErase(
         }
 
         /** NumPy's median: the middle value, or the mean of the two middle ones. */
-        fun List<Int>.median(): Double? {
-            if (isEmpty()) return null
-            val s = sorted()
-            return (s[(s.size - 1) / 2] + s[s.size / 2]) / 2.0
-        }
+        fun List<Int>.median(): Double? = if (isEmpty()) null else ShapeOps.percentile(toIntArray(), 50.0)
 
         /** The least-squares parabola through ([along], [across]): its coefficients from the square term down. */
         fun quadratic(along: List<Int>, across: List<Int>): DoubleArray {

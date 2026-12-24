@@ -5,6 +5,7 @@ import android.content.Context
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.util.system.NetworkState
 import eu.kanade.tachiyomi.util.system.activeNetworkState
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
@@ -28,6 +29,7 @@ import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.source.ReikaiSourcePreferences
+import reikai.novel.source.EmptyChapterException
 import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.util.byIdsFromById
@@ -36,6 +38,7 @@ import reikai.util.sourceContacts
 import reikai.util.testAppScope
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.download.service.DownloadPreferences
+import tachiyomi.i18n.MR
 import kotlin.time.Instant
 
 /** A nearly full device refuses a novel chapter before fetching it, as Mihon's Downloader refuses a manga one. */
@@ -74,10 +77,12 @@ class NovelDownloadManagerStorageTest {
     // The drain runs on IO and retries with a real backoff, so IO is put on the scheduler runTest drives.
     private val scheduler = TestCoroutineScheduler()
 
+    private val provider = mockk<NovelDownloadProvider> { every { availableSpace() } returns 1024L }
+
     private val manager = NovelDownloadManager(
         scope = testAppScope(StandardTestDispatcher(scheduler)),
         context = context,
-        provider = mockk { every { availableSpace() } returns 1024L },
+        provider = provider,
         cache = mockk { every { downloadedChapterIds(novel, any()) } returns emptySet() },
         chapterRepo = mockk<NovelChapterRepository> { coEvery { getById(10L) } returns chapter },
         novelRepo = mockk<NovelRepository> {
@@ -100,6 +105,15 @@ class NovelDownloadManagerStorageTest {
         sourceContacts = scheduler.sourceContacts(),
         chapterSaved = { _, _, _ -> },
     )
+
+    // As an exported book would otherwise hold a blank chapter, and the reader show a blank page
+    @Test
+    fun `a downloaded chapter whose file was emptied fails to read`() {
+        every { provider.readChapter(novel, chapter) } returns "\n"
+
+        shouldThrow<EmptyChapterException> { manager.getChapterText(novel, chapter) }.reason shouldBe
+            MR.strings.novel_download_empty
+    }
 
     @BeforeEach
     fun setUp() {

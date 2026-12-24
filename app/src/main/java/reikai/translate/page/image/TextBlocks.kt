@@ -2,6 +2,10 @@ package reikai.translate.page.image
 
 import kotlin.math.abs
 
+// A detected line, which holds a glyph's core alone, out to the whole glyph
+private fun Box.toWholeGlyph(width: Int, height: Int) =
+    grown((0.35f * minOf(this.width, this.height)).toInt() + 4, within = Box(0, 0, width, height))
+
 /**
  * Text to read as one, a bubble's or a caption's: its box, its own lines' boxes, and the detected [bubble] it is in,
  * null for text the bubble detector found no bubble round. [paper] is the walled light paper the rest sits on, if any,
@@ -26,7 +30,7 @@ data class TextBlock(
     fun crops(width: Int, height: Int): List<Box> {
         if (lines.isEmpty()) return emptyList()
         val grown = Box.inReadingOrder(lines).map {
-            it.grown((0.35f * minOf(it.width, it.height)).toInt() + 4, within = Box(0, 0, width, height))
+            it.toWholeGlyph(width, height)
         }
         val sizes = lines.map { minOf(it.width, it.height) }
         if (lines.size > MAX_LINES_TOGETHER || sizes.max() > 1.4f * sizes.min()) return grown
@@ -61,14 +65,19 @@ object TextBlocks {
     }
 
     /**
-     * The page's speech glyph: [glyphOf] the lines left once those under [RUBY] of the larger lines' size are dropped, so
-     * furigana on a ruby-heavy page does not drag it down.
+     * The page's speech glyph: [glyphOf] its lines but its furigana, which would drag it down. Furigana is told by the
+     * line it runs along, never by its size among the page's, as speech is small beside a page's logos too.
      */
-    private fun speechGlyphOf(lines: List<Box>): Int {
-        val sizes = lines.map { minOf(it.width, it.height) }.sorted()
-        if (sizes.isEmpty()) return DEFAULT_GLYPH
-        val large = sizes[3 * (sizes.size - 1) / 4]
-        return glyphOf(lines.filter { minOf(it.width, it.height) >= RUBY * large })
+    fun speechGlyphOf(lines: List<Box>): Int = glyphOf(lines.filterNot { l -> lines.any { isRuby(l, it) } })
+
+    // [line] annotates [base]: about half as thick, no further off than it is thick itself, and along part of its
+    // length. Judged by its own size, as half a logo's glyph would take in the small print beside it
+    private fun isRuby(line: Box, base: Box): Boolean {
+        fun runsAlong(thick: Int, long: Int, baseThick: Int, baseLong: Int, apart: Int, beside: Int) =
+            thick <= long && baseThick <= baseLong && long <= baseLong && thick >= RUBY_LEAST * baseThick &&
+                thick <= RUBY * baseThick && apart <= thick && beside >= MOST * long
+        return runsAlong(line.width, line.height, base.width, base.height, line.gapX(base), -line.gapY(base)) ||
+            runsAlong(line.height, line.width, base.height, base.width, line.gapY(base), -line.gapX(base))
     }
 
     /** A mask of [lines], each filled to its box. */
@@ -247,7 +256,7 @@ object TextBlocks {
         val ink =
             coreOf(
                 allLines.map {
-                    it.grown((0.35f * minOf(it.width, it.height)).toInt() + 4, within = Box(0, 0, width, height))
+                    it.toWholeGlyph(width, height)
                 },
                 width,
                 height,
@@ -350,7 +359,9 @@ object TextBlocks {
     // Text set over this many times the page's glyph is display lettering, not speech
     private const val DISPLAY = 2.5f
 
-    // Furigana is about half its text's size
+    // Furigana's share of its line's thickness: 0.43 to 0.64 on the test pages, held to 0.6; small print and strokes
+    // are under 0.4
+    private const val RUBY_LEAST = 0.4f
     private const val RUBY = 0.6f
     private const val MAX_BUBBLE_SHARE = 0.3f
 }

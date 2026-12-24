@@ -175,9 +175,14 @@ class MemoryTranslationCache : TranslationCacheRepository {
     val renewed = mutableMapOf<RenewedChapter, Long>()
     private val renewedIds = mutableMapOf<RenewedChapter, MutableSet<String>>()
 
+    /** As on a full phone: reads go on, and storing anything fails. */
+    var full = false
+    private fun checkRoom() = check(!full) { "database or disk is full" }
+
     override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
 
     override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) {
+        checkRoom()
         rows += entries
         if (chapter != null) entries.keys.forEach { owners[it] = chapter }
     }
@@ -212,14 +217,18 @@ class MemoryTranslationCache : TranslationCacheRepository {
         url: String,
         ids: Collection<String>,
         language: String?,
-    ) = renewed.keys
-        .filter {
-            it.type == type && it.entryId == entryId && it.url == url &&
-                (language == null || it.language == language)
-        }
-        .forEach { renewedIds.getOrPut(it, ::mutableSetOf) += ids }
+    ) {
+        checkRoom()
+        renewed.keys
+            .filter {
+                it.type == type && it.entryId == entryId && it.url == url &&
+                    (language == null || it.language == language)
+            }
+            .forEach { renewedIds.getOrPut(it, ::mutableSetOf) += ids }
+    }
 
     override suspend fun endRenewal(chapter: RenewedChapter) {
+        checkRoom()
         renewed -= chapter
         renewedIds -= chapter
     }
@@ -273,6 +282,22 @@ abstract class TranslationFilesStub : TranslationFiles {
         KeptPage.None
 
     override suspend fun writePage(
+        chapter: TranslatedChapter,
+        to: String,
+        index: Int,
+        key: String,
+        bytes: ByteArray,
+        isCurrent: () -> Boolean,
+    ): PageWrite = PageWrite.KEPT
+
+    override suspend fun readUnfinishedPage(
+        chapter: TranslatedChapter,
+        to: String,
+        index: Int,
+        key: String,
+    ): KeptPage = KeptPage.None
+
+    override suspend fun writeUnfinishedPage(
         chapter: TranslatedChapter,
         to: String,
         index: Int,

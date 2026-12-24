@@ -2054,7 +2054,7 @@ class NovelReaderViewModel(
     ): NovelChapterText = try {
         textLoader.load(chapter, renderingMode.value, fromSource, consent, wanted = wanted)
     } catch (e: EmptyChapterException) {
-        throw Exception(context.stringResource(MR.strings.novel_chapter_empty), e)
+        throw Exception(context.stringResource(e.reason), e)
     }
 
     override fun onCleared() {

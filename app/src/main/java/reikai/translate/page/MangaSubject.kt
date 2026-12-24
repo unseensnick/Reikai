@@ -13,8 +13,10 @@ import reikai.translate.SourceHold
 import reikai.translate.SpendGate
 import reikai.translate.TranslationStorage
 import reikai.translate.TranslationSubject
+import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.fold
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A manga page as a part of a run: its place, the keys its kept file and its read record are named by, its image read
@@ -105,9 +107,18 @@ internal class MangaSubject(
     private val source: SourceHold,
     private val shown: (Int, ByteArray) -> Unit,
     private val failed: (ErrorCode?) -> Unit,
-    /** A page held before Translate again, shown until it is drawn anew; a reader counts it apart from a page kept. */
+    /** A page shown until it is drawn anew ([MangaPageTranslator.previous]); a reader counts it apart from one kept. */
     private val shownBefore: (Int, ByteArray) -> Unit = shown,
 ) : TranslationSubject<MangaPart, PageRead> {
+
+    // What this run asked about its pages' images, in whichever batch ([ImageAnswers])
+    private val asked = mutableMapOf<String, String?>()
+
+    // The cramped lines this run was refused, in whichever batch ([ShorterLines])
+    private val refused = mutableMapOf<String, TranslationFailure>()
+
+    // The pages drawn that the folder could not take, for a run that joined them
+    private val unkept = ConcurrentHashMap<String, ByteArray>()
 
     override val plan = RunPlan(
         text = run.text,
@@ -131,7 +142,8 @@ internal class MangaSubject(
 
     override suspend fun kept(part: MangaPart): PartResult? {
         val kept = pages.kept(run, part, session())
-        // Given Translate again, the page it held before is shown until it is drawn anew, and counts as no page kept
+        // The page it held before Translate again, or one of a first reading alone, is shown until it is drawn anew, and
+        // counts as no page kept
         if (kept == KeptPage.None) {
             pages.previous(run, part, session()).fold({ if (it.isNotEmpty()) shownBefore(part.index, it) }, {}, {})
         }
@@ -146,8 +158,14 @@ internal class MangaSubject(
         )
     }
 
+    override fun handed(part: MangaPart, by: TranslationSubject<*, *>): Boolean {
+        val bytes = (by as? MangaSubject)?.unkept?.get(partId(part)) ?: return false
+        shownBefore(part.index, bytes)
+        return true
+    }
+
     override suspend fun read(parts: List<MangaPart>, gate: SpendGate): List<PartRead<PageRead>> =
-        pages.read(run, parts, session(), gate, failed)
+        pages.read(run, parts, session(), gate, asked, failed)
 
     // A reader that translates as it reads sends the text engine only a cleaned page's rewrite, and only of a page
     // it left no region of unanswered, which no rewrite makes whole; a page's read record holds its answers already
@@ -174,5 +192,7 @@ internal class MangaSubject(
     }
 
     override suspend fun apply(parts: List<Answered<MangaPart, PageRead>>, gate: SpendGate): List<PartResult> =
-        pages.draw(run, parts, session(), gate, shown, failed)
+        pages.draw(run, parts, session(), gate, shown, shownBefore, { part, bytes ->
+            unkept[partId(part)] = bytes
+        }, refused, failed)
 }

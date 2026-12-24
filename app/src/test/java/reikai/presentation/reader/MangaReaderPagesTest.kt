@@ -18,6 +18,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -60,15 +61,19 @@ import reikai.translate.PaidRequests
 import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.Payees
+import reikai.translate.QueueEntry
 import reikai.translate.Replan
 import reikai.translate.RunPlan
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.SourceHold
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
+import reikai.translate.TapAsk
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationFiles
 import reikai.translate.TranslationPlanning
+import reikai.translate.TranslationQueue
+import reikai.translate.TranslationQueueStore
 import reikai.translate.TranslationRun
 import reikai.translate.TranslationStatus
 import reikai.translate.TranslationStorage
@@ -164,7 +169,7 @@ class MangaReaderPagesTest {
     private val changes = MutableSharedFlow<Replan>()
 
     // The chapters a tap queued, as the queue holds them
-    private val queuedAsks = MutableStateFlow(emptyMap<ChapterKey, Payees>())
+    private val queuedAsks = MutableStateFlow(emptyMap<ChapterKey, TapAsk>())
 
     // The pages already kept, and the reads still to come back, which hold the run until they complete
     private var kept = mapOf<Int, ByteArray>()
@@ -179,6 +184,9 @@ class MangaReaderPagesTest {
 
     // Holds each read of a kept file until it completes
     private var keptReads: CompletableDeferred<Unit>? = null
+
+    // Whether nothing can store a page's answer, as the phone is full
+    private var full = false
 
     // Pages whose free redraw from their record fails, though asked of no engine
     private var redrawFails: ErrorCode? = null
@@ -293,6 +301,7 @@ class MangaReaderPagesTest {
             gate.check(Door(chargingEngine, chargingNow || planned.payees != null))
             if (parts.any { it.index >= readsHeldFrom }) reads?.await()
             parts.forEach { readAgain += it.read().toList() }
+            if (full) gate.unstored()
             failing?.let { code ->
                 failed(code)
                 return parts.map { PartRead.Failed(code) }
@@ -305,6 +314,10 @@ class MangaReaderPagesTest {
         override suspend fun apply(parts: List<Answered<MangaPart, Int>>, gate: SpendGate) = parts.map {
             if (it.read in incomplete) {
                 return@map PartResult.Partial(emptyMap(), ChapterTranslationResult.Reason.INCOMPLETE)
+            }
+            if (full) {
+                shownBefore(it.read, byteArrayOf(9, it.read.toByte()))
+                return@map PartResult.Failed(ErrorCode.STORAGE_FAILED)
             }
             unfinished[it.read]?.let { bytes ->
                 shownBefore(it.read, bytes)
@@ -362,7 +375,11 @@ class MangaReaderPagesTest {
             }
         }
 
-    private fun TestScope.pages(translator: MangaPageTranslator, scope: CoroutineScope): MangaReaderPages {
+    private fun TestScope.pages(
+        translator: MangaPageTranslator,
+        scope: CoroutineScope,
+        queued: StateFlow<Map<ChapterKey, TapAsk>> = queuedAsks,
+    ): MangaReaderPages {
         val translatorOfUnits = ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, PaidRequests())
         val names = ChapterNameTranslation(
             preferences,
@@ -379,7 +396,7 @@ class MangaReaderPagesTest {
             storage,
         )
         runs = TranslationRun(this, translatorOfUnits, storage, names)
-        val asked = AskedChapters(StoredType.MANGA, queuedAsks, { chargingPayees }, storage.deletions)
+        val asked = AskedChapters(StoredType.MANGA, queued, { chargingPayees }, storage.deletions)
         // A chapter newly recorded whole arrives as the service sends it, beside the test's own changes
         val replans = merge(changes, runs.finished.map(Replan::Finished))
         return MangaReaderPages(
@@ -418,6 +435,45 @@ class MangaReaderPagesTest {
 
     private suspend fun drawn(translation: MangaReaderPages, chapter: ReaderChapter) =
         chapter.pages!!.map { translation.image(it)?.toList() }
+
+    // A chapter waiting in a paused queue, opened again and again: each reader runs it under the queue's one tap
+    @Test
+    fun `a queued chapter with nowhere to keep it is paid for once, however often a reader opens it`() = runTest {
+        full = true
+        val queue = TranslationQueue(
+            subjects = emptyList(),
+            store = object : TranslationQueueStore {
+                override suspend fun load() = emptyList<QueueEntry>()
+                override suspend fun save(entries: List<QueueEntry>) = true
+            },
+            pausedFlag = MutableStateFlow(true),
+            saveScope = backgroundScope,
+            engines = object : EngineSelection {
+                override fun selected() = engine
+            },
+            payees = { chargingPayees },
+            isOn = { true },
+            settingsVersion = { 0L },
+            parallel = { 1 },
+            deletions = storage.deletions,
+            startJob = {},
+        )
+        val tapped = suspend { queue.enqueue(EntryId.Manga(1), listOf(7L to 1L), tap = true, agreed = chargingPayees) }
+        val _ = tapped()
+        suspend fun opened(): Int {
+            val scope = CoroutineScope(coroutineContext + Job())
+            val translation = pages(translator(run.copy(payees = chargingPayees)), scope, queue.asked)
+            translation.follow(listOf(chapter(pages = 1))) { Manga.create() }
+            advanceUntilIdle()
+            scope.cancel()
+            return readAgain.size
+        }
+
+        val paid = List(3) { opened() }
+        val _ = tapped()
+
+        (paid to opened()) shouldBe (listOf(1, 1, 1) to 2)
+    }
 
     // Held by the reader, the translated pages of three long strip chapters fill the heap
     @Test
@@ -901,7 +957,7 @@ class MangaReaderPagesTest {
             advanceUntilIdle()
 
             if (ended == "Clear") storage.clear() else storage.forget(listOf(chapterKey)) { runs.stop { true } }
-            queuedAsks.value = mapOf(chapterKey.key to chargingPayees)
+            queuedAsks.value = mapOf(chapterKey.key to TapAsk(chargingPayees))
             advanceUntilIdle()
             chapter.state = loaded
             advanceUntilIdle()
@@ -1363,6 +1419,24 @@ class MangaReaderPagesTest {
         scope.cancel()
     }
 
+    // Its picture is on the phone already, so it needs neither the models nor the engine, but is still short of done
+    @Test
+    fun `with the page models away an unfinished page is shown, nothing is read and the reason stays`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        models.value = ModelsState.MISSING
+        previous = mapOf(0 to byteArrayOf(5))
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 1)
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        drawn(translation, chapter) shouldBe listOf(listOf<Byte>(5))
+        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.MODELS_MISSING)
+        (readAgain to subjectsMade) shouldBe (emptyList<List<Byte>>() to 0)
+        scope.cancel()
+    }
+
     // The models moving on only changes why a page is not kept: the reason moves in place, the kept page stays drawn
     @Test
     fun `a chapter served its kept pages takes the models' new state in place, its pages left drawn`() = runTest {
@@ -1742,7 +1816,7 @@ class MangaReaderPagesTest {
             val scope = CoroutineScope(coroutineContext + Job())
             val translation = pages(translator(run.copy(payees = chargingPayees)), scope)
             val chapter = chapter(pages = 2)
-            val queued = mapOf(ChapterKey(StoredType.MANGA, 7) to chargingPayees)
+            val queued = mapOf(ChapterKey(StoredType.MANGA, 7) to TapAsk(chargingPayees))
             if (!whileShown) queuedAsks.value = queued
 
             translation.follow(listOf(chapter)) { Manga.create() }

@@ -10,8 +10,8 @@ import reikai.translate.engine.ReadsImages
 
 /**
  * Questions about a page's images as a reader asks them, each answer read by the asker's one rule ([readAboutImage]).
- * The only implementation is [GatedImages], so no reader holds an engine it could ask past the gate, the cache and the
- * claims.
+ * Every one goes through [GatedImages], [SecondReadings] over it included, so no reader holds an engine it could ask
+ * past the gate, the cache and the claims.
  */
 interface ImageQuestions {
     /** How the model in use gives a box on an image ([ReadsImages.boxes]). */
@@ -23,6 +23,9 @@ interface ImageQuestions {
      * and what is taken are one reading and cannot drift apart.
      */
     suspend fun <T : Any> readAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?): T?
+
+    /** [readAboutImage] from an answer kept before alone, null where there is none: nothing is asked. */
+    suspend fun <T : Any> keptAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? = null
 }
 
 /**
@@ -42,4 +45,7 @@ internal class GatedImages(
         gate.check()
         return answers.of(jpeg, prompt, read) { withContext(gate) { engine.askAboutImage(jpeg, prompt) } }
     }
+
+    override suspend fun <T : Any> keptAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?) =
+        answers.kept(jpeg, prompt, read)
 }

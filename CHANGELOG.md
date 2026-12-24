@@ -219,6 +219,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Chapters downloaded as CBZ now store their pages in reading order inside the archive (from Mihon).** Upstream: mihonapp/mihon#4208.
 - **Re-reading a manga chapter now downloads ahead from the chapters after it instead of your earliest unread ones (from Komikku).**
 - **A manga chapter downloaded or deleted through one of two sources sharing a download folder now shows on the other after the app restarts (from Komikku).**
+- **A downloaded novel chapter whose file was emptied now says to download it again instead of showing a blank page.**
 
 ### Reader
 

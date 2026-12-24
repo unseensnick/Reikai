@@ -71,6 +71,8 @@ class TranslatedPagesExport(
         val loader = devicePages.open(chapter, manga) ?: return null
         try {
             val pages = loader.getPages()
+            // A download emptied since has no book to write
+            if (pages.isEmpty()) return null
             // The run's own parts, so a page is read under the key it was kept under
             val parts = ran?.parts.orEmpty().associateBy { it.index }
             val session = storage.session()
@@ -81,7 +83,8 @@ class TranslatedPagesExport(
                     val original = loader.bytesOf(page)
                     val part = parts[page.index]
                     val found = run?.let { r -> part?.let { translator.kept(r, it, session) } }
-                    // Given Translate again, a page not drawn anew yet goes as its chapter held it before, by the same rules
+                    // A page not drawn anew yet goes as the reader shows it: as held before Translate again, else lettered
+                    // from a first reading alone
                     val kept = if (found == KeptPage.None && run != null && part != null) {
                         translator.previous(run, part, session)
                     } else {

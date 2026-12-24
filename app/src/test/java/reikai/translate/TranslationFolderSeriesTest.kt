@@ -28,6 +28,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
@@ -226,6 +227,82 @@ class TranslationFolderSeriesTest {
         val fresh = newFolder()
         (fresh.readRecord(manga, "en", 3, "r").keptBytes() != null) shouldBe recordKept
         (fresh.readPage(manga, "en", 3, "k").keptBytes() != null) shouldBe pageKept
+    }
+
+    // Paid for, so an unfinished page stays until the page is kept whole or the user deletes it, and takes nothing away
+    @ParameterizedTest(name = "{0}: unfinished kept {1}, earlier page kept {2}")
+    @CsvSource(
+        "nothing since, true, true",
+        "the page kept whole, false, false",
+        "the page kept whole under other settings, false, false",
+        "another page kept whole, true, true",
+        "its read record kept, true, true",
+        "unfinished again under other settings, true, true",
+        "Translate again, true, true",
+        "Delete translation, false, false",
+        "Clear translations, false, false",
+    )
+    fun `an unfinished page goes only as its page is kept whole or its translation deleted`(
+        event: String,
+        unfinishedKept: Boolean,
+        earlierKept: Boolean,
+    ) = runTest {
+        val manga = chapter(EntryId.Manga(1L))
+        val storage = TranslationStorage(MemoryTranslationCache(), folder, NoPendingCarries)
+        val _ = folder.writePage(manga, "en", 3, "earlier", byteArrayOf(1)) { true }
+        val _ = folder.writeUnfinishedPage(manga, "en", 3, "k", byteArrayOf(2)) { true }
+
+        when (event) {
+            "the page kept whole" -> folder.writePage(manga, "en", 3, "k", byteArrayOf(3)) { true }
+            "the page kept whole under other settings" ->
+                folder.writePage(manga, "en", 3, "k2", byteArrayOf(3)) { true }
+            "another page kept whole" -> folder.writePage(manga, "en", 30, "k", byteArrayOf(3)) { true }
+            "its read record kept" -> folder.writeRecord(manga, "en", 3, "r", byteArrayOf(3)) { true }
+            "unfinished again under other settings" ->
+                folder.writeUnfinishedPage(manga, "en", 3, "k2", byteArrayOf(3)) { true }
+            "Translate again" -> storage.renew(listOf(manga), "en") {}
+            "Delete translation" -> storage.forget(listOf(manga)) {}
+            "Clear translations" -> storage.clear()
+        }
+
+        val fresh = newFolder()
+        (fresh.readUnfinishedPage(manga, "en", 3, "k").keptBytes() != null) shouldBe unfinishedKept
+        (fresh.readPage(manga, "en", 3, "earlier").keptBytes() != null) shouldBe earlierKept
+    }
+
+    // A page read whole was paid for in full, so a newer first reading never takes its place on screen
+    @ParameterizedTest(name = "whole {0}, unfinished {1}, Translate again {2}: counts {3}, shown {4}")
+    @CsvSource(
+        "false, false, false, , ",
+        "false, true,  false, , 2",
+        "true,  true,  false, 1, 1",
+        "false, true,  true,  , 2",
+        "true,  true,  true,  , 1",
+        "true,  false, true,  , 1",
+    )
+    fun `a whole page is shown over an unfinished one, which never counts as kept`(
+        whole: Boolean,
+        unfinished: Boolean,
+        renewed: Boolean,
+        counts: Byte?,
+        shown: Byte?,
+    ) = runTest {
+        val manga = chapter(EntryId.Manga(1L))
+        val storage = TranslationStorage(MemoryTranslationCache(), folder, NoPendingCarries)
+        if (whole) {
+            val _ = folder.writePage(manga, "en", 3, "k", byteArrayOf(1)) { true }
+        }
+        if (renewed) storage.renew(listOf(manga), "en") {}
+        val stamp = storage.planStamp()
+        if (unfinished) {
+            val _ = storage.session().writeUnfinishedPage(manga, "en", 3, "k", stamp, "d", byteArrayOf(2))
+        }
+
+        val kept = storage.session().readPage(manga, "en", 3, "k").keptBytes()?.single()
+        val before = storage.session().previousPage(manga, "en", 3, "k", null).keptBytes()?.single()
+
+        kept shouldBe counts
+        (kept ?: before) shouldBe shown
     }
 
     @Test

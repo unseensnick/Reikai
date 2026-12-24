@@ -71,6 +71,9 @@ interface TranslationSubject<P, R> {
      */
     suspend fun kept(part: P): PartResult?
 
+    /** Takes [part] as [by], the run that made it, has it where nothing could store it; false where it has none. */
+    fun handed(part: P, by: TranslationSubject<*, *>): Boolean = false
+
     /** One read per part, in order; a read that costs checks [gate] first. */
     suspend fun read(parts: List<P>, gate: SpendGate): List<PartRead<R>>
 
@@ -84,11 +87,15 @@ interface TranslationSubject<P, R> {
     suspend fun apply(parts: List<Answered<P, R>>, gate: SpendGate): List<PartResult>
 }
 
-/** A part read, with what its units' answers came to. */
-class Answered<P, R>(val part: P, val read: R, val result: PartResult)
+/** A part read, with what its units' answers came to, and what [ends] the run after it ([PartRead.Ok.ends]). */
+class Answered<P, R>(val part: P, val read: R, val result: PartResult, val ends: ErrorCode? = null)
 
 sealed interface PartRead<out R> {
-    data class Ok<R>(val read: R) : PartRead<R>
+    /**
+     * [read], and why nothing more should be read after it: what cut it short, or an answer nothing could store, would
+     * end every later part.
+     */
+    data class Ok<R>(val read: R, val ends: ErrorCode? = null) : PartRead<R>
 
     data class Failed(val code: ErrorCode?) : PartRead<Nothing>
 
@@ -129,7 +136,8 @@ fun ChapterTranslationResult.toPart(): PartResult = when (this) {
 /**
  * What a chapter's [parts] of its [expected] come to, one rule for the queue's outcome and a reader's status: translated
  * when every part is whole, else its original for the first reason in [SHORTFALLS] a part gives, with the first error
- * found. A part failed outright, or never reached, counts as the engine failing.
+ * found, one nothing could store before any other, as a caller stops paying on it. A part failed outright, or never
+ * reached, counts as the engine failing.
  */
 fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTranslationResult {
     val answers = buildMap { parts.forEach { putAll(it.answers) } }
@@ -146,7 +154,9 @@ fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTransl
     return ChapterTranslationResult.Original(
         reason,
         answers,
-        parts.firstNotNullOfOrNull { it.error },
+        parts.mapNotNull { it.error }.let { errors ->
+            ErrorCode.STORAGE_FAILED.takeIf { it in errors } ?: errors.firstOrNull()
+        },
         previous = buildMap {
             parts.forEach { putAll((it as? PartResult.Partial)?.previous.orEmpty()) }
         } - answers.keys,
@@ -175,6 +185,8 @@ class SpendGate(
      * read before but nothing is read anew, even for free.
      */
     val keptOnly: Boolean = false,
+    /** Told that an answer could be kept nowhere, so the taps that paid for it pay for no other run ([Tap.unstored]). */
+    val unstored: () -> Unit = {},
     /** Whether a request to this engine may be paid for: free, or agreed to by a caller who still wants it. */
     val mayPay: (TranslationEngine) -> Boolean,
 ) : AbstractCoroutineContextElement(SpendGate) {
@@ -223,9 +235,17 @@ class TranslationRun(
     val finished: Flow<ChapterKey> = finishes.changedKeys()
 
     // [session] is the storage's as it began, and [by] the run that began it: once Clear translations ended the one or a
-    // verb the other, a run starts a part of its own. A part outlives its run's callers, so [stop] may not find [by]
-    private class PartJob(val session: TranslationStorage.Session, val by: Running) {
+    // verb the other, a run starts a part of its own. A part outlives its run's callers, so [stop] may not find [by].
+    // [subject] is that run's, which has the part's output where nothing could store it
+    private class PartJob(
+        val session: TranslationStorage.Session,
+        val by: Running,
+        val subject: TranslationSubject<*, *>,
+    ) {
         val callers = mutableSetOf<TranslationCaller>()
+
+        // What its callers came under, kept past a caller that left while its answer was out
+        val consents = mutableSetOf<Consent>()
 
         // Under [jobs]: how many callers joined, so a verdict on its callers knows whether one came meanwhile; and the
         // backup engine each caller's plan names, lent only while that caller still wants the part
@@ -434,7 +454,7 @@ class TranslationRun(
             if (isOver(runningAs)) return group.map { PartResult.Partial(emptyMap(), Reason.STOPPED) }
             val session = storage.session()
             val fresh = keys.filter { key -> jobs[key].let { it == null || it.session !== session || isOver(it.by) } }
-                .associateWith { PartJob(session, runningAs) }
+                .associateWith { PartJob(session, runningAs, subject) }
             jobs += fresh
             started = fresh.keys
             if (fresh.isNotEmpty()) {
@@ -451,6 +471,7 @@ class TranslationRun(
             keys.map {
                 jobs.getValue(it).also { job ->
                     job.callers += caller
+                    job.consents += caller.consent
                     job.joins++
                     subject.plan.text.backup?.let { job.backups[caller] = it }
                 }
@@ -473,9 +494,9 @@ class TranslationRun(
                 }
             }
         }
-        // A part joined was made through the run that started it, so this subject takes its output as kept
+        // A part joined was made through the run that started it, so this subject takes its output, whole or not
         group.forEachIndexed { i, part ->
-            if (keys[i] !in started && results[i] is PartResult.Whole) subject.kept(part)
+            if (keys[i] !in started && !subject.handed(part, own[i].subject)) subject.kept(part)
         }
         return results
     }
@@ -488,9 +509,12 @@ class TranslationRun(
         previous: AtomicReference<Pair<P, List<ContextUnit>>?>,
     ) {
         // A shared part pays an engine for any caller still wanting it that agreed to that engine
-        val gate = SpendGate({ anyCaller(runningAs, own) { it.wanted() } }) { engine ->
-            anyCaller(runningAs, own) { it.mayPay(engine) }
-        }
+        val gate = SpendGate(
+            { anyCaller(runningAs, own) { it.wanted() } },
+            unstored = {
+                synchronized(jobs) { own.values.flatMap { it.consents } }.forEach(Consent::unstored)
+            },
+        ) { engine -> anyCaller(runningAs, own) { it.mayPay(engine) } }
         // Read outside the lock, as a caller's checks take locks of their own
         val backup = {
             val lent = synchronized(jobs) { own.values.flatMap { it.backups.entries.map { (by, spec) -> by to spec } } }
@@ -500,7 +524,7 @@ class TranslationRun(
         val release = subject.hold()
         appScope.launch {
             try {
-                val caller = TranslationCaller(Consent.Shared(gate.mayPay), gate.isOpen)
+                val caller = TranslationCaller(Consent.Shared(gate.unstored, gate.mayPay), gate.isOpen)
                 val results = work(subject, parts, gate, caller, previous, backup) { ending ->
                     own.values.forEach { it.read.complete(ending) }
                     own.values.forEach { it.turn.await() }
@@ -564,17 +588,30 @@ class TranslationRun(
             return parts.map { PartResult.Partial(emptyMap(), reason) }
         }
         // One part at a time, so each reads the answers of the part before it; only its lines are held, not its read,
-        // which for a page holds a mask of the whole page
+        // which for a page holds a mask of the whole page. Nothing is asked after an answer nothing could store
+        var full = false
         val answered = parts.zip(reads).mapNotNull { (part, read) ->
             (read as? PartRead.Ok)?.let {
+                full = full || it.ends == ErrorCode.STORAGE_FAILED
+                val ends = if (full) ErrorCode.STORAGE_FAILED else it.ends
+                val asker = if (full) TranslationCaller(Consent.KeptOnly, caller.wanted) else caller
                 val lead = previous.get()?.takeIf { (before) -> subject.follows(before, part) }?.second.orEmpty()
                 val units = subject.units(it.read)
-                Answered(part, it.read, text(subject.plan, units, lead, subject.from(it.read), caller, backup()))
-                    .also { answered -> previous.set(part to leadOf(units, answered.result)) }
+                val result = text(subject.plan, units, lead, subject.from(it.read), asker, backup()).let { result ->
+                    // Unasked for that alone, so it ends the run as that
+                    if (full && (result as? PartResult.Partial)?.reason == Reason.NOT_ASKED) {
+                        PartResult.Partial(result.answers, Reason.ENGINE_FAILED, ErrorCode.STORAGE_FAILED)
+                    } else {
+                        result
+                    }
+                }
+                full = full || result.error == ErrorCode.STORAGE_FAILED
+                previous.set(part to leadOf(units, result))
+                Answered(part, it.read, result, ends)
             }
         }
         read(
-            reads.any { it is PartRead.Failed && it.code in FATAL } ||
+            reads.any { (it as? PartRead.Failed)?.code in FATAL || (it as? PartRead.Ok)?.ends in FATAL } ||
                 answered.any { fatalOf(it.result) != null },
         )
         val applied = subject.apply(answered, gate).iterator()

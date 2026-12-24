@@ -77,11 +77,7 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     fun localIndex(x: Int, y: Int) = (y - top) * width + x - left
 
     /** The share of this box's area that lies inside [other]. */
-    fun shareIn(other: Box): Double {
-        val ix = maxOf(0, minOf(right, other.right) - maxOf(left, other.left))
-        val iy = maxOf(0, minOf(bottom, other.bottom) - maxOf(top, other.top))
-        return ix * iy.toDouble() / maxOf(1, area)
-    }
+    fun shareIn(other: Box) = intersectionArea(other).toDouble() / maxOf(1, area)
 
     /** The box round this one and [other]. */
     infix fun union(other: Box) =
@@ -167,19 +163,7 @@ object MaskOps {
     }
 
     internal fun dilateWhole(mask: BooleanArray, width: Int, height: Int, kw: Int, kh: Int): BooleanArray {
-        val across = BooleanArray(mask.size)
-        val left = kw / 2
-        for (y in 0 until height) {
-            val row = y * width
-            // Prefix counts make each pixel's window a subtraction, whatever the kernel's width
-            val counts = IntArray(width + 1)
-            for (x in 0 until width) counts[x + 1] = counts[x] + if (mask[row + x]) 1 else 0
-            for (x in 0 until width) {
-                val from = (x - left).coerceAtLeast(0)
-                val to = (x - left + kw).coerceAtMost(width)
-                across[row + x] = from < to && counts[to] - counts[from] > 0
-            }
-        }
+        val across = dilateRows(mask, width, height, -(kw / 2), kw - kw / 2)
         val out = BooleanArray(mask.size)
         val top = kh / 2
         for (x in 0 until width) {
@@ -189,6 +173,23 @@ object MaskOps {
                 val from = (y - top).coerceAtLeast(0)
                 val to = (y - top + kh).coerceAtMost(height)
                 out[y * width + x] = from < to && counts[to] - counts[from] > 0
+            }
+        }
+        return out
+    }
+
+    /** Each pixel of [mask] set where its row holds a set one [from] until [to] columns from it. */
+    internal fun dilateRows(mask: BooleanArray, width: Int, height: Int, from: Int, to: Int): BooleanArray {
+        val out = BooleanArray(mask.size)
+        // Prefix counts make each pixel's window a subtraction, whatever the kernel's width
+        val counts = IntArray(width + 1)
+        for (y in 0 until height) {
+            val row = y * width
+            for (x in 0 until width) counts[x + 1] = counts[x] + if (mask[row + x]) 1 else 0
+            for (x in 0 until width) {
+                val lo = (x + from).coerceIn(0, width)
+                val hi = (x + to).coerceIn(0, width)
+                out[row + x] = lo < hi && counts[hi] - counts[lo] > 0
             }
         }
         return out

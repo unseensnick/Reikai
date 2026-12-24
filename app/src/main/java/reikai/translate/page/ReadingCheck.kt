@@ -4,6 +4,7 @@ import ai.onnxruntime.OrtSession
 import kotlinx.coroutines.CancellationException
 import logcat.LogPriority
 import logcat.logcat
+import reikai.translate.engine.AiContract
 import reikai.translate.page.free.MangaOcr
 import reikai.translate.page.free.TextRecogniser
 import reikai.translate.page.image.Box
@@ -11,7 +12,6 @@ import reikai.translate.page.image.Raster
 import reikai.translate.page.image.TextBlock
 import reikai.translate.page.model.PageModel
 import java.io.File
-import reikai.translate.engine.AiContract as AiEngine
 
 /**
  * Check readings: an image-reading engine's transcription of a region set against the phone's two recognisers
@@ -71,7 +71,7 @@ internal class ReadingCheck(
                     target,
                 )}${guided(instructions)} Reply with only a JSON object, with no other text: " +
                 "{\"original\": \"...\", \"translation\": \"...\"}." +
-                AiEngine.spellings(terms)
+                AiContract.spellings(terms)
 
         /**
          * The check, or null when its files will not open, which never stops a page. An Error (out of memory) goes on:
@@ -157,10 +157,10 @@ internal class ReadingCheck(
             ReadingVote.normalized(again).size >= ReadingVote.normalized(first).size - ReadingVote.MAX_INNER_GAP &&
                 suspects(again) < suspects(first)
 
-        /** The engine's second transcription of [box], or null when it reads no original text there or fails. */
-        suspend fun transcribe(engine: ImageQuestions, image: PageImage, box: Box): String? = orNull {
+        /** The engine's second transcription of [box], or null when it reads no original text there ([orNull]). */
+        suspend fun transcribe(engine: SecondReadings, image: PageImage, box: Box): String? = orNull {
             // Kept only where it reads an original, so a refusal is asked again on Retry rather than ending the check
-            engine.readAboutImage(closeCrop(image, box).jpeg, TRANSCRIBE) { reply ->
+            engine.opinion(closeCrop(image, box).jpeg, TRANSCRIBE) { reply ->
                 MissedText.oneLine(reply).takeIf { MissedText.hasOriginal(it) }
             }
         }
@@ -170,7 +170,7 @@ internal class ReadingCheck(
          * it answers the region; a reply that reads no original text is kept too, so it is not paid for again.
          */
         suspend fun retranslate(
-            engine: ImageQuestions,
+            engine: SecondReadings,
             image: PageImage,
             box: Box,
             target: String,
@@ -179,13 +179,14 @@ internal class ReadingCheck(
             instructions: String = "",
         ): AcceptedAnswer? = orNull {
             val prompt = retranslate(target, terms, instructions)
-            engine.readAboutImage(closeCrop(image, box).jpeg, prompt) { reply ->
+            engine.opinion(closeCrop(image, box).jpeg, prompt) { reply ->
                 RegionReply.of(reply, to, "original", MissedText::oneLine)
                     ?.takeIf { it.accepted != null || it.verdict == RegionAnswer.NO_TEXT }
             }?.accepted
         }
 
-        // A re-read is a second opinion, so one that fails keeps the first reading rather than failing the page
+        // A re-read is a second opinion, so one that cannot be answered keeps the first reading rather than failing the
+        // page on every Retry; one the network cut off is told apart by [SecondReadings], as Retry asks only that
         private inline fun <T> orNull(read: () -> T?): T? = try {
             read()
         } catch (e: CancellationException) {

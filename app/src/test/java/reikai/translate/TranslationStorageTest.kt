@@ -1,5 +1,6 @@
 package reikai.translate
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -17,6 +18,8 @@ import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.RenewedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult.ErrorCode
 
 class TranslationStorageTest {
 
@@ -380,6 +383,34 @@ class TranslationStorageTest {
         val _ = storage.session().finish(chapter, "en", null, stamp)
 
         (cache.renewedAt(RenewedChapter(StoredType.MANGA, 1, "/c", "en")) != null) shouldBe marked
+    }
+
+    // The phone is full: the folder takes what it still can, and a page that would not count as kept is not told as kept
+    @Test
+    fun `a chapter translated again files its answers though the database takes nothing`() = runTest {
+        val cache = MemoryTranslationCache()
+        val filed = mutableMapOf<String, String>()
+        val files = object : TranslationFilesStub() {
+            override suspend fun read(chapter: TranslatedChapter, to: String) = filed.toMap()
+
+            override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>): Boolean {
+                filed += entries
+                return true
+            }
+        }
+        val session = TranslationStorage(cache, files, NoPendingCarries).also {
+            val _ = it.renew(listOf(chapter), "en") {}
+        }.session()
+        val stamp = Long.MAX_VALUE
+        cache.full = true
+
+        val failure = shouldThrow<TranslationFailure> { session.put(mapOf("k" to "New"), chapter, stamp) }
+        session.write(chapter, "en", mapOf("k" to "New"), stamp)
+        val ended = session.finish(chapter, "en", null, stamp)
+
+        failure.code shouldBe ErrorCode.STORAGE_FAILED
+        filed shouldBe mapOf("k" to "New")
+        ended shouldBe false
     }
 
     // The units write that failed is not saved by a later one for the chapter (its name, another page): finishing files

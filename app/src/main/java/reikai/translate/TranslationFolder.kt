@@ -117,6 +117,18 @@ class TranslationFolder(
         isCurrent: () -> Boolean,
     ) = writeKept(chapter, to, pageName(index, key), "$index.".takeIf { index >= 0 }, bytes, isCurrent)
 
+    override suspend fun readUnfinishedPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
+        readKept(chapter, to, pageName(index, key + UNFINISHED))
+
+    override suspend fun writeUnfinishedPage(
+        chapter: TranslatedChapter,
+        to: String,
+        index: Int,
+        key: String,
+        bytes: ByteArray,
+        isCurrent: () -> Boolean,
+    ) = writeKept(chapter, to, pageName(index, key + UNFINISHED), null, bytes, isCurrent)
+
     override suspend fun writeRecord(
         chapter: TranslatedChapter,
         to: String,
@@ -175,7 +187,7 @@ class TranslationFolder(
         }
         // The page's files under other keys, by the kept listing; one left only costs space, so the page counts as
         // kept either way. A strip seam's (a negative index) are all kept, since a page drawn under another key may
-        // still hold its patch and must find the reading that patch came from
+        // still hold its patch and must find the reading that patch came from, and an unfinished page takes none away
         if (same == null) return@locked PageWrite.KEPT
         namesIn(pages)?.filter { it != name && it.startsWith(same) }?.forEach { other ->
             pages.findFile(other)?.deleteListed(pages, UniFile::delete)
@@ -745,6 +757,9 @@ class TranslationFolder(
         private const val CARRYING = ".carrying"
         private const val PAGE = ".webp"
         private const val RECORD = "read."
+
+        // After the key, so the page's own prefix still matches it and a page kept whole takes it away
+        private const val UNFINISHED = ".unfinished"
 
         // Never a chapter's file, which is named by a hash
         private const val FINISHED = "finished."

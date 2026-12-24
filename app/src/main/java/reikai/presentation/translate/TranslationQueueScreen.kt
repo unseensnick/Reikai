@@ -68,6 +68,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
+import java.util.concurrent.ConcurrentHashMap
 
 /** The chapters waiting to be translated in the background, each removable; reached from settings and downloads. */
 @Serializable
@@ -123,6 +124,9 @@ class TranslationQueueScreenModel(
 ) : ViewModel() {
 
     private val subjects = subjects.associateBy { it.type }
+
+    // Read once a chapter, since the queue changes with every chapter done and a series can have thousands
+    private val names = ConcurrentHashMap<ChapterKey, String>()
 
     /** A chapter held for a charge nobody agreed to, with what would charge, while the user is asked. */
     val asking: StateFlow<Pair<ChapterKey, Billing>?>
@@ -201,7 +205,6 @@ class TranslationQueueScreenModel(
     private suspend fun rows(tasks: List<QueueEntry>, now: Set<ChapterKey>): List<WaitingSeries> {
         if (tasks.isEmpty()) return emptyList()
         val titles = mutableMapOf<EntryId, String>()
-        val names = mutableMapOf<ChapterKey, String>()
         val listed = mutableMapOf<EntryId, EntryId>()
         // One read per type, of the series queued and the series their merged groups are listed as
         tasks.groupBy({ it.type }, { it.seriesId }).forEach { (type, ids) ->
@@ -209,7 +212,10 @@ class TranslationQueueScreenModel(
             val groups = subject.mergeManager.listedAs(ids)
             groups.forEach { (id, anchor) -> listed[EntryId.of(type, id)] = EntryId.of(type, anchor) }
             subject.rows(ids + groups.values).forEach { titles[it.series.series] = it.title }
-            subject.chapterNames(ids).forEach { (id, name) -> names[ChapterKey(type, id)] = name }
+        }
+        tasks.filterNot { names.containsKey(it.key) }.groupBy { it.type }.forEach { (type, unnamed) ->
+            val read = subjects[type]?.chapterNames(unnamed.map { it.seriesId }) ?: return@forEach
+            unnamed.forEach { names[it.key] = read[it.chapterId].orEmpty() }
         }
         return waitingSeries(tasks, now, titles, names) { listed[it] ?: it }
     }

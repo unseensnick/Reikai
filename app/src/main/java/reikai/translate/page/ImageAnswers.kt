@@ -3,10 +3,11 @@ package reikai.translate.page
 import eu.kanade.tachiyomi.util.lang.Hash
 import reikai.translate.PaidRequests
 import reikai.translate.TranslatedChapter
+import reikai.translate.TranslationRun
 import reikai.translate.TranslationStorage
+import reikai.translate.engine.AiContract
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
-import reikai.translate.engine.AiContract as AiEngine
 
 /**
  * The engine's answers to questions about page images, kept in the translation cache as each comes, so a run cut short
@@ -27,17 +28,26 @@ internal class ImageAnswers(
     private val paid: PaidRequests,
     /** Whether the reader's settings are still those [readKey] was read under, without which nothing is kept. */
     private val answeredUnder: () -> Boolean,
+    /** Told as an answer could be kept nowhere, since a read nobody wants any more ends with no result to say so. */
+    private val notKept: () -> Unit = {},
+    /**
+     * Each question's last answer this run, usable or not, by its key, which an engine that charges answers a repeat
+     * with: the run's own, handed to each of its batches, as two can ask about one strip's band.
+     */
+    private val asked: MutableMap<String, String?> = mutableMapOf(),
     /** Whether a question asked again in one run may go out again ([reikai.translate.engine.Spending.mayAskAgain]). */
     private val mayAskAgain: () -> Boolean,
 ) {
-    // Each question's last answer this run, usable or not, which an engine that charges answers a repeat with
-    private val asked = mutableMapOf<String, String?>()
+    // What ends every later question: a refusal they would meet too, or an answer nothing could keep
+    private var ended: TranslationFailure? = null
+
+    /** Whether an answer could be kept nowhere, as the phone is full: it is used, and nothing more is asked. */
+    var unstored = false
+        private set
 
     /** [ask]'s answer as [read] makes it out; one it makes nothing of is neither kept nor replayed, so Retry asks again. */
     suspend fun <T : Any> of(jpeg: ByteArray, prompt: String, read: (String) -> T?, ask: suspend () -> String): T? {
-        // The series' names a question lists stay out of its key, so a name learned or edited since never pays again for
-        // an answer already given, as a kept page is not read again for one
-        val question = prompt.substringBefore(AiEngine.SPELLINGS).substringBefore(AiEngine.NAMES)
+        val question = questionOf(prompt)
         val key = keyOf(readKey, jpeg, question)
         // Asked again in this run, a question goes out again to a free engine, since its first answer could not be
         // used; an engine that charges is never paid twice for it, so it gets this run's answer back, read as the first
@@ -53,11 +63,15 @@ internal class ImageAnswers(
                 takes = { read(it) != null },
                 // Asked as the reader's settings changed, the answer is under other settings, not this key's to keep; a run
                 // waiting on it is under them too, so it is told answered and pays nothing. A fence refusing it lets it go
-                keep = { !answeredUnder() || session.put(mapOf(key to it), chapter, stamp) },
+                keep = { !answeredUnder() || put(key, it) },
                 chapter = chapter.key,
-                ask = ask,
+                ask = {
+                    ended?.let { throw it }
+                    ask()
+                },
             )
         } catch (e: TranslationFailure) {
+            if (e.code in TranslationRun.FATAL) ended = e
             // An answer the engine could not read (cut off at its cap) is one nothing can be read from
             if (e.code != ErrorCode.BAD_ANSWER) throw e
             null
@@ -65,6 +79,25 @@ internal class ImageAnswers(
         asked[key] = answer
         return answer?.let(read)
     }
+
+    // One nothing could store counts as kept, so a run waiting on it does not pay for it with nowhere to keep it either
+    private suspend fun put(key: String, answer: String) = try {
+        session.put(mapOf(key to answer), chapter, stamp)
+    } catch (e: TranslationFailure) {
+        ended = e
+        unstored = true
+        notKept()
+        true
+    }
+
+    /** An answer kept before as [read] makes it out, null where there is none. */
+    suspend fun <T : Any> kept(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? =
+        questionOf(prompt).let { kept(keyOf(readKey, jpeg, it), jpeg, it) }?.let(read)
+
+    // The series' names a question lists stay out of its key, so a name learned or edited since never pays again for
+    // an answer already given, as a kept page is not read again for one
+    private fun questionOf(prompt: String) =
+        prompt.substringBefore(AiContract.SPELLINGS).substringBefore(AiContract.NAMES)
 
     // Under [key], else under its key from before, then kept under [key], as it was paid for
     private suspend fun kept(key: String, jpeg: ByteArray, question: String): String? {

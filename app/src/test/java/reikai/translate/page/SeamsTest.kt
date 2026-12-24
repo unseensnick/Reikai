@@ -172,6 +172,16 @@ class SeamsTest {
         (candidate in own) shouldBe drawn
     }
 
+    // Its own answer was paid for, and the seam may never get one
+    @Test
+    fun `a page draws the half it read of a bubble across a seam nothing could read`() {
+        val half = PageRegion(PageBox(0.25f, 0.94f, 0.45f, 1f), "그건", "That", letterBox = null)
+        val seam = Seams.onPage(Seams.unread(1380, 690), 1380, 690, 1600, above = true)
+
+        (half in Seams.own(listOf(seam, half), listOf(true))) shouldBe true
+        (half in Seams.own(listOf(seam.copy(unread = false), half), listOf(true))) shouldBe false
+    }
+
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         "past the foot at the seam below, 0.9, 1.1, true, true",

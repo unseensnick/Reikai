@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.StoredType
 import reikai.translate.engine.EngineTransport
@@ -132,6 +133,23 @@ class PaidRequestsTest {
             paid.spend.value[chapter] shouldBe Spend(requests = 1, units = 1, promptTokens = 10, answerTokens = 5)
         }
 
+    // The phone is full: the answer in hand is used, and paying for more would keep none of it
+    @Test
+    fun `an answer nothing could store is used, and no later text is sent`() = runTest {
+        val engine = Engine()
+
+        val asked = PaidRequests().ask(
+            engine,
+            "가",
+            "나",
+            store = { throw TranslationFailure("full", ErrorCode.STORAGE_FAILED) },
+        )
+
+        engine.requests shouldBe listOf(listOf("가"))
+        asked.answers.mapKeys { it.key.text } shouldBe mapOf("가" to "EN 가")
+        (asked.end as Asked.End.Failed).error.code shouldBe ErrorCode.STORAGE_FAILED
+    }
+
     /** How the call that owns a text's claim ends while a second call waits on it. */
     enum class OwnerEnd(val waiterAsks: Boolean) {
         ANSWERED(false),
@@ -166,6 +184,46 @@ class PaidRequestsTest {
 
         (asked.end as Asked.End.Failed).error.code shouldBe ErrorCode.BAD_ANSWER
         engine.requests.size shouldBe 2
+    }
+
+    // Its whole lines are paid for: kept where they can be, else used, and the tap told, whatever broke the rest
+    @ParameterizedTest(name = "{0} with the phone full {1}: ends {2} after {3} requests")
+    @CsvSource(
+        "CUT_OFF, false, BAD_ANSWER, 1",
+        "CUT_OFF, true, STORAGE_FAILED, 1",
+        "MISQUOTED, false, , 2",
+        "MISQUOTED, true, STORAGE_FAILED, 1",
+    )
+    fun `a broken answer of an engine that charges ends the call by what became of its whole lines`(
+        broken: Broken,
+        full: Boolean,
+        ends: ErrorCode?,
+        requests: Int,
+    ) = runTest {
+        val charging = Engine(chargesPerUse = true)
+        charging.script += { TranslationResult.Success(listOf("EN 가", null), broken = broken) }
+        val engine = object : TranslationEngine by charging {
+            override val batchCount = 2
+        }
+        var told = false
+
+        val asked = withContext(SpendGate({ true }, unstored = { told = true }) { true }) {
+            PaidRequests().ask(
+                engine,
+                "가",
+                "나",
+                "다",
+                store = { answers ->
+                    if (full) throw TranslationFailure("full", ErrorCode.STORAGE_FAILED)
+                    answers.forEach { (ask, answer) -> kept[ask.key] = answer }
+                    true
+                },
+            )
+        }
+
+        asked.answers.entries.first().let { (ask, answer) -> ask.text to answer } shouldBe ("가" to "EN 가")
+        ((asked.end as? Asked.End.Failed)?.error?.code to charging.requests.size) shouldBe (ends to requests)
+        (told to kept["key 가"]) shouldBe (full to "EN 가".takeUnless { full })
     }
 
     // A text is let go as asked only once its answer is kept, so a waiter reads it back; any other end lets the waiter

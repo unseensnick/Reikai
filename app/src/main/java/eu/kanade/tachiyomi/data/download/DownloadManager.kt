@@ -27,7 +27,6 @@ import reikai.storage.deleteIfEmpty // RK
 import reikai.storage.listOrNull // RK
 import reikai.storage.rename // RK
 import reikai.util.inOrderOf // RK
-import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.extension
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.ImageUtil
@@ -40,7 +39,6 @@ import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
-import tachiyomi.i18n.MR
 
 /**
  * This class is used to manage chapter downloads in the application. It must be instantiated once
@@ -185,10 +183,7 @@ class DownloadManager(
                 .filter { it.isFile && ImageUtil.isImage(it.name) { it.openInputStream() } }
         }
 
-        if (files.isEmpty()) {
-            throw Exception(context.stringResource(MR.strings.page_list_empty_error))
-        }
-
+        // RK: an empty folder answers no pages, as an empty archive does; ChapterLoader gives the reader the error
         return files.sortedBy { it.name }
             .mapIndexed { i, file ->
                 Page(i, uri = file.uri).apply { status = Page.State.Ready }

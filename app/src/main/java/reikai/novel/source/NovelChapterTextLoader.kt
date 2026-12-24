@@ -1,6 +1,7 @@
 package reikai.novel.source
 
 import android.content.Context
+import dev.icerock.moko.resources.StringResource
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.merge
@@ -205,8 +206,8 @@ class NovelChapterTextLoader(
     }
 }
 
-/** The source answered a chapter with no text. */
-class EmptyChapterException : Exception()
+/** A chapter with no text, from its source or its own download, as [reason] tells the reader. */
+class EmptyChapterException(val reason: StringResource = MR.strings.novel_chapter_empty) : Exception()
 
 /** A chapter's text as [NovelChapterTextLoader.load] processed it, for the [renderingMode] it was processed for. */
 data class NovelChapterText(

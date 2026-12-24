@@ -1,0 +1,1144 @@
+@file:OptIn(EngineTransport::class)
+
+package reikai.translate.page
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Typeface
+import com.hippo.unifile.UniFile
+import io.kotest.assertions.assertSoftly
+import io.kotest.assertions.withClue
+import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkConstructor
+import io.mockk.mockkObject
+import io.mockk.unmockkAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
+import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.MemoryTranslationCache
+import reikai.domain.translate.NoPendingCarries
+import reikai.translate.Answered
+import reikai.translate.AskedChapters
+import reikai.translate.ChapterJobSpec
+import reikai.translate.ChapterTranslationResult.Reason
+import reikai.translate.ChapterTranslator
+import reikai.translate.Consent
+import reikai.translate.EchoedAnswers
+import reikai.translate.KeptPage
+import reikai.translate.PageWrite
+import reikai.translate.PaidRequests
+import reikai.translate.PartRead
+import reikai.translate.PartResult
+import reikai.translate.Payees
+import reikai.translate.SourceHold
+import reikai.translate.SpendGate
+import reikai.translate.Stopped
+import reikai.translate.Tap
+import reikai.translate.TranslatedChapter
+import reikai.translate.TranslationCaller
+import reikai.translate.TranslationFiles
+import reikai.translate.TranslationFolder
+import reikai.translate.TranslationRun
+import reikai.translate.TranslationStorage
+import reikai.translate.engine.BoxStyle
+import reikai.translate.engine.EngineTransport
+import reikai.translate.engine.ReadsImages
+import reikai.translate.engine.Spending
+import reikai.translate.engine.TagHandling
+import reikai.translate.engine.TranslationEngine
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationRequest
+import reikai.translate.engine.TranslationResult
+import reikai.translate.engine.TranslationResult.ErrorCode
+import reikai.translate.keptBytes
+import reikai.translate.page.free.Detection
+import reikai.translate.page.image.Box
+import reikai.translate.page.image.Raster
+import reikai.translate.page.letter.LetterPainter
+import reikai.util.resetVirtualDispatchers
+import reikai.util.restubDefaultDispatcher
+import reikai.util.virtualDispatchers
+import tachiyomi.domain.storage.service.StorageManager
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+/**
+ * A page whose second reading the network cut off, from its run to the page read whole: the run, the reader's questions
+ * and what is kept of them are the app's own, over a storage folder on disk, and only the models are stood in for.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class UnfinishedPageTest {
+
+    @get:Rule
+    val root = TemporaryFolder()
+
+    /** An engine that charges unless told otherwise, answering the page with two doubted bubbles; the second one's re-read may be cut off. */
+    private inner class Engine : TranslationEngine, ReadsImages {
+        override val id = 1L
+        override val name = "Engine"
+        override val requiresApiKey = false
+        override val isOffline = false
+        override val chargesPerUse get() = charges
+        override val cacheKey = "engine"
+        override val tags = TagHandling.NONE
+        override val boxes = BoxStyle.XY_1000
+
+        override val takesPrompt get() = cramped.isNotEmpty()
+        override val batchCount = 1
+
+        // Asked only for a cramped line's shorter English, one line a request
+        override suspend fun translate(request: TranslationRequest): TranslationResult {
+            asked += request.texts
+            return shorten(request.texts.single())
+        }
+
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+            if (prompt.startsWith("This manga page has numbered")) {
+                asked += "page"
+                return pageAnswer
+            }
+            val crop = crops.getOrPut(jpeg.toList()) { "again ${crops.size + 1}" }
+            asked += crop
+            onAsk()
+            if (!online && crop == cutCrop) {
+                if (cutAnswer.startsWith("!")) throw TranslationFailure("cut", ErrorCode.valueOf(cutAnswer.drop(1)))
+                return cutAnswer
+            }
+            return cropAnswer
+        }
+    }
+
+    private var charges = true
+
+    // The lines a page's lettering is too cramped for, and how the engine answers one asked shorter
+    private var cramped = emptyList<String>()
+    private var shorten: (String) -> TranslationResult = { TranslationResult.Success(listOf(it.take(3))) }
+    private val asked = mutableListOf<String>()
+    private val crops = mutableMapOf<List<Byte>, String>()
+    private var online = false
+    private var cutCrop = "again 2"
+
+    // What the crop cut off is answered with, a failure after !
+    private var cutAnswer = "!NETWORK_ERROR"
+    private var cropAnswer = """{"original": "かきくけこ", "text": "かきくけこ", "translation": "Better"}"""
+    private val lettered = mutableListOf<List<String>>()
+    private var onAsk: suspend () -> Unit = {}
+    private var pageAnswer = """{"boxes": [{"n": 1, "kind": "speech", "text": "あいうえお", "translation": "One"}, """ +
+        """{"n": 2, "kind": "speech", "text": "あやゆよわ", "translation": "Two"}]}"""
+
+    private val engine = Engine()
+    private val chapter = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
+    private val cache = MemoryTranslationCache()
+    private var refuses = emptySet<Refused>()
+    private var unreadable = false
+
+    private enum class Refused { RECORD, PAGE, UNFINISHED }
+
+    // As the app starts: nothing in memory but what the database and the folder hold
+    private fun started(): TranslationStorage {
+        val folder = TranslationFolder(
+            mockk(relaxed = true),
+            mockk<StorageManager> {
+                every { getTranslationsDirectory() } returns UniFile.fromFile(root.root)
+                every { changes } returns MutableSharedFlow()
+            },
+        )
+        val files = object : TranslationFiles by folder {
+            override suspend fun writeUnfinishedPage(
+                chapter: TranslatedChapter,
+                to: String,
+                index: Int,
+                key: String,
+                bytes: ByteArray,
+                isCurrent: () -> Boolean,
+            ) = if (Refused.UNFINISHED in refuses) {
+                PageWrite.NOT_STORED
+            } else {
+                folder.writeUnfinishedPage(chapter, to, index, key, bytes, isCurrent)
+            }
+
+            override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
+                if (unreadable) KeptPage.Unknown else folder.readPage(chapter, to, index, key)
+
+            override suspend fun writePage(
+                chapter: TranslatedChapter,
+                to: String,
+                index: Int,
+                key: String,
+                bytes: ByteArray,
+                isCurrent: () -> Boolean,
+            ) = if (Refused.PAGE in refuses) {
+                PageWrite.NOT_STORED
+            } else {
+                folder.writePage(chapter, to, index, key, bytes, isCurrent)
+            }
+
+            override suspend fun writeRecord(
+                chapter: TranslatedChapter,
+                to: String,
+                index: Int,
+                key: String,
+                bytes: ByteArray,
+                isCurrent: () -> Boolean,
+            ) = if (Refused.RECORD in refuses) {
+                PageWrite.NOT_STORED
+            } else {
+                folder.writeRecord(chapter, to, index, key, bytes, isCurrent)
+            }
+        }
+        return TranslationStorage(cache, files, NoPendingCarries)
+    }
+
+    private lateinit var storage: TranslationStorage
+
+    private val shown = mutableListOf<List<Byte>>()
+    private val shownUnfinished = mutableListOf<List<Byte>>()
+    private val failures = mutableListOf<ErrorCode?>()
+
+    private val image by lazy {
+        val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        // A stroke in each bubble, apart in shade, so each crop is its own image
+        bitmap.setPixel(75, 200, Color.BLACK)
+        bitmap.setPixel(315, 400, Color.RED)
+        for (y in 340 until 420) for (x in 305 until 325) bitmap.setPixel(x, y, Color.GRAY)
+        ByteArrayOutputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.toByteArray()
+        }
+    }
+    private val part = MangaPart(0, "k", "r", WIDTH, HEIGHT) { image }
+
+    @Before
+    fun setUp() {
+        storage = started()
+        virtualDispatchers()
+        mockkObject(ReadingCheck.Companion)
+        every { ReadingCheck.opened(any(), any()) } returns mockk {
+            every { vote(any(), any(), any(), any(), any()) } returns { if (it.startsWith("あ")) 1 else 0 }
+        }
+        mockkObject(LetterPainter.Companion)
+        every { LetterPainter.bundled(any()) } returns LetterPainter(Typeface.DEFAULT)
+        every { LetterPainter.bundledDrawn(any()) } returns LetterPainter(Typeface.DEFAULT)
+        mockkConstructor(PagePipeline::class)
+        coEvery {
+            anyConstructed<PagePipeline>().read(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } coAnswers {
+            arg<PhoneLock.Due>(5).done()
+            List(arg<Int>(2)) { i ->
+                runCatching {
+                    val raster = arg<suspend (Int) -> Raster>(4)(i)
+                    val checking = arg<DetectedReading>(0).read(raster, FOUND)
+                    checking.vote(raster) { ReadingCheck.opened(mockk(), mockk()) }
+                    checking.checked(raster)
+                }.onFailure { if (it is Stopped) throw it }
+            }
+        }
+        // Each English lettered gives a page of its own shade, so two drawings of the page are told apart
+        coEvery { anyConstructed<PagePipeline>().draw(any(), any(), any(), any()) } coAnswers {
+            val drawings = arg<List<PagePipeline.Drawing>>(1)
+            fun own(drawing: PagePipeline.Drawing) = drawing.regions.map { it.lettering }.filter { it in cramped }
+            val lines = drawings.filter { it.shortens }.flatMap(::own).distinct()
+            if (lines.isNotEmpty()) arg<suspend (List<String>) -> List<String?>>(3)(lines)
+            drawings.map { drawing ->
+                lettered += drawing.regions.map { it.lettering }
+                val better = drawing.regions.count { it.lettering == "Better" }
+                val drawn = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+                drawn.eraseColor(Color.rgb(80 * better, 0, 0))
+                Result.success(PagePipeline.Lettered(drawn, own(drawing).toSet()))
+            }
+        }
+        restubDefaultDispatcher()
+    }
+
+    @After
+    fun tearDown() {
+        unmockkAll()
+        resetVirtualDispatchers()
+    }
+
+    private fun translator(paid: PaidRequests) = MangaPageTranslator(
+        mockk(relaxed = true),
+        mockk(),
+        mockk(),
+        mockk(),
+        mockk { every { fileOf(any()) } returns File("unused") },
+        mockk(),
+        storage,
+        mockk(),
+        paid,
+    )
+
+    // [joined] takes what a reader that opens the chapter while its page is being read is shown
+    private suspend fun TestScope.run(
+        mayPay: Boolean = true,
+        joined: MutableList<List<Byte>>? = null,
+        tap: Tap? = null,
+        wanted: () -> Boolean = { true },
+        asked: AskedChapters? = null,
+    ): PartResult {
+        listOf(this@UnfinishedPageTest.asked, shown, shownUnfinished, failures, lettered).forEach { it.clear() }
+        val spec = ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp())
+        val plan = MangaPageTranslator.Plan.Run(
+            chapter,
+            "ja",
+            "en",
+            "Engine",
+            "",
+            "decision",
+            spec,
+            reader = engine,
+            readKey = "engine",
+            checks = true,
+        )
+        val paid = PaidRequests()
+        val translator = translator(paid)
+        val texts = ChapterTranslator(this, storage, FakeGlossaryRepository(), EchoedAnswers { null }, paid)
+        val runs = TranslationRun(
+            this,
+            texts,
+            storage,
+            mockk { coEvery { translate(any(), any(), any(), any(), any()) } returns null },
+        )
+        restubDefaultDispatcher()
+        fun subject(whole: MutableList<List<Byte>>, before: MutableList<List<Byte>>) = translator.subject(
+            plan,
+            flowOf(part),
+            1,
+            SourceHold {},
+            shown = { _, bytes -> whole += bytes.toList() },
+            failed = { if (whole === shown) failures += it },
+            shownBefore = { _, bytes -> before += bytes.toList() },
+        )
+        val consent = when {
+            asked != null -> asked.consent(chapter.chapterId, payees)
+            mayPay -> Consent.Agreed(tap) { payees }
+            else -> Consent.KeptOnly
+        }
+        val caller = TranslationCaller(consent, wanted)
+        if (joined != null) {
+            onAsk = {
+                onAsk = {}
+                launch { val _ = runs.run(subject(joined, joined), caller) }
+                // Virtual time moves on only once the second run waits on the first one's page
+                delay(1)
+            }
+        }
+        val result = runs.run(subject(shown, shownUnfinished), caller).parts.values.single()
+        testScheduler.advanceUntilIdle()
+        return result
+    }
+
+    private suspend fun isFinished() = storage.finished(listOf(chapter), "en")!!.isNotEmpty()
+
+    private suspend fun held() = storage.session().previousPage(chapter, "en", 0, "k", null).keptBytes()?.toList()
+
+    // What the page was paid for is on screen from its first run on: through a restart, for a chapter nobody agreed to pay
+    // for again, and until the one question cut off is answered
+    @Test
+    fun `a page cut off is shown from its first reading until Retry, asking only what was cut off, reads it whole`() =
+        runTest {
+            val first = run()
+            val unfinished = shownUnfinished.toList()
+            assertSoftly {
+                first shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+                failures shouldBe listOf(ErrorCode.NETWORK_ERROR)
+                asked shouldBe listOf("page", "again 1", "again 2")
+                (unfinished.size to shown.size) shouldBe (1 to 0)
+                isFinished() shouldBe false
+            }
+
+            storage = started()
+            val reopened = run(mayPay = false)
+            assertSoftly {
+                (reopened as PartResult.Partial).reason shouldBe Reason.NOT_ASKED
+                asked shouldBe emptyList()
+                shownUnfinished shouldBe unfinished
+                held() shouldBe unfinished.single()
+            }
+
+            online = true
+            val retried = run()
+            assertSoftly {
+                (retried is PartResult.Whole) shouldBe true
+                asked shouldBe listOf("again 2")
+                shown.none { it in unfinished } shouldBe true
+                held() shouldBe null
+                isFinished() shouldBe true
+            }
+
+            storage = started()
+            val _ = run()
+            (asked.size to shown.size) shouldBe (0 to 1)
+        }
+
+    // The second bubble left untranslated, its read alone answered with [answer]: the first is lettered all the same, and
+    // Retry asks [retries]. The first one's check goes out after it, unless the page was cut off before
+    private suspend fun TestScope.shownShort(answer: String, result: PartResult, retries: List<String>) {
+        shownShortPage()
+        cutCrop = "again 1"
+        cutAnswer = answer
+
+        repeat(2) {
+            run() shouldBe result
+            assertSoftly {
+                lettered shouldBe listOf(listOf("One", ""))
+                failures shouldBe listOfNotNull((result as? PartResult.Failed)?.code)
+                (shownUnfinished.distinct().size to shown.size) shouldBe (1 to 0)
+                held() shouldBe shownUnfinished.last()
+                isFinished() shouldBe false
+            }
+        }
+        asked shouldBe retries
+
+        online = true
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldBe retries
+        lettered shouldBe listOf(listOf("One", "Better"))
+        isFinished() shouldBe true
+    }
+
+    private fun shownShortPage() {
+        pageAnswer = """{"boxes": [{"n": 1, "kind": "speech", "text": "かかかかか", "translation": "One"}, """ +
+            """{"n": 2, "kind": "speech", "text": "あやゆよわ", "translation": ""}]}"""
+    }
+
+    private val blankLeft = PartResult.Partial(emptyMap(), Reason.INCOMPLETE)
+
+    @Test
+    fun `a page with text cut off by the network is shown without it`() = runTest {
+        shownShort("!NETWORK_ERROR", PartResult.Failed(ErrorCode.NETWORK_ERROR), listOf("again 1"))
+    }
+
+    @Test
+    fun `a page with text a limit cut off is shown without it`() = runTest {
+        shownShort("!RATE_LIMITED", PartResult.Failed(ErrorCode.RATE_LIMITED), listOf("again 1"))
+    }
+
+    @Test
+    fun `a page with text the engine declined is shown without it`() = runTest {
+        shownShort("!DECLINED", PartResult.Failed(ErrorCode.DECLINED), listOf("again 1"))
+    }
+
+    @Test
+    fun `a page with text answered garbled is shown without it`() = runTest {
+        shownShort("{", blankLeft, listOf("again 1"))
+    }
+
+    @Test
+    fun `a page with text left untranslated again is shown without it`() = runTest {
+        shownShort("""{"text": "あやゆよわ", "translation": ""}""", blankLeft, listOf("again 1"))
+    }
+
+    @Test
+    fun `a page with text handed back as it was is shown without it`() = runTest {
+        shownShort("""{"text": "あやゆよわ", "translation": "あやゆよわ"}""", blankLeft, listOf("again 1"))
+    }
+
+    // It would show its original for good, though the page has text now
+    @Test
+    fun `a page left as it was before Translate again gives way to a first reading that found text`() = runTest {
+        val answers = pageAnswer to cropAnswer
+        pageAnswer = """{"boxes": []}"""
+        cropAnswer = """{"text": "", "translation": ""}"""
+        online = true
+        (run() is PartResult.Whole) shouldBe true
+        val _ = storage.renew(listOf(chapter), "en") {}
+        held() shouldBe emptyList()
+        pageAnswer = answers.first
+        cropAnswer = answers.second
+        crops.clear()
+        online = false
+
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+
+        val unfinished = shownUnfinished.single()
+        held() shouldBe unfinished
+    }
+
+    // A region that is cut off every time still leaves the page lettered, each run asking it alone
+    @Test
+    fun `a page whose one question is cut off every time stays shown and asks that one alone each run`() = runTest {
+        val _ = run()
+        val unfinished = shownUnfinished.single()
+
+        val again = run()
+
+        again shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+        asked shouldBe listOf("again 2")
+        shownUnfinished.distinct() shouldBe listOf(unfinished)
+    }
+
+    // A page read whole was paid for in full, so it stays on screen over a first reading made since Translate again
+    @Test
+    fun `a page held whole before Translate again stays over the new reading cut off`() = runTest {
+        online = true
+        val _ = run()
+        val whole = shown.single()
+        val _ = storage.renew(listOf(chapter), "en") {}
+        online = false
+
+        val result = run()
+
+        assertSoftly {
+            result shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+            shownUnfinished shouldBe listOf(whole)
+            held() shouldBe whole
+            root.root.walk().filter { it.isFile && it.extension == "webp" }.count() shouldBe 1
+        }
+        // Nor does it count as read since, on the next run
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+    }
+
+    // The next reading leaves the second bubble blank and is cut off asking about it
+    private fun readsPoorer() {
+        shownShortPage()
+        crops.clear()
+        cutCrop = "again 1"
+        cutAnswer = "!NETWORK_ERROR"
+        online = false
+    }
+
+    private suspend fun TestScope.fullerStays() {
+        val full = shownUnfinished.single()
+        BitmapFactory.decodeByteArray(full.toByteArray(), 0, full.size).width shouldBe WIDTH
+        val _ = storage.renew(listOf(chapter), "en") {}
+        readsPoorer()
+
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+        assertSoftly {
+            shownUnfinished shouldBe listOf(full)
+            held() shouldBe full
+        }
+        storage = started()
+        val _ = run(mayPay = false)
+        shownUnfinished shouldBe listOf(full)
+    }
+
+    // Every English it shows was paid for, so none of it goes for a reading with less
+    @Test
+    fun `an unfinished page stays over a reading since Translate again that answered less of it`() = runTest {
+        val _ = run()
+        lettered shouldBe listOf(listOf("Better", "Two"))
+
+        fullerStays()
+
+        // As full, it is the one made since
+        val before = held()
+        crops.clear()
+        pageAnswer = """{"boxes": [{"n": 1, "kind": "speech", "text": "あいうえお", "translation": "One"}, """ +
+            """{"n": 2, "kind": "speech", "text": "あやゆよわ", "translation": "Two"}]}"""
+        val _ = storage.renew(listOf(chapter), "en") {}
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+        lettered shouldBe listOf(listOf("One", "Two"))
+        (held() == before) shouldBe false
+        held() shouldBe shownUnfinished.last()
+    }
+
+    @Test
+    fun `a page read whole whose record was not stored stays over a reading that answered less of it`() = runTest {
+        online = true
+        refuses = setOf(Refused.RECORD)
+        val _ = run()
+        refuses = emptySet()
+
+        fullerStays()
+    }
+
+    // It does not say how full it is
+    @Test
+    fun `an unfinished page kept by an older version is shown, and gives way to any reading`() = runTest {
+        // Whatever byte it happens to end with
+        val old = image + 100
+        storage.session().writeUnfinishedPage(chapter, "en", 0, "k", storage.planStamp(), "decision", old) shouldBe
+            PageWrite.KEPT
+        readsPoorer()
+
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+
+        shownUnfinished.first() shouldBe old.toList()
+        shownUnfinished.size shouldBe 2
+        held() shouldBe shownUnfinished.last()
+    }
+
+    // Scrolled away while the page's question is out, its reader is told nothing, and would pay for it again on return
+    private suspend fun TestScope.pageRead(leaves: Boolean, full: Boolean, marks: Boolean) {
+        cache.full = full
+        val tap = Tap()
+        val _ = run(tap = tap, wanted = { !leaves || "page" !in asked })
+        asked.first() shouldBe "page"
+        tap.unstored shouldBe marks
+    }
+
+    @Test
+    fun `a tap whose page's answer nothing could keep pays for no other run`() = runTest {
+        pageRead(leaves = false, full = true, marks = true)
+    }
+
+    @Test
+    fun `a tap whose page's answer nothing could keep pays for no other run, its reader gone`() = runTest {
+        pageRead(leaves = true, full = true, marks = true)
+    }
+
+    @Test
+    fun `a tap whose page's answer was kept pays for its chapter's next run`() = runTest {
+        pageRead(leaves = true, full = false, marks = false)
+    }
+
+    private val payees get() = Payees(Spending.payee(engine))
+
+    private fun tapped() =
+        AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, storage.deletions).apply { ask(7) }
+
+    // Its answers are in the database, so drawing it again on return costs nothing
+    @Test
+    fun `a page the folder refused is shown again on return under the same tap, asking nothing`() = runTest {
+        online = true
+        refuses = Refused.entries.toSet()
+        val tapped = tapped()
+        val _ = run(asked = tapped)
+        val paid = shownUnfinished.toList()
+
+        val _ = run(asked = tapped)
+
+        (asked to shownUnfinished) shouldBe (emptyList<String>() to paid)
+        paid.size shouldBe 1
+    }
+
+    // Deleted while it waits for Retry on what it lacks, a page is paid for anew only by a tap made since
+    private suspend fun TestScope.deletedWaiting(asks: List<String>) {
+        val tapped = tapped()
+        val _ = run(asked = tapped)
+        asked shouldBe asks
+        val _ = storage.forget(listOf(chapter)) {}
+
+        val left = run(asked = tapped)
+        assertSoftly {
+            (left as? PartResult.Partial)?.reason shouldBe Reason.NOT_ASKED
+            (asked + shown + shownUnfinished) shouldBe emptyList()
+        }
+
+        online = true
+        shorten = { TranslationResult.Success(listOf(it.take(3))) }
+        tapped.ask(7)
+        (run(asked = tapped) is PartResult.Whole) shouldBe true
+        asked shouldBe asks
+        (run(asked = tapped) is PartResult.Whole) shouldBe true
+        asked shouldBe emptyList()
+    }
+
+    @Test
+    fun `a page deleted with a bubble still unread is paid for again only by another tap`() = runTest {
+        deletedWaiting(listOf("page", "again 1", "again 2"))
+    }
+
+    @Test
+    fun `a page deleted with a line left cramped is paid for again only by another tap`() = runTest {
+        answersCramped(LONG)
+        shorten = failing(ErrorCode.NETWORK_ERROR)
+        deletedWaiting(listOf("page", LONG))
+    }
+
+    // Two pages alike in two batches, as a strip's band is read again in the next one: one run pays for a question once,
+    // whatever came of it, and Retry, a run of its own, asks again
+    @Test
+    fun `a question left unanswered is paid for once a run, whichever batch asks it`() = runTest {
+        restubDefaultDispatcher()
+        shownShortPage()
+        cropAnswer = "{"
+        val spec = ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp())
+        val plan = MangaPageTranslator.Plan.Run(
+            chapter, "ja", "en", "Engine", "", "decision", spec, reader = engine, readKey = "engine",
+        )
+        val translator = translator(PaidRequests())
+        val gate = SpendGate({ true }) { true }
+        suspend fun runs() {
+            val subject = translator.subject(plan, flowOf(part), 2, SourceHold {}, { _, _ -> }, {}) as MangaSubject
+            repeat(2) { i ->
+                val read = subject.read(listOf(MangaPart(i, "k$i", "r$i", WIDTH, HEIGHT) { image }), gate).single()
+                (read as PartRead.Ok).read.regions.map { it.lettering } shouldBe listOf("One", "")
+            }
+        }
+
+        runs()
+        asked shouldBe listOf("page", "again 1")
+        runs()
+        asked shouldBe listOf("page", "again 1", "again 1")
+    }
+
+    // The folder full, nothing is kept, but what was paid for is seen while the reader is open; its answers are in the
+    // database, so Retry pays for none of them again
+    private suspend fun TestScope.shownThoughRefused(refused: Set<Refused>, unanswered: List<String>) {
+        online = unanswered.isEmpty()
+        refuses = refused
+        val result = run()
+        assertSoftly {
+            result shouldBe PartResult.Failed(ErrorCode.STORAGE_FAILED)
+            failures shouldBe listOf(ErrorCode.STORAGE_FAILED)
+            (shownUnfinished.size to shown.size) shouldBe (1 to 0)
+            held() shouldBe null
+            isFinished() shouldBe false
+        }
+
+        val _ = run(mayPay = false)
+        asked shouldBe emptyList()
+        isFinished() shouldBe false
+
+        refuses = emptySet()
+        online = true
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldBe unanswered
+        isFinished() shouldBe true
+    }
+
+    @Test
+    fun `a finished page the folder cannot take is shown, and Retry asks a charging engine nothing`() = runTest {
+        shownThoughRefused(setOf(Refused.PAGE), emptyList())
+    }
+
+    @Test
+    fun `a finished page the folder cannot take is shown, and Retry asks a free engine nothing`() = runTest {
+        charges = false
+        shownThoughRefused(setOf(Refused.PAGE), emptyList())
+    }
+
+    @Test
+    fun `a finished page a full folder can take no file of is shown, and Retry asks nothing`() = runTest {
+        shownThoughRefused(Refused.entries.toSet(), emptyList())
+    }
+
+    @Test
+    fun `a first reading the folder cannot take is shown, and Retry asks a charging engine the rest`() = runTest {
+        shownThoughRefused(Refused.entries.toSet(), listOf("again 2"))
+    }
+
+    @Test
+    fun `a first reading the folder cannot take is shown, and Retry asks a free engine the rest`() = runTest {
+        charges = false
+        shownThoughRefused(Refused.entries.toSet(), listOf("again 2"))
+    }
+
+    private suspend fun TestScope.shownToBoth(network: Boolean, refused: Set<Refused>) {
+        online = network
+        refuses = refused
+        val joined = mutableListOf<List<Byte>>()
+
+        val _ = run(joined = joined)
+
+        asked shouldBe listOf("page", "again 1", "again 2")
+        joined shouldBe shown + shownUnfinished
+        joined.size shouldBe 1
+    }
+
+    @Test
+    fun `a reader that joins a page being read is shown it cut off`() = runTest {
+        shownToBoth(network = false, refused = emptySet())
+    }
+
+    @Test
+    fun `a reader that joins a page being read is shown it cut off though the folder cannot take it`() = runTest {
+        shownToBoth(network = false, refused = Refused.entries.toSet())
+    }
+
+    @Test
+    fun `a reader that joins a page being read is shown it whole though the folder cannot take it`() = runTest {
+        shownToBoth(network = true, refused = Refused.entries.toSet())
+    }
+
+    // Read on the phone and translated by a text engine, whose job says what it left
+    @Test
+    fun `a page the text engine answered in part is lettered with that, recorded only once whole`() = runTest {
+        restubDefaultDispatcher()
+        val spec = ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp())
+        val plan = MangaPageTranslator.Plan.Run(chapter, "ja", "en", "Engine", "", "decision", spec)
+        val regions = listOf("あいう", "かきく").map { PageRegion(PageBox(0f, 0f, 1f, 1f), it, "", letterBox = null) }
+        val both = mapOf("あいう" to "One", "かきく" to "Two")
+        val one = both - "かきく"
+        val full = ErrorCode.STORAGE_FAILED
+        val cases = mapOf(
+            PartResult.Partial(one, Reason.INCOMPLETE) to Triple(listOf("One", ""), null, false),
+            PartResult.Partial(one, Reason.ENGINE_FAILED, ErrorCode.RATE_LIMITED) to
+                Triple(listOf("One", ""), ErrorCode.RATE_LIMITED, false),
+            PartResult.Partial(one, Reason.ENGINE_FAILED, full) to Triple(listOf("One", ""), full, false),
+            PartResult.Partial(both, Reason.ENGINE_FAILED, full) to Triple(listOf("One", "Two"), full, true),
+            PartResult.Partial(one, Reason.STOPPED) to Triple(null, null, false),
+        )
+        cases.entries.forEachIndexed { i, (result, expected) ->
+            lettered.clear()
+            val page = MangaPart(i, "k$i", "r$i", WIDTH, HEIGHT) { image }
+            val subject = translator(PaidRequests())
+                .subject(plan, flowOf(page), 1, SourceHold {}, { _, _ -> }, {}) as MangaSubject
+            val read = PageRead(regions, BooleanArray(WIDTH * HEIGHT))
+            val gate = SpendGate({ true }) { true }
+
+            val applied = subject.apply(listOf(Answered(page, read, result)), gate).single()
+
+            withClue(result) {
+                Triple(lettered.singleOrNull(), applied.error, subject.isRecorded(page)) shouldBe expected
+                (applied is PartResult.Whole) shouldBe false
+            }
+        }
+    }
+
+    // A page read whole in one reply, its bubbles answered with [lines], each too cramped
+    private fun answersCramped(vararg lines: String) {
+        pageAnswer = pageAnswer.replace("あ", "か")
+        listOf("One", "Two").zip(lines).forEach { (short, line) -> pageAnswer = pageAnswer.replace(short, line) }
+        cramped = lines.toList()
+    }
+
+    private fun failing(code: ErrorCode): (String) -> TranslationResult = { TranslationResult.Error("no", code) }
+
+    private val leavesOut: (String) -> TranslationResult = { TranslationResult.Success(listOf(null)) }
+
+    // Paid for whole but for one line too small to read: shown, and Retry pays for that line alone
+    private suspend fun TestScope.shownCramped(answer: (String) -> TranslationResult, code: ErrorCode) {
+        answersCramped(LONG)
+        val shortens = shorten
+        shorten = answer
+
+        run() shouldBe PartResult.Failed(code)
+        assertSoftly {
+            failures shouldBe listOf(code)
+            asked shouldBe listOf("page", LONG)
+            lettered shouldBe listOf(listOf(LONG, "Two"))
+            (shown.size to shownUnfinished.size) shouldBe (0 to 1)
+            held() shouldBe shownUnfinished.single()
+            isFinished() shouldBe false
+        }
+
+        shorten = shortens
+        (run() is PartResult.Whole) shouldBe true
+        assertSoftly {
+            asked shouldBe listOf(LONG)
+            shown.size shouldBe 1
+            held() shouldBe null
+            isFinished() shouldBe true
+        }
+    }
+
+    @Test
+    fun `a page whose shorter line the network cut off is shown, and Retry asks that line alone`() = runTest {
+        shownCramped(failing(ErrorCode.NETWORK_ERROR), ErrorCode.NETWORK_ERROR)
+    }
+
+    @Test
+    fun `a page whose shorter line met a limit is shown, and Retry asks that line alone`() = runTest {
+        shownCramped(failing(ErrorCode.RATE_LIMITED), ErrorCode.RATE_LIMITED)
+    }
+
+    @Test
+    fun `a page whose shorter line was left out is shown, and Retry asks that line alone`() = runTest {
+        shownCramped(leavesOut, ErrorCode.BAD_ANSWER)
+    }
+
+    @Test
+    fun `a page whose shorter line failed unexpectedly is shown, and Retry asks that line alone`() = runTest {
+        shownCramped({ error("broken") }, ErrorCode.UNKNOWN)
+    }
+
+    // Nothing the page before left is there to show, so what is shown is the page drawn now
+    @Test
+    fun `a page nobody agreed to pay a shorter line for is shown, and nothing is sent`() = runTest {
+        answersCramped(LONG)
+        val shortens = shorten
+        shorten = failing(ErrorCode.NETWORK_ERROR)
+        val _ = run()
+        root.root.walk().filter { it.extension == "webp" }.toList().forEach { it.delete() }
+
+        val unasked = run(mayPay = false)
+
+        assertSoftly {
+            (unasked as? PartResult.Partial)?.reason shouldBe Reason.NOT_ASKED
+            asked shouldBe emptyList()
+            failures shouldBe emptyList()
+            (shown.size to shownUnfinished.size) shouldBe (0 to 1)
+            isFinished() shouldBe false
+        }
+
+        shorten = shortens
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldBe listOf(LONG)
+    }
+
+    // An engine that replies and never shortens the line is paid for it twice at most: the page is then whole with the
+    // line as it is. One that cannot be reached said nothing about the line, so it stays asked for
+    @Test
+    fun `a page whose line the engine never shortens is whole once it has replied so twice`() = runTest {
+        val tooLong: (String) -> TranslationResult = { TranslationResult.Success(listOf("$it, and longer")) }
+        val cases = listOf(
+            Triple("still too long", tooLong, 1),
+            Triple("left out", leavesOut, 2),
+            Triple("garbled", failing(ErrorCode.BAD_ANSWER), 2),
+            Triple("declined", failing(ErrorCode.DECLINED), 2),
+            Triple("no network", failing(ErrorCode.NETWORK_ERROR), null),
+        )
+        val before = pageAnswer
+        cases.forEachIndexed { i, (case, answer, paid) ->
+            pageAnswer = before
+            answersCramped("$LONG $i")
+            shorten = answer
+            val _ = storage.forget(listOf(chapter)) {}
+            val asks = mutableListOf<Int>()
+
+            val whole = List(4) {
+                (run() is PartResult.Whole).also { asks += asked.count { it.startsWith(LONG) } }
+            }
+
+            withClue(case) {
+                whole shouldBe List(4) { paid != null && it + 1 >= paid }
+                asks shouldBe List(4) { if (paid == null || it < paid) 1 else 0 }
+            }
+        }
+    }
+
+    // One run, two batches: a line the engine refused for the first is not paid for again for the second
+    @Test
+    fun `a line refused for one page is not asked again in the run for another, only on Retry`() = runTest {
+        restubDefaultDispatcher()
+        cramped = listOf(LONG)
+        shorten = leavesOut
+        val spec = ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp())
+        val plan = MangaPageTranslator.Plan.Run(chapter, "ja", "en", "Engine", "", "decision", spec)
+        val translator = translator(PaidRequests())
+        suspend fun runs() = translator.subject(plan, flowOf(part), 2, SourceHold {}, { _, _ -> }, {}).let { subject ->
+            List(2) { i ->
+                val region = PageRegion(PageBox(0f, 0f, 1f, 1f), "あいう$i", "", letterBox = null)
+                val page = Answered(
+                    MangaPart(i, "k$i", "r$i", WIDTH, HEIGHT) { image },
+                    PageRead(listOf(region), BooleanArray(WIDTH * HEIGHT)),
+                    PartResult.Whole(mapOf("あいう$i" to LONG), "Engine"),
+                )
+                (subject as MangaSubject).apply(listOf(page), SpendGate({ true }) { true }).single().error
+            }
+        }
+
+        runs() shouldBe List(2) { ErrorCode.BAD_ANSWER }
+        asked shouldBe listOf(LONG)
+        val _ = runs()
+        asked shouldBe listOf(LONG, LONG)
+    }
+
+    // One line a request: a line the garbled first reply kept from being sent was never refused by the engine
+    @Test
+    fun `a line never sent is still asked for once the engine gave up on another`() = runTest {
+        answersCramped(LONG, "Longer still")
+        shorten = { if (it == LONG) failing(ErrorCode.BAD_ANSWER)(it) else TranslationResult.Success(listOf("Short")) }
+
+        val runs = List(3) { (run() is PartResult.Whole) to asked.filter { it != "page" } }
+
+        runs shouldBe listOf(false to listOf(LONG), true to listOf("Longer still", LONG), true to emptyList())
+    }
+
+    @Test
+    fun `a page held whole before Translate again stays over one with a line left cramped`() = runTest {
+        online = true
+        val _ = run()
+        val whole = shown.single()
+        val _ = storage.renew(listOf(chapter), "en") {}
+        answersCramped(LONG)
+        shorten = failing(ErrorCode.NETWORK_ERROR)
+
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+
+        assertSoftly {
+            shownUnfinished shouldBe listOf(whole)
+            held() shouldBe whole
+            root.root.walk().filter { it.isFile && it.extension == "webp" }.count() shouldBe 1
+        }
+    }
+
+    // Both drawn in one draw, their lines asked at once
+    @Test
+    fun `a line left cramped holds back only the page it is on`() = runTest {
+        restubDefaultDispatcher()
+        cramped = listOf(LONG)
+        shorten = leavesOut
+        val spec = ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp())
+        val plan = MangaPageTranslator.Plan.Run(chapter, "ja", "en", "Engine", "", "decision", spec)
+        val subject = translator(PaidRequests()).subject(plan, flowOf(part), 1, SourceHold {}, { _, _ -> }, {})
+        val pages = listOf(LONG, "Short").mapIndexed { i, line ->
+            val region = PageRegion(PageBox(0f, 0f, 1f, 1f), "あいう$i", "", letterBox = null)
+            Answered(
+                MangaPart(i, "k$i", "r$i", WIDTH, HEIGHT) { image },
+                PageRead(listOf(region), BooleanArray(WIDTH * HEIGHT)),
+                PartResult.Whole(mapOf("あいう$i" to line), "Engine"),
+            )
+        }
+
+        val applied = (subject as MangaSubject).apply(pages, SpendGate({ true }) { true })
+
+        applied.map { it is PartResult.Whole } shouldBe listOf(false, true)
+    }
+
+    // The phone full as the engine answers the first line
+    private suspend fun TestScope.shortenedWithNoRoom(whole: Boolean, asks: List<String>, retried: List<String>) {
+        shorten = {
+            cache.full = !online
+            TranslationResult.Success(listOf(it.take(3)))
+        }
+
+        run().error shouldBe ErrorCode.STORAGE_FAILED
+        asked shouldBe listOf("page") + asks
+        (shown.size to shownUnfinished.size) shouldBe if (whole) 1 to 0 else 0 to 1
+
+        cache.full = false
+        online = true
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldBe retried
+    }
+
+    @Test
+    fun `a page whose shorter line could not be stored is kept with it, and Retry asks nothing`() = runTest {
+        answersCramped(LONG)
+        shortenedWithNoRoom(whole = true, asks = cramped, retried = emptyList())
+    }
+
+    @Test
+    fun `a page a shorter line went unasked for is shown, and Retry asks its lines alone`() = runTest {
+        answersCramped(LONG, "Longer still")
+        shortenedWithNoRoom(whole = false, asks = cramped.take(1), retried = cramped)
+    }
+
+    // Whether [page] is drawn from its record rather than read again
+    private suspend fun MangaSubject.isRecorded(page: MangaPart) =
+        (
+            (
+                read(
+                    listOf(page),
+                    SpendGate({
+                        true
+                    }, keptOnly = true) { true },
+                ).single() as? PartRead.Ok
+                )?.read?.recorded
+            ) ==
+            true
+
+    // The reply in hand serves its page, and nothing after it is asked, as nothing could keep that either. What the folder
+    // takes is not asked for again; what nothing kept is
+    private suspend fun TestScope.fullDatabase(first: List<String>, retried: List<String>) {
+        cache.full = true
+
+        val result = run()
+        assertSoftly {
+            result.error shouldBe ErrorCode.STORAGE_FAILED
+            failures shouldBe listOf(ErrorCode.STORAGE_FAILED)
+            asked shouldBe first
+            (shown.size to shownUnfinished.size) shouldBe (0 to 1)
+            lettered.size shouldBe 1
+            isFinished() shouldBe false
+        }
+
+        cache.full = false
+        online = true
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldBe retried
+        isFinished() shouldBe true
+    }
+
+    @Test
+    fun `a page read with the database full is shown from its one reply, which nothing kept`() = runTest {
+        pageAnswer = pageAnswer.replace("あ", "か").replace("Two", "")
+        fullDatabase(listOf("page"), listOf("page", "again 1"))
+    }
+
+    @Test
+    fun `a page whose one reply reads it whole is recorded with the database full, and Retry asks nothing`() = runTest {
+        pageAnswer = pageAnswer.replace("あ", "か")
+        fullDatabase(listOf("page"), emptyList())
+    }
+
+    @Test
+    fun `a page read with the database full asks no shorter line, which Retry asks alone`() = runTest {
+        answersCramped(LONG)
+        fullDatabase(listOf("page"), cramped)
+    }
+
+    // As after a rate limit, what a check never read again keeps its first reading, which is paid for
+    @Test
+    fun `a page still to be checked is kept from its first reading with the database full`() = runTest {
+        fullDatabase(listOf("page"), emptyList())
+    }
+
+    // Whether a page read whole is held from before cannot be told, and no page paid for is hidden for that
+    @Test
+    fun `a first reading is shown though the folder went away while it was read`() = runTest {
+        onAsk = {
+            unreadable = true
+            refuses = Refused.entries.toSet()
+        }
+
+        run() shouldBe PartResult.Failed(ErrorCode.STORAGE_FAILED)
+
+        shownUnfinished.size shouldBe 1
+    }
+
+    // It is worth more than the page from before Translate again, which stays the one kept
+    @Test
+    fun `a page read whole the folder cannot take is shown over the one held before Translate again`() = runTest {
+        online = true
+        val _ = run()
+        val before = shown.single()
+        val _ = storage.renew(listOf(chapter), "en") {}
+        refuses = Refused.entries.toSet()
+
+        run() shouldBe PartResult.Failed(ErrorCode.STORAGE_FAILED)
+
+        // The one held, then the one read now
+        shownUnfinished.size shouldBe 2
+        held() shouldBe before
+    }
+
+    // Kept as a page left as it was, it would show its original for good and hide why
+    @Test
+    fun `a cut off page with nothing read on it is neither shown nor kept, and says why`() = runTest {
+        pageAnswer = """{"boxes": [{"n": 1, "kind": "speech", "text": "", "translation": ""}]}"""
+        cutCrop = "again 1"
+
+        val result = run()
+
+        result shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+        (shownUnfinished to held()) shouldBe (emptyList<List<Byte>>() to null)
+    }
+
+    // Deleted while its last question was out, the one cut off, it must not come back
+    @Test
+    fun `a page cut off after its translation was deleted is neither shown nor kept`() = runTest {
+        onAsk = { if (crops.size == 2) storage.forget(listOf(chapter)) {} }
+
+        val result = run()
+
+        (result as PartResult.Partial).reason shouldBe Reason.SETTINGS_CHANGED
+        (shownUnfinished to held()) shouldBe (emptyList<List<Byte>>() to null)
+    }
+
+    private companion object {
+        const val LONG = "Far too long"
+        const val WIDTH = 400
+        const val HEIGHT = 560
+        val FOUND = Detection(
+            BooleanArray(WIDTH * HEIGHT),
+            listOf(Box(60, 100, 90, 260), Box(300, 300, 330, 460)),
+            listOf(Box(30, 70, 120, 290), Box(270, 270, 360, 490)),
+        )
+    }
+}

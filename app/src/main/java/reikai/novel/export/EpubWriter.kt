@@ -61,7 +61,8 @@ data class ExportPicture(val bytes: ByteArray, val mime: String)
  * Writes an EPUB 3 with an EPUB 2 table of contents beside it, so older readers find the chapters too.
  * Each chapter becomes well-formed XHTML: pictures carried as `data:` or local book addresses become files
  * of their own (one per distinct picture), web pictures and other web media are dropped since a book on disk
- * cannot fetch them, and nothing that runs is kept. [includePictures] false drops every picture.
+ * cannot fetch them, SVG ones since they can hold an address or a script, and nothing that runs is kept.
+ * [includePictures] false drops every picture.
  * Design: docs/dev/subsystems/local-novels.md.
  */
 class EpubWriter(private val includePictures: Boolean = true) {
@@ -108,7 +109,7 @@ class EpubWriter(private val includePictures: Boolean = true) {
         pictures: MutableMap<String, Pair<String, String>>,
         writePicture: (path: String, picture: ExportPicture) -> Unit,
     ): String {
-        // The reader's own prune drops what runs; inline styles stay, since they are the book's formatting.
+        // The reader's own prune first, which knows what hides text and what runs; [keepBookMarkup] judges the rest
         val safe = NovelHtmlUtils.sanitizeForRender(
             text.html,
             RenderTarget.WEB_VIEW,
@@ -117,10 +118,6 @@ class EpubWriter(private val includePictures: Boolean = true) {
             blockMedia = false,
         )
         val body = Jsoup.parseBodyFragment(safe).body()
-        // What a book needs gone beyond that: controls with nothing to drive them, styling the book's own
-        // sheet replaces, and prefixed attributes, whose undeclared namespace makes the XHTML invalid. A
-        // control can be a jump's target, so its id stays.
-        body.select("input, button, style, link").forEach { it.keepingId().remove() }
         // A jump to a place in this chapter still works in the book, found as both readers find it; a target
         // named by `name` or xml:id gets the id a book's reader looks for. Any other relative link pointed at
         // the source's site and leads nowhere here, so it keeps only its text.
@@ -139,11 +136,7 @@ class EpubWriter(private val includePictures: Boolean = true) {
             false
         }
         dropped.forEach { it.keepingId().unwrap() }
-        for (element in body.getAllElements()) {
-            element.attributes().asList()
-                .filter { it.key == "contenteditable" || ':' in it.key }
-                .forEach { element.removeAttr(it.key) }
-        }
+        keepBookMarkup(body)
         for (img in body.select("img")) {
             val src = img.attr("src")
             val picture = if (includePictures) {
@@ -164,21 +157,6 @@ class EpubWriter(private val includePictures: Boolean = true) {
             img.attributes().asList().map { it.key }.filter { it != "alt" }.forEach(img::removeAttr)
             img.attr("src", "../$path").attr("alt", img.attr("alt"))
         }
-        // Nor any other address a reader would load as the page opens, which would tell the site it was opened.
-        for (element in body.getAllElements()) {
-            LOADED_ADDRESSES.filter { webAddressIn(element.attr(it), it == "srcset") }.forEach(element::removeAttr)
-            if (element.hasAttr("style")) {
-                element.attr(
-                    "style",
-                    CSS_URL.replace(element.attr("style")) {
-                        if (webAddressIn(it.groupValues[2])) "none" else it.value
-                    },
-                )
-            }
-        }
-        body.select("source, track").filter { !it.hasAttr("src") && !it.hasAttr("srcset") }
-            .forEach { it.keepingId().remove() }
-
         val document = Document.createShell("")
         document.outputSettings()
             .syntax(Document.OutputSettings.Syntax.xml)
@@ -199,7 +177,7 @@ class EpubWriter(private val includePictures: Boolean = true) {
             section.appendElement("h2").text(text.title)
         }
         section.insertChildren(section.childNodeSize(), body.childNodes().toList())
-        return XML_HEADER + "<!DOCTYPE html>\n" + html.outerHtml()
+        return XML_HEADER + "<!DOCTYPE html>\n" + html.outerHtml().replace(NOT_XML, "")
     }
 
     private fun nav(book: EpubExportBook, files: List<Pair<String, String>>): String {
@@ -351,7 +329,7 @@ $points
          *  regex, since a picture's base64 runs to megabytes. */
         internal fun decodeDataAddress(src: String): ExportPicture? {
             if (!NovelChapterAddress.isDataAddress(src)) return null
-            val marker = src.indexOf(";base64,")
+            val marker = src.indexOf(BASE64_MARKER)
             if (marker < 0) return null
             val declared = src.substring(5, marker).substringBefore(';')
             val data = src.substring(marker + BASE64_MARKER.length)
@@ -371,20 +349,21 @@ $points
             "image/png" -> "png"
             "image/gif" -> "gif"
             "image/webp" -> "webp"
-            "image/svg+xml" -> "svg"
             else -> "jpg"
         }
 
         private fun descriptionHtml(text: String): String = text.trim().split(Regex("""\n\s*\n"""))
             .joinToString("") { paragraph -> "<p>" + escape(paragraph.trim()).replace("\n", "<br/>") + "</p>" }
 
-        private fun escape(text: String): String = NovelHtmlUtils.escapeHtml(text)
+        private fun escape(text: String): String = NovelHtmlUtils.escapeHtml(text.replace(NOT_XML, ""))
 
         private const val BASE64_MARKER = ";base64,"
         private const val FILE_HASH_LENGTH = 12
         private val NOT_ALPHANUMERIC = Regex("""[^\p{L}\p{N}]""")
-        private val PICTURE_TYPES =
-            setOf("image/jpeg", "image/png", "image/gif", "image/webp", "image/svg+xml")
+        private val PICTURE_TYPES = setOf("image/jpeg", "image/png", "image/gif", "image/webp")
+
+        // One such character anywhere, and a reader app refuses the whole file
+        private val NOT_XML = Regex("""[^\t\n\r\x20-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]""")
 
         /** BCP 47's tag for a language nobody stated, rather than guessing English. */
         private const val UNDETERMINED = "und"
@@ -405,22 +384,3 @@ $points
             "h1, h2, h3 { text-align: center; }\n"
     }
 }
-
-/**
- * Whether [value] names an address on the web rather than inline `data:` or one inside the book. A scheme-less
- * `//host` counts, since a reading system served over http resolves it to the web; a [srcset] is a candidate list.
- */
-private fun webAddressIn(value: String, srcset: Boolean = false): Boolean {
-    val addresses = if (srcset) SRCSET_ADDRESS.findAll(value).map { it.groupValues[1] } else sequenceOf(value.trim())
-    return addresses.any { address ->
-        !NovelChapterAddress.isDataAddress(address) && (address.startsWith("//") || SCHEME.containsMatchIn(address))
-    }
-}
-
-private val LOADED_ADDRESSES = listOf("src", "srcset", "poster", "background")
-private val CSS_URL = Regex("""url\(\s*(['"]?)(.*?)\1\s*\)""", RegexOption.IGNORE_CASE)
-private val SRCSET_ADDRESS = Regex("""(?:^|,)\s*(\S+)""")
-private val SCHEME = Regex("^[a-z][a-z0-9+.-]*:", RegexOption.IGNORE_CASE)
-
-/** [this], its id left on an empty span in its place, so a link to it still lands once it is gone. */
-private fun Element.keepingId(): Element = apply { if (id().isNotEmpty()) before(Element("span").attr("id", id())) }

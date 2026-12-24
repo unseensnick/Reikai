@@ -3,6 +3,7 @@ package reikai.data.work
 import android.annotation.SuppressLint
 import androidx.work.ListenableWorker
 import androidx.work.WorkInfo
+import androidx.work.WorkInfo.Companion.STOP_REASON_FOREGROUND_SERVICE_TIMEOUT
 
 /**
  * Whether a run that ended, [stopped] or not, is done with the files it was started on: WorkManager runs one
@@ -15,3 +16,13 @@ fun runIsOver(stopped: Boolean, stopReason: Int): Boolean =
 // (CancelWorkRunnable); @RequiresApi(31) is about the system's own reasons, which this only tells apart.
 @SuppressLint("NewApi")
 fun ListenableWorker.runIsOver(): Boolean = runIsOver(isStopped, stopReason)
+
+/**
+ * Whether the system stopped a run at the daily time limit it gives a foreground service, past which a rerun could
+ * start none. WorkManager names that reason itself on every Android version, where any other stop may come unnamed.
+ */
+fun stoppedAtTimeLimit(stopped: Boolean, stopReason: Int): Boolean =
+    stopped && stopReason == STOP_REASON_FOREGROUND_SERVICE_TIMEOUT
+
+@SuppressLint("NewApi")
+fun ListenableWorker.stoppedAtTimeLimit(): Boolean = stoppedAtTimeLimit(isStopped, stopReason)

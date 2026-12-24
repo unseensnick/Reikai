@@ -441,6 +441,13 @@ class PagePipelineTest {
         PagePipeline.isLeftOut(region, kinds, listOf(Box(0, 0, 400, 400)), 1000, 1000) shouldBe leftOut
     }
 
+    @Test
+    fun `a region left unanswered is left out though its kind is lettered`() {
+        val region = PageRegion(PageBox(0.1f, 0.1f, 0.2f, 0.2f), "", "", letterBox = null, unread = true)
+
+        PagePipeline.isLeftOut(region, RegionKind.entries.toSet(), emptyList(), 1000, 1000) shouldBe true
+    }
+
     @ParameterizedTest(name = "{0}")
     @CsvSource("CAPTION, true", "SPEECH, false", "NONE, false")
     fun `only a region the read answered as a caption is lettered in the caption font`(kind: String, caption: Boolean) {
@@ -453,5 +460,13 @@ class PagePipelineTest {
         )
 
         PagePipeline.eraseRegion(region, leftOut = false).caption shouldBe caption
+    }
+
+    @ParameterizedTest
+    @CsvSource("true", "false")
+    fun `the erase is told which text was left unread`(unread: Boolean) {
+        val region = PageRegion(PageBox(0.1f, 0.1f, 0.2f, 0.2f), "", "", letterBox = null, unread = unread)
+
+        PagePipeline.eraseRegion(region, leftOut = true).unread shouldBe unread
     }
 }

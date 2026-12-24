@@ -510,7 +510,7 @@ class MangaReaderPages(
                 source,
                 // A run a reset or a replan stopped part way lands nothing after it; one a key typed stopped still draws
                 shown = { index, bytes -> if (current()) drawn(index, bytes) },
-                // A page held before Translate again is shown as it was, counted as no page kept
+                // Held before Translate again, lettered from a first reading alone, or not stored: counted as no page kept
                 shownBefore = { index, bytes -> if (current()) showUnkept(index, bytes) },
                 failed = { code -> if (current()) failedPage(id, code, !mayPay) },
             )
@@ -526,7 +526,8 @@ class MangaReaderPages(
         // A page not kept shows why the chapter is short; a folder that cannot tell fails it, as a run would
         suspend fun serveKept(part: MangaPart) {
             val kept = translator.keptPage(plan, part)
-            // Given Translate again, the page it held before is shown until it is drawn anew, still counted as not kept
+            // The page it held before Translate again, or one of a first reading alone, is shown until it is drawn anew,
+            // still counted as not kept
             if (kept == KeptPage.None &&
                 current()
             ) {

@@ -154,11 +154,11 @@ class MangaPageTranslatorTest {
             "true, true, null, fr, local, unreadable",
             "true, true, null, auto, local, ja",
             // A scanlation in the reading language is cleaned only when switched on by hand, by an engine finding
-            // the bubbles, which reads the English already there
+            // the bubbles, which reads the English already there; any other reader is said to be unable to
             "true, true, true, en, engine, en",
             "true, true, null, en, engine, skip",
-            "true, true, true, en, phone, skip",
-            "true, true, true, en, local, skip",
+            "true, true, true, en, phone, unreadable",
+            "true, true, true, en, local, unreadable",
         ],
     )
     fun `a manga chapter is translated by its switch, its language and what reads its pages`(

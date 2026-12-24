@@ -153,7 +153,6 @@ import reikai.novel.export.EpubRun
 import reikai.novel.export.EpubTextMode
 import reikai.novel.export.NovelEpubExportWorker
 import reikai.novel.export.chaptersInRun
-import reikai.novel.export.exportMayPay
 import reikai.novel.install.LnPluginInstaller
 import reikai.novel.install.RunSources
 import reikai.novel.install.unreachable
@@ -194,6 +193,7 @@ import reikai.translate.Billing
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.Payees
 import reikai.translate.TranslationActions
+import reikai.translate.TranslationPlanning
 import reikai.translate.toPicked
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.pluralStringResource
@@ -1761,7 +1761,7 @@ class NovelDetailsViewModel(
     fun exportEpub(target: Uri, includePictures: Boolean, run: EpubRun?, mode: EpubTextMode, agreed: Payees?) {
         dismissDialog()
         val billing = translationActions.billing(StoredType.NOVELS).takeIf { mode != EpubTextMode.ORIGINAL }
-        if (billing != null && !exportMayPay(billing.payees, agreed)) {
+        if (billing != null && !TranslationPlanning.covers(agreed, billing.payees)) {
             viewModelScope.launchIO {
                 val onDevice = downloadedTexts.chaptersOf(novelId, sourceScoped = false).onDisk
                 val count = (run?.let { chaptersInRun(onDevice, it, NovelChapter::id) } ?: onDevice).size

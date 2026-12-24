@@ -3,6 +3,7 @@
 package reikai.translate
 
 import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
@@ -52,9 +53,19 @@ class ConsentTest {
         val consent = mapOf(
             "kept" to Consent.KeptOnly,
             "agreed" to Consent.Agreed { engines },
-            "shared" to Consent.Shared { engines != null },
+            "shared" to Consent.Shared({}) { engines != null },
         ).getValue(kind)
 
         consent.mayPay(engine) shouldBe mayPay
+    }
+
+    // A chapter's name goes to the engine under the reader's own consent, not a shared part's
+    @Test
+    fun `an answer nothing could keep is told to the tap that paid for it`() {
+        val tap = Tap()
+
+        Consent.Agreed(tap) { null }.unstored()
+
+        tap.unstored shouldBe true
     }
 }

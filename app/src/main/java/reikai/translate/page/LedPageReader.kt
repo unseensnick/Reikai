@@ -26,23 +26,39 @@ internal class LedPageReader(
         val h = page.height
         val blocks = TextBlocks.of(page.gray(), found.lines, found.bubbles, w, h)
         val image = RasterPageImage(page)
+        val unread = mutableListOf<PageRegion>()
+        var refused: TranslationFailure? = null
         // A drawing or English the detector took for text reads as nothing, or as no original script
         val texts = blocks.mapNotNull { block ->
             // The prompt answers nothing where the box holds no such text, so a reply that is neither (a refusal, English
-            // or a drawing read out) is not kept and is asked once more, to a free engine, then read as nothing. A block no
-            // reply came back for at all (cut off at the cap) fails the page, so Retry asks it rather than leave it out
+            // or a drawing read out) is not kept and is asked once more, to a free engine, then read as nothing. A block
+            // the engine declined, or gave no reply for at all (cut off at the cap), is left unanswered, so the page
+            // keeps its other text and Retry asks it
             val jpeg = crop(image, block.box).jpeg
             var replied = false
             val read = { reply: String ->
                 replied = true
                 reply.takeIf { it.isBlank() || MissedText.isLettering(it) }
             }
-            val text = engine.readAboutImage(jpeg, PROMPT, read) ?: engine.readAboutImage(jpeg, PROMPT, read)
-            val unread = text == null && !replied
-            if (unread) throw TranslationFailure("No reply came back for a block", ErrorCode.BAD_ANSWER)
-            if (text != null && MissedText.isLettering(text)) block to MissedText.oneLine(text) else null
+            val text = try {
+                (engine.readAboutImage(jpeg, PROMPT, read) ?: engine.readAboutImage(jpeg, PROMPT, read))
+                    ?: if (replied) "" else throw TranslationFailure("No reply for a block", ErrorCode.BAD_ANSWER)
+            } catch (e: TranslationFailure) {
+                if (e.code != ErrorCode.DECLINED && e.code != ErrorCode.BAD_ANSWER) throw e
+                refused = refused ?: e
+                unread += PageRegion(block.box.onPage(w, h), "", "", letterBox = null, unread = true)
+                return@mapNotNull null
+            }
+            if (MissedText.isLettering(text)) block to MissedText.oneLine(text) else null
         }
-        val unchecked = regionsOf(texts, null, image, w, h, found.core)
+        val second = SecondReadings(engine)
+        suspend fun pageOf(doubts: List<(String) -> Int>?, image: PageImage) = PageRead(
+            regionsOf(texts, doubts, second, image, w, h) + unread,
+            found.core,
+            cutOff = second.cutOff,
+            refused = refused,
+        )
+        val unchecked = pageOf(null, image)
         if (!checks || texts.isEmpty()) return Checking.done(unchecked)
         return object : Checking {
             override val read = unchecked
@@ -57,19 +73,18 @@ internal class LedPageReader(
                 }
             }
 
-            override suspend fun checked(raster: Raster) =
-                regionsOf(texts, doubts, RasterPageImage(raster), w, h, unchecked.core)
+            override suspend fun checked(raster: Raster) = pageOf(doubts, RasterPageImage(raster))
         }
     }
 
     private suspend fun regionsOf(
         texts: List<Pair<TextBlock, String>>,
         votes: List<(String) -> Int>?,
+        engine: SecondReadings,
         image: PageImage,
         w: Int,
         h: Int,
-        core: BooleanArray,
-    ): PageRead {
+    ): List<PageRegion> {
         var doubted = 0
         val regions = texts.mapIndexed { i, (block, text) ->
             val doubting = votes?.get(i)?.takeIf { it(text) > 0 }
@@ -80,7 +95,7 @@ internal class LedPageReader(
             PageRegion(block.box.onPage(w, h), original = again ?: text, lettering = "", letterBox = null)
         }
         if (votes != null) ReadingCheck.logged(votes.size, doubted)
-        return PageRead(regions, core)
+        return regions
     }
 
     private fun crop(image: PageImage, box: Box): EncodedImage {

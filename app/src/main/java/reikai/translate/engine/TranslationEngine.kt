@@ -153,6 +153,9 @@ sealed interface TranslationResult {
 
         /** The storage folder could not be read, so what is kept there cannot be told and nothing is paid for again. */
         STORAGE_FAILED,
+
+        /** The chapter opened with no pages to translate. */
+        NO_PAGES,
     }
 }
 
