@@ -5,6 +5,7 @@ import eu.kanade.domain.track.interactor.AddTracks
 import eu.kanade.domain.track.interactor.RefreshTracks
 import eu.kanade.domain.track.interactor.TrackChapter
 import eu.kanade.domain.track.model.toDbTrack
+import eu.kanade.domain.track.model.toDomainTrack
 import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.data.track.BaseTracker
 import eu.kanade.tachiyomi.data.track.DeletableTracker
@@ -316,12 +317,28 @@ class TrackWriteRaceConformanceTest {
         start { refresh(LOW) }
         remove(LOW, alsoFromService = true)
         settle()
-        service.deleted shouldBe false
+        service.deleted shouldBe null
         answer.complete(Unit)
         settle()
 
-        service.deleted shouldBe true
+        service.deleted shouldBe 9L
         progress(LOW) shouldBe null
+    }
+
+    /** MangaBaka answers a merged series with the id it was merged into. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a removal from the service names the entry the refresh before it moved to`(type: Type) = racing(type) {
+        put(LOW, progress = 5.0)
+        val answer = service.holdRefresh()
+        service.movedTo = 12L
+
+        start { refresh(LOW) }
+        remove(LOW, alsoFromService = true)
+        answer.complete(Unit)
+        settle()
+
+        service.deleted shouldBe 12L
     }
 
     @ParameterizedTest
@@ -380,7 +397,8 @@ class TrackWriteRaceConformanceTest {
         val updates = mutableListOf<Double>()
         var refreshes = 0
         var wholeChapters = false
-        var deleted = false
+        var deleted: Long? = null
+        var movedTo: Long? = null
         private var refreshGate: CompletableDeferred<Unit>? = null
         private var updateGate: CompletableDeferred<Unit>? = null
 
@@ -392,7 +410,10 @@ class TrackWriteRaceConformanceTest {
             refreshes++
             val read = progress
             refreshGate.also { refreshGate = null }?.await()
-            return track.apply { last_chapter_read = read }
+            return track.apply {
+                last_chapter_read = read
+                movedTo?.let { remote_id = it }
+            }
         }
 
         suspend fun update(track: DbTrack): DbTrack {
@@ -415,7 +436,7 @@ class TrackWriteRaceConformanceTest {
         override suspend fun refresh(track: DbTrack) = service.refresh(track)
         override suspend fun update(track: DbTrack, didReadChapter: Boolean) = service.update(track)
         override suspend fun delete(track: Track) {
-            service.deleted = true
+            service.deleted = track.remoteId
         }
 
         override suspend fun pushUnread(track: DbTrack, unread: List<NovelChapter>) =
@@ -486,7 +507,10 @@ class TrackWriteRaceConformanceTest {
 
         /** The tracking sheet's removal, from this app alone unless [alsoFromService]. */
         fun remove(entry: Long, alsoFromService: Boolean = false) {
-            val port = mockk<EntryTrackPort> { coEvery { unbindInGroup(any()) } answers { forget(entry) } }
+            val port = mockk<EntryTrackPort> {
+                every { tracks() } answers { flowOf(listOfNotNull(row(entry)?.toDomainTrack(idRequired = false))) }
+                coEvery { unbindInGroup(any()) } answers { forget(entry) }
+            }
             port.removeTrack(RemoteFirstRemoval(context, scope), tracker, sheetRow(entry), alsoFromService)
         }
 

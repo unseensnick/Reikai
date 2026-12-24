@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.track.DeletableTracker
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.GetEntryCustomInfo
@@ -61,7 +62,11 @@ fun EntryTrackPort.removeTrack(removal: RemoteFirstRemoval, tracker: Tracker, tr
     removal.launch(
         name = tracker.name,
         alsoRemote = alsoFromService,
-        remote = { (tracker as DeletableTracker).delete(track) },
+        // The row as stored once it has its turn: a refresh can give it another remote id
+        remote = {
+            val stored = tracks().first().firstOrNull { it.trackerId == tracker.id } ?: track
+            (tracker as DeletableTracker).delete(stored)
+        },
         local = { unbindInGroup(tracker.id) },
         // After any write of the row under way, which would bind the tracker again or put the entry back on its list
         within = { steps -> TrackRowLock.around(track.toDbTrack(), steps) },
