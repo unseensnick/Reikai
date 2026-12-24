@@ -1,11 +1,13 @@
 package reikai.translate.page.model
 
+import com.sun.net.httpserver.HttpServer
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import okhttp3.Cache
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -20,7 +22,9 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import java.io.File
 import java.io.IOException
+import java.net.InetSocketAddress
 import java.security.MessageDigest
+import kotlin.time.Duration.Companion.seconds
 
 class ModelDownloaderTest {
 
@@ -81,6 +85,30 @@ class ModelDownloaderTest {
 
         fetched shouldBe false
         dir.list().orEmpty().toList() shouldBe listOf("next.onnx")
+    }
+
+    // The shared client's cache holds 5 MiB, so one model written to it drops every other answer kept there
+    @Test
+    fun `a model is not also written to the client's HTTP cache`() = runTest {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { exchange ->
+                exchange.sendResponseHeaders(200, content.size.toLong())
+                exchange.responseBody.use { it.write(content) }
+            }
+            start()
+        }
+        val cache = Cache(File(dir, "http"), 1L shl 20)
+        val cached = OkHttpClient.Builder().cache(cache).callTimeout(10.seconds).build()
+        val served = model.copy(host = "http://127.0.0.1:${server.address.port}")
+
+        val fetched = try {
+            ModelDownloader({ cached }, File(dir, "models")).fetch(listOf(served))
+        } finally {
+            server.stop(0)
+        }
+
+        (fetched to cache.writeSuccessCount()) shouldBe (true to 0)
+        cache.close()
     }
 
     @Test
@@ -168,8 +196,9 @@ class ModelDownloaderTest {
         override val bytes: Long,
         override val sha256: String,
         override val fileName: String = "model.onnx",
+        val host: String = "https://example.invalid",
     ) : ModelFile {
-        override val url get() = "https://example.invalid/$fileName"
+        override val url get() = "$host/$fileName"
     }
 
     private fun sha256(bytes: ByteArray) =

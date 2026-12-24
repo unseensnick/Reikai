@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import reikai.translate.mlkit.OnDeviceState
@@ -104,7 +105,8 @@ class ModelDownloader(
         }
 
     private suspend fun download(model: ModelFile, part: File, read: (Int) -> Unit): Boolean {
-        client().newCall(Request.Builder().url(model.url).build()).execute().use { response ->
+        val request = Request.Builder().url(model.url).cacheControl(NO_STORE).build()
+        client().newCall(request).execute().use { response ->
             if (!response.isSuccessful) return false
             val digest = MessageDigest.getInstance("SHA-256")
             part.outputStream().use { out ->
@@ -131,6 +133,9 @@ class ModelDownloader(
     private companion object {
         const val PART = ".part"
         const val BUFFER = 64 * 1024
+
+        // The shared client's HTTP cache holds 5 MiB, so a model copied into it would push everything else out
+        val NO_STORE = CacheControl.Builder().noStore().build()
     }
 }
 
