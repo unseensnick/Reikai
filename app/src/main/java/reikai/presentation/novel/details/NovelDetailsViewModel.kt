@@ -1787,6 +1787,7 @@ class NovelDetailsViewModel(
                 run,
                 mode,
                 agreed?.joined,
+                pickedSince,
             )
         }
     }

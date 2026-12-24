@@ -95,9 +95,10 @@ class NovelExportRestoreTest {
         asks: String?,
     ) = runTest {
         mockkObject(NovelEpubExportWorker)
-        val started = mutableListOf<String?>()
-        every { NovelEpubExportWorker.start(any(), any(), any(), any(), any(), any(), any(), any()) } answers {
-            started += arg<String?>(7)
+        // Whom it may pay, and when its picker opened, by which a file no book was written in is told
+        val started = mutableListOf<Pair<String?, Long>>()
+        every { NovelEpubExportWorker.start(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            started += arg<String?>(7) to arg<Long>(8)
         }
         val target = mockk<Uri>()
         val asked = NovelReaderViewModelHarness.create(testScheduler).use { harness ->
@@ -116,7 +117,7 @@ class NovelExportRestoreTest {
             model.exportAsk.value
         }
 
-        started shouldBe if (exports) listOf(agreed) else emptyList()
+        started shouldBe if (exports) listOf(agreed to 7L) else emptyList()
         Triple(asked?.billing?.engine, asked?.count, asked?.target) shouldBe
             if (asks == null) Triple(null, null, null) else Triple(asks, 2, target)
     }

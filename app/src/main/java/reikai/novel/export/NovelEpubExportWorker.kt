@@ -46,6 +46,7 @@ import reikai.novel.local.LocalNovelSource
 import reikai.novel.local.epub.EpubBook
 import reikai.novel.network.NovelImageRequests
 import reikai.novel.source.NovelSourceManager
+import reikai.storage.deleteUnwritten
 import reikai.translate.ChapterTranslationService
 import reikai.translate.Consent
 import reikai.translate.ExportRun
@@ -146,6 +147,11 @@ class NovelEpubExportWorker(
             val outcome = runCatchingCancellable { export(novel, target, fileName, writer, run, shownTitle, books) }
                 .onFailure { logcat(LogPriority.ERROR, it) { "Could not export novel ${novel.id}" } }
             if (outcome.getOrDefault(false)) written++ else failed[novel] = outcome.exceptionOrNull()
+        }
+        // The file the picker made for a book that was never written, by the rule a declined export's goes by
+        val pickedSince = inputData.getLong(KEY_PICKED_SINCE, 0)
+        if (written == 0 && !toFolder && pickedSince > 0) {
+            val _ = deleteUnwritten(context, target, pickedSince)
         }
         ExportWork.EPUB.notifyResult(
             context,
@@ -280,11 +286,13 @@ class NovelEpubExportWorker(
         private const val KEY_LAST_ID = "last_id"
         private const val KEY_MODE = "mode"
         private const val KEY_ASKED = "asked"
+        private const val KEY_PICKED_SINCE = "picked_since"
         private const val NO_RUN = -1L
 
         /**
          * Exports [novelIds] to [target]: a file for one novel, a folder ([toFolder]) for several. [run] picks a run of
-         * the chapters on the device, null exporting them all. [asked] is the billing engine the user said yes to.
+         * the chapters on the device, null exporting them all. [asked] is the billing engine the user said yes to, and
+         * [pickedSince] when the picker that made a file [target] opened.
          */
         fun start(
             context: Context,
@@ -295,6 +303,7 @@ class NovelEpubExportWorker(
             run: EpubRun? = null,
             mode: EpubTextMode = EpubTextMode.ORIGINAL,
             asked: String? = null,
+            pickedSince: Long = 0,
         ) {
             val request = OneTimeWorkRequestBuilder<NovelEpubExportWorker>()
                 // An export queued behind another goes foreground only when its turn comes, often from the
@@ -310,6 +319,7 @@ class NovelEpubExportWorker(
                         KEY_LAST_ID to (run?.lastId ?: NO_RUN),
                         KEY_MODE to mode.ordinal,
                         KEY_ASKED to asked,
+                        KEY_PICKED_SINCE to pickedSince,
                     ),
                 )
                 .build()
