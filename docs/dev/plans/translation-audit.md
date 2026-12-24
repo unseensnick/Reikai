@@ -514,10 +514,10 @@ The 244 confirmed findings (110 from the audit, 134 of its 246 unverified lows t
 - [x] NoteLayout writes LetterLine.outline's formula out three times instead of reading it `app/src/main/java/reikai/translate/page/letter/NoteLayout.kt:94` (fixed, 8c6195eadb)
 - [ ] Translation cache restates the shared SQL IN-list chunking kernel with its own 10,000 limit `data/src/main/java/reikai/data/translate/TranslationRepositoriesImpl.kt:32`
 - [x] Each caption region labels the whole page's connected parts twice, so erase cost grows with captions times page area `app/src/main/java/reikai/translate/page/erase/PageErase.kt:941` (fixed, 8c6195eadb)
-- [ ] A user-written prompt or a whole glossary name is deleted by one tap, with no confirm and no undo `app/src/main/java/reikai/presentation/translate/PromptListScreen.kt:135`
+- [x] A user-written prompt or a whole glossary name is deleted by one tap, with no confirm and no undo `app/src/main/java/reikai/presentation/translate/PromptListScreen.kt:135` (fixed, 0be9657d33)
 - [x] Cleaning a scanlation on the default phone reader is a silent no-op: the series is switched on but the reader shows nothing and gives no reason `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:208` (fixed, 8c6195eadb)
 - [x] The reader reads each on-device strip page three times, the archive walk the queue fix removed `app/src/main/java/reikai/presentation/reader/MangaReaderPages.kt:312` (fixed, 821874d4f8)
-- [ ] A restored 'this server charges' flag lands without its private address, switching off the paid-engine ask on this device `app/src/main/java/reikai/domain/translate/TranslationPreferences.kt:170`
+- [x] A restored 'this server charges' flag lands without its private address, switching off the paid-engine ask on this device `app/src/main/java/reikai/domain/translate/TranslationPreferences.kt:170` (fixed, 0be9657d33)
 - [x] A blank line inside one engine answer splits its translated stretch, so half of it has no original `app/src/main/java/reikai/novel/content/NovelHtmlUtils.kt:249` (fixed, 821874d4f8)
 - [x] An open's Idle write lands after the lane is released, so a reload that slips in between is dropped `app/src/main/java/reikai/presentation/reader/NovelReaderViewModel.kt:1372` (fixed, 821874d4f8)
 - [x] Translated manga page bytes are held for every page of up to three chapters, outside the heap accounting `app/src/main/java/reikai/presentation/reader/MangaReaderPages.kt:95` (fixed, 821874d4f8)
@@ -528,7 +528,7 @@ The 244 confirmed findings (110 from the audit, 134 of its 246 unverified lows t
 - [x] Custom HTTP fills placeholders one after another, so chapter text containing {text}, {source} or {target} is rewritten and can break the JSON body `app/src/main/java/reikai/translate/engine/CustomHttpEngine.kt:94` (fixed, c56b65f524)
 - [x] Google free engine sends every text in a batch separately when only one of them contains a line break `app/src/main/java/reikai/translate/engine/GoogleFreeEngine.kt:28` (fixed, c56b65f524)
 - [ ] Lettered page bitmaps are encoded but never recycled, unlike the seam patch path `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:820`
-- [ ] The numbered read's 'outside' list has no size cap, unlike the overlaid read's, and every entry is a paid request `app/src/main/java/reikai/translate/page/PageReader.kt:305`
+- [x] The numbered read's 'outside' list has no size cap, unlike the overlaid read's, and every entry is a paid request `app/src/main/java/reikai/translate/page/PageReader.kt:305` (fixed, 0be9657d33)
 - [x] Orphan comment with no code under it in PageErase `app/src/main/java/reikai/translate/page/erase/PageErase.kt:1051` (fixed, 8c6195eadb)
 - [x] A name whose spellings differ in uses shows as 'all uses' and cannot be saved as all uses `domain/src/main/java/reikai/domain/translate/GlossaryNames.kt:42` (fixed, 821874d4f8)
 - [x] The FOSS stand-in sources compile only in the release workflow, so a mismatch with the ML Kit API first breaks the build at release time `translate-mlkit/build.gradle.kts:17` (fixed, c56b65f524)
@@ -579,7 +579,7 @@ The 244 confirmed findings (110 from the audit, 134 of its 246 unverified lows t
 - [x] Passage and details translation dialogs reuse a page-scoped model, so a reopened dialog first shows the previous answer and a rotation asks the engine again `app/src/main/java/reikai/presentation/translate/DetailsTranslationDialog.kt:185` (fixed, 821874d4f8)
 - [x] Decision points to an open question in translation.md that does not exist `docs/dev/subsystems/manga-page-translation.md:107` (fixed, c56b65f524)
 - [x] Translation's additions to two Mihon build files are not fenced with RK markers `gradle/libs.versions.toml:47` (fixed, c56b65f524)
-- [ ] Clear empties the whole translation queue in one tap, from a top-level button beside Pause `app/src/main/java/reikai/presentation/translate/TranslationQueueSection.kt:303`
+- [x] Clear empties the whole translation queue in one tap, from a top-level button beside Pause `app/src/main/java/reikai/presentation/translate/TranslationQueueSection.kt:303` (fixed, 0be9657d33)
 - [x] An online manga chapter is not translated ahead, though the user guide says chapters ahead are translated in advance `app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt:73` (fixed, 821874d4f8)
 - [ ] A page lettered in a user font is keyed by the font's file name, not by the face actually drawn `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:880`
 - [x] A failed free redraw on a chapter nobody agreed to pay for still shows 'Translation failed', despite b7efbae594 `app/src/main/java/reikai/presentation/reader/MangaReaderPages.kt:370` (fixed, 821874d4f8)
@@ -595,7 +595,7 @@ The 244 confirmed findings (110 from the audit, 134 of its 246 unverified lows t
 - [x] Read aloud speaks a mostly translated INCOMPLETE chapter in the chosen voice, not the translation's language `app/src/main/java/reikai/translate/NovelChapterTranslation.kt:74` (fixed, 821874d4f8)
 - [x] A bubble region the lettering cannot plan is still erased and then dropped without a word, and the page is kept as whole `app/src/main/java/reikai/translate/page/letter/Lettering.kt:74` (fixed, 8c6195eadb)
 - [ ] A record's size and its page's seams depend on the device heap, so a restored folder re-reads after any draw change `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:378`
-- [ ] The atomic queue write never fsyncs the .part file before the rename, despite its doc comparing it to AtomicFile `app/src/main/java/reikai/util/WholeFileWrite.kt:13`
+- [x] The atomic queue write never fsyncs the .part file before the rename, despite its doc comparing it to AtomicFile `app/src/main/java/reikai/util/WholeFileWrite.kt:13` (fixed, 0be9657d33)
 - [x] Paragraphs left as written get a mark and an original identical to the shown text, so bilingual view shows them twice `app/src/main/java/reikai/translate/ChapterTranslationService.kt:276` (fixed, 821874d4f8)
-- [ ] Which learned names survive the 100-name page cap depends on an unordered glossary read `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:934`
+- [x] Which learned names survive the 100-name page cap depends on an unordered glossary read `app/src/main/java/reikai/translate/page/MangaPageTranslator.kt:934` (fixed, 0be9657d33)
 - [x] Every system stop of the translation job pauses the queue, not only the daily time limit `app/src/main/java/reikai/translate/TranslationJob.kt:74` (fixed, 8c6195eadb)
