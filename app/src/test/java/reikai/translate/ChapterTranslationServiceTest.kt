@@ -637,10 +637,14 @@ class ChapterTranslationServiceTest {
         folder.written shouldBe emptyList()
     }
 
-    // Its runs are stopped before the work that fails, so a reader not told would sit on a run that is over
-    @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = ["Delete translation", "Translate again"])
-    fun `a verb that fails part way still has an open reader plan again, and still fails`(verb: String) = runTest {
+    // A delete stops its runs before the work that fails, so a reader not told would sit on a run that is over; a
+    // Translate again that could not be marked stopped none
+    @ParameterizedTest(name = "{0}: planned again {1}")
+    @CsvSource("Delete translation, true", "Translate again, false")
+    fun `a verb that fails has an open reader plan again only where it stopped a run`(
+        verb: String,
+        again: Boolean,
+    ) = runTest {
         val service = service()
         val replans = mutableListOf<Replan>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { service.replans.toList(replans) }
@@ -656,7 +660,7 @@ class ChapterTranslationServiceTest {
         }.exceptionOrNull()
 
         thrown?.message shouldBe "disk"
-        replans shouldBe listOf(Replan.Ended(setOf(ChapterKey(StoredType.NOVELS, chapter.id))))
+        replans shouldBe listOf(Replan.Ended(setOf(ChapterKey(StoredType.NOVELS, chapter.id)))).filter { again }
     }
 
     // A reader replanning on the change writes anew, so the old files must be gone by then

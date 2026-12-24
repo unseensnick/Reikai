@@ -4,10 +4,13 @@ import dev.icerock.moko.resources.StringResource
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.entry.EntryId
@@ -46,5 +49,29 @@ class LibraryTranslationTest {
             Deletion.PARTLY -> listOf(MR.strings.translation_delete_failed)
             Deletion.NOT_SAVED -> listOf(MR.strings.translation_delete_not_saved)
         }
+    }
+
+    // Neither may be left unsaid, nor thrown at the app scope, which crashes a debug build
+    @Test
+    fun `a Translate or a delete that throws is reported as failed`() = runTest {
+        val actions = mockk<TranslationActions> {
+            coEvery { chapters(any(), any()) } throws IllegalStateException("disk")
+            coEvery { deleteAll(any(), any()) } throws IllegalStateException("disk")
+        }
+        val uncaught = mutableListOf<Throwable>()
+        val appScope = CoroutineScope(
+            SupervisorJob() + StandardTestDispatcher(testScheduler) +
+                CoroutineExceptionHandler { _, e -> uncaught += e },
+        )
+        val translation = LibraryTranslation(StoredType.MANGA, actions, appScope) { it }
+        val queued = mutableListOf<Int?>()
+        val said = mutableListOf<StringResource>()
+
+        translation.translate(setOf(EntryId.Manga(1L)), all = false, agreed = null) { queued += it }
+        translation.deleteTranslations(setOf(EntryId.Manga(1L))) { said += it }
+        advanceUntilIdle()
+
+        (queued to said) shouldBe (listOf(null) to listOf(MR.strings.translation_delete_failed))
+        uncaught shouldBe emptyList()
     }
 }

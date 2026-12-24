@@ -104,12 +104,19 @@ class TranslationStorage(
      * same lock. Nothing is deleted, not even a finished mark: the database marks each chapter in [to], one transaction
      * however many, and until it finishes whole into [to] or is deleted its runs count only what it was answered since
      * (by id, [renewal]) and answers any chapter paid for since, so it asks anew for every line and page, while what it
-     * held before stays shown ([previous]) until each new answer replaces it. A restart keeps the mark.
+     * held before stays shown ([previous]) until each new answer replaces it. A restart keeps the mark. Where the mark
+     * cannot be written (a full phone) it throws, and the runs go on.
      */
     suspend fun renew(chapters: List<TranslatedChapter>, to: String, stop: () -> Unit) = writing.withLock {
-        end(chapters.map { it.key })
+        val keys = chapters.map { it.key }
+        val before = keys.associateWith { forgotten[it] }
+        // Ended before the mark is written, or a run would find nothing kept under it and pay for all of it again
+        end(keys)
+        runCatching { cache.renew(chapters.map { it.renewedIn(to) }, System.currentTimeMillis()) }.onFailure { e ->
+            before.forEach { (key, at) -> if (at == null) forgotten -= key else forgotten[key] = at }
+            throw e
+        }
         stop()
-        cache.renew(chapters.map { it.renewedIn(to) }, System.currentTimeMillis())
     }
 
     /**

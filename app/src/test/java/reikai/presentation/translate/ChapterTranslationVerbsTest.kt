@@ -1,8 +1,12 @@
 package reikai.presentation.translate
 
+import android.content.Context
 import androidx.compose.material3.SnackbarHostState
 import io.kotest.matchers.shouldBe
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -16,6 +20,9 @@ import org.junit.jupiter.params.provider.CsvSource
 import reikai.translate.Billing
 import reikai.translate.Deletion
 import reikai.translate.Payees
+import tachiyomi.core.common.i18n.pluralStringResource
+import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.i18n.MR
 
 /**
  * Translate on chosen chapters: an engine that charges asks first however few they are and queues them agreed to the
@@ -131,4 +138,47 @@ class ChapterTranslationVerbsTest {
         (snackbar.currentSnackbarData != null) shouldBe shown
         scope.cancel()
     }
+
+    // The app scope crashes a debug build on a throw it is handed, and none queued is no chapter queued already
+    @ParameterizedTest(name = "{0}: {1}")
+    @CsvSource("one is added, queued", "none is added, already queued", "queuing throws, failed")
+    fun `queuing says it failed rather than that the chapters were queued already`(case: String, says: String) =
+        runTest {
+            mockkStatic("tachiyomi.core.common.i18n.LocalizeKt")
+            every { any<Context>().stringResource(MR.strings.translation_start_failed) } returns "failed"
+            every { any<Context>().stringResource(MR.strings.translation_already_queued) } returns "already queued"
+            every { any<Context>().pluralStringResource(MR.plurals.translation_queued, 1, 1) } returns "queued"
+            val scope = CoroutineScope(coroutineContext + Job())
+            val uncaught = mutableListOf<Throwable>()
+            val appScope = CoroutineScope(
+                SupervisorJob() + StandardTestDispatcher(testScheduler) +
+                    CoroutineExceptionHandler { _, e -> uncaught += e },
+            )
+            val snackbar = SnackbarHostState()
+            val verbs = ChapterTranslationVerbs<Long>(
+                scope,
+                appScope,
+                snackbar,
+                mockk(relaxed = true),
+                clearSelection = {},
+                billing = { null },
+                askAbove = { 0 },
+                queue = { _, _, _ ->
+                    when (case) {
+                        "one is added" -> 1
+                        "none is added" -> 0
+                        else -> error("database or disk is full")
+                    }
+                },
+                forget = { Deletion.WHOLE },
+            )
+
+            verbs.translate(listOf(7L), again = true)
+            advanceUntilIdle()
+
+            snackbar.currentSnackbarData?.visuals?.message shouldBe says
+            uncaught shouldBe emptyList()
+            scope.cancel()
+            unmockkStatic("tachiyomi.core.common.i18n.LocalizeKt")
+        }
 }

@@ -7,6 +7,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.presentation.translate.deleteFailure
+import reikai.presentation.translate.outliving
 import reikai.translate.Payees
 import reikai.translate.TranslationActions
 
@@ -38,20 +39,23 @@ class LibraryTranslation(
 
     /**
      * Queues [entries]' downloaded chapters, or every chapter with [all], agreeing to pay the engine the dialog named
-     * ([agreed], null when none), which alone may charge for them.
+     * ([agreed], null when none), which alone may charge for them. [onQueued] is told how many, null where it failed.
      */
-    fun translate(entries: Set<EntryId>, all: Boolean, agreed: Payees?, onQueued: (Int) -> Unit) {
+    fun translate(entries: Set<EntryId>, all: Boolean, agreed: Payees?, onQueued: (Int?) -> Unit) {
         val ids = members(ownIds(entries))
         appScope.launch {
-            val split = actions.chapters(type, ownIds(entries))
-            val picked = if (all) split.downloaded + split.notDownloaded else split.downloaded
-            onQueued(actions.translate(type, picked, ids, agreed))
+            val added = appScope.outliving {
+                val split = actions.chapters(type, ownIds(entries))
+                val picked = if (all) split.downloaded + split.notDownloaded else split.downloaded
+                actions.translate(type, picked, ids, agreed)
+            }
+            onQueued(added)
         }
     }
 
     /** Deletes every translation [entries]' chapters have, handing [onFailed] what to say when any stays. */
     fun deleteTranslations(entries: Set<EntryId>, onFailed: (StringResource) -> Unit) {
         val ids = members(ownIds(entries))
-        appScope.launch { deleteFailure(actions.deleteAll(type, ids))?.let(onFailed) }
+        appScope.launch { deleteFailure(appScope.outliving { actions.deleteAll(type, ids) })?.let(onFailed) }
     }
 }

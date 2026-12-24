@@ -230,9 +230,8 @@ class GlossaryModel(
     /** The names as text, one a line; empty before the glossary is read. */
     fun export(): String = terms.value?.let(::exportNames).orEmpty()
 
-    fun retranslate() {
-        appScope.launch { actions.retranslate(entry) }
-    }
+    /** Whether every chapter could be set to be translated anew. */
+    suspend fun retranslate(): Boolean = appScope.outliving { actions.retranslate(entry) } != null
 
     private fun write(block: suspend () -> Unit) = inOrder {
         block()

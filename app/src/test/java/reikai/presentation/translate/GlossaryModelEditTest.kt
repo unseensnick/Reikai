@@ -2,6 +2,7 @@ package reikai.presentation.translate
 
 import androidx.lifecycle.viewModelScope
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.character.CharacterRepository
 import reikai.domain.character.CharacterText
 import reikai.domain.character.FakeCharacterRepository
@@ -34,6 +36,7 @@ import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.TranslationActions
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.TranslationPlanning.SelectedEngine
@@ -234,6 +237,16 @@ class GlossaryModelEditTest {
             mapOf("레온" to "Lyon", "레온이" to "Leon")
     }
 
+    @ParameterizedTest(name = "the database full {0}")
+    @ValueSource(booleans = [true, false])
+    fun `Retranslate this series says whether it could be done`(full: Boolean) = runTest {
+        val actions = mockk<TranslationActions> {
+            coEvery { retranslate(EntryId.Manga(1)) } answers { if (full) error("database or disk is full") }
+        }
+
+        model(FakeGlossaryRepository(), this, actions = actions).retranslate() shouldBe !full
+    }
+
     private fun model(
         glossary: GlossaryRepository,
         scope: TestScope,
@@ -241,11 +254,12 @@ class GlossaryModelEditTest {
         preferences: TranslationPreferences = TranslationPreferences(EmittingPreferenceStore()),
         characters: CharacterRepository = FakeCharacterRepository(),
         planning: TranslationPlanning = mockk(relaxed = true),
+        actions: TranslationActions = mockk(relaxed = true),
     ) = GlossaryModel(
         entry,
         glossary,
         mockk(relaxed = true),
-        mockk(relaxed = true),
+        actions,
         preferences,
         planning,
         mockk(relaxed = true),

@@ -7,9 +7,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import dev.icerock.moko.resources.StringResource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import logcat.LogPriority
 import reikai.domain.library.StoredType
 import reikai.domain.merge.MergeScope
 import reikai.translate.Billing
@@ -17,9 +19,11 @@ import reikai.translate.Deletion
 import reikai.translate.Payees
 import reikai.translate.PickedChapter
 import reikai.translate.TranslationActions
+import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 
 /**
@@ -106,8 +110,7 @@ class ChapterTranslationVerbs<C>(
 
     private fun queueNow(chapters: List<C>, again: Boolean, agreed: Payees?, left: Int) {
         scope.launch {
-            var added = 0
-            appScope.launch { added = queue(chapters, again, agreed) }.join()
+            val added = appScope.outliving { queue(chapters, again, agreed) }
             snackbar.showSnackbar(queuedMessage(context, added, left))
         }
     }
@@ -115,9 +118,7 @@ class ChapterTranslationVerbs<C>(
     private fun deleteNow(chapters: List<C>) {
         clearSelection()
         scope.launch {
-            // Failed until the delete says otherwise, so one that throws is reported as one that failed
-            var deletion = Deletion.PARTLY
-            appScope.launch { deletion = forget(chapters) }.join()
+            val deletion = appScope.outliving { forget(chapters) }
             deleteFailure(deletion)?.let { snackbar.showSnackbar(context.stringResource(it)) }
         }
     }
@@ -179,22 +180,35 @@ fun <C> ChapterTranslationDialogs(verbs: ChapterTranslationVerbs<C>) {
     }
 }
 
-/** What a snackbar says of a delete that left something, on a details page and in the library alike; null for none. */
-fun deleteFailure(deletion: Deletion): StringResource? = when (deletion) {
+/**
+ * What [work] came to, run on this scope, the app's, so a closed page does not cut it off; null where it threw (a full
+ * phone), for its caller to say so, since thrown at the app scope it would crash a debug build and be told to nobody.
+ */
+suspend fun <T : Any> CoroutineScope.outliving(work: suspend () -> T): T? = async {
+    runCatchingCancellable { work() }
+        .onFailure { e -> logcat(LogPriority.ERROR, e) { "A translation verb failed" } }
+        .getOrNull()
+}.await()
+
+/**
+ * What a snackbar says of a delete that left something or, where null, threw, on a details page and in the library
+ * alike; null for one that left nothing.
+ */
+fun deleteFailure(deletion: Deletion?): StringResource? = when (deletion) {
     Deletion.WHOLE -> null
-    Deletion.PARTLY -> MR.strings.translation_delete_failed
+    Deletion.PARTLY, null -> MR.strings.translation_delete_failed
     Deletion.NOT_SAVED -> MR.strings.translation_delete_not_saved
 }
 
 /**
- * What a snackbar says once a Translate queued [added] chapters, on a details page and in the library alike, and how
- * many picked were [left] out as not downloaded.
+ * What a snackbar says once a Translate queued [added] chapters, null where it failed, on a details page and in the
+ * library alike, and how many picked were [left] out as not downloaded.
  */
-fun queuedMessage(context: Context, added: Int, left: Int = 0): String = listOfNotNull(
-    if (added == 0) {
-        context.stringResource(MR.strings.translation_already_queued)
-    } else {
-        context.pluralStringResource(MR.plurals.translation_queued, added, added)
+fun queuedMessage(context: Context, added: Int?, left: Int = 0): String = listOfNotNull(
+    when (added) {
+        null -> context.stringResource(MR.strings.translation_start_failed)
+        0 -> context.stringResource(MR.strings.translation_already_queued)
+        else -> context.pluralStringResource(MR.plurals.translation_queued, added, added)
     },
     left.takeIf { it > 0 }?.let { context.pluralStringResource(MR.plurals.translation_not_downloaded, it, it) },
 ).joinToString(". ")

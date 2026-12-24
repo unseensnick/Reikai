@@ -120,7 +120,13 @@ fun GlossaryScreen(entry: EntryId) {
             onMerge = model::merge,
             onImport = model::import,
             onExport = { context.copyToClipboard(label, model.export()) },
-            onRetranslate = model::retranslate,
+            onRetranslate = {
+                scope.launch {
+                    if (!model.retranslate()) {
+                        snackbarHostState.showSnackbar(context.stringResource(MR.strings.translation_start_failed))
+                    }
+                }
+            },
             onClose = navigator::pop,
             proposals = proposals,
             onKeepApart = model::keepApart,

@@ -130,7 +130,9 @@ class ChapterTranslationService(
     suspend fun renew(chapters: List<TranslatedChapter>) {
         if (chapters.isEmpty()) return
         val reach = Reach(chapters)
-        announcing(reach) { storage.renew(chapters, planning.target()) { stop(reach) } }
+        // One that could not be marked stopped no run, so no reader draws its pages again for it
+        storage.renew(chapters, planning.target()) { stop(reach) }
+        announce(reach)
     }
 
     /** Deletes every stored translation; false when a file could not be deleted. */
@@ -182,8 +184,10 @@ class ChapterTranslationService(
     private suspend fun <T> announcing(reach: Reach, change: suspend () -> T): T = try {
         change()
     } finally {
-        ended.emit(reach.chapters.mapTo(HashSet()) { it.key })
+        announce(reach)
     }
+
+    private suspend fun announce(reach: Reach) = ended.emit(reach.chapters.mapTo(HashSet()) { it.key })
 
     /** [series]' own prompt, null for the global one. */
     suspend fun setPrompt(series: EntryId, promptId: String?) {

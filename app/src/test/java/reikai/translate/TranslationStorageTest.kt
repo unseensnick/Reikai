@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
@@ -227,6 +228,49 @@ class TranslationStorageTest {
         (before to storage.session().get(listOf("line", "shared"), chapter, "en")) shouldBe
             (emptyMap<String, String>() to mapOf("line" to "New"))
         (cache.rows to calls) shouldBe (mapOf("line" to "New", "shared" to "Sibling's") to emptyList<String>())
+    }
+
+    // Marked under the runs it ends, never before: one still running would ask again for what is paid for already
+    @ParameterizedTest(name = "the database full {0}")
+    @ValueSource(booleans = [true, false])
+    fun `Translate again that cannot be marked leaves the chapter's run going`(full: Boolean) = runTest {
+        val rows = MemoryTranslationCache()
+        val endedAtMark = mutableListOf<Boolean>()
+        lateinit var storage: TranslationStorage
+        var stamp = 0L
+        val cache = object : TranslationCacheRepository by rows {
+            override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) {
+                endedAtMark += storage.isEnded(chapter, stamp)
+                if (full) error("database or disk is full") else rows.renew(chapters, at)
+            }
+        }
+        storage = TranslationStorage(cache, files, NoPendingCarries)
+        stamp = storage.planStamp()
+        var stopped = false
+
+        val marked = runCatching { storage.renew(listOf(chapter), "en") { stopped = true } }.isSuccess
+
+        listOf(marked, stopped, storage.isEnded(chapter, stamp)) shouldBe listOf(!full, !full, !full)
+        endedAtMark shouldBe listOf(true)
+    }
+
+    // One ended before stays ended, whatever a later Translate again comes to
+    @Test
+    fun `Translate again that cannot be marked leaves a run ended before it ended`() = runTest {
+        val rows = MemoryTranslationCache()
+        var full = false
+        val cache = object : TranslationCacheRepository by rows {
+            override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) =
+                if (full) error("database or disk is full") else rows.renew(chapters, at)
+        }
+        val storage = TranslationStorage(cache, files, NoPendingCarries)
+        val stamp = storage.planStamp()
+        storage.renew(listOf(chapter), "en") {}
+        full = true
+
+        val _ = runCatching { storage.renew(listOf(chapter), "en") {} }
+
+        storage.isEnded(chapter, stamp) shouldBe true
     }
 
     // Never for good: once the chapter is whole again, or deleted, its runs take every answer again, a sibling's too
