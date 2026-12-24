@@ -257,6 +257,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The reader's back arrow now opens the series instead of closing the app when the chapter was opened from a notification (from Mihon).**
 - **Marking the chapter you're reading as read from the reader's chapter list no longer deletes its download when Settings -> Downloads -> After manually marked as read is on.**
 - **Leaving the reader while a page is still scrolling now keeps the place it stopped at, in manga and novels.**
+- **Marking the chapter you're reading as unread from the reader's chapter list now sticks, in manga and novels.** The reader could save its place a moment later and undo it.
 - **Turning onto a manga page that fails to load no longer loses your place.**
 - **Online manga pages no longer sometimes stay unloaded after you jump away and back while they download (from Mihon).** Upstream: mihonapp/mihon#4297.
 - **Long strip with the high quality renderer no longer runs out of memory when many pages are loading or have failed at once.**

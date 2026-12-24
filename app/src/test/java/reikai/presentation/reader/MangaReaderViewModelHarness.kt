@@ -74,6 +74,8 @@ import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.Chapter
+import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.history.interactor.GetNextChapters
 import tachiyomi.domain.history.interactor.UpsertHistory
@@ -107,7 +109,17 @@ class MangaReaderViewModelHarness private constructor(
     }
 
     private val mangas = MangaRepositoryImpl(database)
-    private val chapters = ChapterRepositoryImpl(database)
+
+    /** Runs before a page save's write lands, for a case that holds it on a slow database. */
+    var beforePlaceSave: suspend () -> Unit = {}
+
+    private val chapterStore = ChapterRepositoryImpl(database)
+    private val chapters = object : ChapterRepository by chapterStore {
+        override suspend fun update(chapterUpdate: ChapterUpdate) {
+            beforePlaceSave()
+            chapterStore.update(chapterUpdate)
+        }
+    }
     private val history = HistoryRepositoryImpl(database)
     private val titles = mutableMapOf<Long, String>()
 

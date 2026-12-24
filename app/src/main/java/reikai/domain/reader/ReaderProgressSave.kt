@@ -62,6 +62,11 @@ class ReaderProgressSave<K : Any, V>(
     fun discard() {
         if (held.getAndSet(null) != null) delayed?.cancel()
     }
+
+    /** [discard] when the held position is for a key [predicate] names. */
+    fun discardIf(predicate: (K) -> Boolean) {
+        if (held.get()?.first?.let(predicate) == true) discard()
+    }
 }
 
 /** Long enough to span a quick run of page turns, short enough that a kill rarely loses a position. */

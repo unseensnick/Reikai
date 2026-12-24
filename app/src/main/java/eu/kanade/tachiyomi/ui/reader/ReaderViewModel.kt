@@ -1839,14 +1839,23 @@ class ReaderViewModel(
     /** Set the read state of chapters picked in the chapter dialog. Uses SetReadStatus so tracker
      *  sync + delete-after-read fire like the details "mark as read", not just a raw read-flag write.
      *  The targets are read fresh: SetReadStatus skips a chapter already in the state asked for, and
-     *  the chapters loaded at open do not know what this session has marked since. */
+     *  the chapters loaded at open do not know what this session has marked since. Launched behind the
+     *  progress writes, as the novel mark is: a page save it overtook would store read again. */
     fun setChapterReadStatus(chapters: List<Chapter>, read: Boolean) {
         val ids = groupCopyIds(chapters.mapTo(HashSet()) { it.id })
-        chapterCopies(ids).forEach { copy -> copy.update { it.copy(read = read) } }
-        appScope.launch {
-            val targets = groupChapters().filter { it.id in ids }.ifEmpty { chapters }
-            val open = groupCopyIds(heldChapterIds(state.value))
-            val _ = setReadStatus.await(read, *targets.toTypedArray(), keepDownloaded = open)
+        val copies = chapterCopies(ids)
+        fun markLoaded() = copies.forEach { copy -> copy.update { it.copy(read = read) } }
+        markLoaded()
+        // The page held for a chapter marked unread belongs to the reading the mark takes back
+        if (!read) progressSave.discardIf { it in ids }
+        progressWrites.launch {
+            // Again: a save that was ahead on the lane put its own state back
+            markLoaded()
+            withIOContext {
+                val targets = groupChapters().filter { it.id in ids }.ifEmpty { chapters }
+                val open = groupCopyIds(heldChapterIds(state.value))
+                val _ = setReadStatus.await(read, *targets.toTypedArray(), keepDownloaded = open)
+            }
         }
     }
 

@@ -2,6 +2,7 @@ package reikai.presentation.reader
 
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -14,6 +15,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.renderStoredStitch
+import reikai.domain.reader.ChapterProgress
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 import tachiyomi.domain.chapter.model.Chapter
@@ -50,6 +52,10 @@ class ReaderSheetReadConformanceTest {
         /** The same, with Remove after marked as read on, marking the first's chapters 5 and 6 read: whether the
          *  second source's copy of each lost its download. */
         suspend fun mergedCopyDownloadsRemovedMarkingOpenAndOther(scope: TestScope): List<Boolean>
+
+        /** Rereads a chapter to the middle and marks it unread from the sheet, the place it reached still held
+         *  back, or, [saving], halfway into the database: whether it is stored read, and the place stored. */
+        suspend fun unmarkedRereading(scope: TestScope, saving: Boolean): Pair<Boolean?, Long?>
     }
 
     @BeforeEach
@@ -101,6 +107,19 @@ class ReaderSheetReadConformanceTest {
     fun `marking the open merged chapter read keeps every source's copy of it on disk`(probe: Probe) = runTest {
         probe.mergedCopyDownloadsRemovedMarkingOpenAndOther(this) shouldBe listOf(false, true)
     }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `marking a chapter unread drops the place it was reread to that is not saved yet`(probe: Probe) = runTest {
+        probe.unmarkedRereading(this, saving = false) shouldBe (false to 0L)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `marking a chapter unread while its place is being saved leaves it unread at its start`(probe: Probe) =
+        runTest {
+            probe.unmarkedRereading(this, saving = true) shouldBe (false to 0L)
+        }
 
     companion object {
         @JvmStatic
@@ -203,6 +222,28 @@ class ReaderSheetReadConformanceTest {
                 listOf(SECOND_FIVE in harness.deletedAfterRead, SECOND_SEVEN in harness.deletedAfterRead)
             }
 
+        override suspend fun unmarkedRereading(scope: TestScope, saving: Boolean): Pair<Boolean?, Long?> =
+            MangaReaderViewModelHarness.create().use { harness ->
+                val manga = harness.manga(1L, source = 100L, title = "Series")
+                harness.chapter(10L, manga, 1.0, read = true)
+                harness.open(manga, chapterId = 10L) { model, state ->
+                    val open = state.viewerChapters!!.currChapter
+                    val gate = CompletableDeferred<Unit>()
+                    harness.settle(model) {
+                        if (saving) harness.beforePlaceSave = { gate.await() }
+                        model.onPageSelected(loadedPages(open, 10)[4])
+                        if (saving) model.flushProgress()
+                        model.setChapterReadStatus(listOf(open.chapter), read = false)
+                        // Time for a mark that does not wait for the save to land before it
+                        if (saving) {
+                            val _ = settlesAt(false) { harness.stored(10L).read }
+                        }
+                        gate.complete(Unit)
+                    }
+                    harness.stored(10L).let { it.read to it.lastPageRead.toLong() }
+                }
+            }
+
         /** Two sources carrying chapters 5 to 7, newest first, stitched unit by unit, opened on the first's 5. */
         private suspend fun <T> openMerged(
             preferences: Map<String, Any> = emptyMap(),
@@ -249,6 +290,29 @@ class ReaderSheetReadConformanceTest {
 
     class NovelProbe : Probe {
         override fun toString() = "novel"
+
+        override suspend fun unmarkedRereading(scope: TestScope, saving: Boolean): Pair<Boolean?, Long?> =
+            NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->
+                val novel = harness.novel(harness.source("alpha"))
+                val chapter = harness.chapter(novel, 1.0)
+                harness.markRead(chapter)
+                val model = harness.open(novel, chapter.id)
+                scope.advanceUntilIdle()
+                val gate = CompletableDeferred<Unit>()
+                if (saving) harness.beforePlaceSave = { gate.await() }
+
+                model.rendererLanded(model.window.value.generation)
+                // The first report is where the renderer landed, the second where the reader scrolled to
+                model.reportProgress(chapter.id, ChapterProgress.Percent.ofWhole(30))
+                model.reportProgress(chapter.id, ChapterProgress.Percent.ofWhole(40))
+                if (saving) model.flushProgress()
+                model.setChapterRead(listOf(chapter.id), read = false)
+                scope.advanceUntilIdle()
+                gate.complete(Unit)
+                scope.advanceUntilIdle()
+
+                harness.isRead(chapter) to harness.progressOf(chapter)
+            }
 
         override suspend fun readAfterMarking(scope: TestScope): Boolean? = marking(scope) { model, other, harness ->
             model.setChapterRead(listOf(other.id), read = true)
