@@ -208,7 +208,9 @@ class NovelUpdateWorker(
             ) {
                 val source = sources.get(novel.source)
                     ?: throw installer.failures.value.unreachable(novel.source, context)
-                val newChapters = checkNovel(novel, source, fetchWindow)
+                // As stored now: a detail the source leaves out keeps the stored one, and this row is from the start
+                // of the run
+                val newChapters = checkNovel(novelRepo.getById(novel.id) ?: novel, source, fetchWindow)
                 if (newChapters.isNotEmpty()) {
                     // Queued after the run rather than here, so a merge group's sources cannot each
                     // fetch the same chapter.
