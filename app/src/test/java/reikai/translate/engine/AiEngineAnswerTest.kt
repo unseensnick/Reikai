@@ -200,7 +200,18 @@ class AiEngineAnswerTest {
         NULL_AFTER_A_MERGE(MERGED + (6 to "null"), setOf(1, 2)),
         THE_MERGED_LINE_BROKEN(MERGED + (3 to CURLY), setOf(1, 2)),
         BROKEN_AND_EVERY_ID_GIVEN(OWN + (6 to CURLY), OWN.keys - 6),
-        BROKEN_TOO_AT_THE_LAST_ID(OWN + (6 to CURLY) + (10 to CURLY), OWN.keys - 6 - 10),
+        BROKEN_TOO_AT_THE_LAST_ID(OWN + (6 to CURLY) + (10 to CURLY), setOf(1, 2, 3, 4, 5)),
+        BROKEN_AND_THE_LAST_BLANK(OWN + (6 to CURLY) + (10 to BLANK), OWN.keys - 6 - 10),
+        MERGED_AND_THE_LAST_NULL(MERGED + (10 to "null"), setOf(1, 2)),
+        MERGED_AND_THE_LAST_A_NUMBER(MERGED + (10 to "0"), setOf(1, 2)),
+        MERGED_AND_THE_LAST_BLANK(MERGED + (10 to BLANK), setOf(1, 2)),
+        MERGED_AND_THE_LAST_BROKEN(MERGED + (10 to CURLY), setOf(1, 2)),
+        MERGED_AND_THE_LAST_TWO_PADDED(MERGED_TWICE + (9 to "null") + (10 to BLANK), setOf(1, 2)),
+        ONLY_THE_LAST_NULL(OWN + (10 to "null"), OWN.keys - 10),
+        ONLY_THE_LAST_A_NUMBER(OWN + (10 to "0"), OWN.keys - 10),
+        ONLY_THE_LAST_BLANK(OWN + (10 to BLANK), OWN.keys - 10),
+        ONLY_THE_LAST_BROKEN(OWN + (10 to CURLY), OWN.keys - 10),
+        ONLY_THE_LAST_TWO_PADDED(OWN + (9 to "null") + (10 to BLANK), OWN.keys - 9 - 10),
         BROKEN_AND_ONE_DROPPED_BETWEEN(OWN - 4 + (6 to CURLY), OWN.keys - 4 - 6),
         NULL_AND_THE_LAST_DROPPED(OWN - 10 + (6 to "null"), OWN.keys - 6 - 10),
         ONE_DROPPED_THEN_A_MERGE(
@@ -216,7 +227,25 @@ class AiEngineAnswerTest {
 
         val texts = AiEngine.contractAnswer("""{"translations": {$lines}}""", List(10) { "가나다라" }).texts
 
-        texts.indices.filter { texts[it] != null }.map { it + 1 }.toSet() shouldBe case.read
+        texts.indices.filter { !texts[it].isNullOrBlank() }.map { it + 1 }.toSet() shouldBe case.read
+    }
+
+    // Beside a blank, two lines are too few to tell what the batch's usual length is
+    @Test
+    fun `a blank last answer in a small batch costs no line beside it`() {
+        val answer = """{"translations": {"1": "Aaaaaaaa", "2": "Bbbbbbbb", "3": ""}}"""
+
+        AiEngine.contractAnswer(answer, List(3) { "가나다라" }).texts shouldBe listOf("Aaaaaaaa", "Bbbbbbbb", "")
+    }
+
+    // A blank answer's length says nothing of which unit it fits
+    @Test
+    fun `a blank answer beside a long one does not make it a merge`() {
+        val sent = listOf(4, 4, 4, 20, 4, 4).map { "가".repeat(it) }
+        val lines = listOf(8, 8, 24, 0, 8).map { "x".repeat(it) }
+        val ids = lines.withIndex().joinToString(", ") { (i, text) -> "\"${i + 1}\": \"$text\"" }
+
+        AiEngine.contractAnswer("""{"translations": {$ids}}""", sent).texts shouldBe lines + null
     }
 
     // Valid JSON, though the model took the curly quotes for the strings' own
@@ -288,10 +317,14 @@ class AiEngineAnswerTest {
     private companion object {
         fun line(id: Int) = "\"Line %02d\"".format(id)
         const val CURLY = "\"“Broken”"
+        const val BLANK = "\"\""
         val OWN = (1..10).associateWith(::line)
 
         // 3 and 4 answered as one, and the rest numbered on
         val MERGED = OWN - 10 + (3 to "\"Line 03 Line 04\"") + (4..9).associateWith { line(it + 1) }
+
+        // And 7 and 8 too
+        val MERGED_TWICE = MERGED - 9 + (6 to "\"Line 07 Line 08\"") + (7 to line(9)) + (8 to line(10))
 
         // Five units of four letters, each answered in eight
         val KO = listOf("가나다라", "마바사아", "자차카타", "파하가나", "다라마바")

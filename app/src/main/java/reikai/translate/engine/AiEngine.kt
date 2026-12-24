@@ -601,12 +601,7 @@ Also add "names" to the object: the proper names the strings contain (characters
                     val lost = sent.indices.filter { i ->
                         swallowed[i].isNotEmpty() || (broken != null && read[i] == null && idOf(i) in said)
                     }
-                    withoutMerges(
-                        read.mapIndexed { i, text -> text.takeUnless { i in lost } },
-                        sent,
-                        unsaid = sent.indices.filter { idOf(it) !in said },
-                        lost = lost,
-                    )
+                    withoutMerges(read.mapIndexed { i, text -> text.takeUnless { i in lost } }, sent, lost)
                 }
                 is JsonArray -> translations.takeIf { it.size == sent.size }?.map { it.stringOrNull() }
                 else -> null
@@ -669,43 +664,40 @@ Also add "names" to the object: the proper names the strings contain (characters
         /**
          * [texts] with a merge left unanswered: an answer whose length, at the batch's usual ratio, fits its own unit and
          * the next together better than its own, the next long enough to tell. In place, a missed merge costs one unit
-         * read twice and a wrong call a paid answer, so it must be clear; numbered on (the last ids [unsaid], the
-         * answers after it fitting the unit one further on), a missed merge keeps every later answer one unit off, so
-         * fitting better by [CLEARLY] is enough, and a line [lost] there (given, but not to be read) may be the merge
-         * itself, so nothing after it is kept. Why: translation.md, "Engines".
+         * read twice and a wrong call a paid answer, so it must be clear; numbered on (the last ids left out, or padded
+         * with nothing to read, and the answers after it fitting the unit one further on), a missed merge keeps every
+         * later answer one unit off, so fitting better by [CLEARLY] is enough, and a line [lost] there (given, but not to
+         * be read) may be the merge itself, so nothing after it is kept. Why: translation.md, "Engines".
          */
-        private fun withoutMerges(
-            texts: List<String?>,
-            sent: List<String>,
-            unsaid: List<Int>,
-            lost: List<Int>,
-        ): List<String?> {
+        private fun withoutMerges(texts: List<String?>, sent: List<String>, lost: List<Int>): List<String?> {
             val missing = texts.indices.filter { texts[it] == null }
-            if (missing.isEmpty()) return texts
-            val last = texts.indices.indexOfLast { it !in unsaid }
+            val worded = texts.map { text -> text?.takeUnless { it.isBlank() } }
+            val last = worded.indexOfLast { it != null }
             fun mergedFrom(i: Int, through: Int, clear: Boolean): Boolean {
-                val answer = texts[i] ?: return false
+                val answer = worded[i] ?: return false
                 // A short next unit (うん, ……) changes too little to tell a merge from a long answer
                 if (i + 1 > texts.indices.last || sent[i + 1].length < maxOf(TELLS, sent[i].length / 2)) return false
-                val ratios = texts.indices.filter { it != i && texts[it] != null && sent[it].isNotEmpty() }
-                    .map { texts[it]!!.length.toDouble() / sent[it].length }.sorted()
+                val ratios = texts.indices.filter { it != i && worded[it] != null && sent[it].isNotEmpty() }
+                    .map { worded[it]!!.length.toDouble() / sent[it].length }.sorted()
                 if (ratios.size < 2) return false
                 val ratio = (ratios[(ratios.size - 1) / 2] + ratios[ratios.size / 2]) / 2
                 fun off(text: String, length: Int) = abs(ln(maxOf(text.length, 1) / (ratio * maxOf(length, 1))))
                 var own = off(answer, sent[i].length)
                 var merged = off(answer, sent[i].length + sent[i + 1].length)
                 (i + 1..through).forEach { j ->
-                    texts[j]?.let {
+                    worded[j]?.let {
                         own += off(it, sent[j].length)
                         merged += off(it, sent[j + 1].length)
                     }
                 }
                 return own - merged > CLEARLY && (!clear || 2 * merged < own)
             }
+            // A last line rightly answered blank says nothing of a merge, so there only the lengths do
+            val short = missing.any { it > last }
             val shifted = if (last == texts.lastIndex) {
                 null
             } else {
-                (0..last).firstOrNull { it in lost || mergedFrom(it, last, clear = false) }
+                (0..last).firstOrNull { (short && it in lost) || mergedFrom(it, last, clear = false) }
             }
             return texts.mapIndexed { i, text ->
                 text.takeUnless {
