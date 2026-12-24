@@ -1,5 +1,6 @@
 package eu.kanade.presentation.browse
 
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
@@ -13,6 +14,8 @@ import androidx.compose.material3.TooltipDefaults.rememberTooltipPositionProvide
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.browse.components.BaseSourceItem
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceViewModel.Listing
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -85,6 +88,11 @@ fun SourceLatestButton(style: SourceLatestButtonStyle, onClick: () -> Unit) {
             positionProvider = rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
             tooltip = { PlainTooltip { Text(label) } },
             state = rememberTooltipState(),
+            // Overlaps the pin's empty touch margin, so the two icons sit closer and the name gains the room.
+            modifier = Modifier.layout { measurable, constraints ->
+                val button = measurable.measure(constraints)
+                layout(button.width - 8.dp.roundToPx(), button.height) { button.placeRelative(0, 0) }
+            },
             focusable = false,
         ) {
             IconButton(onClick = onClick) {
@@ -117,6 +125,8 @@ fun SourcePinButton( // RK: public, the novel source row draws it too
     IconButton(onClick = onClick) {
         Icon(
             imageVector = icon,
+            // RK: the pin is drawn about 1dp low in its own box, so it hung below the Latest button
+            modifier = Modifier.offset(y = (-1).dp),
             tint = tint,
             contentDescription = stringResource(description),
         )
