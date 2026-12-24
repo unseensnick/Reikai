@@ -52,10 +52,11 @@ class ChapterNameTranslation(
             .let { if (isOn) apart(it) else it }
         val tap = (consent as? Consent.Agreed)?.tap
         // A reader runs a chapter many times under one tap, and a name no engine answered is stored nowhere
-        val now = if (tap != null && spec.jobKey in tap.unanswered) Consent.KeptOnly else consent
+        val asked = "${storage.session().placeOf(chapter)}|${spec.jobKey}"
+        val now = if (tap != null && asked in tap.unanswered) Consent.KeptOnly else consent
         val result = translator.translate(spec, TranslationCaller(now, wanted))
         if (result is ChapterTranslationResult.Original && (result.wasAsked || name in result.translations)) {
-            tap?.unanswered?.add(spec.jobKey)
+            tap?.unanswered?.add(asked)
         }
         return result.translations[name]?.takeIf { it.isNotBlank() && it != name }
     }

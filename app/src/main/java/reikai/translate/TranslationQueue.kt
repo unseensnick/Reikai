@@ -450,7 +450,7 @@ class TranslationQueue(
                 ChapterOutcome.SettingsChanged -> continue
                 is ChapterOutcome.Failed -> {
                     // Kept with why, unless it is worth one more try: a network fault on engines that do not charge
-                    if (!retried && outcome.code in RETRIED && payees(roles) == null) {
+                    if (!retried && outcome.code?.mayPass == true && payees(roles) == null) {
                         retried = true
                         continue
                     }
@@ -641,9 +641,6 @@ class TranslationQueue(
     }
 
     private companion object {
-        // Faults that may pass on their own; any other would fail the same way again
-        val RETRIED = setOf(ErrorCode.NETWORK_ERROR, ErrorCode.SERVICE_UNAVAILABLE)
-
         val SAVE_RETRY_FIRST = 5.seconds
         val SAVE_RETRY_MOST = 5.minutes
     }

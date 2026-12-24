@@ -148,6 +148,26 @@ class LedPageReaderTest {
             engine.asked shouldBe 4
         }
 
+    // One the engine's own parser cannot read
+    @Test
+    fun `a block answered malformed twice is left unanswered beside the other's text`() = runTest {
+        val two = Detection(found.core, found.lines + Box(60, 160, 140, 180), emptyList())
+        page.argb[60 * 200 + 60] = 0
+        var asked = 0
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.PIXELS
+
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) =
+                if (asked++ == 0) "お前" else throw IllegalArgumentException("No message in the answer")
+        }
+
+        val read = reader(engine, checks = false).read(page, two).read
+
+        read.regions.map { it.original to it.unread } shouldBe listOf("お前" to false, "" to true)
+        read.refused?.code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+        asked shouldBe 3
+    }
+
     // A limit or a refused key meets every later block too
     @Test
     fun `a block that meets a limit fails the page`() = runTest {

@@ -80,6 +80,31 @@ class ChapterOutcomeTest {
                 true,
                 ChapterOutcome.Failed(ErrorCode.NETWORK_ERROR, partlyBlank = true),
             ),
+            // The queue tries the network's fault once more on its own, whichever page came first
+            Arguments.of(
+                "a fault that may pass outranks an answer of no use before it",
+                listOf(PartResult.Failed(ErrorCode.BAD_ANSWER), PartResult.Failed(ErrorCode.NETWORK_ERROR)),
+                true,
+                ChapterOutcome.Failed(ErrorCode.NETWORK_ERROR),
+            ),
+            Arguments.of(
+                "a refusal every page would meet outranks a fault that may pass before it",
+                listOf(PartResult.Failed(ErrorCode.SERVICE_UNAVAILABLE), PartResult.Failed(ErrorCode.RATE_LIMITED)),
+                true,
+                ChapterOutcome.Failed(ErrorCode.RATE_LIMITED),
+            ),
+            Arguments.of(
+                "a part nothing could store outranks a refusal before it",
+                listOf(PartResult.Failed(ErrorCode.RATE_LIMITED), PartResult.Failed(ErrorCode.STORAGE_FAILED)),
+                true,
+                ChapterOutcome.Failed(ErrorCode.STORAGE_FAILED),
+            ),
+            Arguments.of(
+                "of two answers of no use the first page's is named",
+                listOf(PartResult.Failed(ErrorCode.DECLINED), PartResult.Failed(ErrorCode.BAD_ANSWER)),
+                true,
+                ChapterOutcome.Failed(ErrorCode.DECLINED),
+            ),
             // The queue pauses on it, or the next chapters are each paid for with nowhere to keep them
             Arguments.of(
                 "a part nothing could store outranks one that failed before it",

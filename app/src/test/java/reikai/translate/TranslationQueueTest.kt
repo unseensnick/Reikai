@@ -1200,7 +1200,12 @@ class TranslationQueueTest {
     @ParameterizedTest(name = "{0}, engine charges {1}: {2} requests")
     // An answer no unit can be matched to is asked again by the request path itself, a unit at a time (the chapter's
     // first chunk, then its two units alone, ending it failed), never again by the queue
-    @CsvSource("NETWORK_ERROR, false, 2", "NETWORK_ERROR, true, 1", "BAD_ANSWER, false, 3")
+    @CsvSource(
+        "NETWORK_ERROR, false, 2",
+        "SERVICE_UNAVAILABLE, false, 2",
+        "NETWORK_ERROR, true, 1",
+        "BAD_ANSWER, false, 3",
+    )
     fun `only a network fault on an engine that does not charge is tried once more on its own`(
         code: TranslationResult.ErrorCode,
         charging: Boolean,
