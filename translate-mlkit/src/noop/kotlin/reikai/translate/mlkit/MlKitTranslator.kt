@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.flowOf
 @Suppress("UNUSED_PARAMETER")
 class MlKitTranslator(scope: CoroutineScope) {
 
-    val included = false
+    val included = MlKitBuild.INCLUDED
 
     fun supports(language: String): Boolean = false
 

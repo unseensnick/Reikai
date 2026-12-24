@@ -52,8 +52,6 @@ class MlKitEngine(
 
     private val failures = ConcurrentHashMap<String, ChapterRetryCooldown.Failure>()
 
-    override fun isConfigured() = translator.included
-
     override fun settings() = listOf(
         EngineSetting.LanguageModels,
         EngineSetting.Note(MR.strings.pref_translation_mlkit_note),

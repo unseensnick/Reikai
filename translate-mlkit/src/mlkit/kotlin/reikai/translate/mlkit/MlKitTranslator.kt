@@ -27,7 +27,7 @@ import kotlin.coroutines.resumeWithException
  */
 class MlKitTranslator(scope: CoroutineScope) {
 
-    val included = true
+    val included = MlKitBuild.INCLUDED
 
     private val translators = SharedHandles<Pair<String, String>, Translator>(
         scope,

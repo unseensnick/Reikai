@@ -55,8 +55,6 @@ class GeminiNanoEngine(
     // One prompt in flight for the whole app: the reader, its prefetch and the queue all share this engine
     private val oneAtATime = Mutex()
 
-    override fun isConfigured() = nano.included
-
     override fun settings() = listOf(EngineSetting.Note(MR.strings.pref_translation_nano_note))
 
     override suspend fun isAvailable() = status() != NanoStatus.UNAVAILABLE
