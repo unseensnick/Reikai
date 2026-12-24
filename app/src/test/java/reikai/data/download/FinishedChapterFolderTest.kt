@@ -90,10 +90,11 @@ class FinishedChapterFolderTest {
     @Test
     fun `an archive a killed try left half written is made again`() {
         File(series, "Ch 1.cbz_tmp").writeText("half")
+        var found = -1L
 
-        place()
+        place(archive = { zip, _ -> found = zip.length() })
 
-        File(series, "Ch 1.cbz").readLines().size shouldBe 5
+        found shouldBe 0L
         series.list()!!.toList() shouldBe listOf("Ch 1.cbz")
     }
 

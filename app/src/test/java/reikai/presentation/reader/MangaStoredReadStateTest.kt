@@ -62,7 +62,47 @@ class MangaStoredReadStateTest {
         queued shouldContain 51L
     }
 
+    /** Marked on the details screen, so nothing marked the chapter the reader holds. */
+    @Test
+    fun `reading a chapter marked read outside the reader keeps it read`() = runTest {
+        opened(chapterId = 50L, slots = -1) { harness, model ->
+            harness.setRead(50L, read = true)
+            val five = model.state.value.viewerChapters!!.currChapter
+            check(!five.chapter.read) { "The reader heard of the mark" }
+            harness.settle(model) {
+                model.onPageSelected(loadedPages(five, 10)[3])
+                model.flushProgress()
+            }
+            harness.stored(50L).read
+        } shouldBe true
+    }
+
+    @Test
+    fun `finishing the next chapter retires one marked read outside the reader`() = runTest {
+        val queued = mutableSetOf<Long>()
+        opened(chapterId = 60L, slots = 1, onEnqueueDelete = { chapters ->
+            chapters.forEach { queued += it.id }
+        }) { harness, model ->
+            harness.setRead(51L, read = true)
+            check(!model.getChapters().first { it.chapter.id == 51L }.chapter.read) { "The reader heard of the mark" }
+            val six = model.state.value.viewerChapters!!.currChapter
+            harness.settle(model) { model.onPageSelected(loadedPages(six, 2)[1]) }
+        }
+        queued shouldContain 51L
+    }
+
     private suspend fun <T> onFinishedFive(
+        slots: Int,
+        onEnqueueDelete: (List<tachiyomi.domain.chapter.model.Chapter>) -> Unit = {},
+        probe: suspend (MangaReaderViewModelHarness, ReaderViewModel) -> T,
+    ): T = opened(chapterId = 50L, slots, onEnqueueDelete) { harness, model ->
+        val five = model.state.value.viewerChapters!!.currChapter
+        harness.settle(model) { model.onPageSelected(loadedPages(five, 2)[1]) }
+        probe(harness, model)
+    }
+
+    private suspend fun <T> opened(
+        chapterId: Long,
         slots: Int,
         onEnqueueDelete: (List<tachiyomi.domain.chapter.model.Chapter>) -> Unit = {},
         probe: suspend (MangaReaderViewModelHarness, ReaderViewModel) -> T,
@@ -73,16 +113,12 @@ class MangaStoredReadStateTest {
         harness.chapter(60L, manga, 6.0, scanlator = "x", name = "Chapter 6")
         harness.open(
             manga,
-            chapterId = 50L,
+            chapterId = chapterId,
             preferences = mapOf(
                 "remove_after_read_slots" to slots,
                 "mark_duplicate_read_chapter_read" to setOf(LibraryPreferences.MARK_DUPLICATE_CHAPTER_READ_EXISTING),
             ),
             onEnqueueDelete = onEnqueueDelete,
-        ) { model, state ->
-            val five = state.viewerChapters!!.currChapter
-            harness.settle(model) { model.onPageSelected(loadedPages(five, 2)[1]) }
-            probe(harness, model)
-        }
+        ) { model, _ -> probe(harness, model) }
     }
 }

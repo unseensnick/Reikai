@@ -97,6 +97,19 @@ class DownloaderQueueRestoreTest {
         downloader.queueState.value.map { it.chapter.id } shouldBe listOf(3L)
     }
 
+    /** NovelDownloadManagerDrainTest asks the same of the novel queue. */
+    @Test
+    fun `a reorder queues a failed chapter again`() = runTest {
+        val downloader = downloader()
+        testScheduler.advanceUntilIdle()
+        val _ = downloader.queueChapters(manga, listOf(chapter(3L)), autoStart = false)
+        val failed = downloader.queueState.value.single().apply { status = Download.State.ERROR }
+
+        manager(downloader).reorderQueue(listOf(failed))
+
+        downloader.queueState.value.single().status shouldBe Download.State.QUEUE
+    }
+
     // Each process numbers the queue from 0, so a chapter queued again during the restore can save the very bytes
     // it was saved with last time, which read as a row nothing touched.
     @Test
