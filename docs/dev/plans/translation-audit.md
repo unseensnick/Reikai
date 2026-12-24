@@ -164,6 +164,7 @@ On the A22 (benchmark build of `f8854c8c7e`, Qwen3-VL 32B over USB):
 
 - **Cut-off answer:** the tap sent 2 requests, the second cut; the run stopped, the translated lines stayed with "the engine's answer was cut off at its length limit" and Retry. The 15 lines whole before the cut were kept, and Retry sent only the rest.
 - **Unusable answer:** the same, with "couldn't be read". Reopening after either sent 0 requests.
+- **From the queue (chapter 252):** nothing sent before the ask was agreed to, 2 requests with the second cut, and opening the chapter in the reader afterwards sent 0 and showed the kept lines.
 - **Over the whole chapter:** 551 lines in 29 requests; the only lines sent twice were the 25 the two spoilt answers had lost, once per tap.
 - **Found:** the invented tags above. Also to check: a chapter with nothing translated on screen says "Not finished yet" where it was never asked for, probably since a line it shares with another chapter is kept.
 - **Still to check:** Retry while neighbouring pages translate, a font changed mid-chapter, the queue paths, a deleted font, export, storage full.
