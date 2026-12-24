@@ -60,15 +60,14 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
-- **A manga no longer reopens a page or more early when the page after it had already failed to load.**
-- **A manga no longer reopens on the wrong page after you scrolled on to a chapter that failed to open.**
+- **A manga no longer reopens on the wrong page after the next page or the next chapter failed to load.**
 - **Reading time for a manga chapter you leave with Next, Previous or the chapter list now counts toward that chapter, and the chapter goes into History.**
 - **Novel chapters in Arabic and other right-to-left languages now start at the right with their punctuation in place, whatever the app's language.** Text alignment set to Left now means where a paragraph starts.
 - **Next and Previous now stay in order after reopening a chapter from an excluded scan group.**
 - **In incognito, changing the manga reader's reading mode or rotation no longer sends you back to the page you opened at.**
 - **With Mark duplicate read chapter as read on, reading a manga chapter's other copy no longer marks it unread or updates trackers twice.**
 - **Tapping a novel's text in Native text mode with Select text by long press on no longer moves the page.**
-- **With Mark duplicate read chapter as read on, picking the copy of a chapter you just finished from the reader's chapter list now opens it at its first page.** With Resume reading position on, it still opens where that copy was left.
+- **With Mark duplicate read chapter as read on and Resume reading position off, picking the other copy of a chapter you just finished from the reader's chapter list now opens it at its first page.**
 - **Download ahead no longer downloads merged manga chapters you marked read while reading.**
 - **A page preview in a merged manga now opens the page you tapped.**
 - **Tapping a new-chapter notification for a merged series that is already open now shows that source's chapters.**
@@ -84,14 +83,13 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Updates and the update widgets no longer lose other series when one re-lists hundreds of chapters at once.** They now load whole days, so the oldest day shown is never cut short. [unseensnick/Reikai#132](https://github.com/unseensnick/Reikai/issues/132)
-- **Upcoming no longer closes the app when two of its rows look alike (from Mihon).** Upstream: mihon e373188ca.
 - **Removing a row from History now sticks even if you leave the tab straight away.**
 
 ### Browse & sources
 
 #### Added
 
-- **Settings -> Browse can now shrink the Latest button on Browse -> Sources rows to a clock icon, leaving more room for names.** It replaces the switch that hid the button, and hiding it is still a choice.
+- **Settings -> Browse and sources can now shrink the Latest button on Browse -> Sources rows to a clock icon, leaving more room for names.** It replaces the switch that hid the button, and hiding it is still a choice.
 
 #### Changed
 
@@ -105,7 +103,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The Browse badge and new extension update notices no longer count an update for the extension the built-in adult sources replace.**
 - **A source's sign-in is no longer sent to another site when a request is redirected there and meets a Cloudflare check.**
 - **Once a multi-select add to library has started saving, leaving Browse, search, the feed or follows no longer stops it partway.**
-- **Browse -> Extensions no longer closes the app when two repos offer the same extension (from Mihon).** Upstream: mihon e373188ca.
+- **Browse -> Extensions, tracker search and Upcoming no longer close the app when two of their rows match (from Mihon).** Upstream: mihon e373188ca.
 - **Opening a shared link that a manga extension fails to read no longer crashes, and the app goes on to look for it elsewhere.**
 - **A FlareSolverr reply with an unusable User-Agent no longer crashes the app on that site's later requests.**
 - **Batch add no longer crashes partway through some imports.**
@@ -115,14 +113,14 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Extensions from a repository added while the app starts are trusted right away, not after a restart.**
 - **Galleries from a self-hosted archive server running a newer server version load their details again (from Komikku).**
 - **Covers and chapter images from novel plugin sources whose addresses leave out https: now load.**
-- **A repo that serves an oversized index now fails with an error instead of closing the app.** This does not yet cover an index fetched through FlareSolverr.
+- **A repo that serves an oversized index now fails with an error instead of closing the app, unless it is fetched through FlareSolverr.**
 - **Open in WebView now sends a source's own user agent, keeps its headers on addresses with capital letters, and closes only itself when its page crashes (from Komikku).**
 - **An extension install the system could not confirm no longer cuts short the next extension's install in the queue (from Komikku).**
 - **The keyboard now closes after a search from a toolbar search box, in the library, Browse, global search and migration (from Komikku).**
 - **Saved searches no longer reopen with reset filters after you close the filter sheet without applying.**
 - **Browsing or searching a light-novel plugin or IReader source no longer ends in an HTTP 404 error when the site has no more pages.**
 - **Coming back to a source's list from the WebView no longer drops the first page of its results, for manga and novels.**
-- **A light-novel plugin's saved settings now take effect on its next request without restarting the app.** A setting that changes the plugin's filters or site address still needs a restart for those.
+- **A light-novel plugin's saved settings now apply on its next request without restarting the app, except those that change its filters or site address.**
 - **Saving a light-novel plugin's settings no longer locks in its defaults, so a plugin update can change them.**
 - **A light-novel plugin's paged novel no longer fails to open because one request along the way failed.**
 - **Refreshing only a gallery's chapters no longer replaces its saved details (from Komikku).**
@@ -168,7 +166,6 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Finishing a chapter now updates each tracker once, even when you reach the last page twice before the first update lands (from Mihon).** Upstream: mihonapp/mihon#4306.
 - **Kavita tracking no longer crashes Reikai after the Kavita extension is uninstalled.**
 - **Kavita tracking no longer fails on a series with a fractional rating (from Mihon).** Upstream: mihonapp/mihon#4200.
-- **Tracker search no longer closes the app when a tracker returns the same entry twice (from Mihon).** Upstream: mihon e373188ca.
 - **A cover filled in from the MDList tracker now loads on a series from any source (from Komikku).**
 - **Refreshing trackers while a chapter's progress is being sent no longer puts the older progress back in the tracker sheet.**
 - **Setting the first chapter read by hand in the tracker sheet now fills in the start date (from Mihon).** Upstream: mihonapp/mihon#3930.
