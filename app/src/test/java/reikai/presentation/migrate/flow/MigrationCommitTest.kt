@@ -3,6 +3,7 @@ package reikai.presentation.migrate.flow
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.manga.model.Manga
 
 /** The commit both migration screens run, for either content type. */
 class MigrationCommitTest {
@@ -35,5 +36,18 @@ class MigrationCommitTest {
         val _ = adapter.commitMigration(entry, target, replace = true, flags = carried)
 
         adapter.migratedWith shouldBe listOf(carried)
+    }
+
+    /** Notes and the reading mode go from the row to the target, and the list can stay open while they are edited. */
+    @Test
+    fun `an entry edited after the list loaded is migrated as it is stored now`() = runTest {
+        val loaded = migrationEntry(1L)
+        val stored = loaded.copy(payload = MigrationPayload.OfManga(Manga.create().copy(id = 1L, notes = "Edited")))
+        val adapter = FakeMigrationFlowAdapter(listOf(stored))
+        val target = checkNotNull(adapter.suggest(loaded, "target", MigrationTuning()))
+
+        val _ = adapter.commitMigration(loaded, target, replace = true, flags = emptySet())
+
+        adapter.migratedEntries shouldBe listOf(stored)
     }
 }

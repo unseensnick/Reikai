@@ -45,6 +45,9 @@ class FakeMigrationFlowAdapter(
     val migrated = mutableListOf<EntryId>()
     val blocked = CompletableDeferred<Unit>()
 
+    /** The entries as they were handed to [migrate]. */
+    val migratedEntries = mutableListOf<MigrationEntry>()
+
     /** The options each migration ran with. */
     val migratedWith = mutableListOf<Set<MigrationDataFlag>>()
 
@@ -113,6 +116,7 @@ class FakeMigrationFlowAdapter(
         if (entry.id == blockOn) blocked.await()
         if (entry.id in failFor) error("migrate failed for ${entry.id}")
         migrated += entry.id
+        migratedEntries += entry
         migratedWith += flags
     }
 

@@ -561,6 +561,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Migration rows show a source's language when more than one language is enabled, for manga and novels.**
 - **The migrate search now lists the sources that found something above the ones that found nothing.**
 - **Coming back to the migration favorites list from a series no longer shows the loading spinner again.**
+- **Notes and reader settings you change while a migration list is open now move to the new source, on manga and novels.**
 
 ### Backup & restore
 
