@@ -35,8 +35,13 @@ jobs:
   # publish waits for all three, so a failing test or build still drafts nothing. In one job they
   # took about 26 minutes in turn.
   test:
-    name: Unit tests
+    name: Unit tests ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-latest
+    strategy:
+      # Every part reports, so one failure does not hide another's.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - name: Clone repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,7 +54,7 @@ jobs:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Run unit tests
-        run: ./gradlew test
+        run: ./gradlew test -PtestShard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   release:
     name: Build signed release

@@ -23,10 +23,12 @@ internal fun Project.android(block: CommonExtension.() -> Unit) {
 }
 
 fun Project.configureTest() {
+    val testShard = providers.gradleProperty("testShard") // RK: CI's part of the tests, see TestShard.kt
     tasks.withType<Test> {
         useJUnitPlatform()
         // RK: one test process per core, up to 4, so per-class startup no longer adds up in one
         maxParallelForks = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+        testShard.orNull?.let(::runShard) // RK
         testLogging {
             events(TestLogEvent.PASSED, TestLogEvent.SKIPPED, TestLogEvent.FAILED)
         }
