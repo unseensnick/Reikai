@@ -49,8 +49,11 @@ class PushNovelUnreadTest {
                 InMemoryPreferenceStore(sequenceOf(InMemoryPreference("sync_tracker_links_grouped", sharing, true))),
             ),
         ),
+        novelChapterRepository = mockk(),
+        trackedChapterNumber = mockk(),
         trackerManager = mockk(),
         upsertNovelTrack = mockk(),
+        delayedTrackingStore = mockk(),
     )
 
     private val unread = listOf(chapter(8, novelId = 1L), chapter(10, novelId = 2L))

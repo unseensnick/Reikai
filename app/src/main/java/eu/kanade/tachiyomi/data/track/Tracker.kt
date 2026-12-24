@@ -106,7 +106,8 @@ interface Tracker {
 
     suspend fun setRemoteStatus(track: Track, status: Long)
 
-    suspend fun setRemoteLastChapterRead(track: Track, chapterNumber: Int)
+    // RK: replacesWaiting, for a chapter the user set, drops the progress still waiting to be sent
+    suspend fun setRemoteLastChapterRead(track: Track, chapterNumber: Int, replacesWaiting: Boolean = false)
 
     suspend fun setRemoteScore(track: Track, scoreString: String)
 

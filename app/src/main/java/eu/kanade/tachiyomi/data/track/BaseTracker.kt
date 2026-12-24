@@ -6,6 +6,7 @@ import eu.kanade.domain.track.interactor.AddTracks
 import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.domain.track.model.toDomainTrack
 import eu.kanade.domain.track.service.TrackPreferences
+import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.network.NetworkHelper
@@ -42,6 +43,7 @@ abstract class BaseTracker(
     private val addTracks: AddTracks by dependencies.addTracks
     private val upsertTrack: UpsertTrack by dependencies.upsertTrack
     private val getTracks: GetTracks by dependencies.getTracks // RK
+    private val delayedTrackingStore: DelayedTrackingStore by dependencies.delayedTrackingStore // RK
 
     override val client: OkHttpClient
         get() = networkService.client
@@ -155,10 +157,13 @@ abstract class BaseTracker(
         updateRemote(track) { TrackFieldMutations.applyStatus(this, it, status) }
     }
 
-    override suspend fun setRemoteLastChapterRead(track: Track, chapterNumber: Int) {
-        // RK: field transition shared with the novel writer, so novels inherit upstream changes
-        updateRemote(track) { TrackFieldMutations.applyLastChapterRead(this, it, chapterNumber) }
+    // RK --> replacesWaiting; the field transition is shared with the novel writer, so novels inherit upstream changes
+    override suspend fun setRemoteLastChapterRead(track: Track, chapterNumber: Int, replacesWaiting: Boolean) {
+        updateRemote(track, delayedTrackingStore.takeIf { replacesWaiting }) {
+            TrackFieldMutations.applyLastChapterRead(this, it, chapterNumber)
+        }
     }
+    // RK <--
 
     override suspend fun setRemoteScore(track: Track, scoreString: String) {
         // RK: field transition shared with the novel writer, so novels inherit upstream changes
@@ -185,11 +190,16 @@ abstract class BaseTracker(
 
     // RK --> the push both content types' edits share (pushTrackEdit): it keeps a server binding nobody has
     // started from its 0 and toasts a failure in the tracker's words; this side reads and persists manga_track
-    private suspend fun updateRemote(track: Track, edit: (Track) -> Unit) = pushTrackEdit(
+    private suspend fun updateRemote(
+        track: Track,
+        replacesWaiting: DelayedTrackingStore? = null,
+        edit: (Track) -> Unit,
+    ) = pushTrackEdit(
         context,
         track,
         reread = { getTracks.awaitOne(it)?.toDbTrack() },
         persist = { pushed -> pushed.toDomainTrack(idRequired = false)?.let { upsertTrack.await(it) } },
+        replacesWaiting = replacesWaiting,
         edit = edit,
     )
     // RK <--

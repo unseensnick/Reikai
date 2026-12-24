@@ -74,7 +74,7 @@ class AddNovelTrackTest {
     fun `the chapters already read are sent to the site`() = runTest {
         bindAfterReading(true, true, false)
 
-        coVerify { updater.setRemoteLastChapterRead(tracker, any(), 2) }
+        coVerify { updater.backfillLastChapterRead(tracker, any(), 2) }
     }
 
     @Test

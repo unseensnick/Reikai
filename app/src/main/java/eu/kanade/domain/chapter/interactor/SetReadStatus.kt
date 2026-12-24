@@ -4,6 +4,7 @@ import dev.zacsweers.metro.Inject
 import eu.kanade.domain.download.interactor.DeleteDownload
 import logcat.LogPriority
 import reikai.domain.entry.EntryId // RK
+import reikai.domain.manga.DropUnreadProgress // RK
 import reikai.domain.track.source.ChapterWrite // RK
 import reikai.domain.track.source.SourceTrackerDispatcher // RK
 import tachiyomi.core.common.util.system.logcat
@@ -21,6 +22,7 @@ class SetReadStatus(
     private val mangaRepository: MangaRepository,
     private val chapterRepository: ChapterRepository,
     private val sourceTracker: SourceTrackerDispatcher, // RK
+    private val dropUnreadProgress: DropUnreadProgress, // RK
 ) {
 
     private val mapper = { chapter: Chapter, read: Boolean ->
@@ -64,6 +66,8 @@ class SetReadStatus(
                 ChapterWrite(EntryId.Manga(it.mangaId), it.id, it.read)
             },
         )
+        // RK: as novels do; a chapter merely started was never sent to a tracker
+        if (!read) dropUnreadProgress.launch(chaptersToUpdate.filter { it.read })
 
         if (read && downloadPreferences.removeAfterMarkedAsRead.get()) {
             chaptersToUpdate

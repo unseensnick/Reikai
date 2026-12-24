@@ -48,7 +48,7 @@ class AddNovelTrack(
             track.startDate,
         ) { novelHistoryRepository.getHistoryByNovelId(novelId).map { it.readAt } }
         backfill.lastChapterRead?.let {
-            novelTrackUpdater.setRemoteLastChapterRead(tracker, track.toDbTrack(), it.toInt())
+            novelTrackUpdater.backfillLastChapterRead(tracker, track.toDbTrack(), it.toInt())
         }
         backfill.startDate?.let {
             novelTrackUpdater.setRemoteStartDate(tracker, track.toDbTrack(), it.toEpochMilliseconds())
