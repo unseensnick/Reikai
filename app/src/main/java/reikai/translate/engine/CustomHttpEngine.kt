@@ -78,9 +78,13 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
 
         private const val TEXTS = "{texts}"
 
+        // Android refuses a bare brace in a regex
+        private val PLACEHOLDER = Regex("""\{(?:texts|text|source|target)\}""")
+
         /**
          * [template] with its placeholders filled: `{texts}` as a JSON array of every text, `{text}` as the first one
-         * as a JSON string, `{source}` and `{target}`; each is URL-encoded instead where [encode], for an address.
+         * as a JSON string, `{source}` and `{target}`; each is URL-encoded instead where [encode], for an address. In
+         * one pass, so a placeholder's name inside a text is never filled in turn.
          */
         internal fun filled(
             template: String,
@@ -90,11 +94,14 @@ class CustomHttpEngine(http: TranslationHttp, private val preferences: Translati
         ): String {
             fun value(raw: String, json: String) = if (encode) URLEncoder.encode(raw, "UTF-8") else json
             val first = texts.firstOrNull().orEmpty()
-            return template
-                .replace(TEXTS, value(texts.joinToString("\n"), engineJson.encodeToString(texts)))
-                .replace("{text}", value(first, engineJson.encodeToString(first)))
-                .replace("{source}", value(request.from, request.from))
-                .replace("{target}", value(request.to, request.to))
+            return PLACEHOLDER.replace(template) {
+                when (it.value) {
+                    TEXTS -> value(texts.joinToString("\n"), engineJson.encodeToString(texts))
+                    "{text}" -> value(first, engineJson.encodeToString(first))
+                    "{source}" -> value(request.from, request.from)
+                    else -> value(request.to, request.to)
+                }
+            }
         }
 
         /** `Name: value` lines; one with no colon or no name is skipped. */

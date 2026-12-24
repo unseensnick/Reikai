@@ -252,6 +252,53 @@ class TranslationEnginesTest {
     }
 
     @Test
+    fun `free Google sends apart only the texts with line breaks of their own, all kept in order`() = runTest(AGREED) {
+        answers += 200 to """[[["Two.\n","둘.\n",null,null,10],["Half.","반.",null,null,10]],null,"ko",null]"""
+        answers += 200 to """[[["One.\n","하나.\n",null,null,10],["Three.","셋.",null,null,10]],null,"ko",null]"""
+
+        val result = GoogleFreeEngine(http()).asked(request("하나.", "둘.\n반.", "셋."))
+
+        result shouldBe TranslationResult.Success(listOf("One.", "Two.\nHalf.", "Three."))
+        sent.map { (it.body as FormBody).value(0) } shouldBe listOf("둘.\n반.", "하나.\n셋.")
+    }
+
+    // A line too many may stand anywhere, so none of the lines can be matched to the texts joined
+    @Test
+    fun `free Google answering its joined texts with a line too many is unreadable beside a text sent alone`() =
+        runTest(AGREED) {
+            answers += 200 to """[[["Two.\n","둘.\n",null,null,10],["Half.","반.",null,null,10]],null,"ko",null]"""
+            answers += 200 to """[[["One.\n\nThree.","하나.\n셋.",null,null,10]],null,"ko",null]"""
+
+            val result = GoogleFreeEngine(http()).translate(request("하나.", "둘.\n반.", "셋."))
+
+            (result as TranslationResult.Error).code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+        }
+
+    // A chapter's text is anything, a placeholder's own name included
+    @ParameterizedTest(name = "GET {0}")
+    @ValueSource(booleans = [false, true])
+    fun `a placeholder's name inside a text reaches a custom service as written`(get: Boolean) = runTest(AGREED) {
+        val text = "Write \"{text}\" from {source} to {target}, {texts}"
+        preferences.customHttpUrl().set("https://mt.example/api" + if (get) "?q={text}&to={target}" else "")
+        preferences.customHttpMethod().set(if (get) "GET" else "POST")
+        preferences.customHttpTemplate().set("""{"q": {texts}, "first": {text}, "to": "{target}"}""")
+        preferences.customHttpPath().set("")
+        answers += 200 to """["A"]"""
+
+        val _ = CustomHttpEngine(http(), preferences).asked(request(text))
+
+        val call = sent.single()
+        val received = if (get) {
+            listOf(call.url.queryParameter("q"), call.url.queryParameter("to"))
+        } else {
+            val body = engineJson.parseToJsonElement(call.text()).jsonObject
+            (body.getValue("q").jsonArray + body.getValue("first") + body.getValue("to"))
+                .map { it.jsonPrimitive.content }
+        }
+        received shouldBe if (get) listOf(text, "en") else listOf(text, text, "en")
+    }
+
+    @Test
     fun `a custom service is sent its request filled in and read at its answer path`() = runTest(AGREED) {
         preferences.customHttpUrl().set("https://mt.example/api")
         preferences.customHttpHeaders().set("X-Team: novels\nnot a header")
