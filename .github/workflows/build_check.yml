@@ -85,6 +85,11 @@ jobs:
       - name: Run unit tests
         run: ./gradlew test -Proborazzi.test.verify=true
 
+      # A FOSS build swaps Google's on-device translation for stand-ins only release.yml would otherwise
+      # compile, so an API they lack would first fail as a release is cut.
+      - name: Compile the app without ML Kit
+        run: ./gradlew :app:compileDebugKotlin -Pinclude-mlkit=false
+
       - name: Save Robolectric's Android SDK jars
         if: always() && env.ROBOLECTRIC_CACHE_HIT != 'true'
         continue-on-error: true
