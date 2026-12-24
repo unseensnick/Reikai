@@ -22,7 +22,8 @@ import java.util.concurrent.ConcurrentHashMap
  * A manga page as a part of a run: its place, the keys its kept file and its read record are named by, its image read
  * again when its turn comes, so a long queue of pages holds no copies of the originals, the size it is decoded at, and
  * where it meets the slices above and below it in a strip ([Seams]). [legacyKey] and [legacyRecord] name its files as
- * they were kept before keys were made from what is sent, null for none.
+ * they were kept before keys were made from what is sent, null for none; [goneKeys] its page as it was kept while a
+ * font since gone was there, which is shown and never kept anew. Its record names no font.
  */
 class MangaPart(
     val index: Int,
@@ -33,16 +34,26 @@ class MangaPart(
     val seams: List<PageSeam> = emptyList(),
     val legacyKey: String? = null,
     val legacyRecord: String? = null,
+    val goneKeys: List<String> = emptyList(),
     val read: suspend () -> ByteArray,
 ) {
-    /** This part with [legacy]'s keys, its seams' too, as where its files were kept before; itself for none. */
-    fun withLegacy(legacy: MangaPart?): MangaPart = if (legacy == null) {
-        this
-    } else {
-        val old = seams.zip(legacy.seams) { seam, was ->
-            PageSeam(seam.index, seam.key, seam.record, seam.atFoot, seam.other, seam.otherSize, was.key, was.record)
+    /** This part with [legacy]'s keys and [gone]'s pages, its seams' too, as where its files were kept before. */
+    fun withKeptAs(legacy: MangaPart?, gone: List<MangaPart>): MangaPart {
+        val old = seams.mapIndexed { i, seam ->
+            val was = legacy?.seams?.get(i)
+            PageSeam(
+                seam.index,
+                seam.key,
+                seam.record,
+                seam.atFoot,
+                seam.other,
+                seam.otherSize,
+                was?.key,
+                was?.record,
+                gone.map { it.seams[i].key },
+            )
         }
-        MangaPart(index, key, record, width, height, old, legacy.key, legacy.record, read)
+        return MangaPart(index, key, record, width, height, old, legacy?.key, legacy?.record, gone.map { it.key }, read)
     }
 }
 
@@ -60,6 +71,7 @@ class PageSeam(
     val otherSize: Pair<Int, Int>,
     val legacyKey: String? = null,
     val legacyRecord: String? = null,
+    val goneKeys: List<String> = emptyList(),
 )
 
 /** A page beside the one made a part, for its seam: its [bytes] now, and [read] to read them again at its turn. */

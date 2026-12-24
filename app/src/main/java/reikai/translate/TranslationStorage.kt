@@ -268,6 +268,7 @@ class TranslationStorage(
          * Page [index] to show while [chapter] keeps none that counts: as it was before Translate again marked it in [to],
          * as [previous] reads a line, else as [writeUnfinishedPage] kept it, since a page read whole is worth more than one
          * from a first reading, newer or not. Unknown where the folder cannot tell, empty bytes for a page left as it was.
+         * [gone] as [readPage] takes them.
          */
         suspend fun previousPage(
             chapter: TranslatedChapter,
@@ -275,17 +276,27 @@ class TranslationStorage(
             index: Int,
             key: String,
             legacy: String?,
+            gone: List<String> = emptyList(),
         ): KeptPage {
             val whole =
-                if (renewedAt(chapter, to) == null) KeptPage.None else wholePage(chapter, to, index, key, legacy)
+                if (renewedAt(chapter, to) == null) KeptPage.None else wholePage(chapter, to, index, key, legacy, gone)
             if (!whole.fold({ it.isEmpty() }, { true }, { false })) return whole
             // One left as it was gives way to a first reading that found text on it
-            return files.readUnfinishedPage(chapter, to, index, key).let { if (it == KeptPage.None) whole else it }
+            return files.readUnfinishedPage(chapter, to, index, key)
+                .orElse(gone) { files.readUnfinishedPage(chapter, to, index, it) }
+                .let { if (it == KeptPage.None) whole else it }
         }
 
         /** Page [index] as a whole reading made it, kept for this chapter or held from before Translate again. */
-        suspend fun wholePage(chapter: TranslatedChapter, to: String, index: Int, key: String, legacy: String?) =
-            files.readPage(chapter, to, index, key).orLegacy(legacy) { files.readPage(chapter, to, index, it) }
+        suspend fun wholePage(
+            chapter: TranslatedChapter,
+            to: String,
+            index: Int,
+            key: String,
+            legacy: String?,
+            gone: List<String> = emptyList(),
+        ) = files.readPage(chapter, to, index, key)
+            .orElse(listOfNotNull(legacy) + gone) { files.readPage(chapter, to, index, it) }
 
         /** Keeps page [index] lettered from a first reading alone, by [writePage]'s rules but never as a page kept. */
         suspend fun writeUnfinishedPage(
@@ -404,7 +415,9 @@ class TranslationStorage(
         /**
          * Page [index] of [chapter] kept under [key], else under [legacy], its key from before pages were keyed by what
          * was sent, which is then kept under [key] in its place, as it was paid for, by [writePage]'s rules for a run planned
-         * at [stamp] under [decision]: one a delete or a later plan of the page replaced keeps nothing.
+         * at [stamp] under [decision]: one a delete or a later plan of the page replaced keeps nothing. Else under one of
+         * [gone], its keys while a font since gone was there, and left under it: kept under [key], the bundled font's, a
+         * page lettered in the gone one would pass for the bundled one's for good.
          */
         suspend fun readPage(
             chapter: TranslatedChapter,
@@ -414,20 +427,23 @@ class TranslationStorage(
             legacy: String? = null,
             stamp: Long = Long.MIN_VALUE,
             decision: String = "",
-        ) = renewed(chapter, to, pageId(index, key)) { files.readPage(chapter, to, index, key) } ?: files.readPage(
-            chapter,
-            to,
-            index,
-            key,
-        ).orLegacy(legacy) { old ->
-            files.readPage(chapter, to, index, old).also { found ->
-                found.fold({ it }, { null }, { null })?.let { bytes ->
-                    val _ =
-                        keepPage(chapter, to, stamp, decision, pageId(index, key)) {
-                            files.writePage(chapter, to, index, key, bytes, it)
+            gone: List<String> = emptyList(),
+        ): KeptPage {
+            suspend fun under(key: String, orElse: suspend (KeptPage) -> KeptPage = { it }) =
+                renewed(chapter, to, pageId(index, key)) { files.readPage(chapter, to, index, key) }
+                    ?: orElse(files.readPage(chapter, to, index, key))
+            return under(key) { found ->
+                found.orElse(listOfNotNull(legacy)) { old ->
+                    files.readPage(chapter, to, index, old).also { found ->
+                        found.fold({ it }, { null }, { null })?.let { bytes ->
+                            val _ =
+                                keepPage(chapter, to, stamp, decision, pageId(index, key)) {
+                                    files.writePage(chapter, to, index, key, bytes, it)
+                                }
                         }
+                    }
                 }
-            }
+            }.orElse(gone) { under(it) }
         }
 
         /** Keeps page [index] of [chapter], made under [decision], while its run [isCurrent]; else SUPERSEDED. */
@@ -459,7 +475,7 @@ class TranslationStorage(
                     to,
                     index,
                     key,
-                ).orLegacy(legacy) { old ->
+                ).orElse(listOfNotNull(legacy)) { old ->
                     files.readRecord(chapter, to, index, old).also { found ->
                         found.fold({ it }, { null }, { null })?.let { bytes ->
                             val _ =
@@ -483,8 +499,12 @@ class TranslationStorage(
             files.writeRecord(chapter, to, index, key, bytes, it)
         }
 
-        private suspend fun KeptPage.orLegacy(legacy: String?, read: suspend (String) -> KeptPage) =
-            if (this == KeptPage.None && legacy != null) read(legacy) else this
+        // This page, or where none is kept the first of [keys] that has one or cannot tell
+        private suspend fun KeptPage.orElse(keys: List<String>, read: suspend (String) -> KeptPage): KeptPage {
+            var found = this
+            for (key in keys) if (found == KeptPage.None) found = read(key)
+            return found
+        }
 
         // Asked under the series' lock too, which a forget's file delete takes; [id] counts it as answered since
         // Translate again, null for what is only shown

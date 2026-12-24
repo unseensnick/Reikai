@@ -183,11 +183,11 @@ class PhoneModelLoadsTest {
             records[arg<Int>(2) to arg<String>(3)] = arg(6)
             PageWrite.KEPT
         }
-        coEvery { readPage(any(), any(), any(), any(), any(), any(), any()) } answers {
+        coEvery { readPage(any(), any(), any(), any(), any(), any(), any(), any()) } answers {
             files[arg<Int>(2) to arg<String>(3)]?.let(KeptPage::of) ?: KeptPage.None
         }
         coEvery { writeUnfinishedPage(any(), any(), any(), any(), any(), any(), any()) } returns PageWrite.NOT_STORED
-        coEvery { previousPage(any(), any(), any(), any(), any()) } returns KeptPage.None
+        coEvery { previousPage(any(), any(), any(), any(), any(), any()) } returns KeptPage.None
         coEvery { writePage(any(), any(), any(), any(), any(), any(), any()) } answers {
             if (arg<String>(3) in refusedPages) return@answers PageWrite.NOT_STORED
             files[arg<Int>(2) to arg<String>(3)] = arg(6)
@@ -399,7 +399,7 @@ class PhoneModelLoadsTest {
         countPipelineCalls()
         val parts = strip()
         refusedRecords += parts[0].seams.single().record
-        coEvery { session.wholePage(any(), any(), any(), any(), any()) } returns KeptPage.of(byteArrayOf(1))
+        coEvery { session.wholePage(any(), any(), any(), any(), any(), any()) } returns KeptPage.of(byteArrayOf(1))
         restubDefaultDispatcher()
 
         val pages = translator().read(run, parts, session, gate) {}.mapIndexed { i, read ->
@@ -433,7 +433,7 @@ class PhoneModelLoadsTest {
         countPipelineCalls()
         cutsBands = true
         val unfinished = mutableListOf<Int>()
-        coEvery { session.wholePage(any(), any(), any(), any(), any()) } returns KeptPage.None
+        coEvery { session.wholePage(any(), any(), any(), any(), any(), any()) } returns KeptPage.None
         coEvery { session.writeUnfinishedPage(any(), any(), any(), any(), any(), any(), any()) } returns PageWrite.KEPT
         restubDefaultDispatcher()
         val parts = strip()
@@ -480,7 +480,7 @@ class PhoneModelLoadsTest {
         fun own(top: Float, bottom: Float) = PageRegion(PageBox(0.2f, top, 0.8f, bottom), WORD, "", null)
         ownRegions = listOf(own(0.4f, 0.5f), own(0.9f, 0.97f), own(0.95f, 1f))
         val unfinished = mutableListOf<Int>()
-        coEvery { session.wholePage(any(), any(), any(), any(), any()) } returns KeptPage.None
+        coEvery { session.wholePage(any(), any(), any(), any(), any(), any()) } returns KeptPage.None
         coEvery { session.writeUnfinishedPage(any(), any(), any(), any(), any(), any(), any()) } returns PageWrite.KEPT
         restubDefaultDispatcher()
         val parts = strip()

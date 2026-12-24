@@ -172,11 +172,15 @@ class MangaPageTranslator(
             /**
              * [decision], [readDecision] and [readKey] as they were made before keys were made from what is sent, with
              * the chapter's old epoch, so a page kept or a question answered then is found and kept anew; null for none.
-             * [legacyDecision] is instead the one a font since gone gave, where one has.
              */
             val legacyDecision: String? = null,
             val legacyReadDecision: String? = null,
             val legacyReadKey: String? = null,
+            /**
+             * Each decision with its read decision, today's and the old epoch's, as a font since gone gave them: a page
+             * kept so is shown as it is, and never kept under [decision], which is the bundled font's.
+             */
+            val goneDecisions: List<Pair<String, String>> = emptyList(),
         ) : Plan {
             /** Whether [reader] finds the bubbles itself, translating them as it reads. */
             val readsWhole get() = reader != null && !led
@@ -308,10 +312,11 @@ class MangaPageTranslator(
             pages.eraseGrow,
         )
         val (readDecision, decision) = decisionsBy(null, font, drawnFont, captionFont)
-        val legacy = spec.legacyEpoch?.let { decisionsBy(it, pages.font, pages.drawnFont, pages.captionFont) }
-        // Pages kept in a font before it went are shown as they are, found under its name
-        val beforeFontWent = decisionsBy(null, pages.font, pages.drawnFont, pages.captionFont).second
-            .takeIf { it != decision }
+        val legacy = spec.legacyEpoch?.let { decisionsBy(it, font, drawnFont, captionFont) }
+        val gone = listOf(null, spec.legacyEpoch).distinct()
+            .map { decisionsBy(it, pages.font, pages.drawnFont, pages.captionFont) }
+            .filter { it.second != decision && it != legacy }
+            .map { (read, drawn) -> drawn to read }
         val name = (reader?.takeIf { readsWhole } ?: selected.engine).name
         val mode = if (cleans) PageMode.OVERLAID else PageMode.RAW
         val names = if (cleans) glossary.terms(StoredType.MANGA, manga.id) else emptyList()
@@ -348,9 +353,10 @@ class MangaPageTranslator(
             captionFont,
             pages.findText,
             pages.eraseGrow,
-            beforeFontWent ?: legacy?.second,
-            legacy?.first ?: readDecision.takeIf { beforeFontWent != null },
+            legacy?.second,
+            legacy?.first,
             spec.legacyEpoch?.let { listOfNotNull(readerKey, it).joinToString("\u0000") },
+            gone,
         )
     }
 
@@ -406,9 +412,7 @@ class MangaPageTranslator(
             val page = Slice(Hash.sha256(image), width to height, read)
             val above = slice(beside.getOrNull(0))
             val below = slice(beside.getOrNull(1))
-            partOf(run.decision, run.readDecision, index, page, above, below).withLegacy(
-                run.legacyDecision?.let { partOf(it, run.legacyReadDecision ?: it, index, page, above, below) },
-            )
+            partUnder(run, index, page, above, below)
         }
     }
 
@@ -443,7 +447,16 @@ class MangaPageTranslator(
 
     /** [part]'s kept file under [run]; its bytes are empty for a page left as it was. */
     internal suspend fun kept(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): KeptPage =
-        session.readPage(run.chapter, run.to, part.index, part.key, part.legacyKey, run.text.stamp, run.decision)
+        session.readPage(
+            run.chapter,
+            run.to,
+            part.index,
+            part.key,
+            part.legacyKey,
+            run.text.stamp,
+            run.decision,
+            part.goneKeys,
+        )
 
     /** [kept] in the session now, for a reader serving kept pages while no model or engine is ready to read more. */
     suspend fun keptPage(run: Plan.Run, part: MangaPart): KeptPage = kept(run, part, storage.session())
@@ -453,7 +466,7 @@ class MangaPageTranslator(
      * lettered it, none where it is neither: shown until the page is drawn anew, never counted as kept.
      */
     internal suspend fun previous(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session): KeptPage =
-        session.previousPage(run.chapter, run.to, part.index, part.key, part.legacyKey)
+        session.previousPage(run.chapter, run.to, part.index, part.key, part.legacyKey, part.goneKeys)
 
     /** [previous] in the session now, for a reader serving kept pages. */
     suspend fun previousPage(run: Plan.Run, part: MangaPart): KeptPage = previous(run, part, storage.session())
@@ -751,8 +764,7 @@ class MangaPageTranslator(
     ): List<SeamPatch> = part.seams.mapNotNull { seam ->
         val crossing = regions.filter { Seams.isAt(it, seam.atFoot) }
         if (crossing.all { it.unread }) return@mapNotNull null
-        session.keptPage(run, seam.index, seam.key, seam.legacyKey)
-            ?.let { return@mapNotNull SeamPatch.Kept(seam, it) }
+        keptPatch(session, run, seam)?.let { return@mapNotNull SeamPatch.Kept(seam, it) }
         val (line, height) = bandOf(part, seam)
         val unkept = bands[seam.record]
         val core = unkept
@@ -782,7 +794,7 @@ class MangaPageTranslator(
         bitmap.recycle()
         if (!keeps) return bytes to true
         return seamLock(seam.key).withLock {
-            val kept = session.keptPage(run, seam.index, seam.key, seam.legacyKey)
+            val kept = keptPatch(session, run, seam)
             if (kept != null) return@withLock kept to true
             val stamp = run.text.stamp
             val write = session.writePage(run.chapter, run.to, seam.index, seam.key, stamp, run.decision, bytes)
@@ -809,11 +821,22 @@ class MangaPageTranslator(
         return page
     }
 
-    // A page's kept file or read record under its key, else its key from before, kept anew while [run] is current; null
+    // A seam's kept patch or a read record under its key, else its key from before, kept anew while [run] is current; null
     // where none is kept, a storage failure where the folder cannot tell, since read anew it would be paid for again
-    private suspend fun TranslationStorage.Session.keptPage(run: Plan.Run, index: Int, key: String, legacy: String?) =
-        readPage(run.chapter, run.to, index, key, legacy, run.text.stamp, run.decision)
-            .fold({ it }, { null }, { throw unreadable() })
+    internal suspend fun keptPatch(
+        session: TranslationStorage.Session,
+        run: Plan.Run,
+        seam: PageSeam,
+    ) = session.readPage(
+        run.chapter,
+        run.to,
+        seam.index,
+        seam.key,
+        seam.legacyKey,
+        run.text.stamp,
+        run.decision,
+        seam.goneKeys,
+    ).fold({ it }, { null }, { throw unreadable() })
 
     private suspend fun TranslationStorage.Session.keptRecord(run: Plan.Run, index: Int, key: String, legacy: String?) =
         readRecord(run.chapter, run.to, index, key, legacy, run.text.stamp, run.decision)
@@ -1284,7 +1307,7 @@ class MangaPageTranslator(
         val whole = page.result is PartResult.Whole && page.read.regions.none { holdsBack(run, it) }
         if (whole && page.read.cutOff?.code == ErrorCode.STORAGE_FAILED) return false
         val part = page.part
-        return session.wholePage(run.chapter, run.to, part.index, part.key, part.legacyKey)
+        return session.wholePage(run.chapter, run.to, part.index, part.key, part.legacyKey, part.goneKeys)
             .fold({ it.isNotEmpty() }, { false }, { false }) ||
             previous(run, part, session).fold({ letteredOn(it) > letteredOf(regions) }, { false }, { false })
     }
@@ -1477,6 +1500,13 @@ class MangaPageTranslator(
                 read = page.read,
             )
         }
+
+        /** [partOf] under [run]'s decisions, with the keys its files were kept under before those. */
+        internal fun partUnder(run: Plan.Run, index: Int, page: Slice, above: Slice?, below: Slice?) =
+            partOf(run.decision, run.readDecision, index, page, above, below).withKeptAs(
+                run.legacyDecision?.let { partOf(it, run.legacyReadDecision ?: it, index, page, above, below) },
+                run.goneDecisions.map { (drawn, read) -> partOf(drawn, read, index, page, above, below) },
+            )
 
         /** A page's file, or its read record, named by its image's [hash] and what decided it. */
         internal fun keyOf(hash: String, decision: String) =

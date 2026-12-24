@@ -26,6 +26,7 @@ import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
 import reikai.translate.ChapterJobSpec
+import reikai.translate.KeptPage
 import reikai.translate.PageWrite
 import reikai.translate.PaidRequests
 import reikai.translate.SeriesEpochs
@@ -41,6 +42,7 @@ import reikai.translate.engine.EngineRole
 import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
+import reikai.translate.keptBytes
 import reikai.translate.page.free.TextDetector
 import tachiyomi.core.metadata.comicinfo.LOCAL_LANGUAGE_MEMO_KEY
 import tachiyomi.domain.chapter.model.Chapter
@@ -685,9 +687,109 @@ class MangaPageTranslatorTest {
 
         (gone.decision to listOf(gone.font, gone.drawnFont, gone.captionFont)) shouldBe
             (bundled.decision to listOf("", "", ""))
-        (gone.legacyDecision to gone.legacyReadDecision) shouldBe (here.decision to here.readDecision)
+        gone.goneDecisions shouldBe listOf(here.decision to here.readDecision)
         (here.decision == bundled.decision) shouldBe false
-        here.legacyDecision shouldBe null
+        here.goneDecisions shouldBe emptyList()
+    }
+
+    private class KeptFiles : TranslationFilesStub() {
+        val pages = mutableMapOf<Pair<Int, String>, Byte>()
+        val unfinished = mutableMapOf<Pair<Int, String>, Byte>()
+
+        private fun pageOf(byte: Byte?) = byte?.let { KeptPage.of(byteArrayOf(it)) } ?: KeptPage.None
+
+        override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
+
+        override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
+            pageOf(pages[index to key])
+
+        override suspend fun readUnfinishedPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
+            pageOf(unfinished[index to key])
+
+        override suspend fun writePage(
+            chapter: TranslatedChapter,
+            to: String,
+            index: Int,
+            key: String,
+            bytes: ByteArray,
+            isCurrent: () -> Boolean,
+        ): PageWrite {
+            pages[index to key] = bytes.single()
+            return PageWrite.KEPT
+        }
+    }
+
+    // A strip's middle page, its key taking in the reads of both seams
+    private fun stripPart(run: MangaPageTranslator.Plan.Run): MangaPart {
+        fun slice(name: String) = Slice(name, 690 to 1600) { byteArrayOf() }
+        return MangaPageTranslator.partUnder(run, 1, slice("page"), slice("above"), slice("below"))
+    }
+
+    private fun pagesOver(storage: TranslationStorage) =
+        MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), storage, glossary, PaidRequests())
+
+    // Kept again as the bundled font's, its pictures would be served in the gone one for good once that is picked. Kept
+    // before keys were made from what is sent, it was read under another decision than today's too
+    @ParameterizedTest(name = "kept under the old epoch {0}")
+    @ValueSource(booleans = [false, true])
+    fun `a strip page lettered in a font since gone is shown and stays under that font's name`(old: Boolean) = runTest {
+        oldEpochs = SeriesEpochs("1")
+        val files = KeptFiles()
+        val storage = TranslationStorage(MemoryTranslationCache(), files, NoPendingCarries)
+        suspend fun plan(font: String, gone: Boolean = false) =
+            planned(true, true, true, "ja", "engine", fonts = Triple(font, "", ""), fontsGone = gone, storage = storage)
+                as MangaPageTranslator.Plan.Run
+        val here = stripPart(plan("Mine.ttf"))
+        val key = if (old) here.legacyKey!! else here.key
+        val seamKeys = here.seams.map { it.index to if (old) it.legacyKey!! else it.key }
+        files.pages += (1 to key) to 1
+        seamKeys.forEach { files.pages += it to 2 }
+        val before = files.pages.toMap()
+        val gone = plan("Mine.ttf", gone = true)
+        val pages = pagesOver(storage)
+
+        val part = stripPart(gone)
+        val shown = pages.keptPage(gone, part).keptBytes()?.toList()
+        val patches = part.seams.map { pages.keptPatch(storage.session(), gone, it)?.toList() }
+
+        shown shouldBe listOf<Byte>(1)
+        patches shouldBe List(2) { listOf<Byte>(2) }
+        files.pages shouldBe before
+        val bundled = plan("")
+        pages.keptPage(bundled, stripPart(bundled)) shouldBe KeptPage.None
+    }
+
+    @Test
+    fun `an unfinished strip page lettered in a font since gone is shown until it is drawn anew`() = runTest {
+        val files = KeptFiles()
+        val storage = TranslationStorage(MemoryTranslationCache(), files, NoPendingCarries)
+        val fonts = Triple("Mine.ttf", "", "")
+        val here = planned(true, true, true, "ja", "engine", fonts = fonts) as MangaPageTranslator.Plan.Run
+        files.unfinished += (1 to stripPart(here).key) to 1
+        val gone = planned(true, true, true, "ja", "engine", fonts = fonts, fontsGone = true)
+            as MangaPageTranslator.Plan.Run
+        val pages = pagesOver(storage)
+
+        pages.keptPage(gone, stripPart(gone)) shouldBe KeptPage.None
+        pages.previousPage(gone, stripPart(gone)).keptBytes()?.toList() shouldBe listOf<Byte>(1)
+    }
+
+    // Given Translate again since, the page it held is no page kept, but shown until its replacement exists
+    @Test
+    fun `a strip page of a font since gone is held through Translate again`() = runTest {
+        val files = KeptFiles()
+        val storage = TranslationStorage(MemoryTranslationCache(), files, NoPendingCarries)
+        val fonts = Triple("Mine.ttf", "", "")
+        val here = planned(true, true, true, "ja", "engine", fonts = fonts) as MangaPageTranslator.Plan.Run
+        files.pages += (1 to stripPart(here).key) to 1
+        storage.renew(listOf(here.chapter), "en") {}
+        val gone = planned(true, true, true, "ja", "engine", fonts = fonts, fontsGone = true)
+            as MangaPageTranslator.Plan.Run
+        val pages = pagesOver(storage)
+
+        pages.keptPage(gone, stripPart(gone)) shouldBe KeptPage.None
+        pages.previousPage(gone, stripPart(gone)).keptBytes()?.toList() shouldBe listOf<Byte>(1)
     }
 
     // A read kept under the series' old epoch is found still, so nothing is read or paid for again
@@ -700,7 +802,9 @@ class MangaPageTranslatorTest {
         val gone = planned(true, true, true, "ja", "engine", fonts = fonts, fontsGone = true)
             as MangaPageTranslator.Plan.Run
 
-        (gone.legacyDecision to gone.legacyReadDecision) shouldBe (here.decision to here.legacyReadDecision)
+        stripPart(gone).let { part -> part.record to part.seams.map { it.record } } shouldBe
+            stripPart(here).let { part -> part.record to part.seams.map { it.record } }
+        gone.legacyReadDecision shouldBe here.legacyReadDecision
     }
 
     // Every kind lettered is how every page was kept before kinds could be left out, so its key must not move
