@@ -28,7 +28,8 @@ object TrackFieldMutations {
         ) {
             track.status = tracker.getReadingStatus()
             // From mihonapp/mihon#3930: a manual first chapter starts the series, as a read push does
-            if (tracker.supportsReadingDates && track.started_reading_date <= 0L) {
+            // Only 0 means no date: one before 1970 is negative
+            if (tracker.supportsReadingDates && track.started_reading_date == 0L) {
                 track.started_reading_date = System.currentTimeMillis()
             }
         }

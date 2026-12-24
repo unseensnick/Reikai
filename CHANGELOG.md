@@ -620,6 +620,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Marking a chapter read with tracker updates set to Ask no longer asks to update a tracker you have logged out of, on manga and novels.**
 - **Progress waiting to be sent to a tracker is no longer dropped when Reikai fails to look up the tracked series, on manga and novels.**
 - **Trackers are no longer told a manga or novel chapter is read when Reikai failed to save it as read.** Its download is kept too, and finishing the chapter again retries.
+- **A tracker's start date before 1970 is no longer replaced when you set the first chapter read.**
 
 ### Other
 
