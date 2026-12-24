@@ -176,6 +176,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Deleting or retitling a series no longer deletes or moves the downloads of another series sharing its download folder.** That happens when titles differ only in capitals or symbols, or, for manga, on two sources of the same name.
 - **A storage hiccup while deleting downloads no longer removes the series' or the source's other downloads.** For manga and novels alike.
+- **A manga chapter's downloaded pages are no longer lost when saving it as an archive goes wrong.** The download fails instead, and a retry carries on from the pages it has.
 - **A storage hiccup while downloading no longer starts a second "Title (1)" folder that the app never reads.** For manga and novels alike; the download fails and can be retried instead.
 - **Merging the downloads of a series that was in the library twice no longer deletes the old chapter folders.** Anything that wasn't copied stays in a hidden folder beside them.
 - **Manga chapters in the download queue are no longer lost or brought back when you queue, reorder, cancel or delete right after opening the app.**
