@@ -32,6 +32,29 @@ class TrackFieldMutationsTest {
         track.status shouldBe COMPLETED
     }
 
+    /** RanobeDB files both under Reading, so an entry already there still gets its start date. */
+    @Test
+    fun `a first chapter dates an entry already reading where rereading is the same status`() {
+        val track = trackWithTotal(total = 0L).apply { status = READING }
+
+        TrackFieldMutations.applyLastChapterRead(datedTracker, track, chapterNumber = 1)
+
+        (track.started_reading_date > 0L) shouldBe true
+    }
+
+    @Test
+    fun `a first chapter of a reread leaves the start date alone`() {
+        val track = trackWithTotal(total = 0L).apply { status = REREADING }
+
+        TrackFieldMutations.applyLastChapterRead(
+            datedTracker.copy(valRereadingStatus = REREADING),
+            track,
+            chapterNumber = 1,
+        )
+
+        track.started_reading_date shouldBe 0L
+    }
+
     @Test
     fun `an unknown total never completes the entry`() {
         val track = trackWithTotal(total = 0L)
@@ -102,5 +125,6 @@ class TrackFieldMutationsTest {
         const val READING = 1L
         const val COMPLETED = 2L
         const val PLAN_TO_READ = 5L
+        const val REREADING = 6L
     }
 }
