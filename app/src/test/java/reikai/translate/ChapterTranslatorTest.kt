@@ -161,6 +161,7 @@ class ChapterTranslatorTest {
         "NOVELS, 가, <b1>EN</b1>, EN",
         "MANGA, 가, <b1>EN</b1>, EN",
         "NOVELS, 【레벨업】, <b1>[Level up]</b1>, [Level up]",
+        "NOVELS, <a href=x>여기</a>를, Click <a href=x>here</a>, Click <a href=x>here</a>",
         "NOVELS, <b1>[레벨]</b1> 상승, <b1>[Level]</b1> <i2>up</i2>, <b1>[Level]</b1> up",
         "NOVELS, <b1>가</b1> 나, <b1>EN</b1> <i2>B</i2>, <b1>EN</b1> B",
     )

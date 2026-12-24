@@ -50,27 +50,29 @@ object TagMarkup {
         RegexOption.IGNORE_CASE,
     )
 
-    // A tag's name the text itself holds in brackets of any kind, which may come back as one
-    private val spelled = Regex("[<〈《【\\[〔‹「『(]\\s*(/?[a-z]+\\d*)\\s*[>〉》】\\]〕›」』)]")
+    // A tag's name in brackets of another kind, which may come back as a tag
+    private val bracketed = Regex("[〈《【\\[〔‹「『(]\\s*(/?[a-z]+\\d*)\\s*[〉》】\\]〕›」』)]")
 
     /**
      * [answer] with the formatting tags that are not [unit]'s own taken off, in any spelling, where it both opens and
-     * closes the element; null where it is left with one that is neither [unit]'s nor a name [unit]'s words hold in
-     * brackets, as it would show in the text. [unit]'s own tags stay, for [reikai.translate.TranslationSegments.accepts]
-     * to check. The model's spacing stays but for a space a removal doubles.
+     * closes the element; null where it is left with one, as it would show in the text. One that [unit]'s words spell,
+     * as markup or in brackets, is a word and stays, unless the answer holds that word in brackets too. [unit]'s own
+     * tags stay, for [reikai.translate.TranslationSegments.accepts] to check. The model's spacing stays but for a space
+     * a removal doubles.
      */
     fun cleaned(unit: String, answer: String): String? {
         val own = tag.findAll(unit).map { it.value }.toSet()
-        val words = Normalizer.normalize(tag.replace(unit, "").replace("$WORD_JOINER", ""), Normalizer.Form.NFKC)
-        val spelt = spelled.findAll(words.lowercase()).map { it.groupValues[1] }.toSet()
-        fun isSpelt(m: MatchResult) = m.groupValues.drop(1).joinToString("").lowercase() in spelt
-        val foreign = loose.findAll(answer).filter { elementOf(it) in FORMATTING && it.value !in own }.toList()
-        val (closing, opening) = foreign.partition { it.groupValues[1].isNotEmpty() }
-        val off = opening.map(::elementOf) intersect closing.filterNot(::isSpelt).map(::elementOf).toSet()
-        if (foreign.any { elementOf(it) !in off && !isSpelt(it) }) return null
-        val marked = loose.replace(answer) { m ->
-            if (m.value !in own && elementOf(m) in off) REMOVED.toString() else m.value
+        val spelt = namesIn(tag.replace(unit, ""))
+        val held = namesIn(loose.replace(answer, " "))
+        fun isForeign(m: MatchResult): Boolean {
+            val name = nameOf(m)
+            return elementOf(m) in FORMATTING && m.value !in own &&
+                spelt.count { it == name } <= held.count { it == name }
         }
+        val (closing, opening) = loose.findAll(answer).filter(::isForeign).partition { it.groupValues[1].isNotEmpty() }
+        val off = opening.map(::elementOf) intersect closing.map(::elementOf).toSet()
+        if ((opening + closing).any { elementOf(it) !in off }) return null
+        val marked = loose.replace(answer) { m -> if (isForeign(m)) REMOVED.toString() else m.value }
         return removed.replace(marked) { m ->
             val space = m.value.replace("$REMOVED", "")
             if ('\n' in space) space else space.take(1)
@@ -78,6 +80,14 @@ object TagMarkup {
     }
 
     private fun elementOf(m: MatchResult) = m.groupValues[2].lowercase()
+
+    private fun nameOf(m: MatchResult) = m.groupValues.drop(1).joinToString("").lowercase()
+
+    // The names [text] spells as a tag, attributes and all, or in brackets
+    private fun namesIn(text: String): List<String> {
+        val words = Normalizer.normalize(text.replace("$WORD_JOINER", ""), Normalizer.Form.NFKC).lowercase()
+        return (loose.findAll(words).map(::nameOf) + bracketed.findAll(words).map { it.groupValues[1] }).toList()
+    }
 
     // Where a tag was taken off, by a noncharacter no text holds, with the space around it
     private const val REMOVED = '\uFDD0'

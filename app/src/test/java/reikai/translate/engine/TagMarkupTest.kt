@@ -47,6 +47,14 @@ class TagMarkupTest {
             【B】랭크 | <B> rank | <B> rank
             《s1》 끝 《/s1》 | <s1> end </s1> | <s1> end </s1>
             <${TagMarkup.WORD_JOINER}b1>태그 | the <b1> tag | the <b1> tag
+# markup the unit's own words spell stays, and no word is lost to a tag of its name
+            <a href="x">여기</a>를 누르세요 | Click <a href="x">here</a> | Click <a href="x">here</a>
+            <span style="font-weight: 400;">그는</span> | <span style="font-weight: 400;">He</span> | <span style="font-weight: 400;">He</span>
+            <a href="x">여기</a> | <b1><a href="x">here</a></b1> | <a href="x">here</a>
+            〈S〉급 헌터 | <S>-rank <s>hunter</s> | refused
+            〈S〉급 〈S〉 | <S>-rank [S] <s>hunter</s> | refused
+            〈s1〉 단계 시작 | <s1> stage <s2>starts</s2> | <s1> stage starts
+            【B】랭크 | <B>rank</b> | refused
 # no formatting tag
             레벨5 달성 | <level5>reached</level5> | <level5>reached</level5>
             시스템 | <System> on | <System> on

@@ -93,11 +93,10 @@ class PaidRequests {
         again: (Ask, String?) -> List<Ask> = { ask, _ -> listOf(ask) },
         chapter: ChapterKey? = null,
         under: String = engine.cacheKey,
-    ): Asked = Texts(engine, request, cached, judge, store, salvage, again, chapter, under).run(
-        asks.distinctBy {
-            it.key
-        },
-    )
+    ): Asked {
+        val texts = Texts(engine, request, cached, judge, store, salvage, again, chapter, under)
+        return texts.run(asks.distinctBy { it.key })
+    }
 
     /**
      * [texts] for a caller that keeps nothing (Settings' test of an engine): each text claimed under the engine's own
