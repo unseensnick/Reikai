@@ -1,0 +1,69 @@
+package reikai.domain.track
+
+import android.content.Context
+import eu.kanade.domain.track.store.DelayedTrackingStore
+import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
+import org.junit.jupiter.api.Test
+import reikai.novel.download.FakeSharedPreferences
+
+/** What waits for a tracker row, and for which title. The novel queue is this store over another file. */
+class DelayedTrackingStoreTest {
+
+    private val file = FakeSharedPreferences()
+    private val queue = DelayedTrackingStore(
+        mockk<Context> { every { getSharedPreferences(any(), any()) } returns file },
+    )
+
+    /** A bare number names no title, so it goes to whatever its row is bound to, as it did then. */
+    @Test
+    fun `a chapter an older version queued still waits`() {
+        file.edit().putFloat("1", 10.1f).apply()
+
+        queue.waiting(1L)?.chapter shouldBe 10.1
+        queue.waiting(1L)?.isFor("any") shouldBe true
+        queue.getItems().map { it.trackId to it.lastChapterRead } shouldBe listOf(1L to 10.1f)
+    }
+
+    @Test
+    fun `a chapter for another title replaces a higher one waiting`() {
+        queue.add(1L, 12.0, "old")
+        queue.add(1L, 3.0, "new")
+
+        queue.waiting(1L)?.chapter shouldBe 3.0
+        queue.waiting(1L)?.isFor("old") shouldBe false
+    }
+
+    @Test
+    fun `a lower chapter for the same title leaves the higher one waiting`() {
+        queue.add(1L, 12.0, "title")
+        queue.add(1L, 3.0, "title")
+
+        queue.waiting(1L)?.chapter shouldBe 12.0
+    }
+
+    /** Komga and Kavita rows are known by address, which holds what a number does not. */
+    @Test
+    fun `a title known by address reads back whole`() {
+        queue.add(1L, 12.0, "6:http://server/api/v1/series/a b")
+
+        queue.waiting(1L)?.title shouldBe "6:http://server/api/v1/series/a b"
+    }
+
+    @Test
+    fun `lowering never raises what waits`() {
+        queue.add(1L, 12.0, "title")
+
+        queue.lower(1L, queue.waiting(1L)!!, 15.0) shouldBe true
+
+        queue.waiting(1L)?.chapter shouldBe 12.0
+    }
+
+    @Test
+    fun `a chapter without a number is not queued`() {
+        queue.add(1L, -1.0, "title")
+
+        queue.waiting(1L) shouldBe null
+    }
+}

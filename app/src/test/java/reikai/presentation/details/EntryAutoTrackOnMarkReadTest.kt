@@ -237,7 +237,7 @@ class EntryAutoTrackOnMarkReadTest {
         trackedNumbers = { chapters -> chapters.map { trunkNumbers[it] ?: it.number } },
         refresh = { refreshFailed },
         lastReadPerTracker = { listOf(anilist.id to lastRead) + staleRows },
-        pushProgress = { _, number ->
+        pushProgress = { _, number, _ ->
             pushed += number
             ChapterPushOutcome(failed = pushFailed)
         },

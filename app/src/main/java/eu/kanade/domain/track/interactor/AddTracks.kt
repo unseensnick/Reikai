@@ -49,7 +49,8 @@ class AddTracks(
         // Update chapter progress if newer chapters marked read locally
         // RK --> the rule is a kernel the novel bind calls too
         val backfill = bindBackfill(
-            allChapters.map { BindChapter(it.chapterNumber, it.read) },
+            // Read again, since a chapter read during the bind was queued for the title this one replaced
+            getChaptersByMangaId.await(mangaId).map { BindChapter(it.chapterNumber, it.read) },
             track.lastChapterRead,
             track.startDate,
         ) { getHistory.await(mangaId).map { it.readAt } }

@@ -159,7 +159,7 @@ abstract class BaseTracker(
 
     // RK --> replacesWaiting; the field transition is shared with the novel writer, so novels inherit upstream changes
     override suspend fun setRemoteLastChapterRead(track: Track, chapterNumber: Int, replacesWaiting: Boolean) {
-        updateRemote(track, delayedTrackingStore.takeIf { replacesWaiting }) {
+        updateRemote(track, replacesWaiting) {
             TrackFieldMutations.applyLastChapterRead(this, it, chapterNumber)
         }
     }
@@ -192,13 +192,14 @@ abstract class BaseTracker(
     // started from its 0 and toasts a failure in the tracker's words; this side reads and persists manga_track
     private suspend fun updateRemote(
         track: Track,
-        replacesWaiting: DelayedTrackingStore? = null,
+        replacesWaiting: Boolean = false,
         edit: (Track) -> Unit,
     ) = pushTrackEdit(
         context,
         track,
         reread = { getTracks.awaitOne(it)?.toDbTrack() },
         persist = { pushed -> pushed.toDomainTrack(idRequired = false)?.let { upsertTrack.await(it) } },
+        queue = delayedTrackingStore,
         replacesWaiting = replacesWaiting,
         edit = edit,
     )

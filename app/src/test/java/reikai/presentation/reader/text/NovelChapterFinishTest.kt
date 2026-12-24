@@ -25,10 +25,10 @@ import reikai.domain.novel.interactor.DeleteNovelChaptersAfterRead
 import reikai.domain.novel.interactor.SetNovelReadStatus
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelTrack
-import reikai.domain.novel.track.NovelDelayedTrackingStore
 import reikai.domain.novel.track.TrackNovelChapter
 import reikai.domain.reader.ChapterIncognito
 import reikai.domain.track.TrackedChapterNumber
+import reikai.domain.track.novelTrackingQueue
 import reikai.domain.track.ownChapterNumbers
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -149,7 +149,7 @@ class NovelChapterFinishTest {
         runCurrent()
 
         coVerify(exactly = 2) { val _ = repo.setReadBulk(listOf(5L, 55L, 205L), true) }
-        coVerify(exactly = 1) { val _ = trackNovelChapter.await(any(), 1L, 5.0) }
+        coVerify(exactly = 1) { val _ = trackNovelChapter.await(any(), 1L, 5.0, any()) }
     }
 
     @Test
@@ -161,7 +161,7 @@ class NovelChapterFinishTest {
         finish.finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
         runCurrent()
 
-        coVerify(exactly = 1) { val _ = trackNovelChapter.await(any(), 1L, 5.0) }
+        coVerify(exactly = 1) { val _ = trackNovelChapter.await(any(), 1L, 5.0, any()) }
     }
 
     @Test
@@ -169,7 +169,7 @@ class NovelChapterFinishTest {
         subject().finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
         runCurrent()
 
-        coVerify { val _ = trackNovelChapter.await(any(), 1L, 5.0) }
+        coVerify { val _ = trackNovelChapter.await(any(), 1L, 5.0, any()) }
     }
 
     /**
@@ -181,12 +181,12 @@ class NovelChapterFinishTest {
         subject(trackedChapterNumber = trunkNumbers()).finish(siblingCopy, listOf(1L, 2L), stitch) {}
         runCurrent()
 
-        coVerify { val _ = trackNovelChapter.await(any(), 2L, 5.0) }
+        coVerify { val _ = trackNovelChapter.await(any(), 2L, 5.0, any()) }
     }
 
     @Test
     fun `a refused push of a sibling's copy queues the trunk's number`() = runTest {
-        val store = mockk<NovelDelayedTrackingStore>(relaxed = true)
+        val store = novelTrackingQueue()
         val refusing = TrackNovelChapter(
             getNovelTracks = mockk {
                 coEvery { awaitOne(any()) } returns novelTrack()
@@ -195,13 +195,14 @@ class NovelChapterFinishTest {
             trackerManager = refusingTracker(),
             upsertNovelTrack = mockk(relaxed = true),
             delayedTrackingStore = store,
+            pushNovelUnread = mockk(relaxed = true),
         )
 
         subject(trackNovelChapter = refusing, trackedChapterNumber = trunkNumbers())
             .finish(siblingCopy, listOf(1L, 2L), stitch) {}
         runCurrent()
 
-        verify { store.add(1L, 5.0) }
+        store.waiting(1L)?.chapter shouldBe 5.0
     }
 
     private val siblingCopy = chapter(205L, novelId = 2L, number = 4.0)
@@ -283,6 +284,6 @@ class NovelChapterFinishTest {
         finish.finish(finished, memberIds = listOf(1L, 2L), stitch = stitch) {}
         runCurrent()
 
-        coVerify(exactly = 2) { val _ = trackNovelChapter.await(any(), 1L, 5.0) }
+        coVerify(exactly = 2) { val _ = trackNovelChapter.await(any(), 1L, 5.0, any()) }
     }
 }

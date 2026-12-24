@@ -1,15 +1,21 @@
 package reikai.domain.track
 
-import android.content.Context
 import eu.kanade.domain.track.interactor.TrackChapter
+import eu.kanade.domain.track.service.DelayedTrackingUpdateWorker
 import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.data.track.BaseTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.network.HttpException
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.runs
+import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -17,9 +23,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.novel.model.NovelTrack
-import reikai.domain.novel.track.NovelDelayedTrackingStore
+import reikai.domain.novel.track.NovelDelayedTrackingUpdateWorker
 import reikai.domain.novel.track.TrackNovelChapter
-import reikai.novel.download.FakeSharedPreferences
 import tachiyomi.domain.track.model.Track
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
@@ -40,8 +45,9 @@ class ChapterPushConformanceTest {
                     trackerManager = h.trackerManager,
                     upsertTrack = mockk(relaxed = true),
                     delayedTrackingStore = h.mangaStore,
+                    dropUnreadProgress = mockk(relaxed = true),
                 )
-                return { interactor.await(mockk(), ENTRY_ID, CHAPTER, setupJobOnFailure = false) }
+                return { interactor.await(mockk(), ENTRY_ID, CHAPTER, emptyList(), setupJobOnFailure = false) }
             }
 
             override fun retry(h: Harness): suspend () -> ChapterPushOutcome {
@@ -53,6 +59,7 @@ class ChapterPushConformanceTest {
                     trackerManager = h.trackerManager,
                     upsertTrack = mockk(relaxed = true),
                     delayedTrackingStore = h.mangaStore,
+                    dropUnreadProgress = mockk(relaxed = true),
                 )
                 return { interactor.retry(mangaTrack()) }
             }
@@ -69,8 +76,9 @@ class ChapterPushConformanceTest {
                             { h.saved = firstArg<Track>().lastChapterRead }
                     },
                     delayedTrackingStore = h.mangaStore,
+                    dropUnreadProgress = mockk(relaxed = true),
                 )
-                return { interactor.await(mockk(), ENTRY_ID, CHAPTER, setupJobOnFailure = false) }
+                return { interactor.await(mockk(), ENTRY_ID, CHAPTER, emptyList(), setupJobOnFailure = false) }
             }
 
             override fun siblingRace(h: Harness): List<suspend () -> ChapterPushOutcome> {
@@ -83,11 +91,22 @@ class ChapterPushConformanceTest {
                     trackerManager = h.trackerManager,
                     upsertTrack = mockk(relaxed = true),
                     delayedTrackingStore = h.mangaStore,
+                    dropUnreadProgress = mockk(relaxed = true),
                 )
                 return listOf(
-                    { interactor.await(mockk(), ENTRY_ID, CHAPTER, setupJobOnFailure = false) },
+                    { interactor.await(mockk(), ENTRY_ID, CHAPTER, emptyList(), setupJobOnFailure = false) },
                     { interactor.retry(sibling) },
                 )
+            }
+
+            override suspend fun cutOff(h: Harness) {
+                val _ = TrackChapter(
+                    getTracks = mockk { coEvery { await(ENTRY_ID) } returns listOf(mangaTrack()) },
+                    trackerManager = h.trackerManager,
+                    upsertTrack = mockk(),
+                    delayedTrackingStore = h.mangaStore,
+                    dropUnreadProgress = mockk { coEvery { recheck(any()) } throws CancellationException() },
+                ).await(mockk(), ENTRY_ID, CHAPTER, emptyList())
             }
 
             override fun store(h: Harness): DelayedTrackingStore = h.mangaStore
@@ -102,8 +121,9 @@ class ChapterPushConformanceTest {
                     trackerManager = h.trackerManager,
                     upsertNovelTrack = mockk(relaxed = true),
                     delayedTrackingStore = h.novelStore,
+                    pushNovelUnread = mockk(relaxed = true),
                 )
-                return { interactor.await(mockk(), ENTRY_ID, CHAPTER, setupJobOnFailure = false) }
+                return { interactor.await(mockk(), ENTRY_ID, CHAPTER, emptyList(), setupJobOnFailure = false) }
             }
 
             override fun retry(h: Harness): suspend () -> ChapterPushOutcome {
@@ -116,6 +136,7 @@ class ChapterPushConformanceTest {
                     trackerManager = h.trackerManager,
                     upsertNovelTrack = mockk(relaxed = true),
                     delayedTrackingStore = h.novelStore,
+                    pushNovelUnread = mockk(relaxed = true),
                 )
                 return { interactor.retry(novelTrack()) }
             }
@@ -135,8 +156,9 @@ class ChapterPushConformanceTest {
                         }
                     },
                     delayedTrackingStore = h.novelStore,
+                    pushNovelUnread = mockk(relaxed = true),
                 )
-                return { interactor.await(mockk(), ENTRY_ID, CHAPTER, setupJobOnFailure = false) }
+                return { interactor.await(mockk(), ENTRY_ID, CHAPTER, emptyList(), setupJobOnFailure = false) }
             }
 
             override fun siblingRace(h: Harness): List<suspend () -> ChapterPushOutcome> {
@@ -149,11 +171,22 @@ class ChapterPushConformanceTest {
                     trackerManager = h.trackerManager,
                     upsertNovelTrack = mockk(relaxed = true),
                     delayedTrackingStore = h.novelStore,
+                    pushNovelUnread = mockk(relaxed = true),
                 )
                 return listOf(
-                    { interactor.await(mockk(), ENTRY_ID, CHAPTER, setupJobOnFailure = false) },
+                    { interactor.await(mockk(), ENTRY_ID, CHAPTER, emptyList(), setupJobOnFailure = false) },
                     { interactor.retry(sibling) },
                 )
+            }
+
+            override suspend fun cutOff(h: Harness) {
+                val _ = TrackNovelChapter(
+                    getNovelTracks = mockk { coEvery { awaitGroup(ENTRY_ID) } returns listOf(novelTrack()) },
+                    trackerManager = h.trackerManager,
+                    upsertNovelTrack = mockk(),
+                    delayedTrackingStore = h.novelStore,
+                    pushNovelUnread = mockk { coEvery { recheck(any()) } throws CancellationException() },
+                ).await(mockk(), ENTRY_ID, CHAPTER, emptyList())
             }
 
             override fun store(h: Harness): DelayedTrackingStore = h.novelStore
@@ -164,6 +197,9 @@ class ChapterPushConformanceTest {
 
         /** Retries the queued [TRACK_ID] while another row of its group, [OTHER_TRACK_ID], is behind too. */
         abstract fun retry(h: Harness): suspend () -> ChapterPushOutcome
+
+        /** A push cancelled once its chapter is queued, as by the details page closing. */
+        abstract suspend fun cutOff(h: Harness)
         abstract fun store(h: Harness): DelayedTrackingStore
 
         /** A push over a row that keeps what was saved, as the database does. */
@@ -192,8 +228,8 @@ class ChapterPushConformanceTest {
             }
         }
         val trackerManager = mockk<TrackerManager> { every { get(TRACKER_ID) } returns tracker }
-        val mangaStore = DelayedTrackingStore(queueContext())
-        val novelStore = NovelDelayedTrackingStore(queueContext())
+        val mangaStore = mangaTrackingQueue()
+        val novelStore = novelTrackingQueue()
     }
 
     @ParameterizedTest
@@ -211,7 +247,7 @@ class ChapterPushConformanceTest {
 
         val _ = type.push(h)()
 
-        type.store(h).waiting(TRACK_ID) shouldBe CHAPTER
+        type.store(h).waiting(TRACK_ID)?.chapter shouldBe CHAPTER
     }
 
     @ParameterizedTest
@@ -227,7 +263,7 @@ class ChapterPushConformanceTest {
     @EnumSource(Type::class)
     fun `a push that lands clears its queued retry`(type: Type) = runTest {
         val h = Harness(failure = null)
-        type.store(h).add(TRACK_ID, CHAPTER)
+        type.store(h).add(TRACK_ID, CHAPTER, titleKey(TRACKER_ID, 9L))
 
         val _ = type.push(h)()
 
@@ -243,7 +279,7 @@ class ChapterPushConformanceTest {
     @EnumSource(Type::class)
     fun `a queued retry pushes only the row it queued`(type: Type) = runTest {
         val h = Harness(failure = null)
-        type.store(h).add(TRACK_ID, CHAPTER)
+        type.store(h).add(TRACK_ID, CHAPTER, titleKey(TRACKER_ID, 9L))
 
         val _ = type.retry(h)()
 
@@ -266,18 +302,33 @@ class ChapterPushConformanceTest {
     @EnumSource(Type::class)
     fun `a reader push and a sibling's queued retry at once reach the tracker once`(type: Type) = runTest {
         val h = Harness(failure = null, slow = true)
-        type.store(h).add(TRACK_ID, CHAPTER)
+        type.store(h).add(TRACK_ID, CHAPTER, titleKey(TRACKER_ID, 9L))
 
         type.siblingRace(h).map { async { it() } }.awaitAll()
 
         h.pushedTrackIds shouldBe listOf(TRACK_ID)
     }
 
-    private companion object {
-        fun queueContext() = mockk<Context> {
-            every { getSharedPreferences(any(), any()) } returns FakeSharedPreferences()
-        }
+    /** Queued before it began, so with no job set up nothing would send it until another push failed. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a push cut off before it began leaves a retry set up`(type: Type) = runTest {
+        val h = Harness(failure = null)
+        mockkObject(DelayedTrackingUpdateWorker.Companion, NovelDelayedTrackingUpdateWorker.Companion) {
+            every { DelayedTrackingUpdateWorker.setupTask(any()) } just runs
+            every { NovelDelayedTrackingUpdateWorker.setupTask(any()) } just runs
 
+            shouldThrow<CancellationException> { type.cutOff(h) }
+
+            when (type) {
+                Type.MANGA -> verify { DelayedTrackingUpdateWorker.setupTask(any()) }
+                Type.NOVEL -> verify { NovelDelayedTrackingUpdateWorker.setupTask(any()) }
+            }
+        }
+        type.store(h).waiting(TRACK_ID)?.chapter shouldBe CHAPTER
+    }
+
+    private companion object {
         const val ENTRY_ID = 7L
         const val SIBLING_ID = 8L
         const val TRACK_ID = 1L

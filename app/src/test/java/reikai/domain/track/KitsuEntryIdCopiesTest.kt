@@ -75,12 +75,31 @@ class KitsuEntryIdCopiesTest {
         }
     }
 
+    private val queue = mangaTrackingQueue()
+    private val novelQueue = novelTrackingQueue()
+
     private val copies = KitsuEntryIdCopies(
         trackRepository,
         UpsertTrack(trackRepository),
         novelRepository,
         UpsertNovelTrack(novelRepository),
+        queue,
+        novelQueue,
     )
+
+    /** Or the retry would take the healed row for another title and send nothing. */
+    @Test
+    fun `what waits for a copy goes with it`() = runTest {
+        val before = titleKey(KITSU, ENTRY)
+        val novelRow = novelRows.value.single().id
+        queue.add(1L, 12.0, before)
+        novelQueue.add(novelRow, 12.0, before)
+
+        copies.heal(KITSU, entryId = ENTRY, mangaId = MANGA)
+
+        queue.waiting(1L)?.title shouldBe titleKey(KITSU, MANGA)
+        novelQueue.waiting(novelRow)?.title shouldBe titleKey(KITSU, MANGA)
+    }
 
     @Test
     fun `every manga copy of the bad record moves to the manga and entry ids`() = runTest {

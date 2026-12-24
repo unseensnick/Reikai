@@ -2038,8 +2038,9 @@ class ReaderViewModel(
         // Reading the last page and leaving right away is common, so it outlives the reader
         appScope.launch {
             // RK: the number a merged series' trackers count by, the trunk's copy's (TrackedChapterNumber)
-            val chapterNumber = trackedChapterNumber.ofManga(listOf(readerChapter.chapter)).single()
-            val _ = trackChapter.await(context, chapterManga.id, chapterNumber)
+            val read = listOf(readerChapter.chapter)
+            val chapterNumber = trackedChapterNumber.ofManga(read).single()
+            val _ = trackChapter.await(context, chapterManga.id, chapterNumber, read)
         }
     }
 

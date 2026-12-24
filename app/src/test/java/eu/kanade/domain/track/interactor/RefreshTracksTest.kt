@@ -59,6 +59,7 @@ class RefreshTracksTest {
                 coEvery { await(any()) } answers { chaptersOf(firstArg()) }
             },
         ),
+        delayedTrackingStore = mockk(relaxed = true),
     )
 
     @Test

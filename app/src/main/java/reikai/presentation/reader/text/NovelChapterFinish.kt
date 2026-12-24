@@ -82,7 +82,7 @@ class NovelChapterFinish(
         if (trackPreferences.autoUpdateTrack.get()) {
             scope.launch {
                 val number = trackedChapterNumber.ofNovels(listOf(chapter)).single()
-                val _ = trackNovelChapter.await(context, chapter.novelId, number)
+                val _ = trackNovelChapter.await(context, chapter.novelId, number, listOf(chapter))
             }
         }
         trimBehind()

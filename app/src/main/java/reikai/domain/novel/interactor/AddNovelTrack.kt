@@ -43,7 +43,8 @@ class AddNovelTrack(
         track = stored(novelId, tracker) ?: track
 
         val backfill = bindBackfill(
-            allChapters.map { BindChapter(it.chapterNumber, it.read) },
+            // Read again, since a chapter read during the bind was queued for the title this one replaced
+            novelChapterRepository.getByNovelId(novelId).map { BindChapter(it.chapterNumber, it.read) },
             track.lastChapterRead,
             track.startDate,
         ) { novelHistoryRepository.getHistoryByNovelId(novelId).map { it.readAt } }

@@ -28,11 +28,11 @@ class NovelTrackUpdater(
         updateRemote(tracker, track) { TrackFieldMutations.applyStatus(tracker, it, status) }
 
     override suspend fun setRemoteLastChapterRead(tracker: Tracker, track: DbTrack, chapterNumber: Int) =
-        setChapter(tracker, track, chapterNumber, replacesWaiting = delayedTrackingStore)
+        setChapter(tracker, track, chapterNumber, replacesWaiting = true)
 
     /** A bind's catch-up, which the user did not pick, so what waits for the row still goes out. */
     suspend fun backfillLastChapterRead(tracker: Tracker, track: DbTrack, chapterNumber: Int) =
-        setChapter(tracker, track, chapterNumber, replacesWaiting = null)
+        setChapter(tracker, track, chapterNumber, replacesWaiting = false)
 
     override suspend fun setRemoteScore(tracker: Tracker, track: DbTrack, scoreString: String) =
         updateRemote(tracker, track) { TrackFieldMutations.applyScore(tracker, it, scoreString) }
@@ -50,7 +50,7 @@ class NovelTrackUpdater(
         tracker: Tracker,
         track: DbTrack,
         chapterNumber: Int,
-        replacesWaiting: NovelDelayedTrackingStore?,
+        replacesWaiting: Boolean,
     ) = updateRemote(tracker, track, replacesWaiting) {
         TrackFieldMutations.applyLastChapterRead(tracker, it, chapterNumber)
     }
@@ -58,7 +58,7 @@ class NovelTrackUpdater(
     private suspend fun updateRemote(
         tracker: Tracker,
         track: DbTrack,
-        replacesWaiting: NovelDelayedTrackingStore? = null,
+        replacesWaiting: Boolean = false,
         edit: (DbTrack) -> Unit,
     ) =
         tracker.pushTrackEdit(
@@ -68,6 +68,7 @@ class NovelTrackUpdater(
             persist = { pushed ->
                 pushed.toNovelTrack(idRequired = false)?.let { val _ = upsertNovelTrack.await(it) }
             },
+            queue = delayedTrackingStore,
             replacesWaiting = replacesWaiting,
             edit = edit,
         )

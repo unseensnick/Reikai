@@ -10,7 +10,6 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -138,7 +137,7 @@ class TrackedChapterNumberConformanceTest {
 
         side.pushRefused(this@TrackedChapterNumberConformanceTest, SIBLING_COPY, store)
 
-        verify { store.add(TRACK_ID, side.trunkNumber(3)) }
+        store.waiting(TRACK_ID)?.chapter shouldBe side.trunkNumber(3)
     }
 
     private suspend fun pairedGroup(side: Side) {
@@ -198,15 +197,17 @@ class TrackedChapterNumberConformanceTest {
                     trackerManager = refusingTracker(),
                     upsertTrack = mockk(relaxed = true),
                     delayedTrackingStore = store,
+                    dropUnreadProgress = mockk(relaxed = true),
                 ).await(
                     mockk(),
                     chapter.mangaId,
                     t.subject().ofManga(listOf(chapter)).single(),
+                    listOf(chapter),
                     setupJobOnFailure = false,
                 )
             }
 
-            override fun newStore(): DelayedTrackingStore = mockk(relaxed = true)
+            override fun newStore(): DelayedTrackingStore = mangaTrackingQueue()
         },
         NOVELS(ContentType.NOVELS) {
             override val preferredKey = "preferred_novel_sources"
@@ -251,15 +252,17 @@ class TrackedChapterNumberConformanceTest {
                     trackerManager = refusingTracker(),
                     upsertNovelTrack = mockk(relaxed = true),
                     delayedTrackingStore = store as NovelDelayedTrackingStore,
+                    pushNovelUnread = mockk(relaxed = true),
                 ).await(
                     mockk(),
                     chapter.novelId,
                     t.subject().ofNovels(listOf(chapter)).single(),
+                    listOf(chapter),
                     setupJobOnFailure = false,
                 )
             }
 
-            override fun newStore(): DelayedTrackingStore = mockk<NovelDelayedTrackingStore>(relaxed = true)
+            override fun newStore(): DelayedTrackingStore = novelTrackingQueue()
         },
         ;
 

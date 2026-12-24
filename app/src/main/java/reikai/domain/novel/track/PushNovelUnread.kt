@@ -17,6 +17,8 @@ import reikai.domain.novel.model.NovelTrack
 import reikai.domain.track.TrackRowLock
 import reikai.domain.track.TrackedChapterNumber
 import reikai.domain.track.lowerTakenBack
+import reikai.domain.track.takeBackUnreadSince
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 
 /**
@@ -44,18 +46,9 @@ class PushNovelUnread(
     fun launch(unread: List<NovelChapter>) {
         if (unread.isEmpty()) return
         scope.launch(logFailure) {
+            // Every queue first: a site write can be slow, and a push of the next track must not get ahead
+            takeBack(unread)
             tracksFor(unread).forEach { (track, reached) ->
-                TrackRowLock.around(track.toDbTrack()) {
-                    delayedTrackingStore.lowerTakenBack(
-                        track.id,
-                        unread = { trackedChapterNumber.ofNovels(reached) },
-                        stillRead = {
-                            val read = getNovelTracks.groupIds(track.novelId)
-                                .flatMap { novelChapterRepository.getByNovelId(it) }.filter { it.read }
-                            trackedChapterNumber.ofNovels(read)
-                        },
-                    )
-                }
                 val tracker = trackerManager.get(track.trackerId)
                 if (tracker !is UnreadPushTracker || !tracker.isLoggedIn) return@forEach
                 try {
@@ -73,6 +66,29 @@ class PushNovelUnread(
                 }
             }
         }
+    }
+
+    /** Takes back those of [read], just queued for a push, that were marked unread before they got there. */
+    suspend fun recheck(read: List<NovelChapter>) = withIOContext {
+        takeBackUnreadSince(
+            read,
+            stored = { novelChapterRepository.getByNovelIds(read.map { it.novelId }.distinct()).values.flatten() },
+            id = NovelChapter::id,
+            isRead = NovelChapter::read,
+            takeBack = ::takeBack,
+        )
+    }
+
+    private suspend fun takeBack(unread: List<NovelChapter>) = tracksFor(unread).forEach { (track, reached) ->
+        delayedTrackingStore.lowerTakenBack(
+            track.id,
+            unread = { trackedChapterNumber.ofNovels(reached) },
+            stillRead = {
+                val read = getNovelTracks.groupIds(track.novelId)
+                    .flatMap { novelChapterRepository.getByNovelId(it) }.filter { it.read }
+                trackedChapterNumber.ofNovels(read)
+            },
+        )
     }
 
     /** Each track with the unread chapters it reaches: its group's, or only its own source's with sharing off. */
