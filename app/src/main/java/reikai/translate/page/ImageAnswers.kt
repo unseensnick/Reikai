@@ -96,7 +96,8 @@ internal class ImageAnswers(
 
     // The series' names a question lists stay out of its key, so a name learned or edited since never pays again for
     // an answer already given, as a kept page is not read again for one
-    private fun questionOf(prompt: String) = prompt.substringBefore(AiContract.SPELLINGS).substringBefore(AiContract.NAMES)
+    private fun questionOf(prompt: String) =
+        prompt.substringBefore(AiContract.SPELLINGS).substringBefore(AiContract.NAMES)
 
     // Under [key], else under its key from before, then kept under [key], as it was paid for
     private suspend fun kept(key: String, jpeg: ByteArray, question: String): String? {
