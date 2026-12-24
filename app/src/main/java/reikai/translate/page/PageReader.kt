@@ -1235,9 +1235,11 @@ class PageReader(
 
 /**
  * An answer's regions, more than a page holds reading as garbled: each region lettered is asked about again on its own,
- * so a runaway list would be a request apiece.
+ * so a runaway list would be a request apiece. An answer of other fields and no list is garbled too: the pieces of a
+ * bare list cut off part way, which is no page without text.
  */
 private fun regionsIn(answer: JsonObject): List<JsonElement>? =
-    (answer["regions"] as? JsonArray).orEmpty().takeIf { it.size <= MAX_REGIONS }
+    (answer["regions"] as? JsonArray).orEmpty()
+        .takeIf { it.size <= MAX_REGIONS && ("regions" in answer || answer.isEmpty()) }
 
 private const val MAX_REGIONS = 100

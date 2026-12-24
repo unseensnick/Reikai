@@ -120,7 +120,7 @@ class ClaudeEngine(
             }
             putJsonObject("output_config") { put("effort", EFFORT) }
         }
-        return textOf(call(body.toString()))
+        return call(body.toString()).let { if (cutShort(it)) throw AiContract.cutOff() else textOf(it) }
     }
 
     private suspend fun call(json: String) =

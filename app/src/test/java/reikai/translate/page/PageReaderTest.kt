@@ -1784,6 +1784,18 @@ class PageReaderTest {
         runCatching { read(Engine(BoxStyle.XY_1000, answer, answer)) }.isSuccess shouldBe readable
     }
 
+    // Cut inside its second region, a bare list reads as the pieces it holds whole, which name no list
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        cut in its second item | [{"box": [250, 100, 500, 200], "text": "x", "english": ""}, {"box": [1
+        cut in its third       | [{"box": [250, 100, 500, 200]}, {"box": [1, 1, 9, 9], "text": "y"}, {"b""",
+    )
+    fun `a bare list of regions cut off is no page without text`(case: String, answer: String) = runTest {
+        runCatching { read(Engine(BoxStyle.XY_1000, answer, answer)) }.isSuccess shouldBe false
+    }
+
     @Test
     fun `a numbered read answered garbled twice fails the page`() = runTest {
         val engine = Engine(BoxStyle.XY_1000, "not json", """{"regions": []}""")

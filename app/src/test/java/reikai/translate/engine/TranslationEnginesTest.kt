@@ -573,6 +573,21 @@ class TranslationEnginesTest {
         sent.size shouldBe 1
     }
 
+    // Claude ends an answer at the cap in other words than an OpenAI-compatible server
+    @ParameterizedTest
+    @ValueSource(strings = ["max_tokens", "model_context_window_exceeded"])
+    fun `a Claude image answer cut off at its cap fails as unreadable, whatever it holds`(reason: String) =
+        runTest(AGREED) {
+            preferences.claudeApiKey().set("k")
+            answers += 200 to claude("""[{"box": [1, 1, 9, 9], "text": "x"}, {"box": [""").replace("end_turn", reason)
+
+            val failure =
+                runCatching { ClaudeEngine(http(), preferences).askAboutImage(byteArrayOf(1), "?") }.exceptionOrNull()
+
+            (failure as? TranslationFailure)?.code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+            sent.size shouldBe 1
+        }
+
     @Test
     fun `a refusal that is not about the reasoning effort fails the request, asked once`() = runTest(AGREED) {
         localQwen()
