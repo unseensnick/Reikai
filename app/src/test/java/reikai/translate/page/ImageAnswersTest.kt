@@ -16,7 +16,7 @@ import reikai.domain.translate.TranslationFilesStub
 import reikai.translate.PaidRequests
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationStorage
-import reikai.translate.engine.AiEngine
+import reikai.translate.engine.AiContract
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult
 
@@ -292,7 +292,7 @@ class ImageAnswersTest {
             {
                 true
             },
-        ) { true }.ask("whole page" + AiEngine.NAMES)
+        ) { true }.ask("whole page" + AiContract.NAMES)
 
         val replayed = ImageAnswers(
             storage.session(),
@@ -304,7 +304,7 @@ class ImageAnswersTest {
             PaidRequests(),
             { true },
         ) { true }
-            .ask("whole page" + AiEngine.spellings(listOf("상원" to "Sangwon")) + AiEngine.NAMES)
+            .ask("whole page" + AiContract.spellings(listOf("상원" to "Sangwon")) + AiContract.NAMES)
 
         (replayed to asked.size) shouldBe ("answer 0" to 1)
     }

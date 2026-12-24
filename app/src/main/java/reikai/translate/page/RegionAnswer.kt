@@ -1,7 +1,7 @@
 package reikai.translate.page
 
 import reikai.translate.TargetScripts
-import reikai.translate.engine.AiEngine
+import reikai.translate.engine.AiContract
 import reikai.translate.engine.stringOrNull
 
 /** What a page region's answer is worth: the one judgement every read of a page makes, numbered, checked or alone. */
@@ -58,7 +58,7 @@ class RegionReply private constructor(val original: String, val verdict: RegionA
     companion object {
         /** [reply] read, null where it holds no object (garbled); [cleaned] tidies the original before it is judged. */
         fun of(reply: String, to: String, originalKey: String = "text", cleaned: (String) -> String = String::trim) =
-            AiEngine.answerObjectOrNull(reply)?.let { answer ->
+            AiContract.answerObjectOrNull(reply)?.let { answer ->
                 val original = cleaned(answer[originalKey]?.stringOrNull().orEmpty())
                 val translation = answer["translation"]?.stringOrNull().orEmpty().trim()
                 RegionReply(

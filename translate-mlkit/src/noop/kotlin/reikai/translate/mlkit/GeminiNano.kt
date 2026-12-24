@@ -3,7 +3,7 @@ package reikai.translate.mlkit
 /** A FOSS build's stand-in: no Google code, so there is no model on the device. */
 class GeminiNano {
 
-    val included = false
+    val included = MlKitBuild.INCLUDED
 
     suspend fun status(): NanoStatus = NanoStatus.UNAVAILABLE
 

@@ -58,7 +58,7 @@ import reikai.translate.TranslationSegments
 import reikai.translate.TranslationStatus
 import reikai.translate.TranslationStorage
 import reikai.translate.TranslationSubject
-import reikai.translate.engine.AiEngine
+import reikai.translate.engine.AiContract
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.LearnedName
 import reikai.translate.engine.ReadsImages
@@ -350,7 +350,7 @@ class MangaPageTranslator(
         if (prompt.text == TranslationPrompt.TRANSLATE_TEXT) {
             global.style.on("", prose = false).trim()
         } else {
-            AiEngine.filled(global.style.on(prompt.text, prose = false), from, to)
+            AiContract.filled(global.style.on(prompt.text, prose = false), from, to)
         }
 
     // The user's own terms a job swaps or keeps, as the part of a page's key an edit to them misses by
@@ -1001,7 +1001,7 @@ class MangaPageTranslator(
                 pipeline.read(led, detecting, count, pixels, page, due, asks, needs, ends)
             }
             else -> {
-                val target = AiEngine.languageName(run.to)
+                val target = AiContract.languageName(run.to)
                 val raw = run.mode == PageMode.RAW
                 val checks = run.checks && raw
                 val terms = if (raw) pageTerms(run.text.terms) else emptyList()

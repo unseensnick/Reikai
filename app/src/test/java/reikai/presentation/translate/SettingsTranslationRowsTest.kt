@@ -227,7 +227,7 @@ private fun composedRows(
         every { pageReaders } returns emptyMap()
         every { selected() } returns text
         every { backup() } returns roles[EngineRole.BACKUP]
-        every { engine(any()) } answers { roles[firstArg()] }
+        every { imageReader() } returns roles[EngineRole.IMAGE_READER]
     }
     val planning = TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true))
     // Each type's queue reads with the roles its own subject names

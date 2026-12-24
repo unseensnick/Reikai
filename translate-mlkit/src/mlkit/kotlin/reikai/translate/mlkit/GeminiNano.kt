@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.first
 /** Gemini Nano on the device, through ML Kit's GenAI Prompt API on AICore; only on the phones Google lists. */
 class GeminiNano {
 
-    val included = true
+    val included = MlKitBuild.INCLUDED
 
     private val model by lazy { Generation.getClient() }
 

@@ -2,6 +2,7 @@ package reikai.translate.engine
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -10,10 +11,10 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 
-/** What Reikai reads out of an AI engine's answer. */
-class AiEngineAnswerTest {
+/** What Reikai asks of an AI engine beside the prompt, and what it reads out of the answer. */
+class AiContractTest {
 
-    private val regionList = AiEngine.BareList("regions") { it is JsonObject }
+    private val regionList = AiContract.BareList("regions") { it is JsonObject }
 
     @Test
     fun `an answer given in two objects, the names after the translations, is read whole`() {
@@ -24,7 +25,7 @@ class AiEngineAnswerTest {
             {"names": [{"source": "서윤", "target": "Seoyun", "kind": "character"}]}
         """.trimIndent()
 
-        val read = AiEngine.contractAnswer(answer, sent)
+        val read = AiContract.contractAnswer(answer, sent)
 
         read.texts shouldBe listOf("Seoyun opened the door.", "\"Who is it?\"")
         read.names.map { it.source to it.target } shouldBe listOf("서윤" to "Seoyun")
@@ -34,7 +35,7 @@ class AiEngineAnswerTest {
     fun `an answer written with unquoted keys is still read`() {
         val answer = """{regions: [{box: [55, 673, 494, 708], text: "減少生命財產的損害", translation: "Reduce the damage"}]}"""
 
-        val read = AiEngine.answerObject(answer)
+        val read = AiContract.answerObject(answer)
 
         read["regions"].toString() shouldBe
             """[{"box":[55,673,494,708],"text":"減少生命財產的損害","translation":"Reduce the damage"}]"""
@@ -60,23 +61,23 @@ class AiEngineAnswerTest {
         list: String,
         regions: String,
     ) {
-        AiEngine.answerObject(answer, regionList.takeIf { list.isNotEmpty() })["regions"].toString() shouldBe regions
+        AiContract.answerObject(answer, regionList.takeIf { list.isNotEmpty() })["regions"].toString() shouldBe regions
     }
 
     // Before a bare list was read, such an answer was refused and the page asked again; it still is
     @Test
     fun `a bare list of anything but the items asked for is refused, so the answer is asked for again`() {
-        shouldThrow<IllegalArgumentException> { AiEngine.answerObject("""["Hola", "Yes"]""", regionList) }
+        shouldThrow<IllegalArgumentException> { AiContract.answerObject("""["Hola", "Yes"]""", regionList) }
     }
 
     @Test
     fun `an item of the contract's answer that is not text leaves its unit unanswered`() {
-        AiEngine.contractAnswer("""[1]""", listOf("x")).texts shouldBe listOf(null)
+        AiContract.contractAnswer("""[1]""", listOf("x")).texts shouldBe listOf(null)
     }
 
     @Test
     fun `an answer keyed by the ids sent keeps every unit it answered, a gap between them left unanswered`() {
-        AiEngine.contractAnswer("""{"translations": {"1": "A B", "3": "C"}}""", listOf("a", "b", "c")).texts shouldBe
+        AiContract.contractAnswer("""{"translations": {"1": "A B", "3": "C"}}""", listOf("a", "b", "c")).texts shouldBe
             listOf("A B", null, "C")
     }
 
@@ -94,7 +95,7 @@ class AiEngineAnswerTest {
         ],
     )
     fun `an answer whose ids cannot be matched to the units sent is unreadable`(case: String, answer: String) {
-        shouldThrow<IllegalArgumentException> { AiEngine.contractAnswer(answer, listOf("a", "b", "c")) }
+        shouldThrow<IllegalArgumentException> { AiContract.contractAnswer(answer, listOf("a", "b", "c")) }
     }
 
     // Every id answered is kept and a missing one is a gap. A merge is told where the answer fits two units better than
@@ -145,7 +146,7 @@ class AiEngineAnswerTest {
     fun `units left out are each a gap, and a merge is never kept as one unit's translation`(case: Gaps) {
         val ids = case.given.entries.joinToString(",") { (id, text) -> "\"$id\": \"$text\"" }
 
-        AiEngine.contractAnswer("""{"translations": {$ids}}""", case.sent).texts shouldBe case.read
+        AiContract.contractAnswer("""{"translations": {$ids}}""", case.sent).texts shouldBe case.read
     }
 
     // A model drafting its answer while it thinks may write an id twice there; only the answer given is read
@@ -153,7 +154,7 @@ class AiEngineAnswerTest {
     fun `an id written twice only in the model's thinking leaves the answer readable`() {
         val answer = """<think>"1": "A?", "1": "A"</think>{"translations": {"1": "A", "2": "B"}}"""
 
-        AiEngine.contractAnswer(answer, listOf("a", "b")).texts shouldBe listOf("A", "B")
+        AiContract.contractAnswer(answer, listOf("a", "b")).texts shouldBe listOf("A", "B")
     }
 
     // What a paid answer that is no JSON still gives, [read] by id with - for one asked again: a line whole up to the next
@@ -188,7 +189,7 @@ class AiEngineAnswerTest {
         answer: String,
         read: String,
     ) {
-        val kept = AiEngine.contractAnswer(answer.replace('\'', '"'), listOf("a", "b", "c", "d")).texts
+        val kept = AiContract.contractAnswer(answer.replace('\'', '"'), listOf("a", "b", "c", "d")).texts
 
         kept.joinToString(",") { it ?: "-" } shouldBe read.replace('\'', '"')
     }
@@ -225,7 +226,7 @@ class AiEngineAnswerTest {
     fun `a line given but unreadable never hides that the lines after a merge are numbered on`(case: NumberedOn) {
         val lines = case.given.toSortedMap().entries.joinToString(", ") { (id, value) -> "\"$id\": $value" }
 
-        val texts = AiEngine.contractAnswer("""{"translations": {$lines}}""", List(10) { "가나다라" }).texts
+        val texts = AiContract.contractAnswer("""{"translations": {$lines}}""", List(10) { "가나다라" }).texts
 
         texts.indices.filter { !texts[it].isNullOrBlank() }.map { it + 1 }.toSet() shouldBe case.read
     }
@@ -235,7 +236,7 @@ class AiEngineAnswerTest {
     fun `a blank last answer in a small batch costs no line beside it`() {
         val answer = """{"translations": {"1": "Aaaaaaaa", "2": "Bbbbbbbb", "3": ""}}"""
 
-        AiEngine.contractAnswer(answer, List(3) { "가나다라" }).texts shouldBe listOf("Aaaaaaaa", "Bbbbbbbb", "")
+        AiContract.contractAnswer(answer, List(3) { "가나다라" }).texts shouldBe listOf("Aaaaaaaa", "Bbbbbbbb", "")
     }
 
     // A blank answer's length says nothing of which unit it fits
@@ -245,7 +246,7 @@ class AiEngineAnswerTest {
         val lines = listOf(8, 8, 24, 0, 8).map { "x".repeat(it) }
         val ids = lines.withIndex().joinToString(", ") { (i, text) -> "\"${i + 1}\": \"$text\"" }
 
-        AiEngine.contractAnswer("""{"translations": {$ids}}""", sent).texts shouldBe lines + null
+        AiContract.contractAnswer("""{"translations": {$ids}}""", sent).texts shouldBe lines + null
     }
 
     // Valid JSON, though the model took the curly quotes for the strings' own
@@ -253,7 +254,7 @@ class AiEngineAnswerTest {
     fun `a line that swallowed the next one is left unanswered`() {
         val answer = """{"translations": {"1": "A”, “2”: “B", "3": "C"}}"""
 
-        AiEngine.contractAnswer(answer, listOf("a", "b", "c")).texts shouldBe listOf(null, null, "C")
+        AiContract.contractAnswer(answer, listOf("a", "b", "c")).texts shouldBe listOf(null, null, "C")
     }
 
     @ParameterizedTest(name = "{0}")
@@ -277,13 +278,13 @@ class AiEngineAnswerTest {
         answer: String,
     ) {
         shouldThrow<IllegalArgumentException> {
-            AiEngine.contractAnswer(answer.replace('\'', '"'), listOf("a", "b", "c"))
+            AiContract.contractAnswer(answer.replace('\'', '"'), listOf("a", "b", "c"))
         }
     }
 
     @Test
     fun `a bare list of translations is read as the contract's answer`() {
-        AiEngine.contractAnswer("""["Kazu, are you okay?", "Yeah."]""", listOf("カズ、大丈夫か？", "うん。")).texts shouldBe
+        AiContract.contractAnswer("""["Kazu, are you okay?", "Yeah."]""", listOf("カズ、大丈夫か？", "うん。")).texts shouldBe
             listOf("Kazu, are you okay?", "Yeah.")
     }
 
@@ -311,7 +312,55 @@ class AiEngineAnswerTest {
 
         // Every case's source but the last is in what was sent, so each is kept or dropped by its own rule
         val sent = "金田が来た。Kaneda came. 金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金田金"
-        AiEngine.learnedNames(answer, sent).isNotEmpty() shouldBe learned
+        AiContract.learnedNames(answer, sent).isNotEmpty() shouldBe learned
+    }
+
+    // A model that is handed the strings with no task beside them can copy dialogue back untranslated
+    @ParameterizedTest(name = "{0} into {1}")
+    @CsvSource(
+        "ja, en, Translate each string from Japanese to English:",
+        "auto, en, Translate each string from the language it is written in to English:",
+        "en, fr, Translate each string from English to French:",
+        "en, en, Rewrite each string in English as asked above:",
+    )
+    fun `the strings sent are led by what to do with them, a rewrite told to rewrite`(
+        from: String,
+        to: String,
+        lead: String,
+    ) {
+        AiContract.contractInput(listOf("a", "b"), TranslationRequest(emptyList(), from, to)) shouldBe
+            "$lead\n" + """{"1":"a","2":"b"}"""
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "every unit translated, true",
+        "one unit untranslated, false",
+    )
+    fun `context reads as its text, then its translation where every unit has one`(case: String, whole: Boolean) {
+        val context = listOf(ContextUnit("앞", "Front"), ContextUnit("뒤", "Back".takeIf { whole }))
+
+        val translated = if (whole) AiContract.CONTEXT_TRANSLATED + listOf("Front", "Back").joinToString("\n") else ""
+
+        AiContract.contextOf(context) shouldBe
+            AiContract.CONTEXT_LEAD + listOf("앞", "뒤").joinToString("\n") + translated
+    }
+
+    @Test
+    fun `a prompt asking for prose still has the answer's contract after it`() {
+        val prose = "Reply in flowing prose, never JSON."
+
+        val instruction = AiContract.instruction(TranslationRequest(listOf("가"), "ko", "en", prompt = prose))
+
+        instruction.substringAfter(prose) shouldContain AiContract.CONTRACT.trim()
+    }
+
+    @Test
+    fun `a rewrite in its own language is asked to rewrite each line, with no rule to return any unchanged`() {
+        val instruction = AiContract.instruction(TranslationRequest(listOf("He go home."), "en", "en"))
+
+        (instruction.contains(AiContract.REWRITE_CONTRACT.trim()) to instruction.contains("unchanged")) shouldBe
+            (true to false)
     }
 
     private companion object {

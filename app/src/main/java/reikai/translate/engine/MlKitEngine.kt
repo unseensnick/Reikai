@@ -52,8 +52,6 @@ class MlKitEngine(
 
     private val failures = ConcurrentHashMap<String, ChapterRetryCooldown.Failure>()
 
-    override fun isConfigured() = translator.included
-
     override fun settings() = listOf(
         EngineSetting.LanguageModels,
         EngineSetting.Note(MR.strings.pref_translation_mlkit_note),
@@ -100,7 +98,7 @@ class MlKitEngine(
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "Downloading the $language translation model failed" }
                 // Before the state, so a FAILED that readiness sees always has its time
-                failures[language] = ChapterRetryCooldown.Failure(now(), e.message)
+                failures[language] = ChapterRetryCooldown.Failure(now(), null)
                 ModelsState.FAILED
             }
             models.update { it + (language to ended) }

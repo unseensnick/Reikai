@@ -1,11 +1,17 @@
 package reikai.translate.page.model
 
+import com.sun.net.httpserver.HttpServer
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import okhttp3.Cache
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -20,7 +26,14 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import java.io.File
 import java.io.IOException
+import java.net.InetSocketAddress
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 class ModelDownloaderTest {
 
@@ -81,6 +94,60 @@ class ModelDownloaderTest {
 
         fetched shouldBe false
         dir.list().orEmpty().toList() shouldBe listOf("next.onnx")
+    }
+
+    // The shared client's cache holds 5 MiB, so one model written to it drops every other answer kept there
+    @Test
+    fun `a model is not also written to the client's HTTP cache`() = runTest {
+        val cache = Cache(File(dir, "http"), 1L shl 20)
+        val cached = OkHttpClient.Builder().cache(cache).callTimeout(10.seconds).build()
+
+        val fetched = Server(stall = Duration.ZERO).use {
+            ModelDownloader({ cached }, File(dir, "models")).fetch(listOf(it.model))
+        }
+
+        (fetched to cache.writeSuccessCount()) shouldBe (true to 0)
+        cache.close()
+    }
+
+    // The shared client ends a whole call at two minutes, which a 208 MB model on slow Wi-Fi outlasts
+    @Test
+    fun `a model that arrives slowly is not cut off by the client's limit on a whole call`() = runTest {
+        val limited = OkHttpClient.Builder().callTimeout(500.milliseconds).readTimeout(10.seconds).build()
+
+        val fetched = Server(stall = 1.5.seconds).use { ModelDownloader({ limited }, dir).fetch(listOf(it.model)) }
+
+        fetched shouldBe true
+    }
+
+    @Test
+    fun `a connection gone quiet still ends at the client's read timeout`() = runTest {
+        val impatient = OkHttpClient.Builder().readTimeout(300.milliseconds).build()
+
+        val fetched = Server(stall = 5.seconds).use { ModelDownloader({ impatient }, dir).fetch(listOf(it.model)) }
+
+        (fetched to dir.list().orEmpty().toList()) shouldBe (false to emptyList())
+    }
+
+    // Delete waits for the download to end, so one waiting out a quiet connection would hold it up
+    @Test
+    fun `a download cancelled while its connection is quiet ends at once`() = runTest {
+        val patient = OkHttpClient.Builder().readTimeout(30.seconds).build()
+        Server(stall = 5.seconds).use { server ->
+            val halfRead = CountDownLatch(1)
+            val fetch = launch(Dispatchers.IO) {
+                val _ = ModelDownloader({ patient }, dir).fetch(listOf(server.model)) { _, _ -> halfRead.countDown() }
+            }
+            val reached = withContext(Dispatchers.IO) {
+                // Then long enough to be waiting in the next read, which alone does not see the cancellation
+                halfRead.await(20, TimeUnit.SECONDS).also { delay(500.milliseconds) }
+            }
+
+            fetch.cancelAndJoin()
+
+            (reached to server.resumed) shouldBe (true to false)
+        }
+        dir.list().orEmpty().toList() shouldBe emptyList()
     }
 
     @Test
@@ -164,12 +231,39 @@ class ModelDownloaderTest {
         dir.list().orEmpty().sorted() shouldBe listOf("model.onnx", "model.onnx.part")
     }
 
+    /** A real server sending half of [content], nothing for [stall], then the rest. */
+    private inner class Server(stall: Duration) : AutoCloseable {
+        @Volatile var resumed = false
+        private val closing = CountDownLatch(1)
+        private val threads = Executors.newCachedThreadPool()
+        private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            executor = threads
+            createContext("/") { exchange ->
+                exchange.sendResponseHeaders(200, content.size.toLong())
+                val half = content.size / 2
+                exchange.responseBody.write(content, 0, half)
+                exchange.responseBody.flush()
+                resumed = !closing.await(stall.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+                exchange.responseBody.use { it.write(content, half, content.size - half) }
+            }
+            start()
+        }
+        val model = this@ModelDownloaderTest.model.copy(host = "http://127.0.0.1:${server.address.port}")
+
+        override fun close() {
+            closing.countDown()
+            server.stop(0)
+            threads.shutdownNow()
+        }
+    }
+
     private data class Model(
         override val bytes: Long,
         override val sha256: String,
         override val fileName: String = "model.onnx",
+        val host: String = "https://example.invalid",
     ) : ModelFile {
-        override val url get() = "https://example.invalid/$fileName"
+        override val url get() = "$host/$fileName"
     }
 
     private fun sha256(bytes: ByteArray) =

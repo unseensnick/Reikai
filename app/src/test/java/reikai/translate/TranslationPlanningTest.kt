@@ -18,7 +18,6 @@ import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.engine.CustomHttpEngine
-import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
@@ -36,8 +35,7 @@ class TranslationPlanningTest {
             object : EngineSelection {
                 override fun selected() = text
 
-                override fun engine(role: EngineRole) =
-                    if (role == EngineRole.IMAGE_READER) reader else super.engine(role)
+                override fun imageReader() = reader
             },
             FakeGlossaryRepository(),
             mockk { every { checksReady() } returns checksReady },
@@ -98,7 +96,7 @@ class TranslationPlanningTest {
 
             override fun backup(): TranslationEngine? = imageReader(local = false).also { built++ }
 
-            override fun engine(role: EngineRole) = imageReader(local = false).also { built++ }
+            override fun imageReader() = this@TranslationPlanningTest.imageReader(local = false).also { built++ }
         }
 
         TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true)).global()

@@ -9,7 +9,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import reikai.translate.TargetScripts
-import reikai.translate.engine.AiEngine
+import reikai.translate.engine.AiContract
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.LearnedName
 import reikai.translate.engine.stringOrNull
@@ -170,7 +170,7 @@ class PageReader(
     suspend fun read(page: PageImage, mode: PageMode, from: String, targetLanguage: String): List<PageRegion> {
         if (mode == PageMode.RAW) return readNumbered(page, from, targetLanguage)
         val sent = page.whole(WHOLE_SIDE, WHOLE_PIXELS)
-        val regionsOf = { reply: String -> AiEngine.answerObjectOrNull(reply, regionList)?.let(::regionsIn) }
+        val regionsOf = { reply: String -> AiContract.answerObjectOrNull(reply, regionList)?.let(::regionsIn) }
         // A model sampling its answer can garble one; asked again, it usually answers whole. A garbled answer is not
         // kept, so Retry asks afresh rather than replaying it
         val answer = engine.readAboutImage(sent.jpeg, wholePrompt(sent), regionsOf)
@@ -210,7 +210,7 @@ class PageReader(
         learn?.let { learned ->
             val originals = ((answer["boxes"] as JsonArray) + (answer["outside"] as? JsonArray).orEmpty())
                 .mapNotNull { (it as? JsonObject)?.text("text")?.takeIf(String::isNotBlank) }
-            learned(AiEngine.learnedNames(answer, originals.joinToString("\n")), originals.size)
+            learned(AiContract.learnedNames(answer, originals.joinToString("\n")), originals.size)
         }
         val answers = (answer["boxes"] as JsonArray).mapNotNull { it as? JsonObject }
             .mapNotNull { a -> a.number("n")?.let { it - 1 to a } }
@@ -518,7 +518,7 @@ class PageReader(
         val (cx0, cy0, cx1, cy1) = box.grown(reach, within = page.bounds)
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE, outlines = listOf(box))
         val (inCrop, answer) = second.readAboutImage(crop.jpeg, prompt(crop)) { reply ->
-            AiEngine.answerObjectOrNull(reply)?.let { answer -> answer.boxIn(crop)?.let { it to answer } }
+            AiContract.answerObjectOrNull(reply)?.let { answer -> answer.boxIn(crop)?.let { it to answer } }
         } ?: return emptyList()
         val cw = cx1 - cx0
         val ch = cy1 - cy0
@@ -755,7 +755,7 @@ class PageReader(
         .toSet()
 
     private fun numberedAnswer(text: String): JsonObject? =
-        AiEngine.answerObjectOrNull(text)?.takeIf { it["boxes"] is JsonArray }
+        AiContract.answerObjectOrNull(text)?.takeIf { it["boxes"] is JsonArray }
 
     /**
      * The blocks read as one region each, in the order of their first: each answered as text, joined to those it
@@ -936,7 +936,7 @@ class PageReader(
             // The one judge for English lettering: a reply giving either box English in another script is refused whole,
             // so it is neither lettered nor kept
             val (red, answer) = second.readAboutImage(crop.jpeg, SIDE_NOTE_PROMPT) { reply ->
-                AiEngine.answerObjectOrNull(reply)?.let { answer ->
+                AiContract.answerObjectOrNull(reply)?.let { answer ->
                     (answer["red"] as? JsonObject)?.takeIf {
                         listOf(it, answer["blue"] as? JsonObject).none { box ->
                             TargetScripts.foreignTo(box?.text("english").orEmpty(), to)
@@ -1033,7 +1033,7 @@ class PageReader(
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE)
         // an unreadable answer costs only the lettering's own box, since the first read's box still serves
         val inCrop =
-            second.readAboutImage(crop.jpeg, closeUpPrompt(crop)) { AiEngine.answerObjectOrNull(it)?.boxIn(crop) }
+            second.readAboutImage(crop.jpeg, closeUpPrompt(crop)) { AiContract.answerObjectOrNull(it)?.boxIn(crop) }
                 ?: return region
         val cw = (cx1 - cx0).toFloat()
         val ch = (cy1 - cy0).toFloat()
@@ -1118,7 +1118,7 @@ class PageReader(
             "\"$NO_TEXT\", \"text\": original text, \"translation\": its translation into $target}], " +
             "\"outside\": [{$shape, \"kind\": \"speech\" | \"caption\" | \"sfx\" | \"$SIGN\", " +
             "\"text\": original text, \"translation\": its translation}]}, each outside " +
-            "$unit." + AiEngine.spellings(terms) + (if (learn != null) AiEngine.NAMES else "")
+            "$unit." + AiContract.spellings(terms) + (if (learn != null) AiContract.NAMES else "")
     }
 
     // The text is named, so the box is drawn round that text and not round its neighbours
@@ -1136,7 +1136,7 @@ class PageReader(
             "of a technique; only part of it may be inside the red box. Give one box around all of that lettering, " +
             "every character of it and nothing else, read all of it, and translate it into $target, keeping every " +
             "name.$guide Reply with only JSON: {$shape, \"text\": original text, \"translation\": its translation} " +
-            "with $unit." + AiEngine.spellings(terms)
+            "with $unit." + AiContract.spellings(terms)
     }
 
     // Asked to transcribe too, since naming the words keeps the box on the right lettering
@@ -1153,7 +1153,7 @@ class PageReader(
         "Read the Japanese, Chinese or Korean text inside the red box of this manga crop and translate it into " +
             "$target, keeping every name and form of address. If it holds $nothing, give empty strings. " +
             "${soundEffects(target)}$guide Reply with only JSON: {\"text\": \"...\", \"translation\": \"...\"}." +
-            AiEngine.spellings(terms)
+            AiContract.spellings(terms)
 
     companion object {
         // Claude scales a larger image down to these, so the pixels it answers in are the ones sent
@@ -1202,7 +1202,7 @@ class PageReader(
 
         // Asked for a translation alone, models explain a sound effect in brackets: "Roar (sound of airplane)"
         // Asked for "the sound itself", a model spelled the Japanese in Latin letters ("Kuse-shi!" for an insult)
-        private val regionList = AiEngine.BareList("regions") { it is JsonObject }
+        private val regionList = AiContract.BareList("regions") { it is JsonObject }
 
         /**
          * How a sound effect or an exclamation is translated into [target], by its English name. English keeps the

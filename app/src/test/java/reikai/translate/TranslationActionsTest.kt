@@ -48,7 +48,6 @@ import reikai.novel.content.NovelChapterContent
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.presentation.translate.ChapterTranslationVerbs
 import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
-import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
@@ -176,7 +175,7 @@ class TranslationActionsTest {
 
         override fun backup() = backup
 
-        override fun engine(role: EngineRole) = if (role == EngineRole.IMAGE_READER) pageReader else super.engine(role)
+        override fun imageReader() = pageReader
     }
 
     private val storage = TranslationStorage(cache, folder, NoPendingCarries)

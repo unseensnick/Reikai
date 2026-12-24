@@ -23,23 +23,6 @@ class AiEngineRequestTest {
         AiEngine.samplingOf(model, local, 4_096).keys.sorted().joinToString(",") shouldBe fields
     }
 
-    // A model that is handed the strings with no task beside them can copy dialogue back untranslated
-    @ParameterizedTest(name = "{0} into {1}")
-    @CsvSource(
-        "ja, en, Translate each string from Japanese to English:",
-        "auto, en, Translate each string from the language it is written in to English:",
-        "en, fr, Translate each string from English to French:",
-        "en, en, Rewrite each string in English as asked above:",
-    )
-    fun `the strings sent are led by what to do with them, a rewrite told to rewrite`(
-        from: String,
-        to: String,
-        lead: String,
-    ) {
-        AiEngine.contractInput(listOf("a", "b"), TranslationRequest(emptyList(), from, to)) shouldBe
-            "$lead\n" + """{"1":"a","2":"b"}"""
-    }
-
     // Automatic asks a local Qwen not to think, since Qwen 3.6 and 4 read pages worse thinking, and leaves Gemma be
     @ParameterizedTest(name = "{0}, local {1}, thinking {2} -> {3}")
     @CsvSource(

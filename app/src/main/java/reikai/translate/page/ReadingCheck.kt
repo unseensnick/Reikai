@@ -4,7 +4,7 @@ import ai.onnxruntime.OrtSession
 import kotlinx.coroutines.CancellationException
 import logcat.LogPriority
 import logcat.logcat
-import reikai.translate.engine.AiEngine
+import reikai.translate.engine.AiContract
 import reikai.translate.page.free.MangaOcr
 import reikai.translate.page.free.TextRecogniser
 import reikai.translate.page.image.Box
@@ -71,7 +71,7 @@ internal class ReadingCheck(
                     target,
                 )}${guided(instructions)} Reply with only a JSON object, with no other text: " +
                 "{\"original\": \"...\", \"translation\": \"...\"}." +
-                AiEngine.spellings(terms)
+                AiContract.spellings(terms)
 
         /**
          * The check, or null when its files will not open, which never stops a page. An Error (out of memory) goes on:
