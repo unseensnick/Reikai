@@ -31,13 +31,13 @@ class DeleteNovelChaptersBehindReaderTest {
     private val order = listOf(1L, 2L, 3L, 4L, 5L)
     private val publicSource = ChapterIncognito(privateAtStart = false, sourceOf = { null }, isIncognito = { false })
 
-    private fun chapter(id: Long, read: Boolean = true) = NovelChapter(
+    private fun chapter(id: Long, read: Boolean = true, bookmark: Boolean = false) = NovelChapter(
         id = id,
         novelId = 7L,
         url = "c$id",
         name = "Chapter $id",
         read = read,
-        bookmark = false,
+        bookmark = bookmark,
         lastTextProgress = 0L,
         chapterNumber = id.toDouble(),
         sourceOrder = id,
@@ -138,6 +138,31 @@ class DeleteNovelChaptersBehindReaderTest {
         interactor.deletePending()
 
         coVerify { manager.deleteChapters(listOf(chapter(3L))) }
+    }
+
+    /** Judged by the row as stored when the reader closes, as manga's pending delete is (PendingDeleteTest). */
+    @Test
+    fun `a chapter bookmarked after it was finished is kept`() = runTest {
+        val chapters = order.associateWith { chapter(it) }.toMutableMap()
+        val interactor = subject(chapters = chapters)
+        interactor.await(order, readChapterId = 4L, memberIds = listOf(7L), stitch = emptyList(), publicSource)
+        chapters[3L] = chapter(3L, bookmark = true)
+
+        interactor.deletePending()
+
+        managerBuilt shouldBe false
+    }
+
+    @Test
+    fun `a chapter whose read mark was never saved is kept`() = runTest {
+        val chapters = order.associateWith { chapter(it) }.toMutableMap()
+        val interactor = subject(chapters = chapters)
+        interactor.await(order, readChapterId = 4L, memberIds = listOf(7L), stitch = emptyList(), publicSource)
+        chapters[3L] = chapter(3L, read = false)
+
+        interactor.deletePending()
+
+        managerBuilt shouldBe false
     }
 
     /** Building the manager resumes the persisted download queue, which closing a reader must not do. */

@@ -71,7 +71,7 @@ class UpdateMangaFromRemote(
         fetchWindow: ClosedRange<Instant>? = null,
         // RK --> a local series' listing and its row sync run under the series' lock as one, so a move of its
         // files cannot land between them and have the sync write rows for files that moved; the body below is
-        // upstream's, untouched
+        // upstream's but for its own islands
     ): Result<RemoteMangaUpdate> = underSeriesLock(source, manga) { current ->
         refresh(source, current, fetchDetails, fetchChapters, manualFetch, fetchWindow)
     }
@@ -94,14 +94,21 @@ class UpdateMangaFromRemote(
                 fetchDetails = fetchDetails,
                 fetchChapters = fetchChapters,
             )
-            awaitUpdateFromSource(manga, update.manga, manualFetch)
-            val newChapters = syncChaptersWithSource.await(
-                rawSourceChapters = update.chapters,
-                manga = manga,
-                source = source,
-                manualFetch = manualFetch,
-                fetchWindow = fetchWindow,
-            )
+            awaitUpdateFromSource(manga, update.manga, fetchDetails, manualFetch) // RK
+            // RK --> chapters nobody asked for are the stored rows handed back, or none at all: synced, they
+            // record a corrected number as the source's own, or fail the details just saved
+            val newChapters = if (fetchChapters) {
+                syncChaptersWithSource.await(
+                    rawSourceChapters = update.chapters,
+                    manga = manga,
+                    source = source,
+                    manualFetch = manualFetch,
+                    fetchWindow = fetchWindow,
+                )
+            } else {
+                emptyList()
+            }
+            // RK <--
             val updatedManga = mangaRepository.getMangaById(manga.id)
 
             Result.success(RemoteMangaUpdate(manga = updatedManga, newChapters = newChapters))
@@ -148,6 +155,7 @@ class UpdateMangaFromRemote(
     private suspend fun awaitUpdateFromSource(
         localManga: Manga,
         remoteManga: SManga,
+        fetchDetails: Boolean, // RK
         manualFetch: Boolean,
     ): Boolean {
         val remoteTitle = try {
@@ -184,7 +192,9 @@ class UpdateMangaFromRemote(
                 status = keptStatus(localManga.status, remoteManga.status.toLong()),
                 // RK <--
                 updateStrategy = remoteManga.update_strategy,
-                initialized = true,
+                // RK: a chapters-only fetch brings no details, and the details page fetches them only while
+                // this is unset, so it leaves the stored flag alone; upstream sets it on every fetch
+                initialized = true.takeIf { fetchDetails },
                 memo = remoteManga.memo,
             ),
         )

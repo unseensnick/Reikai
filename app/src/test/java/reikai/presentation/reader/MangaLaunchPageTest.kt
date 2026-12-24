@@ -39,9 +39,9 @@ class MangaLaunchPageTest {
                 stitch = stitch,
                 pooledChapters = pooled,
             )
-            harness.open(gallery, chapterId = 11L, group = group, onDisk = setOf(21L), launchPage = 11) { _, state ->
-                state.viewerChapters!!.currChapter.chapter.id
-            } shouldBe 11L
+            harness.open(gallery, chapterId = 11L, group = group, onDisk = setOf(21L), launchPage = 5) { _, state ->
+                state.viewerChapters!!.currChapter.let { it.chapter.id to it.requestedPage }
+            } shouldBe (11L to 5)
         }
     }
 }

@@ -1,12 +1,14 @@
 package reikai.presentation.browse.components
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import eu.kanade.presentation.browse.SourceLatestButton
 import eu.kanade.presentation.browse.SourcePinButton
@@ -64,6 +66,27 @@ class SourceRowTextTest {
         compose.onNodeWithContentDescription("Recientes").performClick()
 
         opened shouldBe true
+    }
+
+    @Test
+    fun `the Latest icon sits close to the pin and each still takes its own tap`() {
+        val taps = mutableListOf<String>()
+        compose.setContent {
+            ComposeTestHost {
+                Row {
+                    SourceLatestButton(SourceLatestButtonStyle.ICON, onClick = { taps += "latest" })
+                    SourcePinButton(isPinned = false, onClick = { taps += "pin" })
+                }
+            }
+        }
+        val latest = compose.onNodeWithContentDescription("Recientes")
+        val pin = compose.onNodeWithContentDescription("Anclar")
+
+        latest.performClick()
+        pin.performClick()
+
+        taps shouldBe listOf("latest", "pin")
+        pin.getUnclippedBoundsInRoot().left - latest.getUnclippedBoundsInRoot().left shouldBe 40.dp
     }
 
     @Composable

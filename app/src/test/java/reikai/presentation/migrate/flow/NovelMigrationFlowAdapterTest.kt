@@ -58,6 +58,7 @@ class NovelMigrationFlowAdapterTest {
         chapterRepository: NovelChapterRepository = mockk(),
     ) = NovelMigrationFlowAdapter(
         characters = FakeCharacterRepository(),
+        carryTranslation = mockk(),
         sourceManager = mockk<NovelSourceManager>().also { coEvery { it.get("plugin") } returns source },
         getEnabledNovelSources = mockk(),
         sourcePreferences = mockk(),

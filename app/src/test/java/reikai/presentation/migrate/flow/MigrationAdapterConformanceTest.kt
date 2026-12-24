@@ -33,6 +33,7 @@ import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.character.SheetCharacter
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.GetEntryCustomInfo
+import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.novel.LnSourceIdentity
 import reikai.domain.novel.NovelChapterRepository
@@ -45,6 +46,11 @@ import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.repository.CustomNovelInfoRepository
 import reikai.domain.source.CatalogueEnd
+import reikai.domain.translate.CarryTranslation
+import reikai.domain.translate.EntryTranslationSettings
+import reikai.domain.translate.FakeEntryTranslationSettings
+import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.GlossaryTerm
 import reikai.novel.host.ChapterItem
 import reikai.novel.host.NovelItem
 import reikai.novel.host.SourceNovel
@@ -274,6 +280,25 @@ class MigrationAdapterConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
+    fun `an entry with only a glossary offers the notes option that carries it`(probe: Probe) = runTest {
+        val adapter = probe.adapter()
+        probe.glossary.put(probe.storedType, ENTRY_ID, GlossaryTerm("a", "b"))
+
+        adapter.applicableFlags(adapter.loadEntries(listOf(ENTRY_ID))) shouldContain MigrationDataFlag.NOTES
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `an entry with only its own translation settings offers the notes option that carries them`(probe: Probe) =
+        runTest {
+            val adapter = probe.adapter()
+            probe.translation.stored(probe.storedType)[ENTRY_ID] = EntryTranslationSettings(promptId = "polish")
+
+            adapter.applicableFlags(adapter.loadEntries(listOf(ENTRY_ID))) shouldContain MigrationDataFlag.NOTES
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
     fun `an entry without Edit info does not offer to carry it`(probe: Probe) = runTest {
         val adapter = probe.adapter()
 
@@ -336,6 +361,12 @@ sealed interface Probe {
     /** The sheets every adapter this probe builds reads; empty unless a case fills it. */
     val characters: FakeCharacterRepository
 
+    val storedType: StoredType
+
+    /** What the adapter [adapter] last built reads of the entry's translation; both empty until a case fills them. */
+    val glossary: FakeGlossaryRepository
+    val translation: FakeEntryTranslationSettings
+
     /** What the adapter [adapter] last built has read. */
     val reads: Reads
 
@@ -356,7 +387,12 @@ sealed interface Probe {
 }
 
 object MangaProbe : Probe {
+    override val storedType = StoredType.MANGA
     override val characters = FakeCharacterRepository()
+    override var glossary = FakeGlossaryRepository()
+        private set
+    override var translation = FakeEntryTranslationSettings()
+        private set
 
     override val oldSource = "1"
     override val target = "2"
@@ -409,6 +445,8 @@ object MangaProbe : Probe {
         siblingTitle: String? = null,
     ): MigrationFlowAdapter {
         val reads = Reads().also { this.reads = it }
+        glossary = FakeGlossaryRepository()
+        translation = FakeEntryTranslationSettings()
         val rows = mutableMapOf(stored.id to stored, picked.id to picked)
         siblingTitle?.let { rows[SIBLING_ID] = stored.copy(id = SIBLING_ID, url = "/sibling", title = it) }
         var synced = false
@@ -446,6 +484,7 @@ object MangaProbe : Probe {
         }
         return MangaMigrationFlowAdapter(
             characters = characters,
+            carryTranslation = CarryTranslation(glossary, translation),
             sourceManager = mockk<SourceManager> {
                 coEvery { get(1L) } returns null
                 coEvery { getOrStub(1L) } returns StubSource(1L, "en", MigrationAdapterConformanceTest.OLD_NAME)
@@ -513,7 +552,12 @@ object MangaProbe : Probe {
 }
 
 object NovelProbe : Probe {
+    override val storedType = StoredType.NOVELS
     override val characters = FakeCharacterRepository()
+    override var glossary = FakeGlossaryRepository()
+        private set
+    override var translation = FakeEntryTranslationSettings()
+        private set
 
     override val oldSource = "old"
     override val target = "target"
@@ -565,6 +609,8 @@ object NovelProbe : Probe {
         siblingTitle: String? = null,
     ): MigrationFlowAdapter {
         val reads = Reads().also { this.reads = it }
+        glossary = FakeGlossaryRepository()
+        translation = FakeEntryTranslationSettings()
         val rows = mutableMapOf(stored.id to stored, picked.id to picked)
         siblingTitle?.let { rows[SIBLING_ID] = stored.copy(id = SIBLING_ID, url = "/sibling", title = it) }
         var synced = false
@@ -597,6 +643,7 @@ object NovelProbe : Probe {
         ).also { it.register(targetSource) }
         return NovelMigrationFlowAdapter(
             characters = characters,
+            carryTranslation = CarryTranslation(glossary, translation),
             sourceManager = sourceManager,
             getEnabledNovelSources = mockk {
                 coEvery { get() } returns

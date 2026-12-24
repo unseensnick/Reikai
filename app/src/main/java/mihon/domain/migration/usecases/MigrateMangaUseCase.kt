@@ -29,6 +29,7 @@ import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
+import tachiyomi.domain.chapter.model.NoChaptersException // RK
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.history.interactor.GetHistory // RK
 import tachiyomi.domain.history.model.HistoryUpdate // RK
@@ -105,6 +106,8 @@ class MigrateMangaUseCase(
             if (!skipTargetRefresh) {
                 val _ = updateMangaFromRemote(target, fetchChapters = true).getOrThrow()
             }
+            // RK: a local target may list none without failing, and would replace a series that has them
+            if (getChaptersByMangaId.await(target.id).isEmpty()) throw NoChaptersException()
 
             // Update chapters read, bookmark and dateFetch
             if (MigrationFlag.CHAPTER in flags) {

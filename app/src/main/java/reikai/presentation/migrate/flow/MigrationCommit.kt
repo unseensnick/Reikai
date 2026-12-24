@@ -1,11 +1,12 @@
 package reikai.presentation.migrate.flow
 
 /**
- * Commit one entry onto one target: resolve, then migrate, then hand back the resolved target so the
- * caller can record what it actually migrated onto. The batch list, the per-row action and the
- * single-entry dialog all run this, so the resolve step, the fetch-once handoff and the failure
- * contract cannot drift between them. Throws on failure and lets cancellation through: the engines
- * are not transactional, so each caller decides whether a half-applied row shows as failed.
+ * Commit one entry onto one target: resolve, migrate, and hand back the resolved target. The batch list, the
+ * per-row action and the single-entry dialog all run this, so they cannot drift. Throws on failure and lets
+ * cancellation through: the engines are not transactional, so each caller decides how a half-applied row shows.
+ * Delete downloaded runs only where the entry is offered it: the saved set holds it from an earlier migration, and
+ * it would take the queued chapters of an entry with none on disk. The other [flags] only carry data and find none
+ * where there is none, so they are not held back: the offer can miss what was edited since the entry was loaded.
  */
 internal suspend fun MigrationFlowAdapter.commitMigration(
     entry: MigrationEntry,
@@ -14,6 +15,7 @@ internal suspend fun MigrationFlowAdapter.commitMigration(
     flags: Set<MigrationDataFlag>,
 ): MigrationCandidate {
     val outcome = resolve(target) ?: error("target failed to resolve")
-    migrate(entry, outcome.candidate, replace, flags, targetJustSynced = outcome.syncedNow)
+    val withheld = setOf(MigrationDataFlag.REMOVE_DOWNLOAD) - applicableFlags(listOf(entry))
+    migrate(entry, outcome.candidate, replace, flags - withheld, targetJustSynced = outcome.syncedNow)
     return outcome.candidate
 }

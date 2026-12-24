@@ -242,12 +242,19 @@ abstract class HideEngine(private val type: StoredType) {
 class MangaHideEngine : HideEngine(StoredType.MANGA) {
     override fun toString() = "manga"
 
-    override suspend fun seed(id: Long, favourite: Boolean) = exec(
-        "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, state_initialized, " +
-            "user_reader_flags, user_chapter_flags, state_cover_last_modified, user_favorite_at, " +
-            "remote_update_strategy, state_chapter_fetch_interval, user_notes, remote_memo) VALUES " +
-            "($id, 1, 'm$id', 'manga', 0, 0, 0, 0, 0, ${if (favourite) "1000" else "NULL"}, 0, 0, '', '{}')",
-    ).let { }
+    override suspend fun seed(id: Long, favourite: Boolean) {
+        val _ = exec(
+            "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, state_initialized, " +
+                "user_reader_flags, user_chapter_flags, state_cover_last_modified, user_favorite_at, " +
+                "remote_update_strategy, state_chapter_fetch_interval, user_notes, remote_memo) VALUES " +
+                "($id, 1, 'm$id', 'manga', 0, 0, 0, 0, 0, ${if (favourite) "1000" else "NULL"}, 0, 0, '', '{}')",
+        )
+        val _ = exec(
+            "INSERT INTO chapter(manga_id, remote_url, remote_name, user_read, user_bookmark, user_last_page_read, " +
+                "remote_chapter_number, remote_order, state_date_fetch, remote_memo) " +
+                "VALUES ($id, 'ch1', 'Chapter 1', 0, 0, 0, 1, 0, 0, '{}')",
+        )
+    }
 
     override suspend fun migrate(replace: Boolean) {
         val mangas = MangaRepositoryImpl(database)

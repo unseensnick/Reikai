@@ -799,7 +799,8 @@ class NovelDetailsViewModel(
         val stored = chapterRepo.getDistinctPages(novel.id)
         val numbered = stored.mapNotNull { it.toLongOrNull() }
         val storedLast = if (numbered.size == stored.size) numbered.maxOrNull() ?: 0L else 0L
-        val last = maxOf(novel.totalPages, storedLast)
+        // Held here too: a count stored before the write held it would build a page list with no end
+        val last = Novel.heldPages(maxOf(novel.totalPages, storedLast))
         return when {
             last > 1L -> (1..last).map { it.toString() }
             stored.size > 1 -> stored

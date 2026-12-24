@@ -48,6 +48,18 @@ class CarryTranslationTest {
             )
     }
 
+    // Asked before a migration offers its notes option, which is what carries these
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `only a series with a glossary or settings of its own has anything to carry`(type: StoredType) = runTest {
+        glossary.put(type, 1, GlossaryTerm("레온", "Leon"))
+        settings.stored(type)[2] = EntryTranslationSettings(groupFix = mapOf("g" to true))
+        settings.stored(type)[3] = EntryTranslationSettings(epoch = "e", chapterFix = mapOf("/c" to true))
+        settings.stored(type)[4] = EntryTranslationSettings(chapterKeyedAs = mapOf("/c" to "/old"))
+
+        carry.entriesWithAny(type, listOf(1, 2, 3, 4, 5)) shouldBe setOf(1L, 2L)
+    }
+
     // So a reader open on the series translates again under the settings it took, as after a restore
     @ParameterizedTest
     @EnumSource(StoredType::class)

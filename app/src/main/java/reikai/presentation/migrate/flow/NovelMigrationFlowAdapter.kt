@@ -30,6 +30,7 @@ import reikai.domain.novel.model.hasCustomCover
 import reikai.domain.novel.model.novelResultCover
 import reikai.domain.source.GetEnabledNovelSources
 import reikai.domain.source.ReikaiSourcePreferences
+import reikai.domain.translate.CarryTranslation
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.host.ChapterItem
 import reikai.novel.host.NovelItem
@@ -67,6 +68,7 @@ class NovelMigrationFlowAdapter(
     private val syncRules: NovelChapterSyncRules,
     private val coverCache: CoverCache,
     private val characters: CharacterRepository,
+    private val carryTranslation: CarryTranslation,
     private val downloadManagerProvider: () -> NovelDownloadManager,
     private val migrateNovel: MigrateNovelUseCase,
     private val mergeManager: NovelMergeManager,
@@ -362,12 +364,15 @@ class NovelMigrationFlowAdapter(
 
     override suspend fun applicableFlags(entries: List<MigrationEntry>): Set<MigrationDataFlag> {
         val withCustomInfo = entries.filter { it.hasCustomInfo }.mapTo(HashSet()) { it.id.rawId }
-        // One query for the batch: the notes option carries the character sheet too
-        val withSheet = characters.entriesWithSheet(StoredType.NOVELS, entries.map { it.id.rawId })
+        // One query each for the batch: the notes option carries the character sheet, the glossary and the
+        // translation settings too
+        val ids = entries.map { it.id.rawId }
+        val withSheet = characters.entriesWithSheet(StoredType.NOVELS, ids)
+        val withTranslation = carryTranslation.entriesWithAny(StoredType.NOVELS, ids)
         return applicableFlagsOf(
             entries.mapNotNull { (it.payload as? MigrationPayload.OfNovel)?.novel },
             hasCustomCover = { it.hasCustomCover(coverCache) },
-            hasNotes = { it.notes.isNotBlank() || it.id in withSheet },
+            hasNotes = { it.notes.isNotBlank() || it.id in withSheet || it.id in withTranslation },
             hasDownloads = { downloadManager.getDownloadCount(it) > 0 },
             hasCustomInfo = { it.id in withCustomInfo },
         )
