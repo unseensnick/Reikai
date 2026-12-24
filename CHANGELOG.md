@@ -609,6 +609,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The warning before a tracker replaces its list entry now stays up when the screen rotates.**
 - **An open manga or novel page now follows Settings -> Tracking -> Share trackers across merged sources as soon as you change it.**
 - **Marking a chapter read with tracker updates set to Ask no longer asks to update a tracker you have logged out of, on manga and novels.**
+- **Progress waiting to be sent to a tracker is no longer dropped when Reikai fails to look up the tracked series, on manga and novels.**
 
 ### Other
 

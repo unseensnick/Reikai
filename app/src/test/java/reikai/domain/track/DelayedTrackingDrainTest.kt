@@ -20,7 +20,7 @@ class DelayedTrackingDrainTest {
             runAttemptCount = runAttemptCount,
             items = { items.map { DelayedTrackingItem(it.key, it.value) } },
             remove = { items.remove(it) },
-            trackOf = { tracks[it] },
+            trackOf = { if (it == UNREADABLE) error("database read failed") else tracks[it] },
             push = { track, chapter -> pushed += track to chapter },
         )
     }
@@ -53,6 +53,17 @@ class DelayedTrackingDrainTest {
     }
 
     @Test
+    fun `a queued id whose track cannot be read stays queued and the rest are still pushed`() = runTest {
+        val queue = Queue(UNREADABLE to 9f, TRACKED to 12.5f)
+
+        val result = queue.drain(tracks = mapOf(TRACKED to "series"))
+
+        queue.items.keys shouldBe setOf(UNREADABLE, TRACKED)
+        queue.pushed shouldBe listOf("series" to 12.5)
+        result shouldBe ListenableWorker.Result.retry()
+    }
+
+    @Test
     fun `the work succeeds once the queue is empty`() = runTest {
         Queue(GONE to 3f).drain(tracks = emptyMap()) shouldBe ListenableWorker.Result.success()
     }
@@ -80,5 +91,6 @@ class DelayedTrackingDrainTest {
     private companion object {
         const val GONE = 1L
         const val TRACKED = 2L
+        const val UNREADABLE = 3L
     }
 }

@@ -30,14 +30,8 @@ class GetNovelTracks(
         lastChapterRead = NovelTrack::lastChapterRead,
     )
 
-    suspend fun awaitOne(id: Long): NovelTrack? {
-        return try {
-            repository.getTrackById(id)
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e)
-            null
-        }
-    }
+    /** Throws on a failed read: the delayed drain takes null for an unbound tracker and drops its push. */
+    suspend fun awaitOne(id: Long): NovelTrack? = repository.getTrackById(id)
 
     suspend fun await(novelId: Long): List<NovelTrack> {
         return try {

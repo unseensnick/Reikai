@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
 import eu.kanade.domain.track.store.DelayedTrackingStore.DelayedTrackingItem
 import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.CancellationException
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
@@ -18,8 +19,8 @@ import java.util.concurrent.TimeUnit
 /**
  * One run of a delayed-tracking job: a queued id whose track is gone leaves the queue, the rest are
  * pushed with their queued chapter, and the work retries while anything is left. A push that lands
- * takes its own item off the queue, so [push] never removes. Both the manga and the novel job run
- * this over their own queue file.
+ * takes its own item off the queue, so [push] never removes, and a row [trackOf] fails to read stays
+ * queued. Both the manga and the novel job run this over their own queue file.
  */
 suspend fun <T : Any> drainDelayedTracking(
     runAttemptCount: Int,
@@ -34,7 +35,15 @@ suspend fun <T : Any> drainDelayedTracking(
 
     withIOContext {
         items().forEach { item ->
-            val track = trackOf(item.trackId)
+            val track = try {
+                trackOf(item.trackId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Not the same as gone: dropping it here would lose progress that was never sent.
+                logcat(LogPriority.ERROR, e) { "Could not read delayed track item: ${item.trackId}" }
+                return@forEach
+            }
             if (track == null) {
                 remove(item.trackId)
                 return@forEach
