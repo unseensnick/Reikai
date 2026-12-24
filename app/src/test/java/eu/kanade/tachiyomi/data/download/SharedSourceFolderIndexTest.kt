@@ -84,6 +84,7 @@ class SharedSourceFolderIndexTest {
             storageManager = storage,
         )
         restubDefaultDispatcher()
+        advanceUntilIdle()
         cache.getDownloadCount(throughOlder)
         advanceUntilIdle()
         return cache

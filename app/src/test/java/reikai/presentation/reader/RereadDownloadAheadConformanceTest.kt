@@ -4,16 +4,21 @@ import eu.kanade.tachiyomi.ui.reader.loader.DownloadPageLoader
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.novel.model.NovelChapter
-import reikai.util.resetVirtualDispatchers
-import reikai.util.virtualDispatchers
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -24,12 +29,10 @@ import java.util.concurrent.ConcurrentHashMap
 class RereadDownloadAheadConformanceTest {
 
     @BeforeEach
-    fun setUp() {
-        virtualDispatchers()
-    }
+    fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
 
     @AfterEach
-    fun tearDown() = resetVirtualDispatchers()
+    fun tearDown() = Dispatchers.resetMain()
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
@@ -69,7 +72,12 @@ class MangaRereadAhead : RereadAheadProbe {
             val current = state.viewerChapters!!.currChapter
             // Download-ahead only runs while the chapter being read is itself read from disk.
             current.pageLoader = mockk<DownloadPageLoader>(relaxed = true)
-            harness.settle(model) { model.onPageSelected(loadedPages(current, 2)[1]) }
+            model.onPageSelected(loadedPages(current, 2)[1])
+            // Queued off the virtual clock, in one call
+            withContext(Dispatchers.Default) {
+                withTimeoutOrNull(5_000) { while (queued.isEmpty()) delay(20) }
+                delay(100)
+            }
             queued
         }
     }

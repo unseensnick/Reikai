@@ -25,6 +25,7 @@ class BatchAddEventsTest {
             }
         }
 
+        compose.onNodeWithText("Ab").assertExists()
         compose.onNodeWithText("Aa").assertExists()
     }
 }

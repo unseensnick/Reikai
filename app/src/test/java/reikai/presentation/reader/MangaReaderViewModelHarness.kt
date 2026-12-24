@@ -142,6 +142,10 @@ class MangaReaderViewModelHarness private constructor(
     /** The chapters of [mangaId] the reader recorded in History. */
     suspend fun historyOf(mangaId: Long): List<Long> = history.getHistoryByMangaId(mangaId).map { it.chapterId }
 
+    /** The time History holds for [chapterId], null when it holds no row. */
+    suspend fun readTimeOf(mangaId: Long, chapterId: Long): Long? =
+        history.getHistoryByMangaId(mangaId).firstOrNull { it.chapterId == chapterId }?.readDuration
+
     /** A group of [manga] alone, as the provider resolves an unmerged series. */
     suspend fun single(manga: Manga): MergedChapterProvider.Group = MergedChapterProvider.Group(
         mangaById = mapOf(manga.id to manga),
