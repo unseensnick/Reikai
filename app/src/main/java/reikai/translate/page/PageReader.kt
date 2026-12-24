@@ -9,7 +9,6 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import reikai.translate.TargetScripts
-import reikai.translate.engine.AiEngine
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.LearnedName
 import reikai.translate.engine.stringOrNull
@@ -18,6 +17,7 @@ import reikai.translate.page.image.TextBlock
 import reikai.translate.page.image.TextBlocks
 import kotlin.math.max
 import kotlin.math.min
+import reikai.translate.engine.AiContract as AiEngine
 
 /** A rectangle as fractions of a page's width and height, so it holds at any resolution the page is decoded at. */
 @Serializable

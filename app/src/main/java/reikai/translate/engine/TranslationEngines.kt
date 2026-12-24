@@ -37,14 +37,10 @@ interface EngineSelection {
     fun retryModels() = Unit
 
     /**
-     * The engine that fills [role] now, or null when none is set up for it. What reads manga pages, the phone or an
-     * engine not set up included, is told apart by [reikai.translate.TranslationPlanning.PageReaderSetup] alone.
+     * The engine picked to read manga pages, or null for the phone and for one not set up or reading no images alike,
+     * which [reikai.translate.TranslationPlanning.PageReaderSetup] alone tells apart.
      */
-    fun engine(role: EngineRole): TranslationEngine? = when (role) {
-        EngineRole.IMAGE_READER -> null
-        EngineRole.TEXT -> selected()
-        EngineRole.BACKUP -> backup()
-    }
+    fun imageReader(): TranslationEngine? = null
 }
 
 /**
@@ -135,12 +131,7 @@ class TranslationEngines(
         )
     }
 
-    override fun engine(role: EngineRole): TranslationEngine? =
-        if (role == EngineRole.IMAGE_READER) pageReader() else super.engine(role)
-
-    // Null for the phone and for an engine not set up alike, so nothing but [engine] reads it
-    private fun pageReader(): TranslationEngine? = when (val picked = preferences.pageReader().get()) {
-        TranslationPreferences.PAGE_READER_PHONE -> null
+    override fun imageReader(): TranslationEngine? = when (val picked = preferences.pageReader().get()) {
         TranslationPreferences.PAGE_READER_SAME -> selected()
         else -> pageReaders[picked]?.takeIf { it.isConfigured() }
     }?.takeIf { it is ReadsImages }

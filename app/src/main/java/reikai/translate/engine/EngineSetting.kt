@@ -55,9 +55,9 @@ sealed interface EngineSetting {
 
     /**
      * Whether the service charges, on the user's word ([preference]); fixed, saying it charges, while the charging rule
-     * already [finds] a credential, since it charges then whatever the switch says.
+     * already finds a credential ([Spending.findsCredential]), since it charges then whatever the switch says.
      */
-    data class Charges(val preference: Preference<Boolean>, val finds: () -> Boolean) : EngineSetting
+    data class Charges(val preference: Preference<Boolean>) : EngineSetting
 
     data class Note(val text: StringResource) : EngineSetting
 

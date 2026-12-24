@@ -44,9 +44,9 @@ directionalViewPager = "1.0.0"
 diskLruCache = "2.0.2" # RK
 firebase-bom = "35.2.0"
 firebase-crashlytics = "3.0.8"
-mlkit-translate = "17.0.3"
-mlkit-language-id = "17.0.6"
-mlkit-genai-prompt = "1.0.0-beta5"
+mlkit-translate = "17.0.3" # RK
+mlkit-language-id = "17.0.6" # RK
+mlkit-genai-prompt = "1.0.0-beta5" # RK
 google-services = "4.6.0"
 image-decoder = "18"
 injekt = "1.16.1"
@@ -162,9 +162,9 @@ diskLruCache = { module = "com.jakewharton:disklrucache", version.ref = "diskLru
 firebase-analytics = { module = "com.google.firebase:firebase-analytics" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebase-bom" }
 firebase-crashlytics = { module = "com.google.firebase:firebase-crashlytics" }
-mlkit-translate = { module = "com.google.mlkit:translate", version.ref = "mlkit-translate" }
-mlkit-language-id = { module = "com.google.mlkit:language-id", version.ref = "mlkit-language-id" }
-mlkit-genai-prompt = { module = "com.google.mlkit:genai-prompt", version.ref = "mlkit-genai-prompt" }
+mlkit-translate = { module = "com.google.mlkit:translate", version.ref = "mlkit-translate" } # RK
+mlkit-language-id = { module = "com.google.mlkit:language-id", version.ref = "mlkit-language-id" } # RK
+mlkit-genai-prompt = { module = "com.google.mlkit:genai-prompt", version.ref = "mlkit-genai-prompt" } # RK
 image-decoder = { module = "ca.mpreg:imagedecoder", version.ref = "image-decoder" }
 injekt = { module = "uy.kohesive.injekt:injekt-core", version.ref = "injekt" }
 ireader-sourceApi = { module = "io.github.ireaderorg:source-api-android", version.ref = "ireader-sourceApi" } # RK

@@ -128,6 +128,7 @@ sealed interface TranslationResult {
     enum class Broken(val message: String) {
         MISQUOTED("The answer is no JSON"),
         CUT_OFF("The answer was cut off at its length cap"),
+        MISCOUNTED("The answer holds another number of texts"),
     }
 
     data class Error(val message: String, val code: ErrorCode = ErrorCode.UNKNOWN) : TranslationResult

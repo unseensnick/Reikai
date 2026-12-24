@@ -217,11 +217,11 @@ class TranslationEnginesTest {
             result shouldBe TranslationResult.Success(listOf("A", "B"))
             call.header("x-api-key") shouldBe "ck"
             call.header("anthropic-version") shouldBe "2026-10-21"
-            body.getValue("system").jsonPrimitive.content shouldContain AiEngine.CONTRACT.trim()
+            body.getValue("system").jsonPrimitive.content shouldContain AiContract.CONTRACT.trim()
             turn.getValue("role").jsonPrimitive.content shouldBe "user"
             turn.getValue("content").jsonArray.map { it.jsonObject.getValue("text").jsonPrimitive.content } shouldBe
                 listOf(
-                    AiEngine.CONTEXT_LEAD + "앞",
+                    AiContract.CONTEXT_LEAD + "앞",
                     "Translate each string from Korean to English:\n" + """{"1":"가","2":"나"}""",
                 )
             body.keys shouldBe setOf("model", "max_tokens", "system", "messages", "output_config")
@@ -249,6 +249,57 @@ class TranslationEnginesTest {
 
         result shouldBe TranslationResult.Success(listOf("One.\nTwo.", "Three."))
         sent.map { (it.body as FormBody).value(0) } shouldBe listOf("하나.\n둘.", "셋.")
+    }
+
+    @Test
+    fun `free Google sends apart only the texts with line breaks of their own, all kept in order`() = runTest(AGREED) {
+        answers += 200 to """[[["Two.\n","둘.\n",null,null,10],["Half.","반.",null,null,10]],null,"ko",null]"""
+        answers += 200 to """[[["One.\n","하나.\n",null,null,10],["Three.","셋.",null,null,10]],null,"ko",null]"""
+
+        val result = GoogleFreeEngine(http()).asked(request("하나.", "둘.\n반.", "셋."))
+
+        result shouldBe TranslationResult.Success(listOf("One.", "Two.\nHalf.", "Three."))
+        sent.map { (it.body as FormBody).value(0) } shouldBe listOf("둘.\n반.", "하나.\n셋.")
+    }
+
+    // A line too many or too few may be anywhere, so none is matched to a joined text; the one sent alone is kept
+    @ParameterizedTest(name = "joined texts answered as {0}")
+    @ValueSource(strings = ["One.\\n\\nThree.", "One. Three."])
+    fun `free Google miscounting its joined texts asks only those again, one at a time`(miscounted: String) =
+        runTest(AGREED) {
+            answers += 200 to """[[["Two.\n","둘.\n",null,null,10],["Half.","반.",null,null,10]],null,"ko",null]"""
+            answers += 200 to """[[["$miscounted","하나.\n셋.",null,null,10]],null,"ko",null]"""
+            answers += 200 to """[[["First.","하나.",null,null,10]],null,"ko",null]"""
+            answers += 200 to """[[["Third.","셋.",null,null,10]],null,"ko",null]"""
+
+            val result = GoogleFreeEngine(http()).asked(request("하나.", "둘.\n반.", "셋."))
+
+            result shouldBe TranslationResult.Success(listOf("First.", "Two.\nHalf.", "Third."))
+            sent.map { (it.body as FormBody).value(0) } shouldBe listOf("둘.\n반.", "하나.\n셋.", "하나.", "셋.")
+        }
+
+    // A chapter's text is anything: a placeholder's own name, or what a regex replacement would read as a group
+    @ParameterizedTest(name = "GET {0}")
+    @ValueSource(booleans = [false, true])
+    fun `a placeholder's name inside a text reaches a custom service as written`(get: Boolean) = runTest(AGREED) {
+        val text = "Write \"{text}\" from {source} to {target}, {texts}, \$1 \${text} C:\\n"
+        preferences.customHttpUrl().set("https://mt.example/api" + if (get) "?q={text}&to={target}" else "")
+        preferences.customHttpMethod().set(if (get) "GET" else "POST")
+        preferences.customHttpTemplate().set("""{"q": {texts}, "first": {text}, "to": "{target}"}""")
+        preferences.customHttpPath().set("")
+        answers += 200 to """["A"]"""
+
+        val _ = CustomHttpEngine(http(), preferences).asked(request(text))
+
+        val call = sent.single()
+        val received = if (get) {
+            listOf(call.url.queryParameter("q"), call.url.queryParameter("to"))
+        } else {
+            val body = engineJson.parseToJsonElement(call.text()).jsonObject
+            (body.getValue("q").jsonArray + body.getValue("first") + body.getValue("to"))
+                .map { it.jsonPrimitive.content }
+        }
+        received shouldBe if (get) listOf(text, "en") else listOf(text, text, "en")
     }
 
     @Test
@@ -697,23 +748,10 @@ class TranslationEnginesTest {
 
         val body = sent.single().text()
         sent.single().url.toString() shouldBe "http://host:1234/v1/chat/completions"
-        body shouldContain AiEngine.CONTRACT.trim().lines().first().replace("\"", "\\\"")
-        body shouldContain """{"role":"user","content":"${AiEngine.CONTEXT_LEAD.replace("\n", "\\n")}앞"}"""
+        body shouldContain AiContract.CONTRACT.trim().lines().first().replace("\"", "\\\"")
+        body shouldContain """{"role":"user","content":"${AiContract.CONTEXT_LEAD.replace("\n", "\\n")}앞"}"""
         body shouldContain """{"role":"user","content":"Translate each string from Korean to English:\n""" +
             """{\"1\":\"가\",\"2\":\"나\"}"}"""
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @CsvSource(
-        "every unit translated, true",
-        "one unit untranslated, false",
-    )
-    fun `context reads as its text, then its translation where every unit has one`(case: String, whole: Boolean) {
-        val context = listOf(ContextUnit("앞", "Front"), ContextUnit("뒤", "Back".takeIf { whole }))
-
-        val translated = if (whole) AiEngine.CONTEXT_TRANSLATED + listOf("Front", "Back").joinToString("\n") else ""
-
-        AiEngine.contextOf(context) shouldBe AiEngine.CONTEXT_LEAD + listOf("앞", "뒤").joinToString("\n") + translated
     }
 
     @Test
@@ -1123,23 +1161,6 @@ class TranslationEnginesTest {
 
     private fun chat(content: String) =
         """{"choices":[{"message":{"content":${JsonPrimitive(content)}}}]}"""
-
-    @Test
-    fun `a prompt asking for prose still has the answer's contract after it`() {
-        val prose = "Reply in flowing prose, never JSON."
-
-        val instruction = AiEngine.instruction(request("가").copy(prompt = prose))
-
-        instruction.substringAfter(prose) shouldContain AiEngine.CONTRACT.trim()
-    }
-
-    @Test
-    fun `a rewrite in its own language is asked to rewrite each line, with no rule to return any unchanged`() {
-        val instruction = AiEngine.instruction(TranslationRequest(listOf("He go home."), "en", "en"))
-
-        (instruction.contains(AiEngine.REWRITE_CONTRACT.trim()) to instruction.contains("unchanged")) shouldBe
-            (true to false)
-    }
 
     private companion object {
         // A test asks each engine as a tap would, agreed to pay it

@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
+import eu.kanade.presentation.more.settings.Preference
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -142,26 +143,27 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
             compose: ComposeContentTestRule,
             preferences: TranslationPreferences,
             engine: TranslationEngine = AiEngine(http, preferences),
+            shown: (Preference.PreferenceItem<*, *>) -> Boolean = { true },
             after: () -> Unit = {},
         ): List<String> {
             val context = Graphed(ApplicationProvider.getApplicationContext())
             val screenModel = listingModel()
-            var shown = emptyList<String>()
+            var titles = emptyList<String>()
             compose.setContent {
                 CompositionLocalProvider(LocalContext provides context) {
                     ComposeTestHost {
                         Rows({
                             SettingsTranslationScreen.engineItems(preferences, engine, screenModel)
-                                .filter { it.visible }
+                                .filter { it.visible && shown(it) }
                                 .map { it.title }
-                        }) { shown = it }.Content()
+                        }) { titles = it }.Content()
                     }
                 }
             }
             compose.waitForIdle()
             after()
             compose.waitForIdle()
-            return shown
+            return titles
         }
     }
 
@@ -178,6 +180,46 @@ class SettingsTranslationEngineGroupTest(private val case: Case) {
         @Composable
         fun Content() {
             read(rows())
+        }
+    }
+}
+
+/**
+ * A service the user said charges keeps the switch that says so, or it could never be turned off again; one the rule
+ * finds a credential for has none, since it charges whatever the switch says.
+ */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+class SettingsTranslationChargesRowTest(private val engine: String, private val key: String, private val on: Boolean) {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun `Charges per use is a switch until a credential is found, whatever it says`() {
+        val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
+            aiPreset().set("CUSTOM")
+            aiApiKey("CUSTOM").set(key)
+            aiCharges("CUSTOM").set(on)
+            customHttpApiKey().set(key)
+            customHttpCharges().set(on)
+        }
+        val http = TranslationHttp(OkHttpClient(), { Duration.ZERO })
+        val built = if (engine == "AI") AiEngine(http, preferences) else CustomHttpEngine(http, preferences)
+
+        var isSwitch: Boolean? = null
+        val rows = SettingsTranslationEngineGroupTest.engineRows(compose, preferences, built, {
+            if (it.title == "Charges per use") isSwitch = it is Preference.PreferenceItem.SwitchPreference
+            true
+        })
+
+        (("Charges per use" in rows) to isSwitch) shouldBe (true to key.isEmpty())
+    }
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}, key \"{1}\", switched on {2}")
+        fun cases() = listOf("AI", "Custom HTTP").flatMap { engine ->
+            listOf(arrayOf<Any>(engine, "", false), arrayOf<Any>(engine, "", true), arrayOf<Any>(engine, "k", false))
         }
     }
 }

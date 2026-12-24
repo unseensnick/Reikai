@@ -224,7 +224,7 @@ class TranslationPlanning(
     private fun pageReader(): PageReaderSetup {
         val choice = preferences.pageReader().get()
         if (choice == TranslationPreferences.PAGE_READER_PHONE) return PageReaderSetup.Phone
-        val engine = engines.engine(EngineRole.IMAGE_READER) ?: return PageReaderSetup.Unavailable(
+        val engine = engines.imageReader() ?: return PageReaderSetup.Unavailable(
             if (choice == TranslationPreferences.PAGE_READER_SAME && engines.selected() != null) {
                 PageReaderSetup.Reason.READS_NO_IMAGES
             } else {

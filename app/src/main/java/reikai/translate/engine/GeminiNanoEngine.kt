@@ -55,8 +55,6 @@ class GeminiNanoEngine(
     // One prompt in flight for the whole app: the reader, its prefetch and the queue all share this engine
     private val oneAtATime = Mutex()
 
-    override fun isConfigured() = nano.included
-
     override fun settings() = listOf(EngineSetting.Note(MR.strings.pref_translation_nano_note))
 
     override suspend fun isAvailable() = status() != NanoStatus.UNAVAILABLE
@@ -97,8 +95,8 @@ class GeminiNanoEngine(
     }
 
     private suspend fun ask(text: String, request: TranslationRequest): String {
-        val prompt = "Translate the following text from ${AiEngine.languageName(request.from)} to " +
-            "${AiEngine.languageName(request.to)}. Reply with only the translation, nothing else.\n\n" + text
+        val prompt = "Translate the following text from ${AiContract.languageName(request.from)} to " +
+            "${AiContract.languageName(request.to)}. Reply with only the translation, nothing else.\n\n" + text
         return oneAtATime.withLock { nano.generate(prompt) }.trim()
     }
 

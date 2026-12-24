@@ -1,19 +1,26 @@
 package reikai.translate.page.model
 
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import reikai.translate.mlkit.OnDeviceState
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import kotlin.time.Duration
 
 /**
  * The page models on this device: each fetched from its [ModelFile.url] into a part file, checked against its hash as
@@ -103,8 +110,28 @@ class ModelDownloader(
             }.all { it }
         }
 
-    private suspend fun download(model: ModelFile, part: File, read: (Int) -> Unit): Boolean {
-        client().newCall(Request.Builder().url(model.url).build()).execute().use { response ->
+    private suspend fun download(model: ModelFile, part: File, read: (Int) -> Unit): Boolean = coroutineScope {
+        val request = Request.Builder().url(model.url).cacheControl(NO_STORE).build()
+        // The shared client ends any call at two minutes, which a large model on a slow connection outlasts. Its read
+        // timeout stays, so a connection gone quiet still ends
+        val call = client().newBuilder().callTimeout(Duration.ZERO).build().newCall(request)
+        // A read waiting on a quiet connection sees no cancellation, so the call is cancelled with the download
+        val cancelling = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                call.cancel()
+            }
+        }
+        try {
+            receive(call, model, part, read)
+        } finally {
+            cancelling.cancel()
+        }
+    }
+
+    private suspend fun receive(call: Call, model: ModelFile, part: File, read: (Int) -> Unit): Boolean {
+        call.execute().use { response ->
             if (!response.isSuccessful) return false
             val digest = MessageDigest.getInstance("SHA-256")
             part.outputStream().use { out ->
@@ -131,6 +158,9 @@ class ModelDownloader(
     private companion object {
         const val PART = ".part"
         const val BUFFER = 64 * 1024
+
+        // The shared client's HTTP cache holds 5 MiB, so a model copied into it would push everything else out
+        val NO_STORE = CacheControl.Builder().noStore().build()
     }
 }
 
