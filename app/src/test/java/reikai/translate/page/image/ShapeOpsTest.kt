@@ -38,7 +38,8 @@ class ShapeOpsTest {
     @ParameterizedTest(name = "mask size {0}")
     @CsvSource("3, dist3", "5, dist5")
     fun `the distance map matches OpenCV's chamfer distances`(size: Int, key: String) {
-        val distance = ShapeOps.distance(mask, size).toPage()
+        val distances = ShapeOps.distance(mask, size)
+        val distance = FloatArray(width * height) { distances[it] }
 
         // Exact: a tie the erase breaks by the first maximum turns on the last bit
         floats(key).withIndex().filter { (i, v) -> v != distance[i] }

@@ -398,7 +398,7 @@ class MangaPageTranslator(
         index: Int,
         image: ByteArray,
         read: suspend () -> ByteArray,
-        neighbour: suspend (below: Boolean) -> Neighbour? = { null },
+        neighbour: suspend (below: Boolean) -> Neighbour?,
     ): MangaPart {
         val (size, whole) = withContext(Dispatchers.Default) { sizeOf(image) }
         val (width, height) = size
@@ -1334,7 +1334,11 @@ class MangaPageTranslator(
                         else -> {
                             val (bitmap, cramped) = page.getOrThrow().let { it.bitmap to it.cramped }
                             val patched = laying.map { it.first to it.second.getOrThrow() }
-                            val bytes = encode(laid(bitmap, patched.map { it.first to it.second.first }))
+                            val bytes = try {
+                                encode(laid(bitmap, patched.map { it.first to it.second.first }))
+                            } finally {
+                                bitmap.recycle()
+                            }
                             val short = shorts[i] ?: unstored.takeIf { patched.any { !it.second.second } }
                             val small = if (short == null) crampedOn(i, cramped) else null
                             when {

@@ -60,6 +60,7 @@ class VisionPageReaderTest {
             checks = true,
             names,
             learn = null,
+            instructions = "",
         ).read(page, Detection(BooleanArray(200 * 200), listOf(Box(60, 60, 140, 80)), bubbles))
         checking.vote(page) { check }
         return checking.checked(page).regions.map { it.lettering }
@@ -113,6 +114,7 @@ class VisionPageReaderTest {
             checks = true,
             PageNames(emptyList()),
             learn = null,
+            instructions = "",
         ).read(
             art,
             Detection(

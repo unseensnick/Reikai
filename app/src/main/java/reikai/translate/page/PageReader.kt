@@ -132,16 +132,6 @@ interface PageImage {
     ): EncodedImage
 }
 
-/** The text detector's lines on a page, in its pixels. */
-fun interface PageTextLines {
-    suspend fun of(page: PageImage): List<Box>
-}
-
-/** The text detector's lines on a page grouped into blocks read as one ([TextBlocks]), in reading order. */
-fun interface PageTextBlocks {
-    suspend fun of(page: PageImage): List<TextBlock>
-}
-
 enum class PageMode {
     /** A page in its original language, to translate. */
     RAW,
@@ -159,8 +149,10 @@ enum class PageMode {
  */
 class PageReader(
     private val engine: ImageQuestions,
-    private val textLines: PageTextLines,
-    private val textBlocks: PageTextBlocks,
+    /** The text detector's lines on the page, in its pixels. */
+    private val textLines: () -> List<Box>,
+    /** Those lines grouped into blocks read as one ([TextBlocks]), in reading order; worked out only for a raw page. */
+    private val textBlocks: () -> List<TextBlock>,
     /** The series' names, which a raw page's translations are told to spell as given. */
     private val names: PageNames = PageNames(emptyList()),
     /** Where the names a raw page's read meets go, with the texts it answered; null when none are learned. */
@@ -202,7 +194,7 @@ class PageReader(
         val sent = page.whole(WHOLE_SIDE, WHOLE_PIXELS)
         val regionsOf = { reply: String -> AiContract.answerObjectOrNull(reply, regionList)?.let(::regionsIn) }
         val answer = readTwice(sent, wholePrompt(sent), regionsOf)
-        val lines = textLines.of(page)
+        val lines = textLines()
         val read = answer.mapNotNull { (it as? JsonObject)?.region(sent) }
         // Before anything is asked about them, so an invented region costs no further request
         val regions = MissedText.withoutInvented(read, lines, page.width, page.height)
@@ -220,7 +212,7 @@ class PageReader(
     private suspend fun readNumbered(page: PageImage, from: String, target: String): List<PageRegion> {
         val w = page.width
         val h = page.height
-        val blocks = textBlocks.of(page)
+        val blocks = textBlocks()
         // An engine answering in pixels answers in the image it scaled to, so it is sent no larger than that
         val sent = if (engine.boxes == BoxStyle.PIXELS) {
             page.numbered(blocks.map { it.box }, WHOLE_SIDE, WHOLE_PIXELS)
@@ -560,8 +552,7 @@ class PageReader(
         // The wider box first, then the first one, so a wider one over a neighbour leaves a good first one standing
         val found = boxedWhole(page, region, chars * glyph) { wholeTextPrompt(it, region.original) }.map { it.first }
             .firstOrNull { found ->
-                found.left <= box.left + HOLD && found.top <= box.top + HOLD && found.right >= box.right - HOLD &&
-                    found.bottom >= box.bottom - HOLD && others.none { it.overlaps(found) }
+                found.holdsMost(box) && others.none { it.overlaps(found) }
             } ?: return region
         return region.copy(box = found.onPage(w, h), whole = true)
     }
@@ -628,14 +619,12 @@ class PageReader(
             val (whole, parts) = boxedWhole(page, region, 2 * maxOf(box.width, box.height)) {
                 drawnWholePrompt(it, target, region.original)
             }.firstNotNullOfOrNull { (found, answer) ->
-                val holds = found.left <= box.left + HOLD && found.top <= box.top + HOLD &&
-                    found.right >= box.right - HOLD && found.bottom >= box.bottom - HOLD
                 // A box partly over another region's text is refused whatever it reads, so that is not paid for
                 val crosses = others.any {
                     val o = it.box.inPixels(w, h)
                     o.overlaps(found) && o.shareIn(found) <= MOSTLY
                 }
-                if (!holds || crosses) return@firstNotNullOfOrNull null
+                if (!found.holdsMost(box) || crosses) return@firstNotNullOfOrNull null
                 // The wider crop's reading, since the first holds only the part the detector boxed
                 val listed = names.ofBox(answer.text("text"))
                 val accepted = ReadingCheck.retranslate(second, page, found, target, to, listed, instructions)?.answer
@@ -997,6 +986,10 @@ class PageReader(
     private fun soundUntranscribed(answer: JsonObject) = answer.text("kind") == RegionKind.SFX.name.lowercase() &&
         answer.text("text").isBlank() && answer.text("translation").isNotBlank()
 
+    // Whether this holds [box], give or take the few pixels a model boxes short
+    private fun Box.holdsMost(box: Box) = left <= box.left + HOLD && top <= box.top + HOLD &&
+        right >= box.right - HOLD && bottom >= box.bottom - HOLD
+
     private fun gap(a: Box, b: Box) = maxOf(a.gapX(b), a.gapY(b), 0)
 
     /**
@@ -1019,7 +1012,7 @@ class PageReader(
     private suspend fun withSideNotes(page: PageImage, regions: List<PageRegion>): List<PageRegion> {
         val w = page.width
         val h = page.height
-        val found = MissedText.findBeside(textLines.of(page), regions, w, h)
+        val found = MissedText.findBeside(textLines(), regions, w, h)
         val read = regions.toMutableList()
         val added = mutableListOf<PageRegion>()
         val margin = 2 * found.glyph
@@ -1027,14 +1020,8 @@ class PageReader(
             // Only text a region may have swallowed: one far from every region was never read into one
             val near = MissedText.nearest(block, read, w, h) ?: continue
             val boxes = listOf(block, read[near].box.inPixels(w, h))
-            val crop = page.part(
-                max(0, boxes.minOf { it.left } - margin),
-                max(0, boxes.minOf { it.top } - margin),
-                min(w, boxes.maxOf { it.right } + margin),
-                min(h, boxes.maxOf { it.bottom } + margin),
-                CROP_SIDE,
-                outlines = boxes,
-            )
+            val at = Box.around(boxes).grown(margin, within = page.bounds)
+            val crop = page.part(at.left, at.top, at.right, at.bottom, CROP_SIDE, outlines = boxes)
             // The one judge for English lettering: a reply giving either box English in another script is refused whole,
             // so it is neither lettered nor kept
             val (red, answer) = second.readAboutImage(crop.jpeg, SIDE_NOTE_PROMPT) { reply ->
@@ -1311,13 +1298,13 @@ class PageReader(
         private const val SIGN = "sign"
         private const val CAPTION = "caption"
 
-        // Asked for a translation alone, models explain a sound effect in brackets: "Roar (sound of airplane)"
-        // Asked for "the sound itself", a model spelled the Japanese in Latin letters ("Kuse-shi!" for an insult)
         private val regionList = AiContract.BareList("regions") { it is JsonObject }
 
         /**
          * How a sound effect or an exclamation is translated into [target], by its English name. English keeps the
-         * wording it always had, so its questions' keys and kept answers stay as they are.
+         * wording it always had, so its questions' keys and kept answers stay as they are. Asked for a translation
+         * alone, models explain a sound effect in brackets ("Roar (sound of airplane)"); asked for "the sound itself",
+         * one spelled the Japanese in Latin letters ("Kuse-shi!" for an insult).
          */
         internal fun soundEffects(target: String): String =
             "Translate a sound effect or an exclamation into " +

@@ -28,7 +28,7 @@ class Detection(val core: BooleanArray, val lines: List<Box>, val bubbles: List<
 internal class TextDetector(
     /** The model run over a [w] by [h] page's [input]: its probability map, with the map's shape. */
     private val model: (input: FloatArray, w: Int, h: Int) -> Pair<FloatArray, LongArray>,
-    private val threshold: Float = THRESHOLD,
+    private val threshold: Float,
 ) {
 
     /** A page's lettering and [bubbles], a strip's read in the tiles [StripTiles] cuts it into. */
@@ -100,7 +100,7 @@ internal class TextDetector(
             h: Int,
             width: Int,
             height: Int,
-            threshold: Float = THRESHOLD,
+            threshold: Float,
         ): BooleanArray =
             MaskOps.resizeNearest(BooleanArray(prob.size) { prob[it] > threshold }, w, h, width, height)
 

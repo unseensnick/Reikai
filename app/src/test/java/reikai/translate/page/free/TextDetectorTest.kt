@@ -50,7 +50,7 @@ class TextDetectorTest {
         val detect = TextDetector({ _, w, h ->
             runs += h
             FloatArray(w * h) { 1f } to longArrayOf(1, 1, h.toLong(), w.toLong())
-        }).detecting { emptyList() }
+        }, TextDetector.THRESHOLD).detecting { emptyList() }
 
         val found = windows.map { detect(strip.rows(it)) }
 

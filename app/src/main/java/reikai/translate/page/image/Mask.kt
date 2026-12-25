@@ -121,7 +121,4 @@ class Field(val width: Int, val height: Int, val win: Box, val values: FloatArra
 
     /** The page index of the first largest value in page order, or null for no values. */
     fun argmax(): Int? = values.indices.maxByOrNull { values[it] }?.let(::at)
-
-    /** The values as a page-sized array. */
-    fun toPage() = FloatArray(width * height).also { out -> for (k in values.indices) out[at(k)] = values[k] }
 }
