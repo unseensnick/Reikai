@@ -75,7 +75,7 @@ class PaidOncePerTapTest {
         override val name = "Engine"
         override val requiresApiKey = false
         override val isOffline = true
-        override val chargesPerUse = true
+        override var chargesPerUse = true
         override val tags = TagHandling.AS_WRITTEN
         val requests = mutableListOf<String>()
         var onRequest: () -> Unit = {}
@@ -100,7 +100,7 @@ class PaidOncePerTapTest {
         phone: Phone = Phone(),
     ) {
         val engine = Engine(answer)
-        private val payees = Payees(Spending.payee(engine))
+        private val payees get() = Payees(Spending.payee(engine)).takeIf { engine.chargesPerUse }
         private val chapter = TranslatedChapter(EntryId.Manga(1), 10, "src", "/m", "Chapter 1", "/c1")
         private val files = object : TranslationFilesStub() {
             override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
@@ -175,7 +175,7 @@ class PaidOncePerTapTest {
         // One tap on the chapter before this one that counts for it too
         fun tapForMore() {
             val before = chapter.copy(chapterId = 9, chapterUrl = "/c0")
-            asked.askAhead(before, setOf(chapter.owner.address), payees, more = 5)
+            asked.askAhead(before, setOf(chapter.owner.address), checkNotNull(payees), more = 5)
         }
 
         suspend fun reachInReader() =
@@ -361,6 +361,20 @@ class PaidOncePerTapTest {
             counted shouldBe deleted
             chapter.engine.requests.drop(before) shouldBe if (deleted) listOf("q", "w") else emptyList()
         }
+
+    // Nobody was paid for it, so it is a chapter nobody paid for yet
+    @Test
+    fun `a tap for more counts a chapter a free engine left short`() = runTest {
+        val chapter = Chapter(this, emptySet(), Answer.BLANK).also { it.pages = listOf("q", "w") }
+        chapter.engine.chargesPerUse = false
+        val _ = chapter.tapQueue()
+        chapter.runQueue()
+        chapter.engine.chargesPerUse = true
+
+        chapter.tapForMore()
+
+        chapter.reachInReader() shouldBe true
+    }
 
     // A tap made before what came to no use agreed to nothing after it
     @Test

@@ -41,7 +41,12 @@ data class RunPlan(
     val key: String,
     /** The engine a part kept from before is shown as answered by, its answer's own engine not being kept. */
     val engine: String = text.engine.name,
-)
+    /** The engine asked to read the parts, null where none is. */
+    val reader: TranslationEngine? = null,
+) {
+    /** Whether any engine asked for it charges. */
+    val charges get() = listOfNotNull(text.engine, text.backup?.engine, reader).any { it.chargesPerUse }
+}
 
 /** A chapter of one content type as the parts a [TranslationRun] translates: a novel's text, a manga's pages. */
 interface TranslationSubject<P, R> {
@@ -478,7 +483,8 @@ class TranslationRun(
             if (whole) endedWhole(plan.text, session)
             // One left halfway carries on under its tap, as does one with a part no engine answered
             val answered = order.size == subject.partCount && ended.values.none { it.mayCarryOn }
-            if (!whole && answered && caller.wanted()) {
+            // Nor does one end that only free engines were asked for, which are asked again as it is opened
+            if (!whole && answered && plan.charges && caller.wanted()) {
                 val short = chapterResultOf(ended.values, subject.partCount, charges = true)
                 val error = (short as? ChapterTranslationResult.Original)?.error
                 agreed?.tap?.let {

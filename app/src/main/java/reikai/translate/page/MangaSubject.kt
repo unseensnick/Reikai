@@ -180,6 +180,7 @@ internal class MangaSubject(
         // The chapter too, so a page two chapters share is still each one's own; not the backup ([RunPlan.key])
         key = "${run.chapter.key}|${run.decision}",
         engine = run.engine,
+        reader = run.reader,
     )
 
     // Pages held through the models at once: as many as the heap holds, a tall strip often alone
