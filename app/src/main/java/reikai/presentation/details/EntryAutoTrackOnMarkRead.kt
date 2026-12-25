@@ -41,7 +41,7 @@ class EntryAutoTrackOnMarkRead<C>(
     private val refresh: suspend (entryId: Long) -> List<Pair<Tracker?, Throwable>>,
     // Each of the group's trackers by id, with the last chapter it has read.
     private val lastReadPerTracker: suspend (entryId: Long) -> List<Pair<Long, Double>>,
-    private val pushProgress: suspend (entryId: Long, chapterNumber: Double) -> ChapterPushOutcome,
+    private val pushProgress: suspend (entryId: Long, chapterNumber: Double, chapters: List<C>) -> ChapterPushOutcome,
 ) {
 
     /**
@@ -85,7 +85,7 @@ class EntryAutoTrackOnMarkRead<C>(
             )
             if (result != SnackbarResult.ActionPerformed) return refreshFailed
         }
-        return refreshFailed + pushProgress(entryId, furthestRead).failed
+        return refreshFailed + pushProgress(entryId, furthestRead, chapters).failed
     }
 
     // Upstream toasts "updated" after an Always push and each refresh failure on its own. Here a push that

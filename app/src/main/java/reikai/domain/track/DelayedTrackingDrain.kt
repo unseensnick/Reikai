@@ -8,7 +8,7 @@ import androidx.work.ListenableWorker
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
-import eu.kanade.domain.track.store.DelayedTrackingStore.DelayedTrackingItem
+import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
 import logcat.LogPriority
@@ -24,8 +24,7 @@ import java.util.concurrent.TimeUnit
  */
 suspend fun <T : Any> drainDelayedTracking(
     runAttemptCount: Int,
-    items: () -> List<DelayedTrackingItem>,
-    remove: (trackId: Long) -> Unit,
+    queue: DelayedTrackingStore,
     trackOf: suspend (trackId: Long) -> T?,
     push: suspend (track: T) -> Unit,
 ): ListenableWorker.Result {
@@ -34,9 +33,12 @@ suspend fun <T : Any> drainDelayedTracking(
     }
 
     withIOContext {
-        items().forEach { item ->
+        queue.getItems().forEach { item ->
             val track = try {
-                trackOf(item.trackId)
+                // Looked up again before it is dropped, as a title bound just now may have been given the row's id
+                trackOf(item.trackId) ?: queue.settled {
+                    trackOf(item.trackId).also { if (it == null) queue.remove(item.trackId) }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -44,10 +46,7 @@ suspend fun <T : Any> drainDelayedTracking(
                 logcat(LogPriority.ERROR, e) { "Could not read delayed track item: ${item.trackId}" }
                 return@forEach
             }
-            if (track == null) {
-                remove(item.trackId)
-                return@forEach
-            }
+            if (track == null) return@forEach
             logcat(LogPriority.DEBUG) {
                 "Updating delayed track item: ${item.trackId}, last chapter read: ${item.lastChapterRead}"
             }
@@ -55,7 +54,7 @@ suspend fun <T : Any> drainDelayedTracking(
         }
     }
 
-    return if (items().isEmpty()) ListenableWorker.Result.success() else ListenableWorker.Result.retry()
+    return if (queue.getItems().isEmpty()) ListenableWorker.Result.success() else ListenableWorker.Result.retry()
 }
 
 /** The retry both delayed-tracking workers schedule: once online, backing off from five minutes. */

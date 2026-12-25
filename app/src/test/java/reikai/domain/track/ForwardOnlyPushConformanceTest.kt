@@ -37,8 +37,9 @@ class ForwardOnlyPushConformanceTest {
                     upsertTrack = mockk<UpsertTrack> {
                         coEvery { await(any()) } answers { h.stored += firstArg<Track>().lastChapterRead }
                     },
-                    delayedTrackingStore = mockk(relaxed = true),
-                ).await(mockk(), ENTRY_ID, CHAPTER, setupJobOnFailure = false)
+                    delayedTrackingStore = mangaTrackingQueue(),
+                    dropUnreadProgress = mockk(relaxed = true),
+                ).await(mockk(), ENTRY_ID, CHAPTER, emptyList(), setupJobOnFailure = false)
             }
         },
         NOVEL {
@@ -55,8 +56,9 @@ class ForwardOnlyPushConformanceTest {
                             true
                         }
                     },
-                    delayedTrackingStore = mockk(relaxed = true),
-                ).await(mockk(), ENTRY_ID, CHAPTER, setupJobOnFailure = false)
+                    delayedTrackingStore = novelTrackingQueue(),
+                    pushNovelUnread = mockk(relaxed = true),
+                ).await(mockk(), ENTRY_ID, CHAPTER, emptyList(), setupJobOnFailure = false)
             }
         },
         ;

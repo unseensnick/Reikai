@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.manga.GetTracksInGroup
 import reikai.domain.manga.MangaMergeManager
+import reikai.domain.track.mangaTrackingQueue
 import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.model.Track
@@ -49,19 +50,20 @@ class TrackChapterTest {
         ),
         trackerManager = mockk<TrackerManager> { every { get(SERVER_ID) } returns server },
         upsertTrack = mockk(relaxed = true),
-        delayedTrackingStore = mockk(relaxed = true),
+        delayedTrackingStore = mangaTrackingQueue(),
+        dropUnreadProgress = mockk(relaxed = true),
     )
 
     @Test
     fun `a chapter read on a sibling source is not pushed to the server`() = runTest {
-        val _ = trackChapter.await(mockk<Context>(relaxed = true), WEB_COPY, 40.0)
+        val _ = trackChapter.await(mockk<Context>(relaxed = true), WEB_COPY, 40.0, emptyList())
 
         pushedToServer.shouldBeEmpty()
     }
 
     @Test
     fun `a chapter read on the source the server serves is pushed to it`() = runTest {
-        val _ = trackChapter.await(mockk<Context>(relaxed = true), SERVER_COPY, 40.0)
+        val _ = trackChapter.await(mockk<Context>(relaxed = true), SERVER_COPY, 40.0, emptyList())
 
         pushedToServer shouldContainExactly listOf(40.0)
     }

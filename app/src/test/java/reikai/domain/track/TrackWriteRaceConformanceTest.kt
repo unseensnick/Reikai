@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -42,6 +43,7 @@ import reikai.domain.novel.interactor.AddNovelTrack
 import reikai.domain.novel.interactor.GetNovelTracks
 import reikai.domain.novel.interactor.RefreshNovelTracks
 import reikai.domain.novel.interactor.UpsertNovelTrack
+import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelHistory
 import reikai.domain.novel.model.NovelTrack
@@ -138,20 +140,22 @@ class TrackWriteRaceConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a push that lands keeps a higher chapter waiting`(type: Type) = racing(type) {
+    fun `a push sends the higher chapter that was waiting`(type: Type) = racing(type) {
         put(LOW, progress = 8.0)
-        queue.add(rowId(LOW), 12.0)
+        service.progress = 8.0
+        wait(LOW, 12.0)
 
         push(LOW, 10.0)
 
-        waiting(LOW) shouldBe 12f
+        service.updates shouldBe listOf(12.0)
+        waiting(LOW) shouldBe null
     }
 
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a push that lands takes the lower chapter waiting with it`(type: Type) = racing(type) {
         put(LOW, progress = 8.0)
-        queue.add(rowId(LOW), 10.1)
+        wait(LOW, 10.1)
 
         push(LOW, 10.1)
 
@@ -164,7 +168,7 @@ class TrackWriteRaceConformanceTest {
     fun `a waiting half chapter leaves the queue once a service of whole ones took it`(type: Type) = racing(type) {
         put(LOW, progress = 8.0)
         service.wholeChapters = true
-        queue.add(rowId(LOW), 10.5)
+        wait(LOW, 10.5)
 
         retry(LOW)
 
@@ -178,10 +182,11 @@ class TrackWriteRaceConformanceTest {
     fun `a push where rereads are followed replaces a higher chapter waiting`(type: Type) = racing(type) {
         followRereads()
         put(LOW, progress = 8.0)
-        queue.add(rowId(LOW), 12.0)
+        wait(LOW, 12.0)
 
         push(LOW, 10.0)
 
+        service.updates shouldBe listOf(10.0)
         waiting(LOW) shouldBe null
     }
 
@@ -190,7 +195,7 @@ class TrackWriteRaceConformanceTest {
     fun `a queued retry sends nothing once a push made meanwhile passed it`(type: Type) = racing(type) {
         put(LOW, progress = 8.0)
         service.progress = 8.0
-        queue.add(rowId(LOW), 10.0)
+        wait(LOW, 10.0)
         followRereads()
         val landed = service.holdUpdate()
 
@@ -208,7 +213,7 @@ class TrackWriteRaceConformanceTest {
     @EnumSource(Type::class)
     fun `a queued chapter with a fraction counts as reached by the same one`(type: Type) = racing(type) {
         put(LOW, progress = 10.1)
-        queue.add(rowId(LOW), 10.1)
+        wait(LOW, 10.1)
 
         retry(LOW)
 
@@ -221,7 +226,7 @@ class TrackWriteRaceConformanceTest {
     @EnumSource(Type::class)
     fun `a queued retry reads what waits only at its turn`(type: Type) = racing(type) {
         put(LOW, progress = 8.0)
-        queue.add(rowId(LOW), 12.0)
+        wait(LOW, 12.0)
         followRereads()
         val landed = service.holdUpdate()
 
@@ -237,7 +242,7 @@ class TrackWriteRaceConformanceTest {
     @EnumSource(Type::class)
     fun `a queued chapter the row has caught up with leaves the queue unsent`(type: Type) = racing(type) {
         put(LOW, progress = 12.0)
-        queue.add(rowId(LOW), 10.0)
+        wait(LOW, 10.0)
 
         retry(LOW)
 
@@ -377,7 +382,7 @@ class TrackWriteRaceConformanceTest {
     @EnumSource(Type::class)
     fun `a lower chapter set by hand drops the higher one waiting`(type: Type) = racing(type) {
         put(LOW, progress = 8.0)
-        queue.add(rowId(LOW), 12.0)
+        wait(LOW, 12.0)
 
         editChapter(LOW, 5)
 
@@ -389,7 +394,7 @@ class TrackWriteRaceConformanceTest {
     @EnumSource(Type::class)
     fun `a chapter set by hand that the service refuses keeps the one waiting`(type: Type) = racing(type) {
         put(LOW, progress = 8.0)
-        queue.add(rowId(LOW), 12.0)
+        wait(LOW, 12.0)
         service.refuses = true
 
         mockkStatic(TOAST, TRACKER_ERROR) {
@@ -405,7 +410,7 @@ class TrackWriteRaceConformanceTest {
     @EnumSource(Type::class)
     fun `an edit of anything but the chapter keeps the one waiting`(type: Type) = racing(type) {
         put(LOW, progress = 8.0)
-        queue.add(rowId(LOW), 12.0)
+        wait(LOW, 12.0)
 
         editStartDate(LOW)
 
@@ -416,7 +421,7 @@ class TrackWriteRaceConformanceTest {
     @EnumSource(Type::class)
     fun `an unread that takes back the chapter waiting lowers it to the highest still read`(type: Type) = racing(type) {
         put(LOW, progress = 8.0)
-        queue.add(rowId(LOW), 12.0)
+        wait(LOW, 12.0)
 
         unread(LOW, listOf(10.0, 11.0, 12.0), stillRead = listOf(9.0))
         settle()
@@ -428,7 +433,7 @@ class TrackWriteRaceConformanceTest {
     @EnumSource(Type::class)
     fun `an unread that leaves nothing read drops the chapter waiting`(type: Type) = racing(type) {
         put(LOW, progress = 0.0)
-        queue.add(rowId(LOW), 2.0)
+        wait(LOW, 2.0)
 
         unread(LOW, listOf(1.0, 2.0), stillRead = emptyList())
         settle()
@@ -441,7 +446,7 @@ class TrackWriteRaceConformanceTest {
     @EnumSource(Type::class)
     fun `an unread that leaves a later chapter read keeps the one waiting`(type: Type) = racing(type) {
         put(LOW, progress = 8.0)
-        queue.add(rowId(LOW), 12.0)
+        wait(LOW, 12.0)
 
         unread(LOW, listOf(12.0, 20.0), stillRead = listOf(15.0))
         settle()
@@ -454,7 +459,7 @@ class TrackWriteRaceConformanceTest {
     @EnumSource(Type::class)
     fun `an unread below a chapter still read keeps that one waiting`(type: Type) = racing(type) {
         put(LOW, progress = 8.0)
-        queue.add(rowId(LOW), 12.0)
+        wait(LOW, 12.0)
 
         unread(LOW, listOf(3.0), stillRead = listOf(12.0))
         settle()
@@ -467,7 +472,7 @@ class TrackWriteRaceConformanceTest {
     @EnumSource(Type::class)
     fun `an unread on a merged source lowers what waits on the series' tracker`(type: Type) = racing(type) {
         put(HIGH, progress = 8.0)
-        queue.add(rowId(HIGH), 12.0)
+        wait(HIGH, 12.0)
 
         unread(LOW, listOf(12.0), stillRead = listOf(9.0))
         settle()
@@ -480,7 +485,7 @@ class TrackWriteRaceConformanceTest {
     @EnumSource(Type::class)
     fun `an unread on a source numbered apart lowers the chapter it sent`(type: Type) = racing(type) {
         put(LOW, progress = 8.0)
-        queue.add(rowId(LOW), 12.0)
+        wait(LOW, 12.0)
         countedAhead = 100.0
 
         unread(LOW, listOf(112.0), stillRead = listOf(109.0))
@@ -493,7 +498,7 @@ class TrackWriteRaceConformanceTest {
     @EnumSource(Type::class)
     fun `an unread whose chapters cannot be read keeps what waits`(type: Type) = racing(type) {
         put(LOW, progress = 8.0)
-        queue.add(rowId(LOW), 12.0)
+        wait(LOW, 12.0)
         chaptersReadable = false
 
         unread(LOW, listOf(12.0), stillRead = emptyList())
@@ -507,7 +512,7 @@ class TrackWriteRaceConformanceTest {
     @EnumSource(Type::class)
     fun `binding a tracker again keeps a higher chapter waiting`(type: Type) = racing(type) {
         put(LOW, progress = 0.0)
-        queue.add(rowId(LOW), 12.0)
+        wait(LOW, 12.0)
 
         bind(LOW, picked(remoteId = 9L))
 
@@ -533,13 +538,585 @@ class TrackWriteRaceConformanceTest {
         waiting(LOW) shouldBe 9f
     }
 
+    /** The bind itself sends chapter 5, the end of the read run. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `what waits for one title is not sent to another bound in its place`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        wait(LOW, 12.0)
+
+        bind(LOW, picked(remoteId = 11L))
+        retry(LOW)
+
+        service.refreshes shouldBe 0
+        service.updates.filter { it > 5.0 } shouldBe emptyList()
+        waiting(LOW) shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `what waits still goes out after the same title is bound again`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        wait(LOW, 12.0)
+
+        bind(LOW, picked(remoteId = 9L))
+        retry(LOW)
+
+        service.progress shouldBe 12.0
+        waiting(LOW) shouldBe null
+    }
+
+    /** SQLite gives the id of the last row deleted to the next one stored. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `what waits for a removed tracker is not sent to the next one given its row id`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        wait(LOW, 12.0)
+
+        forget(LOW)
+        bind(LOW, picked(remoteId = 11L))
+        retry(LOW)
+
+        service.updates.filter { it > 5.0 } shouldBe emptyList()
+        waiting(LOW) shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a push waiting its turn is not sent to another title bound before it`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        val answer = service.holdRefresh()
+
+        start { refresh(LOW) }
+        start { bind(LOW, picked(remoteId = 11L)) }
+        start { push(LOW, 12.0) }
+        answer.complete(Unit)
+        settle()
+
+        stored(LOW)?.remote_id shouldBe 11L
+        service.updates.filter { it > 5.0 } shouldBe emptyList()
+        waiting(LOW) shouldBe null
+    }
+
+    /** Its own push was for the title before, so the catch-up of the bind has to count it. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter read while another title is being bound reaches that title`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        val answer = service.holdRefresh()
+
+        start { refresh(LOW) }
+        start { bind(LOW, picked(remoteId = 11L)) }
+        readRun = 6.0
+        start { push(LOW, 6.0) }
+        answer.complete(Unit)
+        settle()
+
+        progress(LOW) shouldBe 6.0
+    }
+
+    /** MangaBaka answers a merged series with the id it was merged into. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `what waits follows a title its service renumbered`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        wait(LOW, 12.0)
+        service.movedTo = 12L
+
+        refresh(LOW)
+        retry(LOW)
+
+        service.updates shouldBe listOf(12.0)
+        waiting(LOW) shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a push refused after its title was renumbered is still sent later`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        service.movedTo = 12L
+        service.refuses = true
+        push(LOW, 12.0)
+
+        service.refuses = false
+        retry(LOW)
+
+        service.updates shouldBe listOf(12.0)
+        waiting(LOW) shouldBe null
+    }
+
+    /** Kitsu can put a row right on any write, not on a refresh alone. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an edit of a renumbered title keeps what waits for it`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        wait(LOW, 12.0)
+        service.editMovesTo = 12L
+
+        editStartDate(LOW)
+        retry(LOW)
+
+        service.progress shouldBe 12.0
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an unread made while its push reads the service stops it`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        val answer = service.holdRefresh()
+
+        start { push(LOW, 12.0) }
+        unread(LOW, listOf(12.0), stillRead = listOf(8.0))
+        settle()
+        answer.complete(Unit)
+        settle()
+
+        service.updates shouldBe emptyList()
+        waiting(LOW) shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an unread made before a push gets its turn lowers it`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        val answer = service.holdRefresh()
+
+        start { refresh(LOW) }
+        start { push(LOW, 12.0) }
+        unread(LOW, listOf(11.0, 12.0), stillRead = listOf(10.0))
+        settle()
+        answer.complete(Unit)
+        settle()
+
+        service.updates shouldBe listOf(10.0)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an unread made while a retry reads the service stops it`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        wait(LOW, 12.0)
+        val answer = service.holdRefresh()
+
+        start { retry(LOW) }
+        unread(LOW, listOf(12.0), stillRead = listOf(8.0))
+        settle()
+        answer.complete(Unit)
+        settle()
+
+        service.updates shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a push that fails after an unread queues only what is still read`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        service.refuses = true
+        val answer = service.holdRefresh()
+
+        start { refresh(LOW) }
+        start { push(LOW, 12.0) }
+        unread(LOW, listOf(12.0), stillRead = listOf(9.0))
+        settle()
+        answer.complete(Unit)
+        settle()
+
+        waiting(LOW) shouldBe 9f
+    }
+
+    /** The last was unread while the trackers were being refreshed, before the push began. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `chapters marked at once send the highest still read`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        chapters(LOW, read = listOf(9.0, 10.0, 11.0), unread = listOf(12.0))
+
+        push(LOW, 9.0, 10.0, 11.0, 12.0)
+
+        service.updates shouldBe listOf(11.0)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter unread before its push begins is not sent`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        chapters(LOW, read = listOf(8.0), unread = listOf(12.0))
+
+        push(LOW, 12.0)
+
+        service.updates shouldBe emptyList()
+        waiting(LOW) shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an unread on a merged source stops the push from the other`(type: Type) = racing(type) {
+        put(HIGH, progress = 8.0)
+        service.progress = 8.0
+        val answer = service.holdRefresh()
+
+        start { push(HIGH, 12.0) }
+        unread(LOW, listOf(12.0), stillRead = listOf(8.0))
+        settle()
+        answer.complete(Unit)
+        settle()
+
+        service.updates shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter read while an edit is out is sent after it`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        wait(LOW, 12.0)
+        val landed = service.holdUpdate()
+
+        start { editChapter(LOW, 5) }
+        start { push(LOW, 13.0) }
+        landed.complete(Unit)
+        settle()
+
+        service.updates shouldBe listOf(5.0, 13.0)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter set by hand replaces the push waiting behind it`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        val answer = service.holdRefresh()
+
+        start { refresh(LOW) }
+        start { push(LOW, 12.0) }
+        start { editChapter(LOW, 5) }
+        answer.complete(Unit)
+        settle()
+
+        progress(LOW) shouldBe 5.0
+        waiting(LOW) shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter read again while its unread is being worked out is still sent`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        wait(LOW, 12.0)
+        val answer = holdChapters()
+
+        unread(LOW, listOf(12.0), stillRead = listOf(8.0))
+        settle()
+        chapters(LOW, read = listOf(8.0, 12.0), unread = emptyList())
+        service.refuses = true
+        start { push(LOW, 12.0) }
+        answer.complete(Unit)
+        settle()
+
+        waiting(LOW) shouldBe 12f
+    }
+
+    /** Kitsu puts every copy of a bad id right during the refresh, what waits for them included. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a title put right during its push is still sent the chapter`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        service.movedTo = 12L
+        service.onRefreshed = { queue.retitle(rowId(LOW), titleKey(1L, 9L), titleKey(1L, 12L)) }
+
+        push(LOW, 12.0)
+
+        service.updates shouldBe listOf(12.0)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter read while a push renumbers its title is sent after it`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        service.movedTo = 12L
+        val landed = service.holdUpdate()
+
+        start { push(LOW, 12.0) }
+        start { push(LOW, 13.0) }
+        landed.complete(Unit)
+        settle()
+
+        service.updates shouldBe listOf(12.0, 13.0)
+    }
+
+    /** Such a tracker is sent lower chapters too, but an unread is no chapter read. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an unread below the row sends nothing where rereads are followed`(type: Type) = racing(type) {
+        followRereads()
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        val answer = service.holdRefresh()
+
+        start { push(LOW, 12.0) }
+        unread(LOW, listOf(6.0, 7.0, 8.0, 12.0), stillRead = listOf(5.0))
+        runCurrent()
+        waiting(LOW) shouldBe 5f
+        answer.complete(Unit)
+        settle()
+
+        service.updates.filter { it == 5.0 } shouldBe emptyList()
+    }
+
+    /** It is never sent itself, so it takes nothing away. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter below the row keeps the higher one waiting where rereads are followed`(type: Type) = racing(type) {
+        followRereads()
+        put(LOW, progress = 11.0)
+        service.progress = 11.0
+        wait(LOW, 12.0)
+
+        push(LOW, 10.0)
+
+        service.updates shouldBe listOf(12.0)
+    }
+
+    /** The one that waited before the edit is what it replaces, however high. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter read below the one waiting while an edit is out is sent after it`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        wait(LOW, 12.0)
+        val landed = service.holdUpdate()
+
+        start { editChapter(LOW, 5) }
+        start { push(LOW, 6.0) }
+        landed.complete(Unit)
+        settle()
+
+        service.updates shouldBe listOf(5.0, 6.0)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an unread made while an edit is out does not undo it`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        wait(LOW, 12.0)
+        val landed = service.holdUpdate()
+
+        start { editChapter(LOW, 5) }
+        unread(LOW, listOf(12.0), stillRead = listOf(11.0))
+        settle()
+        landed.complete(Unit)
+        settle()
+
+        service.updates shouldBe listOf(5.0)
+        waiting(LOW) shouldBe null
+    }
+
+    /** Its chapters are slow to read, so the push gets there before it knows what to lower to. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a push waits for an unread still being worked out`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        val answer = service.holdRefresh()
+        start { push(LOW, 12.0) }
+        val chaptersRead = holdChapters()
+
+        unread(LOW, listOf(12.0), stillRead = listOf(9.0))
+        settle()
+        answer.complete(Unit)
+        settle()
+        chaptersRead.complete(Unit)
+        settle()
+
+        service.updates shouldBe listOf(9.0)
+    }
+
+    /** The earlier push would otherwise find it queued before its own push has looked at it again. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter unread before its push is not sent by the push before it`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        chapters(LOW, read = listOf(9.0), unread = listOf(10.0))
+        val answer = service.holdRefresh()
+        start { push(LOW, 9.0) }
+        val chaptersRead = holdChapters()
+
+        start { push(LOW, 10.0) }
+        answer.complete(Unit)
+        settle()
+        chaptersRead.complete(Unit)
+        settle()
+
+        service.updates shouldBe listOf(9.0)
+    }
+
+    /** As by its screen closing while an unread of another chapter is being worked out. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a push cut off while it waits to be queued still leaves its chapter waiting`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        wait(LOW, 9.0)
+        val chaptersRead = holdChapters()
+        unread(LOW, listOf(9.0), stillRead = listOf(8.0))
+        settle()
+        chapters(LOW, read = listOf(8.0, 12.0), unread = listOf(9.0))
+
+        startThenCancel { push(LOW, 12.0) }
+        chaptersRead.complete(Unit)
+        settle()
+
+        waiting(LOW) shouldBe 12f
+    }
+
+    /** A push that finds the new row would otherwise take what waits for another title's. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a push made while a renumbered title is being stored still sends what waits`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        wait(LOW, 12.0)
+        service.movedTo = 12L
+        val stored = holdSave()
+
+        start { refresh(LOW) }
+        start { retry(LOW) }
+        stored.complete(Unit)
+        settle()
+
+        service.updates shouldBe listOf(12.0)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a push made while an edit stores a renumbered title still sends what waits`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        wait(LOW, 12.0)
+        service.editMovesTo = 12L
+        val stored = holdSave()
+
+        start { editStartDate(LOW) }
+        service.editMovesTo = null
+        start { retry(LOW) }
+        stored.complete(Unit)
+        settle()
+
+        service.updates.last() shouldBe 12.0
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter read while a renumbered title is being stored is sent`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        service.progress = 8.0
+        service.movedTo = 12L
+        val stored = holdSave(before = true)
+
+        start { refresh(LOW) }
+        start { push(LOW, 12.0) }
+        stored.complete(Unit)
+        settle()
+
+        service.updates shouldBe listOf(12.0)
+    }
+
+    /** Two sources tracked apart and merged since keep a row each. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an unread lowers what waits on another row of the same title`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        put(HIGH, progress = 9.0)
+        wait(LOW, 12.0)
+
+        unread(HIGH, listOf(12.0), stillRead = listOf(10.0))
+        settle()
+
+        waiting(LOW) shouldBe 10f
+    }
+
+    /** A migration that replaces a series leaves it its row and its read chapters. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an unread lowers what waits on the series a migration replaced`(type: Type) = racing(type) {
+        merged = false
+        inLibrary -= LOW
+        put(LOW, progress = 8.0)
+        put(HIGH, progress = 8.0)
+        chapters(LOW, read = listOf(12.0), unread = emptyList())
+        wait(LOW, 12.0)
+
+        unread(HIGH, listOf(12.0), stillRead = listOf(10.0))
+        settle()
+
+        waiting(LOW) shouldBe 10f
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an unread keeps what waits on a separate copy that still has it read`(type: Type) = racing(type) {
+        merged = false
+        put(LOW, progress = 8.0)
+        put(HIGH, progress = 8.0)
+        chapters(LOW, read = listOf(20.0), unread = emptyList())
+        wait(LOW, 20.0)
+
+        unread(HIGH, listOf(5.0), stillRead = listOf(4.0))
+        settle()
+
+        waiting(LOW) shouldBe 20f
+    }
+
+    /** Kitsu puts every copy of a bad id right while the edit is out, what waits for them included. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter set by hand replaces what waits on a copy renumbered by it`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        put(HIGH, progress = 9.0)
+        wait(LOW, 12.0)
+        val landed = service.holdUpdate()
+        service.editMovesTo = 12L
+
+        start { editChapter(HIGH, 5) }
+        queue.retitle(rowId(LOW), titleKey(1L, 9L), titleKey(1L, 12L))
+        landed.complete(Unit)
+        settle()
+
+        waiting(LOW) shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter set by hand replaces what waits on another row of the same title`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        put(HIGH, progress = 9.0)
+        wait(LOW, 12.0)
+
+        start { editChapter(HIGH, 5) }
+
+        waiting(LOW) shouldBe null
+    }
+
     /** Its chapter numbers belong to the source it serves, so only manga has such a row. */
     @Test
     fun `an unread on a merged source leaves what waits on a server tracker`() = runTest {
         with(MangaWorld(this, onServer = true)) {
             restubDefaultDispatcher()
             put(HIGH, progress = 8.0)
-            queue.add(rowId(HIGH), 12.0)
+            wait(HIGH, 12.0)
 
             unread(LOW, listOf(12.0), stillRead = listOf(9.0))
             settle()
@@ -583,6 +1160,8 @@ class TrackWriteRaceConformanceTest {
         var refuses = false
         var deleted: Long? = null
         var movedTo: Long? = null
+        var editMovesTo: Long? = null
+        var onRefreshed: () -> Unit = {}
         private var refreshGate: CompletableDeferred<Unit>? = null
         private var updateGate: CompletableDeferred<Unit>? = null
 
@@ -594,6 +1173,7 @@ class TrackWriteRaceConformanceTest {
             refreshes++
             val read = progress
             refreshGate.also { refreshGate = null }?.await()
+            onRefreshed()
             return track.apply {
                 last_chapter_read = read
                 movedTo?.let { remote_id = it }
@@ -605,6 +1185,7 @@ class TrackWriteRaceConformanceTest {
             if (refuses) throw IOException("refused")
             progress = track.last_chapter_read
             updates += progress
+            editMovesTo?.let { track.remote_id = it }
             if (wholeChapters) track.last_chapter_read = progress.toInt().toDouble()
             return track
         }
@@ -674,7 +1255,42 @@ class TrackWriteRaceConformanceTest {
             if (onServer) ServerTracker(service, dependencies) else SlowTracker(service, dependencies)
         }
 
+        /** Whether the two entries are one merged series, and which are in the library. */
+        var merged = true
+        val inLibrary = mutableSetOf(LOW, HIGH)
+        protected fun addedAt(entry: Long) = Instant.fromEpochMilliseconds(1L).takeIf { entry in inLibrary }
+
         var chaptersReadable = true
+        private var chaptersGate: CompletableDeferred<Unit>? = null
+
+        /** Holds back the next read of an entry's chapters, which answers as they were when asked. */
+        fun holdChapters() = CompletableDeferred<Unit>().also { chaptersGate = it }
+
+        protected suspend fun <T> readChapters(read: () -> T): T {
+            if (!chaptersReadable) throw IOException("unreadable")
+            val answer = read()
+            chaptersGate.also { chaptersGate = null }?.await()
+            return answer
+        }
+
+        private var saveGate: CompletableDeferred<Unit>? = null
+        private var gatesBefore = false
+
+        /** Holds back the next save of a row, once the row is written unless [before]. */
+        fun holdSave(before: Boolean = false) = CompletableDeferred<Unit>().also {
+            saveGate = it
+            gatesBefore = before
+        }
+
+        protected suspend fun save(write: () -> Unit) {
+            val gate = saveGate.also { saveGate = null }
+            if (gatesBefore) gate?.await()
+            write()
+            if (!gatesBefore) gate?.await()
+        }
+
+        /** The end of the read run a bind finds. */
+        var readRun = 5.0
 
         /** How far this source's chapter numbers run ahead of the main source's, which pushes count by. */
         var countedAhead = 0.0
@@ -691,6 +1307,7 @@ class TrackWriteRaceConformanceTest {
         }
 
         fun rowId(entry: Long) = entry * 10
+        fun wait(entry: Long, chapter: Double) = queue.add(rowId(entry), chapter, titleKey(1L, 9L))
         fun waiting(entry: Long): Float? = queue.getItems().find { it.trackId == rowId(entry) }?.lastChapterRead
         fun progress(entry: Long): Double? = row(entry)?.last_chapter_read
         fun stored(entry: Long): DbTrack? = row(entry)
@@ -705,14 +1322,19 @@ class TrackWriteRaceConformanceTest {
         abstract fun put(entry: Long, progress: Double)
         protected abstract fun row(entry: Long): DbTrack?
         abstract fun forget(entry: Long)
-        abstract suspend fun push(entry: Long, chapter: Double)
+
+        /** Pushes chapters [numbers] of [entry], marked read at once. */
+        abstract suspend fun push(entry: Long, vararg numbers: Double)
+
+        /** What the database holds of [entry]'s chapters. */
+        abstract fun chapters(entry: Long, read: List<Double>, unread: List<Double>)
         abstract suspend fun retry(entry: Long)
         abstract suspend fun refresh(entry: Long)
 
         /** Marks chapters [numbers] of [entry] unread, leaving [stillRead] as its read ones. */
         abstract fun unread(entry: Long, numbers: List<Double>, stillRead: List<Double>)
 
-        /** Binds [item] to an entry whose chapter 5 is read. */
+        /** Binds [item] to an entry read up to [readRun]. */
         abstract suspend fun bind(entry: Long, item: DbTrack)
 
         suspend fun editChapter(entry: Long, chapter: Int) =
@@ -732,11 +1354,18 @@ class TrackWriteRaceConformanceTest {
         private fun sheetRow(entry: Long) = mangaRow(entry, row(entry)!!.last_chapter_read)
 
         fun settle() = scope.advanceUntilIdle()
+        fun runCurrent() = scope.runCurrent()
 
         /** Starts [write] and runs everything up to where it waits. */
         fun start(write: suspend () -> Unit) {
             scope.launch { write() }
             settle()
+        }
+
+        fun startThenCancel(write: suspend () -> Unit) {
+            val job = scope.launch { write() }
+            settle()
+            job.cancel()
         }
     }
 
@@ -745,8 +1374,10 @@ class TrackWriteRaceConformanceTest {
         override val mangaRows = mockk<TrackRepository> {
             coEvery { getTrackById(any()) } answers { rows.values.find { it.id == firstArg<Long>() } }
             coEvery { getTracksByMangaId(any()) } answers { listOfNotNull(rows[firstArg()]) }
-            coEvery { upsert(any()) } answers
-                { firstArg<Track>().let { rows[it.mangaId] = it.copy(id = rowId(it.mangaId)) } }
+            coEvery { upsert(any()) } coAnswers {
+                val track = firstArg<Track>()
+                save { rows[track.mangaId] = track.copy(id = rowId(track.mangaId)) }
+            }
         }
         override val queue = DelayedTrackingStore(context)
         override val writer = MangaTrackWriter
@@ -756,23 +1387,29 @@ class TrackWriteRaceConformanceTest {
             getTracks = getTracks,
             mergeManager = mockk<MangaMergeManager> {
                 every { relatedIdsChanges() } returns flowOf(Unit)
-                coEvery { relatedIdsList(any()) } returns listOf(LOW, HIGH)
+                coEvery { relatedIdsList(any()) } answers { if (merged) listOf(LOW, HIGH) else listOf(firstArg()) }
             },
         )
-        private val trackChapter by lazy { TrackChapter(inGroup, trackerManager, upsertTrack, queue) }
+        private val trackChapter by lazy { TrackChapter(inGroup, trackerManager, upsertTrack, queue, dropUnread) }
         private val refreshTracks by lazy {
-            RefreshTracks(inGroup, trackerManager, upsertTrack, mockk(relaxed = true))
+            RefreshTracks(inGroup, trackerManager, upsertTrack, mockk(relaxed = true), queue)
         }
         private var chapters = emptyList<Chapter>()
         private val dropUnread by lazy {
             DropUnreadProgress(
                 scope = scope,
                 getTracks = inGroup,
-                chapterRepository = mockk {
-                    coEvery { getChapterByMangaId(any(), any()) } answers {
-                        if (!chaptersReadable) throw IOException("unreadable")
-                        chapters.filter { it.mangaId == firstArg<Long>() }
+                getManga = mockk {
+                    coEvery { awaitAll(any()) } answers {
+                        firstArg<Collection<Long>>().map { Manga.create().copy(id = it, favoriteAt = addedAt(it)) }
                     }
+                },
+                chapterRepository = mockk {
+                    coEvery { getChapterByMangaId(any(), any()) } coAnswers {
+                        readChapters { chapters.filter { it.mangaId == firstArg<Long>() } }
+                    }
+                    coEvery { getChaptersByMangaIds(any()) } coAnswers
+                        { readChapters { chapters.groupBy { it.mangaId } } }
                 },
                 trackedChapterNumber = pushedNumbers,
                 trackerManager = trackerManager,
@@ -781,11 +1418,17 @@ class TrackWriteRaceConformanceTest {
         }
 
         override fun unread(entry: Long, numbers: List<Double>, stillRead: List<Double>) {
-            fun chapter(number: Double, read: Boolean) =
-                Chapter.create().copy(id = number.toLong(), mangaId = entry, chapterNumber = number, read = read)
-            chapters = numbers.map { chapter(it, read = false) } + stillRead.map { chapter(it, read = true) }
-            dropUnread.launch(numbers.map { chapter(it, read = true) })
+            chapters(entry, read = stillRead, unread = numbers)
+            dropUnread.launch(numbers.map { chapter(entry, it) })
         }
+
+        override fun chapters(entry: Long, read: List<Double>, unread: List<Double>) {
+            chapters = chapters.filterNot { it.mangaId == entry } +
+                unread.map { chapter(entry, it).copy(read = false) } + read.map { chapter(entry, it) }
+        }
+
+        private fun chapter(entry: Long, number: Double) =
+            Chapter.create().copy(id = number.toLong(), mangaId = entry, chapterNumber = number, read = true)
 
         override fun put(entry: Long, progress: Double) {
             rows[entry] = mangaRow(entry, progress)
@@ -796,8 +1439,14 @@ class TrackWriteRaceConformanceTest {
             rows.remove(entry)
         }
 
-        override suspend fun push(entry: Long, chapter: Double) {
-            val _ = trackChapter.await(context, entry, chapter, setupJobOnFailure = false)
+        override suspend fun push(entry: Long, vararg numbers: Double) {
+            val _ = trackChapter.await(
+                context,
+                entry,
+                numbers.max(),
+                numbers.map { chapter(entry, it) },
+                setupJobOnFailure = false,
+            )
         }
 
         override suspend fun retry(entry: Long) {
@@ -810,11 +1459,10 @@ class TrackWriteRaceConformanceTest {
 
         override suspend fun bind(entry: Long, item: DbTrack) {
             item.manga_id = entry
-            val read = Chapter.create().copy(id = 1L, mangaId = entry, chapterNumber = 5.0, read = true)
             AddTracks(
                 upsertTrack = upsertTrack,
                 syncChapterProgressWithTrack = mockk(relaxed = true),
-                getChaptersByMangaId = mockk { coEvery { await(entry) } returns listOf(read) },
+                getChaptersByMangaId = mockk { coEvery { await(entry) } answers { listOf(chapter(entry, readRun)) } },
                 getHistory = mockk {
                     coEvery { await(entry) } returns
                         listOf(History.create().copy(readAt = Instant.fromEpochMilliseconds(FIRST_READ_AT)))
@@ -830,8 +1478,9 @@ class TrackWriteRaceConformanceTest {
         private val repository = mockk<NovelTrackRepository> {
             coEvery { getTrackById(any()) } answers { rows.values.find { it.id == firstArg<Long>() } }
             coEvery { getTracksByNovelId(any()) } answers { listOfNotNull(rows[firstArg()]) }
-            coEvery { upsert(any()) } answers {
-                firstArg<NovelTrack>().let { rows[it.novelId] = it.copy(id = rowId(it.novelId)) }
+            coEvery { upsert(any()) } coAnswers {
+                val track = firstArg<NovelTrack>()
+                save { rows[track.novelId] = track.copy(id = rowId(track.novelId)) }
                 true
             }
         }
@@ -840,24 +1489,33 @@ class TrackWriteRaceConformanceTest {
             repository = repository,
             mergeManager = mockk<NovelMergeManager> {
                 every { relatedIdsChanges() } returns flowOf(Unit)
-                coEvery { relatedIdsList(any()) } returns listOf(LOW, HIGH)
+                coEvery { relatedIdsList(any()) } answers { if (merged) listOf(LOW, HIGH) else listOf(firstArg()) }
             },
             preferences = preferences,
         )
         override val queue = NovelDelayedTrackingStore(context)
         override val writer = NovelTrackUpdater(upsertNovelTrack, getNovelTracks, context, queue)
 
-        private val trackChapter by lazy { TrackNovelChapter(getNovelTracks, trackerManager, upsertNovelTrack, queue) }
-        private val refreshTracks by lazy { RefreshNovelTracks(getNovelTracks, trackerManager, upsertNovelTrack) }
+        private val trackChapter by lazy {
+            TrackNovelChapter(getNovelTracks, trackerManager, upsertNovelTrack, queue, pushUnread)
+        }
+        private val refreshTracks by lazy {
+            RefreshNovelTracks(getNovelTracks, trackerManager, upsertNovelTrack, queue)
+        }
         private var chapters = emptyList<NovelChapter>()
         private val pushUnread by lazy {
             PushNovelUnread(
                 scope = scope,
                 getNovelTracks = getNovelTracks,
                 novelChapterRepository = mockk {
-                    coEvery { getByNovelId(any()) } answers {
-                        if (!chaptersReadable) throw IOException("unreadable")
-                        chapters.filter { it.novelId == firstArg<Long>() }
+                    coEvery { getByNovelId(any()) } coAnswers {
+                        readChapters { chapters.filter { it.novelId == firstArg<Long>() } }
+                    }
+                    coEvery { getByNovelIds(any()) } coAnswers { readChapters { chapters.groupBy { it.novelId } } }
+                },
+                novelRepository = mockk {
+                    coEvery { getByIds(any()) } answers {
+                        firstArg<List<Long>>().map { Novel.create().copy(id = it, favoriteAt = addedAt(it)) }
                     }
                 },
                 trackedChapterNumber = pushedNumbers,
@@ -876,8 +1534,14 @@ class TrackWriteRaceConformanceTest {
             rows.remove(entry)
         }
 
-        override suspend fun push(entry: Long, chapter: Double) {
-            val _ = trackChapter.await(context, entry, chapter, setupJobOnFailure = false)
+        override suspend fun push(entry: Long, vararg numbers: Double) {
+            val _ = trackChapter.await(
+                context,
+                entry,
+                numbers.max(),
+                numbers.map { chapter(entry, it) },
+                setupJobOnFailure = false,
+            )
         }
 
         override suspend fun retry(entry: Long) {
@@ -893,7 +1557,9 @@ class TrackWriteRaceConformanceTest {
                 upsertNovelTrack = upsertNovelTrack,
                 getNovelTracks = getNovelTracks,
                 novelTrackUpdater = writer,
-                novelChapterRepository = mockk { coEvery { getByNovelId(entry) } returns listOf(chapter(entry, 5.0)) },
+                novelChapterRepository = mockk {
+                    coEvery { getByNovelId(entry) } answers { listOf(chapter(entry, readRun)) }
+                },
                 novelHistoryRepository = mockk {
                     coEvery { getHistoryByNovelId(entry) } returns
                         listOf(NovelHistory(1L, Instant.fromEpochMilliseconds(FIRST_READ_AT), 0L))
@@ -902,12 +1568,17 @@ class TrackWriteRaceConformanceTest {
         }
 
         override fun unread(entry: Long, numbers: List<Double>, stillRead: List<Double>) {
-            chapters = numbers.map { chapter(entry, it).copy(read = false) } + stillRead.map { chapter(entry, it) }
+            chapters(entry, read = stillRead, unread = numbers)
             pushUnread.launch(numbers.map { chapter(entry, it) })
         }
 
+        override fun chapters(entry: Long, read: List<Double>, unread: List<Double>) {
+            chapters = chapters.filterNot { it.novelId == entry } +
+                unread.map { chapter(entry, it).copy(read = false) } + read.map { chapter(entry, it) }
+        }
+
         private fun chapter(entry: Long, number: Double) = NovelChapter(
-            id = 1L, novelId = entry, url = "", name = "", read = true, bookmark = false,
+            id = number.toLong(), novelId = entry, url = "", name = "", read = true, bookmark = false,
             lastTextProgress = 0L, chapterNumber = number, sourceOrder = 1L,
             dateFetch = Instant.fromEpochMilliseconds(0L), dateUpload = null, page = "",
         )

@@ -5,7 +5,10 @@ import androidx.core.content.edit
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
+import reikai.domain.track.titleKey
 import tachiyomi.core.common.util.system.logcat
 
 // RK --> open over a named file, so the novel queue (NovelDelayedTrackingStore) is this store too
@@ -21,53 +24,111 @@ open class DelayedTrackingStore(context: Context, name: String) {
      */
     private val preferences by lazy { context.getSharedPreferences(name, Context.MODE_PRIVATE) } // RK
 
-    @Synchronized // RK: a failed push adds while the next one clears
-    fun add(trackId: Long, lastChapterRead: Double) {
-        val previousLastChapterRead = preferences.getFloat(trackId.toString(), 0f)
-        if (lastChapterRead > previousLastChapterRead) {
-            logcat(LogPriority.DEBUG) { "Queuing track item: $trackId, last chapter read: $lastChapterRead" }
-            preferences.edit {
-                putFloat(trackId.toString(), lastChapterRead.toFloat())
-            }
-        }
+    // RK --> an entry names the title it is for ([titleKey]), since a row keeps its id when another title is bound
+    // to it and SQLite gives a deleted row's id out again. It is written before the push it belongs to, so an
+    // unread or an edit made meanwhile finds it here. Upstream keeps a bare chapter, only of a push that failed.
+
+    private val lock = Mutex()
+
+    /**
+     * Runs [block], a change of the queue together with the reads or the write of the rows it goes by, on its own:
+     * a push must not see a chapter whose unread is still being worked out, nor a row without the title change of
+     * what waits for it. Never around a service's answer, and not re-entrant.
+     */
+    suspend fun <T> settled(block: suspend () -> T): T = lock.withLock { block() }
+
+    private data class Read(val order: Int, val chapter: Double)
+
+    @Volatile
+    private var order = 0
+
+    /** What was read for each row's title in this process, without those a later and higher one covers. */
+    private val reads = HashMap<Long, List<Read>>()
+
+    /** This moment, for [keepSince]. */
+    fun mark(): Int = order
+
+    /** Queues [lastChapterRead], or keeps a higher one waiting for [title]. What waits for another title goes. */
+    fun add(trackId: Long, lastChapterRead: Double, title: String) {
+        if (lastChapterRead <= 0) return
+        val previous = waiting(trackId)?.takeIf { it.isFor(title) } ?: return replace(trackId, lastChapterRead, title)
+        reads[trackId] = reads[trackId].orEmpty().filter { it.chapter > lastChapterRead } +
+            Read(++order, lastChapterRead)
+        put(trackId, maxOf(previous.chapter, lastChapterRead), title)
     }
 
-    @Synchronized // RK
+    /** Queues [lastChapterRead] even in place of a higher one. */
+    fun replace(trackId: Long, lastChapterRead: Double, title: String) {
+        if (lastChapterRead <= 0) return
+        logcat(LogPriority.DEBUG) { "Queuing track item: $trackId, last chapter read: $lastChapterRead" }
+        reads[trackId] = listOf(Read(++order, lastChapterRead))
+        put(trackId, lastChapterRead, title)
+    }
+
     fun remove(trackId: Long) {
+        reads.remove(trackId)
         preferences.edit {
             remove(trackId.toString())
         }
     }
 
-    // RK -->
-
-    /** The progress waiting for [trackId], or null when none is. */
-    fun waiting(trackId: Long): Double? =
-        preferences.getFloat(trackId.toString(), 0f).takeIf { it > 0f }?.toDouble()
-
-    /** Drops what waits for [trackId] unless it is ahead of [chapter], compared as it is kept, in single precision. */
-    @Synchronized
-    fun removeUpTo(trackId: Long, chapter: Double) {
-        if ((waiting(trackId) ?: return) <= chapter.toFloat()) remove(trackId)
+    /** What waits for [trackId], whichever title it is for, or null when nothing does. */
+    fun waiting(trackId: Long): Waiting? = when (val stored = preferences.all[trackId.toString()]) {
+        // As queued before an entry named its title; by way of text, or 10.1 reads back a little above itself
+        is Float -> Waiting(stored.toString().toDouble(), title = null)
+        is String -> Waiting(
+            stored.substringBefore(' ').toDouble(),
+            stored.substringAfter(' ', "").ifEmpty { null },
+        )
+        else -> null
     }
 
-    /** Replaces the [from] waiting for [trackId] with [to], or drops it for null; anything ahead of either stays. */
-    @Synchronized
-    fun lower(trackId: Long, from: Double, to: Double?) {
-        if (to != null && to.toFloat() >= from.toFloat()) return
-        removeUpTo(trackId, from)
-        to?.let { add(trackId, it) }
+    /**
+     * The rows with something waiting for [title], [trackId] among them. A migration leaves the old series its
+     * row and two sources tracked apart keep one each, so what waits need not be on the row a series shows.
+     * An older version's entry, which names no title, is found by its row alone.
+     */
+    fun rowsWaitingFor(trackId: Long, title: String): List<Long> = preferences.all.keys.map { it.toLong() }
+        .filter { it == trackId || waiting(it)?.title == title }
+
+    /** Drops what waits for [trackId] unless it is ahead of [chapter], in single precision, as some services count. */
+    fun removeUpTo(trackId: Long, chapter: Double) {
+        if ((waiting(trackId) ?: return).chapter.toFloat() <= chapter.toFloat()) remove(trackId)
+    }
+
+    /** Lowers what waits for [trackId] to [to], or drops it for null. */
+    fun lower(trackId: Long, to: Double?) {
+        val waiting = waiting(trackId) ?: return
+        if (to == null || to <= 0) return remove(trackId)
+        reads[trackId] = reads[trackId].orEmpty().map { it.copy(chapter = minOf(it.chapter, to)) }
+        put(trackId, minOf(waiting.chapter, to), waiting.title)
+    }
+
+    /** Leaves for [trackId] only what was read after [mark], which can be lower than what waits. */
+    fun keepSince(trackId: Long, mark: Int) {
+        val newer = reads[trackId].orEmpty().filter { it.order > mark }
+        lower(trackId, newer.maxOfOrNull { it.chapter })
+    }
+
+    /** Keeps what waits for [trackId] with its title when the service gave that title another id. */
+    fun retitle(trackId: Long, from: String, to: String) {
+        val waiting = waiting(trackId) ?: return
+        if (from != to && waiting.title == from) put(trackId, waiting.chapter, to)
+    }
+
+    private fun put(trackId: Long, chapter: Double, title: String?) {
+        preferences.edit { putString(trackId.toString(), listOfNotNull(chapter, title).joinToString(" ")) }
+    }
+
+    fun getItems(): List<DelayedTrackingItem> = preferences.all.keys.mapNotNull { key ->
+        waiting(key.toLong())?.let { DelayedTrackingItem(key.toLong(), it.chapter.toFloat()) }
+    }
+
+    /** A null [title] is an entry an older version queued, which goes to whatever the row is bound to. */
+    data class Waiting(val chapter: Double, val title: String?) {
+        fun isFor(title: String) = this.title == null || this.title == title
     }
     // RK <--
-
-    fun getItems(): List<DelayedTrackingItem> {
-        return preferences.all.mapNotNull {
-            DelayedTrackingItem(
-                trackId = it.key.toLong(),
-                lastChapterRead = it.value.toString().toFloat(),
-            )
-        }
-    }
 
     data class DelayedTrackingItem(
         val trackId: Long,

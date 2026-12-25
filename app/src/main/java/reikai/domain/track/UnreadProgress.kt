@@ -1,14 +1,23 @@
 package reikai.domain.track
 
 import eu.kanade.domain.track.store.DelayedTrackingStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import logcat.LogPriority
+import logcat.asLog
+import logcat.logcat
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
+import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
 /**
  * Whether marking the chapters numbered [unread] as unread takes back progress that [reached] a chapter. It
  * does not when no unread chapter has a position (a prologue), when they are all above [reached] (never
  * counted), or when [stillRead], the highest chapter still read, is at or above them all. A null [reached] is
- * progress nobody knows. In single precision, as the queue keeps it.
+ * progress nobody knows. In single precision, as a tracker may answer in it.
  */
 internal fun unreadTakesBack(unread: List<Double>, stillRead: Double?, reached: Double?): Boolean {
     val numbered = unread.filter { it > 0 }.ifEmpty { return false }
@@ -17,22 +26,68 @@ internal fun unreadTakesBack(unread: List<Double>, stillRead: Double?, reached: 
 }
 
 /**
- * Lowers the chapter waiting for [trackId] to the highest one still read when an unread took it back, since the
- * chapters below it were waiting along with it, or drops it when none is. [unread] and [stillRead] are numbered
- * as a push sends them ([TrackedChapterNumber]), since that is what waits, and are asked for only when something
- * does. A failed read of them keeps it waiting. Runs under the row's [TrackRowLock], so a push that is failing
- * has queued its chapter by then.
+ * Runs an unread's [takeBack] of what waits, then [afterwards]. Undispatched, so a push that reads the queue from
+ * here on waits for it. [scope] is the app's, since the screen may be closed before it is done. A failure, which a
+ * tracker's site can cause, is logged and never crashes a debug build.
+ */
+internal fun DelayedTrackingStore.launchTakeBack(
+    scope: CoroutineScope,
+    takeBack: suspend () -> Unit,
+    afterwards: suspend () -> Unit = {},
+) {
+    val logFailure = CoroutineExceptionHandler { _, e -> logcat(LogPriority.WARN, e) }
+    scope.launch(logFailure, CoroutineStart.UNDISPATCHED) {
+        settled { withIOContext { takeBack() } }
+        afterwards()
+    }
+}
+
+/**
+ * Lowers the chapter waiting for [track]'s title, on whichever row, to the highest one still read when an unread
+ * took it back, so the ones read below it still go out, or drops it when none is. [stillRead] is asked per row
+ * waiting, since another copy in the library may still have its chapter read. It and [unread] are numbered as a
+ * push sends them ([TrackedChapterNumber]). A failed read of them keeps it waiting. Called with the queue
+ * [DelayedTrackingStore.settled], and not under the row's [TrackRowLock], which a push holds while it sends.
  */
 internal suspend fun DelayedTrackingStore.lowerTakenBack(
-    trackId: Long,
+    track: DbTrack,
     unread: suspend () -> List<Double>,
-    stillRead: suspend () -> List<Double>,
+    stillRead: suspend (rowId: Long) -> List<Double>,
 ) {
-    val waiting = waiting(trackId) ?: return
     try {
-        val highest = highestStillRead(stillRead(), { true }, { it })
-        if (unreadTakesBack(unread(), highest, waiting)) lower(trackId, waiting, highest)
+        val rows = rowsWaitingFor(track.id!!, track.titleKey).ifEmpty { return }
+        val numbers = unread()
+        rows.forEach { row ->
+            val highest = highestStillRead(stillRead(row), { true }, { it })
+            if (unreadTakesBack(numbers, highest, waiting(row)?.chapter)) lower(row, highest)
+        }
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         logcat(LogPriority.WARN, e) { "Could not tell whether an unread takes back the progress waiting" }
+    }
+}
+
+/**
+ * Runs [takeBack] over those of [read] whose [stored] row is unread by now. An unread writes the row before it
+ * looks at the queue and a push queues before it looks here, so one of the two always sees the other. A chapter
+ * the source has dropped since stays read, and so do all of them when the rows cannot be read.
+ */
+internal suspend fun <C> takeBackUnreadSince(
+    read: List<C>,
+    stored: suspend () -> List<C>,
+    id: (C) -> Long,
+    isRead: (C) -> Boolean,
+    takeBack: suspend (List<C>) -> Unit,
+) {
+    try {
+        val unread = stored().filterNot(isRead).mapTo(HashSet(), id)
+        read.filter { id(it) in unread }.takeIf { it.isNotEmpty() }?.let { takeBack(it) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        logcat("UnreadProgress", LogPriority.WARN) {
+            "Could not tell whether chapters just read are unread again\n${e.asLog()}"
+        }
     }
 }

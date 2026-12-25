@@ -31,8 +31,7 @@ class NovelDelayedTrackingUpdateWorker(private val context: Context, workerParam
 
     override suspend fun doWork(): Result = drainDelayedTracking(
         runAttemptCount = runAttemptCount,
-        items = delayedTrackingStore::getItems,
-        remove = delayedTrackingStore::remove,
+        queue = delayedTrackingStore,
         trackOf = { getNovelTracks.awaitOne(it) },
         push = { val _ = trackNovelChapter.retry(it) },
     )

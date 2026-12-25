@@ -1566,7 +1566,7 @@ class NovelDetailsViewModel(
         lastReadPerTracker = { id ->
             getNovelTracks.awaitGroup(id).map { track -> track.trackerId to track.lastChapterRead }
         },
-        pushProgress = { id, chapterNumber -> trackNovelChapter.await(context, id, chapterNumber) },
+        pushProgress = { id, chapterNumber, read -> trackNovelChapter.await(context, id, chapterNumber, read) },
     )
 
     /** Row swipe, dispatched by the configured [LibraryPreferences.ChapterSwipeAction]. Twin of the manga

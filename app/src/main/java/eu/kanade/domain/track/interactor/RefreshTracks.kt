@@ -3,6 +3,7 @@ package eu.kanade.domain.track.interactor
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.domain.track.model.toDomainTrack
+import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import kotlinx.coroutines.Dispatchers
@@ -11,6 +12,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
 import reikai.domain.manga.GetTracksInGroup
 import reikai.domain.track.TrackRowLock
+import reikai.domain.track.titleKey
 import tachiyomi.domain.track.interactor.UpsertTrack
 
 @Inject
@@ -20,6 +22,7 @@ class RefreshTracks(
     private val trackerManager: TrackerManager,
     private val upsertTrack: UpsertTrack,
     private val syncChapterProgressWithTrack: SyncChapterProgressWithTrack,
+    private val delayedTrackingStore: DelayedTrackingStore, // RK
 ) {
 
     /**
@@ -40,8 +43,13 @@ class RefreshTracks(
                                 track.toDbTrack(),
                                 reread = { getTracks.awaitOne(it)?.toDbTrack() },
                             ) { row ->
-                                val updatedTrack = service!!.refresh(row).toDomainTrack()!!
-                                upsertTrack.await(updatedTrack)
+                                val title = row.titleKey
+                                val refreshed = service!!.refresh(row)
+                                val updatedTrack = refreshed.toDomainTrack()!!
+                                delayedTrackingStore.settled {
+                                    upsertTrack.await(updatedTrack)
+                                    delayedTrackingStore.retitle(updatedTrack.id, title, refreshed.titleKey)
+                                }
                                 // the row's own manga, since a group row may sit on a sibling source and a
                                 // server's chapter numbers belong to the source it serves
                                 syncChapterProgressWithTrack.await(updatedTrack.mangaId, updatedTrack, service)

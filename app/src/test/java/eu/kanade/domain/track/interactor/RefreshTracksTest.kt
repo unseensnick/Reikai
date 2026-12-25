@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.manga.GetTracksInGroup
 import reikai.domain.manga.MangaMergeManager
+import reikai.domain.track.mangaTrackingQueue
 import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
@@ -59,6 +60,7 @@ class RefreshTracksTest {
                 coEvery { await(any()) } answers { chaptersOf(firstArg()) }
             },
         ),
+        delayedTrackingStore = mangaTrackingQueue(),
     )
 
     @Test

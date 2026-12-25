@@ -31,8 +31,7 @@ class DelayedTrackingUpdateWorker(private val context: Context, workerParams: Wo
     // RK --> the drain is the drainDelayedTracking kernel the novel job runs too; port upstream changes there
     override suspend fun doWork(): Result = drainDelayedTracking(
         runAttemptCount = runAttemptCount,
-        items = delayedTrackingStore::getItems,
-        remove = delayedTrackingStore::remove,
+        queue = delayedTrackingStore,
         trackOf = { getTracks.awaitOne(it) },
         push = { val _ = trackChapter.retry(it) },
     )

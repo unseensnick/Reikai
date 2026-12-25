@@ -1591,7 +1591,7 @@ class MangaViewModel(
         trackedNumbers = { trackedChapterNumber.ofManga(it) },
         refresh = { refreshTracks.await(it) },
         lastReadPerTracker = { getTracksInGroup.await(it).map { track -> track.trackerId to track.lastChapterRead } },
-        pushProgress = { id, chapterNumber -> trackChapter.await(context, id, chapterNumber) },
+        pushProgress = { id, chapterNumber, read -> trackChapter.await(context, id, chapterNumber, read) },
     )
     // RK <--
 

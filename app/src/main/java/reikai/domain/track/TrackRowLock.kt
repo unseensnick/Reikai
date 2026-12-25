@@ -17,7 +17,7 @@ object TrackRowLock {
         var users = 0
     }
 
-    private val locks = HashMap<Pair<Long, Any>, Lock>()
+    private val locks = HashMap<String, Lock>()
 
     /** How many entries hold a lock now; each goes with its last user, or a library refresh would keep them all. */
     internal val held: Int get() = synchronized(locks) { locks.size }
@@ -39,7 +39,7 @@ object TrackRowLock {
             val written = around(row) {
                 val stored = reread(id) ?: return@around null
                 // A refresh can give the row another remote id (Kitsu, MangaBaka), and so another lock
-                moved = keyOf(stored) != keyOf(row)
+                moved = stored.titleKey != row.titleKey
                 row = stored
                 if (moved) null else write(stored)
             }
@@ -49,7 +49,7 @@ object TrackRowLock {
 
     /** Runs [block] with [track]'s entry locked. */
     suspend fun <T> around(track: DbTrack, block: suspend () -> T): T {
-        val key = keyOf(track)
+        val key = track.titleKey
         val lock = synchronized(locks) { locks.getOrPut(key, ::Lock).also { it.users++ } }
         try {
             return lock.mutex.withLock { block() }
@@ -57,8 +57,10 @@ object TrackRowLock {
             synchronized(locks) { if (--lock.users == 0) locks.remove(key) }
         }
     }
-
-    // Komga and Kavita have no remote id and are known by address
-    private fun keyOf(track: DbTrack): Pair<Long, Any> =
-        track.tracker_id to (track.remote_id.takeIf { it != 0L } ?: track.tracking_url)
 }
+
+/** The service's title a row is bound to. Komga and Kavita have no remote id and are known by address. */
+val DbTrack.titleKey: String
+    get() = if (remote_id != 0L) titleKey(tracker_id, remote_id) else "$tracker_id:$tracking_url"
+
+fun titleKey(trackerId: Long, remoteId: Long): String = "$trackerId:$remoteId"

@@ -28,6 +28,7 @@ import mihon.app.di.AppBindings
 import mihon.app.di.AppGraph
 import mihon.app.di.injekt.MetroInjektRegistrar
 import mihon.core.metro.GraphProvider
+import reikai.domain.track.mangaTrackingQueue
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.domain.track.interactor.GetTracks
@@ -45,7 +46,7 @@ fun trackerTestDependencies(
     preferences: PreferenceStore = InMemoryPreferenceStore(),
     getTracks: GetTracks = mockk(relaxed = true),
     upsertTrack: UpsertTrack = mockk(relaxed = true),
-    delayedTrackingStore: DelayedTrackingStore = mockk(relaxed = true),
+    delayedTrackingStore: DelayedTrackingStore = mangaTrackingQueue(),
 ): TrackerDependencies = TrackerDependencies(
     context = mockk(relaxed = true),
     trackPreferences = TrackPreferences(preferences),
