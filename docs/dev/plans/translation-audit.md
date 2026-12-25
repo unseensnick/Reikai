@@ -244,6 +244,8 @@ Questions 1 to 6 were ruled by the owner on 2026-12-22, each as recommended: (1)
 
 10. **A runaway paid engine on a queued chapter (non-blocking).** An engine that charges is stopped for the tap at its second cut-off answer in a row. Options: (a) the queue goes on to its next chapter, as built, so each later chapter with its own tap may pay two caps before it stops too; (b) the queue pauses and says why, until it is resumed. Recommendation: (b), because a model that runs away on one chapter usually does so on the next.
 
+11. **A page held back only by a spot the engine then calls empty (non-blocking).** The page read gives a spot text but no translation, the engine asked about that spot alone answers that it holds none, and the phone cannot settle which is right (always so on a Korean page). Retry sends nothing for it any more, so it cannot help either. Options: (a) the chapter stays "Part of this chapter wasn't translated" until Translate again, as built; (b) the chapter counts as translated, the spot stays as drawn, and the reader says on that page that a spot was left. Recommendation: (b), because (a) offers a Retry that can do nothing, and the page's note still tells of text the engine may have missed.
+
 ## Device results
 
 On the A22 (benchmark build of `f8854c8c7e`, Qwen3-VL 32B over USB):
