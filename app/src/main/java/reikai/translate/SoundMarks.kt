@@ -30,5 +30,5 @@ object SoundMarks {
 
     private val letter = Regex("\\p{L}")
     private val spoken = Regex("[\\p{L}\\p{N}]")
-    private val visible = Regex("[^\\s\\p{Z}\\p{Ps}\\p{Pe}\\p{Pi}\\p{Pf}\"']")
+    private val visible = Regex("[^\\s\\p{Z}\\p{Ps}\\p{Pe}\\p{Pi}\\p{Pf}\\p{Cc}\\p{Cf}\\p{Mn}\"']")
 }
