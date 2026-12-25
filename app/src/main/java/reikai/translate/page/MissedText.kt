@@ -137,7 +137,7 @@ internal object MissedText {
 
     /**
      * [unanswered] as a page ends by it: not for a line of [SoundMarks] alone, which its punctuation answers. A read asks
-     * [unanswered] instead, or a stroke of the art read as such a mark would pass for text.
+     * [unanswered] instead of one outside a bubble, or a stroke of the art read as such a mark would pass for text.
      */
     fun isLeftOut(region: PageRegion, to: String) =
         region.unread || (unanswered(region, to) && SoundMarks.answerTo(region.original, to) == null)

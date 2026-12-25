@@ -1339,13 +1339,11 @@ class UnfinishedPageTest {
         isFinished() shouldBe true
     }
 
-    private val gasp = """{"original": "……っ！", "text": "……っ！", "translation": "……っ！"}"""
-
     // The first bubble's check cut off, its first reading and the gasp both show
     @Test
     fun `a bubble of sound marks handed back is lettered though its page is short of another`() = runTest {
         pageAnswer = pageAnswer.replace("あやゆよわ", "……っ！").replace("Two", "……っ！")
-        cropAnswer = gasp
+        cutCrop = "again 1"
 
         run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
 
@@ -1357,7 +1355,7 @@ class UnfinishedPageTest {
     fun `a page with nothing lettered but a bubble of sound marks is left as it was`() = runTest {
         pageAnswer = pageAnswer.replace("あいうえお", "……っ！").replace("One", "……っ！").replace("あやゆよわ", "かかかかか")
             .replace("Two", "")
-        cropAnswer = gasp
+        cutCrop = "again 1"
 
         run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
 
@@ -1372,7 +1370,7 @@ class UnfinishedPageTest {
         val _ = storage.renew(listOf(chapter), "en") {}
         crops.clear()
         pageAnswer = pageAnswer.replace("あやゆよわ", "……っ！").replace("Two", "……っ！")
-        cropAnswer = gasp
+        cutCrop = "again 1"
 
         run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
 
