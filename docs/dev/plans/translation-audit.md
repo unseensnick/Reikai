@@ -118,9 +118,67 @@ Work list, one group a commit, in this order:
   - [ ] **Invented text on art stays lettered though the second look finds none.** Test Pages JA page 4: the page read gave a stretch of a pig's head (panel 20, no text in the original) a line like a caption's; the phone's recognisers doubted it, the engine read the box again and answered no text, and `ReadingCheck.checkedRegions` keeps the first reading, since `ReadingCheck.retranslate` hands back null for `RegionAnswer.NO_TEXT` and for a failed read alike. The art was erased and lettered over, and the re-read paid for and ignored. Fix: tell the two apart, and drop a region over the art (no bubble, no balloon) that both the vote and the engine's own second look say holds no text; one in a bubble keeps its first reading.
   - [ ] **A mark read alone as a character stays.** The same page, panel 19: a stroke of the pig's face was read う, "Ugh", by the page read and again alone (`markChecked`). The model repeats itself, so asking again will not settle it; see whether the phone's recognisers do.
   - [ ] **One word left in the original inside an English line.** 4 of about 1,540 saved novel lines (`Unfamiliar魔族, unfamiliar human beings.`), 1 of them in the 244 lines translated on this build. The line counts as answered. Measure on more chapters before deciding whether a line is worth asking again; on an engine that charges it would be paid for twice.
-  - [ ] **A gasp handed back as it was is refused as untranslated.** `「……っ！」` (chapter 248) has no word to translate: っ, ッ and ー are its only letters. The model returned it unchanged in 3 of 4 replays (ッ for っ in the other), `EchoedAnswers.isEcho` took that for a skipped line, and the chapter ended "Part of this chapter wasn't translated" with a paid Retry for it. Fix: a line whose only letters are such marks is answered by its punctuation, without a request where that needs no key to change, else by accepting the echo with the marks taken off.
-  - [ ] **A failed queue row outlives the chapter it is about.** A chapter that failed in the queue and is then finished by Retry in the reader stays listed as "Couldn't translate", counted in Settings too; only the queue clears it (`TranslationQueue`, `QueueState.Failed`). Its own Retry sends 0 requests and removes it. Drop a failed entry once its chapter is recorded whole, for both types.
-  - [ ] **The EPUB export dialog squeezes "Original and translated"** into a chip four lines tall with its words broken, since the three chips share one `Row` (`NovelExportDialog.kt`); the row should wrap (`FlowRow`), as should the chapters row for longer languages.
+  - [x] **A gasp handed back as it was is refused as untranslated.** `「……っ！」` (chapter 248) has no word to translate: っ, ッ and ー are its only letters. The model returned it unchanged in 3 of 4 replays (ッ for っ in the other), `EchoedAnswers.isEcho` took that for a skipped line, and the chapter ended "Part of this chapter wasn't translated" with a paid Retry for it. Fix: a line whose only letters are such marks is answered by its punctuation, without a request where that needs no key to change, else by accepting the echo with the marks taken off.
+  - [x] **A failed queue row outlives the chapter it is about.** A chapter that failed in the queue and is then finished by Retry in the reader stays listed as "Couldn't translate", counted in Settings too; only the queue clears it (`TranslationQueue`, `QueueState.Failed`). Its own Retry sends 0 requests and removes it. Drop a failed entry once its chapter is recorded whole, for both types.
+  - [x] **The EPUB export dialog squeezes "Original and translated"** into a chip four lines tall with its words broken, since the three chips share one `Row` (`NovelExportDialog.kt`); the row should wrap (`FlowRow`), as should the chapters row for longer languages.
+  - [x] **A chapter a runaway paid engine stopped is blamed on the network** (from an earlier review, confirmed in the code). `chapterResultOf` ranks a network fault above a cut-off answer, `ChapterTranslator.translate` lets a backup's fault replace the main engine's, and the manga reader keeps the last page's failure (`MangaReaderPages`, `failures`), so Retry may pay for runaway answers again with no word of why. Design below.
+  - [x] **A chapter name with nothing to translate is asked for** (found on the A22). `Chapter 1` of a Japanese series read in English cost a request of its own on an engine that charges and came back `Chapter 1` (`ChapterNameTranslation.translate`).
+  - [x] **`TranslationRun`: `order.associateWith(results::getValue)` throws if a part has no result** (same review). Does not hold: a part enters `order` before it is either settled as kept or sent on, every part sent on is answered or named `Failed` by the end of the run, `work` gives one result per read, and all three real `read`s give one per part (`recorded.map` in `MangaPageTranslator.read`, `List(count)` in `PagePipeline`, `NovelSubject`'s one part); a failure anywhere ends the run by its own exception before the line is reached. Left as it is.
+
+  **Design for the wave of marks, failed rows, the export dialog, the cut-off and chapter names.**
+
+  *Marks.* `SoundMarks` holds the letters that say no word: っ ッ ｯ, the long marks ー ｰ and Korean ㅡ, and the voicing marks written after them. A line is one of marks when it holds at least one and no other letter or digit. Its answer is its own punctuation: long marks become a dash, the rest go, and where nothing but brackets is left an ellipsis stands in. It is worked out when a job loads, never sent and never stored, so no key is made or changed.
+
+  | Line | Into | Answer | Why |
+  |---|---|---|---|
+  | `「……っ！」`, `ッ！！` | en, zh, ko | `「……！」`, `！！` | marks only |
+  | `っ`, `「ッ」` | en | `…`, `「…」` | nothing readable left |
+  | `ー`, `ーー!`, `ㅡㅡ` | en | a dash for each | drawn out, or a divider |
+  | `あっ`, `え`, `うん`, `ん`, `ぁ`, `네`, `ㅋㅋ`, `一` | any | asked as now | a word or a sound with letters |
+  | `3ー1`, `Aっ` | any | asked as now | a digit or another letter gives the mark a meaning |
+  | `っ` | ja, or a rewrite in its own language | asked as now | written in the target |
+  | `~`, `〜`, `...` | any | left as now | no letter, so never sent |
+  | marks with an answer in words kept (`Ngh!`) | en | the kept answer | paid for |
+  | marks with marks kept or handed back (`ッ` for `っ`) | en | its punctuation | reads as no answer today |
+  | marks in a page whose English is polished | en | its punctuation | not sent to be polished either |
+  | after Translate again, short of whole, earlier `Ngh!` held | en | `Ngh!` until whole | a paid line stays until its replacement |
+
+  Novel lines, titles, names and manga text go through the same `EchoedAnswers` and `Stored`. A manga page whose engine reads and translates at once is judged by `RegionAnswer`; only how the *page ends* takes the rule (`MissedText.isLeftOut`), since `PageReader` uses the old answer to tell a stroke of the art from text.
+
+  *Failed rows.* `TranslationRun` tells of every run that ended whole (`whole`), not only of a new finished record: a rewrite records none, and reopening a chapter recorded earlier heals a row left from before.
+
+  | Entry when its chapter is whole | Becomes |
+  |---|---|
+  | failed | dropped, from the count, the last run's failures and Clear's Undo |
+  | queued, held | kept; its own run finds everything stored |
+  | running, which then ends as failed though the chapter was whole meanwhile | dropped, not listed |
+  | failed, and the run that ended whole was stopped by Clear, Delete or Translate again | kept |
+
+  *Cut-off beside a network fault.*
+
+  | Engines | Errors | Told as |
+  |---|---|---|
+  | none charges | cut-off and network | network, which the queue tries once more itself |
+  | one charges | cut-off and network | cut off; the queue never retries these by itself |
+  | any | storage, or a refusal every page would meet, beside either | as now, that first |
+  | main charges and is cut off, backup fails on the network | both on one part | cut off |
+
+  *Names that read already.* A manga chapter's name always goes in a request of its own, a novel's with Translate chapter names separately on, so `Chapter 1` of a Japanese series cost a request on an engine that charges and came back as it was. Such a name asks for nothing: it runs as one nobody agreed to pay for, so one kept earlier still reads as it was answered, under the same key.
+
+  | Name | From, into | Asked |
+  |---|---|---|
+  | `Chapter 1`, `12` | ja, ko or zh into en | no |
+  | the same, with an answer kept earlier | ja into en | no, and the kept answer shows |
+  | `第1話`, `Chapter 1 出会い` | ja into en | yes, it holds the source's letters |
+  | `Chapitre 1` | fr into en | yes, one script for both |
+  | `第1話` | ja into zh | yes, both write Han |
+  | `Chapter 1` | auto into en | yes, it may be the name's own language |
+  | `Chapter 1` | ja into ru | yes, no letters of the target's |
+  | `Poglavlje 1` | sr, kk or tt into en | yes, those are written in Latin letters too |
+
+  A novel's name sent beside its text costs no request of its own, and a title is asked of an engine that never charges (`TitleTranslator`), so both stay as they are.
+
+  *Export dialog.* Its two chip rows wrap (`FlowRow`), so a chip keeps its words on one line.
 - **Accepted from the same reviews:** a strip can show a cut bubble's text twice until Retry; an answer that repeats an id or names an unknown one is discarded whole, since its lines cannot be placed; deleting the queue file before Clear or Delete can lose the list of queued chapters if the app is killed before the next save, never a translation.
 - **Paid lines thrown away for tags the model invented (found on the A22, 2026-12-24; fixed in `8ab08f236e`, `4f2315d0e6`, `ffb6d3687f` and `183752268f`, the rule and its costs in `subsystems/translation.md`; on the A22, build of `65f72cd422`: chapter 250 finished with one request of its 19 missing lines, and chapter 248, never translated before, took 17 requests for 321 lines, none twice, and lost one line, the gasp below; still owed: a manga chapter):** the contract every AI request ends with describes formatting tags (`<b1>...</b1>`, `AiContract.TAGS`) though most requests hold none, and the model copies the example onto plain lines, mostly dialogue. `TranslationSegments.accepts` refuses an answer with a tag its line does not have, so a right translation is paid for, dropped and left in the original. Measured on the recorded requests of Mushoku Tensei chapter 250 (no line has a tag), local model, two runs each: 22 of 180 lines came back with invented tags, and 0 of 160 with the rule left out; on the phone the chapter ended with 35 of 551 lines missing, and still some after Retry. Manga lines go through the same contract. Fix, both halves: (1) send the tag rule only where a line of the request holds a tag; (2) take tags a line does not have off its answer before `accepts`, keeping the words, while a line's own tags stay checked as now. The contract must not enter or change a stored key, so nothing paid for is asked again. Check: the recorded requests replayed, and that chapter on the A22.
 - **Dialogue handed back untranslated (found on the A22, 2026-12-24):** an AI engine returned every line of a dialogue-only request in Japanese, and Retry sent the same request, so a charging engine would be paid each time for no answer. Replayed on the local model, as sent today 100 of 100 lines came back unchanged; with the request's last message led by an instruction to translate, 0 of 195 did. A reply with one missing quote mark also lost its whole batch. Fix: the lead on every contract request, and a broken reply salvaged per id. **Merged** (`2e148fc9d0`, `6a7de65706`, `08b5d49dc0`), after two reviews that found lines stored one off and drafts stored as answers, both fixed; still to check on the A22 (Retry on the chapter with 25 Japanese lines). Accepted, since a missing line can be asked again and a misplaced one never is: an answer ending on a blank, or with a gap in the middle and short at the end, keeps about 1% fewer right lines (up to 4% with uneven lengths); lines after a misquoted one are dropped when the last ids are missing too; a merge the lengths cannot show is missed as before; a cut answer with words before its object gives nothing. For the third batch: after a cut-off answer from a charging engine the lines it kept are stored but a novel opens in the original (`TranslationPlanning.shows` takes only `NOT_ASKED` and `INCOMPLETE`); a Claude image answer cut off as a bare list can read as a page with no text (`regionsIn`).
