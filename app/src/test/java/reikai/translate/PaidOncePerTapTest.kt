@@ -140,7 +140,7 @@ class PaidOncePerTapTest {
         fun tapReader() = asked.ask(chapter.chapterId)
 
         suspend fun runQueue() {
-            paused.value = false
+            queue.resume()
             queue.run()
         }
 

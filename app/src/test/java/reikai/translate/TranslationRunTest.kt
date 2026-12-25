@@ -1001,6 +1001,21 @@ class TranslationRunTest {
             )
     }
 
+    // Counted with the taps beside it, as the queue's chapters are, each cut off once
+    @Test
+    fun `a part cut off as another chapter's was is the run's last to be asked`() = runTest {
+        engine.chargesPerUse = true
+        engine.broken = TranslationResult.Broken.CUT_OFF
+        engine.breaking = setOf("a-2")
+        val among = CutOffs()
+        Tap(among).cutOff(engine)
+
+        val result = runs().run(Subject(listOf("a", "b", "c")), tapped(Tap(among)))
+
+        engine.requests.map { it.first() } shouldBe listOf("a-1")
+        result.parts.values.map { it.error }.distinct() shouldBe listOf(ErrorCode.CUT_OFF)
+    }
+
     // A page's shorter lines go to the same engine as its text, so they are counted with it
     @Test
     fun `an engine cut off as a part is applied counts with its text's answers`() = runTest {

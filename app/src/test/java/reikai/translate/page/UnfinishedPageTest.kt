@@ -21,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -317,7 +318,7 @@ class UnfinishedPageTest {
         paid,
     )
 
-    private suspend fun planned() = MangaPageTranslator.Plan.Run(
+    private suspend fun planned(chapter: TranslatedChapter = this.chapter) = MangaPageTranslator.Plan.Run(
         chapter,
         "ja",
         "en",
@@ -1099,7 +1100,7 @@ class UnfinishedPageTest {
         }
     }
 
-    // A queue whose one chapter has [pages] pages, no two alike
+    // A queue whose chapters have [pages] pages each, no two alike
     private fun TestScope.queueOf(pages: Int): TranslationQueue {
         val paid = PaidRequests()
         val (translator, runs) = translator(paid) to runs(paid)
@@ -1108,9 +1109,12 @@ class UnfinishedPageTest {
             every { type } returns StoredType.MANGA
             every { roles } returns setOf(EngineRole.TEXT)
             coEvery { plan(any()) } coAnswers {
-                val plan = planned()
+                val id = firstArg<QueueEntry>().chapterId
+                val nth = (id - chapter.chapterId).toInt()
+                val plan = planned(if (nth == 0) chapter else chapter.copy(chapterId = id, chapterUrl = "/c$nth"))
                 QueuePlan.Run(setOf(EngineRole.TEXT), { false }) { caller ->
-                    val parts = List(pages) { MangaPart(it, "k$it", "r$it", WIDTH, HEIGHT) { imageOf(it) } }
+                    val parts =
+                        List(pages) { MangaPart(it, "k$it", "r$it", WIDTH, HEIGHT) { imageOf(it + nth * pages) } }
                     val run = translator.subject(plan, parts.asFlow(), pages, SourceHold {}, { _, _ -> }, {})
                     chapterOutcome(runs.run(run, caller).parts.values, pages, caller.wanted())
                 }
@@ -1195,6 +1199,25 @@ class UnfinishedPageTest {
 
         asked.filter { it != "page" } shouldBe cramped.take(2)
         queue.failed.value.map { it.state } shouldBe listOf(QueueState.Failed.of(ErrorCode.CUT_OFF))
+    }
+
+    // Each chapter's own tap counts one cut-off, so the queue's count alone stops the engine for the second's other pages
+    @Test
+    fun `a runaway across two queued chapters is asked for no page after the one that paused the queue`() = runTest {
+        answersCramped(LONG)
+        shorten = failing(ErrorCode.CUT_OFF)
+        val queue = queueOf(3)
+        val tapped = listOf(chapter.chapterId to 1L, chapter.chapterId + 1 to 2L)
+        // One line a chapter, on its first page
+        val whole = """{"boxes": []}"""
+        pageAnswers += listOf(pageAnswer, whole, whole, pageAnswer, whole, whole)
+        val _ = queue.enqueue(chapter.series, tapped, tap = true, agreed = payees)
+
+        queue.run()
+
+        queue.stoppedRunaway.first() shouldBe true
+        asked.count { it == LONG } shouldBe 2
+        asked.last() shouldBe LONG
     }
 
     // One run, two batches: a line the engine refused for the first is not paid for again for the second

@@ -23,8 +23,8 @@ interface TapRecord {
 
     /**
      * Why [engine] is not sent [question] again, by the key its answer is kept under, or anything at all where null;
-     * null where it may be. [text] false is a question about an image, which an engine stopped for its text answers
-     * still takes.
+     * null where it may be. [text] false is a question about an image, which an engine one tap stopped for its text
+     * answers still takes.
      */
     fun refusal(engine: TranslationEngine, question: String? = null, text: Boolean = true): Unusable?
 

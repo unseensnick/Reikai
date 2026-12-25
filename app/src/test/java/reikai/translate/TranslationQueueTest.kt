@@ -863,6 +863,33 @@ class TranslationQueueTest {
         queue.stoppedRunaway.first() shouldBe false
     }
 
+    // Its own tap counts one cut-off alone, so only the queue's count says the engine is stopped
+    @Test
+    fun `a manga chapter whose cut-off paused the queue pays the engine for no page after it`() = runTest {
+        engine.charges = true
+        var chapters = 0
+        var askedAfter = 0
+        specs.pages = { caller ->
+            val record = caller.consent.record
+            record.cutOff(engine)
+            if (++chapters == 2) {
+                repeat(3) {
+                    askedAfter += listOf(record, record.ofImages())
+                        .count { caller.wanted() && caller.consent.mayPay(engine) && it.refusal(engine) == null }
+                    // As a request already out may be answered, which starts nothing again
+                    record.whole(engine)
+                }
+            }
+            ChapterOutcome.Failed(TranslationResult.ErrorCode.CUT_OFF)
+        }
+        val queue = queue()
+        queue.tapOn(StoredType.MANGA, 10, 11, 12)
+
+        queue.run()
+
+        (chapters to askedAfter) shouldBe (2 to 0)
+    }
+
     // As the tap's own count goes: a whole answer between two is no runaway, and a resume starts the count again
     @ParameterizedTest(name = "resumed between: {0}")
     @ValueSource(booleans = [false, true])

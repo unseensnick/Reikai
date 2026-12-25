@@ -18,7 +18,7 @@ value class Payees(val joined: String)
  * asked it, as one odd page must not keep the pages after it from being asked; two with no text answered whole between
  * them are a model that runs away on whatever it is sent ([CutOffs]). Never saved, so all of it is lost as the app is
  * killed. [onEnding] is told once each way it ends, and [among] counts its cut-off answers with those of the taps
- * beside it (the queue's, a [SeriesTap]'s).
+ * beside it (the queue's, a [SeriesTap]'s), whose stop is its own too.
  */
 class Tap(
     private val among: CutOffs? = null,
@@ -50,8 +50,10 @@ class Tap(
     // Whichever run asked
     private val cutOffs = CutOffs()
 
+    // Stopped by its own count, an engine still takes questions about images; by the count of the taps beside it, none
     override fun refusal(engine: TranslationEngine, question: String?, text: Boolean) =
-        question?.let { spent[it] ?: closed[placeOf(it)] } ?: STOPPED.takeIf { text && cutOffs.isStopped(engine) }
+        question?.let { spent[it] ?: closed[placeOf(it)] }
+            ?: STOPPED.takeIf { (text && cutOffs.isStopped(engine)) || among?.isStopped(engine) == true }
 
     override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) =
         spent.putAll(questions)
