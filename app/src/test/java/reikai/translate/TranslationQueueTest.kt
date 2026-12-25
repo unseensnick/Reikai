@@ -137,6 +137,9 @@ class TranslationQueueTest {
         /** Whether each chapter is recorded translated whole. */
         var finished = false
 
+        /** Why nothing can translate a chapter now. */
+        var unready: TranslationStatus? = null
+
         fun subject(type: StoredType) = object : QueueSubject {
             override val type = type
             override val roles = EngineRole.TEXT_WITH_BACKUP
@@ -144,11 +147,11 @@ class TranslationQueueTest {
                 gone -> QueuePlan.Gone
                 waiting || entry.chapterId in heldFor -> QueuePlan.Held(HoldReason.MODELS)
                 skippedAs != null -> QueuePlan.Skipped(skippedAs!!)
-                type == StoredType.MANGA -> QueuePlan.Run(roles, { finished }, pages)
+                type == StoredType.MANGA -> QueuePlan.Run(roles, { finished }, unready, pages)
                 else -> {
                     val spec = specFor(entry).stamped(counted.storage.planStamp())
                     planning?.await()
-                    QueuePlan.Run(roles, { finished }) { caller ->
+                    QueuePlan.Run(roles, { finished }, unready) { caller ->
                         chapterOutcome(listOf(translator.translate(spec, caller).toPart()), 1, caller.wanted())
                     }
                 }
@@ -800,6 +803,36 @@ class TranslationQueueTest {
         engine.requests shouldBe emptyList()
         manga shouldBe List(if (finished) 1 else 0) { Consent.KeptOnly }
         queue.queued.value.map { it.state } shouldBe List(if (held) 2 else 0) { QueueState.Held(HoldReason.CHARGES) }
+    }
+
+    // Whatever stopped its engine, or what it charges, a chapter kept whole has nothing left to wait for
+    @ParameterizedTest(name = "recorded finished {0}, read whole {1}: held {2}")
+    @CsvSource("true, true, false", "true, false, true", "false, true, true")
+    fun `a chapter no engine can translate now leaves the queue only where it is kept whole`(
+        finished: Boolean,
+        whole: Boolean,
+        held: Boolean,
+    ) = runTest {
+        val queue = queue()
+        val consents = mutableListOf<Consent>()
+        specs.pages = { caller ->
+            consents += caller.consent
+            if (whole) ChapterOutcome.Done else ChapterOutcome.Stopped
+        }
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.run()
+        engine.requests.clear()
+        specs.finished = finished
+        specs.unready = TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE)
+        if (!whole) specs.unitWord = "new"
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true)
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L), tap = true)
+
+        queue.run()
+
+        engine.requests shouldBe emptyList()
+        consents shouldBe List(if (finished) 1 else 0) { Consent.KeptOnly }
+        queue.queued.value.map { it.state } shouldBe List(if (held) 2 else 0) { QueueState.Held(HoldReason.SETUP) }
     }
 
     @Test

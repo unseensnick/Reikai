@@ -61,6 +61,8 @@ class MangaPageTranslatorTest {
 
     private val engine = mockk<TranslationEngine>(relaxed = true)
 
+    private var hasEngine = true
+
     // The epochs the series' answers were keyed under before keys were made from what is sent
     private var oldEpochs = SeriesEpochs()
 
@@ -82,7 +84,7 @@ class MangaPageTranslatorTest {
             style = style,
             isOn = on,
             translateNovels = false,
-            engine = TranslationPlanning.SelectedEngine(engine, "engine"),
+            engine = TranslationPlanning.SelectedEngine(engine, "engine").takeIf { hasEngine },
             backup = backup?.let(::selected),
             target = "en",
             prompts = listOf(
@@ -194,6 +196,31 @@ class MangaPageTranslatorTest {
             }
         }
         shown shouldBe expected
+    }
+
+    // A chapter finished before is shown and exported whatever the settings hold now
+    @ParameterizedTest(name = "engine set up {0}, {1}, read by {2}")
+    @CsvSource(
+        "false, ja, phone",
+        "true, ja, missing",
+        "true, ko, phone",
+        "true, fr, local",
+        "true, en, phone",
+        "true, en, missing",
+    )
+    fun `a chapter nothing can translate now is still planned to be read from what is kept`(
+        engineSet: Boolean,
+        language: String,
+        reader: String,
+    ) = runTest {
+        hasEngine = engineSet
+
+        val asking = planned(true, true, true, language, reader)
+        val kept = planned(true, true, true, language, reader, keptOnly = true)
+
+        (asking is MangaPageTranslator.Plan.Skip) shouldBe true
+        (kept as MangaPageTranslator.Plan.Run).mode shouldBe
+            if (language == "en") PageMode.OVERLAID else PageMode.RAW
     }
 
     // A renewal after the epochs were read must drop what the chapter files, so its text carries the stamp they were
@@ -630,8 +657,8 @@ class MangaPageTranslatorTest {
     fun `pages are grouped into one draw only with their seams' bands counted`() {
         fun seam(key: String, atFoot: Boolean) = PageSeam(0, key, key, atFoot, { ByteArray(0) }, 900 to 3000)
         val parts = listOf(
-            MangaPart(5, "k5", "r5", 900, 3000, listOf(seam("s45", false), seam("s56", true))) { ByteArray(0) },
-            MangaPart(6, "k6", "r6", 900, 3000, listOf(seam("s56", false), seam("s67", true))) { ByteArray(0) },
+            MangaPart(5, "page", "k5", "r5", 900, 3000, listOf(seam("s45", false), seam("s56", true))) { ByteArray(0) },
+            MangaPart(6, "page", "k6", "r6", 900, 3000, listOf(seam("s56", false), seam("s67", true))) { ByteArray(0) },
         )
         val sizes = parts.map { it.width to it.height }
         val heap = MangaPageTranslator.drawBytes(sizes) + 128 * MB

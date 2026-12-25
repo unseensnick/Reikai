@@ -94,7 +94,7 @@ class TranslatedPagesCbzTest {
             ranFor = arg<TranslationCaller>(3).consent
             ranDrawing = arg<Boolean>(4)
             if (ranDrawing == true) drawn?.let { kept = it }
-            val parts = List(2) { MangaPart(it, RUN_KEY, "r", 10, 10, image = "$it", note = noted) { ByteArray(0) } }
+            val parts = List(2) { MangaPart(it, "$it", RUN_KEY, "r", 10, 10, note = noted) { ByteArray(0) } }
             val results = List(if (whole) 2 else 0) { PartResult.Whole(emptyMap(), "Engine") }
             DeviceChapterRuns.Ran(results, 2, parts)
         }
@@ -187,6 +187,7 @@ class TranslatedPagesCbzTest {
         "switched off, ORIGINAL",
         "in the reading language, AS_WRITTEN",
         "nothing kept, ORIGINAL",
+        "nothing kept of one no reader here can clean, AS_WRITTEN",
         "left as they were, AS_WRITTEN",
         "kept, TRANSLATION",
         "kept in part, PARTLY",
@@ -199,6 +200,10 @@ class TranslatedPagesCbzTest {
             "in the reading language" ->
                 plan = MangaPageTranslator.Plan.Skip(TranslationStatus.Off, inReadingLanguage = true)
             "nothing kept" -> kept = KeptPage.None
+            "nothing kept of one no reader here can clean" -> {
+                plan = (plan as MangaPageTranslator.Plan.Run).copy(mode = PageMode.OVERLAID)
+                kept = KeptPage.None
+            }
             "left as they were" -> kept = KeptPage.of(ByteArray(0))
             "kept in part" -> keptPages = 1
             "one left as it was" -> asItWas = 1

@@ -154,7 +154,7 @@ class MangaSubjectTest {
         before: Int,
         follows: Boolean,
     ) {
-        fun page(at: Int) = MangaPart(at, "k$at", "r$at", 1000, 1400) { ByteArray(0) }
+        fun page(at: Int) = MangaPart(at, "page", "k$at", "r$at", 1000, 1400) { ByteArray(0) }
 
         subject(reader).follows(page(before), page(index)) shouldBe follows
     }
@@ -224,7 +224,13 @@ class MangaSubjectTest {
             else -> Triple("vision", listOf(region("はい", "")), PartResult.Whole(emptyMap(), "Engine"))
         }
         val page =
-            Answered(MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) }, PageRead(regions, BooleanArray(0)), result)
+            Answered(
+                MangaPart(0, "page", "k", "r", 1000, 1400) {
+                    ByteArray(0)
+                },
+                PageRead(regions, BooleanArray(0)),
+                result,
+            )
 
         val applied = subject(reader).apply(listOf(page), SpendGate({ true }) { true }).single()
 
@@ -247,7 +253,7 @@ class MangaSubjectTest {
     ) = runTest {
         val region = region("ドン", "").copy(kind = RegionKind.entries.firstOrNull { it.name == kind })
         val page = Answered(
-            MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) },
+            MangaPart(0, "page", "k", "r", 1000, 1400) { ByteArray(0) },
             PageRead(listOf(region), BooleanArray(0)),
             PartResult.Whole(emptyMap(), "Engine"),
         )
@@ -263,7 +269,7 @@ class MangaSubjectTest {
     @Test
     fun `a page whole by a kind left as drawn keeps its read, and reads again once that kind is ticked`() =
         runTest {
-            val part = MangaPart(0, "k", "r", 2, 3) { ByteArray(0) }
+            val part = MangaPart(0, "page", "k", "r", 2, 3) { ByteArray(0) }
             val sfx = region("ドン", "").copy(kind = RegionKind.SFX)
             val page = Answered(part, PageRead(listOf(sfx), BooleanArray(6)), PartResult.Whole(emptyMap(), "Engine"))
             val unticked = run("vision").copy(kinds = RegionKind.entries.toSet() - RegionKind.SFX)
@@ -290,7 +296,7 @@ class MangaSubjectTest {
             "phone",
             shown = { _, bytes -> shown += bytes.toList() },
             shownBefore = { _, bytes -> before += bytes.toList() },
-        ).kept(MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) })
+        ).kept(MangaPart(0, "page", "k", "r", 1000, 1400) { ByteArray(0) })
 
         listOf(result, shown, before) shouldBe listOf(null, emptyList<List<Byte>>(), listOf(listOf<Byte>(1)))
     }
@@ -302,7 +308,7 @@ class MangaSubjectTest {
         var before = 0
 
         val _ = subject("phone", shownBefore = { _, _ -> before++ })
-            .kept(MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) })
+            .kept(MangaPart(0, "page", "k", "r", 1000, 1400) { ByteArray(0) })
 
         before shouldBe 0
     }
@@ -320,7 +326,7 @@ class MangaSubjectTest {
             else -> KeptPage.Unknown
         }
 
-        val result = subject("phone").kept(MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) })
+        val result = subject("phone").kept(MangaPart(0, "page", "k", "r", 1000, 1400) { ByteArray(0) })
 
         result shouldBe when (settled) {
             "whole" -> PartResult.Whole(emptyMap(), "Engine")
@@ -335,7 +341,7 @@ class MangaSubjectTest {
     @CsvSource("phone, Text + Backup", "vision, Engine")
     fun `a kept page names the engines that answered its text`(reader: String, named: String) = runTest {
         val page = Answered(
-            MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) },
+            MangaPart(0, "page", "k", "r", 1000, 1400) { ByteArray(0) },
             PageRead(emptyList(), BooleanArray(0)),
             PartResult.Whole(emptyMap(), "Text + Backup"),
         )
@@ -351,7 +357,7 @@ class MangaSubjectTest {
     fun `a page counts done only once the folder kept it`(write: PageWrite) = runTest {
         writes = write
         val page = Answered(
-            MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) },
+            MangaPart(0, "page", "k", "r", 1000, 1400) { ByteArray(0) },
             PageRead(emptyList(), BooleanArray(0)),
             PartResult.Whole(emptyMap(), "Engine"),
         )
@@ -377,7 +383,7 @@ class MangaSubjectTest {
         record = read
         val given = mutableListOf<Int>()
         val blank = Answered(
-            MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) },
+            MangaPart(0, "page", "k", "r", 1000, 1400) { ByteArray(0) },
             PageRead(emptyList(), BooleanArray(0)),
             PartResult.Whole(emptyMap(), "Engine"),
         )
@@ -410,7 +416,7 @@ class MangaSubjectTest {
         if (case == "none kept") records.clear()
         if (case == "kept with its strip seam's record") records["seam"] = ByteArray(0)
         val seams = listOf(PageSeam(-1, "seamPatch", "seam", true, { ByteArray(0) }, 2 to 3)).filter { "seam" in case }
-        val part = MangaPart(0, "k", "r", 2, 3, seams) { error("The image was read") }
+        val part = MangaPart(0, "page", "k", "r", 2, 3, seams) { error("The image was read") }
 
         val read = subject("phone").readKept(part)
 
@@ -435,7 +441,7 @@ class MangaSubjectTest {
         unreadable += record
         var imageRead = false
         val seam = PageSeam(-1, "seamPatch", "seam", true, { ByteArray(0) }, 2 to 3)
-        val part = MangaPart(0, "k", "r", 2, 3, listOf(seam)) {
+        val part = MangaPart(0, "page", "k", "r", 2, 3, listOf(seam)) {
             imageRead = true
             ByteArray(0)
         }
@@ -451,7 +457,7 @@ class MangaSubjectTest {
     fun `a chapter nobody may pay for or wants any more stops before any page is read, its record and image too`() =
         runTest {
             var imageReads = 0
-            val part = MangaPart(0, "k", "r", 2, 3) {
+            val part = MangaPart(0, "page", "k", "r", 2, 3) {
                 imageReads++
                 ByteArray(0)
             }
@@ -472,7 +478,7 @@ class MangaSubjectTest {
         records["r"] = PageRecord.encode(PageRead(listOf(region("ダメ", "No")), BooleanArray(6)), 2, 3)
         var imageReads = 0
         val parts = listOf("r", "none").mapIndexed { i, record ->
-            MangaPart(i, "k$i", record, 2, 3) {
+            MangaPart(i, "page", "k$i", record, 2, 3) {
                 imageReads++
                 ByteArray(0)
             }
@@ -507,7 +513,7 @@ class MangaSubjectTest {
                 PartResult.Whole(mapOf("ダメ" to "No"), "Engine")
             }
             val read = PageRead(listOf(region("ダメ", "")), BooleanArray(6), recorded = case == "drawn from its record")
-            val page = Answered(MangaPart(0, "k", "r", 2, 3) { ByteArray(0) }, read, result)
+            val page = Answered(MangaPart(0, "page", "k", "r", 2, 3) { ByteArray(0) }, read, result)
 
             // The draw itself needs the models, which are not here
             val _ = runCatching { subject("phone", run = planned).apply(listOf(page), SpendGate({ true }) { true }) }

@@ -189,6 +189,9 @@ class ChapterTranslationServiceTest {
     }
     private var sourceLanguage = "ko"
     private var selected: TranslationEngine? = engine
+
+    // One picked but not set up, as its key is gone
+    private var picked: TranslationEngine? = null
     private var backup: TranslationEngine? = null
     private var identifiedAs: String? = null
     private var identified = 0
@@ -206,6 +209,8 @@ class ChapterTranslationServiceTest {
 
     private val engines = object : EngineSelection {
         override fun selected() = selected
+
+        override fun picked() = picked ?: selected
 
         override fun backup() = backup
 
@@ -548,6 +553,48 @@ class ChapterTranslationServiceTest {
         engine.ready = state
 
         translate().status shouldBe TranslationStatus.Translated("Engine", "ko", "en")
+    }
+
+    // The first two are read by their notes, as no engine names their keys; one only without its key names its own
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["none is picked", "one never used is picked, not set up", "its own lost its key"])
+    fun `a chapter translated whole is shown so while no engine is set up`(engines: String) = runTest {
+        folder.reads = engines != "its own lost its key"
+        val _ = translate()
+        if (folder.reads) rows.rows.clear()
+        selected = null
+        picked = when (engines) {
+            "none is picked" -> null
+            "its own lost its key" -> engine
+            else -> Engine(name = "Other", cacheKey = "10", id = 10L)
+        }
+        engine.requests.clear()
+
+        val whole = translate()
+        val another = translate(html("<p>가</p><p>다</p>"))
+
+        whole.status shouldBe TranslationStatus.Translated("Engine", "ko", "en")
+        (another.status as TranslationStatus.Original).reason shouldBe Reason.NO_ENGINE
+        engine.requests.shouldBeEmpty()
+    }
+
+    // An engine that reads no prompt rewrites nothing, but the rewrite was paid for
+    @Test
+    fun `a chapter Improve English rewrote stays so under an engine that reads no prompt`() = runTest {
+        folder.reads = true
+        preferences.targetLanguage().set("ko")
+        preferences.improveEnglish().set(TranslationPrompt.FIX)
+        engine.takesPrompt = true
+        val improved = translate()
+        rows.rows.clear()
+        selected = Engine(name = "Other", cacheKey = "10", id = 10L).apply { takesPrompt = false }
+
+        val after = translate()
+        val another = translate(html("<p>다</p>"))
+
+        improved.status shouldBe TranslationStatus.Polished("Engine")
+        (after.status to after.content.text) shouldBe (improved.status to improved.content.text)
+        (another.status to another.content.text) shouldBe (TranslationStatus.AsWritten to "<p>다</p>")
     }
 
     // The reader, read aloud and the export all read a chapter here

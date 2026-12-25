@@ -382,7 +382,7 @@ class MangaReaderPagesTest {
             coEvery { part(any(), any(), any(), any(), any()) } answers {
                 if (secondArg<Int>() in neighbourUnreadable) error("the page beside cannot be read")
                 partsMade += secondArg<Int>()
-                MangaPart(secondArg(), "k", "r", 1000, 1400, read = arg(3))
+                MangaPart(secondArg(), "page", "k", "r", 1000, 1400, read = arg(3))
             }
             every { subject(any(), any(), any(), any(), any(), any(), any()) } answers {
                 subjectsMade++
@@ -1143,7 +1143,7 @@ class MangaReaderPagesTest {
             val beside = arg<suspend (Boolean) -> Neighbour?>(4)
             val _ = beside(false)
             val _ = beside(true)
-            MangaPart(secondArg(), "k", "r", 100, 1400, read = { byteArrayOf(0) })
+            MangaPart(secondArg(), "page", "k", "r", 100, 1400, read = { byteArrayOf(0) })
         }
         val translation = pages(translator, scope)
         val chapter = chapter(pages = 12).apply { pageLoader = OwnLoader(image = 0) }
@@ -1384,7 +1384,7 @@ class MangaReaderPagesTest {
             mostAtOnce = maxOf(mostAtOnce, reading)
             gate.await()
             reading--
-            MangaPart(secondArg(), "k", "r", 1000, 1400, read = arg(3))
+            MangaPart(secondArg(), "page", "k", "r", 1000, 1400, read = arg(3))
         }
         val translation = pages(translator, scope)
 
@@ -1445,6 +1445,9 @@ class MangaReaderPagesTest {
         "engine not ready, true, DOWNLOADING",
         "engine not ready, false, DOWNLOADING",
         "language it cannot translate, true, UNSUPPORTED_LANGUAGE",
+        "no engine set up, true, NO_ENGINE",
+        "no engine set up, false, NO_ENGINE",
+        "language its page reader cannot read, true, UNREADABLE_LANGUAGE",
     )
     fun `with no model or engine ready the pages kept whole are drawn and nothing is read`(
         why: String,

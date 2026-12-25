@@ -58,6 +58,7 @@ import reikai.translate.page.Neighbour
 import reikai.translate.page.PageMarks
 import reikai.translate.page.PageMode
 import reikai.translate.page.PageNotes
+import reikai.translate.page.planOrKept
 import reikai.util.changedKeys
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.Manga
@@ -470,7 +471,7 @@ class MangaReaderPages(
         watching[id] = scope.launch { watch(manga, chapter) }
     }
 
-    // A plan, and why it may only serve what is kept: the page models or the engine not ready to read more. Its pages
+    // A plan, and why it may only serve what is kept: no page models here, or no engine that can read more. Its pages
     // kept whole are drawn all the same, since drawing a finished page needs neither, and nothing is asked or paid for;
     // with the page models here ([draws]) a page a draw change outdated is drawn again from its record, for free
     private data class Planned(
@@ -495,14 +496,8 @@ class MangaReaderPages(
     }
 
     private suspend fun planOf(manga: Manga, chapter: ReaderChapter): Planned {
-        val planned = translator.plan(manga, chapter.chapter)
-        val unready = (planned as? MangaPageTranslator.Plan.Skip)?.status
-            ?.takeIf { it is TranslationStatus.Original && it.reason in ENGINE_UNREADY }
-        val run = when {
-            planned is MangaPageTranslator.Plan.Run -> planned
-            unready != null -> translator.plan(manga, chapter.chapter, keptOnly = true) as? MangaPageTranslator.Plan.Run
-            else -> null
-        } ?: return Planned(planned)
+        val (planned, unready) = translator.planOrKept(manga, chapter.chapter)
+        val run = planned as? MangaPageTranslator.Plan.Run ?: return Planned(planned)
         // The classic renderer would never show what a run paid for; a chapter the queue was given still translates
         if (!highQuality()) {
             return Planned(
@@ -538,7 +533,7 @@ class MangaReaderPages(
         val pages = (chapter.stateFlow.first { it is ReaderChapter.State.Loaded } as ReaderChapter.State.Loaded).pages
         if (pages.isEmpty()) return
         // Pages an engine since changed drew count as kept; while the folder cannot name them none is read anew
-        val notes = PageNotes.of(plan, runs, io)
+        val notes = PageNotes.of(plan, runs)
         if (notes == null) {
             if (plans.value[id] === plan) failures.update { it + (id to TranslationPlanning.FOLDER_UNREADABLE) }
             return
@@ -670,7 +665,7 @@ class MangaReaderPages(
             }
             // Nor is one whose neighbour cannot be read, rather than kept with half of a bubble their seam cuts
             val part = try {
-                notes.on(translator.part(plan, page.index, image, read) { below -> neighbour(page, below) }, image)
+                notes.on(translator.part(plan, page.index, image, read) { below -> neighbour(page, below) })
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 logcat(LogPriority.WARN, e) { "A page beside one to translate could not be read" }
@@ -826,13 +821,6 @@ class MangaReaderPages(
 
         // Pages read and hashed at once, each its whole image in memory: enough to keep a run fed
         const val FEED_AT_ONCE = 3
-
-        // The engine not ready to read more ([TranslationPlanning.notReady]), whose kept pages are still drawn
-        val ENGINE_UNREADY = setOf(
-            TranslationStatus.Reason.DOWNLOADING,
-            TranslationStatus.Reason.LANGUAGE_MODEL_FAILED,
-            TranslationStatus.Reason.UNSUPPORTED_LANGUAGE,
-        )
 
         // The run's ends the queue fails; stopped and not asked are shown through [unasked], a settings change replans
         val SHOWN_FAILED = setOf(TranslationStatus.Reason.ENGINE_FAILED, TranslationStatus.Reason.INCOMPLETE)

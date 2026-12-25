@@ -57,7 +57,7 @@ class DeviceChapterRuns(
             val parts = flow {
                 eachWithNeighbours(loader, pages) { page, here, beside ->
                     val part = translator.part(plan, page.index, here.bytes, here.read) { below -> beside(below) }
-                    emit(notes.on(part, here.bytes))
+                    emit(notes.on(part))
                 }
             }.onEach { named += it }
             if (!draws) return Ran(emptyList(), pages.size, parts.toList())

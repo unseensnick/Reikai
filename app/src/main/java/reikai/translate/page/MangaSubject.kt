@@ -30,6 +30,8 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class MangaPart(
     val index: Int,
+    /** Its original's hash, which its page is noted by ([PageNotes]). */
+    val image: String,
     val key: String,
     val record: String,
     val width: Int,
@@ -38,29 +40,27 @@ class MangaPart(
     val legacyKey: String? = null,
     val legacyRecord: String? = null,
     val goneKeys: List<String> = emptyList(),
-    /** Its original's hash, which its page is noted by ([PageNotes]); null where none is noted. */
-    val image: String? = null,
     /** Its page's note as the chapter's units file holds it. */
     val note: KeptNote? = null,
     val read: suspend () -> ByteArray,
 ) {
     /**
-     * This part of [image], with the page [note] names last among its [goneKeys] where it was kept under an engine or
-     * settings since changed, not [under] these.
+     * This part with the page [note] names last among its [goneKeys] where it was kept under an engine or settings since
+     * changed, not [under] these.
      */
-    fun noted(image: String, note: KeptNote?, under: String): MangaPart {
+    fun noted(note: KeptNote?, under: String): MangaPart {
         val earlier = note?.takeIf { it.under != under && it.key != key }
-        return with(goneKeys + listOfNotNull(earlier?.key), image, note)
+        return with(goneKeys + listOfNotNull(earlier?.key), note)
     }
 
     /** This part as kept under [gone] alone where not under its own key. */
-    fun goneAs(gone: List<String>) = with(gone, image, note)
+    fun goneAs(gone: List<String>) = with(gone, note)
 
     /** Who answered its page as kept under [key], null where that is not noted. */
     fun answeredBy(key: String) = note?.takeIf { it.key == key }?.engine
 
-    private fun with(gone: List<String>, image: String?, note: KeptNote?) =
-        MangaPart(index, key, record, width, height, seams, legacyKey, legacyRecord, gone, image, note, read)
+    private fun with(gone: List<String>, note: KeptNote?) =
+        MangaPart(index, image, key, record, width, height, seams, legacyKey, legacyRecord, gone, note, read)
 
     /**
      * This part with [legacy]'s keys, its seams' too, and [gone]'s pages, as where its files were kept before. Not
@@ -82,6 +82,7 @@ class MangaPart(
         }
         return MangaPart(
             index,
+            image,
             key,
             record,
             width,
@@ -262,20 +263,30 @@ internal class MangaSubject(
         const val KOREAN = "ko"
     }
 
-    override suspend fun apply(parts: List<Answered<MangaPart, PageRead>>, gate: SpendGate): List<PartResult> =
-        pages.draw(run, parts, session(), gate, shown, shownBefore, { part, bytes ->
+    override suspend fun apply(parts: List<Answered<MangaPart, PageRead>>, gate: SpendGate): List<PartResult> {
+        val unfinished = mutableSetOf<Int>()
+        val shownUnfinished = { index: Int, bytes: ByteArray ->
+            unfinished += index
+            shownBefore(index, bytes)
+        }
+        return pages.draw(run, parts, session(), gate, shown, shownUnfinished, { part, bytes ->
             unkept[partId(part)] = bytes
         }, failed).also { results ->
             parts.map { it.part }.zip(results).forEach { (part, result) ->
-                if (result is PartResult.Whole) note(part, part.key, result.engine)
+                // One kept as unfinished is noted too, so it is still shown, never counted, once the engine is changed
+                when {
+                    result is PartResult.Whole -> note(part, part.key, result.engine)
+                    part.index in unfinished && !unkept.containsKey(partId(part)) -> note(part, part.key, plan.engine)
+                }
             }
             fileNotes()
         }
+    }
 
     private fun note(part: MangaPart, key: String, engine: String) {
         val note = KeptNote(under, key, engine)
-        if (part.image == null || part.note == note) return
-        unfiled[KeptNote.ofPage(part.image, cleaned = run.mode == PageMode.OVERLAID)] = note.encoded()
+        if (part.note == note) return
+        unfiled[KeptNote.ofPage(part.index, part.image, cleaned = run.mode == PageMode.OVERLAID)] = note.encoded()
     }
 
     private suspend fun fileNotes() {

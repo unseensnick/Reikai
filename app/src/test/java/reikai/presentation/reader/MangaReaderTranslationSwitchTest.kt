@@ -42,7 +42,7 @@ class MangaReaderTranslationSwitchTest {
             harness.chapter(11L, manga, 1.0)
             var plan: MangaPageTranslator.Plan = MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
             val translator = mockk<MangaPageTranslator>(relaxed = true) {
-                coEvery { plan(any(), any()) } answers { plan }
+                coEvery { plan(any(), any(), any()) } answers { plan }
             }
             val replans = MutableSharedFlow<Replan>()
 

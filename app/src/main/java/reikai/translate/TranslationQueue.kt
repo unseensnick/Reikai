@@ -459,11 +459,15 @@ class TranslationQueue(
                     is QueuePlan.Skipped -> return settle(entry, skippedState(plan.status))
                     is QueuePlan.Run -> {
                         roles = plan.roles
-                        // Held while an engine it uses charges that no tap agreed to
-                        if (!TranslationPlanning.covers(entries.value[entry.key]?.agreed, payees(roles))) {
+                        val covered = TranslationPlanning.covers(entries.value[entry.key]?.agreed, payees(roles))
+                        // Nothing translates it now, or an engine it uses charges that no tap agreed to
+                        if (plan.unready != null || !covered) {
                             val kept = plan.isFinished() && plan.run(keptCaller(entry)) == ChapterOutcome.Done
                             if (!kept && settingsVersion(entry.series) != settings) continue
-                            return settle(entry, QueueState.Held(HoldReason.CHARGES).takeUnless { kept }, kept)
+                            val end = plan.unready.let {
+                                if (it != null) skippedState(it) else QueueState.Held(HoldReason.CHARGES)
+                            }
+                            return settle(entry, end.takeUnless { kept }, kept)
                         }
                         tap = entries.value[entry.key]?.tap ?: free
                         // Paid for already with nowhere to keep it, by a reader showing the chapter

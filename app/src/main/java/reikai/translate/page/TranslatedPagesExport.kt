@@ -118,6 +118,8 @@ class TranslatedPagesExport(
                 asWritten == pages.size -> ExportedAs.AS_WRITTEN
                 translated + asWritten == pages.size -> ExportedAs.TRANSLATION
                 translated > 0 -> ExportedAs.PARTLY
+                // A scanlation in the reading language that no page reader here can clean
+                run?.mode == PageMode.OVERLAID && !run.readsWhole -> ExportedAs.AS_WRITTEN
                 else -> ExportedAs.ORIGINAL
             }
             return Written(translated, exportedAs)

@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import com.hippo.unifile.UniFile
+import eu.kanade.tachiyomi.util.lang.Hash
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldContain
@@ -264,7 +265,7 @@ class UnfinishedPageTest {
             out.toByteArray()
         }
     }
-    private var part = MangaPart(0, "k", "r", WIDTH, HEIGHT) { image }
+    private var part = MangaPart(0, "page", "k", "r", WIDTH, HEIGHT) { image }
 
     @Before
     fun setUp() {
@@ -372,8 +373,8 @@ class UnfinishedPageTest {
         restubDefaultDispatcher()
         // Its keys as the engine and names picked now make them
         val keyed = if (picked + names == "Engine") "" else picked + names
-        val page = MangaPart(0, "k$keyed", "r$keyed", WIDTH, HEIGHT) { image }
-        val noted = checkNotNull(PageNotes.of(plan, runs)).on(page, image)
+        val page = MangaPart(0, "page", "k$keyed", "r$keyed", WIDTH, HEIGHT) { image }
+        val noted = checkNotNull(PageNotes.of(plan, runs)).on(page)
         fun subject(whole: MutableList<List<Byte>>, before: MutableList<List<Byte>>) = translator.subject(
             plan,
             flowOf(noted),
@@ -890,14 +891,14 @@ class UnfinishedPageTest {
         val _ = run()
         val old = lettered.single().last()
         readAgainEmpty()
-        part = MangaPart(0, "k2", "r2", WIDTH, HEIGHT, legacyKey = "k", legacyRecord = "r") { image }
+        part = MangaPart(0, "page", "k2", "r2", WIDTH, HEIGHT, legacyKey = "k", legacyRecord = "r") { image }
 
         (run() is PartResult.Whole) shouldBe true
         lettered shouldBe listOf(listOf("One", old))
         val page = shown.toList()
 
         storage = started()
-        part = MangaPart(0, "k2", "r2", WIDTH, HEIGHT) { image }
+        part = MangaPart(0, "page", "k2", "r2", WIDTH, HEIGHT) { image }
         (run() is PartResult.Whole) shouldBe true
         (asked.toList() to shown.toList()) shouldBe (emptyList<String>() to page)
         isFinished() shouldBe true
@@ -1023,6 +1024,54 @@ class UnfinishedPageTest {
         val _ = run()
 
         asked.first() shouldBe "page"
+    }
+
+    // Its first reading was paid for and shown
+    @Test
+    fun `an unfinished page stays shown after the engine is changed, and only a tap has it read again`() = runTest {
+        val _ = run()
+        val paid = shownUnfinished.single()
+        picked = "Other"
+        storage = started()
+
+        run(mayPay = false).let { it is PartResult.Whole } shouldBe false
+        (asked to shownUnfinished) shouldBe (emptyList<String>() to listOf(paid))
+        isFinished() shouldBe false
+
+        online = true
+        run() shouldBe PartResult.Whole(emptyMap(), "Other")
+        asked.first() shouldBe "page"
+    }
+
+    // A strip cut into slices often holds the same blank or black one twice; each slice's seams make its page its own
+    @Test
+    fun `a strip with two slices alike keeps every page after the engine is changed`() = runTest {
+        val images = listOf(0, 1, 2, 1, 4).map(::imageOf)
+        val slices = images.map { bytes -> Slice(Hash.sha256(bytes), 800 to 4000) { bytes } }
+        suspend fun open(decision: String, keep: Boolean): List<Boolean> {
+            val plan = planned().copy(decision = decision, readDecision = decision)
+            val runs = runs(PaidRequests())
+            restubDefaultDispatcher()
+            val notes = checkNotNull(PageNotes.of(plan, runs))
+            val parts = slices.indices.map {
+                val (above, below) = slices.getOrNull(it - 1) to slices.getOrNull(it + 1)
+                notes.on(MangaPageTranslator.partOf(decision, decision, it, slices[it], above, below))
+            }
+            if (keep) {
+                parts.zip(images) { part, image ->
+                    val _ = storage.session()
+                        .writePage(chapter, "en", part.index, part.key, plan.text.stamp, decision, image)
+                }
+            }
+            val subject = translator(PaidRequests())
+                .subject(plan, parts.asFlow(), parts.size, SourceHold {}, { _, _ -> }, {})
+            return runs.run(subject, TranslationCaller(Consent.KeptOnly) { true })
+                .parts.values.map { it is PartResult.Whole }
+        }
+        val _ = open("first", keep = true)
+        picked = "Other"
+
+        open("second", keep = false) shouldBe List(5) { true }
     }
 
     // One in the reading language already is cleaned, never the page an earlier engine lettered from another
@@ -1217,7 +1266,14 @@ class UnfinishedPageTest {
         suspend fun runs() {
             val subject = translator.subject(plan, flowOf(part), 2, SourceHold {}, { _, _ -> }, {}) as MangaSubject
             repeat(2) { i ->
-                val read = subject.read(listOf(MangaPart(i, "k$i", "r$i", WIDTH, HEIGHT) { image }), gate).single()
+                val read = subject.read(
+                    listOf(
+                        MangaPart(i, "page", "k$i", "r$i", WIDTH, HEIGHT) {
+                            image
+                        },
+                    ),
+                    gate,
+                ).single()
                 (read as PartRead.Ok).read.regions.map { it.lettering } shouldBe listOf("One", "")
             }
         }
@@ -1327,7 +1383,7 @@ class UnfinishedPageTest {
         )
         cases.entries.forEachIndexed { i, (result, expected) ->
             lettered.clear()
-            val page = MangaPart(i, "k$i", "r$i", WIDTH, HEIGHT) { image }
+            val page = MangaPart(i, "page", "k$i", "r$i", WIDTH, HEIGHT) { image }
             val subject = translator(PaidRequests())
                 .subject(plan, flowOf(page), 1, SourceHold {}, { _, _ -> }, {}) as MangaSubject
             val read = PageRead(regions, BooleanArray(WIDTH * HEIGHT))
@@ -1469,7 +1525,9 @@ class UnfinishedPageTest {
                 val plan = planned(if (nth == 0) chapter else chapter.copy(chapterId = id, chapterUrl = "/c$nth"))
                 QueuePlan.Run(setOf(EngineRole.TEXT), { false }) { caller ->
                     val parts =
-                        List(pages) { MangaPart(it, "k$it", "r$it", WIDTH, HEIGHT) { imageOf(it + nth * pages) } }
+                        List(pages) {
+                            MangaPart(it, "page", "k$it", "r$it", WIDTH, HEIGHT) { imageOf(it + nth * pages) }
+                        }
                     val run = translator.subject(plan, parts.asFlow(), pages, SourceHold {}, { _, _ -> }, {})
                     chapterOutcome(runs.run(run, caller).parts.values, pages, caller.wanted(), charges)
                 }
@@ -1618,7 +1676,7 @@ class UnfinishedPageTest {
             List(2) { i ->
                 val region = PageRegion(PageBox(0f, 0f, 1f, 1f), "あいう$i", "", letterBox = null)
                 val page = Answered(
-                    MangaPart(i, "k$i", "r$i", WIDTH, HEIGHT) { image },
+                    MangaPart(i, "page", "k$i", "r$i", WIDTH, HEIGHT) { image },
                     PageRead(listOf(region), BooleanArray(WIDTH * HEIGHT)),
                     PartResult.Whole(mapOf("あいう$i" to LONG), "Engine"),
                 )
@@ -1673,7 +1731,7 @@ class UnfinishedPageTest {
         val pages = listOf(LONG, "Short").mapIndexed { i, line ->
             val region = PageRegion(PageBox(0f, 0f, 1f, 1f), "あいう$i", "", letterBox = null)
             Answered(
-                MangaPart(i, "k$i", "r$i", WIDTH, HEIGHT) { image },
+                MangaPart(i, "page", "k$i", "r$i", WIDTH, HEIGHT) { image },
                 PageRead(listOf(region), BooleanArray(WIDTH * HEIGHT)),
                 PartResult.Whole(mapOf("あいう$i" to line), "Engine"),
             )

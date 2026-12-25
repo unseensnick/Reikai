@@ -602,6 +602,37 @@ class TranslationActionsTest {
         planned shouldBe emptyList()
     }
 
+    @ParameterizedTest(name = "{0}: {1}")
+    @CsvSource(
+        "NOVELS, no engine, NO_ENGINE",
+        "MANGA, no engine, NO_ENGINE",
+        "MANGA, page models away, MODELS_MISSING",
+    )
+    fun `a queued chapter translated whole is read from what is kept, whatever stops its translation`(
+        type: StoredType,
+        stopped: String,
+        why: TranslationStatus.Reason,
+    ) = scope.runTest {
+        preferences.translateNovels().set(true)
+        preferences.translateMangaPages().set(true)
+        folder.whole = setOf(10)
+        val read = TranslatedChapter(EntryId.Manga(3), 10, "2", "/m3", "Chapter 10", "/c10")
+        val spec = ChapterJobSpec(read, emptyList(), engine("Free", charges = false), "engine", "ja", "en")
+        val run = MangaPageTranslator.Plan.Run(read, "ja", "en", "Engine", "", "decision", spec)
+        coEvery { pageTranslator.plan(any(), any(), true) } returns run
+        if (stopped == "no engine") {
+            mangaPlan = MangaPageTranslator.Plan.Skip(TranslationStatus.Original(why))
+        } else {
+            mangaPlan = run
+            every { pageTranslator.modelsReady() } returns false
+        }
+        val subject = if (type == StoredType.NOVELS) novels else manga
+
+        val plan = subject.plan(QueueEntry(3, 3, 10, 10, type)) as QueuePlan.Run
+
+        (plan.isFinished() to plan.unready) shouldBe (true to TranslationStatus.Original(why))
+    }
+
     // By it the queue serves a chapter no tap covers from what is kept, rather than hold it for a charge
     // Chapter 40 is read as its copy on the device, 41
     @ParameterizedTest(name = "{0}, translated whole {1}, given Translate again {2}: asks {3}")

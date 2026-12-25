@@ -23,8 +23,12 @@ data class KeptNote(val under: String, val key: String, val engine: String) {
         fun ofText(text: String, spec: ChapterJobSpec) = PREFIX + (if (spec.from == spec.to) "rewrite:" else "") +
             (if (spec.alone) "alone:" else "") + Hash.sha256(text).take(SHORT)
 
-        /** Where the note of the page whose image is [hash] is kept, one [cleaned] apart from one translated. */
-        fun ofPage(hash: String, cleaned: Boolean) = PREFIX + (if (cleaned) "cleaned:" else "page:") + hash.take(SHORT)
+        /**
+         * Where the note of page [index] whose image is [hash] is kept, one [cleaned] apart from one translated: by its
+         * place too, as its file is, since two pages of a chapter can be the same image.
+         */
+        fun ofPage(index: Int, hash: String, cleaned: Boolean) =
+            PREFIX + (if (cleaned) "cleaned:" else "page:") + "$index:" + hash.take(SHORT)
 
         fun isNote(key: String) = key.startsWith(PREFIX)
 
