@@ -311,7 +311,7 @@ class PaidOncePerTapTest {
             after.engine.requests shouldBe listOf("w")
         }
 
-    enum class Again { TRANSLATE, QUEUED, RETRY, RETRY_THEN_KILLED }
+    enum class Again { TRANSLATE, QUEUED, QUEUED_THEN_KILLED, RETRY, RETRY_THEN_KILLED }
 
     @ParameterizedTest
     @EnumSource(Again::class)
@@ -328,12 +328,12 @@ class PaidOncePerTapTest {
         val untapped = chapter.engine.requests.toList()
         when (ask) {
             Again.TRANSLATE -> chapter.tapReader()
-            Again.QUEUED -> chapter.tapQueue()
+            Again.QUEUED, Again.QUEUED_THEN_KILLED -> chapter.tapQueue()
             Again.RETRY, Again.RETRY_THEN_KILLED -> chapter.retryInQueue()
         }
         // Once the queue's save landed
         runCurrent()
-        if (ask == Again.RETRY_THEN_KILLED) chapter = started()
+        if (ask == Again.QUEUED_THEN_KILLED || ask == Again.RETRY_THEN_KILLED) chapter = started()
         repeat(2) { if (ask == Again.TRANSLATE) chapter.openReader() else chapter.runQueue() }
 
         untapped shouldBe emptyList()
