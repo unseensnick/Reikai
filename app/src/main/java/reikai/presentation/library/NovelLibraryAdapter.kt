@@ -21,6 +21,7 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.data.novel.update.NovelUpdateWorker
 import reikai.domain.category.GetNovelCategories
 import reikai.domain.entry.EntryId
+import reikai.domain.entry.idsOf
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.library.StoredType
@@ -158,7 +159,7 @@ class NovelLibraryAdapter(
 
     // Each verb takes the neutral selection and hands the model only the raw ids of its own content
     // type, so a mixed selection never reaches a provider that cannot act on it.
-    private fun Set<EntryId>.ownIds() = filterIsInstance<EntryId.Novel>().map { it.rawId }
+    private fun Set<EntryId>.ownIds() = idsOf(StoredType.NOVELS)
 
     override fun markReadSelection(entries: Set<EntryId>, read: Boolean) {
         model.markReadSelection(entries.ownIds(), read)

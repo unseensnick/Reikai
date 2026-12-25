@@ -38,6 +38,9 @@ sealed interface EntryId {
     }
 }
 
+/** The row ids of these entries that are [type]'s, as a selection over both types hands them to one type's verb. */
+fun Collection<EntryId>.idsOf(type: StoredType): List<Long> = filter { it.storedType == type }.map { it.rawId }
+
 /** The type whose tables hold this entry's rows; an entry is never [ContentType.ALL]. */
 val EntryId.storedType: StoredType
     get() = when (this) {

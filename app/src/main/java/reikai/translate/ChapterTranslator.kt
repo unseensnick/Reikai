@@ -895,7 +895,7 @@ class ChapterTranslator(
             val count = spec.contextUnits.coerceAtLeast(0)
             if (at < 0) return emptyList()
             val own = spec.units.subList(maxOf(0, at - count), at)
-                .map { ContextUnit(it, found[it]?.takeIf { answer -> TranslationSegments.accepts(it, answer) }) }
+                .map { ContextUnit.of(it, found[it]) }
             return (spec.lead + own).takeLast(count)
         }
 

@@ -527,7 +527,7 @@ class TranslationRun(
             return names.translate(chapter, plan.text.from, plan.text.to, caller.consent, caller.wanted)
         }
         val name = chapter.nameLine
-        return results.firstNotNullOfOrNull { it.answers[name] }?.takeIf { it.isNotBlank() && it != name }
+        return results.firstNotNullOfOrNull { it.answers[name] }?.let { ChapterNameTranslation.shown(name, it) }
     }
 
     private suspend fun <P, R> translate(
@@ -768,7 +768,7 @@ class TranslationRun(
 
     // A unit answered through its plain runs has a blank answer, so it goes as text alone, as in the text job's own
     private fun leadOf(units: List<String>, result: PartResult) =
-        units.map { ContextUnit(it, result.answers[it]?.takeIf { answer -> TranslationSegments.accepts(it, answer) }) }
+        units.map { ContextUnit.of(it, result.answers[it]) }
 
     private suspend fun text(
         plan: RunPlan,

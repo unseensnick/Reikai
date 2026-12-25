@@ -60,7 +60,7 @@ class ChapterNameTranslation(
         if (result is ChapterTranslationResult.Original && (result.wasAsked || name in result.translations)) {
             tap?.unanswered?.add(asked)
         }
-        return result.translations[name]?.takeIf { it.isNotBlank() && it != name }
+        return shown(name, result.translations[name])
     }
 
     // Asked, and by the backup too where there is one: a run stopped or not agreed to, or a folder that cannot be read,
@@ -82,6 +82,9 @@ class ChapterNameTranslation(
     companion object {
         // In the old keys' epoch, which keyed a name answered alone apart from one answered beside its text
         private const val NAME_EPOCH = ":name"
+
+        /** [answer] to a chapter's [name] as it is shown, null where it translates nothing: blank, or the name again. */
+        fun shown(name: String, answer: String?): String? = answer?.takeIf { it.isNotBlank() && it != name }
 
         /** Whether [name] is left as it is in [to]: no letters to translate, or into English no more than its own label. */
         fun nothingToTranslate(name: String, to: String): Boolean =

@@ -9,6 +9,8 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.MutableSharedFlow
+import reikai.data.MAX_SQL_IDS_PER_QUERY
+import reikai.data.readInChunks
 import reikai.data.toDbValue
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
@@ -31,8 +33,8 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
 
     override suspend fun get(keys: Collection<String>): Map<String, String> {
         if (keys.isEmpty()) return emptyMap()
-        val found = keys.chunked(MAX_VARIABLES).flatMap { chunk -> queries.segments(chunk).awaitAsList() }
-        found.map { it.key }.chunked(MAX_VARIABLES).forEach { queries.touch(System.currentTimeMillis(), it) }
+        val found = readInChunks(keys) { queries.segments(it).awaitAsList() }
+        found.map { it.key }.chunked(MAX_SQL_IDS_PER_QUERY).forEach { queries.touch(System.currentTimeMillis(), it) }
         return found.associate { it.key to it.translation }
     }
 
@@ -46,7 +48,7 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
         store(entries, chapter, paidAt)
 
     override suspend fun paidSince(keys: Collection<String>, since: Long): Map<String, String> =
-        keys.chunked(MAX_VARIABLES).flatMap { queries.paidSince(it, since).awaitAsList() }
+        readInChunks(keys) { queries.paidSince(it, since).awaitAsList() }
             .associate { it.key to it.translation }
 
     override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) = database.transaction {
@@ -57,10 +59,10 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
         queries.renewal(chapter.type.toDbValue(), chapter.entryId, chapter.url, chapter.language).awaitAsOneOrNull()
 
     override suspend fun renewedAmong(chapter: RenewedChapter, ids: Collection<String>): Set<String> =
-        ids.chunked(MAX_VARIABLES).flatMapTo(HashSet()) {
+        readInChunks(ids) {
             queries.renewedAmong(chapter.type.toDbValue(), chapter.entryId, chapter.url, chapter.language, it)
                 .awaitAsList()
-        }
+        }.toSet()
 
     override suspend fun renewedWith(chapter: RenewedChapter, prefix: String): Set<String> =
         queries.renewedWith(chapter.type.toDbValue(), chapter.entryId, chapter.url, chapter.language, prefix)
@@ -86,7 +88,7 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
 
     override suspend fun endRenewals(type: StoredType, entryId: Long, urls: Collection<String>) =
         database.transaction {
-            urls.chunked(MAX_VARIABLES).forEach { queries.endRenewals(type.toDbValue(), entryId, it).await() }
+            urls.chunked(MAX_SQL_IDS_PER_QUERY).forEach { queries.endRenewals(type.toDbValue(), entryId, it).await() }
         }
 
     private suspend fun store(entries: Map<String, String>, chapter: CachedChapter?, paidAt: Long) {
@@ -114,9 +116,9 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
         keys: Collection<String>,
         chapters: Collection<CachedChapter>,
     ) = database.transaction {
-        keys.chunked(MAX_VARIABLES).forEach { queries.forgetSegments(it) }
+        keys.chunked(MAX_SQL_IDS_PER_QUERY).forEach { queries.forgetSegments(it) }
         chapters.groupBy { it.type to it.entryId }.forEach { (owner, own) ->
-            own.map { it.chapterId }.chunked(MAX_VARIABLES).forEach {
+            own.map { it.chapterId }.chunked(MAX_SQL_IDS_PER_QUERY).forEach {
                 queries.forgetChapterSegments(owner.first.toDbValue(), owner.second, it)
             }
         }
@@ -132,7 +134,7 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
 
     override suspend fun forgetRows(chapters: Collection<CachedChapter>, prefix: String) = database.transaction {
         chapters.groupBy { it.type to it.entryId }.forEach { (owner, own) ->
-            own.map { it.chapterId }.chunked(MAX_VARIABLES).forEach {
+            own.map { it.chapterId }.chunked(MAX_SQL_IDS_PER_QUERY).forEach {
                 queries.forgetChapterSegmentsWith(owner.first.toDbValue(), owner.second, it, prefix)
             }
         }
@@ -146,9 +148,6 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
     private companion object {
         const val CAP_BYTES = 64L * 1024 * 1024
         const val EVICT_BATCH = 200L
-
-        // The bundled SQLite takes 32,766 variables; a chapter's units come nowhere near it
-        const val MAX_VARIABLES = 10_000
     }
 }
 

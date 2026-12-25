@@ -4,7 +4,7 @@ import dev.icerock.moko.resources.StringResource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import reikai.domain.entry.EntryId
-import reikai.domain.entry.storedType
+import reikai.domain.entry.idsOf
 import reikai.domain.library.StoredType
 import reikai.presentation.translate.deleteFailure
 import reikai.presentation.translate.outliving
@@ -27,8 +27,6 @@ class LibraryTranslation(
     /** Every member of the merged series these rows stand for. */
     private val members: (ids: List<Long>) -> List<Long>,
 ) {
-    private fun ownIds(entries: Set<EntryId>) = entries.filter { it.storedType == type }.map { it.rawId }
-
     /** Whether translation is switched on; while off nothing here is offered, not even deleting. */
     val isOn get() = actions.isOn
 
@@ -37,7 +35,7 @@ class LibraryTranslation(
      * translated already is not read: over a library's selection that is a folder and a query for each series.
      */
     suspend fun offered(entries: Set<EntryId>): Pair<TranslateCounts, Billing?> {
-        val split = actions.chapters(type, ownIds(entries))
+        val split = actions.chapters(type, entries.idsOf(type))
         return TranslateCounts(split.downloaded.size, split.notDownloaded.size) to actions.billing(type)
     }
 
@@ -46,10 +44,11 @@ class LibraryTranslation(
      * ([agreed], null when none), which alone may charge for them. [onQueued] is told how many, null where it failed.
      */
     fun translate(entries: Set<EntryId>, all: Boolean, agreed: Payees?, onQueued: (Int?) -> Unit) {
-        val ids = members(ownIds(entries))
+        val own = entries.idsOf(type)
+        val ids = members(own)
         appScope.launch {
             val added = appScope.outliving {
-                val split = actions.chapters(type, ownIds(entries))
+                val split = actions.chapters(type, own)
                 val picked = if (all) split.downloaded + split.notDownloaded else split.downloaded
                 actions.translate(type, picked, ids, agreed)
             }
@@ -59,7 +58,7 @@ class LibraryTranslation(
 
     /** Deletes every translation [entries]' chapters have, handing [onFailed] what to say when any stays. */
     fun deleteTranslations(entries: Set<EntryId>, onFailed: (StringResource) -> Unit) {
-        val ids = members(ownIds(entries))
+        val ids = members(entries.idsOf(type))
         appScope.launch { deleteFailure(appScope.outliving { actions.deleteAll(type, ids) })?.let(onFailed) }
     }
 }

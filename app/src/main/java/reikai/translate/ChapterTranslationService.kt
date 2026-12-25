@@ -325,7 +325,8 @@ class ChapterTranslationService(
             }
         }
         val rebuilt = plan.segments.rebuild(result.shown + plan.asWritten.associateWith { it }, plan.spec.to)
-        val title = shownName(result, TranslationSegments.lineOf(chapter.name))
+        val name = TranslationSegments.lineOf(chapter.name)
+        val title = ChapterNameTranslation.shown(name, result.translations[name])
         // A rewrite is still text in the reading language, so the names set for such text apply to it as shown
         val html = if (plan.rewrite) {
             GlossarySwap.respellHtml(rebuilt.html, shownNames(chapter), TranslationSegments.isSpaced(to))
@@ -375,9 +376,6 @@ class ChapterTranslationService(
 
     /** Whether [plan]'s chapter is recorded translated whole. */
     suspend fun isFinished(plan: Planned.Job) = storage.isFinished(plan.spec)
-
-    private fun shownName(result: ChapterTranslationResult, name: String) =
-        result.translations[name]?.takeIf { it.isNotBlank() && it != name }
 
     /** What translating [chapter] would join, or why it is not translated. */
     sealed interface Planned {

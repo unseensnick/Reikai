@@ -6,11 +6,13 @@ import dev.zacsweers.metro.SingleIn
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.manga.groupFlags
+import reikai.domain.merge.GroupChapterFlags
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.downloadedChapterIds
 import reikai.domain.novel.interactor.GetNextNovelChapter
+import reikai.domain.novel.interactor.NovelGroupChapters
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.ownersOf
@@ -88,9 +90,8 @@ class NovelQueueSubject(
         val onDisk = mutableSetOf<Long>()
         seriesIds.forEach { id ->
             val group = groupChapters.groupChapters(id)
-            val owners = novels.ownersOf(group.pooledChapters)
             shown += group.chapters
-            onDisk += group.groupFlags { downloads.downloadedChapterIds(it, owners) }.downloadedIds
+            onDisk += onDevice(group).downloadedIds
         }
         return shown.partition { it.id in onDisk }
             .let { (on, off) -> Split(on.map { it.toPicked() }, off.map { it.toPicked() }) }
@@ -99,11 +100,16 @@ class NovelQueueSubject(
     override suspend fun allChapters(seriesIds: Collection<Long>) =
         chapters.getByNovelIds(seriesIds.toList()).values.flatten().map { it.toPicked() }
 
+    // What a merged series has on the device, each chapter probed under its own member
+    private suspend fun onDevice(group: NovelGroupChapters): GroupChapterFlags<NovelChapter> {
+        val owners = novels.ownersOf(group.pooledChapters)
+        return group.groupFlags { downloads.downloadedChapterIds(it, owners) }
+    }
+
     override suspend fun translatedAs(picked: List<PickedChapter>): List<PickedChapter> {
         val copies = picked.map { it.seriesId }.distinct().flatMap { id ->
             val group = groupChapters.groupChapters(id)
-            val owners = novels.ownersOf(group.pooledChapters)
-            val flags = group.groupFlags { downloads.downloadedChapterIds(it, owners) }
+            val flags = onDevice(group)
             val ids = picked.mapTo(HashSet()) { it.id }
             group.pooledChapters.filter { it.id in ids }
                 .mapNotNull { row -> flags.copyOnDisk(row)?.let { row.id to it.toPicked() } }
