@@ -425,10 +425,11 @@ internal class PagePipeline(
             original = region.original,
             lettering = region.lettering,
             letterBox = region.letterBox?.thousandths(),
-            drawing = region.drawing,
+            // Drawn lettering takes the regions inside it along, and an empty spot may lie round an answered line
+            drawing = region.drawing && !region.foundEmpty,
             whole = region.whole,
             leftOut = leftOut,
-            unread = region.unread,
+            unread = region.unread || region.foundEmpty,
             caption = region.kind == RegionKind.CAPTION,
         )
 
@@ -437,7 +438,7 @@ internal class PagePipeline(
          * is in one of the draw's detected [bubbles] and a sound effect on the art. Kindless are the phone's and the
          * led readers' regions, text outside every block given no kind, and a record kept before kinds were, so an
          * engine's older pages are split by the bubbles too rather than all taken for sound effects. One left
-         * unanswered is left out whatever it is, or a translated neighbour's sweep could take its text.
+         * unanswered, or found empty, is left out whatever it is, or a translated neighbour's sweep could take its text.
          */
         fun isLeftOut(
             region: PageRegion,
@@ -446,7 +447,7 @@ internal class PagePipeline(
             width: Int,
             height: Int,
         ): Boolean {
-            if (region.unread) return true
+            if (region.unread || region.foundEmpty) return true
             val kind = region.kind ?: region.box.inPixels(width, height).let { box ->
                 val inBubble = bubbles.any { it.holds((box.left + box.right) / 2, (box.top + box.bottom) / 2) }
                 if (inBubble) RegionKind.SPEECH else RegionKind.SFX

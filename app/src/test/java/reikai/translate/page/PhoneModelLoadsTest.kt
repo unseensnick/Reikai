@@ -95,6 +95,9 @@ class PhoneModelLoadsTest {
     // Each band read with text across its seam that nothing could read
     private var unreadBands = false
 
+    // Each band read with a spot across its seam whose own read found no text
+    private var emptyBands = false
+
     // The first look for a seam's record answers what it found, then waits for this before handing it back; a keep of
     // [slowKeep]'s seam record waits for [keeping]
     private var seamLook: CompletableDeferred<Unit>? = null
@@ -250,6 +253,9 @@ class PhoneModelLoadsTest {
                     Result.success(
                         PageRead(listOf(across), BooleanArray(raster.width * raster.height), cutOff = cutOff),
                     )
+                } else if (band && emptyBands) {
+                    val across = PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.6f), "口", "", null, foundEmpty = true)
+                    Result.success(PageRead(listOf(across), BooleanArray(raster.width * raster.height)))
                 } else if (band && unreadBands) {
                     val across = PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.6f), "", "", null, unread = true)
                     Result.success(PageRead(listOf(across), BooleanArray(raster.width * raster.height)))
@@ -470,6 +476,26 @@ class PhoneModelLoadsTest {
 
         read.map { (it as PartRead.Ok).read.regions.any(PageRegion::unread) } shouldBe List(3) { true }
         records.keys.map { it.second }.filter { it in seamRecords } shouldBe emptyList()
+    }
+
+    // Nothing on it is drawn, so no patch is made of it, and it holds neither page back
+    @Test
+    fun `a seam holding only an empty spot is kept and leaves both its pages whole`() = runTest {
+        countPipelineCalls()
+        emptyBands = true
+        ownRegions = listOf(PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.5f), WORD, "Hello", null))
+        val parts = strip()
+
+        val pages = translator().read(run, parts, session, gate) {}.mapIndexed { i, read ->
+            Answered(parts[i], (read as PartRead.Ok).read, PartResult.Whole(emptyMap(), "Engine"))
+        }
+        val results = translator().draw(run, pages, session, gate, { _, _ -> }, { _, _ -> }) {}
+
+        results.map { it is PartResult.Whole } shouldBe List(3) { true }
+        shortens.size shouldBe 3
+        seamRecords.all { seam -> records.keys.any { it.second == seam } } shouldBe true
+        // Each on the page above it
+        parts.map { MangaPageTranslator.spotsOn(files.getValue(it.index to it.key)) } shouldBe listOf(1, 1, 0)
     }
 
     // What each page read of its own is shown, its half of the text the cut went through too; the seam is asked again

@@ -63,13 +63,26 @@ internal object Seams {
 
     /**
      * The regions of a page with seams [atFoot] (one per seam) that the page draws itself: all but its seams', and the
-     * halves of theirs it read alone ([isHalf]), which each seam's one draw letters instead. A seam left unread letters
-     * nothing, so the page's own answer for its half stands until Retry reads it.
+     * halves of theirs it read alone ([isHalf]), which each seam's one draw letters instead. A seam left unread, or found
+     * empty, letters nothing, so the page's own answer for its half stands.
      */
     fun own(regions: List<PageRegion>, atFoot: List<Boolean>): List<PageRegion> =
         regions.filterNot(::isCrossing).filterNot { region ->
-            atFoot.any { foot -> isHalf(region, regions.filter { isAt(it, foot) && !it.unread }, foot) }
+            atFoot.any { foot ->
+                isHalf(region, regions.filter { isAt(it, foot) && !it.unread && !it.foundEmpty }, foot)
+            }
         }
+
+    /**
+     * How many of a page's [regions] are spots left as drawn ([PageRegion.foundEmpty]), each once on its strip: one across
+     * a seam by the page above it, a half of it read alone by neither.
+     */
+    fun spots(regions: List<PageRegion>): Int {
+        val (crossing, own) = regions.filter { it.foundEmpty }.partition(::isCrossing)
+        fun isPart(spot: PageRegion, atFoot: Boolean) = isHalf(spot, crossing.filter { isAt(it, atFoot) }, atFoot)
+        return crossing.count { isAt(it, atFoot = true) } +
+            own.count { !isPart(it, atFoot = true) && !isPart(it, atFoot = false) }
+    }
 
     /** The regions of a band [height] tall that cross its seam [line], the only ones a seam keeps. */
     fun crossing(regions: List<PageRegion>, height: Int, line: Int) = regions.filter { r ->

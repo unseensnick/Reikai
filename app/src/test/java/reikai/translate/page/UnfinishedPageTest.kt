@@ -162,6 +162,9 @@ class UnfinishedPageTest {
     private var pageAnswer = """{"boxes": [{"n": 1, "kind": "speech", "text": "あいうえお", "translation": "One"}, """ +
         """{"n": 2, "kind": "speech", "text": "あやゆよわ", "translation": "Two"}]}"""
 
+    // The kinds of text lettered
+    private var kinds = RegionKind.entries.toSet()
+
     // What each page is answered with in turn, before [pageAnswer]
     private val pageAnswers = ArrayDeque<String>()
 
@@ -327,6 +330,7 @@ class UnfinishedPageTest {
         readKey = "engine",
         checks = true,
         learnNames = true,
+        kinds = kinds,
     )
 
     private fun TestScope.runs(paid: PaidRequests) = TranslationRun(
@@ -575,35 +579,123 @@ class UnfinishedPageTest {
         shownShort("""{"text": "あやゆよわ", "translation": "あやゆよわ"}""", blankLeft, listOf("again 1"))
     }
 
-    // The read alone answered: there is no text. The phone's recognisers do not agree, so the page is not done either
+    private val empty = """{"text": "", "translation": ""}"""
+
+    // The read alone answered: there is no text. The spot stays as drawn and holds nothing back
     private suspend fun TestScope.foundEmpty() {
         shownShortPage()
         online = true
         val better = cropAnswer
-        cropAnswer = """{"text": "", "translation": ""}"""
+        cropAnswer = empty
 
         val asks = List(3) {
-            run() shouldBe blankLeft
-            lettered shouldBe listOf(listOf("One", ""))
-            asked.toList()
+            (run() is PartResult.Whole) shouldBe true
+            asked.toList().also { _ -> if (it == 0) lettered shouldBe listOf(listOf("One", "")) }
         }
         asks shouldBe listOf(listOf("page", "again 1"), emptyList(), emptyList())
-        isFinished() shouldBe false
+        isFinished() shouldBe true
+        MangaPageTranslator.spotsOn(shown.single().toByteArray()) shouldBe 1
 
         val _ = storage.renew(listOf(chapter), "en") {}
         cropAnswer = better
         (run() is PartResult.Whole) shouldBe true
         asked shouldBe listOf("page", "again 1")
+        // With no spot the picture's bytes are its own alone
+        ("reikai.spots" in String(shown.last().toByteArray(), Charsets.ISO_8859_1)) shouldBe false
     }
 
     @Test
-    fun `text its own read finds none in is asked about once, whatever Retry is tapped, until Translate again`() =
+    fun `a page whose one text its own read finds none in is whole, asked about once until Translate again`() =
         runTest { foundEmpty() }
 
     @Test
-    fun `text its own read finds none in is asked about once of a free engine too`() = runTest {
+    fun `a page whose one text its own read finds none in is whole on a free engine too`() = runTest {
         charges = false
         foundEmpty()
+    }
+
+    @Test
+    fun `a spot handed back as it was and found empty is left as drawn`() = runTest {
+        shownShortPage()
+        pageAnswer = pageAnswer.replace("\"translation\": \"\"", "\"translation\": \"あやゆよわ\"")
+        online = true
+        cropAnswer = empty
+
+        (run() is PartResult.Whole) shouldBe true
+
+        lettered shouldBe listOf(listOf("One", ""))
+        MangaPageTranslator.spotsOn(shown.single().toByteArray()) shouldBe 1
+    }
+
+    // Paid for, and most of it can be read
+    @Test
+    fun `english still holding original letters stays lettered where its own read finds no text`() = runTest {
+        shownShortPage()
+        pageAnswer =
+            pageAnswer.replace("あやゆよわ", "ゴゴゴゴ").replace("\"translation\": \"\"", "\"translation\": \"Rumble ゴゴ\"")
+        online = true
+        cropAnswer = empty
+
+        (run() is PartResult.Whole) shouldBe true
+
+        lettered shouldBe listOf(listOf("One", "Rumble ゴゴ"))
+        MangaPageTranslator.spotsOn(shown.single().toByteArray()) shouldBe 0
+    }
+
+    // The user asked for it to be left as drawn, so it is nothing to tell them
+    @Test
+    fun `an empty spot of a kind left as drawn is not counted`() = runTest {
+        kinds -= RegionKind.SFX
+        shownShortPage()
+        pageAnswer = pageAnswer.replace(""""n": 2, "kind": "speech"""", """"n": 2, "kind": "sfx"""")
+        online = true
+        cropAnswer = empty
+
+        (run() is PartResult.Whole) shouldBe true
+
+        MangaPageTranslator.spotsOn(shown.last().toByteArray()) shouldBe 0
+    }
+
+    @Test
+    fun `a page with an empty spot and a line nobody could read stays unfinished, asking that line alone`() = runTest {
+        shownShortPage()
+        pageAnswer = pageAnswer.replace("\"translation\": \"One\"", "\"translation\": \"\"")
+        cropAnswer = empty
+        cutCrop = "again 1"
+        cutAnswer = "{"
+
+        repeat(2) { run() shouldBe blankLeft }
+
+        asked shouldBe listOf("again 1")
+        isFinished() shouldBe false
+    }
+
+    @Test
+    fun `a page an unusable reply left unfinished is whole once a later tap finds its spot empty`() = runTest {
+        shownShortPage()
+        cropAnswer = empty
+        cutCrop = "again 1"
+        cutAnswer = "{"
+        run() shouldBe blankLeft
+
+        online = true
+        (run() is PartResult.Whole) shouldBe true
+
+        asked shouldBe listOf("again 1")
+        isFinished() shouldBe true
+    }
+
+    @Test
+    fun `a page of nothing but empty spots is whole and shows its original`() = runTest {
+        shownShortPage()
+        pageAnswer = pageAnswer.replace("\"translation\": \"One\"", "\"translation\": \"\"")
+        online = true
+        cropAnswer = empty
+
+        repeat(2) { (run() is PartResult.Whole) shouldBe true }
+
+        (asked.toList() to shown.toList()) shouldBe (emptyList<String>() to listOf(emptyList<Byte>()))
+        isFinished() shouldBe true
     }
 
     // It would show its original for good, though the page has text now

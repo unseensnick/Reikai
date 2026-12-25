@@ -764,7 +764,7 @@ class MangaPageTranslator(
         session: TranslationStorage.Session,
     ): List<SeamPatch> = part.seams.mapNotNull { seam ->
         val crossing = regions.filter { Seams.isAt(it, seam.atFoot) }
-        if (crossing.all { it.unread }) return@mapNotNull null
+        if (crossing.all { it.unread || it.foundEmpty }) return@mapNotNull null
         keptPatch(session, run, seam)?.let { return@mapNotNull SeamPatch.Kept(seam, it) }
         val (line, height) = bandOf(part, seam)
         val unkept = bands[seam.record]
@@ -1272,7 +1272,8 @@ class MangaPageTranslator(
                             when {
                                 // Known short only now it is drawn, so what [staysOver] it is asked again
                                 small != null && staysOver(run, pages[i], regions, session) -> small()
-                                else -> (short ?: small)?.let { keepUnfinished(i, it, bytes) } ?: keep(i, bytes)
+                                else -> (short ?: small)?.let { keepUnfinished(i, it, bytes) }
+                                    ?: keep(i, bytes + spotsMark(run, regions))
                             }
                         }
                     }
@@ -1318,12 +1319,14 @@ class MangaPageTranslator(
         regions.count { it.lettering.isNotBlank() && it.lettering != SoundMarks.answerTo(it.original, run.to) }
             .coerceAtMost(Byte.MAX_VALUE.toInt())
 
-    // [letteredOf] as [draw] wrote it past the end of an unfinished page's picture, where no decoder reads; 0 for a
-    // picture without it, a whole page or one an older version kept, which gives way to any reading
-    private fun letteredOn(picture: ByteArray): Int {
-        val mark = picture.size - 1 - LETTERED.size
-        val marked = mark > 0 && LETTERED.indices.all { picture[mark + it] == LETTERED[it] }
-        return if (marked) picture.last().toInt() else 0
+    // [letteredOf] as [draw] wrote it past the end of an unfinished page's picture; 0 for a whole page or one an older
+    // version kept, which gives way to any reading
+    private fun letteredOn(picture: ByteArray) = countOn(picture, LETTERED)
+
+    // What a whole page's picture ends with where it leaves spots as drawn ([spotsOn]), of the kinds [run] letters
+    private fun spotsMark(run: Plan.Run, regions: List<PageRegion>): ByteArray {
+        val spots = Seams.spots(regions.filter { region -> region.kind.let { it == null || it in run.kinds } })
+        return if (spots == 0) NOTHING else SPOTS + spots.coerceAtMost(Byte.MAX_VALUE.toInt()).toByte()
     }
 
     // Each region in its answer, keyed by what was sent: the original read, or a cleaned page's lettering rewritten. One of
@@ -1625,6 +1628,20 @@ The texts are the lettering of one manga page, one text for each speech bubble, 
 
         // Before the count an unfinished page's picture ends with ([letteredOn])
         private val LETTERED = "reikai.lettered:".toByteArray()
+
+        // Before the count of spots a whole page's picture ends with, where it has any
+        private val SPOTS = "reikai.spots:".toByteArray()
+
+        /** How many spots a kept page's [picture] leaves as drawn ([PageRegion.foundEmpty]). */
+        internal fun spotsOn(picture: ByteArray): Int = countOn(picture, SPOTS)
+
+        // The count kept after [mark] past the end of [picture], where no decoder reads; 0 for one without it
+        private fun countOn(picture: ByteArray, mark: ByteArray): Int {
+            val at = picture.size - 1 - mark.size
+            val marked = at > 0 && mark.indices.all { picture[at + it] == mark[it] }
+            return if (marked) picture.last().toInt() else 0
+        }
+
         private const val SEAM_LOCKS = 64
         private val NOTHING = ByteArray(0)
     }

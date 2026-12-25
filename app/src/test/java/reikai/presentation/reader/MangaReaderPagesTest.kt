@@ -1186,6 +1186,24 @@ class MangaReaderPagesTest {
         scope.cancel()
     }
 
+    // Summed over the pages shown, none for a page kept before the count was, nor once the original is shown
+    @Test
+    fun `a chapter says how many spots its shown pages leave as drawn`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        fun page(spots: Int) = byteArrayOf(5) + "reikai.spots:".toByteArray() + spots.toByte()
+        kept = mapOf(0 to page(1), 1 to byteArrayOf(5), 2 to page(2))
+        val translation = pages(translator(), scope)
+
+        translation.follow(listOf(chapter(pages = 3))) { Manga.create() }
+        advanceUntilIdle()
+        translation.statusOf(7).first() shouldBe TranslationStatus.Translated("Engine", "ja", "en", spots = 3)
+
+        translation.reset()
+        advanceUntilIdle()
+        (translation.statusOf(7).first() is TranslationStatus.Translated) shouldBe false
+        scope.cancel()
+    }
+
     // A burst larger than any fixed buffer, the viewer's collector unable to run until the burst is over
     @Test
     fun `a long chapter replanned to its originals draws every translated page again`() = runTest {

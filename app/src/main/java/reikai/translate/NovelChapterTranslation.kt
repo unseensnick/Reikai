@@ -20,8 +20,16 @@ sealed interface TranslationStatus {
     /** Nothing in the chapter to translate, such as a chapter of pictures only. */
     data object NoText : TranslationStatus
 
-    /** Translated by [engine] from [from] into [to], the language read aloud speaks it in. */
-    data class Translated(val engine: String, val from: String, val to: String) : TranslationStatus
+    /**
+     * Translated by [engine] from [from] into [to], the language read aloud speaks it in, but for the [spots] its pages
+     * leave as drawn ([reikai.translate.page.PageRegion.foundEmpty]); a novel has none.
+     */
+    data class Translated(
+        val engine: String,
+        val from: String,
+        val to: String,
+        val spots: Int = 0,
+    ) : TranslationStatus
 
     /** Rewritten in its own language by Improve English, or a scanlation cleaned of its leftover original text. */
     data class Polished(val engine: String) : TranslationStatus

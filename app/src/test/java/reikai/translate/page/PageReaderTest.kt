@@ -17,6 +17,7 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.GlossaryTerm
@@ -2226,6 +2227,21 @@ class PageReaderTest {
 
         val named = AROUND.mapIndexed { i, it -> it.box.onPage(720, 1500) to "$i" }.toMap()
         read.joinToString { "${it.lettering}@${named[it.box] ?: "0-2"}" } shouldBe regions
+    }
+
+    // The mark between them read as no text, or as a stray stroke, says nothing of its own, so the join is lettered over
+    // all three
+    @ParameterizedTest(name = "the mark read alone as {0}")
+    @ValueSource(strings = ["", "一"])
+    fun `a refused join is lettered round a mark its own read finds no text in`(heard: String) = runTest {
+        val mark = """{"text": "ウ", "translation": ""}"""
+        val page = captionsAround(""""kind": "sfx", "text": "ウ", "translation": """"")
+        val engine = Numbered(page, mark, "{", """{"text": "$heard", "translation": ""}""", "{")
+
+        val read = read(engine, PageMode.RAW, blocks = AROUND.map { TextBlock(it.box, listOf(it.box)) })
+
+        read.map { it.lettering to it.box } shouldBe
+            listOf("Hola adios" to Box(100, 100, 450, 300).onPage(720, 1500))
     }
 
     // Each of the join's two blocks read alone every way it can end, against each answer the join itself can have.

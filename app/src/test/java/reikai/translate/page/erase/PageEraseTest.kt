@@ -8,10 +8,21 @@ import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.translate.TranslationPlanning
+import reikai.translate.page.PageBox
+import reikai.translate.page.PagePipeline
+import reikai.translate.page.PageRead
+import reikai.translate.page.PageRecord
+import reikai.translate.page.PageRegion
+import reikai.translate.page.RegionKind
+import reikai.translate.page.Seams
+import reikai.translate.page.StripTiles
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Mask
 import reikai.translate.page.image.Point
+import reikai.translate.page.image.Raster
+import reikai.translate.page.onPage
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -772,6 +783,66 @@ class PageEraseTest {
         result.drawn shouldBe emptyList()
     }
 
+    // Beside a caption whose sweep reaches it, over the whole of the page a draw is given, each way it comes to one
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["as read", "answered as a sign", "from its record", "in a tile", "on a seam's band"])
+    fun `an empty spot's pixels stay as they were wherever it is drawn`(from: String) {
+        val spot = { x: Int, y: Int -> x in 100 until 178 && y in 100 until 130 && (x / 4 + y / 4) % 2 == 0 }
+        val caption = { x: Int, y: Int -> x in 195 until 225 && y in 100 until 130 && (x / 4 + y / 4) % 2 == 0 }
+        val core = mask { x, y -> (x in 100 until 172 || x in 195 until 225) && y in 100 until 130 }
+        val gray = IntArray(width * height) {
+            if (spot(it % width, it / width) || caption(it % width, it / width)) 20 else 150
+        }
+        fun region(left: Int, right: Int, original: String, lettering: String) =
+            PageRegion(Box(left, 100, right, 130).onPage(width, height), original, lettering, letterBox = null)
+        val read = listOf(
+            region(100, 160, "口口口", "").copy(foundEmpty = true, drawing = from == "answered as a sign"),
+            region(195, 225, "こんにちは", "Hello"),
+        )
+        val regions = when (from) {
+            "from its record" ->
+                PageRecord.decode(PageRecord.encode(PageRead(read, core), width, height), width, height)!!.regions
+            "in a tile" -> StripTiles.split(Raster(width, height, IntArray(width * height) { -1 }), read, core)
+                .single().regions
+            "on a seam's band" -> read.map {
+                Seams.onBand(Seams.onPage(it, height, 115, 1600, above = true), height, 115, 1600, above = true)
+            }
+            else -> read
+        }
+
+        val erased = PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }.run(
+            regions.map {
+                val leftOut = PagePipeline.isLeftOut(it, RegionKind.entries.toSet(), emptyList(), width, height)
+                PagePipeline.eraseRegion(it, leftOut)
+            },
+        )
+
+        val filled = IntArray(gray.size) { if (erased.erase[it]) 255 else gray[it] }
+        fun box(
+            pixels: IntArray,
+        ) = (100 until 130).map { y -> pixels.toList().subList(y * width + 100, y * width + 178) }
+        box(filled) shouldBe box(gray)
+        count { x, y -> caption(x, y) && !erased.erase[y * width + x] } shouldBe 0
+        erased.letters.map { it.lettering } shouldBe listOf("Hello")
+        erased.drawn shouldBe emptyList()
+    }
+
+    // As drawn lettering it would take the bubble inside it along, whose English was paid for
+    @Test
+    fun `an answered line inside an empty spot read as a sign is still lettered`() {
+        val spot = PageRegion(PageBox(0.1f, 0.2f, 0.9f, 0.8f), "口口口", "", null, drawing = true, foundEmpty = true)
+        val gray = IntArray(width * height) { if (text(it % width, it / width)) 20 else 150 }
+
+        val erased = PageErase(gray, core, width, height, raw = true) { _, _ -> shape { _, _ -> false } }.run(
+            listOf(
+                PagePipeline.eraseRegion(spot, leftOut = true),
+                EraseRegion(Box(450, 440, 550, 560), "こんにちは", "Hello"),
+            ),
+        )
+
+        erased.letters.map { it.lettering } shouldBe listOf("Hello")
+    }
+
     // The model's box holds a second line apart from the caption's own, erased with it
     @Test
     fun `text left unread in a box twice as wide brings back nothing inside an answered one's`() {
@@ -787,6 +858,8 @@ class PageEraseTest {
         }
 
         erased(EraseRegion(Box(450, 237, 920, 500), "", "", leftOut = true, unread = true)) shouldBe erased()
+        val spot = PageRegion(PageBox(0.45f, 0.237f, 0.92f, 0.5f), "口口口", "", letterBox = null, foundEmpty = true)
+        erased(PagePipeline.eraseRegion(spot, leftOut = true)) shouldBe erased()
     }
 
     @Test
