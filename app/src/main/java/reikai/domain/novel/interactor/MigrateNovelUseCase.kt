@@ -202,7 +202,7 @@ class MigrateNovelUseCase(
                 viewerFlags = current.viewerFlags
                 if (NovelMigrationFlag.NOTES in flags && current.notes.isNotBlank()) notes = current.notes
             }
-            transactions.runThrowingOnRollback {
+            swapEffects.swapping(EntryId.Novel(target.id), transactions) {
                 // In the swap's transaction, so a failed swap takes the copied sheet back with it
                 if (NovelMigrationFlag.NOTES in flags) {
                     carryCharacterSheet.await(EntryId.Novel(current.id), EntryId.Novel(target.id))

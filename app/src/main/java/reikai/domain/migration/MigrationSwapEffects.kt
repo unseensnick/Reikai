@@ -4,6 +4,7 @@ import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
+import reikai.domain.db.Transactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.libraryMembershipChanged
 import reikai.domain.manga.MangaGroupCategories
@@ -11,11 +12,12 @@ import reikai.domain.manga.MangaMergeManager
 import reikai.domain.novel.NovelGroupCategories
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.track.source.SourceTrackerDispatcher
+import reikai.domain.translate.TranslationSwitch
 import tachiyomi.core.common.util.system.logcat
 
 /**
- * What both migrate engines do once their favourite swap has committed, outside its transaction so
- * none of it can roll the swap back: file the target's categories, move both entries' cover colours
+ * What both migrate engines do around their favourite swap ([swapping]) and, once it has committed,
+ * outside its transaction so none of it can roll the swap back ([afterSwap]): file the target's categories, move both entries' cover colours
  * to their new library state (a colour moves store only on a cover load otherwise, and a replaced
  * entry may never load again), tell the source's own tracker, and remove the old downloads if asked.
  * The swap already happened, so a Stop does not cut these short and a failed step is logged rather
@@ -29,6 +31,13 @@ class MigrationSwapEffects(
     private val novelMerge: NovelMergeManager,
     private val sourceTracker: SourceTrackerDispatcher,
 ) {
+
+    /**
+     * Runs [swap] as one transaction, then announces the translate switch it gave [to], which takes the source's reader
+     * flags whole: a chapter of [to] already being translated goes by it.
+     */
+    suspend fun swapping(to: EntryId, transactions: Transactions, swap: suspend () -> Unit) =
+        TranslationSwitch.writing(listOf(to)) { transactions.runThrowingOnRollback(swap) }
 
     /** [categoryIds] is what the category option carried, or null without it. */
     suspend fun afterSwap(

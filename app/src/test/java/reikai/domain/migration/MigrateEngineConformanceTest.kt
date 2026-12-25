@@ -13,6 +13,8 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.migration.usecases.MigrateMangaUseCase
@@ -76,6 +78,7 @@ import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.TranslationSwitch
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
@@ -222,6 +225,25 @@ class MigrateEngineConformanceTest {
         val target = engine.migrate(Setup(chapterFlags = 42L, viewerFlags = 7L), replace = false).targetSwap
 
         (target?.chapterFlags to target?.viewerFlags) shouldBe (42L to 7L)
+    }
+
+    // The target takes the source's translate switch, which a chapter of it being translated must hear of
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `the target's translate switch is announced once the swap lands, and never by one that failed`(
+        engine: MigrateEngine,
+    ) = runTest {
+        val announced = mutableListOf<EntryId?>()
+        val listening = launch(UnconfinedTestDispatcher(testScheduler)) {
+            TranslationSwitch.switched.collect { announced += it }
+        }
+
+        val _ = engine.migrate(Setup(swapFails = true), replace = true)
+        val afterFailing = announced.toList()
+        val _ = engine.migrate(Setup(), replace = true)
+        listening.cancel()
+
+        (afterFailing to announced) shouldBe (emptyList<EntryId?>() to listOf(engine.entryId(TARGET)))
     }
 
     @ParameterizedTest(name = "{0}")

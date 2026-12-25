@@ -25,8 +25,9 @@ class SetMangaViewerFlags(
 
     /** The series' own page-translation switch: on, off, or null to follow the manga default. */
     suspend fun awaitSetTranslation(id: Long, on: Boolean?) {
-        val _ = mangaRepository.setViewerFlags(id, TranslationSwitch.flagOf(on), TranslationSwitch.MASK)
-        TranslationSwitch.announce(EntryId.Manga(id))
+        val _ = TranslationSwitch.writing(listOf(EntryId.Manga(id))) {
+            mangaRepository.setViewerFlags(id, TranslationSwitch.flagOf(on), TranslationSwitch.MASK)
+        }
     }
     // RK <--
 }

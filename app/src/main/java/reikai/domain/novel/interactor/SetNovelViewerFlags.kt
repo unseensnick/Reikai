@@ -12,7 +12,8 @@ import reikai.domain.translate.TranslationSwitch
 /**
  * Per-novel reader viewer-flag writes, the novel twin of
  * [eu.kanade.domain.manga.interactor.SetMangaViewerFlags], pinned by ViewerOrientationConformanceTest.
- * Novels carry the orientation bits, their own rendering mode and their own reading mode ([NovelPageLayout]).
+ * Novels carry the orientation bits, their own rendering mode, their own reading mode ([NovelPageLayout]) and their
+ * own translate switch ([NovelTranslation]).
  * Each write is one masked update in the database rather than a read then a write, so two quick choices
  * on different fields cannot overwrite each other.
  */
@@ -32,8 +33,9 @@ class SetNovelViewerFlags(
 
     /** Translates this novel or not whatever the global switch says, or follows it again when [on] is null. */
     suspend fun awaitSetTranslation(id: Long, on: Boolean?) {
-        val _ = novelRepository.setViewerFlags(id, NovelTranslation.flagOf(on), NovelTranslation.MASK)
-        TranslationSwitch.announce(EntryId.Novel(id))
+        val _ = TranslationSwitch.writing(listOf(EntryId.Novel(id))) {
+            novelRepository.setViewerFlags(id, NovelTranslation.flagOf(on), NovelTranslation.MASK)
+        }
     }
 
     /** Keeps [layout] for this novel, or follows the reading-mode setting again when it is null. */

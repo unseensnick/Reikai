@@ -84,13 +84,12 @@ inline fun <E> E.withOwnerChapterFlags(members: Collection<E>, flagsOf: (E) -> L
 }
 
 /**
- * A ViewerFlagSettings subclass's write, either type: [update] writes the members' reader flags, then each member's
- * translate switch, which the flags carry, is announced as [series], or a chapter of it running would go on paying.
+ * A ViewerFlagSettings subclass's write, either type: [update] writes the members' whole reader flags, their translate
+ * switch among them, each member being a [series].
  */
 fun viewerFlagWrite(
     series: (Long) -> EntryId,
     update: suspend (ids: List<Long>, flags: Long) -> Unit,
 ): suspend (List<Long>, Long) -> Unit = { ids, flags ->
-    update(ids, flags)
-    ids.forEach { TranslationSwitch.announce(series(it)) }
+    TranslationSwitch.writing(ids.map(series)) { update(ids, flags) }
 }

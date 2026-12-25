@@ -44,10 +44,8 @@ class GatherGroupViewerFlags(
                         lastReadAt(historyRepository.getHistoryByMangaId(id).map { it.readAt }),
                     )
                 },
-                write = { id, flag, mask ->
-                    mangaRepository.setViewerFlags(id, flag, mask)
-                        .also { if (mask == TranslationSwitch.MASK) TranslationSwitch.announce(EntryId.Manga(id)) }
-                },
+                write = mangaRepository::setViewerFlags,
+                series = { EntryId.Manga(it) },
             )
             ContentType.NOVELS -> gather(
                 novelMergeManager,
@@ -63,10 +61,8 @@ class GatherGroupViewerFlags(
                         lastReadAt(novelHistoryRepository.getHistoryByNovelId(id).map { it.readAt }),
                     )
                 },
-                write = { id, flag, mask ->
-                    novelRepository.setViewerFlags(id, flag, mask)
-                        .also { if (mask == NovelTranslation.MASK) TranslationSwitch.announce(EntryId.Novel(id)) }
-                },
+                write = novelRepository::setViewerFlags,
+                series = { EntryId.Novel(it) },
             )
             ContentType.ALL -> error("A group belongs to one content type")
         }
@@ -77,11 +73,13 @@ class GatherGroupViewerFlags(
         masks: List<Long>,
         member: suspend (id: Long) -> GroupViewerFlags.Member,
         write: suspend (id: Long, flag: Long, mask: Long) -> Boolean,
+        series: (id: Long) -> EntryId,
     ) {
         mergeManager.libraryGroups().filter { it.size > 1 }.forEach { ids ->
             val group = GroupViewerFlags.of(ids.first(), ids)
             GroupViewerFlags.chosen(ids.map { member(it) }, masks).forEach { (mask, flag) ->
-                group.write { val _ = write(it, flag, mask) }
+                val switched = if (mask == TranslationSwitch.MASK) ids.map(series) else emptyList()
+                TranslationSwitch.writing(switched) { group.write { val _ = write(it, flag, mask) } }
             }
         }
     }
