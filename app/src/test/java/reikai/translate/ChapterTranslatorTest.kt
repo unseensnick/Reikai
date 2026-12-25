@@ -1475,6 +1475,67 @@ class ChapterTranslatorTest {
                 )
         }
 
+    private fun gaspSpec(vararg units: String) = spec(units.toList()).copy(from = "ja")
+
+    // Handed back as it was it read as a skipped line, so its chapter offered a paid Retry for no word at all
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a line of sound marks is answered by its punctuation, asking for the chapter's words alone`(type: StoredType) =
+        runTest {
+            engine.chargesPerUse = true
+            val spec = gaspSpec("「……っ！」", "行く").copy(chapter = chapter.copy(series = EntryId.of(type, 1)))
+
+            val result = translator().translate(spec, agreed())
+
+            result.shouldBeInstanceOf<Translated>().translations shouldBe
+                mapOf("「……っ！」" to "「……！」", "行く" to "EN 行く")
+            engine.requests shouldBe listOf(listOf("行く"))
+        }
+
+    @Test
+    fun `a paid answer in words to a line of sound marks is kept over its punctuation`() = runTest {
+        val spec = gaspSpec("「……っ！」")
+        cache.put(mapOf(ChapterTranslator.unitKey(spec, "「……っ！」") to "Ngh!"))
+
+        translator().translate(spec, always).translations shouldBe mapOf("「……っ！」" to "Ngh!")
+    }
+
+    // Its Translate again not done, a line it paid for before stays in sight
+    @ParameterizedTest(name = "the engine down {0}: {1}")
+    @CsvSource("true, Ngh!", "false, 「……！」")
+    fun `a paid answer to a line of sound marks is shown after Translate again until the chapter is whole`(
+        down: Boolean,
+        shown: String,
+    ) = runTest {
+        val spec = gaspSpec("「……っ！」", "行く")
+        cache.put(spec.units.associate { ChapterTranslator.unitKey(spec, it) to "Ngh!" })
+        val _ = storage.renew(listOf(chapter), "en") {}
+        engine.fail = down
+
+        val result = translator().translate(spec.stamped(storage.planStamp()), always)
+
+        result.shown["「……っ！」"] shouldBe shown
+    }
+
+    @Test
+    fun `a chapter is named for the backup alone where the main engine answered no more than sound marks`() = runTest {
+        engine.fail = true
+        val spec = gaspSpec("「……っ！」", "行く")
+            .let { it.copy(backup = it.copy(engine = backupEngine, engineKey = "backup")) }
+
+        translator().translate(spec, always).shouldBeInstanceOf<Translated>().engine shouldBe "Backup"
+    }
+
+    // A formatted run of marks inside a line whose tags broke goes with no request of its own
+    @Test
+    fun `a run of sound marks is not asked for beside its line`() = runTest {
+        engine.dropTags = true
+
+        val _ = translator().translate(gaspSpec("<b1>っ</b1>行く"), always)
+
+        engine.requests.flatten() shouldBe listOf("<b1>っ</b1>行く", "っ行く")
+    }
+
     // Retry would pay the main engine for the same runaway answer, which the backup's fault must not hide
     @ParameterizedTest(name = "main charges {0}, backup fails with {1}: {2}")
     @CsvSource(

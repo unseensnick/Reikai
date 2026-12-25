@@ -566,4 +566,11 @@ class TitleTranslatorTest {
             { identify(it) },
         )
     }
+
+    @Test
+    fun `a title of sound marks alone is shown as its punctuation, asking nothing`() = runTest {
+        translator.translate(listOf("っ！"), "ja", engine).translations shouldBe mapOf("っ！" to "！")
+
+        engine.requests shouldBe emptyList()
+    }
 }

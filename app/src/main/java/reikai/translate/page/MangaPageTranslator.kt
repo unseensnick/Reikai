@@ -46,6 +46,7 @@ import reikai.translate.PartResult
 import reikai.translate.Payees
 import reikai.translate.SeriesLanguage
 import reikai.translate.SeriesTranslationSettings
+import reikai.translate.SoundMarks
 import reikai.translate.SourceHold
 import reikai.translate.SpendGate
 import reikai.translate.Stopped
@@ -872,7 +873,7 @@ class MangaPageTranslator(
     // Whether [region]'s text was left unanswered even once more alone, so its page is not whole, unless its kind is left
     // as drawn; a kindless one's kind waits for the draw's bubbles, so it still counts
     private fun holdsBack(run: Plan.Run, region: PageRegion) =
-        (region.unread || (run.readsWhole && MissedText.unanswered(region, run.to))) &&
+        (region.unread || (run.readsWhole && MissedText.isLeftOut(region, run.to))) &&
             region.kind.let { it == null || it in run.kinds }
 
     /**
@@ -919,7 +920,7 @@ class MangaPageTranslator(
 
     // Whether [region] of [page] has its English: from the page's reader, or a record of it, else from the text engine
     private fun isAnswered(run: Plan.Run, region: PageRegion, page: Answered<MangaPart, PageRead>) = when {
-        run.readsWhole && MissedText.unanswered(region, run.to) -> false
+        run.readsWhole && MissedText.isLeftOut(region, run.to) -> false
         page.result is PartResult.Whole || page.read.recorded || (run.readsWhole && run.rewrite == null) -> true
         else -> !page.result.answers[sentOf(run, region)].isNullOrBlank()
     }
@@ -1321,9 +1322,13 @@ class MangaPageTranslator(
         return if (marked) picture.last().toInt() else 0
     }
 
-    // Each region in its answer, keyed by what was sent: the original read, or a cleaned page's lettering rewritten
+    // Each region in its answer, keyed by what was sent: the original read, or a cleaned page's lettering rewritten. One of
+    // sound marks its engine answered in no words is lettered as its punctuation
     private fun lettering(run: Plan.Run, regions: List<PageRegion>, answers: Map<String, String>) = regions.map {
-        answers[sentOf(run, it)]?.takeIf(String::isNotBlank)?.let { answer -> it.copy(lettering = answer) } ?: it
+        val lettering = answers[sentOf(run, it)]?.takeIf(String::isNotBlank) ?: it.lettering
+        val marks = SoundMarks.answerTo(it.original, run.to)
+            ?.takeIf { lettering.isBlank() || SoundMarks.answerTo(lettering, run.to) != null }
+        it.copy(lettering = marks ?: lettering)
     }
 
     private fun sentOf(run: Plan.Run, region: PageRegion) = if (run.readsWhole) region.lettering else region.original

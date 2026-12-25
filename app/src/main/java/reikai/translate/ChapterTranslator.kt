@@ -658,6 +658,9 @@ class ChapterTranslator(
 
         // The texts whose answer is [other]'s, for naming the engines that answered
         private val fromOther = mutableSetOf<String>()
+
+        // Lines of sound marks no engine answered, each read as its punctuation: never sent and never stored
+        private val marks = mutableSetOf<String>()
         val session = storage.session()
 
         // What the chapter held before Translate again, by text, shown where nothing answers it anew
@@ -724,6 +727,12 @@ class ChapterTranslator(
             }
             found += own + others
             fromOther += others.keys
+            texts.filterNot(::has).forEach { text ->
+                echoes.marksIn(text, spec.from, spec.to)?.let {
+                    found[text] = it
+                    marks += text
+                }
+            }
             // Given Translate again, what it held before is shown until each line is answered anew, never counted as answered
             // under the other engine's keys too, and under a key from before keys were made from what is sent
             val before = session.previous(byKey.keys + byOtherKey.keys + legacyKeys.keys, spec.chapter, spec.to)
@@ -758,12 +767,12 @@ class ChapterTranslator(
                     (answer == FALLBACK && plainCovered(text, found + answers))
             }
             add(usable)
-            return usable.filterKeys { it in texts }
+            return (found.filterKeys { it in marks } + usable).filterKeys { it in texts }
         }
 
         // One stored before echoes were caught reads as unanswered, so the line is asked again
         private suspend fun answers(stored: Map<String, String>, byKeyOf: Map<String, String>, sent: ChapterJobSpec) =
-            echoes.dropFrom(
+            echoes.usable(
                 stored.filterKeys { it in byKeyOf }.mapKeys { (key, _) -> byKeyOf.getValue(key) },
                 spec.from,
                 spec.to,
@@ -772,7 +781,7 @@ class ChapterTranslator(
 
         /** The engines whose answers make up the chapter, its own first, joined as the ask joins them. */
         fun answeredBy(): String {
-            val answered = spec.units.filter(::has)
+            val answered = spec.units.filter { has(it) && it !in marks }
             return listOfNotNull(
                 spec.engine.name.takeIf { answered.any { it !in fromOther } || answered.isEmpty() },
                 other?.engine?.name?.takeIf { answered.any { it in fromOther } },
@@ -816,8 +825,14 @@ class ChapterTranslator(
         fun byText(): Map<String, String> = found.toMap()
 
         /** The chapter short of whole, shown with what it held before Translate again where it has any ([previous]). */
-        fun original(reason: ChapterTranslationResult.Reason, error: TranslationResult.ErrorCode? = null) =
-            ChapterTranslationResult.Original(reason, byText(), error, previous = previous.filterKeys { it !in found })
+        fun original(
+            reason: ChapterTranslationResult.Reason,
+            error: TranslationResult.ErrorCode? = null,
+        ): ChapterTranslationResult.Original {
+            // A line of marks answered in words before was paid for, so those stay until the chapter is whole
+            val answered = found.filterKeys { it !in marks || it !in previous }
+            return ChapterTranslationResult.Original(reason, answered, error, previous - answered.keys)
+        }
     }
 
     private fun plainCovered(unit: String, found: Map<String, String>) =
@@ -934,7 +949,7 @@ class ChapterTranslator(
         private suspend fun usable(ask: Ask, text: String, answer: String): String? {
             val restored = spec.swapOf(ask.text).restore(answer, spacedTarget)
             if (!TranslationSegments.accepts(text, restored)) return null
-            return echoes.dropFrom(mapOf(text to restored), spec.from, spec.to, spec::sentAs)[text]
+            return echoes.usable(mapOf(text to restored), spec.from, spec.to, spec::sentAs)[text]
         }
 
         // Nothing once the chapter's translation is deleted: what it was sent is not stored. Carried away, the storage keeps

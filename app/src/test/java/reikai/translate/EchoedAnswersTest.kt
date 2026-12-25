@@ -68,8 +68,32 @@ class EchoedAnswersTest {
         answer: String,
         kept: Boolean,
     ) = runTest {
-        val left = EchoedAnswers { "de" }.dropFrom(mapOf(source to answer), "ko", "en") { sent }
+        val left = EchoedAnswers { "de" }.usable(mapOf(source to answer), "ko", "en") { sent }
 
         (source in left) shouldBe kept
+    }
+
+    // One stored or handed back in marks again (ッ for っ) is no answer in words, nor a line skipped
+    @ParameterizedTest(name = "{0} answered {1}, {2} into {3}: {4}")
+    @CsvSource(
+        delimiter = '|',
+        nullValues = ["none"],
+        value = [
+            "「……っ！」 | 「……っ！」 | ja | en | 「……！」",
+            "「……っ！」 | 「……ッ！」 | auto | en | 「……！」",
+            "「……っ！」 | Ngh! | ja | en | Ngh!",
+            "「……っ！」 | 「……っ！」 | ja | ja | 「……っ！」",
+            "ㅡㅡ | ㅡㅡ | ko | ko | ㅡㅡ",
+            "あっ！ | あっ！ | ja | en | none",
+        ],
+    )
+    fun `a line of sound marks handed back as marks counts as its punctuation`(
+        source: String,
+        answer: String,
+        from: String,
+        to: String,
+        usable: String?,
+    ) = runTest {
+        echoes.usable(mapOf(source to answer), from, to)[source] shouldBe usable
     }
 }

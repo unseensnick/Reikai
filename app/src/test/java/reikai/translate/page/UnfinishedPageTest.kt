@@ -1308,6 +1308,31 @@ class UnfinishedPageTest {
         (shownUnfinished to held()) shouldBe (emptyList<List<Byte>>() to null)
     }
 
+    // Read again alone it comes back as it is too, which is all there is to say of it
+    @Test
+    fun `a bubble of sound marks handed back is lettered as its punctuation, its page whole`() = runTest {
+        pageAnswer = pageAnswer.replace("あやゆよわ", "……っ！").replace("Two", "……っ！").replace("あいうえお", "かきくけこ")
+        cropAnswer = """{"original": "……っ！", "text": "……っ！", "translation": "……っ！"}"""
+
+        val result = run()
+
+        lettered shouldBe listOf(listOf("One", "……！"))
+        (result is PartResult.Whole) shouldBe true
+        isFinished() shouldBe true
+    }
+
+    @Test
+    fun `a bubble of sound marks handed back is lettered though its page is short of another`() = runTest {
+        pageAnswer = pageAnswer.replace("あいうえお", "……っ！").replace("One", "……っ！").replace("あやゆよわ", "かかかかか")
+            .replace("Two", "")
+        cropAnswer = """{"original": "……っ！", "text": "……っ！", "translation": "……っ！"}"""
+
+        val _ = run()
+
+        lettered shouldBe listOf(listOf("……！", ""))
+        isFinished() shouldBe false
+    }
+
     private companion object {
         const val LONG = "Far too long"
         const val WIDTH = 400
