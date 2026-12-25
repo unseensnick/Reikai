@@ -89,7 +89,7 @@ class ClaudeEngine(
             outputConfig = Effort(EFFORT),
         )
         val answer = call(engineJson.encodeToString(body))
-        return AiContract.answerOf(texts, cut = cutShort(answer)) { textOf(answer) }
+        return AiContract.answerOf(texts, request, cut = cutShort(answer)) { textOf(answer) }
     }
 
     override val boxes = BoxStyle.PIXELS

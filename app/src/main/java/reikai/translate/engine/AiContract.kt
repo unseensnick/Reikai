@@ -14,6 +14,7 @@ import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPrompt
 import reikai.translate.ChapterTranslationService
 import reikai.translate.ChapterTranslationService.Companion.sameLanguage
+import reikai.translate.SpeechMarks
 import reikai.translate.engine.NetworkTranslationEngine.Answer
 import reikai.translate.engine.TranslationResult.Broken
 import reikai.translate.engine.TranslationResult.ErrorCode
@@ -202,7 +203,8 @@ Also add "names" to the object: the proper names the strings contain (characters
     /**
      * [texts] as [CONTRACT] sends them, each under its id, so the answer names which one each translation is. Led by
      * what [request] asks, since a model given bare strings after a context it is not to translate can hand dialogue
-     * back as it was. In no key, as no wording around the texts is, or what is paid for would be asked again.
+     * back as it was. In no key, as no wording around the texts is, or what is paid for would be asked again; nor is
+     * a line of speech going without its marks ([SpeechMarks]), which [answerOf] puts back.
      */
     fun contractInput(texts: List<String>, request: TranslationRequest): String {
         val (from, to) = languageName(request.from) to languageName(request.to)
@@ -211,16 +213,22 @@ Also add "names" to the object: the proper names the strings contain (characters
         } else {
             "Translate each string from $from to $to:"
         }
-        return lead + "\n" + engineJson.encodeToString(texts.withIndex().associate { (i, text) -> idOf(i) to text })
+        return lead + "\n" +
+            engineJson.encodeToString(texts.withIndex().associate { (i, text) -> idOf(i) to SpeechMarks.bare(text) })
     }
 
     internal fun cutOff() = TranslationFailure(Broken.CUT_OFF.message, ErrorCode.CUT_OFF)
 
     private fun idOf(index: Int) = (index + 1).toString()
 
-    /** [contractAnswer] of [text], as cut off where a [cut] one gives nothing to keep. */
-    fun answerOf(sent: List<String>, cut: Boolean, text: () -> String): Answer = try {
-        contractAnswer(text(), sent, cut)
+    /**
+     * [contractAnswer] of [text] to the [texts] [contractInput] sent for [request], each given its marks; as cut off
+     * where a [cut] one gives nothing to keep.
+     */
+    fun answerOf(texts: List<String>, request: TranslationRequest, cut: Boolean, text: () -> String): Answer = try {
+        contractAnswer(text(), texts, cut) { answer, source ->
+            SpeechMarks.onto(answer, source, request.from, request.to)
+        }
     } catch (e: IllegalArgumentException) {
         throw if (cut) cutOff() else e
     }
@@ -231,16 +239,25 @@ Also add "names" to the object: the proper names the strings contain (characters
      * the names [learnedNames] keeps against [sent]. Each of [sent] is read by its id, null where the model left it
      * out, and a merge ([withoutMerges]) null from where it starts. An id never sent, or given twice, makes the answer
      * unreadable, since every id after it may be one off. A list is read by position only where it holds one per text.
+     * [mark] writes an answer as its text is marked, before lengths are compared: bare, short speech tells no merge.
      */
-    fun contractAnswer(answerText: String, sent: List<String>, cut: Boolean = false): Answer {
+    fun contractAnswer(
+        answerText: String,
+        sent: List<String>,
+        cut: Boolean = false,
+        mark: (answer: String, text: String) -> String = { answer, _ -> answer },
+    ): Answer {
+        val reply = answerText.replace(thinking, "")
         var broken: Broken? = null
         val answer = try {
             // A whole draft would read as the answer the cut kept from coming
             require(!cut) { Broken.CUT_OFF.message }
+            // Read leniently, a line of one word in curly quotes would pass for an item that is not text
+            require(!curlyLine.containsMatchIn(reply)) { Broken.MISQUOTED.message }
             answerObject(answerText, translationList)
         } catch (e: IllegalArgumentException) {
             broken = if (cut) Broken.CUT_OFF else Broken.MISQUOTED
-            salvaged(answerText.replace(thinking, "")) ?: throw e
+            salvaged(reply, sent.size) ?: if (cut) throw e else answerObject(answerText, translationList)
         }
         // A model may give the ids bare, without the object around them
         val translations = answer["translations"]
@@ -252,7 +269,7 @@ Also add "names" to the object: the proper names the strings contain (characters
                 require(given.all { it in ids }) { "The answer names a text that was not sent" }
                 // The parser keeps the last of a repeated key, so a repeat is read from the text it parsed, a draft
                 // in the model's thinking left out
-                val named = idKey.findAll(answerText.replace(thinking, "")).map { it.groupValues[1] }.toList()
+                val named = idKey.findAll(reply).map { it.groupValues[1] }.toList()
                 require(named.size == named.toSet().size) { "The answer gives one id twice" }
                 val read = ids.map { translations[it]?.stringOrNull() }
                 // An id only inside another's line, in quotes the model took for the string's own: both lost
@@ -264,9 +281,11 @@ Also add "names" to the object: the proper names the strings contain (characters
                 val lost = sent.indices.filter { i ->
                     swallowed[i].isNotEmpty() || (broken != null && read[i] == null && idOf(i) in said)
                 }
-                withoutMerges(read.mapIndexed { i, text -> text.takeUnless { i in lost } }, sent, lost)
+                val marked = read.mapIndexed { i, text -> text?.takeUnless { i in lost }?.let { mark(it, sent[i]) } }
+                withoutMerges(marked, sent, lost)
             }
-            is JsonArray -> translations.takeIf { it.size == sent.size }?.map { it.stringOrNull() }
+            is JsonArray -> translations.takeIf { it.size == sent.size }
+                ?.mapIndexed { i, item -> item.stringOrNull()?.let { mark(it, sent[i]) } }
             else -> null
         }
         requireNotNull(texts) { "No translations in the answer" }
@@ -274,12 +293,12 @@ Also add "names" to the object: the proper names the strings contain (characters
     }
 
     /**
-     * What an answer that is no JSON (a curly quote closing a line, a cut at the length cap) still gives whole, by id,
-     * so one broken line costs none of the others paid for; the broken ones null, so their ids are checked too. Null
-     * where no line is whole, or the text does not open with the object: a draft, or thinking never closed, may be
-     * what it holds. An id where none belongs is inside a line's words, so it and every one after it is not trusted.
+     * What an answer that is no JSON (a curly quote in place of a line's own, a cut at the length cap) still gives whole,
+     * by id, so one broken line costs none of the others paid for; the broken ones null, so their ids are checked too.
+     * Null where no line is whole, or the text does not open with the object: a draft, or thinking never closed, may
+     * be what it holds. An id where none belongs is inside a line's words, so it and all after it are not trusted.
      */
-    private fun salvaged(answerText: String): JsonObject? {
+    private fun salvaged(answerText: String, sent: Int): JsonObject? {
         val text = answerText.replace(fence, "").trim()
         val first = opening.matchAt(text, 0)?.let { it.range.last + 1 } ?: return null
         val given = idLike.findAll(text).toList()
@@ -288,9 +307,12 @@ Also add "names" to the object: the proper names the strings contain (characters
         require(ids.size == ids.toSet().size) { "The answer gives one id twice" }
         val placed = 1 + given.drop(1).takeWhile { it.groupValues[AFTER_A_LINE].isNotEmpty() }.size
         val lines = given.withIndex().associate { (i, id) ->
-            val straight = id.groupValues[OPENED] == "\"" && id.groupValues[CLOSED] == "\""
-            id.groupValues[NUMBER] to
-                (wholeString(text, id.range.last + 1).takeIf { straight && i < placed } ?: JsonNull)
+            val line = if (isStraight(id) && i < placed) {
+                wholeString(text, id.range.last + 1) ?: misquoted(text, given, i, sent)
+            } else {
+                null
+            }
+            id.groupValues[NUMBER] to (line ?: JsonNull)
         }
         return JsonObject(lines).takeIf { lines.values.any { it != JsonNull } }
     }
@@ -303,6 +325,54 @@ Also add "names" to the object: the proper names the strings contain (characters
         if (text.getOrNull(start) != '"' || end >= text.length || !lineEnd.matchesAt(text, end + 1)) return null
         return text.substring(start, end + 1).takeUnless { idLike.containsMatchIn(it) }?.let(::parsed)
     }
+
+    private fun isStraight(id: MatchResult) = id.groupValues[OPENED] == "\"" && id.groupValues[CLOSED] == "\""
+
+    /**
+     * The line of the id [at] in [given] where a curly quote stands for its JSON one: all between it and the next id, or
+     * the object's end. Only where the next is the number after it, or it is the last [sent], and the object goes on past
+     * its last line to its end, so an id a line quotes or one written wrong, a cut or a line left out gives no half or
+     * joined line; null too with a straight quote inside.
+     */
+    private fun misquoted(text: String, given: List<MatchResult>, at: Int, sent: Int): JsonElement? {
+        val objectEnd = curlyEnd.find(text, given.last().range.last + 1) ?: return null
+        val id = given[at]
+        val number = id.groupValues[NUMBER].toIntOrNull() ?: return null
+        val next = given.getOrNull(at + 1)
+        val end = if (next == null) {
+            objectEnd.range.first.takeIf { number == sent }
+        } else {
+            next.groups[AFTER_A_LINE]?.range?.first
+                ?.takeIf { isStraight(next) && next.groupValues[NUMBER].toIntOrNull() == number + 1 }
+        } ?: return null
+        val raw = text.substring(id.range.last + 1, end + 1)
+        if (raw.length < 2 || raw.first() !in "\"“" || raw.last() !in "\"”" ||
+            twoLines.containsMatchIn(raw)
+        ) {
+            return null
+        }
+        val straight = SpeechMarks.Ends(raw.first() == '"', raw.last() == '"')
+        val words = raw.substring(if (straight.opens) 1 else 0, raw.length - if (straight.closes) 1 else 0)
+        if (straightQuote.containsMatchIn(words)) return null
+        // At an end with no straight quote, a curly one that pairs with none in the line is the JSON one, as both of a pair
+        // round it all are with no straight one at either; any other is the line's own, the JSON one beside it left out
+        val curly = SpeechMarks.endsOf(words, '“', '”')
+        val own = curly.opens && curly.closes && (straight.opens || straight.closes)
+        val from = if (curly.opens && !straight.opens && !own) 1 else 0
+        val until = words.length - if (curly.closes && !straight.closes && !own) 1 else 0
+        return parsed("\"${words.substring(from, until)}\"")
+    }
+
+    // A line opened by a curly quote where its JSON one belongs, which no JSON holds outside a string
+    private val curlyLine = Regex("""(?<!\\)"\d+"\s*:\s*“""")
+
+    private val straightQuote = Regex("""(?<!\\)"""")
+
+    // Where one curly line ends and another starts, its id left out
+    private val twoLines = Regex("""”\s*,\s*“""")
+
+    // The last line's closing quote, the names or the end of the answer after it: less would let a brace inside pass
+    private val curlyEnd = Regex("""["”](?=\s*,?\s*(?:(?:\}\s*,\s*)?"names"\s*:|\}\s*\}\s*$))""")
 
     // The code fence around an answer
     private val fence = Regex("""^\s*```\w*|```\s*$""")
