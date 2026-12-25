@@ -317,22 +317,13 @@ class ChapterTranslationService(
         } else {
             rebuilt.html
         }
-        // Units are keyed by the engine that answered them, so a chapter shown partly translated was answered by these
-        val answeredBy = when (status) {
-            is TranslationStatus.Translated -> status.engine
-            is TranslationStatus.Polished -> status.engine
-            else -> listOfNotNull(plan.spec.engine.name, plan.spec.backup?.engine?.name).distinct()
-                .filter { it.isNotBlank() }
-                .joinToString(TranslationPlanning.BILLED_TOGETHER)
-                .ifEmpty { null }
-        }
         val mostlyIn = plan.spec.to.takeIf { rebuilt.isMostlyTranslated && !plan.rewrite }
         return Translation(
             NovelChapterContent(html, isPlainText = false),
             if (status is TranslationStatus.Original) status.copy(mostlyIn = mostlyIn, partly = true) else status,
             rebuilt.originals,
             title,
-            answeredBy = answeredBy,
+            answeredBy = result.engine?.ifEmpty { null },
             isRewrite = plan.rewrite,
         )
     }

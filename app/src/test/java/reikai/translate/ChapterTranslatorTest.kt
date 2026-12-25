@@ -1026,7 +1026,7 @@ class ChapterTranslatorTest {
 
         val result = translator().translate(spec(), TranslationCaller(Consent.KeptOnly) { true })
 
-        result shouldBe Original(Reason.NOT_ASKED, mapOf("가" to "A", "나" to "B"))
+        result shouldBe Original(Reason.NOT_ASKED, mapOf("가" to "A", "나" to "B"), engine = "Fake")
         engine.requests.shouldBeEmpty()
     }
 

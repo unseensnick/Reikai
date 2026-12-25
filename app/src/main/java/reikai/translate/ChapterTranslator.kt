@@ -367,8 +367,13 @@ sealed interface ChapterTranslationResult {
     /** What to show: [translations], and for a chapter given Translate again what it held before for the rest. */
     val shown: Map<String, String> get() = translations
 
-    /** [engine] is the one that answered: the spec's own, or its backup's after it failed. */
-    data class Translated(override val translations: Map<String, String>, val engine: String) :
+    /**
+     * Who answered what is [shown], joined as an ask joins them: the engine picked, its backup, or one picked before
+     * whose lines were kept. Null where none is known.
+     */
+    val engine: String?
+
+    data class Translated(override val translations: Map<String, String>, override val engine: String) :
         ChapterTranslationResult
 
     /** Shown as its original: what was found is carried, but the chapter is not answered whole. [error] is why the
@@ -381,6 +386,7 @@ sealed interface ChapterTranslationResult {
         val previous: Map<String, String> = emptyMap(),
         /** A fault of its other engine that [error] is named over, which it may carry on from with no tap. */
         val beside: TranslationResult.ErrorCode? = null,
+        override val engine: String? = null,
     ) : ChapterTranslationResult {
         override val shown: Map<String, String> get() = previous + translations
     }
@@ -493,6 +499,7 @@ class ChapterTranslator(
             error,
             previous = (both as? ChapterTranslationResult.Original)?.previous.orEmpty(),
             beside = listOfNotNull(result.error, short.error).firstOrNull { !it.isReply },
+            engine = both.engine,
         )
     }
 
@@ -680,6 +687,9 @@ class ChapterTranslator(
         // What the chapter held before Translate again, by text, shown where nothing answers it anew
         private var previous: Map<String, String> = emptyMap()
 
+        // Who gave each of [previous]
+        private var previousBy: Map<String, String> = emptyMap()
+
         /** Given Translate again, whether its file could not be read, so what it held before cannot be told. */
         var previousUnreadable = false
             private set
@@ -758,14 +768,18 @@ class ChapterTranslator(
             }
             // Given Translate again, what it held before is shown until each line is answered anew, never counted as answered
             // under the other engine's keys too, and under a key from before keys were made from what is sent
-            val before = session.previous(byKey.keys + byOtherKey.keys + legacyKeys.keys, spec.chapter, spec.to)
-            previousUnreadable = before == null
-            if (before == null) return
-            val now = before +
-                legacyKeys.mapNotNull { (old, key) -> before[old]?.takeIf { key !in before }?.let { key to it } }
-            val held = earlier(now, texts) { emptyMap() }.mapValues { it.value.first }
-            previous = (other?.let { answers(now, byOtherKey, it) }.orEmpty() + answers(now, byKey, spec) + held)
+            val old = session.previous(byKey.keys + byOtherKey.keys + legacyKeys.keys, spec.chapter, spec.to)
+            previousUnreadable = old == null
+            if (old == null) return
+            val now = old +
+                legacyKeys.mapNotNull { (legacy, key) -> old[legacy]?.takeIf { key !in old }?.let { key to it } }
+            val held = earlier(now, texts) { emptyMap() }
+            val before =
+                other?.let { answers(now, byOtherKey, it).mapValues { (_, answer) -> answer to it.engine.name } }
+                    .orEmpty() + answers(now, byKey, spec).mapValues { it.value to spec.engine.name } + held
+            previous = before.mapValues { it.value.first }
                 .filter { (text, answer) -> TranslationSegments.accepts(text, answer) }
+            previousBy = before.mapValues { it.value.second }
         }
 
         // Those of [texts] that [stored], or else [cached], answers by its note alone, each with its answer and who gave
@@ -834,14 +848,15 @@ class ChapterTranslator(
 
         /** The engines whose answers make up the chapter, its own first, joined as the ask joins them. */
         fun answeredBy(): String {
-            val answered = spec.units.filter { has(it) && it !in marks }
-            return listOfNotNull(
-                spec.engine.name.takeIf {
-                    answered.any { it !in fromOther && it !in fromEarlier } || answered.isEmpty()
-                },
-                other?.engine?.name?.takeIf { answered.any { it in fromOther } },
-            ).plus(answered.mapNotNull(fromEarlier::get)).distinct().joinToString(TranslationPlanning.BILLED_TOGETHER)
+            return credit(spec.units.filter { has(it) && it !in marks }.map(::answerer)).ifEmpty { spec.engine.name }
         }
+
+        private fun answerer(text: String) =
+            fromEarlier[text] ?: other?.engine?.name?.takeIf { text in fromOther } ?: spec.engine.name
+
+        private fun credit(names: Collection<String>) =
+            (listOfNotNull(spec.engine.name, other?.engine?.name).filter { it in names } + names)
+                .filter(String::isNotBlank).distinct().joinToString(TranslationPlanning.BILLED_TOGETHER)
 
         /** A unit answered whole, or through its fallback with every piece there. */
         fun has(unit: String): Boolean {
@@ -892,7 +907,9 @@ class ChapterTranslator(
                 answer == echoes.marksIn(text, spec.from, spec.to)
             }
             if (onlyMarks) return ChapterTranslationResult.Original(reason, emptyMap(), error)
-            return ChapterTranslationResult.Original(reason, answered, error, previous - answered.keys)
+            val left = previous - answered.keys
+            val by = credit((answered.keys - marks).map(::answerer) + left.keys.map(previousBy::getValue))
+            return ChapterTranslationResult.Original(reason, answered, error, left, engine = by.ifEmpty { null })
         }
     }
 

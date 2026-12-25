@@ -24,7 +24,7 @@ internal class TranslatedExport(private val withOriginals: Boolean) {
 
     /** Chapter [name] as [result] gives it, [stored] being its text as downloaded, for a book in [target]. */
     fun text(name: String, stored: String, result: NovelChapterTranslation.Translation, target: String): ExportText =
-        when (val taken = ExportedAs.of(result.status, shown = result.answeredBy != null)) {
+        when (val taken = ExportedAs.of(result.status, shown = result.isPartly)) {
             ExportedAs.TRANSLATION, ExportedAs.PARTLY -> {
                 if (taken == ExportedAs.PARTLY) partly++
                 when (val status = result.status) {

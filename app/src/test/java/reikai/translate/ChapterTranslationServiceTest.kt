@@ -54,6 +54,7 @@ import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.novel.content.NovelChapterContent
+import reikai.novel.export.TranslatedExport
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.TranslationStatus.Reason
 import reikai.translate.engine.EngineSelection
@@ -576,6 +577,57 @@ class ChapterTranslationServiceTest {
         whole.status shouldBe TranslationStatus.Translated("Engine", "ko", "en")
         (another.status as TranslationStatus.Original).reason shouldBe Reason.NO_ENGINE
         engine.requests.shouldBeEmpty()
+    }
+
+    // In the reader and in a book alike, whoever is picked now
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["another engine", "another engine without its key", "no engine"])
+    fun `lines an earlier engine translated are shown and credited to it in a chapter short of whole`(now: String) =
+        runTest {
+            folder.reads = true
+            val _ = translate()
+            val other = Engine(name = "Other", cacheKey = "10", id = 10L)
+            selected = other.takeIf { now == "another engine" }
+            picked = other.takeIf { now != "no engine" }
+
+            val partly = translate(html("<p>가</p><p>다</p>"), consent = Consent.KeptOnly)
+            val book = TranslatedExport(withOriginals = false)
+            val written = book.text("Chapter", "<p>stored</p>", partly, "en").html
+
+            (partly.status as TranslationStatus.Original).partly shouldBe true
+            partly.answeredBy shouldBe "Engine"
+            written shouldContain "EN 가"
+            (book.credits.translators to book.partly) shouldBe (listOf("Engine") to 1)
+        }
+
+    // Each line by who gave it: kept from before, or answered now
+    @Test
+    fun `a chapter two engines translated in part credits each`() = runTest {
+        folder.reads = true
+        val _ = translate(html("<p>가</p>"))
+        val other = Engine(name = "Other", cacheKey = "10", id = 10L)
+        selected = other
+        picked = other
+        val _ = translate(html("<p>가</p><p>다</p>"))
+
+        val partly = translate(html("<p>가</p><p>다</p><p>라</p>"), consent = Consent.KeptOnly)
+
+        partly.answeredBy shouldBe "Other + Engine"
+    }
+
+    @Test
+    fun `what a chapter held before Translate again is credited to who gave it`() = runTest {
+        folder.reads = true
+        val _ = translate()
+        val _ = service().renew(listOf(translatedChapter(novel, chapter)))
+        val other = Engine(name = "Other", cacheKey = "10", id = 10L)
+        selected = other
+        picked = other
+
+        val held = translate(consent = Consent.KeptOnly)
+
+        held.content.text shouldContain "EN 가"
+        held.answeredBy shouldBe "Engine"
     }
 
     // An engine that reads no prompt rewrites nothing, but the rewrite was paid for

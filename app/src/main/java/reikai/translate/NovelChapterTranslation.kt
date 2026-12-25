@@ -192,21 +192,24 @@ interface NovelChapterTranslation {
         /** The names respelled in a chapter already in the target language, for a copy of it kept elsewhere. */
         val names: List<GlossaryTerm> = emptyList(),
         /**
-         * The engines whose answers [content] shows, joined as a status names them; null for a chapter shown as it was
-         * written. Set on a chapter shown partly translated too, whose [status] is an [TranslationStatus.Original].
+         * The engines whose answers [content] shows, joined as a status names them, which may be ones picked before; null
+         * for a chapter shown as it was written, or where no name is known. [isPartly] tells whether any answer shows.
          */
         val answeredBy: String? = null,
         /** Whether [content] is rewritten in its own language, or partly so, rather than translated. */
         val isRewrite: Boolean = false,
     ) {
+        /** Whether [content] shows some of its lines translated, short of whole. */
+        val isPartly get() = (status as? TranslationStatus.Original)?.partly == true
+
         /**
          * This with each original above its translation, the reader's bilingual view and an export of both alike, marked
          * [originalClass]. Only a translation has any to show, a chapter partly translated its translated lines': a
          * rewrite is in the language it was written in, so its originals would repeat every paragraph.
          */
         fun withOriginals(originalClass: String? = null): Translation {
-            val partly = status is TranslationStatus.Original && answeredBy != null && !isRewrite
-            if ((status !is TranslationStatus.Translated && !partly) || content.isPlainText) return this
+            val shows = status is TranslationStatus.Translated || (isPartly && !isRewrite)
+            if (!shows || content.isPlainText) return this
             val text = TranslationSegments.withOriginals(content.text, originals, originalClass)
             return copy(content = content.copy(text = text))
         }

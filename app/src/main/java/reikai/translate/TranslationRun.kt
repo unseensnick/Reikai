@@ -125,6 +125,8 @@ sealed interface PartResult {
         val previous: Map<String, String> = emptyMap(),
         /** [ChapterTranslationResult.Original.beside]. */
         val beside: ErrorCode? = null,
+        /** [ChapterTranslationResult.engine]. */
+        val engine: String? = null,
     ) : PartResult
 
     /** [ofText] where a text engine failed the part though it was read, as asked for a page's shorter lines. */
@@ -138,7 +140,7 @@ sealed interface PartResult {
 /** A text job's result as one part's. */
 fun ChapterTranslationResult.toPart(): PartResult = when (this) {
     is ChapterTranslationResult.Translated -> PartResult.Whole(translations, engine)
-    is ChapterTranslationResult.Original -> PartResult.Partial(translations, reason, error, previous, beside)
+    is ChapterTranslationResult.Original -> PartResult.Partial(translations, reason, error, previous, beside, engine)
 }
 
 /**
@@ -153,13 +155,17 @@ fun chapterResultOf(
     charges: Boolean = false,
 ): ChapterTranslationResult {
     val answers = buildMap { parts.forEach { putAll(it.answers) } }
+    // Every engine that answered a part, once each, as a part answered by a backup names both
+    val engines = parts.mapNotNull {
+        when (it) {
+            is PartResult.Whole -> it.engine
+            is PartResult.Partial -> it.engine
+            is PartResult.Failed -> null
+        }
+    }.flatMap { it.split(TranslationPlanning.BILLED_TOGETHER) }
+        .filter(String::isNotEmpty).distinct().joinToString(TranslationPlanning.BILLED_TOGETHER)
     if (parts.size == expected && parts.all { it is PartResult.Whole }) {
-        // Every engine that answered a part, once each, as a part answered by a backup names both
-        val engines = parts.flatMap { (it as PartResult.Whole).engine.split(TranslationPlanning.BILLED_TOGETHER) }
-        return ChapterTranslationResult.Translated(
-            answers,
-            engines.filter(String::isNotEmpty).distinct().joinToString(TranslationPlanning.BILLED_TOGETHER),
-        )
+        return ChapterTranslationResult.Translated(answers, engines)
     }
     val reasons = parts.mapNotNullTo(HashSet()) { (it as? PartResult.Partial)?.reason }
     val reason = SHORTFALLS.firstOrNull { it in reasons } ?: Reason.ENGINE_FAILED
@@ -170,6 +176,7 @@ fun chapterResultOf(
         previous = buildMap {
             parts.forEach { putAll((it as? PartResult.Partial)?.previous.orEmpty()) }
         } - answers.keys,
+        engine = engines.ifEmpty { null },
     )
 }
 
