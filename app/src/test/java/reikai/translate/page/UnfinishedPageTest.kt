@@ -154,6 +154,9 @@ class UnfinishedPageTest {
     // What the crop cut off is answered with, a failure after !
     private var cutAnswer = "!NETWORK_ERROR"
     private var cropAnswer = """{"original": "かきくけこ", "text": "かきくけこ", "translation": "Better"}"""
+
+    // The text a reading the check doubts holds
+    private var doubted = "あ"
     private val lettered = mutableListOf<List<String>>()
     private var onAsk: suspend () -> Unit = {}
     private var pageAnswer = """{"boxes": [{"n": 1, "kind": "speech", "text": "あいうえお", "translation": "One"}, """ +
@@ -256,7 +259,7 @@ class UnfinishedPageTest {
         mockkObject(ReadingCheck.Companion)
         every { ReadingCheck.opened(any(), any()) } returns mockk {
             every { vote(any(), any(), any(), any(), any()) } returns
-                Vote({ if (it.startsWith("あ")) 1 else 0 })
+                Vote({ if (doubted in it) 1 else 0 })
         }
         mockkObject(LetterPainter.Companion)
         every { LetterPainter.bundled(any()) } returns LetterPainter(Typeface.DEFAULT)
@@ -1403,6 +1406,35 @@ class UnfinishedPageTest {
 
         lettered shouldBe listOf(listOf("One", "Ngh!"))
         asked shouldBe listOf("page", "again 2")
+    }
+
+    // Asked about, it would be paid for, and a fault there would leave a finished page unfinished
+    @Test
+    fun `a bubble of sound marks lettered in words kept for it is not checked`() = runTest {
+        val gasp = pageAnswer.replace("あいうえお", "かきくけこ").replace("あやゆよわ", "……っ！").replace("Two", "……っ！")
+        pageAnswer = pageAnswer.replace("あやゆよわ", "かかかかか").replace("Two", "")
+        cropAnswer = """{"text": "……っ！", "translation": "Ngh!"}"""
+        val _ = run()
+        cache.rows.values.remove(pageAnswer) shouldBe true
+        pageAnswer = gasp
+        doubted = "っ"
+        cutCrop = "again 3"
+
+        (run() is PartResult.Whole) shouldBe true
+
+        lettered shouldBe listOf(listOf("One", "Ngh!"))
+        asked shouldBe listOf("page")
+    }
+
+    @Test
+    fun `a bubble of sound marks its page's read lettered in words is checked`() = runTest {
+        pageAnswer = pageAnswer.replace("あいうえお", "かきくけこ").replace("あやゆよわ", "……っ！")
+        doubted = "っ"
+        online = true
+
+        val _ = run()
+
+        asked shouldBe listOf("page", "again 1")
     }
 
     // Drawn, the page would read as partly translated, in an export too

@@ -262,7 +262,9 @@ internal class PagePipeline(
                 marks.then { fill.run(tile.raster, it.erase, it.labels, it.wiped) }
             }
         }
-        val laid = filled.zip(erased).map { (raster, marks) -> raster.then { laidOut(it, marks.getOrThrow()) } }
+        val laid = filled.mapIndexed { i, raster ->
+            raster.then { laidOut(it, erased[i].getOrThrow(), tiles[i].regions) }
+        }
         val asking = laid.filterIndexed { i, _ -> shortens[i] }
         val shorterOf = shorter?.let { shorterLines(asking, it, held) }.orEmpty()
         val lettered = laid.mapIndexed { i, tile ->
@@ -303,17 +305,23 @@ internal class PagePipeline(
     }
 
     // A filled tile's lettering laid out, before any cramped line is asked to be shorter
-    private class Laid(val raster: Raster, val marks: Erased, val laid: Lettering.Laid) {
-        val cramped = Letters.crampedEnglish(marks.letters, laid.cramped)
+    private class Laid(
+        val raster: Raster,
+        val marks: Erased,
+        val laid: Lettering.Laid,
+        regions: List<PageRegion>,
+    ) {
+        val cramped = Letters.crampedEnglish(marks.letters, laid.cramped, regions)
     }
 
-    private fun laidOut(raster: Raster, marks: Erased) = Laid(
+    private fun laidOut(raster: Raster, marks: Erased, regions: List<PageRegion>) = Laid(
         raster,
         marks,
         Lettering(
             painter,
             captionPainter,
         ).laid(marks.letters, marks.labels, marks.drawings, raster.gray(), raster.width, raster.height),
+        regions,
     )
 
     // Each cramped line's shorter English, asked once for the batch with the phone let go while the request is out

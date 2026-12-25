@@ -146,6 +146,7 @@ Work list, one group a commit, in this order:
   - [x] **A gasp answered in words before can show as its punctuation.** On an unfinished manga page, an answer in words that an earlier single-bubble read gave a gasp is no longer looked up, since `PageReader` asks nothing for such a bubble; it stays stored, but what was paid for is hidden. Traced, not run. Look for a kept answer first (`Consent.KeptOnly` asks no engine), and read the marks as punctuation only where there is none.
   - On the A22, build of `ea5e0e9c2b`: chapter 248, left unfinished by its gasp, opens as translated whole with no request; the EPUB export's options wrap; its ask reads "Export 2 translated chapters?", charged only for text with no saved translation, and Cancel sent nothing; Translate again's ask keeps its own words.
   - On the same build, Test Pages KO translated again with its first answer cut off, "Charges per use" on: page 2 finished, the queue listed the chapter as failed, opening it sent nothing and offered Translate, and that tap sent 3 requests, all for page 1. The failed row then went, and two older rows of other chapters stayed.
+  - [ ] **A free image reader's cut-off page is ranked as one paid for.** `chapterResultOf` and `MangaReaderPages.paidCutOff` ask whether any engine of the plan charges, so with a free reader and a text engine that charges, a cut-off page read is named before a network fault beside it, though Retry pays nothing for that read. Only the order of two reasons is wrong: the words name no charge, and such a plan is never tried again unasked. A result would have to say which engine failed it, the text engine or the reader, from the page through the run to both places, and a text cut-off on a free engine beside a reader that charges is the same fault the other way.
   - [x] **A cut-off page read is called unreadable.** The same check's row read "the engine's answer couldn't be read", not "cut off at its length limit": `ImageAnswers.of` turns a `CUT_OFF` failure into null like any unreadable answer, and `PageReader.unreadable` (thrown by `read` and `readNumbered`) and the repeat of a question answered in this run say `BAD_ANSWER`. So the rank that names a paid cut-off first never sees one from a page read. Keep the code the question failed with and throw that. A wrong reason only; what is asked and charged is right.
   - [x] **A failed queue row outlives the chapter it is about.** A chapter that failed in the queue and is then finished by Retry in the reader stays listed as "Couldn't translate", counted in Settings too; only the queue clears it (`TranslationQueue`, `QueueState.Failed`). Its own Retry sends 0 requests and removes it. Drop a failed entry once its chapter is recorded whole, for both types.
   - [x] **The EPUB export dialog squeezes "Original and translated"** into a chip four lines tall with its words broken, since the three chips share one `Row` (`NovelExportDialog.kt`); the row should wrap (`FlowRow`), as should the chapters row for longer languages.
@@ -176,7 +177,17 @@ Work list, one group a commit, in this order:
   | `TranslationRun.fatalOf`, the text engine already stopped under the tap | would end the run at that page, so it counts a text answer's cut-off alone (`PartResult.Failed.ofText`) |
   | `SecondReadings` | neither ends a page's questions; a first cut-off there still leaves the page partly blank, as before |
 
-  *Words.* A bubble of marks the page's read left unanswered is looked up under the question `PageReader.reread` would ask (`keptAboutImage`), and takes an accepted answer; with none it keeps its marks, lettered as their punctuation. Over the art it is asked as before.
+  *Words.* A bubble of marks the page's read left unanswered is looked up under the question `PageReader.reread` would ask (`keptAboutImage`). It keeps its own original and takes the English alone, so nothing that reads the original later asks anything new. Over the art it is asked as before.
+
+  | Kept for the bubble's question | Lettered |
+  |---|---|
+  | words (`Ngh!`), whatever original they came with | the words |
+  | marks alone (`...!`) | the punctuation, or the page would count it as English |
+  | one character of a script the page has none of (`응` on a Japanese page) | the punctuation, as an asked reply is refused (`isForeignMark`) |
+  | no text, or nothing | the punctuation |
+  | anything, where the page's own read gave words | the page's words |
+
+  A region lettered so says it (`PageRegion.keptWords`): Check page readings leaves it out, and a cramped one is never sent to be shortened, on a redraw from the page's record either. The mark is left out of a record where false, so records and their keys are as they were. A gasp the page's own read lettered is checked and shortened as any region.
 
   **Design for the wave of marks, failed rows, the export dialog, the cut-off and chapter names.**
 

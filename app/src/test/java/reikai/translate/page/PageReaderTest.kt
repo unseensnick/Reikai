@@ -1104,11 +1104,19 @@ class PageReaderTest {
         engine.readAgain shouldBe 1
     }
 
-    // The same box kept as no text, as where an earlier page read answered it blank, says nothing of these marks
-    @ParameterizedTest(name = "page {0}, kept {1}: {2}")
-    @CsvSource("……っ！, '', ……っ！", "Eep!, Ngh!, Eep!")
-    fun `a bubble of sound marks keeps its page's answer over one kept for its box that is no better`(
+    // The same box kept as no text, as where an earlier page read answered it blank, says nothing of these marks, nor
+    // does a reply of marks alone or one read in a script the page has none of
+    @ParameterizedTest(name = "page {0}, kept {1} as {2}: {3}")
+    @CsvSource(
+        "……っ！, '', '', ……っ！",
+        "……っ！, ……っ！, ...!, ……っ！",
+        "……っ！, 응, Yes, ……っ！",
+        "……っ！, えっ！, Eh!, Eh!",
+        "Eep!, ……っ！, Ngh!, Eep!",
+    )
+    fun `a bubble of sound marks takes only words kept for its box, where its page's read gave none`(
         answered: String,
+        heard: String,
         kept: String,
         lettering: String,
     ) = runTest {
@@ -1116,7 +1124,7 @@ class PageReaderTest {
         val page = Engine(BoxStyle.XY_1000, """{"boxes": [{"n": 1, "text": "……っ！", "translation": "$answered"}]}""")
         val engine = object : ImageQuestions by page.questions() {
             override suspend fun <T : Any> keptAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? =
-                read("""{"text": "${if (kept.isEmpty()) "" else "……っ！"}", "translation": "$kept"}""")
+                read("""{"text": "$heard", "translation": "$kept"}""")
         }
 
         val read = read(engine, PageMode.RAW, blocks = listOf(TextBlock(mark, listOf(mark), mark)))

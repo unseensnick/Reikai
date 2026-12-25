@@ -18,6 +18,8 @@ class PageRecordTest {
             whole = true,
         ),
         PageRegion(PageBox(0.5f, 0.5f, 0.9f, 0.7f), "", "THUD", letterBox = null, kind = RegionKind.SFX),
+        // Asked no shorter line where the page is drawn again from its record either
+        PageRegion(PageBox(0.5f, 0.1f, 0.9f, 0.2f), "っ！", "Ngh!", letterBox = null, keptWords = true),
     )
 
     // Marked at both ends and in a run across a row's end, so every run boundary is read back

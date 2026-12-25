@@ -61,6 +61,11 @@ data class PageRegion(
      * of a kind left as drawn, asked once that kind is lettered.
      */
     val unread: Boolean = false,
+    /**
+     * Its [lettering] is words an earlier read alone gave its sound marks, taken from what is kept: nothing more is
+     * asked about it, neither a check of its reading nor a shorter line.
+     */
+    val keptWords: Boolean = false,
 )
 
 /**
@@ -388,19 +393,24 @@ class PageReader(
             val found = source?.found == true
             // Answered as no text, or as a stroke over the art: nothing but text of its own makes it any
             val noise = if (blank) !found else source?.onArt == true && isMark(region)
-            val alone = when {
-                asked -> reread(page, region, 2 * pageGlyph, target, noise)
-                marks && unanswered(region) -> keptAlone(page, region, 2 * pageGlyph, target)
-                else -> null
-            }
-            val own = if (alone?.settled == true) alone.region else region
+
             // A bubble of long vowel marks (ーー!) is lettering drawn in the original still, so it keeps its English
             // and is erased under it; handed back as it was, the erase leaves it as drawn
-            val kept = own?.takeUnless {
-                (noise && MissedText.unanswered(it, to)) || (asked && isForeignMark(it.original, pageScripts)) ||
-                    (it.original.isBlank() && it.lettering.isBlank()) ||
-                    (written && !MissedText.isLettering(it.original) && !(untranscribed && soundUntranscribed(it)))
+            fun isNoText(own: PageRegion, readAlone: Boolean) =
+                (noise && MissedText.unanswered(own, to)) ||
+                    (readAlone && isForeignMark(own.original, pageScripts)) ||
+                    (own.original.isBlank() && own.lettering.isBlank()) ||
+                    (written && !MissedText.isLettering(own.original) && !(untranscribed && soundUntranscribed(own)))
+            val alone = if (asked) reread(page, region, 2 * pageGlyph, target, noise) else null
+            val words = if (marks && unanswered(region)) keptWords(page, region, 2 * pageGlyph, target) else null
+            val own = when {
+                alone?.settled == true -> alone.region
+                // Its original stays the page's, or what reads it later could ask about it again
+                words != null && !isNoText(words, readAlone = true) ->
+                    region.copy(lettering = words.lettering, keptWords = true)
+                else -> region
             }
+            val kept = own?.takeUnless { isNoText(it, asked) }
             // Asked and unsettled, a block found to hold text, by the page read or its own, keeps its place unanswered,
             // or its text would go unseen
             val unread = region.copy(original = alone?.heard.orEmpty(), unread = true)
@@ -1041,10 +1051,10 @@ class PageReader(
         } ?: Reread(region, settled = false, madeOut = false, heard)
     }
 
-    /** What a [reread] of [region] kept before answered it, null where none did: nothing is asked. */
-    private suspend fun keptAlone(page: PageImage, region: PageRegion, margin: Int, target: String): Reread? =
+    /** [region] as a [reread] of it kept before answered it in words, null where none did: nothing is asked. */
+    private suspend fun keptWords(page: PageImage, region: PageRegion, margin: Int, target: String): PageRegion? =
         second.keptAboutImage(cropOf(page, region, margin).jpeg, missedPrompt(target, region.original)) { reply ->
-            RegionReply.of(reply, to)?.accepted?.let { Reread(region.answeredBy(it)) }
+            RegionReply.of(reply, to)?.accepted?.takeIf { it.translation.any(Char::isLetter) }?.let(region::answeredBy)
         }
 
     /**
