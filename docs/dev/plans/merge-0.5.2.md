@@ -1,6 +1,6 @@
 # Merge 0.5.2 into 0.6.0
 
-Status: stage 1 is merged into the local `feat/0.6.0`. Stage 2 is merged into it too (`0edec83635`), with the full suite and lint run on the result; its record per finding is at the end. One question is left for the owner, under "the tracker rule's design". The plan below was written from git objects only (`feat/0.6.0` at `3cec9af378`, `origin/main` at `8d961eaf06`, merge base `4c0361327a`).
+Status: stage 1 is merged into the local `feat/0.6.0`. Stage 2 is merged into it too (`0edec83635`), with the full suite and lint run on the result; its record per finding is at the end. The tracker rule and the two older tracker bugs beside it are merged too (`949133d504`); no question is left for the owner. The plan below was written from git objects only (`feat/0.6.0` at `3cec9af378`, `origin/main` at `8d961eaf06`, merge base `4c0361327a`).
 
 ## What holds and what changes from the original brief
 
