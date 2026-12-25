@@ -4,6 +4,8 @@ package reikai.presentation.reader
 
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.mockk.every
+import io.mockk.mockkObject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -186,6 +188,25 @@ class NovelReaderTranslationTest {
             advanceUntilIdle()
 
             listOf(agreed, stopped, again, model.chaptersLeft.first()) shouldBe listOf(5, 0, 10, 0)
+        }
+    }
+
+    // The manga reader's is in MangaReaderTranslationSwitchTest
+    @Test
+    fun `Translate says where its number could not be saved`() = runTest {
+        NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            harness.translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+            val novel = harness.novel(harness.source("src"))
+            val model = harness.open(novel, harness.chapter(novel, 1.0).id)
+            advanceUntilIdle()
+            mockkObject(harness.translationTaps)
+            every { harness.translationTaps.askAhead(any(), any(), any(), any()) } returns false
+            var lost = 0
+
+            model.translate(checkNotNull(model.translateAsk(false)), more = 5) { lost++ }
+            advanceUntilIdle()
+
+            lost shouldBe 1
         }
     }
 

@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -93,6 +94,33 @@ class MangaReaderTranslationSwitchTest {
             }
 
             left shouldBe ((5 to 5) to 0)
+        }
+    }
+
+    // The novel reader's is in NovelReaderTranslationTest
+    @Test
+    fun `Translate switches its series on, and says where its number could not be saved`() = runTest {
+        MangaReaderViewModelHarness.create().use { harness ->
+            val manga = harness.manga(1L, source = 100L, title = "Series")
+            harness.chapter(11L, manga, 1.0)
+            val payees = Payees("Claude")
+            val translator = mockk<MangaPageTranslator>(relaxed = true) {
+                coEvery { plan(any(), any(), any()) } returns MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+                every { payees() } returns payees
+            }
+            mockkObject(harness.translationTaps)
+            every { harness.translationTaps.askAhead(any(), any(), any(), any()) } returns false
+            var lost = 0
+
+            val own = harness.open(manga, 11L, pageTranslator = translator) { model, _ ->
+                harness.settle(model) {
+                    val ask = TranslateAsk(11L, Billing("Claude", payees), switchedOn = true)
+                    model.translatePages(ask, more = 5) { lost++ }
+                }
+                model.ownPageTranslation.first()
+            }
+
+            (own to lost) shouldBe (true to 1)
         }
     }
 
