@@ -2,6 +2,7 @@ package reikai.translate
 
 import android.icu.util.LocaleData
 import android.icu.util.ULocale
+import android.os.Build
 import reikai.translate.ChapterTranslationService.Companion.sameLanguage
 import reikai.translate.engine.TagMarkup
 
@@ -60,12 +61,19 @@ object SpeechMarks {
         }
         if (said.words.isBlank()) return said.bare
         if (said.bare == sent.bare && EchoedAnswers.mayEcho(said.bare, to)) return source
-        val marks = if (sameLanguage(from, to)) null else LocaleData.getInstance(ULocale.forLanguageTag(to))
-        val open = marks?.getDelimiter(LocaleData.QUOTATION_START) ?: sent.open
-        val close = marks?.getDelimiter(LocaleData.QUOTATION_END) ?: sent.close
+        val (open, close) = if (sameLanguage(from, to)) sent.open to sent.close else marksOf(to)
         return said.lead + open.takeIf { sent.open.isNotEmpty() }.orEmpty() + said.words +
             close.takeIf { sent.close.isNotEmpty() }.orEmpty() + said.trail
     }
+
+    // Android 8 keeps its locale data to itself, so there every language takes the curly pair
+    private fun marksOf(language: String): Pair<String, String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val data = LocaleData.getInstance(ULocale.forLanguageTag(language))
+            data.getDelimiter(LocaleData.QUOTATION_START) to data.getDelimiter(LocaleData.QUOTATION_END)
+        } else {
+            "“" to "”"
+        }
 
     private fun spoken(text: String) = Line.of(text) { core ->
         PROVOKING.map { endsOf(core, it[0], it[1]) }.firstOrNull { it.whole }

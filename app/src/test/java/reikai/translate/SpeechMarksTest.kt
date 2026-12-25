@@ -1,6 +1,7 @@
 package reikai.translate
 
 import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 
@@ -59,6 +60,12 @@ class SpeechMarksTest {
         to: String,
     ) {
         SpeechMarks.onto(answer, line, "auto", to) shouldBe line
+    }
+
+    // Outside Robolectric the Android version reads as 0
+    @Test
+    fun `on an Android with no locale data to ask, an answer takes the curly pair`() {
+        SpeechMarks.onto("Ja.", "「はい」", "ja", "de") shouldBe "“Ja.”"
     }
 
     // Marks round nothing would pass for an answer
