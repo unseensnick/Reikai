@@ -159,10 +159,10 @@ class Components(
 /** Pixel operations over [Mask]s, each worked on the box round the mask's set pixels and its kernel's reach. */
 object MaskOps {
 
-    /** [mask] grown by a [kw] by [kh] rectangle, centred as OpenCV centres an even kernel. */
-    fun dilate(mask: Mask, kw: Int, kh: Int = kw): Mask {
-        val win = mask.extent()?.grown(maxOf(kw, kh), within = mask.page) ?: return mask.none()
-        return Mask(mask.width, mask.height, win, dilateWhole(mask.crop(win), win.width, win.height, kw, kh))
+    /** [mask] grown by a [k] by [k] square, centred as OpenCV centres an even kernel. */
+    fun dilate(mask: Mask, k: Int): Mask {
+        val win = mask.extent()?.grown(k, within = mask.page) ?: return mask.none()
+        return Mask(mask.width, mask.height, win, dilateWhole(mask.crop(win), win.width, win.height, k, k))
     }
 
     internal fun dilateWhole(mask: BooleanArray, width: Int, height: Int, kw: Int, kh: Int): BooleanArray {

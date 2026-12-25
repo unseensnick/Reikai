@@ -5,7 +5,9 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.runs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -62,6 +64,65 @@ class MangaPageTranslatorTest {
     private val engine = mockk<TranslationEngine>(relaxed = true)
 
     private var hasEngine = true
+
+    private var specTerms = emptyList<GlossaryTerm>()
+    private var specBackup: ChapterJobSpec? = null
+
+    // A page in "en" is a scanlation cleaned, its English rewritten by the text engine. None of these moves the key a
+    // whole-page reader's kept page is found by
+    @ParameterizedTest(name = "{0}, a page in {2} read by {1}: starts over {3}")
+    @CsvSource(
+        "a name corrected, phone, ja, true",
+        "a name corrected, engine, ja, true",
+        "a name corrected, engine, en, true",
+        "a name learned, engine, ja, false",
+        "the prompt in use, engine, ja, false",
+        "Check page readings turned off, engine, ja, false",
+        "the text backup, phone, ja, true",
+        "the text backup, engine, ja, false",
+        "the text backup, engine, en, true",
+    )
+    fun `which change starts a running manga chapter over`(
+        change: String,
+        reader: String,
+        language: String,
+        over: Boolean,
+    ) =
+        runTest {
+            suspend fun run(prompt: String, checks: PageReaderSetup.Checks) = planned(
+                true,
+                true,
+                true,
+                language,
+                reader,
+                improve = TranslationPrompt.FIX,
+                prompt = prompt,
+                checks = checks,
+            ) as MangaPageTranslator.Plan.Run
+            every { engine.takesPrompt } returns true
+            val taro = GlossaryTerm("TARO", "Taro")
+            specTerms = listOf(taro)
+            val before = run("text", PageReaderSetup.Checks.ON)
+            when (change) {
+                "a name corrected" -> specTerms = listOf(GlossaryTerm("TARO", "Tarou"))
+                "a name learned" -> specTerms = listOf(taro, GlossaryTerm("JIRO", "Jiro", learned = true))
+                "the text backup" -> specBackup = ChapterJobSpec(
+                    TranslatedChapter(EntryId.Manga(1), 3, "2", "/m", "C", "/c"),
+                    emptyList(),
+                    engine,
+                    "backup",
+                    "ja",
+                    "en",
+                )
+            }
+            val now = run(
+                if (change == "the prompt in use") "edited" else "text",
+                if ("Check" in change) PageReaderSetup.Checks.OFF else PageReaderSetup.Checks.ON,
+            )
+
+            (now.standingKey != before.standingKey) shouldBe over
+            if (reader == "engine" && language == "ja") now.decision shouldBe before.decision
+        }
 
     // The epochs the series' answers were keyed under before keys were made from what is sent
     private var oldEpochs = SeriesEpochs()
@@ -273,6 +334,21 @@ class MangaPageTranslatorTest {
             byteArrayOf(1),
         ) shouldBe
             PageWrite.KEPT
+    }
+
+    // The run it is made for goes on drawing until it is told its plan changed
+    @Test
+    fun `a plan made only to see whether a run's stands leaves that run's pages kept`() = runTest {
+        val planned = mutableListOf<String>()
+        val storage = mockk<TranslationStorage>(relaxed = true) {
+            every { planPages(any(), any(), capture(planned), any()) } just runs
+        }
+        val run = planned(true, true, null, "ja", "phone", storage = storage) as MangaPageTranslator.Plan.Run
+
+        val now = planned(true, true, null, "ja", "phone", storage = storage, eraseGrow = 2.0, recorded = false)
+
+        planned shouldBe listOf(run.decision)
+        ((now as MangaPageTranslator.Plan.Run).runKey == run.runKey) shouldBe false
     }
 
     // A whole-page reader is told the user's own prompt, its placeholders filled, but nothing for the built-in one left
@@ -542,6 +618,7 @@ class MangaPageTranslatorTest {
         manga: Manga = Manga.create().copy(id = 1, source = 2, title = "T"),
         fonts: Triple<String, String, String> = Triple("", "", ""),
         fontsGone: Boolean = false,
+        recorded: Boolean = true,
     ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
             every { global() } returns
@@ -574,6 +651,8 @@ class MangaPageTranslatorTest {
                     arg(5),
                     prompt = prompt,
                     legacyEpoch = legacy,
+                    terms = specTerms,
+                    backup = specBackup,
                 )
             }
         }
@@ -598,7 +677,7 @@ class MangaPageTranslatorTest {
             PaidRequests(),
         )
         val switched = manga.copy(viewerFlags = TranslationSwitch.flagOf(own))
-        return translator.plan(switched, Chapter.create().copy(id = 3, name = "C", url = "/c"), keptOnly)
+        return translator.plan(switched, Chapter.create().copy(id = 3, name = "C", url = "/c"), keptOnly, recorded)
     }
 
     private val vision = mockk<TranslationEngine>(relaxed = true, moreInterfaces = arrayOf(ReadsImages::class)) {

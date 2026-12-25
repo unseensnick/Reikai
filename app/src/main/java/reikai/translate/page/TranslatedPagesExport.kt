@@ -69,7 +69,8 @@ class TranslatedPagesExport(
         // after a draw change; with the page models away, as the reader would not draw, only what was kept is read
         val ran = run?.let {
             val draws = withIOContext { translator.modelsReady() }
-            deviceRuns.run(it, chapter, manga, TranslationCaller(Consent.KeptOnly, wanted), draws) ?: return null
+            deviceRuns.run(it, chapter, manga, TranslationCaller(Consent.KeptOnly, wanted = wanted), draws)
+                ?: return null
         }
         val loader = devicePages.open(chapter, manga) ?: return null
         try {

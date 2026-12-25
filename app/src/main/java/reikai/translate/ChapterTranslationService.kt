@@ -97,7 +97,7 @@ class ChapterTranslationService(
      * Every change that may alter how a chapter is planned, with the series it reaches, which the open readers and
      * the queue's wake plan again for: a setting that decides answers, a series' own included, and three that decide
      * none (a model landing or failing, the page models moving on, an engine starting or stopping to charge). Those
-     * three move no [settingsVersion], which would restart every chapter the queue is running. A chapter recorded
+     * three move no [settingsVersion], which has the queue plan every chapter it is running again. A chapter recorded
      * translated whole comes too ([Replan.Finished]), for a reader showing it short of that.
      */
     override val replans: Flow<Replan> = merge(
@@ -265,7 +265,10 @@ class ChapterTranslationService(
     override suspend fun setImproveEnglish(chapter: NovelChapter, scope: ImproveEnglish.Scope, on: Boolean?) =
         setImproveEnglish(EntryId.Novel(chapter.novelId), scope, on)
 
-    /** Counts [replans] that reach [series]' chapters, for the queue's chunks; another series' own change does not. */
+    /**
+     * Counts [replans] that reach [series]' chapters, on which the queue checks a running one's plan; another series' own
+     * change does not.
+     */
     fun settingsVersion(series: EntryId): Long = globalVersion.get() + (seriesVersions[series] ?: 0L) +
         (if (series is EntryId.Manga) mangaVersion.get() else 0L)
 
@@ -296,7 +299,8 @@ class ChapterTranslationService(
             }
             is Planned.Job -> planned
         }
-        val result = run(plan, TranslationCaller(if (plan.unready != null) Consent.KeptOnly else consent, wanted))
+        val agreed = if (plan.unready != null) Consent.KeptOnly else consent
+        val result = run(plan, TranslationCaller(agreed, wanted = wanted))
         val ended = TranslationPlanning.statusOf(result, plan.spec.from, plan.spec.to, plan.rewrite)
         // Asked nothing, a chapter short of whole says what its engine waits on, not that nobody asked
         val unasked = (ended as? TranslationStatus.Original)?.reason == TranslationStatus.Reason.NOT_ASKED
@@ -310,7 +314,8 @@ class ChapterTranslationService(
             }
         }
         val rebuilt = plan.segments.rebuild(result.shown + plan.asWritten.associateWith { it }, plan.spec.to)
-        val title = shownName(result, TranslationSegments.lineOf(chapter.name))
+        val name = TranslationSegments.lineOf(chapter.name)
+        val title = ChapterNameTranslation.shown(name, result.translations[name])
         // A rewrite is still text in the reading language, so the names set for such text apply to it as shown
         val html = if (plan.rewrite) {
             GlossarySwap.respellHtml(rebuilt.html, shownNames(chapter), TranslationSegments.isSpaced(to))
@@ -360,9 +365,6 @@ class ChapterTranslationService(
 
     /** Whether [plan]'s chapter is recorded translated whole. */
     suspend fun isFinished(plan: Planned.Job) = storage.isFinished(plan.spec)
-
-    private fun shownName(result: ChapterTranslationResult, name: String) =
-        result.translations[name]?.takeIf { it.isNotBlank() && it != name }
 
     /** What translating [chapter] would join, or why it is not translated. */
     sealed interface Planned {
@@ -557,9 +559,9 @@ fun translatedChapter(novel: Novel, chapter: NovelChapter) =
     TranslatedSeries.novel(novel.id, novel.source, novel.url).chapter(chapter.id, chapter.name, chapter.url)
 
 // Check readings' models landing writes no setting, so on and waiting for them compare alike: otherwise the next
-// unrelated write would read as a page setting changing and restart every manga chapter the queue is running. Find text
-// decides no key, only pages read later, so it restarts nothing: a chapter stopped and run again would ask a reader of
-// the phone's crops anew for pages answered but not yet kept, as its new crops miss the answers paid for
+// unrelated write would read as a page setting changing and plan every open manga chapter again. Find text decides no key,
+// only pages read later, so it plans nothing again: a chapter run again would ask a reader of the phone's crops anew for
+// pages answered but not yet kept, as its new crops miss the answers paid for
 private fun TranslationPlanning.MangaGlobal.settingsOnly(): TranslationPlanning.MangaGlobal {
     val own = copy(findText = TextDetector.THRESHOLD)
     val engine = own.reader as? PageReaderSetup.Engine ?: return own

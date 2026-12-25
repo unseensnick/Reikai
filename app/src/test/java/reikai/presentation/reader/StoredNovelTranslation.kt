@@ -88,7 +88,7 @@ class StoredNovelTranslation(scope: CoroutineScope, private val counted: Counted
         planning?.await()
         val run = runs.run(
             NovelSubject(RunPlan(spec, inReadingLanguage = true, namesApart = false, key = "plan${chapter.id}")),
-            TranslationCaller(consent, wanted),
+            TranslationCaller(consent, wanted = wanted),
         )
         val result = chapterResultOf(run.parts.values, expected = 1)
         val status = TranslationPlanning.statusOf(result, "ko", "en", rewrite = false)

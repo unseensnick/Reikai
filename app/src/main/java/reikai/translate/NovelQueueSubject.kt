@@ -6,15 +6,18 @@ import dev.zacsweers.metro.SingleIn
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.manga.groupFlags
+import reikai.domain.merge.GroupChapterFlags
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.downloadedChapterIds
 import reikai.domain.novel.interactor.GetNextNovelChapter
+import reikai.domain.novel.interactor.NovelGroupChapters
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.ownersOf
 import reikai.domain.translate.TranslationPreferences
+import reikai.novel.content.NovelChapterContent
 import reikai.novel.download.NovelDownloadCache
 import reikai.translate.engine.EngineRole
 
@@ -37,7 +40,10 @@ class NovelQueueSubject(
 
     override val roles = EngineRole.TEXT_WITH_BACKUP
 
-    override suspend fun plan(entry: QueueEntry): QueuePlan {
+    override suspend fun plan(entry: QueueEntry): QueuePlan = plan(entry, ready = null)
+
+    // [ready] the chapter a run already prepared, with its text, which is not read again to see whether its plan stands
+    private suspend fun plan(entry: QueueEntry, ready: Pair<Long, NovelChapterContent>?): QueuePlan {
         val row = chapters.getById(entry.chapterId) ?: return QueuePlan.Gone
         // Before its text is prepared, which may fetch it from its source
         val owner = novels.getById(row.novelId) ?: return QueuePlan.Gone
@@ -51,9 +57,12 @@ class NovelQueueSubject(
         if (!service.hasEngine && service.unfinished(listOf(translatedChapter(novel, chapter))).isNotEmpty()) {
             return QueuePlan.Skipped(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         }
-        return when (val planned = service.plan(chapter, prepared.of(chapter))) {
+        val content = ready?.takeIf { it.first == chapter.id }?.second ?: prepared.of(chapter)
+        return when (val planned = service.plan(chapter, content)) {
             is ChapterTranslationService.Planned.Job -> QueuePlan.Run(
                 roles,
+                standingKey(planned.subject.plan.key, planned.spec.backup),
+                { (plan(entry, chapter.id to content) as? QueuePlan.Run)?.takeIf { it.unready == null }?.key },
                 { service.isFinished(planned) },
                 planned.unready,
             ) { caller ->
@@ -81,9 +90,8 @@ class NovelQueueSubject(
         val onDisk = mutableSetOf<Long>()
         seriesIds.forEach { id ->
             val group = groupChapters.groupChapters(id)
-            val owners = novels.ownersOf(group.pooledChapters)
             shown += group.chapters
-            onDisk += group.groupFlags { downloads.downloadedChapterIds(it, owners) }.downloadedIds
+            onDisk += onDevice(group).downloadedIds
         }
         return shown.partition { it.id in onDisk }
             .let { (on, off) -> Split(on.map { it.toPicked() }, off.map { it.toPicked() }) }
@@ -92,11 +100,16 @@ class NovelQueueSubject(
     override suspend fun allChapters(seriesIds: Collection<Long>) =
         chapters.getByNovelIds(seriesIds.toList()).values.flatten().map { it.toPicked() }
 
+    // What a merged series has on the device, each chapter probed under its own member
+    private suspend fun onDevice(group: NovelGroupChapters): GroupChapterFlags<NovelChapter> {
+        val owners = novels.ownersOf(group.pooledChapters)
+        return group.groupFlags { downloads.downloadedChapterIds(it, owners) }
+    }
+
     override suspend fun translatedAs(picked: List<PickedChapter>): List<PickedChapter> {
         val copies = picked.map { it.seriesId }.distinct().flatMap { id ->
             val group = groupChapters.groupChapters(id)
-            val owners = novels.ownersOf(group.pooledChapters)
-            val flags = group.groupFlags { downloads.downloadedChapterIds(it, owners) }
+            val flags = onDevice(group)
             val ids = picked.mapTo(HashSet()) { it.id }
             group.pooledChapters.filter { it.id in ids }
                 .mapNotNull { row -> flags.copyOnDisk(row)?.let { row.id to it.toPicked() } }

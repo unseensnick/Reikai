@@ -1,7 +1,6 @@
 package reikai.translate.page.model
 
 private const val MODELS_1 = "models-1"
-private const val MODELS_2 = "models-2"
 private const val MODELS_3 = "models-3"
 private const val MODELS_4 = "models-4"
 private const val MODELS_5 = "models-5"

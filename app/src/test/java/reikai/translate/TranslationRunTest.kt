@@ -382,6 +382,52 @@ class TranslationRunTest {
         (chapter.chapterId in folder.finished) shouldBe finished
     }
 
+    private var changed = false
+
+    // As the queue's: it finds out whether its plan still stands only as it is waited on
+    private fun checking(tap: Tap?): TranslationCaller {
+        var over = false
+        return TranslationCaller(
+            Consent.Agreed(tap) { Payees(Spending.payee(engine)) },
+            held = { if (changed) over = true },
+        ) { !over }
+    }
+
+    // The change lands while the last text request is out
+    @Test
+    fun `a chapter's name is not asked and paid for once its plan stopped standing`() = runTest {
+        engine.chargesPerUse = true
+        engine.onRequest = { changed = true }
+
+        val _ = runs().run(Subject(listOf("a"), namesApart = true), checking(Tap()))
+
+        engine.requests shouldBe listOf(listOf("a-1", "a-2"))
+    }
+
+    // Without a tap the run keeps the caller as it came, with one it adds what was spent before
+    @ParameterizedTest(name = "under a tap {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a novel's next chunk is not sent once its plan stopped standing`(tapped: Boolean) = runTest {
+        engine.onRequest = { changed = true }
+        val novel = TranslatedChapter(EntryId.Novel(1), 10, "src", "/n", "1", "/c1")
+
+        val _ = runs().run(Subject(listOf("a"), novel, chunkSize = 1), checking(Tap().takeIf { tapped }))
+
+        engine.requests shouldBe listOf(listOf("a-1"))
+    }
+
+    // A page's read asks its engine under the run's own gate, before any text job
+    @ParameterizedTest(name = "under a tap {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a manga's page is not read once its plan stopped standing`(tapped: Boolean) = runTest {
+        changed = true
+        val subject = Subject(listOf("a"))
+
+        val _ = runs().run(subject, checking(Tap().takeIf { tapped }))
+
+        subject.reads shouldBe emptyList()
+    }
+
     // The name is its job's only line, so a job counted whole without it never reached the backup
     @Test
     fun `a name the main engine leaves blank is filled by the backup`() = runTest {

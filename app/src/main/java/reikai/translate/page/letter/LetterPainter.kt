@@ -11,7 +11,7 @@ import android.graphics.Typeface
 /**
  * Measures and draws the lettering in one typeface, by Android's own text engine, so the widths the layout fits to are
  * the widths drawn. Black lettering, a caption on art outlined in white under it; on a dark ground white, outlined in
- * black. Holds one [Paint], so it is used from one thread at a time.
+ * black. Holds its [Paint]s, so it is used from one thread at a time.
  */
 class LetterPainter(typeface: Typeface) : Measure {
 

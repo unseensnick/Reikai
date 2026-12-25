@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
@@ -17,6 +18,7 @@ import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.renderStoredStitch
 import reikai.domain.novel.NovelPageLayout
+import reikai.domain.translate.TranslationSwitch
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 import tachiyomi.domain.manga.model.Manga
@@ -42,6 +44,10 @@ class ReaderViewerFlagsConformanceTest {
         /** Opens a chapter of the owner, turns the rotation while the sibling's write is slow, and leaves the
          *  reader at once: what each source stores. */
         suspend fun rotationStoredAfterClose(scope: TestScope): List<Long?>
+
+        /** Opens a chapter of the owner and taps Translate then Show original while the sibling's first write is
+         *  slow: the switch each source stores, then the one the reader shows. */
+        suspend fun switchAfterTwoQuickTaps(scope: TestScope): List<Boolean?>
     }
 
     @BeforeEach
@@ -76,6 +82,12 @@ class ReaderViewerFlagsConformanceTest {
         probe.rotationStoredAfterClose(this) shouldBe listOf(CHANGED, CHANGED)
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `the later of two quick translate taps is stored on every source and shown`(probe: Probe) = runTest {
+        probe.switchAfterTwoQuickTaps(this) shouldBe listOf(false, false, false)
+    }
+
     companion object {
         @JvmStatic
         fun probes() = listOf(MangaProbe(), NovelProbe())
@@ -84,6 +96,9 @@ class ReaderViewerFlagsConformanceTest {
         val SIBLING = ReaderOrientation.LANDSCAPE.flagValue.toLong()
         val CHANGED = ReaderOrientation.REVERSE_PORTRAIT.flagValue.toLong()
         private val MASK = ReaderOrientation.MASK.toLong()
+
+        // Past the slow write a reader flag write may take, so every tap's write has landed
+        private const val ALL_WRITES_LANDED_MS = 2_000L
 
         /** [read] once it answers [expected], or once the readers' writes have had all the virtual time they need. */
         suspend fun settlesAt(expected: Long, read: suspend () -> Long): Long {
@@ -124,6 +139,19 @@ class ReaderViewerFlagsConformanceTest {
                 model.setMangaOrientationType(ReaderOrientation.REVERSE_PORTRAIT)
             }
             listOf(OWNER_ID, SIBLING_ID).map { id -> settlesAt(CHANGED) { storedRotation(id) } }
+        }
+
+        override suspend fun switchAfterTwoQuickTaps(scope: TestScope): List<Boolean?> = withGroup { owner, group ->
+            harness.open(owner, chapterId = 11L, group = group, slowFlagWrite = { id, flag ->
+                id == SIBLING_ID && flag == TranslationSwitch.flagOf(true)
+            }) { model, _ ->
+                model.setPageTranslation(true)
+                model.setPageTranslation(false)
+                delay(ALL_WRITES_LANDED_MS)
+                listOf(OWNER_ID, SIBLING_ID).map { id ->
+                    TranslationSwitch.ofFlags(harness.storedManga(id).viewerFlags)
+                } + TranslationSwitch.ofFlags(model.state.value.manga?.viewerFlags ?: 0L)
+            }
         }
 
         private lateinit var harness: MangaReaderViewModelHarness
@@ -222,6 +250,21 @@ class ReaderViewerFlagsConformanceTest {
                 model.setOrientation(CHANGED.toInt())
                 harness.leave()
                 listOf(owner, sibling).map { id -> settlesAt(CHANGED) { harness.viewerFlagsOf(id) and MASK } }
+            }
+
+        override suspend fun switchAfterTwoQuickTaps(scope: TestScope): List<Boolean?> =
+            NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->
+                val (owner, sibling) = group(harness)
+                harness.slowFlagWrite = { id, flag -> id == sibling && flag == TranslationSwitch.flagOf(true) }
+                val model = harness.open(owner, harness.chapter(owner, 1.0).id)
+                scope.advanceUntilIdle()
+
+                model.setTranslation(true)
+                model.setTranslation(false)
+                scope.advanceTimeBy(ALL_WRITES_LANDED_MS)
+                scope.advanceUntilIdle()
+                listOf(owner, sibling).map { id -> TranslationSwitch.ofFlags(harness.viewerFlagsOf(id)) } +
+                    model.ownTranslation.value
             }
 
         /** The owner and the sibling, grouped with the owner first; [ownerLayout] is the owner's reading mode. */

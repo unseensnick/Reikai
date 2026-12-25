@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.entry.EntryId
+import reikai.domain.entry.idsOf
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.library.StoredType
@@ -151,7 +152,7 @@ class MangaLibraryAdapter(
 
     // Each verb takes the neutral selection and hands the model only the raw ids of its own content
     // type, so a mixed selection never reaches a provider that cannot act on it.
-    private fun Set<EntryId>.ownIds() = filterIsInstance<EntryId.Manga>().map { it.rawId }
+    private fun Set<EntryId>.ownIds() = idsOf(StoredType.MANGA)
 
     override fun markReadSelection(entries: Set<EntryId>, read: Boolean) {
         model.markReadSelection(entries.ownIds(), read)

@@ -233,7 +233,7 @@ class MigrateMangaUseCase(
             // between them, so a batch the user cancelled could commit the swap and never reach the
             // rewrite: the source ended up out of the library but still in the group, feeding
             // chapters into it while invisible there and unreachable to unmerge.
-            transactions.runThrowingOnRollback {
+            swapEffects.swapping(EntryId.Manga(target.id), transactions) {
                 // In the swap's transaction, so a failed swap takes the copied sheet back with it
                 if (MigrationFlag.NOTES in flags) {
                     carryCharacterSheet.await(EntryId.Manga(current.id), EntryId.Manga(target.id))

@@ -40,8 +40,17 @@ object TranslationSwitch {
     val switched: Flow<EntryId?> = written
 
     /**
-     * Called by every writer of the switch's bits, both types: the viewer-flag interactors, a merged group's gather and
-     * hand-over, and Settings' reset (null). It stops a chapter of the series running in the queue or a reader.
+     * Runs [write], which may write [series]' switch bits and says whether it landed, then announces each if it did.
+     * Every writer of the bits, either type, goes through here or [writingEverySeries], or a chapter of the series
+     * running in the queue or a reader goes on under the old switch. A write in a transaction is wrapped with it, so it
+     * is announced committed.
      */
-    suspend fun announce(series: EntryId?) = written.emit(series)
+    suspend fun writing(series: Collection<EntryId>, write: suspend () -> Boolean): Boolean =
+        write().also { landed -> if (landed) series.forEach { written.emit(it) } }
+
+    /**
+     * As [writing], for a [write] that reaches every series. Announced even where it says it failed, since one type's
+     * series may have been written before the other's failed.
+     */
+    suspend fun writingEverySeries(write: suspend () -> Boolean): Boolean = write().also { written.emit(null) }
 }

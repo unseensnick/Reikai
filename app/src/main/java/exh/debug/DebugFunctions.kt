@@ -25,6 +25,7 @@ import mihon.core.migration.Migrator
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import reikai.data.novel.update.NovelUpdateWorker
 import reikai.domain.debug.DebugDatabaseRepository
+import reikai.domain.translate.TranslationSwitch
 import reikai.presentation.browse.MangaLibraryAdder
 import tachiyomi.domain.manga.interactor.GetExhFavoriteMangaWithMetadata
 import tachiyomi.domain.manga.interactor.GetFavorites
@@ -184,7 +185,8 @@ class DebugFunctions(
 
     suspend fun fixReaderViewerBackupBug() = debugDatabase.resetBrokenReaderFlags()
 
-    suspend fun resetReaderViewerForAllManga() = mangaRepository.resetViewerFlags()
+    suspend fun resetReaderViewerForAllManga() =
+        TranslationSwitch.writingEverySeries { mangaRepository.resetViewerFlags() }
 
     @OptIn(ExperimentalSerializationApi::class)
     fun exportProtobufScheme() = ProtoBufSchemaGenerator.generateSchemaText(Backup.serializer().descriptor)

@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
@@ -69,6 +70,37 @@ class LibraryTranslationTest {
 
         LibraryTranslation(StoredType.MANGA, actions, this) { it }.offered(setOf(EntryId.Manga(1L))) shouldBe
             (TranslateCounts(1, 1) to paid)
+    }
+
+    @ParameterizedTest(name = "{0}, all {1}")
+    @CsvSource("MANGA, false", "MANGA, true", "NOVELS, false", "NOVELS, true")
+    fun `Translate queues its own type's chapters, all or the downloaded, agreed to what the dialog named`(
+        type: StoredType,
+        all: Boolean,
+    ) = runTest {
+        val on = PickedChapter(1, 1, 0, "1", "/1")
+        val off = PickedChapter(2, 1, 1, "2", "/2")
+        val asked = mutableListOf<List<Any?>>()
+        val actions = mockk<TranslationActions> {
+            coEvery { chapters(type, listOf(1L)) } returns Split(listOf(on), listOf(off))
+            coEvery { translate(any(), any(), any(), any(), any()) } answers {
+                asked += listOf(firstArg(), secondArg(), thirdArg(), arg<Any?>(3))
+                secondArg<List<PickedChapter>>().size
+            }
+        }
+        val translation = LibraryTranslation(type, actions, this) { ids -> ids + 9L }
+        val other = StoredType.entries.first { it != type }
+        val queued = mutableListOf<Int?>()
+
+        translation.translate(setOf(EntryId.of(type, 1L), EntryId.of(other, 2L)), all, Payees("Claude")) {
+            queued += it
+        }
+        advanceUntilIdle()
+
+        // Every member of the merged series, since they share the switch this turns on
+        asked shouldBe
+            listOf(listOf(type, if (all) listOf(on, off) else listOf(on), listOf(1L, 9L), Payees("Claude").joined))
+        queued shouldBe listOf(if (all) 2 else 1)
     }
 
     // Neither may be left unsaid, nor thrown at the app scope, which crashes a debug build

@@ -42,7 +42,8 @@ class PageModelInputTest {
             if (line || it == 14 * 16 + 14) 0.9f else 0f
         }
 
-        TextDetector.lines(TextDetector.core(prob, 16, 16, 32, 32), 32, 32) shouldBe listOf(Box(4, 4, 20, 12))
+        TextDetector.lines(TextDetector.core(prob, 16, 16, 32, 32, TextDetector.THRESHOLD), 32, 32) shouldBe
+            listOf(Box(4, 4, 20, 12))
     }
 
     @Test

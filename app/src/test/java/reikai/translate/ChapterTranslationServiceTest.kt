@@ -1588,6 +1588,10 @@ class ChapterTranslationServiceTest {
 
         private fun novelChapter(id: Long) = TranslatedSeries.novel(id, "src", "/n").chapter(id, "C", "/c")
 
+        private val novelRows = mockk<NovelRepository> {
+            coEvery { setViewerFlags(any(), any(), any()) } returns true
+        }
+
         private fun ended(id: Long) = Replan.Ended(setOf(ChapterKey(StoredType.NOVELS, id)))
 
         @JvmStatic
@@ -1603,14 +1607,16 @@ class ChapterTranslationServiceTest {
                 glossary.put(StoredType.MANGA, 1, term)
             },
             Change("the novel's own switch", 1, novel1) {
-                SetNovelViewerFlags(mockk(relaxed = true)).awaitSetTranslation(1, false)
+                SetNovelViewerFlags(novelRows).awaitSetTranslation(1, false)
             },
             Change("another novel's own switch", 0, novel2) {
-                SetNovelViewerFlags(mockk(relaxed = true)).awaitSetTranslation(2, false)
+                SetNovelViewerFlags(novelRows).awaitSetTranslation(2, false)
             },
             // Manga's switch announces as a novel's does, or its running chapter would go on paying
             Change("a manga's own switch", 0, setOf(Replan.Series(EntryId.Manga(1)))) {
-                SetMangaViewerFlags(mockk(relaxed = true)).awaitSetTranslation(1, false)
+                SetMangaViewerFlags(
+                    mockk { coEvery { setViewerFlags(any(), any(), any()) } returns true },
+                ).awaitSetTranslation(1, false)
             },
             Change("the selected engine's model", 1, all) {
                 setEngineKey("9:other")

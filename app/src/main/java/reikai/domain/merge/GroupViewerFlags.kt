@@ -1,7 +1,7 @@
 package reikai.domain.merge
 
 /**
- * A series' reader flags (reading mode, page layout, rendering mode, rotation) as both readers keep them.
+ * A series' reader flags (reading mode, page layout, rendering mode, rotation, translate switch) as both readers keep them.
  * Read from [ownerId], the settings owner [GroupChapterSettings] reads through, and written to every
  * member, so a reorder that moves the owner keeps them. Never simply the opened entry: a merged series
  * opens through whichever member owns the chapter, so flags kept there were lost on the next launch.

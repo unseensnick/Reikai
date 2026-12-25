@@ -177,8 +177,7 @@ internal class MangaSubject(
         text = run.text,
         inReadingLanguage = run.mode == PageMode.OVERLAID,
         namesApart = true,
-        // The chapter too, so a page two chapters share is still each one's own; not the backup ([RunPlan.key])
-        key = "${run.chapter.key}|${run.decision}",
+        key = run.runKey,
         engine = run.engine,
         reader = run.reader,
     )

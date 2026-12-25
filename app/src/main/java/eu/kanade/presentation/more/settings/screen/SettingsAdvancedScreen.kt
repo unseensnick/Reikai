@@ -372,8 +372,11 @@ data object SettingsAdvancedScreen : SearchableSettings {
                     subtitle = stringResource(MR.strings.pref_reset_viewer_flags_summary),
                     onClick = {
                         scope.launch {
-                            val success = context.appGraph.resetEntryViewerFlags.await() // RK: both content types
-                            TranslationSwitch.announce(null) // RK: translation's switch too
+                            // RK --> both content types, and translation's switch with them
+                            val success = TranslationSwitch.writingEverySeries {
+                                context.appGraph.resetEntryViewerFlags.await()
+                            }
+                            // RK <--
                             val message = if (success) {
                                 MR.strings.pref_reset_viewer_flags_success
                             } else {

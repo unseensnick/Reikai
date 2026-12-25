@@ -128,7 +128,8 @@ sealed interface RunEnd {
  * The background queue: chapters to translate ahead of reading, which pre-translation on download and the Translate
  * actions fill, and nothing interactive waits on (an opened chapter joins its chapter's job directly). Each chapter is
  * one [QueueEntry], planned through its type's [QueueSubject] under the settings current when it starts; a setting
- * changed mid-chapter stops the old job at its next chunk and starts the new one. Enqueueing never unpauses and never
+ * changed mid-chapter holds its next request while it is planned again, and only one that decides other answers
+ * ([QueuePlan.Run.key]) stops the old job and starts the new one. Enqueueing never unpauses and never
  * starts a paused queue; [run] is the foreground job's body and returns once no entry is runnable and none is running.
  */
 class TranslationQueue(
@@ -144,7 +145,7 @@ class TranslationQueue(
     private val payees: (Set<EngineRole>) -> Payees?,
     /** Translation's switch; off holds every queued chapter, of every type. */
     private val isOn: () -> Boolean,
-    /** Counts every change to a setting that decides a series' answers; a running chapter compares it per chunk. */
+    /** Counts every change to a setting that may decide a series' answers; a running chapter then checks its plan. */
     private val settingsVersion: (EntryId) -> Long,
     /** How many chapters [run] translates at once, read each time it takes one. */
     private val parallel: () -> Int,
@@ -478,7 +479,9 @@ class TranslationQueue(
         // An entry no tap agreed to pay for still runs on a free engine
         val free = Tap()
         while (true) {
+            // Read before it is planned, so a change landing as it plans is checked once it runs
             val settings = settingsVersion(entry.series)
+            var standing: Standing? = null
             val planned = taps.now()
             val finishes = lock.withLock { wholes[entry.key] }
             var roles = emptySet<EngineRole>()
@@ -515,10 +518,14 @@ class TranslationQueue(
                                 tap.unstored || taps.isOverSince(entry.key, planned)
                             }
                         }
-                        val caller = TranslationCaller(agreed) {
-                            !isPausedFor(tap) && isWanted(entry) && settingsVersion(entry.series) == settings
+                        val stands = Standing(entry.series, plan, settings).also { standing = it }
+                        val caller = TranslationCaller(agreed, { val _ = stands.check() }) {
+                            !isPausedFor(tap) && isWanted(entry) && !stands.isOver
                         }
-                        plan.run(caller)
+                        // One that failed as its engine was changed is planned under the new one instead
+                        plan.run(caller).let {
+                            if (it is ChapterOutcome.Failed && !stands.check()) ChapterOutcome.Stopped else it
+                        }
                     }
                 }
             } catch (e: CancellationException) {
@@ -556,11 +563,42 @@ class TranslationQueue(
                 }
                 ChapterOutcome.Stopped -> {
                     if (pausedFlag.value) return settle(entry, QueueState.Queued)
-                    if (settingsVersion(entry.series) != settings) continue
+                    if (standing?.isOver == true) continue
                     // Taken off meanwhile, it goes; queued again since, it waits its turn once more
                     return settle(entry, QueueState.Queued)
                 }
             }
+        }
+    }
+
+    /**
+     * Whether a running chapter's [plan], made at settings version [seen], still stands: read again only where the version
+     * moved, since most settings decide none of its answers, and before each request, so none goes out under an old key.
+     */
+    private inner class Standing(private val series: EntryId, private val plan: QueuePlan.Run, private var seen: Long) {
+        private val checking = Mutex()
+
+        @Volatile var isOver = false
+            private set
+
+        suspend fun check(): Boolean = checking.withLock {
+            while (!isOver) {
+                val now = settingsVersion(series)
+                if (now == seen) break
+                isOver = !isKept()
+                seen = now
+            }
+            !isOver
+        }
+
+        // One that cannot be planned is over, so planning it in full says why
+        private suspend fun isKept() = isOn() && try {
+            plan.keyNow() == plan.key
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logTranslationFailure(e) { "A running chapter's plan could not be read again" }
+            false
         }
     }
 

@@ -23,8 +23,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import logcat.LogPriority
-import mihon.app.di.AppGraph
-import mihon.core.metro.metroGraph
+import mihon.app.di.appGraph
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
@@ -33,7 +32,7 @@ import mihon.icons.materialsymbols.R as MaterialSymbolsR
 /** Fetches the page models with a progress notification; a dropped connection is retried, a bad file is not kept. */
 class PageModelWorker(private val context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
-    private val models get() = context.metroGraph<AppGraph>().pageModels
+    private val models get() = context.appGraph.pageModels
 
     // WorkManager's own cancel intent for this run, so the notification's Cancel needs no receiver
     private val cancelIntent: PendingIntent by lazy { context.workManager.createCancelPendingIntent(id) }
@@ -48,7 +47,7 @@ class PageModelWorker(private val context: Context, params: WorkerParameters) : 
         setForegroundSafely()
         var shown = -1
         try {
-            val reader = context.metroGraph<AppGraph>().translationPlanning.global().manga.reader
+            val reader = context.appGraph.translationPlanning.global().manga.reader
             val whole = models.fetch(reader) { done, total ->
                 // Once a percent, not once a read
                 val percent = if (total > 0) (done * 100 / total).toInt() else 0

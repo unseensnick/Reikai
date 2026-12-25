@@ -14,8 +14,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -181,6 +183,39 @@ class ChapterTranslationVerbsTest {
         deleted shouldBe listOf(7L)
         (snackbar.currentSnackbarData != null) shouldBe shown
         scope.cancel()
+    }
+
+    @ParameterizedTest(name = "deleting {0}")
+    @ValueSource(booleans = [false, true])
+    fun `leaving the page while a verb runs does not cut it short`(deleting: Boolean) = runTest {
+        val page = CoroutineScope(coroutineContext + Job())
+        val finished = mutableListOf<Long>()
+        val slowly = suspend {
+            delay(1_000)
+            finished += 7L
+        }
+        val verbs = ChapterTranslationVerbs<Long>(
+            page,
+            this,
+            SnackbarHostState(),
+            mockk(relaxed = true),
+            clearSelection = {},
+            billing = { _, _ -> null },
+            askAbove = { 0 },
+            queue = { _, _, _ -> 1.also { slowly() } },
+            forget = { Deletion.WHOLE.also { slowly() } },
+        )
+
+        if (deleting) {
+            verbs.confirm(ChapterTranslationVerbs.Ask.Delete(listOf(7L), null))
+        } else {
+            verbs.translate(listOf(7L), again = false)
+        }
+        runCurrent()
+        page.cancel()
+        advanceUntilIdle()
+
+        finished shouldBe listOf(7L)
     }
 
     // The app scope crashes a debug build on a throw it is handed, and none queued is no chapter queued already

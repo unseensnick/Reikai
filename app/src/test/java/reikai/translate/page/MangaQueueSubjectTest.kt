@@ -21,6 +21,7 @@ import reikai.translate.QueueEntry
 import reikai.translate.QueuePlan
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationCaller
+import reikai.translate.TranslationStatus
 import reikai.translate.engine.TranslationResult.ErrorCode
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
@@ -41,16 +42,8 @@ class MangaQueueSubjectTest {
             coEvery { run(any(), any(), any(), any()) } returns DeviceChapterRuns.Ran(results.toList(), results.size)
         },
         translator = mockk {
-            coEvery { plan(any(), any()) } returns MangaPageTranslator.Plan.Run(
-                translated,
-                "ja",
-                "en",
-                "Engine",
-                "",
-                "decision",
-                ChapterJobSpec(translated, emptyList(), mockk(relaxed = true), "engine", "ja", "en"),
-                payees = payees,
-            )
+            coEvery { plan(any(), any()) } returns run("decision", payees)
+            coEvery { plan(any(), any(), recorded = false) } answers { now }
             every { modelsReady() } returns true
         },
         preferences = TranslationPreferences(EmittingPreferenceStore()).apply { translateMangaPages().set(true) },
@@ -68,7 +61,42 @@ class MangaQueueSubjectTest {
         mergeManager = mockk(),
     )
 
-    private val translated = TranslatedChapter(EntryId.Manga(1), 7, "2", "/m", "C", "/c")
+    private fun run(decision: String, payees: Payees? = null, backup: ChapterJobSpec? = null) =
+        MangaPageTranslator.Plan.Run(
+            translated,
+            "ja",
+            "en",
+            "Engine",
+            "",
+            decision,
+            spec("engine").copy(backup = backup),
+            payees = payees,
+        )
+
+    private fun spec(engineKey: String) =
+        ChapterJobSpec(translated, emptyList(), mockk(relaxed = true), engineKey, "ja", "en")
+
+    // What a plan made as the chapter runs comes to
+    private var now: MangaPageTranslator.Plan = run("decision")
+
+    // A page's key names no backup, which would be paid for though the user took it off
+    @ParameterizedTest(name = "{0}: goes on {1}")
+    @CsvSource("the same, true", "another decision, false", "another backup, false", "switched off, false")
+    fun `a running manga chapter's plan stands while what decides its pages does`(change: String, stands: Boolean) =
+        runTest {
+            val plan = subject(null).plan(QueueEntry(1, 1, 7, 1, StoredType.MANGA)) as QueuePlan.Run
+
+            now = when (change) {
+                "the same" -> run("decision")
+                "another decision" -> run("other")
+                "another backup" -> run("decision", backup = spec("backup"))
+                else -> MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+            }
+
+            (plan.keyNow() == plan.key) shouldBe stands
+        }
+
+    private val translated get() = TranslatedChapter(EntryId.Manga(1), 7, "2", "/m", "C", "/c")
 
     // Named for the network, a Retry would pay for the runaway answer again unsaid; free, the queue tries again itself
     @ParameterizedTest(name = "charging {0}: {1}")

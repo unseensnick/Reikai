@@ -3,6 +3,7 @@
 package reikai.translate.engine
 
 import logcat.LogPriority
+import reikai.translate.TranslationSegments
 import tachiyomi.core.common.util.system.logcat
 
 /** A translation service. Engines receive plain strings only; the kernel owns what a chapter's markup becomes. */
@@ -94,7 +95,13 @@ enum class TagHandling {
 }
 
 /** A unit read before a batch, with its translation where it has one already, for an AI engine to read only. */
-data class ContextUnit(val text: String, val translation: String? = null)
+data class ContextUnit(val text: String, val translation: String? = null) {
+    companion object {
+        /** [unit] with [answer] where that is a translation the chapter would show ([TranslationSegments.accepts]). */
+        fun of(unit: String, answer: String?) =
+            ContextUnit(unit, answer?.takeIf { TranslationSegments.accepts(unit, it) })
+    }
+}
 
 /**
  * One batch: [texts] in order, [context] the units just before them for an AI engine to read and not translate,

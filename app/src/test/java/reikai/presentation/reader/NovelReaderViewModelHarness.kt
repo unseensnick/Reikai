@@ -96,6 +96,7 @@ import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.ReadingPaceRepository
 import reikai.domain.source.SourceKey
 import reikai.domain.track.ownChapterNumbers
+import reikai.domain.translate.TranslationSwitch
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.download.NovelDownloadedTexts
@@ -753,6 +754,10 @@ class NovelReaderViewModelHarness private constructor(
             setNovelViewerFlags = spyk(SetNovelViewerFlags(novelRepo)) {
                 coEvery { awaitSetOrientation(any(), any()) } coAnswers {
                     if (slowFlagWrite(firstArg(), secondArg())) slowWrite()
+                    callOriginal()
+                }
+                coEvery { awaitSetTranslation(any(), any()) } coAnswers {
+                    if (slowFlagWrite(firstArg(), TranslationSwitch.flagOf(secondArg()))) slowWrite()
                     callOriginal()
                 }
             },

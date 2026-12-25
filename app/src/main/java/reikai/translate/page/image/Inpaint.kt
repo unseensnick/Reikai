@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 object Inpaint {
 
     /** Fills [hole] in the three 0 to 255 [planes] in place. */
-    fun telea(planes: Array<IntArray>, hole: BooleanArray, width: Int, height: Int, radius: Int = 3) {
+    fun telea(planes: Array<IntArray>, hole: BooleanArray, width: Int, height: Int, radius: Int) {
         val range = radius.coerceIn(1, 100)
         val cols = width + 2
         val rows = height + 2

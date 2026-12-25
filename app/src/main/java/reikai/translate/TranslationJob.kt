@@ -22,8 +22,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import mihon.app.di.AppGraph
-import mihon.core.metro.metroGraph
+import mihon.app.di.appGraph
 import reikai.data.notification.mainActivityPendingIntent
 import reikai.data.task.AppTask
 import reikai.data.work.stoppedAtTimeLimit
@@ -37,8 +36,8 @@ import tachiyomi.i18n.MR
 /** The background queue's foreground job; the system stopping it at its daily time limit pauses the queue. */
 class TranslationJob(private val context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
-    private val queue get() = context.metroGraph<AppGraph>().translationQueue
-    private val tasks get() = context.metroGraph<AppGraph>().appTaskProgress
+    private val queue get() = context.appGraph.translationQueue
+    private val tasks get() = context.appGraph.appTaskProgress
 
     override suspend fun getForegroundInfo() = ForegroundInfo(
         Notifications.ID_TRANSLATION_PROGRESS,

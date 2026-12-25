@@ -81,23 +81,21 @@ class TranslationPlanning(
          * would: what the ask names and what a tap agrees to. Every role a translation uses counts, the backup too,
          * since a failure falls through to it with no tap, so agreeing to the main engine alone is no consent for it.
          */
-        fun billing(roles: Set<EngineRole>): String? = charging(roles) { it.name }
+        fun billing(roles: Set<EngineRole>): String? = billed(roles)?.engine
 
         /** The engines [billing] names, each as consent is bound to it ([Spending.payee]): what a tap agrees to. */
-        fun payees(roles: Set<EngineRole>): Payees? = charging(roles, Spending::payee)?.let(::Payees)
+        fun payees(roles: Set<EngineRole>): Payees? = billed(roles)?.payees
 
         /** What an ask over [roles] shows and what a yes to it agrees to, null when none charges. */
         fun billed(roles: Set<EngineRole>): Billing? {
-            val engine = billing(roles) ?: return null
-            return Billing(engine, payees(roles) ?: return null)
+            val charging = EngineRole.entries.filter { it in roles }
+                .mapNotNull { role -> engineFor(role)?.takeIf { it.charges }?.engine }
+                .ifEmpty { return null }
+            val joined = { of: (TranslationEngine) -> String ->
+                charging.map(of).distinct().joinToString(BILLED_TOGETHER)
+            }
+            return Billing(joined { it.name }, Payees(joined(Spending::payee)))
         }
-
-        private fun charging(roles: Set<EngineRole>, of: (TranslationEngine) -> String) = EngineRole.entries
-            .filter { it in roles }
-            .mapNotNull { role -> engineFor(role)?.takeIf { it.charges }?.engine?.let(of) }
-            .distinct()
-            .takeIf { it.isNotEmpty() }
-            ?.joinToString(BILLED_TOGETHER)
 
         /**
          * A manga chapter's engines. A reader translating as it reads leaves the text engine only a cleaned page's
@@ -283,7 +281,6 @@ class TranslationPlanning(
         // A rewrite's text is already in the reading language, so a name it meets is no source spelling to learn
         val learnOn = own?.learnNames != false && !rewrite
         val legacyEpoch = legacy?.let { SeriesTranslationSettings.legacyEpochOf(it, chapter.chapterUrl) }
-        val takesPrompt = selected.engine.takesPrompt
         val terms = glossary.terms(chapter.series.storedType, chapter.series.rawId)
             .filter { it.appliesTo(if (rewrite) GlossaryUses.KEEP else GlossaryUses.SWAP) }
         val spec = ChapterJobSpec(
@@ -305,14 +302,10 @@ class TranslationPlanning(
             } else {
                 terms
             },
-            prompt = styled(global, prompt, rewrite, chapter).takeIf { takesPrompt },
-            learnNames = takesPrompt && learnOn,
-            chunkSize = chunkOf(selected.engine, global),
-            contextUnits = contextOf(selected.engine, global),
             nameUnit = nameUnit,
             legacyEpoch = legacyEpoch,
             keyedAs = legacy?.keyedAs?.get(chapter.chapterUrl),
-        )
+        ).askedOf(selected, global, prompt, rewrite, learnOn)
         return spec.copy(backup = backupOf(spec, global, prompt, rewrite, learnOn))
     }
 
@@ -328,16 +321,27 @@ class TranslationPlanning(
         learnOn: Boolean,
     ): ChapterJobSpec? {
         val backup = global.backup?.takeIf { it.engine !== spec.engine } ?: return null
-        val takesPrompt = backup.engine.takesPrompt
-        if (rewrite && !takesPrompt) return null
+        if (rewrite && !backup.engine.takesPrompt) return null
         if (backup.engine.readiness(spec.from, spec.to) != Readiness.READY) return null
-        return spec.copy(
-            engine = backup.engine,
-            engineKey = backup.key,
-            prompt = styled(global, prompt, rewrite, spec.chapter).takeIf { takesPrompt },
+        return spec.askedOf(backup, global, prompt, rewrite, learnOn)
+    }
+
+    // This job for [selected], with everything that hangs on which engine is asked
+    private fun ChapterJobSpec.askedOf(
+        selected: SelectedEngine,
+        global: Global,
+        prompt: TranslationPrompt,
+        rewrite: Boolean,
+        learnOn: Boolean,
+    ): ChapterJobSpec {
+        val takesPrompt = selected.engine.takesPrompt
+        return copy(
+            engine = selected.engine,
+            engineKey = selected.key,
+            prompt = styled(global, prompt, rewrite, chapter).takeIf { takesPrompt },
             learnNames = takesPrompt && learnOn,
-            chunkSize = chunkOf(backup.engine, global),
-            contextUnits = contextOf(backup.engine, global),
+            chunkSize = chunkOf(selected.engine, global),
+            contextUnits = contextOf(selected.engine, global),
         )
     }
 

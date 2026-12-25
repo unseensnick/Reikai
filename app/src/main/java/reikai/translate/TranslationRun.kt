@@ -223,17 +223,20 @@ class SpendGate(
     val keptOnly: Boolean = false,
     /** Told that an answer could be kept nowhere, so the taps that paid for it pay for no other run ([Tap.unstored]). */
     val unstored: () -> Unit = {},
+    /** Waited on before each check, so nothing is sent while a caller finds out whether its plan still stands. */
+    val held: suspend () -> Unit = {},
     /** What the taps this work is done for paid for to no use, read before each paid request and told after it. */
     val record: TapRecord = TapRecord.None,
     /** Whether a request to this engine may be paid for: free, or agreed to by a caller who still wants it. */
     val mayPay: (TranslationEngine) -> Boolean,
 ) : AbstractCoroutineContextElement(SpendGate) {
-    fun check() {
+    suspend fun check() {
+        held()
         if (!isOpen()) throw Stopped()
     }
 
     /** As [check], and refused unless [engine] is free, or a caller agreed to pay it under a tap that did not stop it. */
-    fun check(engine: TranslationEngine) {
+    suspend fun check(engine: TranslationEngine) {
         check()
         // Kept only asks no engine at all, a free one included: what was answered before is all it uses
         if (keptOnly || (engine.chargesPerUse && !mayPay(engine))) throw Stopped(notAgreed = true)
@@ -255,7 +258,7 @@ class SpendGate(
     }
 
     /** This gate for work whose answers count by [record]. */
-    fun with(record: TapRecord) = SpendGate(isOpen, keptOnly, unstored, record, mayPay)
+    fun with(record: TapRecord) = SpendGate(isOpen, keptOnly, unstored, held, record, mayPay)
 
     companion object Key : CoroutineContext.Key<SpendGate> {
         private val KEY_REFUSED = setOf(ErrorCode.API_KEY_INVALID, ErrorCode.API_KEY_MISSING)
@@ -386,7 +389,7 @@ class TranslationRun(
         val place = session.placeOf(chapter)
         val agreed = by.consent as? Consent.Agreed
         val spent = agreed?.tap?.let { session.spent(chapter, plan.text.to, it) }
-        val caller = if (spent == null) by else TranslationCaller(agreed.with(spent), by.wanted)
+        val caller = if (spent == null) by else by.with(agreed.with(spent))
         val owner = Any()
         val runningAs = enter(plan)
         tallies.update { it + (chapter.key to it[chapter.key].orEmpty() + Tally(owner, 0, subject.partCount)) }
@@ -521,10 +524,10 @@ class TranslationRun(
     private suspend fun nameOf(plan: RunPlan, results: Collection<PartResult>, caller: TranslationCaller): String? {
         val chapter = plan.text.chapter
         if (plan.namesApart) {
-            return names.translate(chapter, plan.text.from, plan.text.to, caller.consent, caller.wanted)
+            return names.translate(chapter, plan.text.from, plan.text.to, caller)
         }
         val name = chapter.nameLine
-        return results.firstNotNullOfOrNull { it.answers[name] }?.takeIf { it.isNotBlank() && it != name }
+        return results.firstNotNullOfOrNull { it.answers[name] }?.let { ChapterNameTranslation.shown(name, it) }
     }
 
     private suspend fun <P, R> translate(
@@ -633,6 +636,7 @@ class TranslationRun(
             unstored = {
                 synchronized(jobs) { own.values.flatMap { it.consents } }.forEach(Consent::unstored)
             },
+            held = { synchronized(jobs) { own.values.flatMap { it.callers } }.forEach { it.held() } },
             record = record,
         ) { engine -> anyCaller(runningAs, own) { it.mayPay(engine) } }
         // Read outside the lock, as a caller's checks take locks of their own
@@ -644,7 +648,7 @@ class TranslationRun(
         val release = subject.hold()
         appScope.launch {
             try {
-                val caller = TranslationCaller(Consent.Shared(gate), gate.isOpen)
+                val caller = TranslationCaller(Consent.Shared(gate), gate.held, gate.isOpen)
                 val results = work(subject, parts, gate, caller, previous, backup) { ending ->
                     own.values.forEach { it.read.complete(ending) }
                     own.values.forEach { it.turn.await() }
@@ -714,7 +718,7 @@ class TranslationRun(
             (read as? PartRead.Ok)?.let {
                 full = full || it.ends == ErrorCode.STORAGE_FAILED
                 val ends = if (full) ErrorCode.STORAGE_FAILED else it.ends
-                val asker = if (full) TranslationCaller(Consent.KeptOnly, caller.wanted) else caller
+                val asker = if (full) caller.with(Consent.KeptOnly) else caller
                 val lead = previous.get()?.takeIf { (before) -> subject.follows(before, part) }?.second.orEmpty()
                 val units = subject.units(it.read)
                 val from = subject.from(it.read)
@@ -764,7 +768,7 @@ class TranslationRun(
 
     // A unit answered through its plain runs has a blank answer, so it goes as text alone, as in the text job's own
     private fun leadOf(units: List<String>, result: PartResult) =
-        units.map { ContextUnit(it, result.answers[it]?.takeIf { answer -> TranslationSegments.accepts(it, answer) }) }
+        units.map { ContextUnit.of(it, result.answers[it]) }
 
     private suspend fun text(
         plan: RunPlan,

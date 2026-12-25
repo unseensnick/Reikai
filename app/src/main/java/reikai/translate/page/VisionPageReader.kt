@@ -26,7 +26,7 @@ internal class VisionPageReader(
     private val names: PageNames,
     private val learn: (suspend (List<LearnedName>, List<String>) -> Unit)?,
     /** The user's own instructions for the translations, as [PageReader] takes them. */
-    private val instructions: String = "",
+    private val instructions: String,
 ) : DetectedReading {
 
     override suspend fun read(page: Raster, found: Detection): Checking {

@@ -118,7 +118,7 @@ class PaidOncePerTapTest {
             scope,
             ChapterTranslator(scope, storage, FakeGlossaryRepository(), EchoedAnswers { null }, paid),
             storage,
-            mockk { coEvery { translate(any(), any(), any(), any(), any()) } returns null },
+            mockk { coEvery { translate(any(), any(), any(), any()) } returns null },
         )
         var pages = emptyList<String>()
         var version = 0L
@@ -127,7 +127,7 @@ class PaidOncePerTapTest {
             every { type } returns StoredType.MANGA
             every { roles } returns setOf(EngineRole.TEXT)
             coEvery { plan(any()) } coAnswers {
-                QueuePlan.Run(setOf(EngineRole.TEXT), { false }) { caller ->
+                QueuePlan.Run(setOf(EngineRole.TEXT), "plan $version", { "plan $version" }, { false }) { caller ->
                     chapterOutcome(
                         runs.run(Pages(storage.planStamp()), caller).parts.values,
                         pages.size,

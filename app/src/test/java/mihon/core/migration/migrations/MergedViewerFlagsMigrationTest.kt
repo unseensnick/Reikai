@@ -39,7 +39,10 @@ class MergedViewerFlagsMigrationTest {
     private val flags = mutableMapOf(1L to 0x08L, 2L to 0x10L, 3L to 0L)
     private val lastReadAt = mapOf(1L to 10L, 2L to 20L, 3L to 5L)
 
+    private var failing: Long? = null
+
     private fun write(id: Long, flag: Long, mask: Long): Boolean {
+        if (id == failing) return false
         flags[id] = (flags.getValue(id) and mask.inv()) or flag
         return true
     }
@@ -123,6 +126,22 @@ class MergedViewerFlagsMigrationTest {
 
         val member = { id: Long -> if (type == ContentType.MANGA) EntryId.Manga(id) else EntryId.Novel(id) }
         announced.filter { it in (1L..3L).map(member) } shouldBe (1L..3L).map(member)
+    }
+
+    @ParameterizedTest
+    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `gathering announces no member whose write failed`(type: ContentType) = runTest {
+        flags.putAll(mapOf(1L to TranslationSwitch.flagOf(true), 2L to 0L, 3L to 0L))
+        failing = 2L
+        val announced = mutableListOf<EntryId?>()
+        val listening = launch(UnconfinedTestDispatcher(testScheduler)) {
+            TranslationSwitch.switched.collect { announced += it }
+        }
+
+        migrate(type)
+        listening.cancel()
+
+        announced.map { it?.rawId } shouldBe listOf(1L, 3L)
     }
 
     companion object {

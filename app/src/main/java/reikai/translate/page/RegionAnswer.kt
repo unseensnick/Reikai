@@ -13,16 +13,12 @@ enum class RegionAnswer {
 
     /** Answered blank, handed back as its own words, or still holding letters [to] is not written in. */
     UNANSWERED,
-
-    /** The reply could not be read at all. */
-    GARBLED,
     ;
 
     companion object {
-        /** [answer] to a region reading [original], translated into [to]; null when the reply could not be read. */
-        fun judge(original: String, answer: String?, to: String): RegionAnswer = when {
+        /** [answer] to a region reading [original], translated into [to]. */
+        fun judge(original: String, answer: String, to: String): RegionAnswer = when {
             !MissedText.hasOriginal(original) -> NO_TEXT
-            answer == null -> GARBLED
             missing(original, answer, to) || TargetScripts.foreignTo(answer, to) -> UNANSWERED
             else -> ANSWERED
         }

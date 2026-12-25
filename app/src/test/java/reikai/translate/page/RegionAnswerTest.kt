@@ -10,9 +10,7 @@ class RegionAnswerTest {
     @ParameterizedTest(name = "{0} answered {1} into {2}: {3}")
     @CsvSource(
         delimiter = '|',
-        nullValues = ["null"],
         value = [
-            "先輩 | null | en | GARBLED",
             "先輩 | '' | en | UNANSWERED",
             "先輩 | 先輩 | en | UNANSWERED",
             "先輩, 待って | Senpai, 待って | en | UNANSWERED",
@@ -33,7 +31,7 @@ class RegionAnswerTest {
     )
     fun `a region's answer is judged the same way for every read and target`(
         original: String,
-        answer: String?,
+        answer: String,
         to: String,
         judged: RegionAnswer,
     ) {
