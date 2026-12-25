@@ -56,13 +56,15 @@ internal class GatedImages(
 
     override suspend fun <T : Any> readAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? {
         gate.check()
-        return answers.of(jpeg, prompt, read, spent = ::spentOn) { key ->
+        // The reply its tap paid for before is read as it was then, so a page ends the same however often it is run
+        return answers.of(jpeg, prompt, read, spent = { key -> charging?.let { gate.refusal(it, key) } }) { key ->
             // Agreed to still, or no tap would be left to say what it had paid for
             charging?.let(gate::check)
             try {
                 withContext(gate) { engine.askAboutImage(jpeg, prompt) }
                     .also { if (read(it) == null) unusable(key, Unusable(reply = it)) }
             } catch (e: TranslationFailure) {
+                charging?.let { gate.failed(it, e.code) }
                 if (e.code.isReply) unusable(key, Unusable(TranslationResult.Error(e.message.orEmpty(), e.code)))
                 throw e
             } catch (e: IllegalArgumentException) {
@@ -74,14 +76,8 @@ internal class GatedImages(
         }
     }
 
-    private fun unusable(key: String, came: Unusable) {
+    private suspend fun unusable(key: String, came: Unusable) {
         charging?.let { gate.unusable(it, mapOf(key to came)) }
-    }
-
-    // The reply its tap paid for before is read as it was then, so a page ends the same however often it is run
-    private fun spentOn(key: String) = charging?.let { gate.refusal(it, key) }?.let { before ->
-        before.error?.let { throw TranslationFailure(it.message, it.code) }
-        before.reply
     }
 
     override suspend fun <T : Any> keptAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?) =

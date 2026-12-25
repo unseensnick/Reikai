@@ -118,6 +118,8 @@ class TranslatedPagesExport(
                 asWritten == pages.size -> ExportedAs.AS_WRITTEN
                 translated + asWritten == pages.size -> ExportedAs.TRANSLATION
                 translated > 0 -> ExportedAs.PARTLY
+                // A scanlation in the reading language that no page reader here can clean
+                run?.mode == PageMode.OVERLAID && !run.readsWhole -> ExportedAs.AS_WRITTEN
                 else -> ExportedAs.ORIGINAL
             }
             return Written(translated, exportedAs)
@@ -128,9 +130,9 @@ class TranslatedPagesExport(
 
     // The engines whose answers the run kept or drew, as the reader line credits them; with nothing run, the plan's
     private fun engines(run: MangaPageTranslator.Plan.Run, ran: DeviceChapterRuns.Ran?) =
-        ran?.results.orEmpty().filterIsInstance<PartResult.Whole>().map { it.engine }.distinct().ifEmpty {
-            listOf(run.engine)
-        }
+        ran?.results.orEmpty().filterIsInstance<PartResult.Whole>().map { it.engine }.ifEmpty {
+            ran?.parts.orEmpty().map { part -> part.note?.engine ?: run.engine }
+        }.distinct().ifEmpty { listOf(run.engine) }
 
     // The scanlation group kept beside the engines, whose pages these are underneath
     private suspend fun comicInfo(manga: Manga, chapter: Chapter, to: String, engines: List<String>, mark: String) =

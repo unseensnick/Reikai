@@ -2,6 +2,7 @@ package reikai.presentation.reader
 
 import kotlinx.coroutines.flow.Flow
 import reikai.domain.translate.ImproveEnglish
+import reikai.translate.Billing
 import reikai.translate.TranslationProgress
 import reikai.translate.TranslationStatus
 
@@ -30,6 +31,24 @@ interface ReaderTranslation {
     fun retry()
 
     /**
+     * What a Translate on the open chapter is asked about before it pays, null where it pays nothing: an engine that
+     * costs nothing, or a chapter translated whole whose series is only [switchedOn] again.
+     */
+    suspend fun ask(switchedOn: Boolean): TranslateAsk?
+
+    /**
+     * Translates the chapter [ask] was opened for, whichever is on screen by now, and [more] of its series after it as
+     * each is reached. [onCountLost] is told on the main thread where only that chapter could be agreed to.
+     */
+    fun translate(ask: TranslateAsk, more: Int, onCountLost: () -> Unit)
+
+    /** How many more chapters of the series a tap counts for, zero for none. */
+    val chaptersLeft: Flow<Int>
+
+    /** Has a tap count for no more chapters to come. */
+    fun stopChaptersLeft()
+
+    /**
      * Whether each translated paragraph shows under its original; a global setting, not this series'. Null for a type
      * with no paragraphs to show twice, a manga page.
      */
@@ -48,6 +67,20 @@ interface ReaderTranslation {
     /** Improve English for the chapter on screen, its group or its series ([scope]); turning it on asks for it. */
     fun setImproveEnglish(scope: ImproveEnglish.Scope, on: Boolean?)
 }
+
+/**
+ * A Translate on [chapterId] waiting for a yes to what it pays ([billing]), kept as it was opened: the engines and the
+ * chapter on screen can both change meanwhile. Its series is [switchedOn] with the yes, where it shows its original.
+ */
+data class TranslateAsk(val chapterId: Long, val billing: Billing, val switchedOn: Boolean)
+
+/** The ask on [chapterId] ([ReaderTranslation.ask]), one rule for both types. */
+internal suspend fun translateAsk(
+    chapterId: Long,
+    billing: Billing?,
+    switchedOn: Boolean,
+    isFinished: suspend () -> Boolean,
+): TranslateAsk? = billing?.takeUnless { switchedOn && isFinished() }?.let { TranslateAsk(chapterId, it, switchedOn) }
 
 /** How a type's translation progress is shown. */
 enum class ProgressMode {

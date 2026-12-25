@@ -4,6 +4,8 @@ package reikai.presentation.reader
 
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.mockk.every
+import io.mockk.mockkObject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -32,6 +34,7 @@ import reikai.translate.Consent
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.Payees
 import reikai.translate.Replan
+import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationProgress
 import reikai.translate.TranslationStatus
 import reikai.translate.engine.EngineTransport
@@ -134,6 +137,217 @@ class NovelReaderTranslationTest {
             translation.asked(next.id).none { it } shouldBe true
         }
 
+    // Three requests a chapter: the one tapped, then each counted, the next one ahead of the reader
+    @Test
+    fun `a tap for one more chapter translates the next one ahead, and none after it`() = runTest {
+        NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+            harness.translation = translation
+            val novel = harness.novel(harness.source("src"))
+            translation.series = harness.novelRepo.getById(novel)!!.let {
+                TranslatedSeries.novel(it.id, it.source, it.url)
+            }
+            val chapters = (1..4).map { harness.chapter(novel, it.toDouble()) }
+            val model = harness.open(novel, chapters[0].id)
+            advanceUntilIdle()
+
+            model.translate(checkNotNull(model.translateAsk(false)), more = 1) {}
+            advanceUntilIdle()
+            val ahead = translation.engine.requests to model.chaptersLeft.first()
+            val _ = model.nextChapter()
+            advanceUntilIdle()
+            val _ = model.nextChapter()
+            advanceUntilIdle()
+
+            (ahead to translation.engine.requests) shouldBe ((6 to 0) to 6)
+        }
+    }
+
+    @Test
+    fun `Translate for more chapters counts for the novel until it is stopped or another engine picked`() = runTest {
+        NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+            harness.translation = translation
+            val novel = harness.novel(harness.source("src"))
+            val model = harness.open(novel, harness.chapter(novel, 1.0).id)
+            advanceUntilIdle()
+            suspend fun left(more: Int): Int {
+                model.translate(checkNotNull(model.translateAsk(false)), more = more) {}
+                advanceUntilIdle()
+                return model.chaptersLeft.first()
+            }
+
+            val agreed = left(5)
+            model.stopChaptersLeft()
+            advanceUntilIdle()
+            val stopped = model.chaptersLeft.first()
+            val again = left(10)
+            // One that costs nothing, so the chapter read asks for no tap
+            translation.picked = StoredNovelTranslation.Engine(false, "Other", "other")
+            translation.replans.emit(Replan.All)
+            advanceUntilIdle()
+
+            listOf(agreed, stopped, again, model.chaptersLeft.first()) shouldBe listOf(5, 0, 10, 0)
+        }
+    }
+
+    // The manga reader's is in MangaReaderTranslationSwitchTest
+    @Test
+    fun `Translate says where its number could not be saved`() = runTest {
+        NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            harness.translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+            val novel = harness.novel(harness.source("src"))
+            val model = harness.open(novel, harness.chapter(novel, 1.0).id)
+            advanceUntilIdle()
+            mockkObject(harness.translationTaps)
+            every { harness.translationTaps.askAhead(any(), any(), any(), any()) } returns false
+            var lost = 0
+
+            model.translate(checkNotNull(model.translateAsk(false)), more = 5) { lost++ }
+            advanceUntilIdle()
+
+            lost shouldBe 1
+        }
+    }
+
+    // The manga reader's is in MangaReaderTranslationSwitchTest
+    @Test
+    fun `Stop leaves the chapter on screen to its end`() = runTest {
+        NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+            harness.translation = translation
+            val id = harness.novel(harness.source("src"))
+            val series = harness.novelRepo.getById(id)!!.let { TranslatedSeries.novel(it.id, it.source, it.url) }
+            val chapters = (1..2).map { harness.chapter(id, it.toDouble()).id }
+            val payees = checkNotNull(translation.payees)
+            val taps = harness.translationTaps
+            val model = harness.open(id, chapters[0])
+            advanceUntilIdle()
+            taps.askAhead(series.chapter(99L, "Before", "/99"), setOf(series.address), payees, more = 5)
+            chapters.forEach { taps.count(series.chapter(it, "Chapter", "/$it"), payees) shouldBe true }
+
+            model.stopChaptersLeft()
+            advanceUntilIdle()
+
+            chapters.filter { taps.standing(ChapterKey(StoredType.NOVELS, it)) != null } shouldBe listOf(chapters[0])
+        }
+    }
+
+    // Three requests a chapter, the one before being warmed as its original until the reader is in it
+    @Test
+    fun `a tap for more chapters counts for the chapter scrolled up into`() = runTest {
+        NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            harness.novelPreferences.readerSeamlessChapters().set(true)
+            val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+            harness.translation = translation
+            val novel = harness.novel(harness.source("src"))
+            translation.series = harness.novelRepo.getById(novel)!!.let {
+                TranslatedSeries.novel(it.id, it.source, it.url)
+            }
+            val previous = harness.chapter(novel, 1.0)
+            val opened = harness.chapter(novel, 2.0)
+            val model = harness.open(novel, opened.id)
+            advanceUntilIdle()
+            model.translate(checkNotNull(model.translateAsk(false)), more = 5) {}
+            advanceUntilIdle()
+            val before = translation.engine.requests to model.chaptersLeft.first()
+
+            model.rendererLanded(model.window.value.generation)
+            model.reportProgress(opened.id, ChapterProgress.Percent.ofWhole(0))
+            model.readerMoved()
+            model.reportProgress(previous.id, ChapterProgress.Percent.ofWhole(90))
+            model.reportVisibleChapter(previous.id)
+            advanceUntilIdle()
+
+            (before to (translation.engine.requests to model.chaptersLeft.first())) shouldBe ((3 to 5) to (6 to 4))
+        }
+    }
+
+    // Three requests a chapter, the next one ready ahead being the other source's
+    @Test
+    fun `a tap for more chapters counts for those of every source of a merged novel`() = runTest {
+        NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+            harness.translation = translation
+            val novel = harness.novel(harness.source("src"))
+            val sibling = harness.novel(harness.source("other"))
+            harness.merge(novel, sibling)
+            translation.series = harness.novelRepo.getById(sibling)!!.let {
+                TranslatedSeries.novel(it.id, it.source, it.url)
+            }
+            val opened = harness.chapter(novel, 1.0)
+            val _ = harness.chapter(sibling, 2.0)
+            val model = harness.open(novel, opened.id)
+            advanceUntilIdle()
+
+            model.translate(checkNotNull(model.translateAsk(false)), more = 5) {}
+            advanceUntilIdle()
+
+            (translation.engine.requests to model.chaptersLeft.first()) shouldBe (6 to 4)
+        }
+    }
+
+    // Read again as the switch comes on: nothing is paid by the switch alone, one yes pays, a chapter kept asks nothing
+    @ParameterizedTest(name = "translated before {0}, asked first {1}: asks {2}, requests {3}")
+    @CsvSource("false, true, true, 3", "false, false, true, 0", "true, true, false, 0")
+    fun `Translate on a novel showing its original pays only with a yes, and asks nothing for one kept whole`(
+        kept: Boolean,
+        agreed: Boolean,
+        asks: Boolean,
+        requests: Int,
+    ) = runTest {
+        NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+            harness.translation = translation
+            val novel = harness.novel(harness.source("src"))
+            val chapter = harness.chapter(novel, 1.0)
+            val model = harness.open(novel, chapter.id)
+            advanceUntilIdle()
+            if (kept) model.retryTranslation()
+            advanceUntilIdle()
+            harness.settleAppWrites { model.setTranslation(false) }
+            advanceUntilIdle()
+            val before = translation.engine.requests
+
+            val ask = model.translateAsk(switchedOn = true)
+            harness.settleAppWrites {
+                if (agreed && ask != null) model.translate(ask, more = 0) {} else model.setTranslation(true)
+                advanceUntilIdle()
+            }
+            advanceUntilIdle()
+
+            (ask != null) shouldBe asks
+            translation.engine.requests - before shouldBe requests
+            NovelTranslation.ofFlags(harness.viewerFlagsOf(novel)) shouldBe true
+        }
+    }
+
+    // Turned while the ask was open
+    @Test
+    fun `a yes pays for the chapter the ask was opened on, not the one on screen by then`() = runTest {
+        NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+            harness.translation = translation
+            val novel = harness.novel(harness.source("src"))
+            val opened = harness.chapter(novel, 1.0)
+            val next = harness.chapter(novel, 2.0)
+            val model = harness.open(novel, opened.id)
+            advanceUntilIdle()
+            val ask = checkNotNull(model.translateAsk(switchedOn = false))
+            val _ = model.nextChapter()
+            advanceUntilIdle()
+
+            model.translate(ask, more = 0) {}
+            advanceUntilIdle()
+            val onNext = translation.engine.requests
+            val _ = model.previousChapter()
+            advanceUntilIdle()
+
+            (onNext to translation.engine.requests) shouldBe (0 to 3)
+            translation.shown[next.id] shouldBe TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
+        }
+    }
+
     /** A folder that could not be read may hold the whole chapter, so Retry on it reads again and agrees to pay nothing. */
     @ParameterizedTest(name = "{0}, mostly shown in {1}: Retry may pay {2}")
     @CsvSource(
@@ -206,8 +420,8 @@ class NovelReaderTranslationTest {
         advanceUntilIdle()
 
         when (ended) {
-            "Clear" -> harness.translationDeletions.allDeleted()
-            "Delete" -> harness.translationDeletions.deleted(listOf(key))
+            "Clear" -> harness.translationTaps.allOver()
+            "Delete" -> harness.translationTaps.over(listOf(key))
         }
         kept = false
         if (ended != "Clear") translation.replans.emit(Replan.Ended(setOf(key)))

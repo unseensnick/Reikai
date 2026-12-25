@@ -8,6 +8,7 @@ import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.presentation.translate.deleteFailure
 import reikai.presentation.translate.outliving
+import reikai.translate.Billing
 import reikai.translate.Payees
 import reikai.translate.TranslationActions
 
@@ -28,14 +29,17 @@ class LibraryTranslation(
 ) {
     private fun ownIds(entries: Set<EntryId>) = entries.filter { it.storedType == type }.map { it.rawId }
 
-    /** What bills for what it translates now, null for a free engine or none. */
-    val billing get() = actions.billing(type)
-
     /** Whether translation is switched on; while off nothing here is offered, not even deleting. */
     val isOn get() = actions.isOn
 
-    suspend fun counts(entries: Set<EntryId>) =
-        actions.chapters(type, ownIds(entries)).let { TranslateCounts(it.downloaded.size, it.notDownloaded.size) }
+    /**
+     * How many chapters of [entries] a Translate takes, and what bills, null where nothing does. Whether they are all
+     * translated already is not read: over a library's selection that is a folder and a query for each series.
+     */
+    suspend fun offered(entries: Set<EntryId>): Pair<TranslateCounts, Billing?> {
+        val split = actions.chapters(type, ownIds(entries))
+        return TranslateCounts(split.downloaded.size, split.notDownloaded.size) to actions.billing(type)
+    }
 
     /**
      * Queues [entries]' downloaded chapters, or every chapter with [all], agreeing to pay the engine the dialog named

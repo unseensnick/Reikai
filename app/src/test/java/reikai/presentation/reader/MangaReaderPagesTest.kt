@@ -129,7 +129,9 @@ class MangaReaderPagesTest {
         val finished = mutableListOf<String?>()
         var pagesKept = 0
         private val recorded = mutableSetOf<Long>()
-        override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+        var unreadable = false
+        override suspend fun read(chapter: TranslatedChapter, to: String) =
+            emptyMap<String, String>().takeUnless { unreadable }
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
 
         override suspend fun writePage(
@@ -168,6 +170,9 @@ class MangaReaderPagesTest {
         ChapterJobSpec(chapterKey, emptyList(), engine, engine.cacheKey, "ja", "en"),
     )
     private val changes = MutableSharedFlow<Replan>()
+
+    // Whether the chapters are recorded translated whole
+    private var recordedWhole = false
 
     // The chapters a tap queued, as the queue holds them
     private val queuedAsks = MutableStateFlow(emptyMap<ChapterKey, TapAsk>())
@@ -261,6 +266,9 @@ class MangaReaderPagesTest {
     // The engine a plan that charges names, and its payee, which a reader tap and the queue agree to
     private val chargingEngine = "Claude"
     private val chargingPayees = Payees(Spending.payee(Door(chargingEngine, chargesPerUse = true)))
+
+    // Those that charge now, another engine's once a test picks one
+    private var pickedPayees = chargingPayees
 
     private class Door(override val name: String, override val chargesPerUse: Boolean) : TranslationEngine {
         override val id = 1L
@@ -374,7 +382,7 @@ class MangaReaderPagesTest {
             coEvery { part(any(), any(), any(), any(), any()) } answers {
                 if (secondArg<Int>() in neighbourUnreadable) error("the page beside cannot be read")
                 partsMade += secondArg<Int>()
-                MangaPart(secondArg(), "k", "r", 1000, 1400, read = arg(3))
+                MangaPart(secondArg(), "page", "k", "r", 1000, 1400, read = arg(3))
             }
             every { subject(any(), any(), any(), any(), any(), any(), any()) } answers {
                 subjectsMade++
@@ -403,7 +411,7 @@ class MangaReaderPagesTest {
             storage,
         )
         runs = TranslationRun(this, translatorOfUnits, storage, names)
-        val asked = AskedChapters(StoredType.MANGA, queued, { chargingPayees }, storage.deletions)
+        val asked = AskedChapters(StoredType.MANGA, queued, { pickedPayees }, storage.taps)
         // A chapter newly recorded whole arrives as the service sends it, beside the test's own changes
         val replans = merge(changes, runs.finished.map(Replan::Finished))
         return MangaReaderPages(
@@ -413,6 +421,7 @@ class MangaReaderPagesTest {
             runs,
             replans,
             asked,
+            { recordedWhole },
             devicePages,
             { highQuality },
             StandardTestDispatcher(testScheduler),
@@ -454,6 +463,7 @@ class MangaReaderPagesTest {
                 override suspend fun save(entries: List<QueueEntry>) = true
             },
             pausedFlag = MutableStateFlow(true),
+            runawayFlag = MutableStateFlow(false),
             saveScope = backgroundScope,
             engines = object : EngineSelection {
                 override fun selected() = engine
@@ -462,7 +472,8 @@ class MangaReaderPagesTest {
             isOn = { true },
             settingsVersion = { 0L },
             parallel = { 1 },
-            deletions = storage.deletions,
+            taps = storage.taps,
+            forgetSpent = storage::forgetSpent,
             startJob = {},
         )
         val tapped = suspend { queue.enqueue(EntryId.Manga(1), listOf(7L to 1L), tap = true, agreed = chargingPayees) }
@@ -830,7 +841,7 @@ class MangaReaderPagesTest {
     }
 
     // Nobody looks at a page after the delete, so only the delete itself can end the tap that paid for it. Translate
-    // again deletes nothing, and the chapter's tap answers for it
+    // again deletes nothing, but the chapter it finds whole ended its tap as it became so
     @ParameterizedTest(name = "{0}, tapped {1}, then {2}")
     @MethodSource("deletedThen")
     fun `a paid chapter is paid for again after its translation is deleted only by a tap made since`(
@@ -1132,7 +1143,7 @@ class MangaReaderPagesTest {
             val beside = arg<suspend (Boolean) -> Neighbour?>(4)
             val _ = beside(false)
             val _ = beside(true)
-            MangaPart(secondArg(), "k", "r", 100, 1400, read = { byteArrayOf(0) })
+            MangaPart(secondArg(), "page", "k", "r", 100, 1400, read = { byteArrayOf(0) })
         }
         val translation = pages(translator, scope)
         val chapter = chapter(pages = 12).apply { pageLoader = OwnLoader(image = 0) }
@@ -1373,7 +1384,7 @@ class MangaReaderPagesTest {
             mostAtOnce = maxOf(mostAtOnce, reading)
             gate.await()
             reading--
-            MangaPart(secondArg(), "k", "r", 1000, 1400, read = arg(3))
+            MangaPart(secondArg(), "page", "k", "r", 1000, 1400, read = arg(3))
         }
         val translation = pages(translator, scope)
 
@@ -1429,20 +1440,24 @@ class MangaReaderPagesTest {
     // it at once, asking and paying nothing, and says why only where a page is not kept
     @ParameterizedTest(name = "{0}, every page kept {1}")
     @CsvSource(
-        "page models missing, true",
-        "page models missing, false",
-        "engine not ready, true",
-        "engine not ready, false",
+        "page models missing, true,",
+        "page models missing, false,",
+        "engine not ready, true, DOWNLOADING",
+        "engine not ready, false, DOWNLOADING",
+        "language it cannot translate, true, UNSUPPORTED_LANGUAGE",
+        "no engine set up, true, NO_ENGINE",
+        "no engine set up, false, NO_ENGINE",
+        "language its page reader cannot read, true, UNREADABLE_LANGUAGE",
     )
     fun `with no model or engine ready the pages kept whole are drawn and nothing is read`(
         why: String,
         allKept: Boolean,
+        reason: TranslationStatus.Reason?,
     ) = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
         kept = if (allKept) mapOf(0 to byteArrayOf(5), 1 to byteArrayOf(6)) else mapOf(0 to byteArrayOf(5))
-        val unready = TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
-        val translator = if (why == "engine not ready") {
-            translator(MangaPageTranslator.Plan.Skip(unready)).also {
+        val translator = if (reason != null) {
+            translator(MangaPageTranslator.Plan.Skip(TranslationStatus.Original(reason))).also {
                 coEvery { it.plan(any(), any(), true) } returns run
             }
         } else {
@@ -1458,6 +1473,22 @@ class MangaReaderPagesTest {
         drawn(translation, chapter) shouldBe listOf(listOf<Byte>(5), listOf<Byte>(6).takeIf { allKept })
         (translation.statusOf(7).first() is TranslationStatus.Original) shouldBe !allKept
         readAgain shouldBe emptyList<List<Byte>>()
+        scope.cancel()
+    }
+
+    // It may hold pages an engine since changed drew, which would be paid for again
+    @Test
+    fun `a chapter whose storage folder cannot be read says so and reads no page`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        folder.unreadable = true
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 2)
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        translation.statusOf(7).first() shouldBe TranslationPlanning.FOLDER_UNREADABLE
+        (subjectsMade to readAgain) shouldBe (0 to emptyList<List<Byte>>())
         scope.cancel()
     }
 
@@ -1913,6 +1944,99 @@ class MangaReaderPagesTest {
             scope.cancel()
         }
 
+    // Chapter 8, where a tap on chapter 7 of its series counts for two more. The pages of one read online come only as the
+    // reader turns to them, so it is counted as it is opened
+    @ParameterizedTest(name = "{0}, on the device {1}, recorded whole {2}: counted {3}")
+    @CsvSource(
+        "open, true, false, true",
+        "open, false, false, true",
+        "next, true, false, true",
+        "next, false, false, false",
+        "next then open, false, false, true",
+        "previous, true, false, false",
+        "open, true, true, false",
+    )
+    fun `a tap on the series counts for the chapter opened and the next one ready`(
+        place: String,
+        local: Boolean,
+        whole: Boolean,
+        counted: Boolean,
+    ) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val series = chapterKey.owner.address
+        storage.taps.askAhead(chapterKey, setOf(series), chargingPayees, more = 2)
+        recordedWhole = whole
+        onDevice = OwnLoader(image = 3).takeIf { local }
+        val read = chapterKey.copy(chapterId = 8, chapterUrl = "/c8")
+        val planned = run.copy(chapter = read, text = run.text.copy(chapter = read), payees = chargingPayees)
+        val translator = translator().apply {
+            coEvery { plan(any(), any()) } coAnswers {
+                stamped(
+                    if (secondArg<Chapter>().id ==
+                        8L
+                    ) {
+                        planned
+                    } else {
+                        MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+                    },
+                )
+            }
+        }
+        val translation = pages(translator, scope)
+        val other = chapter(pages = 1, id = 6)
+        val chapter = chapter(pages = 1, id = 8).apply { pageLoader = OwnLoader(image = 0, isLocal = local) }
+
+        if (place == "previous") translation.follow(listOf(other, chapter)) { Manga.create() }
+        if (place.startsWith("next")) translation.follow(listOf(other, chapter), chapter) { Manga.create() }
+        advanceUntilIdle()
+        if (place.endsWith("open")) translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        (readAgain.size to storage.taps.left(StoredType.MANGA, series).first()) shouldBe
+            (if (counted) 1 to 1 else 0 to 2)
+        scope.cancel()
+    }
+
+    // The tap that paid for it is spent, and the one on its series is not to give it another
+    @Test
+    fun `a page gone from a chapter counted under a tap for more is not paid for again`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translation = pages(translator(run.copy(payees = chargingPayees)), scope)
+        storage.taps.askAhead(chapterKey, setOf(chapterKey.owner.address), chargingPayees, more = 2)
+        failingAt = mapOf(1 to ErrorCode.NETWORK_ERROR)
+        val chapter = chapter(pages = 2)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        written.clear()
+        val _ = drawn(translation, chapter)
+        advanceUntilIdle()
+        val paid = readAgain.size
+
+        translation.follow(emptyList()) { Manga.create() }
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        readAgain.size shouldBe paid
+        scope.cancel()
+    }
+
+    @ParameterizedTest(name = "while the reader is open {0}")
+    @ValueSource(booleans = [false, true])
+    fun `another engine picked ends a tap for chapters to come, though no chapter is read`(open: Boolean) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val series = chapterKey.owner.address
+        storage.taps.askAhead(chapterKey, setOf(series), chargingPayees, more = 2)
+        if (!open) pickedPayees = Payees("another")
+        val _ = pages(translator(), scope)
+        runCurrent()
+        pickedPayees = Payees("another")
+        if (open) changes.emit(Replan.All)
+        runCurrent()
+
+        storage.taps.left(StoredType.MANGA, series).first() shouldBe 0
+        scope.cancel()
+    }
+
     @Test
     fun `an engine that charges offers Translate before an online chapter's pages have loaded`() = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
@@ -2145,7 +2269,12 @@ class MangaReaderPagesTest {
                     )
                 }
             }
-            return deletes + changes.map { Arguments.of("Translate again", "before", it, 12..12, 2, "translated") }
+            return deletes + changes.flatMap { then ->
+                listOf(
+                    Arguments.of("Translate again", "before", then, 6..6, 1, "NOT_ASKED"),
+                    Arguments.of("Translate again", "after", then, 12..12, 2, "translated"),
+                )
+            }
         }
     }
 }

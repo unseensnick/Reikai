@@ -5,6 +5,7 @@ import reikai.translate.PaidRequests
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationRun
 import reikai.translate.TranslationStorage
+import reikai.translate.Unusable
 import reikai.translate.engine.AiContract
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
@@ -59,7 +60,7 @@ internal class ImageAnswers(
         jpeg: ByteArray,
         prompt: String,
         read: (String) -> T?,
-        spent: (String) -> String? = { null },
+        spent: (String) -> Unusable? = { null },
         ask: suspend (String) -> String,
     ): T? {
         val question = questionOf(prompt)

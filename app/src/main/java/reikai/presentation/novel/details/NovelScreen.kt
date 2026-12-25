@@ -199,7 +199,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                     )
                 },
                 onWordCount = viewModel::showWordCountDialog,
-                onExport = { viewModel.showExportDialog(translationSetup.hasEngine) },
+                onExport = viewModel::showExportDialog,
                 chapterTranslation = translationSetup.chapters(
                     translateDownloaded = viewModel::translateDownloaded,
                     translateSelected = viewModel::translateSelected,
@@ -225,15 +225,12 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
             val run = viewModel.exportRun(from, to)
             // A range past what the dialog counted is never widened to every chapter.
             if (from >= 1 && run == null) return@NovelDetailsDialogs
-            if (!viewModel.askBeforeExport(
-                    pictures,
-                    run,
-                    mode,
-                )
-            ) {
+            viewModel.askBeforeExport(pictures, run, mode) {
                 exportEpub(pictures, run, mode, epubFileName(mode.bookTitle(s.novel.title, translatedWord)), null)
             }
         }
+        val isCheckingExport by viewModel.isCheckingExport.collectAsStateWithLifecycle()
+        if (isCheckingExport) NovelExportCheckDialog(onCancel = viewModel::cancelExportCheck)
         val exportAsk by viewModel.exportAsk.collectAsStateWithLifecycle()
         exportAsk?.let { ask ->
             ExportAskDialog(

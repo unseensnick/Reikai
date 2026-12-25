@@ -69,8 +69,8 @@ import reikai.translate.AskedChapters
 import reikai.translate.Billing
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.Payees
-import reikai.translate.TranslationDeletions
 import reikai.translate.TranslationQueue
+import reikai.translate.TranslationTaps
 import reikai.translate.engine.logTranslationFailure
 import reikai.translate.spokenLanguage
 import reikai.translate.waitsForTranslate
@@ -165,7 +165,7 @@ class ReadAloudSession(
     private val chapterTextCache: NovelChapterTextCache,
     private val chapterTranslation: NovelChapterTranslation,
     translationQueue: TranslationQueue,
-    translationDeletions: TranslationDeletions,
+    translationTaps: TranslationTaps,
     private val downloadManagerProvider: () -> NovelDownloadManager,
     private val orderResolver: NovelReadingOrderResolver,
     private val progressSlot: NovelProgressSlot,
@@ -187,7 +187,7 @@ class ReadAloudSession(
 ) {
     // Moving on is automatic, so a charging engine translates only a chapter a tap queued for that engine
     private val asked =
-        AskedChapters(StoredType.NOVELS, translationQueue.asked, { chapterTranslation.payees }, translationDeletions)
+        AskedChapters(StoredType.NOVELS, translationQueue.asked, { chapterTranslation.payees }, translationTaps)
 
     private fun consent(chapterId: Long) = asked.consent(chapterId, chapterTranslation.payees)
 
@@ -488,7 +488,7 @@ class ReadAloudSession(
                 val next = navigation.chapterAfter(at.chapterId) ?: error("No chapter after ${at.chapterId}")
                 withIOContext {
                     val row = chapterRepo.getById(next) ?: error("Chapter not found: $next")
-                    textLoader.load(row, ownMode.await(), consent = consent(next), fetchWithin = FETCH_TIMEOUT)
+                    read(row)
                 }.also { prefetched = next }
             }
         }
@@ -509,12 +509,19 @@ class ReadAloudSession(
                 // Fetched before the tap that lets it be translated, it is read again
                 if (text != null && prefetched == chapterId && !asked.reopens(chapterId, text.translation)) return text
             }
-            // A chapter's stored translation is read; an engine that charges translates nothing not asked for
-            suspend fun read() =
-                textLoader.load(row, ownMode.await(), consent = consent(chapterId), fetchWithin = FETCH_TIMEOUT)
+            return read(row)
+        }
+
+        // A chapter's stored translation is read; an engine that charges translates nothing not asked for
+        private suspend fun read(row: NovelChapter): NovelChapterText {
+            suspend fun load() =
+                textLoader.load(row, ownMode.await(), consent = consent(row.id), fetchWithin = FETCH_TIMEOUT)
+            val text = load()
             // Cleared as it was translated, it is translated once more where nothing charges or a tap came since, rather
-            // than spoken as its original
-            return read().let { if (asked.reopens(chapterId, it.translation)) read() else it }
+            // than spoken as its original; or a tap on its series counts for it
+            val again = asked.reopens(row.id, text.translation) ||
+                chapterTranslation.reached(asked, row, text.translation)
+            return if (again) load() else text
         }
 
         /** History and the reading log for the time heard since the last write, kept through a process kill. */

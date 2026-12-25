@@ -127,7 +127,10 @@ interface NovelChapterTranslation {
     /** Emits each change that may alter what [translate] gives, and the series it reaches. */
     val replans: Flow<Replan>
 
-    /** Whether a read-ahead may translate every neighbour: true for an engine on the device, which costs nothing. */
+    /**
+     * Whether a read-ahead may translate every neighbour: true for an engine on the device with none that charges behind
+     * it, as whichever answers a chapter nobody opened must cost nothing.
+     */
     val readAheadIsFree: Boolean
 
     /**
@@ -135,6 +138,15 @@ interface NovelChapterTranslation {
      * ([AskedChapters]); null when none charges.
      */
     val payees: Payees? get() = null
+
+    /**
+     * Whether a tap made before on its series counts for [chapter], read as [status] ([AskedChapters.reached]): the
+     * reader and read aloud come to a chapter alike.
+     */
+    suspend fun reached(asked: AskedChapters, chapter: NovelChapter, status: TranslationStatus): Boolean = false
+
+    /** Whether [chapter] is recorded translated whole. */
+    suspend fun isFinished(chapter: NovelChapter): Boolean = false
 
     /** What an ask to pay for a chapter shows, kept with it so a yes agrees to that alone; null when none charges. */
     val billing: Billing? get() = null
@@ -180,21 +192,24 @@ interface NovelChapterTranslation {
         /** The names respelled in a chapter already in the target language, for a copy of it kept elsewhere. */
         val names: List<GlossaryTerm> = emptyList(),
         /**
-         * The engines whose answers [content] shows, joined as a status names them; null for a chapter shown as it was
-         * written. Set on a chapter shown partly translated too, whose [status] is an [TranslationStatus.Original].
+         * The engines whose answers [content] shows, joined as a status names them, which may be ones picked before; null
+         * for a chapter shown as it was written, or where no name is known. [isPartly] tells whether any answer shows.
          */
         val answeredBy: String? = null,
         /** Whether [content] is rewritten in its own language, or partly so, rather than translated. */
         val isRewrite: Boolean = false,
     ) {
+        /** Whether [content] shows some of its lines translated, short of whole. */
+        val isPartly get() = (status as? TranslationStatus.Original)?.partly == true
+
         /**
          * This with each original above its translation, the reader's bilingual view and an export of both alike, marked
          * [originalClass]. Only a translation has any to show, a chapter partly translated its translated lines': a
          * rewrite is in the language it was written in, so its originals would repeat every paragraph.
          */
         fun withOriginals(originalClass: String? = null): Translation {
-            val partly = status is TranslationStatus.Original && answeredBy != null && !isRewrite
-            if ((status !is TranslationStatus.Translated && !partly) || content.isPlainText) return this
+            val shows = status is TranslationStatus.Translated || (isPartly && !isRewrite)
+            if (!shows || content.isPlainText) return this
             val text = TranslationSegments.withOriginals(content.text, originals, originalClass)
             return copy(content = content.copy(text = text))
         }

@@ -50,9 +50,8 @@ import reikai.storage.deleteUnwritten
 import reikai.translate.ChapterTranslationService
 import reikai.translate.Consent
 import reikai.translate.ExportRun
-import reikai.translate.NovelChapterTranslation
 import reikai.translate.Payees
-import reikai.translate.PreparedChapters
+import reikai.translate.Tap
 import reikai.translate.TapAsk
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.pluralStringResource
@@ -95,7 +94,7 @@ class NovelEpubExportWorker(
 
     @Inject private lateinit var adultChecker: AdultContentChecker
 
-    @Inject private lateinit var preparedChapters: PreparedChapters
+    @Inject private lateinit var exportedChapters: ExportedChapters
 
     @Inject private lateinit var translation: ChapterTranslationService
 
@@ -103,8 +102,11 @@ class NovelEpubExportWorker(
         EpubTextMode.entries.getOrElse(inputData.getInt(KEY_MODE, 0)) { EpubTextMode.ORIGINAL }
     }
 
-    // One tap for every book, so an answer nothing could keep is the last one paid for
-    private val ask by lazy { inputData.getString(KEY_ASKED)?.let { TapAsk(Payees(it)) } }
+    // One tap for every book, so an answer nothing could keep is the last one paid for. A run the system started again
+    // carries on under it, so it asks again for nothing already paid for to no use
+    private val ask by lazy {
+        inputData.getString(KEY_ASKED)?.let { TapAsk(Payees(it), Tap(onChapter = runAttemptCount == 0)) }
+    }
 
     // A book cut short is deleted where it is written, so a cancel leaves no unreadable file behind
     private val progress by lazy { ExportWork.EPUB.progress(context, id) }
@@ -225,7 +227,12 @@ class NovelEpubExportWorker(
                     if (mode == EpubTextMode.ORIGINAL) {
                         ExportText(stored, chapter.name)
                     } else {
-                        texts.text(chapter.name, stored, translated(chapter, raw, pinnedTarget), pinnedTarget)
+                        // Read per chapter, since an engine switched to a paid one mid-export must not pay for the
+                        // rest; translated in order, for names to be learned
+                        val consent = Consent.ofExport(ask, translation.payeesNow)
+                        val translated =
+                            exportedChapters.translated(chapter, raw, pinnedTarget, consent) { !isStopped }
+                        texts.text(chapter.name, stored, translated, pinnedTarget)
                     }
                 }
             },
@@ -246,22 +253,6 @@ class NovelEpubExportWorker(
         // Counted once the book is written, so a book that failed, which the notice names, adds none
         books.written(texts.untranslated, texts.partly)
         return true
-    }
-
-    /**
-     * [chapter] translated as the reader translates it, joining its chapter's job so an export and the queue never pay
-     * twice. Exported chapters are translated in order, for names to be learned.
-     */
-    private suspend fun translated(
-        chapter: NovelChapter,
-        raw: String,
-        target: String,
-    ): NovelChapterTranslation.Translation {
-        val prepared = preparedChapters.of(chapter, raw)
-        // Read per chapter, since an engine switched to a paid one mid-export must not pay for the rest
-        val consent = Consent.ofExport(ask, translation.payeesNow)
-        // As the CBZ export does, what is kept is exported while the engine's model is away, paying nothing
-        return translation.translateInto(target, chapter, prepared, consent, keptWhileUnready = true) { !isStopped }
     }
 
     /** Loaded as the library draws it, so a custom cover, a local series' own file and a cached one all count. */

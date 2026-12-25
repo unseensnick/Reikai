@@ -21,6 +21,7 @@ import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.appliesTo
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.NoEngine
 import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.Spending
@@ -66,6 +67,8 @@ class TranslationPlanning(
         val translateTitles: Boolean = false,
         /** The tone, content and style choices a translate prompt carries. */
         val style: PromptStyle = PromptStyle(),
+        /** [engine], else the one picked but not set up, else [NoEngine]: what a chapter's kept answers are read under. */
+        val readsAs: SelectedEngine = engine ?: SelectedEngine(NoEngine, NoEngine.cacheKey),
     ) {
         /**
          * The engine titles are translated by: the picked one, with Translate titles on, while it charges nothing,
@@ -174,10 +177,13 @@ class TranslationPlanning(
      */
     fun global(): Global {
         val isOn = preferences.enabled().get()
+        val engine = if (isOn) engines.selected()?.let { SelectedEngine(it, it.cacheKey) } else null
+        val unset = (if (isOn && engine == null) engines.picked() else null) ?: NoEngine
         return Global(
             isOn = isOn,
             translateNovels = preferences.translateNovels().get(),
-            engine = if (isOn) engines.selected()?.let { SelectedEngine(it, it.cacheKey) } else null,
+            engine = engine,
+            readsAs = engine ?: SelectedEngine(unset, unset.cacheKey),
             backup = if (isOn) engines.backup()?.let { SelectedEngine(it, it.cacheKey) } else null,
             target = preferences.targetLanguage().get(),
             prompts = preferences.prompts().get(),
@@ -204,6 +210,14 @@ class TranslationPlanning(
             translateTitles = preferences.translateTitles().get(),
         )
     }
+
+    /**
+     * The engines of [roles] that charge now, as a tap in a reader agrees to them; while translation is off
+     * [PAYEES_WHILE_OFF], as nothing is asked at all then, which is no other engine.
+     */
+    fun readerPayees(
+        roles: Set<EngineRole>,
+    ): Payees? = global().let { if (it.isOn) it.payees(roles) else PAYEES_WHILE_OFF }
 
     /**
      * [global] as each translation setting is written, built off Main, since it may build the engines and checks
@@ -347,6 +361,9 @@ class TranslationPlanning(
         }
 
     companion object {
+        /** What charges while translation is off: no engine's, so no tap agrees to it. */
+        val PAYEES_WHILE_OFF = Payees("")
+
         // The page detector's threshold for each Find text choice: lower takes fainter marks for text
         internal val FIND_TEXT = mapOf(
             TranslationPreferences.LESS to 0.4f,

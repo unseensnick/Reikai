@@ -62,6 +62,13 @@ class TranslationActions(
         return billed.copy(rereads = rereads)
     }
 
+    /**
+     * [billing] for a Translate or an export of [picked], as a reader in [scope] opens them. Null too where each is
+     * translated whole: it stays as it is whichever engine is picked since, and only asking for it again pays anew.
+     */
+    suspend fun billing(type: StoredType, picked: List<PickedChapter>, scope: MergeScope = MergeScope.Group): Billing? =
+        billing(type)?.takeIf { service.unfinished(locate(type, translatedIn(type, picked, scope))).isNotEmpty() }
+
     /** [seriesIds]' chapters of [type] a Translate offers, split by whether they are on the device. */
     suspend fun chapters(type: StoredType, seriesIds: Collection<Long>): Split = subject(type).chapters(seriesIds)
 

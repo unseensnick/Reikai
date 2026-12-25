@@ -30,6 +30,7 @@ import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
+import reikai.domain.translate.RenewedChapter
 import reikai.domain.translate.TranslationFilesStub
 import reikai.translate.ChapterTranslationResult.Original
 import reikai.translate.ChapterTranslationResult.Reason
@@ -59,6 +60,7 @@ class ChapterTranslatorTest {
         var fail = false
         var failure = TranslationResult.ErrorCode.UNKNOWN
         var dropTags = false
+        var prefix = "EN "
         var blanks = emptySet<String>()
         var echoes = emptySet<String>()
 
@@ -93,8 +95,8 @@ class ChapterTranslatorTest {
                     it in blanks -> ""
                     it in echoes -> it
                     it in answersAs -> answersAs.getValue(it)
-                    dropTags -> "EN " + TranslationSegments.plainOf(it)
-                    else -> "EN $it"
+                    dropTags -> prefix + TranslationSegments.plainOf(it)
+                    else -> prefix + it
                 }
             }
             return TranslationResult.Success(answers, names = if (request.learnNames) names else emptyList())
@@ -103,8 +105,14 @@ class ChapterTranslatorTest {
 
     private class FakeFiles : TranslationFilesStub() {
         val stored = mutableMapOf<String, String>()
+
+        // Without what finds them once the engine is changed
+        val answers get() = stored.filterKeys { !KeptNote.isNote(it) }
         var writes = 0
         var unreadable = false
+
+        // As a full disk: nothing lands
+        var refuses = false
         override suspend fun read(chapter: TranslatedChapter, to: String) = stored.toMap().takeUnless { unreadable }
 
         // Held open, a job's closing write keeps it in its last step, where a caller may still reach it
@@ -112,6 +120,7 @@ class ChapterTranslatorTest {
 
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>): Boolean {
             writing?.await()
+            if (refuses) return false
             writes++
             stored.putAll(entries)
             return true
@@ -134,6 +143,298 @@ class ChapterTranslatorTest {
     private fun spec(units: List<String> = listOf("가", "나", "다", "라"), engine: TranslationEngine = this.engine) =
         ChapterJobSpec(chapter, units, engine, "fake", "ko", "en", chunkSize = 2)
 
+    // [spec]'s chapter, as either type, on an engine that charges
+    private fun paidSpec(type: StoredType, units: List<String> = listOf("가", "나", "다", "라")): ChapterJobSpec {
+        engine.chargesPerUse = true
+        return spec(units).copy(chapter = chapter.copy(series = EntryId.of(type, 1)))
+    }
+
+    private val changedTo = FakeEngine(name = "Other").apply {
+        cacheKey = "other"
+        chargesPerUse = true
+    }
+
+    private fun ChapterJobSpec.on(other: FakeEngine) = copy(engine = other, engineKey = other.cacheKey)
+
+    // As the app started again and its cache was cleared, so only the storage folder says what is kept
+    private fun forgetCache() = cache.rows.clear()
+
+    /** An engine, a prompt or a source language changed after a chapter was paid for hides none of it and asks nothing. */
+    @ParameterizedTest(name = "{0}, {1} changed, asked for {2}")
+    @CsvSource(
+        "NOVELS, engine, true",
+        "MANGA, engine, true",
+        "NOVELS, engine, false",
+        "MANGA, engine, false",
+        "NOVELS, prompt, true",
+        "NOVELS, source language, true",
+    )
+    fun `a chapter keeps the translation it was paid for after a change, credited to who made it`(
+        type: StoredType,
+        change: String,
+        asked: Boolean,
+    ) = runTest {
+        val spec = paidSpec(type)
+        val _ = translator().translate(spec, agreed())
+        forgetCache()
+        engine.takesPrompt = true
+        val since = when (change) {
+            "engine" -> spec.on(changedTo)
+            "prompt" -> spec.copy(prompt = "Another")
+            else -> spec.copy(from = "ja")
+        }
+
+        val result = translator().translate(
+            since,
+            if (asked) {
+                agreed(since.engine)
+            } else {
+                TranslationCaller(Consent.KeptOnly) {
+                    true
+                }
+            },
+        )
+
+        result.shouldBeInstanceOf<Translated>().translations shouldBe spec.units.associateWith { "EN $it" }
+        result.engine shouldBe "Fake"
+        (engine.requests.size to changedTo.requests) shouldBe (2 to emptyList<List<String>>())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a chapter partly translated at the change asks the new engine for the rest alone`(type: StoredType) = runTest {
+        val _ = translator().translate(paidSpec(type, listOf("가", "나")), agreed())
+        forgetCache()
+
+        val result = translator().translate(paidSpec(type).on(changedTo), agreed(changedTo))
+
+        result.shouldBeInstanceOf<Translated>().engine.split(TranslationPlanning.BILLED_TOGETHER).toSet() shouldBe
+            setOf("Fake", "Other")
+        changedTo.requests shouldBe listOf(listOf("다", "라"))
+    }
+
+    // Else a page or a paragraph would be paid for anew each time the engine is changed there and back
+    @Test
+    fun `changing the engine back and forth pays for nothing again`() = runTest {
+        val spec = paidSpec(StoredType.NOVELS)
+        val _ = translator().translate(spec, agreed())
+        repeat(2) {
+            forgetCache()
+            val _ = translator().translate(spec.on(changedTo), agreed(changedTo))
+            forgetCache()
+            val _ = translator().translate(spec, agreed())
+        }
+
+        (engine.requests.size to changedTo.requests.size) shouldBe (2 to 0)
+    }
+
+    // A name corrected is meant to reach the text, as it was before an engine could be changed
+    @Test
+    fun `a glossary name changed asks for the lines it is in under the same engine`() = runTest {
+        val spec = paidSpec(StoredType.NOVELS, listOf("가나", "다", "라", "마"))
+        val _ = translator().translate(spec, agreed())
+
+        val _ = translator().translate(spec.copy(terms = listOf(GlossaryTerm("가나", "Ga"))), agreed())
+
+        engine.requests.drop(2).flatten().size shouldBe 1
+    }
+
+    @ParameterizedTest(name = "{0}, the new engine fails {1}")
+    @CsvSource("NOVELS, false", "MANGA, false", "NOVELS, true", "MANGA, true")
+    fun `Translate again asks the new engine for all of it, the old translation shown until it answers`(
+        type: StoredType,
+        fails: Boolean,
+    ) = runTest {
+        val spec = paidSpec(type)
+        val _ = translator().translate(spec, agreed())
+        storage.renew(listOf(spec.chapter), "en") {}
+        forgetCache()
+        changedTo.fail = fails
+        val again = spec.on(changedTo).stamped(storage.planStamp())
+
+        val result = translator().translate(again, agreed(changedTo))
+
+        result.shown.keys shouldBe spec.units.toSet()
+        if (fails) {
+            result.shouldBeInstanceOf<Original>()
+        } else {
+            result.shouldBeInstanceOf<Translated>().engine shouldBe "Other"
+            changedTo.requests.flatten() shouldBe spec.units
+        }
+    }
+
+    // The first engine's own answers are still there, older; opened twice, as the first opening may write notes of its own
+    @ParameterizedTest(name = "{0}, the mark ended {1}")
+    @CsvSource("NOVELS, true", "MANGA, true", "NOVELS, false", "MANGA, false")
+    fun `back on the first engine, the translation asked for last is the one that stays`(
+        type: StoredType,
+        ended: Boolean,
+    ) = runTest {
+        val spec = paidSpec(type)
+        translateThenAgain(spec, on = changedTo, ended)
+        val back = spec.stamped(storage.planStamp())
+
+        val engines = List(2) {
+            translator().translate(back, agreed()).shouldBeInstanceOf<Translated>().engine
+        }
+
+        (engines to engine.requests.size) shouldBe (listOf("Other", "Other") to 2)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `Translate again back on the first engine shows that one's new translation`(type: StoredType) = runTest {
+        val spec = paidSpec(type)
+        translateThenAgain(spec, on = changedTo)
+        engine.prefix = "Newer "
+        translateThenAgain(spec, on = engine, first = false)
+
+        val shown = listOf(spec, spec.on(changedTo)).map {
+            translator().translate(it.stamped(storage.planStamp()), agreed(it.engine as FakeEngine))
+        }
+
+        shown.map { it.shown.values.toSet() } shouldBe List(2) { spec.units.map { "Newer $it" }.toSet() }
+    }
+
+    // The first engine's own answers are older than those it was given Translate again for on another
+    @Test
+    fun `the first engine picked as the backup neither shows nor is named for its older translation`() = runTest {
+        val spec = paidSpec(StoredType.NOVELS)
+        changedTo.prefix = "Other "
+        translateThenAgain(spec, on = changedTo)
+        val third = FakeEngine(name = "Third").apply { cacheKey = "third" }
+        val planned = spec.on(third).copy(backup = spec).stamped(storage.planStamp())
+
+        // Twice, as the first opening may write notes of its own
+        val shown = List(2) { translator().translate(planned, agreed()).shouldBeInstanceOf<Translated>() }
+
+        shown.map { it.engine to it.shown } shouldBe
+            List(2) { "Other" to spec.units.associateWith { "Other $it" } }
+    }
+
+    // What it held before is shown while the new engine fails, and that is the translation asked for last
+    @Test
+    fun `Translate again that fails still shows the translation asked for last`() = runTest {
+        val spec = paidSpec(StoredType.NOVELS)
+        changedTo.prefix = "Other "
+        translateThenAgain(spec, on = changedTo)
+        translateAgain(spec)
+        engine.fail = true
+
+        val result = translator().translate(spec.stamped(storage.planStamp()), agreed())
+
+        result.shown shouldBe spec.units.associateWith { "Other $it" }
+    }
+
+    // The same engine's notes say the same as before, so no later run writes them; another's are still to be written, or
+    // the old engine's answers would be shown in place of those just paid for
+    @ParameterizedTest(name = "translated before by the same engine {0}")
+    @ValueSource(booleans = [true, false])
+    fun `Translate again ends though its file write was refused once, its new translation shown`(
+        same: Boolean,
+    ) = runTest {
+        val spec = paidSpec(StoredType.NOVELS)
+        val before = if (same) spec else spec.on(changedTo)
+        val _ = translator().translate(before, agreed(before.engine))
+        engine.prefix = "Newer "
+        translateAgain(spec)
+        val again = spec.stamped(storage.planStamp())
+        files.refuses = true
+        val _ = translator().translate(again, agreed())
+        files.refuses = false
+
+        // As the refused run ends, then as the chapter is opened again
+        val _ = storage.session().finish(spec.chapter, "en", null, again.stamp)
+        val _ = translator().translate(again, agreed())
+        val _ = storage.session().finish(spec.chapter, "en", null, again.stamp)
+
+        val shown = translator().translate(spec.stamped(storage.planStamp()), agreed()).shown
+        (cache.renewed.keys to shown) shouldBe
+            (emptySet<RenewedChapter>() to spec.units.associateWith { "Newer $it" })
+    }
+
+    // Marked by the real clock, a later moment than every answer before it was paid for
+    private suspend fun translateAgain(spec: ChapterJobSpec) {
+        val paid = System.currentTimeMillis()
+        while (System.currentTimeMillis() == paid) Thread.onSpinWait()
+        storage.renew(listOf(spec.chapter), "en") {}
+    }
+
+    // Translated on the engine picked first unless [first] is false, then again [on] another, its mark ended as a run ends it
+    private suspend fun TestScope.translateThenAgain(
+        spec: ChapterJobSpec,
+        on: FakeEngine,
+        ended: Boolean = true,
+        first: Boolean = true,
+    ) {
+        if (first) translator().translate(spec, agreed()).shouldBeInstanceOf<Translated>()
+        translateAgain(spec)
+        val again = spec.on(on).stamped(storage.planStamp())
+        translator().translate(again, agreed(on)).shouldBeInstanceOf<Translated>()
+        if (ended) storage.session().finish(spec.chapter, "en", null, again.stamp) shouldBe true
+    }
+
+    // A chapter's name goes in a request of its own, keyed apart from a heading that reads the same
+    @Test
+    fun `opening a chapter whose heading is its name again writes no file`() = runTest {
+        val specs = listOf(spec(listOf("Chapter 1", "가")), spec(listOf("Chapter 1")).copy(alone = true))
+        specs.forEach { val _ = translator().translate(it, always) }
+        val written = files.writes
+
+        specs.forEach { val _ = translator().translate(it, always) }
+
+        files.writes shouldBe written
+    }
+
+    @Test
+    fun `a chapter translated before its lines were noted keeps them after a change once it was opened`() = runTest {
+        val spec = paidSpec(StoredType.NOVELS)
+        val _ = translator().translate(spec, agreed())
+        files.stored.keys.removeAll(KeptNote::isNote)
+        val _ = translator().translate(spec, TranslationCaller(Consent.KeptOnly) { true })
+
+        val _ = translator().translate(spec.on(changedTo), agreed(changedTo))
+
+        changedTo.requests.shouldBeEmpty()
+    }
+
+    // One whose tags were lost, as a build before that was checked kept, is asked again as it is under its own engine
+    @Test
+    fun `an earlier engine's answer that cannot be shown is asked anew`() = runTest {
+        val spec = paidSpec(StoredType.NOVELS, listOf("<b1>가</b1> 나"))
+        val _ = translator().translate(spec, agreed())
+        files.stored[ChapterTranslator.unitKey(spec, spec.units.single())] = "<b2>EN</b2>"
+        forgetCache()
+
+        val result = translator().translate(spec.on(changedTo), agreed(changedTo))
+
+        changedTo.requests.flatten() shouldBe spec.units
+        result.shouldBeInstanceOf<Translated>().engine shouldBe "Other"
+    }
+
+    @Test
+    fun `a paid line's words are the new engine's though an earlier one answered the plain text`() = runTest {
+        engine.answersAs = mapOf("가 나" to "Earlier")
+        val _ = translator().translate(paidSpec(StoredType.NOVELS, listOf("가 나")), agreed())
+        changedTo.dropTags = true
+
+        val result = translator()
+            .translate(paidSpec(StoredType.NOVELS, listOf("<b1>가</b1> 나")).on(changedTo), agreed(changedTo))
+
+        result.shouldBeInstanceOf<Translated>().translations["가 나"] shouldBe "EN 가 나"
+    }
+
+    // The two are different texts: one put into the language, one in it already and reworded
+    @Test
+    fun `a line's translation never answers for its rewrite`() = runTest {
+        val spec = paidSpec(StoredType.NOVELS, listOf("가"))
+        val _ = translator().translate(spec, agreed())
+
+        val _ = translator().translate(spec.copy(from = "en"), agreed())
+
+        engine.requests.size shouldBe 2
+    }
+
     private val glossary = FakeGlossaryRepository()
 
     private val storage = TranslationStorage(cache, files, NoPendingCarries)
@@ -143,7 +444,8 @@ class ChapterTranslatorTest {
 
     private val always = TranslationCaller(Consent.FREE) { true }
 
-    private fun agreed() = TranslationCaller(Consent.Agreed(Tap()) { Payees(Spending.payee(engine)) }) { true }
+    private fun agreed(to: TranslationEngine = engine) =
+        TranslationCaller(Consent.Agreed(Tap()) { Payees(Spending.payee(to)) }) { true }
 
     @Test
     fun `two callers of one chapter make one job and one call per chunk`() = runTest {
@@ -372,7 +674,7 @@ class ChapterTranslatorTest {
 
         engine.requests shouldBe emptyList()
         result.translations shouldBe old.units.associateWith { "old $it" }
-        files.stored.filterKeys { it !in stored } shouldBe
+        files.answers.filterKeys { it !in stored } shouldBe
             old.units.associate { ChapterTranslator.unitKey(old, it) to "old $it" }
         cache.rows.filterKeys { it !in stored }.keys shouldBe
             old.units.map { ChapterTranslator.unitKey(old, it) }.toSet()
@@ -724,7 +1026,7 @@ class ChapterTranslatorTest {
 
         val result = translator().translate(spec(), TranslationCaller(Consent.KeptOnly) { true })
 
-        result shouldBe Original(Reason.NOT_ASKED, mapOf("가" to "A", "나" to "B"))
+        result shouldBe Original(Reason.NOT_ASKED, mapOf("가" to "A", "나" to "B"), engine = "Fake")
         engine.requests.shouldBeEmpty()
     }
 
@@ -840,7 +1142,7 @@ class ChapterTranslatorTest {
         val result = translator().translate(spec(), always)
 
         result.translations.values.toSet() shouldBe setOf("New")
-        (files.stored.values.toSet() to engine.requests) shouldBe (setOf("New") to emptyList<List<String>>())
+        (files.answers.values.toSet() to engine.requests) shouldBe (setOf("New") to emptyList<List<String>>())
     }
 
     // A row another chapter stored again for the same text (its Translate again, a re-filing after the cache lost the
@@ -886,7 +1188,7 @@ class ChapterTranslatorTest {
 
         // 가 came from the file, so the chunks were 나 and 다, sent before the clear, then 라 after it
         val after = setOf(ChapterTranslator.unitKey(spec(), "라"))
-        (cache.rows.keys to files.stored.keys) shouldBe (after to after)
+        (cache.rows.keys to files.answers.keys) shouldBe (after to after)
     }
 
     @Test
@@ -944,7 +1246,7 @@ class ChapterTranslatorTest {
 
         val _ = translator.translate(spec(listOf("가", "나", "다")), always)
 
-        files.stored.size shouldBe 3
+        files.answers.size shouldBe 3
     }
 
     @ParameterizedTest(name = "consent {0}")
@@ -955,7 +1257,7 @@ class ChapterTranslatorTest {
 
         val _ = translator().translate(spec(), TranslationCaller(consent) { true })
 
-        files.stored.keys shouldBe keys.toSet()
+        files.answers.keys shouldBe keys.toSet()
         engine.requests.shouldBeEmpty()
     }
 
@@ -978,7 +1280,7 @@ class ChapterTranslatorTest {
 
         val _ = translator().translate(spec(), TranslationCaller(Consent.KeptOnly) { true })
 
-        files.stored.keys shouldBe setOf(ChapterTranslator.unitKey(spec(), "나"))
+        files.answers.keys shouldBe setOf(ChapterTranslator.unitKey(spec(), "나"))
     }
 
     enum class Unusable(val unit: String, val stored: String?, val echoes: Set<String>) {
@@ -1540,6 +1842,17 @@ class ChapterTranslatorTest {
 
         translator().translate(spec, always).shouldBeInstanceOf<Translated>().engine shouldBe "Backup"
     }
+
+    @Test
+    fun `a chapter short of whole is named for the backup alone where the main engine gave no more than sound marks`() =
+        runTest {
+            engine.fail = true
+            backupEngine.blanks = setOf("来る")
+            val spec = gaspSpec("「……っ！」", "行く", "来る")
+                .let { it.copy(backup = it.copy(engine = backupEngine, engineKey = "backup")) }
+
+            translator().translate(spec, always).shouldBeInstanceOf<Original>().engine shouldBe "Backup"
+        }
 
     // Its punctuation alone would show the chapter as partly translated by an engine that answered nothing
     @ParameterizedTest(name = "{0}")

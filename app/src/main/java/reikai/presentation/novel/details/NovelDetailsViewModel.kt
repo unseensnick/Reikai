@@ -29,6 +29,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +54,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
+import kotlinx.coroutines.withContext
 import mihon.core.metro.AppCoroutineScope
 import reikai.data.coil.extractCoverColor
 import reikai.data.coil.seedColor
@@ -151,6 +153,7 @@ import reikai.novel.download.NovelDownloadedTexts
 import reikai.novel.download.toDownloadState
 import reikai.novel.export.EpubRun
 import reikai.novel.export.EpubTextMode
+import reikai.novel.export.ExportedChapters
 import reikai.novel.export.NovelEpubExportWorker
 import reikai.novel.export.chaptersInRun
 import reikai.novel.install.LnPluginInstaller
@@ -264,6 +267,7 @@ class NovelDetailsViewModel(
     private val sourceContacts: SourceContacts,
     private val translation: NovelChapterTranslation,
     private val translationActions: TranslationActions,
+    private val exportedChapters: ExportedChapters,
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
@@ -1709,24 +1713,21 @@ class NovelDetailsViewModel(
     val wordCountChecked: StateFlow<Int>
         field = MutableStateFlow(0)
 
-    /**
-     * The Export as EPUB dialog, told how many of the novel's chapters are on the device to put in a book; [hasEngine]
-     * is the page's own read of whether a translation engine is set up.
-     */
-    fun showExportDialog(hasEngine: Boolean) {
+    /** The Export as EPUB dialog, told how many of the novel's chapters are on the device to put in a book. */
+    fun showExportDialog() {
         val loaded = state.value as? NovelDetailsState.Loaded ?: return
         showDialog(
             NovelDetailsDialog.ExportEpub(
                 onDevice = null,
                 total = 0,
                 missing = emptyList(),
-                // A translated book needs an engine and a novel set to translate, or every chapter stays as it is
-                translates = hasEngine && translation.translates(loaded.novel.viewerFlags),
+                // A novel set to translate has what is kept to export, whether or not an engine is set up now
+                translates = translation.translates(loaded.novel.viewerFlags),
             ),
         )
         viewModelScope.launchIO {
             val scope = downloadedTexts.chaptersOf(loaded.novel.id, sourceScoped = false)
-            exportCounted = scope.onDisk.map { it.id }
+            exportCounted = scope.onDisk
             dialog.update {
                 (it as? NovelDetailsDialog.ExportEpub)?.copy(
                     onDevice = scope.onDisk.size,
@@ -1745,7 +1746,7 @@ class NovelDetailsViewModel(
     }
 
     // The chapters on the device as the Export dialog counted them, which its positions index.
-    private var exportCounted: List<Long> = emptyList()
+    private var exportCounted: List<NovelChapter> = emptyList()
 
     /**
      * The chapters the Export dialog's [from] and [to] positions name, by id, or null when [from] names none it
@@ -1753,14 +1754,15 @@ class NovelDetailsViewModel(
      */
     fun exportRun(from: Int, to: Int): EpubRun? {
         val first = exportCounted.getOrNull(from - 1) ?: return null
-        return EpubRun(from, first, exportCounted.getOrNull(to - 1) ?: exportCounted.last())
+        return EpubRun(from, first.id, (exportCounted.getOrNull(to - 1) ?: exportCounted.last()).id)
     }
 
     /**
      * Writes the novel to [target], [run]'s chapters or, when null, all on the device. The picker's answer can
      * reach a model rebuilt after the process died, before it loads, so this reads neither the page nor the dialog.
      * [agreed] is what the ask before the picker named, null when there was none; engines that charge now and are not
-     * among them are asked about first. [pickedSince] is when the picker opened.
+     * among them are asked about first, unless every chapter is translated already. [pickedSince] is when the picker
+     * opened.
      */
     fun exportEpub(
         target: Uri,
@@ -1771,16 +1773,22 @@ class NovelDetailsViewModel(
         pickedSince: Long,
     ) {
         dismissDialog()
-        val billing = translationActions.billing(StoredType.NOVELS).takeIf { mode != EpubTextMode.ORIGINAL }
-        if (billing != null && !TranslationPlanning.covers(agreed, billing.payees)) {
-            viewModelScope.launchIO {
+        exportCheck = appScope.launchIO {
+            if (mode != EpubTextMode.ORIGINAL) {
                 val onDevice = downloadedTexts.chaptersOf(novelId, sourceScoped = false).onDisk
-                val count = (run?.let { chaptersInRun(onDevice, it, NovelChapter::id) } ?: onDevice).size
-                exportAsk.value = ExportAsk(includePictures, run, mode, count, billing, target, pickedSince)
+                val chosen = run?.let { chaptersInRun(onDevice, it, NovelChapter::id) } ?: onDevice
+                val billing = try {
+                    exportBilling(chosen, agreed)
+                } catch (e: CancellationException) {
+                    // Called off, the file picked for it goes, as at a no to the ask
+                    withContext(NonCancellable) { val _ = deleteUnwritten(context, target, pickedSince) }
+                    throw e
+                }
+                if (billing != null) {
+                    exportAsk.value = ExportAsk(includePictures, run, mode, chosen.size, billing, target, pickedSince)
+                    return@launchIO
+                }
             }
-            return
-        }
-        appScope.launchIO {
             NovelEpubExportWorker.start(
                 context,
                 listOf(novelId),
@@ -1812,16 +1820,43 @@ class NovelDetailsViewModel(
     val exportAsk: StateFlow<ExportAsk?>
         field = MutableStateFlow<ExportAsk?>(null)
 
-    /** True when exporting [run] in [mode] must be asked about first, which [exportAsk] then holds. */
-    fun askBeforeExport(includePictures: Boolean, run: EpubRun?, mode: EpubTextMode): Boolean {
-        val billing =
-            translationActions.billing(StoredType.NOVELS).takeIf { mode != EpubTextMode.ORIGINAL }
-                ?: return false
-        val count = run?.let { exportCounted.indexOf(it.lastId) - exportCounted.indexOf(it.firstId) + 1 }
-            ?: exportCounted.size
+    /** Whether an export's chapters are being read for anything to pay for, which on a long novel takes a while. */
+    val isCheckingExport: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
+    private var exportCheck: Job? = null
+
+    /** Calls off the export [isCheckingExport] is up for. */
+    fun cancelExportCheck() {
+        exportCheck?.cancel()
+    }
+
+    // What an export of [chapters] would pay beyond what was [agreed] to, null for nothing
+    private suspend fun exportBilling(chapters: List<NovelChapter>, agreed: Payees? = null): Billing? {
+        val billing = translationActions.billing(StoredType.NOVELS)
+            ?.takeUnless { TranslationPlanning.covers(agreed, it.payees) } ?: return null
+        isCheckingExport.value = true
+        return try {
+            billing.takeIf { exportedChapters.waitForTranslate(chapters) }
+        } finally {
+            isCheckingExport.value = false
+        }
+    }
+
+    /** Asks about exporting [run] in [mode] first where it must be ([exportAsk]), else goes on to [pick] its file. */
+    fun askBeforeExport(includePictures: Boolean, run: EpubRun?, mode: EpubTextMode, pick: () -> Unit) {
+        if (exportCheck?.isActive == true) return
+        val chosen = run?.let { chaptersInRun(exportCounted, it, NovelChapter::id) } ?: exportCounted
         dismissDialog()
-        exportAsk.value = ExportAsk(includePictures, run, mode, count, billing)
-        return true
+        exportCheck = viewModelScope.launch {
+            // Off Main: each chapter is read as the book would be, until one has something to pay for
+            val billing = if (mode == EpubTextMode.ORIGINAL) null else withIOContext { exportBilling(chosen) }
+            if (billing == null) {
+                pick()
+            } else {
+                exportAsk.value = ExportAsk(includePictures, run, mode, chosen.size, billing)
+            }
+        }
     }
 
     /** The ask answered yes, its export about to start. */

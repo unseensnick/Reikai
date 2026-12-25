@@ -133,6 +133,22 @@ fun NovelExportDialog(
     )
 }
 
+/** Up while an export's chapters are read for anything to pay for, before it asks or goes on. */
+@Composable
+fun NovelExportCheckDialog(onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(MR.strings.action_export_epub)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
+                Text(stringResource(MR.strings.export_epub_checking))
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(onClick = onCancel) { Text(stringResource(MR.strings.action_cancel)) } },
+    )
+}
+
 @Composable
 private fun NumberField(
     value: String,

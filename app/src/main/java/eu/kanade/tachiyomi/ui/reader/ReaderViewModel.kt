@@ -74,6 +74,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -149,12 +151,16 @@ import reikai.presentation.reader.HeldPage
 import reikai.presentation.reader.MangaReaderPages
 import reikai.presentation.reader.ReaderLoadState
 import reikai.presentation.reader.ReaderResume
+import reikai.presentation.reader.TranslateAsk
+import reikai.presentation.reader.translateAsk
 import reikai.presentation.reader.unloadForReload
 import reikai.translate.AskedChapters
 import reikai.translate.ChapterTranslationService
-import reikai.translate.TranslationDeletions
+import reikai.translate.TranslatedSeries
+import reikai.translate.TranslationActions
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationRun
+import reikai.translate.TranslationTaps
 import reikai.translate.page.DevicePages
 import reikai.translate.page.MangaPageTranslator
 import tachiyomi.core.common.preference.toggle
@@ -232,7 +238,8 @@ class ReaderViewModel(
     val translationPreferences: TranslationPreferences,
     private val chapterTranslation: ChapterTranslationService,
     translationQueue: TranslationQueue,
-    translationDeletions: TranslationDeletions,
+    translationTaps: TranslationTaps,
+    private val translationActions: TranslationActions,
     // RK <--
 ) : ViewModel() {
 
@@ -251,13 +258,17 @@ class ReaderViewModel(
     val state = mutableState.asStateFlow()
 
     // RK --> the open chapters' pages translated on the phone, each drawn translated as it lands
+    private val askedChapters =
+        AskedChapters(StoredType.MANGA, translationQueue.asked, mangaPageTranslator::payees, translationTaps)
+
     val pageTranslation = MangaReaderPages(
         viewModelScope,
         appScope,
         mangaPageTranslator,
         translationRun,
         chapterTranslation.replans,
-        AskedChapters(StoredType.MANGA, translationQueue.asked, mangaPageTranslator::payees, translationDeletions),
+        askedChapters,
+        chapterTranslation::isSettled,
         devicePages,
         { basePreferences.highQualityRenderer.get() },
     )
@@ -273,8 +284,6 @@ class ReaderViewModel(
 
     fun setPageTranslation(on: Boolean?) {
         val manga = manga ?: return
-        // Translate is a tap on this chapter, so an engine that charges reads it without asking again
-        if (on == true) state.value.visibleChapter?.chapter?.id?.let(pageTranslation::ask)
         appScope.launchIO {
             viewerFlags.write { setMangaViewerFlags.awaitSetTranslation(it, on) }
             val updated = withSeriesViewerFlags(getManga.await(manga.id))
@@ -315,13 +324,65 @@ class ReaderViewModel(
         followPages(state.value)
     }
 
+    /** What a Translate on the chapter on screen is asked about ([ReaderTranslation.ask]). */
+    suspend fun pageTranslateAsk(switchedOn: Boolean): TranslateAsk? {
+        val chapter = state.value.visibleChapter?.chapter ?: return null
+        val series = seriesOf(mangaForChapterId(chapter.mangaId))
+        return withIOContext {
+            translateAsk(chapter.id, translationActions.billing(StoredType.MANGA), switchedOn) {
+                chapterTranslation.unfinished(listOf(series.chapter(chapter.id, chapter.name, chapter.url))).isEmpty()
+            }
+        }
+    }
+
+    /** Translate on [ask]'s chapter, and on [more] after it as they are reached ([ReaderTranslation.translate]). */
+    fun translatePages(ask: TranslateAsk, more: Int, onCountLost: () -> Unit) {
+        viewModelScope.launchIO {
+            val agreed = ask.billing.payees
+            val chapter = if (more > 0) getChapter.await(ask.chapterId) else null
+            if (chapter == null) {
+                askedChapters.ask(ask.chapterId, agreed)
+            } else {
+                val series = seriesOf(mangaForChapterId(chapter.mangaId))
+                val members = mergedGroup?.mangaById?.values.orEmpty().mapTo(hashSetOf(series.address)) {
+                    seriesOf(it).address
+                }
+                val asked = series.chapter(chapter.id, chapter.name, chapter.url)
+                if (!askedChapters.askAhead(asked, members, agreed, more)) withUIContext { onCountLost() }
+            }
+            if (ask.switchedOn) {
+                setPageTranslation(true)
+            } else {
+                withUIContext {
+                    pageTranslation.again(ask.chapterId)
+                    followPages(state.value)
+                }
+            }
+        }
+    }
+
+    private fun seriesOf(manga: Manga) = TranslatedSeries.manga(manga.id, manga.source, manga.url)
+
+    /** How many more chapters of the series on screen a tap counts for. */
+    val chaptersLeft: Flow<Int> = state.map { now -> now.manga?.let { seriesOf(it).address } }.distinctUntilChanged()
+        .flatMapLatest { address -> address?.let(askedChapters::left) ?: flowOf(0) }
+
+    /** Has a tap count for no more chapters to come. */
+    fun stopChaptersLeft() {
+        val address = seriesOf(manga ?: return).address
+        val onScreen = state.value.visibleChapter?.chapter?.id
+        viewModelScope.launchIO { askedChapters.stop(address, onScreen) }
+    }
+
     // Followed while translation is off too, so the switch coming on replans them; an Off plan builds no engine
     private fun followPages(now: State) {
         val manga = now.manga ?: return
         val chapters = now.viewerChapters ?: return
         val on = listOfNotNull(chapters.currChapter, chapters.nextChapter, chapters.prevChapter)
         // Each chapter under its own member, whose settings and stored pages are its own; the switch is the group's
-        pageTranslation.follow(on) { mangaForChapterId(it.chapter.mangaId).copy(viewerFlags = manga.viewerFlags) }
+        pageTranslation.follow(on, chapters.nextChapter) {
+            mangaForChapterId(it.chapter.mangaId).copy(viewerFlags = manga.viewerFlags)
+        }
     }
 
     init {

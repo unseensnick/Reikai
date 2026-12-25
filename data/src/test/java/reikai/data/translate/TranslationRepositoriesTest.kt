@@ -81,6 +81,21 @@ class TranslationRepositoriesTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
+    fun `a series' chapters given Translate again are named for one language and one series`(type: StoredType) =
+        runTest {
+            val cache = TranslationCacheRepositoryImpl(database)
+            val marked = RenewedChapter(type, 1, "/c", "en")
+            cache.renew(listOf(marked, marked.copy(url = "/d", language = "de")), 5)
+
+            val other = StoredType.entries.first { it != type }
+
+            cache.renewedUrls(type, 1, "en") shouldBe setOf("/c")
+            cache.renewedUrls(type, 2, "en") shouldBe emptySet()
+            cache.renewedUrls(other, 1, "en") shouldBe emptySet()
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
     fun `a glossary keeps the user's entry over a learned name and forgets a deleted one`(type: StoredType) = runTest {
         val glossary = GlossaryRepositoryImpl(database)
         glossary.put(type, 1, GlossaryTerm("레온", "Leon", "character"))
@@ -500,6 +515,23 @@ class TranslationRepositoriesTest {
             setOf("two", "novel", "title")
         database.translationQueries.total().awaitAsOne() shouldBe
             ("two".length + 1 + "novel".length + 1 + "title".length + 1).toLong()
+    }
+
+    @Test
+    fun `a chapter's rows of one kind are read and forgotten apart from its others and another chapter's`() = runTest {
+        val cache = TranslationCacheRepositoryImpl(database)
+        val one = CachedChapter(StoredType.MANGA, 1, 10)
+        val two = CachedChapter(StoredType.MANGA, 1, 11)
+        val novel = CachedChapter(StoredType.NOVELS, 1, 10)
+        cache.put(mapOf("spent|a\u0000b" to "A", "answer" to "1"), one)
+        cache.put(mapOf("spent|b" to "B"), two)
+        cache.put(mapOf("spent|c" to "C"), novel)
+
+        val read = cache.ofChapter(one, "spent|")
+        cache.forgetRows(listOf(one, novel), "spent|")
+
+        read shouldBe mapOf("spent|a\u0000b" to "A")
+        cache.get(listOf("spent|a\u0000b", "answer", "spent|b", "spent|c")).keys shouldBe setOf("answer", "spent|b")
     }
 
     @Test

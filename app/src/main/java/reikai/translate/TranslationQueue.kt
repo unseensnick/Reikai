@@ -8,6 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -23,6 +24,7 @@ import logcat.LogPriority
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.TranslationFailure
@@ -113,6 +115,15 @@ interface TranslationQueueStore {
     suspend fun save(entries: List<QueueEntry>): Boolean
 }
 
+/** What the user is told as a [TranslationQueue.run] ends. */
+sealed interface RunEnd {
+    /** It paused by itself with [left] chapters to translate, an engine having run away or, [isFull], nowhere to keep more. */
+    data class Paused(val left: Int, val isFull: Boolean) : RunEnd
+
+    /** [count] chapters failed during it; [canRetry] unless it is paused, when trying them again starts nothing. */
+    data class Failed(val count: Int, val canRetry: Boolean) : RunEnd
+}
+
 /**
  * The background queue: chapters to translate ahead of reading, which pre-translation on download and the Translate
  * actions fill, and nothing interactive waits on (an opened chapter joins its chapter's job directly). Each chapter is
@@ -124,6 +135,8 @@ class TranslationQueue(
     subjects: List<QueueSubject>,
     private val store: TranslationQueueStore,
     private val pausedFlag: MutableStateFlow<Boolean>,
+    /** Whether what paused it is an engine that ran away, kept with [pausedFlag] and meaning nothing unless paused. */
+    private val runawayFlag: MutableStateFlow<Boolean>,
     /** Where the queue is saved from, behind the edits, so a burst of them writes the file once. */
     private val saveScope: CoroutineScope,
     private val engines: EngineSelection,
@@ -136,7 +149,9 @@ class TranslationQueue(
     /** How many chapters [run] translates at once, read each time it takes one. */
     private val parallel: () -> Int,
     /** What was deleted and when, which ends what a running chapter's tap agreed to. */
-    private val deletions: TranslationDeletions,
+    private val taps: TranslationTaps,
+    /** Forgets what chapters were paid for to no use, saved as they are tapped, so a kill before they run keeps it. */
+    private val forgetSpent: suspend (Collection<CachedChapter>) -> Unit,
     /** Starts the foreground job, which calls [run]. */
     private val startJob: () -> Unit,
 ) {
@@ -161,11 +176,20 @@ class TranslationQueue(
     // Under [lock]: what the last [clear] took off, in its order, as [undoClear] puts it back. A chapter then being
     // translated is kept here as its run leaves it, so one that finished meanwhile is not queued to be paid for again
     private var cleared = emptyMap<ChapterKey, QueueEntry>()
+
+    // Under [lock]: whether that [clear] ended a runaway's pause, which its Undo puts back
+    private var clearedRunaway = false
     private var unsaved: List<QueueEntry>? = null
     private var saver: Job? = null
 
     // Held by each save from what it reads to its end, so none lands after a newer one
     private val saving = Mutex()
+
+    // Each chapter has a tap of its own, so an engine cutting off one answer in each of them is counted here
+    private val cutOffs = CutOffs(::ranAway)
+
+    // The tap whose answer paused the queue: its chapter goes on to its end, as its engine is asked nothing more for it
+    @Volatile private var ending: Tap? = null
 
     // Every chapter once, in queuing order; written only under [lock], and every list below is a view of it
     private val entries = MutableStateFlow<Map<ChapterKey, QueueEntry>>(emptyMap())
@@ -192,6 +216,9 @@ class TranslationQueue(
 
     val paused: StateFlow<Boolean> get() = pausedFlag
 
+    /** Whether it is paused because an engine that charges ran past its length limit twice in a row. */
+    val stoppedRunaway: Flow<Boolean> = combine(pausedFlag, runawayFlag) { paused, ranAway -> paused && ranAway }
+
     /** Whether the last save of the queue failed, until one lands; it is tried again, less often each time. */
     val notSaved: StateFlow<Boolean>
         field = MutableStateFlow(false)
@@ -200,18 +227,35 @@ class TranslationQueue(
     val doneInRun: StateFlow<Int>
         field = MutableStateFlow(0)
 
-    /** [chapter] was translated whole, whoever ran it: a failed entry for it goes, from the last [clear]'s Undo too. */
+    /**
+     * [chapter] was translated whole, whoever ran it: a failed entry for it goes, from the last [clear]'s Undo too, and
+     * what a tap agreed to pay for one still queued is over.
+     */
     suspend fun finished(chapter: ChapterKey) = edit { all ->
         wholes.merge(chapter, 1, Int::plus)
-        if (all[chapter]?.state is QueueState.Failed) {
+        val entry = all[chapter]
+        if (entry?.state is QueueState.Failed) {
             all -= chapter
             newFailures -= chapter
+        } else if (entry != null) {
+            all[chapter] = entry.untapped()
         }
-        if (cleared[chapter]?.state is QueueState.Failed) cleared = cleared - chapter
+        val undoable = cleared[chapter] ?: return@edit
+        cleared =
+            if (undoable.state is QueueState.Failed) cleared - chapter else cleared + (chapter to undoable.untapped())
     }
 
-    /** How many chapters failed during the last [run], however many were already failed when it began. */
-    suspend fun failedInLastRun(): Int = lock.withLock { newFailures.size }
+    /** How the last [run] ended for the user, however many chapters were already failed when it began; null for well. */
+    suspend fun lastRunEnd(): RunEnd? = lock.withLock {
+        val all = entries.value
+        val full = newFailures.any { (all[it]?.state as? QueueState.Failed)?.code == ErrorCode.STORAGE_FAILED }
+        when {
+            pausedFlag.value && (runawayFlag.value || full) ->
+                RunEnd.Paused(all.values.count { it.isQueued }, isFull = !runawayFlag.value)
+            newFailures.isEmpty() -> null
+            else -> RunEnd.Failed(newFailures.size, canRetry = !pausedFlag.value)
+        }
+    }
 
     /**
      * The saved queue, read and shown, for a screen that opens before anything has touched the queue; a job starts for
@@ -249,6 +293,7 @@ class TranslationQueue(
     ): Int = change { all ->
         val asked = agreed?.joined.takeIf { tap }
         if (tap) engines.retryModels()
+        if (asked != null) forgetSpent(chapters.map { CachedChapter(series.storedType, series.rawId, it.first) })
         chapters.count { (chapterId, sourceOrder) ->
             val key = ChapterKey(series.storedType, chapterId)
             val held = all[key]
@@ -279,6 +324,7 @@ class TranslationQueue(
         val taken = all.filterValues { !it.isStopping }
         // A second tap, with nothing left to take off, leaves the first one's Undo standing
         if (taken.isNotEmpty()) {
+            clearedRunaway = pausedFlag.value && runawayFlag.value
             cleared = taken.mapValues { (_, entry) ->
                 if (entry.state is QueueState.Running) entry.copy(state = QueueState.Queued) else entry
             }
@@ -291,13 +337,14 @@ class TranslationQueue(
      * a new tap where its engine charges. One running stops at its next paid request.
      */
     suspend fun endTaps() = edit { all ->
-        all.replaceAll { _, entry -> entry.copy(asked = null, tap = null) }
-        cleared = cleared.mapValues { it.value.copy(asked = null, tap = null) }
+        all.replaceAll { _, entry -> entry.untapped() }
+        cleared = cleared.mapValues { it.value.untapped() }
     }
 
     /**
      * Puts back what the last [clear] took off, ahead of anything queued since, each as it was: its place, its failure
      * or hold, and what its tap agreed to pay. One still stopping carries on, and one queued again since stays as it is.
+     * A queue an engine ran away on is paused for it again, as nobody resumed it.
      */
     suspend fun undoClear() = change { all ->
         val since = all.toMap()
@@ -309,6 +356,11 @@ class TranslationQueue(
         }
         since.forEach { (key, entry) -> if (key !in cleared) all[key] = entry }
         cleared = emptyMap()
+        if (clearedRunaway) {
+            clearedRunaway = false
+            runawayFlag.value = true
+            pausedFlag.value = true
+        }
     }
 
     /**
@@ -317,19 +369,36 @@ class TranslationQueue(
      */
     suspend fun retry(chapters: Collection<ChapterKey>? = null) = change { all ->
         engines.retryModels()
-        all.replaceAll { key, entry ->
-            val again = entry.state is QueueState.Failed && (chapters == null || key in chapters)
-            if (again) entry.copy(state = QueueState.Queued).tapped() else entry
+        val again = all.filter { (key, entry) ->
+            entry.state is QueueState.Failed && (chapters == null || key in chapters)
         }
+        forgetSpent(again.values.filter { it.asked != null }.map { CachedChapter(it.type, it.seriesId, it.chapterId) })
+        again.forEach { (key, entry) -> all[key] = entry.copy(state = QueueState.Queued).tapped() }
     }
 
     fun pause() {
+        ending = null
+        pausedFlag.value = true
+    }
+
+    // Every later chapter's tap would pay for as many answers again before stopping it too
+    private fun ranAway(tap: Tap) {
+        if (pausedFlag.value) return
+        ending = tap
+        runawayFlag.value = true
         pausedFlag.value = true
     }
 
     suspend fun resume() {
-        pausedFlag.value = false
+        endPause()
         change { }
+    }
+
+    private fun endPause() {
+        cutOffs.clear()
+        ending = null
+        runawayFlag.value = false
+        pausedFlag.value = false
     }
 
     /**
@@ -410,7 +479,7 @@ class TranslationQueue(
         val free = Tap()
         while (true) {
             val settings = settingsVersion(entry.series)
-            val planned = deletions.now()
+            val planned = taps.now()
             val finishes = lock.withLock { wholes[entry.key] }
             var roles = emptySet<EngineRole>()
             var tap = free
@@ -422,6 +491,16 @@ class TranslationQueue(
                     is QueuePlan.Skipped -> return settle(entry, skippedState(plan.status))
                     is QueuePlan.Run -> {
                         roles = plan.roles
+                        val covered = TranslationPlanning.covers(entries.value[entry.key]?.agreed, payees(roles))
+                        // Nothing translates it now, or an engine it uses charges that no tap agreed to
+                        if (plan.unready != null || !covered) {
+                            val kept = plan.isFinished() && plan.run(keptCaller(entry)) == ChapterOutcome.Done
+                            if (!kept && settingsVersion(entry.series) != settings) continue
+                            val end = plan.unready.let {
+                                if (it != null) skippedState(it) else QueueState.Held(HoldReason.CHARGES)
+                            }
+                            return settle(entry, end.takeUnless { kept }, kept)
+                        }
                         tap = entries.value[entry.key]?.tap ?: free
                         // Paid for already with nowhere to keep it, by a reader showing the chapter
                         if (tap.unstored && payees(roles) != null) {
@@ -433,11 +512,11 @@ class TranslationQueue(
                         // deleted pays for the next plan alone
                         val agreed = Consent.Agreed(tap) {
                             entries.value[entry.key]?.agreed.takeUnless {
-                                tap.unstored || deletions.isDeletedSince(entry.key, planned)
+                                tap.unstored || taps.isOverSince(entry.key, planned)
                             }
                         }
                         val caller = TranslationCaller(agreed) {
-                            !pausedFlag.value && isWanted(entry) && settingsVersion(entry.series) == settings
+                            !isPausedFor(tap) && isWanted(entry) && settingsVersion(entry.series) == settings
                         }
                         plan.run(caller)
                     }
@@ -485,18 +564,15 @@ class TranslationQueue(
         }
     }
 
-    // Held rather than dropped while translation is off, any type, so switching it back on resumes the queue; held
-    // too while an engine the plan uses charges that no tap agreed to, a free tap included
+    // Held rather than dropped while translation is off, any type, so switching it back on resumes the queue
     private suspend fun planOf(entry: QueueEntry): QueuePlan {
         if (!isOn()) return QueuePlan.Held(HoldReason.OFF)
-        val plan = subjects[entry.type]?.plan(entry) ?: return QueuePlan.Gone
-        if (plan is QueuePlan.Run) {
-            if (!TranslationPlanning.covers(entries.value[entry.key]?.agreed, payees(plan.roles))) {
-                return QueuePlan.Held(HoldReason.CHARGES)
-            }
-        }
-        return plan
+        return subjects[entry.type]?.plan(entry) ?: QueuePlan.Gone
     }
+
+    private fun keptCaller(entry: QueueEntry) = TranslationCaller(Consent.KeptOnly) { isWanted(entry) }
+
+    private fun isPausedFor(tap: Tap) = pausedFlag.value && tap !== ending
 
     private fun isWanted(entry: QueueEntry) = entries.value[entry.key]?.state == entry.state
 
@@ -556,7 +632,7 @@ class TranslationQueue(
     }
 
     /** [edit], then a job started for what it left runnable when none is. */
-    private suspend fun <T> change(block: (MutableMap<ChapterKey, QueueEntry>) -> T): T {
+    private suspend fun <T> change(block: suspend (MutableMap<ChapterKey, QueueEntry>) -> T): T {
         var start = false
         val result = edit { all ->
             block(all).also {
@@ -569,10 +645,13 @@ class TranslationQueue(
         return result
     }
 
-    private suspend fun <T> edit(block: (MutableMap<ChapterKey, QueueEntry>) -> T): T = lock.withLock {
+    private suspend fun <T> edit(block: suspend (MutableMap<ChapterKey, QueueEntry>) -> T): T = lock.withLock {
         load()
         val all = LinkedHashMap(entries.value)
         block(all).also {
+            // An engine's runaway pauses the chapters left, so with none it is over; the user's own pause stands
+            val isEmpty = loaded && all.values.none { !it.isStopping }
+            if (isEmpty && pausedFlag.value && runawayFlag.value) endPause()
             val before = saved(entries.value.values)
             entries.value = all
             // The chapter in progress stays in the saved queue, so a run the system kills resumes it
@@ -630,7 +709,7 @@ class TranslationQueue(
             return
         }
         val meanwhile = entries.value
-        entries.value = saved(read).map { it.tapped() }.associateBy { it.key } + meanwhile
+        entries.value = saved(read).map { it.tapped(onChapter = false) }.associateBy { it.key } + meanwhile
         nextId = maxOf(nextId, entries.value.values.maxOfOrNull { it.id } ?: 0L)
         loaded = true
         if (meanwhile.isNotEmpty()) {
@@ -642,7 +721,19 @@ class TranslationQueue(
 
     // Under a tap of its own from now on, where it agreed to pay an engine. Spent by whoever runs the chapter, the queue
     // is saved without it
-    private fun QueueEntry.tapped() = copy(tap = asked?.let { Tap(::saveSpent) })
+    private fun QueueEntry.tapped(onChapter: Boolean = true) = copy(
+        tap = asked?.let {
+            Tap(cutOffs, onChapter) {
+                if (it ==
+                    Tap.Ending.UNSTORED
+                ) {
+                    saveSpent()
+                }
+            }
+        },
+    )
+
+    private fun QueueEntry.untapped() = copy(asked = null, tap = null)
 
     private fun saveSpent() {
         saveScope.launch { lock.withLock { if (loaded) saveSoon(saved(entries.value.values)) } }

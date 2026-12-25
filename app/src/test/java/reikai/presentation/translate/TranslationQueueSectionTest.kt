@@ -40,6 +40,7 @@ class TranslationQueueSectionTest {
             )
             every { paused } returns MutableStateFlow(false)
             every { notSaved } returns MutableStateFlow(false)
+            every { stoppedRunaway } returns MutableStateFlow(false)
         }
         val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
         val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
@@ -53,6 +54,37 @@ class TranslationQueueSectionTest {
         compose.onNodeWithText("Retry").performClick()
 
         coVerify { queue.retry(null) }
+    }
+
+    // A Retry starts nothing while paused, and with no Resume the queue would stay so
+    @Test
+    fun `a paused queue offers Resume with nothing left to translate too`() {
+        val failures = MutableStateFlow(
+            listOf(QueueEntry(1, seriesId = 1, chapterId = 11, sourceOrder = 0, state = QueueState.Failed.of(null))),
+        )
+        val queue = mockk<TranslationQueue>(relaxed = true) {
+            every { queued } returns MutableStateFlow(emptyList())
+            every { failed } returns failures
+            every { paused } returns MutableStateFlow(true)
+            every { notSaved } returns MutableStateFlow(false)
+            every { stoppedRunaway } returns MutableStateFlow(false)
+        }
+        val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
+        val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
+        compose.setContent {
+            ComposeTestHost(viewModels = mapOf(TranslationQueueModel::class to { model })) {
+                TranslationQueueSection(SnackbarHostState())
+            }
+        }
+        compose.onNodeWithText("Retry").assertDoesNotExist()
+        compose.onNodeWithText("Resume").assertExists()
+
+        failures.value = emptyList()
+        compose.onNodeWithText("Paused").assertExists()
+        compose.onNodeWithText("Clear").assertDoesNotExist()
+        compose.onNodeWithText("Resume").performClick()
+
+        coVerify { queue.resume() }
     }
 
     @Test
@@ -73,6 +105,7 @@ class TranslationQueueSectionTest {
             every { failed } returns MutableStateFlow(emptyList())
             every { paused } returns MutableStateFlow(false)
             every { notSaved } returns MutableStateFlow(false)
+            every { stoppedRunaway } returns MutableStateFlow(false)
         }
         val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
         val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
@@ -89,13 +122,14 @@ class TranslationQueueSectionTest {
 
     // A queue that could not be saved is lost at a restart, so it says so until a save lands
     @Test
-    fun `a queue that could not be saved says so`() {
+    fun `a queue that could not be saved, or paused by itself, says so`() {
         val queue = mockk<TranslationQueue>(relaxed = true) {
             every { queued } returns
                 MutableStateFlow(listOf(QueueEntry(1, seriesId = 1, chapterId = 11, sourceOrder = 0)))
             every { failed } returns MutableStateFlow(emptyList())
             every { paused } returns MutableStateFlow(false)
             every { notSaved } returns MutableStateFlow(true)
+            every { stoppedRunaway } returns MutableStateFlow(true)
         }
         val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
         val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
@@ -107,5 +141,6 @@ class TranslationQueueSectionTest {
         }
 
         compose.onNodeWithText("The queue could not be saved, trying again").assertExists()
+        compose.onNodeWithText("Paused: the engine's answers keep", substring = true).assertExists()
     }
 }

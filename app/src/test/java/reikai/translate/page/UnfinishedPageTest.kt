@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import com.hippo.unifile.UniFile
+import eu.kanade.tachiyomi.util.lang.Hash
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldContain
@@ -22,6 +23,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -105,12 +107,12 @@ class UnfinishedPageTest {
     val root = TemporaryFolder()
 
     /** An engine that charges unless told otherwise, answering the page with two doubted bubbles; the second one's re-read may be cut off. */
-    private inner class Engine : TranslationEngine, ReadsImages {
+    private inner class Engine(private val isFree: Boolean = false) : TranslationEngine, ReadsImages {
         override val id = 1L
-        override val name = "Engine"
+        override val name get() = picked
         override val requiresApiKey = false
         override val isOffline = false
-        override val chargesPerUse get() = charges
+        override val chargesPerUse get() = charges && !isFree
         override val cacheKey = "engine"
         override val tags = TagHandling.NONE
         override val boxes = BoxStyle.XY_1000
@@ -144,6 +146,11 @@ class UnfinishedPageTest {
 
     private var charges = true
 
+    // The engine picked now, and what its page is read under beside it, as the glossary's names
+    private var picked = "Engine"
+    private var names = ""
+    private var mode = PageMode.RAW
+
     // The lines a page's lettering is too cramped for, and how the engine answers one asked shorter
     private var cramped = emptyList<String>()
     private var shorten: (String) -> TranslationResult = { TranslationResult.Success(listOf(it.take(3))) }
@@ -170,6 +177,7 @@ class UnfinishedPageTest {
     private val pageAnswers = ArrayDeque<String>()
 
     private val engine = Engine()
+    private var textEngine = engine
     private val glossary = FakeGlossaryRepository()
     private val chapter = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
     private val cache = MemoryTranslationCache()
@@ -258,7 +266,7 @@ class UnfinishedPageTest {
             out.toByteArray()
         }
     }
-    private var part = MangaPart(0, "k", "r", WIDTH, HEIGHT) { image }
+    private var part = MangaPart(0, "page", "k", "r", WIDTH, HEIGHT) { image }
 
     @Before
     fun setUp() {
@@ -323,18 +331,19 @@ class UnfinishedPageTest {
         paid,
     )
 
-    private suspend fun planned() = MangaPageTranslator.Plan.Run(
+    private suspend fun planned(chapter: TranslatedChapter = this.chapter) = MangaPageTranslator.Plan.Run(
         chapter,
         "ja",
         "en",
-        "Engine",
+        picked,
         "",
         "decision",
-        ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp()),
+        ChapterJobSpec(chapter, emptyList(), textEngine, picked.lowercase(), "ja", "en").stamped(storage.planStamp()),
         reader = engine,
-        readKey = "engine",
+        readKey = picked.lowercase() + names,
         checks = true,
         learnNames = true,
+        mode = mode,
         kinds = kinds,
     )
 
@@ -352,9 +361,9 @@ class UnfinishedPageTest {
         tap: Tap = Tap(),
         wanted: () -> Boolean = { true },
         asked: AskedChapters? = null,
-        // As the reader joins: once this crop is out, under this tap, after this
+        // As the reader joins: once this crop is out, under a tap made then where it retries, after this
         joinsAt: String = "again 1",
-        joinedBy: Tap = tap,
+        retries: Boolean = false,
         joining: () -> Unit = {},
     ): PartResult {
         listOf(this@UnfinishedPageTest.asked, shown, shownUnfinished, failures, lettered).forEach { it.clear() }
@@ -363,9 +372,13 @@ class UnfinishedPageTest {
         val translator = translator(paid)
         val runs = runs(paid)
         restubDefaultDispatcher()
+        // Its keys as the engine and names picked now make them
+        val keyed = if (picked + names == "Engine") "" else picked + names
+        val page = MangaPart(0, "page", "k$keyed", "r$keyed", WIDTH, HEIGHT) { image }
+        val noted = checkNotNull(PageNotes.of(plan, runs)).on(page)
         fun subject(whole: MutableList<List<Byte>>, before: MutableList<List<Byte>>) = translator.subject(
             plan,
-            flowOf(part),
+            flowOf(noted),
             1,
             SourceHold {},
             shown = { _, bytes -> whole += bytes.toList() },
@@ -379,12 +392,11 @@ class UnfinishedPageTest {
         }
         val caller = TranslationCaller(consent, wanted)
         if (joined != null) {
-            val second =
-                if (joinedBy === tap) caller else TranslationCaller(Consent.Agreed(joinedBy) { payees }, wanted)
             onAsk = {
                 if (this@UnfinishedPageTest.asked.last() == joinsAt) {
                     onAsk = {}
                     joining()
+                    val second = if (retries) TranslationCaller(Consent.Agreed(Tap()) { payees }, wanted) else caller
                     launch { val _ = runs.run(subject(joined, joined), second) }
                     // Virtual time moves on only once the second run waits on the first one's page
                     delay(1)
@@ -496,6 +508,28 @@ class UnfinishedPageTest {
         } shouldBe cases.associateWith { Triple(1, emptyList<String>(), true) }
     }
 
+    // A setting that alters what is asked, and not who is paid, is no tap, though the page's reader alone charges
+    @Test
+    fun `a chapter left short of an answer asks nothing under changed settings until Retry`() = runTest {
+        textEngine = Engine(isFree = true)
+        shownShortPage()
+        cutCrop = "again 1"
+        cutAnswer = "{"
+        val tap = Tap()
+        run(tap = tap) shouldBe blankLeft
+
+        names = "changed"
+        val _ = run(tap = tap)
+        val reopened = asked.toList()
+        storage = started()
+        val _ = run(tap = Tap(onChapter = false))
+        val restarted = asked.toList()
+        val _ = run()
+
+        (reopened to restarted) shouldBe (emptyList<String>() to emptyList())
+        asked.first() shouldBe "page"
+    }
+
     // The bubble's read alone came back to no use, and the page's other question is still out as the reader taps Retry
     @Test
     fun `Retry on a page still being read asks anew what was answered to no use`() = runTest {
@@ -506,7 +540,7 @@ class UnfinishedPageTest {
         cutAnswer = "{"
         val joined = mutableListOf<List<Byte>>()
 
-        val _ = run(joined = joined, joinsAt = "again 2", joinedBy = Tap(), joining = { online = true })
+        val _ = run(joined = joined, joinsAt = "again 2", retries = true, joining = { online = true })
 
         asked shouldBe listOf("page", "again 1", "again 2", "again 1")
         lettered.last() shouldBe listOf("Better", "Better")
@@ -880,14 +914,14 @@ class UnfinishedPageTest {
         val _ = run()
         val old = lettered.single().last()
         readAgainEmpty()
-        part = MangaPart(0, "k2", "r2", WIDTH, HEIGHT, legacyKey = "k", legacyRecord = "r") { image }
+        part = MangaPart(0, "page", "k2", "r2", WIDTH, HEIGHT, legacyKey = "k", legacyRecord = "r") { image }
 
         (run() is PartResult.Whole) shouldBe true
         lettered shouldBe listOf(listOf("One", old))
         val page = shown.toList()
 
         storage = started()
-        part = MangaPart(0, "k2", "r2", WIDTH, HEIGHT) { image }
+        part = MangaPart(0, "page", "k2", "r2", WIDTH, HEIGHT) { image }
         (run() is PartResult.Whole) shouldBe true
         (asked.toList() to shown.toList()) shouldBe (emptyList<String>() to page)
         isFinished() shouldBe true
@@ -959,6 +993,135 @@ class UnfinishedPageTest {
         }
         // Nor does it count as read since, on the next run
         run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+    }
+
+    @Test
+    fun `a page kept whole is shown after the engine is changed, credited to who drew it and asked for nothing`() =
+        runTest {
+            online = true
+            val _ = run()
+            val whole = shown.single()
+            picked = "Other"
+            storage = started()
+
+            for (mayPay in listOf(true, false)) {
+                run(mayPay) shouldBe PartResult.Whole(emptyMap(), "Engine")
+                assertSoftly {
+                    asked shouldBe emptyList()
+                    shown shouldBe listOf(whole)
+                    isFinished() shouldBe true
+                }
+            }
+            picked = "Engine"
+            val _ = run()
+            asked shouldBe emptyList()
+        }
+
+    @Test
+    fun `a page given Translate again after the change is read anew by the new engine, the old one shown till then`() =
+        runTest {
+            online = true
+            val _ = run()
+            val whole = shown.single()
+            picked = "Other"
+            val _ = storage.renew(listOf(chapter), "en") {}
+
+            run(mayPay = false).let { it is PartResult.Whole } shouldBe false
+            (asked to shownUnfinished) shouldBe (emptyList<String>() to listOf(whole))
+
+            run() shouldBe PartResult.Whole(emptyMap(), "Other")
+            asked.first() shouldBe "page"
+
+            // The one asked for last stays, whichever engine is picked after
+            picked = "Engine"
+            run() shouldBe PartResult.Whole(emptyMap(), "Other")
+            asked shouldBe emptyList()
+        }
+
+    @Test
+    fun `a page whose names changed under the same engine is read anew`() = runTest {
+        online = true
+        val _ = run()
+        names = " Leon"
+
+        val _ = run()
+
+        asked.first() shouldBe "page"
+    }
+
+    // Its first reading was paid for and shown
+    @Test
+    fun `an unfinished page stays shown after the engine is changed, and only a tap has it read again`() = runTest {
+        val _ = run()
+        val paid = shownUnfinished.single()
+        picked = "Other"
+        storage = started()
+
+        run(mayPay = false).let { it is PartResult.Whole } shouldBe false
+        (asked to shownUnfinished) shouldBe (emptyList<String>() to listOf(paid))
+        isFinished() shouldBe false
+
+        online = true
+        run() shouldBe PartResult.Whole(emptyMap(), "Other")
+        asked.first() shouldBe "page"
+    }
+
+    // A strip cut into slices often holds the same blank or black one twice; each slice's seams make its page its own
+    @Test
+    fun `a strip with two slices alike keeps every page after the engine is changed`() = runTest {
+        val images = listOf(0, 1, 2, 1, 4).map(::imageOf)
+        val slices = images.map { bytes -> Slice(Hash.sha256(bytes), 800 to 4000) { bytes } }
+        suspend fun open(decision: String, keep: Boolean): List<Boolean> {
+            val plan = planned().copy(decision = decision, readDecision = decision)
+            val runs = runs(PaidRequests())
+            restubDefaultDispatcher()
+            val notes = checkNotNull(PageNotes.of(plan, runs))
+            val parts = slices.indices.map {
+                val (above, below) = slices.getOrNull(it - 1) to slices.getOrNull(it + 1)
+                notes.on(MangaPageTranslator.partOf(decision, decision, it, slices[it], above, below))
+            }
+            if (keep) {
+                parts.zip(images) { part, image ->
+                    val _ = storage.session()
+                        .writePage(chapter, "en", part.index, part.key, plan.text.stamp, decision, image)
+                }
+            }
+            val subject = translator(PaidRequests())
+                .subject(plan, parts.asFlow(), parts.size, SourceHold {}, { _, _ -> }, {})
+            return runs.run(subject, TranslationCaller(Consent.KeptOnly) { true })
+                .parts.values.map { it is PartResult.Whole }
+        }
+        val _ = open("first", keep = true)
+        picked = "Other"
+
+        open("second", keep = false) shouldBe List(5) { true }
+    }
+
+    // One in the reading language already is cleaned, never the page an earlier engine lettered from another
+    @Test
+    fun `a page translated before its chapter was taken as in the reading language is read anew`() = runTest {
+        online = true
+        val _ = run()
+        picked = "Other"
+        mode = PageMode.OVERLAID
+
+        val _ = run()
+
+        asked.isEmpty() shouldBe false
+    }
+
+    // Kept by a version that noted none
+    @Test
+    fun `a page kept with no note is shown after a change once its chapter was opened`() = runTest {
+        storage.session().writePage(chapter, "en", 0, "k", storage.planStamp(), "decision", image) shouldBe
+            PageWrite.KEPT
+        val _ = run(mayPay = false)
+        shown shouldBe listOf(image.toList())
+        picked = "Other"
+
+        val _ = run()
+
+        (asked to shown) shouldBe (emptyList<String>() to listOf(image.toList()))
     }
 
     // The next reading leaves the second bubble blank and is cut off asking about it
@@ -1059,7 +1222,7 @@ class UnfinishedPageTest {
     private val payees get() = Payees(Spending.payee(engine))
 
     private fun tapped() =
-        AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, storage.deletions).apply { ask(7) }
+        AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, storage.taps).apply { ask(7) }
 
     // Its answers are in the database, so drawing it again on return costs nothing
     @Test
@@ -1126,7 +1289,14 @@ class UnfinishedPageTest {
         suspend fun runs() {
             val subject = translator.subject(plan, flowOf(part), 2, SourceHold {}, { _, _ -> }, {}) as MangaSubject
             repeat(2) { i ->
-                val read = subject.read(listOf(MangaPart(i, "k$i", "r$i", WIDTH, HEIGHT) { image }), gate).single()
+                val read = subject.read(
+                    listOf(
+                        MangaPart(i, "page", "k$i", "r$i", WIDTH, HEIGHT) {
+                            image
+                        },
+                    ),
+                    gate,
+                ).single()
                 (read as PartRead.Ok).read.regions.map { it.lettering } shouldBe listOf("One", "")
             }
         }
@@ -1236,7 +1406,7 @@ class UnfinishedPageTest {
         )
         cases.entries.forEachIndexed { i, (result, expected) ->
             lettered.clear()
-            val page = MangaPart(i, "k$i", "r$i", WIDTH, HEIGHT) { image }
+            val page = MangaPart(i, "page", "k$i", "r$i", WIDTH, HEIGHT) { image }
             val subject = translator(PaidRequests())
                 .subject(plan, flowOf(page), 1, SourceHold {}, { _, _ -> }, {}) as MangaSubject
             val read = PageRead(regions, BooleanArray(WIDTH * HEIGHT))
@@ -1364,7 +1534,7 @@ class UnfinishedPageTest {
         }
     }
 
-    // A queue whose one chapter has [pages] pages, no two alike
+    // A queue whose chapters have [pages] pages each, no two alike
     private fun TestScope.queueOf(pages: Int): TranslationQueue {
         val paid = PaidRequests()
         val (translator, runs) = translator(paid) to runs(paid)
@@ -1373,9 +1543,14 @@ class UnfinishedPageTest {
             every { type } returns StoredType.MANGA
             every { roles } returns setOf(EngineRole.TEXT)
             coEvery { plan(any()) } coAnswers {
-                val plan = planned()
-                QueuePlan.Run(setOf(EngineRole.TEXT)) { caller ->
-                    val parts = List(pages) { MangaPart(it, "k$it", "r$it", WIDTH, HEIGHT) { imageOf(it) } }
+                val id = firstArg<QueueEntry>().chapterId
+                val nth = (id - chapter.chapterId).toInt()
+                val plan = planned(if (nth == 0) chapter else chapter.copy(chapterId = id, chapterUrl = "/c$nth"))
+                QueuePlan.Run(setOf(EngineRole.TEXT), { false }) { caller ->
+                    val parts =
+                        List(pages) {
+                            MangaPart(it, "page", "k$it", "r$it", WIDTH, HEIGHT) { imageOf(it + nth * pages) }
+                        }
                     val run = translator.subject(plan, parts.asFlow(), pages, SourceHold {}, { _, _ -> }, {})
                     chapterOutcome(runs.run(run, caller).parts.values, pages, caller.wanted(), charges)
                 }
@@ -1388,6 +1563,7 @@ class UnfinishedPageTest {
                 override suspend fun save(entries: List<QueueEntry>) = true
             },
             MutableStateFlow(false),
+            MutableStateFlow(false),
             this,
             object : EngineSelection {
                 override fun selected() = engine
@@ -1396,7 +1572,8 @@ class UnfinishedPageTest {
             isOn = { true },
             settingsVersion = { 0L },
             parallel = { 1 },
-            storage.deletions,
+            storage.taps,
+            storage::forgetSpent,
         ) {}
     }
 
@@ -1489,6 +1666,25 @@ class UnfinishedPageTest {
         queue.failed.value.map { it.state } shouldBe listOf(QueueState.Failed.of(ErrorCode.CUT_OFF))
     }
 
+    // Each chapter's own tap counts one cut-off, so the queue's count alone stops the engine for the second's other pages
+    @Test
+    fun `a runaway across two queued chapters is asked for no page after the one that paused the queue`() = runTest {
+        answersCramped(LONG)
+        shorten = failing(ErrorCode.CUT_OFF)
+        val queue = queueOf(3)
+        val tapped = listOf(chapter.chapterId to 1L, chapter.chapterId + 1 to 2L)
+        // One line a chapter, on its first page
+        val whole = """{"boxes": []}"""
+        pageAnswers += listOf(pageAnswer, whole, whole, pageAnswer, whole, whole)
+        val _ = queue.enqueue(chapter.series, tapped, tap = true, agreed = payees)
+
+        queue.run()
+
+        queue.stoppedRunaway.first() shouldBe true
+        asked.count { it == LONG } shouldBe 2
+        asked.last() shouldBe LONG
+    }
+
     // One run, two batches: a line the engine refused for the first is not paid for again for the second
     @Test
     fun `a line refused for one page is not asked again in the run for another, only on Retry`() = runTest {
@@ -1503,7 +1699,7 @@ class UnfinishedPageTest {
             List(2) { i ->
                 val region = PageRegion(PageBox(0f, 0f, 1f, 1f), "あいう$i", "", letterBox = null)
                 val page = Answered(
-                    MangaPart(i, "k$i", "r$i", WIDTH, HEIGHT) { image },
+                    MangaPart(i, "page", "k$i", "r$i", WIDTH, HEIGHT) { image },
                     PageRead(listOf(region), BooleanArray(WIDTH * HEIGHT)),
                     PartResult.Whole(mapOf("あいう$i" to LONG), "Engine"),
                 )
@@ -1558,7 +1754,7 @@ class UnfinishedPageTest {
         val pages = listOf(LONG, "Short").mapIndexed { i, line ->
             val region = PageRegion(PageBox(0f, 0f, 1f, 1f), "あいう$i", "", letterBox = null)
             Answered(
-                MangaPart(i, "k$i", "r$i", WIDTH, HEIGHT) { image },
+                MangaPart(i, "page", "k$i", "r$i", WIDTH, HEIGHT) { image },
                 PageRead(listOf(region), BooleanArray(WIDTH * HEIGHT)),
                 PartResult.Whole(mapOf("あいう$i" to line), "Engine"),
             )

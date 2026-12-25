@@ -143,6 +143,7 @@ import reikai.presentation.reader.NovelReaderViewModel
 import reikai.presentation.reader.PageColorAdjust
 import reikai.presentation.reader.ReaderBottomButtonsDialog
 import reikai.presentation.reader.ReaderChapterListDialog
+import reikai.presentation.reader.ReaderChaptersLeft
 import reikai.presentation.reader.ReaderDialog
 import reikai.presentation.reader.ReaderEngine
 import reikai.presentation.reader.ReaderLoadingDialog
@@ -170,6 +171,7 @@ import reikai.presentation.reader.openView
 import reikai.presentation.reader.pageColorAdjust
 import reikai.presentation.reader.putEntryId
 import reikai.presentation.reader.readEntryId
+import reikai.presentation.reader.rememberTranslateAsk
 import reikai.presentation.reader.requestedView
 import reikai.presentation.reader.setAsCoverMessage
 import reikai.presentation.reader.settings.ReaderSettingsPages
@@ -1181,6 +1183,7 @@ class ReaderActivity : BaseActivity() {
         val firstOpen by engine.isFirstOpen.collectAsState() // RK
         val loadingPage by engine.loadingWebUrl.collectAsState() // RK
         val shownTranslation by engine.translation.collectAsState() // RK: null while translation is off
+        val askTranslate = shownTranslation?.let { rememberTranslateAsk(it) } // RK
         // RK --> a novel keeps its reading mode on the text capability, which manga builds none of.
         val textSettings = engine.textSettings
         val novelLayout by remember(textSettings) { textSettings?.pageLayout ?: flowOf(null) }.collectAsState(null)
@@ -1289,11 +1292,13 @@ class ReaderActivity : BaseActivity() {
                             targetLanguage = target,
                             onPickLanguage = translation::setTargetLanguage,
                             onShowOriginal = { translation.setOwn(false) },
-                            onTranslate = { translation.setOwn(true) },
+                            onTranslate = { askTranslate?.invoke(true) },
                             onRetry = translation::retry,
+                            onAsk = { askTranslate?.invoke(false) },
                             improveEnglish = improve,
                             onImproveEnglish = translation::setImproveEnglish,
                         )
+                        ReaderChaptersLeft(translation)
                         pages?.let { ReaderTranslationStrip(it, labelled = true) }
                     }
                 }

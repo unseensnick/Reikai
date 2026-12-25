@@ -244,6 +244,14 @@ forgetChapterSegments:
 DELETE FROM translation_segment
 WHERE content_type = :contentType AND entry_id = :entryId AND chapter_id IN :chapterIds;
 
+chapterSegments:
+SELECT key, translation FROM translation_segment
+WHERE content_type = :contentType AND entry_id = :entryId AND chapter_id = :chapterId AND key GLOB :prefix || '*';
+
+forgetChapterSegmentsWith:
+DELETE FROM translation_segment
+WHERE content_type = :contentType AND entry_id = :entryId AND chapter_id IN :chapterIds AND key GLOB :prefix || '*';
+
 evictOldest:
 DELETE FROM translation_segment WHERE key IN (
     SELECT key FROM translation_segment ORDER BY last_used LIMIT :count
@@ -400,6 +408,10 @@ WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url
 
 isRenewed:
 SELECT count(*) FROM translation_renewal WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url;
+
+renewedUrls:
+SELECT chapter_url FROM translation_renewal
+WHERE content_type = :contentType AND entry_id = :entryId AND language = :language;
 
 -- Under every language the chapter is marked in: a key names its language, so one recorded under another is never read
 keepRenewed:

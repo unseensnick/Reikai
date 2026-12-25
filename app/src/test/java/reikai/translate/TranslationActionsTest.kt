@@ -6,6 +6,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,6 +85,13 @@ class TranslationActionsTest {
             onDelete()
             return !stays
         }
+
+        var finished = false
+        override suspend fun finished(chapters: List<TranslatedChapter>, to: String) =
+            chapters.filter { finished || it.chapterId in whole }.associate { it.chapterId to "" }
+
+        // The chapters recorded translated whole where not all are
+        var whole = emptySet<Long>()
 
         var onDelete: () -> Unit = {}
         var stays = false
@@ -180,6 +188,8 @@ class TranslationActionsTest {
 
     private val storage = TranslationStorage(cache, folder, NoPendingCarries)
 
+    private lateinit var runs: TranslationRun
+
     // The settings it watches bind to IO as it is built, and read there they would race what a test sets
     private val service = try {
         mockIoDispatcher(StandardTestDispatcher(scope.testScheduler))
@@ -211,7 +221,7 @@ class TranslationActionsTest {
             unidentified,
             planning(),
             names,
-            TranslationRun(scope, translator, storage, names),
+            TranslationRun(scope, translator, storage, names).also { runs = it },
             scope.backgroundScope,
         )
     } finally {
@@ -240,11 +250,13 @@ class TranslationActionsTest {
         mergeManager = mockk(),
     )
 
+    private var mangaPlan: MangaPageTranslator.Plan = MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
     private val pageTranslator = mockk<MangaPageTranslator> {
         coEvery { plan(any(), any()) } answers {
             planned += secondArg<Chapter>().id
-            MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+            mangaPlan
         }
+        every { modelsReady() } returns true
     }
 
     private val manga = MangaQueueSubject(
@@ -260,7 +272,7 @@ class TranslationActionsTest {
             every { getDownloadedChapterIds(any(), any()) } answers
                 { firstArg<List<Chapter>>().map { it.id }.filterTo(HashSet()) { it == copyOnDevice.id } }
         },
-        deviceRuns = mockk {
+        deviceRuns = spyk(DeviceChapterRuns(mockk(), pageTranslator, runs)) {
             coEvery { run(any(), any(), any(), any()) } returns DeviceChapterRuns.Ran(emptyList(), 0)
         },
         translator = pageTranslator,
@@ -286,13 +298,15 @@ class TranslationActionsTest {
         listOf(novels, manga),
         store,
         pausedFlag = MutableStateFlow(false),
+        runawayFlag = MutableStateFlow(false),
         saveScope = scope.backgroundScope,
         engines,
         payees = { null },
         isOn = { true },
         settingsVersion = { 0L },
         parallel = { 1 },
-        deletions = storage.deletions,
+        taps = storage.taps,
+        forgetSpent = storage::forgetSpent,
         startJob = {},
     )
 
@@ -424,11 +438,11 @@ class TranslationActionsTest {
         scope.runTest {
             cache.rows["key"] = "EN"
             val _ = actions().translate(StoredType.NOVELS, listOf(picked(10, 2)), listOf(2L), Payees("Claude"))
-            val tapped = storage.deletions.now()
+            val tapped = storage.taps.now()
 
             val _ = actions().clear()
 
-            storage.deletions.isDeletedSince(ChapterKey(StoredType.NOVELS, 10), tapped) shouldBe true
+            storage.taps.isOverSince(ChapterKey(StoredType.NOVELS, 10), tapped) shouldBe true
             queued() shouldBe listOf(Queued(EntryId.Novel(2), 10, 10, agreed = null))
             cache.rows shouldBe emptyMap()
         }
@@ -586,6 +600,83 @@ class TranslationActionsTest {
 
         plan shouldBe QueuePlan.Skipped(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         planned shouldBe emptyList()
+    }
+
+    @ParameterizedTest(name = "{0}: {1}")
+    @CsvSource(
+        "NOVELS, no engine, NO_ENGINE",
+        "MANGA, no engine, NO_ENGINE",
+        "MANGA, page models away, MODELS_MISSING",
+    )
+    fun `a queued chapter translated whole is read from what is kept, whatever stops its translation`(
+        type: StoredType,
+        stopped: String,
+        why: TranslationStatus.Reason,
+    ) = scope.runTest {
+        preferences.translateNovels().set(true)
+        preferences.translateMangaPages().set(true)
+        folder.whole = setOf(10)
+        val read = TranslatedChapter(EntryId.Manga(3), 10, "2", "/m3", "Chapter 10", "/c10")
+        val spec = ChapterJobSpec(read, emptyList(), engine("Free", charges = false), "engine", "ja", "en")
+        val run = MangaPageTranslator.Plan.Run(read, "ja", "en", "Engine", "", "decision", spec)
+        coEvery { pageTranslator.plan(any(), any(), true) } returns run
+        if (stopped == "no engine") {
+            mangaPlan = MangaPageTranslator.Plan.Skip(TranslationStatus.Original(why))
+        } else {
+            mangaPlan = run
+            every { pageTranslator.modelsReady() } returns false
+        }
+        val subject = if (type == StoredType.NOVELS) novels else manga
+
+        val plan = subject.plan(QueueEntry(3, 3, 10, 10, type)) as QueuePlan.Run
+
+        (plan.isFinished() to plan.unready) shouldBe (true to TranslationStatus.Original(why))
+    }
+
+    // By it the queue serves a chapter no tap covers from what is kept, rather than hold it for a charge
+    // Chapter 40 is read as its copy on the device, 41
+    @ParameterizedTest(name = "{0}, translated whole {1}, given Translate again {2}: asks {3}")
+    @CsvSource(
+        "NOVELS, 10|41, false, false",
+        "MANGA, 10|41, false, false",
+        "NOVELS, 10, false, true",
+        "MANGA, 10, false, true",
+        "NOVELS, 10|41, true, true",
+        "MANGA, 10|41, true, true",
+    )
+    fun `only chapters not translated whole are asked about before an engine that charges`(
+        type: StoredType,
+        whole: String,
+        again: Boolean,
+        asks: Boolean,
+    ) = scope.runTest {
+        engine = engine("Claude", charges = true)
+        folder.whole = whole.split('|').map(String::toLong).toSet()
+        if (again) cache.renew(listOf(RenewedChapter(type, 3, "/c41", "en")), 1)
+
+        val billing = actions().billing(type, listOf(picked(10, 3), picked(40, 2)), MergeScope.Group)
+
+        (billing?.engine == "Claude") shouldBe asks
+    }
+
+    @ParameterizedTest(name = "{0}, recorded finished {1}")
+    @CsvSource("NOVELS, true", "NOVELS, false", "MANGA, true", "MANGA, false")
+    fun `a queued chapter's plan says whether it is recorded translated whole`(
+        type: StoredType,
+        recorded: Boolean,
+    ) = scope.runTest {
+        preferences.translateNovels().set(true)
+        preferences.translateMangaPages().set(true)
+        engine = engine("Free", charges = false)
+        val read = TranslatedChapter(EntryId.Manga(3), 10, "2", "/m3", "Chapter 10", "/c10")
+        val spec = ChapterJobSpec(read, emptyList(), engine!!, "engine", "ja", "en")
+        mangaPlan = MangaPageTranslator.Plan.Run(read, "ja", "en", "Engine", "", "decision", spec)
+        folder.finished = recorded
+        val subject = if (type == StoredType.NOVELS) novels else manga
+
+        val plan = subject.plan(QueueEntry(3, 3, 10, 10, type)) as QueuePlan.Run
+
+        plan.isFinished() shouldBe recorded
     }
 
     // Turning a type's default off holds its queued chapters, as the master switch does, rather than dropping them

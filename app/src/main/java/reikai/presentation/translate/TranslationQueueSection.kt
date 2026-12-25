@@ -59,6 +59,8 @@ data class TranslationQueueView(
     val held: Int = 0,
     /** The queue could not be saved, so a restart would lose its latest changes until a save lands. */
     val notSaved: Boolean = false,
+    /** An engine that charges ran past its length limit, which paused the queue. */
+    val ranAway: Boolean = false,
 )
 
 @Inject
@@ -86,7 +88,7 @@ class TranslationQueueModel(
                 queued.count { it.state is QueueState.Held },
                 notSaved,
             )
-        }.stateIn(
+        }.combine(queue.stoppedRunaway) { view, ranAway -> view.copy(ranAway = ranAway) }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(STOP_MILLIS),
             TranslationQueueView(0, paused = false, isOn = false),
@@ -122,7 +124,7 @@ class TranslationQueueModel(
 
 /**
  * Chapters waiting to be translated after their download, with Pause or Resume and Clear, opening the queue on a tap;
- * drawn while the queue holds something, failed chapters alone included, which offer Retry. Clear offers its Undo on
+ * drawn while the queue holds something, failed chapters alone included, which offer Retry, or is paused. Clear offers its Undo on
  * [snackbarHostState].
  */
 @Composable
@@ -131,7 +133,9 @@ fun TranslationQueueSection(snackbarHostState: SnackbarHostState, modifier: Modi
     val view by model.view.collectAsStateWithLifecycle()
     // Above the return, since Clear empties the queue and the Undo it offers must outlive the row
     val offerUndo = rememberQueueClearedUndo(snackbarHostState, model::undoClear)
-    if ((view.left == 0 && view.failed == 0) || !view.isOn) return
+    val isEmpty = view.left == 0 && view.failed == 0
+    // Paused, an empty one shows too, or what is queued next would wait with nothing here to resume it by
+    if ((isEmpty && !view.paused) || !view.isOn) return
     val navigator = LocalNavigator.current
     Row(
         modifier.fillMaxWidth()
@@ -143,10 +147,10 @@ fun TranslationQueueSection(snackbarHostState: SnackbarHostState, modifier: Modi
         Column(Modifier.weight(1f)) {
             Text(stringResource(MR.strings.translation_queue_running), style = MaterialTheme.typography.titleSmall)
             Text(
-                if (view.left > 0) {
-                    pluralStringResource(MR.plurals.translation_queue_left, view.left, view.left)
-                } else {
-                    pluralStringResource(MR.plurals.translation_queue_failed, view.failed, view.failed)
+                when {
+                    view.left > 0 -> pluralStringResource(MR.plurals.translation_queue_left, view.left, view.left)
+                    isEmpty -> stringResource(MR.strings.paused)
+                    else -> pluralStringResource(MR.plurals.translation_queue_failed, view.failed, view.failed)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -158,6 +162,7 @@ fun TranslationQueueSection(snackbarHostState: SnackbarHostState, modifier: Modi
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (view.ranAway) RunawayText()
             if (view.notSaved) {
                 Text(
                     stringResource(MR.strings.translation_queue_not_saved),
@@ -166,21 +171,33 @@ fun TranslationQueueSection(snackbarHostState: SnackbarHostState, modifier: Modi
                 )
             }
         }
-        if (view.left == 0) {
-            TextButton(onClick = model::retry) { Text(stringResource(MR.strings.action_retry)) }
-        } else if (view.paused) {
+        // Resume before Retry, which starts nothing while paused
+        if (view.paused) {
             TextButton(onClick = model::resume) { Text(stringResource(MR.strings.action_resume)) }
+        } else if (view.left == 0) {
+            TextButton(onClick = model::retry) { Text(stringResource(MR.strings.action_retry)) }
         } else {
             TextButton(onClick = model::pause) { Text(stringResource(MR.strings.action_pause)) }
         }
-        TextButton(
-            onClick = {
-                model.clear()
-                offerUndo()
-            },
-        ) { Text(stringResource(MR.strings.action_clear)) }
+        if (!isEmpty) {
+            TextButton(
+                onClick = {
+                    model.clear()
+                    offerUndo()
+                },
+            ) { Text(stringResource(MR.strings.action_clear)) }
+        }
     }
 }
+
+/** Why the queue paused by itself: going on, each later chapter would pay for answers cut off too. */
+@Composable
+internal fun RunawayText(modifier: Modifier = Modifier) = Text(
+    stringResource(MR.strings.translation_queue_ran_away),
+    modifier,
+    style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.error,
+)
 
 /** What a screen calls once it cleared the queue: the snackbar whose Undo runs [onUndo]. */
 @Composable

@@ -24,6 +24,9 @@ interface EngineSelection {
     /** The engine picked, or null when none is, or it is not set up. */
     fun selected(): TranslationEngine?
 
+    /** The engine picked, set up or not, whose kept answers are still read; null when none is. */
+    fun picked(): TranslationEngine? = selected()
+
     /** [selected] while translation is switched on, the engine every surface that offers translating asks for. */
     fun inUse(): TranslationEngine? = selected()
 
@@ -149,7 +152,9 @@ class TranslationEngines(
         gemini?.retryModels()
     }
 
-    override fun selected(): TranslationEngine? = configured(preferences.engineId().get())
+    override fun selected(): TranslationEngine? = picked()?.takeIf { it.isConfigured() }
+
+    override fun picked(): TranslationEngine? = all.firstOrNull { it.id == preferences.engineId().get() }
 
     // The switch first, so an engine is never built while translation is off
     override fun inUse(): TranslationEngine? = if (preferences.enabled().get()) selected() else null

@@ -22,6 +22,7 @@ import reikai.translate.SeriesRow
 import reikai.translate.Split
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationCaller
+import reikai.translate.TranslationStatus
 import reikai.translate.chapterOutcome
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.readFrom
@@ -60,13 +61,16 @@ class MangaQueueSubject(
         // the copy queued may have left the device while another stays
         val chapter = readFrom(row, row.toPicked()) { chapters.getChapterById(it) } ?: return QueuePlan.Gone
         val manga = if (chapter.mangaId == owner.id) owner else mangas.getMangaById(chapter.mangaId)
-        return when (val plan = translator.plan(manga, chapter)) {
+        val (plan, why) = translator.planOrKept(manga, chapter)
+        return when (plan) {
             is MangaPageTranslator.Plan.Skip -> QueuePlan.Skipped(plan.status)
-            // Held, not dropped, while the page models are still on their way
-            is MangaPageTranslator.Plan.Run -> if (!translator.modelsReady()) {
-                QueuePlan.Held(HoldReason.MODELS)
-            } else {
-                QueuePlan.Run(plan.roles) { caller -> translateDownloaded(plan, chapter, manga, caller) }
+            is MangaPageTranslator.Plan.Run -> {
+                // Held, not dropped, while the page models are still on their way
+                val models = TranslationStatus.Original(TranslationStatus.Reason.MODELS_MISSING)
+                    .takeIf { !translator.modelsReady() }
+                QueuePlan.Run(plan.roles, { deviceRuns.isFinished(plan) }, why ?: models) { caller ->
+                    translateDownloaded(plan, chapter, manga, caller)
+                }
             }
         }
     }

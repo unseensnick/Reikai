@@ -90,8 +90,17 @@ suspend fun EntryMergeManager.listedAs(seriesIds: Collection<Long>): Map<Long, L
 
 /** What the queue does with an entry under the settings now. */
 sealed interface QueuePlan {
-    /** Translated by [run] with the engines of [roles], whose charging holds an entry nobody asked for. */
-    class Run(val roles: Set<EngineRole>, val run: suspend (TranslationCaller) -> ChapterOutcome) : QueuePlan
+    /**
+     * Translated by [run] with the engines of [roles], whose charging holds an entry nobody asked for, unless
+     * [isFinished], recorded translated whole before, when what is kept may still make it so for nothing. [unready] is
+     * why nothing can translate it now, held or failed by it ([skippedState]) under the same exception.
+     */
+    class Run(
+        val roles: Set<EngineRole>,
+        val isFinished: suspend () -> Boolean,
+        val unready: TranslationStatus? = null,
+        val run: suspend (TranslationCaller) -> ChapterOutcome,
+    ) : QueuePlan
 
     /** The chapter is gone, so there is nothing to translate. */
     data object Gone : QueuePlan

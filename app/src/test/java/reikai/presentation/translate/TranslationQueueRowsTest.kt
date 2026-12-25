@@ -92,6 +92,7 @@ class TranslationQueueRowsTest {
                 every { running } returns MutableStateFlow(emptySet())
                 every { failed } returns MutableStateFlow(emptyList())
                 every { paused } returns MutableStateFlow(false)
+                every { stoppedRunaway } returns MutableStateFlow(false)
             }
             restubDefaultDispatcher()
             val model = TranslationQueueScreenModel(

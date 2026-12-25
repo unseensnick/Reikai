@@ -111,6 +111,13 @@ For both, the finished notice counts the chapters left in their original, such a
 
 An engine that charges per use never translates on its own: not on opening a chapter, not ahead, and not in the background. Tap **Translate** on the line in the reader, or queue chapters yourself, and it asks first.
 
+In the reader, that question also lets one tap count for the next chapters: 5, 10, 25 or your own number. **Translate** on a series that shows its original asks the same first, or just shows the translation where the chapter has one.
+
+- Each chapter you open that has no translation yet uses one, also when you only pass through it with Next. The next chapter is made ready while you read; an online manga chapter waits until you open it.
+- The count has no time limit. It ends when it runs out, when you change the engine or model, or when the engine refuses your key or keeps running past its length limit.
+- The reader's menu shows how many are left, with **Stop**. The chapter on screen is still finished.
+- A chapter the engine answered but could not translate waits for **Retry**, which is charged again.
+
 ## Troubleshooting
 
 **Chapters fail with a network error on a big model.** **Wait for an answer**, under **Advanced**, is how long Reikai waits for a reply. A large model can take longer than that on a long chapter; raise it, or lower **Paragraphs per request**. On a PC, check the model fits in your graphics card's memory: a model that spills over into system memory is many times slower.

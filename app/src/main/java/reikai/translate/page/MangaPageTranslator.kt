@@ -193,7 +193,8 @@ class MangaPageTranslator(
 
     /**
      * What translating [chapter] of [manga] would do, or why it is not translated. [keptOnly] for a run that asks no
-     * engine (an export): it needs no engine ready to translate, so it starts no model download. Either is recorded as
+     * engine (an export): it needs none that can translate, or read, the chapter now, so it starts no model download and
+     * finds what one since changed kept. Either is recorded as
      * its pages' newest plan, so a page it draws again after a draw change is kept; a run under way on the same
      * settings plans the same decision, so it keeps its pages.
      */
@@ -205,8 +206,9 @@ class MangaPageTranslator(
         if (!global.isOn || !TranslationSwitch.translates(manga.viewerFlags, pages.translate)) {
             return Plan.Skip(TranslationStatus.Off)
         }
-        val selected =
-            global.engine ?: return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
+        val noEngine = TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE)
+        if (global.engine == null && !keptOnly) return Plan.Skip(noEngine)
+        val selected = global.readsAs
         val series = EntryId.Manga(manga.id)
         val from = languages.of(manga, seriesSettings.of(series)?.sourceLanguage, global.sourceLanguage)
         val to = planning.target()
@@ -216,9 +218,7 @@ class MangaPageTranslator(
         if (cleans && TranslationSwitch.ofFlags(manga.viewerFlags) != true) {
             return Plan.Skip(TranslationStatus.Off, inReadingLanguage = true)
         }
-        if (pages.reader is PageReaderSetup.Unavailable) {
-            return Plan.Skip(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
-        }
+        if (pages.reader is PageReaderSetup.Unavailable && !keptOnly) return Plan.Skip(noEngine)
         val byEngine = pages.reader as? PageReaderSetup.Engine
         val reader = byEngine?.selected?.engine
         // Led by the phone's detector, the engine only transcribes, and the text engine translates
@@ -227,10 +227,10 @@ class MangaPageTranslator(
         // one, since it reads the English already lettered there
         val readsWhole = reader != null && !led
         val unreadable = TranslationStatus.Original(TranslationStatus.Reason.UNREADABLE_LANGUAGE)
-        if (cleans && !readsWhole) return Plan.Skip(unreadable, inReadingLanguage = true)
+        if (cleans && !readsWhole && !keptOnly) return Plan.Skip(unreadable, inReadingLanguage = true)
         // The phone's own reader reads Japanese alone; an engine it leads transcribes any original script
         val readable = if (led) MissedText.isWrittenInOriginal(from) else from.substringBefore('-') == JAPANESE
-        if (!readsWhole && from != ChapterTranslationService.AUTO && !readable) {
+        if (!readsWhole && from != ChapterTranslationService.AUTO && !readable && !keptOnly) {
             return Plan.Skip(unreadable)
         }
         val engineFrom = if (from == ChapterTranslationService.AUTO) JAPANESE else from
@@ -374,10 +374,10 @@ class MangaPageTranslator(
     private fun termsKey(spec: ChapterJobSpec) = GlossarySwap.encoded(spec.terms.filter { it.isUsers })
 
     /**
-     * Every engine that would charge for a manga chapter now, for a tap to agree to. A plan bills some of them
+     * Every engine that would charge for a manga chapter now, for a tap in the reader to agree to. A plan bills some of them
      * ([Plan.Run.payees], its roles being some of [ROLES]), which the tap covers ([TranslationPlanning.covers]).
      */
-    fun payees(): Payees? = planning.global().payees(ROLES)
+    fun payees(): Payees? = planning.readerPayees(ROLES)
 
     /** Whether the page models are all on the device. */
     fun modelsReady(): Boolean = models.missingBytes() == 0L
@@ -1544,6 +1544,7 @@ class MangaPageTranslator(
             val (width, height) = page.size
             return MangaPart(
                 index,
+                page.hash,
                 keyOf(page.hash, decision + joined),
                 keyOf(page.hash, readDecision + joined),
                 width,
@@ -1687,6 +1688,23 @@ The texts are the lettering of one manga page, one text for each speech bubble, 
 
         private const val SEAM_LOCKS = 64
     }
+}
+
+/**
+ * [MangaPageTranslator.plan], and where nothing can translate the chapter now (no engine or page reader set up, or one
+ * that cannot take its language or is still fetching a model) why, beside a plan reading only what is kept, so one
+ * translated before is still shown.
+ */
+suspend fun MangaPageTranslator.planOrKept(
+    manga: Manga,
+    chapter: Chapter,
+): Pair<MangaPageTranslator.Plan, TranslationStatus?> {
+    val plan = plan(manga, chapter)
+    // One that failed could not read the chapter's folder, so what is kept there cannot be told
+    val why = ((plan as? MangaPageTranslator.Plan.Skip)?.status as? TranslationStatus.Original)
+        ?.takeIf { it.reason != TranslationStatus.Reason.ENGINE_FAILED } ?: return plan to null
+    val kept = plan(manga, chapter, keptOnly = true) as? MangaPageTranslator.Plan.Run ?: return plan to null
+    return kept to why
 }
 
 /** Where [chapter]'s translated pages are kept and which job is theirs. */

@@ -364,6 +364,15 @@ class MangaReaderProvider(
 
             override fun retry() = viewModel.retryPageTranslation()
 
+            override suspend fun ask(switchedOn: Boolean) = viewModel.pageTranslateAsk(switchedOn)
+
+            override fun translate(ask: TranslateAsk, more: Int, onCountLost: () -> Unit) =
+                viewModel.translatePages(ask, more, onCountLost)
+
+            override val chaptersLeft: Flow<Int> = viewModel.chaptersLeft
+
+            override fun stopChaptersLeft() = viewModel.stopChaptersLeft()
+
             override val bilingual: Flow<Boolean>? = null
 
             override fun setBilingual(on: Boolean) = Unit

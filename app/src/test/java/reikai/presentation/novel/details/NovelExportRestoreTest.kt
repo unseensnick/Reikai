@@ -2,17 +2,22 @@ package reikai.presentation.novel.details
 
 import android.net.Uri
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
@@ -58,7 +63,7 @@ class NovelExportRestoreTest {
             withTimeout(10_000) {
                 model.state.filterIsInstance<NovelDetailsState.Loaded>().first { it.chapters.size == 3 }
             }
-            model.showExportDialog(hasEngine = false)
+            model.showExportDialog()
             withTimeout(10_000) {
                 model.state.filterIsInstance<NovelDetailsState.Loaded>()
                     .first { (it.dialog as? NovelDetailsDialog.ExportEpub)?.onDevice == 3 }
@@ -105,6 +110,9 @@ class NovelExportRestoreTest {
             harness.translationActions = mockk {
                 every { billing(StoredType.NOVELS) } returns charging?.let { Billing(it, Payees(it)) }
             }
+            harness.exportedChapters = mockk {
+                coEvery { waitForTranslate(match { it.size == 2 }) } returns true
+            }
             val novelId = harness.novel(harness.source("alpha"))
             val chapters = (1..3).map { harness.chapter(novelId, it.toDouble()) }
             chapters.forEach { harness.download(it, "text") }
@@ -122,6 +130,107 @@ class NovelExportRestoreTest {
             if (asks == null) Triple(null, null, null) else Triple(asks, 2, target)
     }
 
+    // Before a file is picked for it
+    @ParameterizedTest(name = "{0} charges, {1}, a chapter waiting {2}: asks {3}")
+    @CsvSource(
+        nullValues = ["null"],
+        value = [
+            "DeepL, TRANSLATED, true, true",
+            "DeepL, TRANSLATED, false, false",
+            "null, BOTH, true, false",
+            "DeepL, ORIGINAL, true, false",
+        ],
+    )
+    fun `an export is asked about before its file is picked only where something is to be paid for`(
+        charging: String?,
+        mode: EpubTextMode,
+        waits: Boolean,
+        asks: Boolean,
+    ) = runTest {
+        val picks = mutableListOf<String>()
+        val asked = NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            harness.translationActions = mockk {
+                every { billing(StoredType.NOVELS) } returns charging?.let { Billing(it, Payees(it)) }
+            }
+            harness.exportedChapters = mockk { coEvery { waitForTranslate(any()) } returns waits }
+            val model = harness.openDetails(harness.novel(harness.source("alpha")))
+            model.askBeforeExport(includePictures = true, null, mode) { picks += "file" }
+            advanceUntilIdle()
+
+            model.exportAsk.value
+        }
+
+        ((asked != null) to picks.size) shouldBe (asks to if (asks) 0 else 1)
+    }
+
+    // Each chapter is read as the book would be, which on a long novel takes a while
+    @ParameterizedTest(name = "called off {0}")
+    @CsvSource("false", "true")
+    fun `an export says it is checking its chapters, once however often it is tapped, and can be called off`(
+        calledOff: Boolean,
+    ) = runTest {
+        val picks = mutableListOf<String>()
+        val read = CompletableDeferred<Unit>()
+        var checks = 0
+        NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            harness.translationActions = mockk {
+                every { billing(StoredType.NOVELS) } returns Billing("DeepL", Payees("DeepL"))
+            }
+            harness.exportedChapters = mockk {
+                coEvery { waitForTranslate(any()) } coAnswers {
+                    checks++
+                    read.await()
+                    false
+                }
+            }
+            val model = harness.openDetails(harness.novel(harness.source("alpha")))
+
+            repeat(2) { model.askBeforeExport(includePictures = true, null, EpubTextMode.TRANSLATED) { picks += "f" } }
+            runCurrent()
+            val saidWhile = model.isCheckingExport.value
+            if (calledOff) model.cancelExportCheck()
+            runCurrent()
+            read.complete(Unit)
+            advanceUntilIdle()
+
+            Triple(saidWhile, model.isCheckingExport.value, checks) shouldBe Triple(true, false, 1)
+        }
+        picks.size shouldBe if (calledOff) 0 else 1
+    }
+
+    @Test
+    fun `an export called off as it checks for a file already picked takes the file away`() = runTest {
+        mockkStatic(::deleteUnwritten)
+        mockkObject(NovelEpubExportWorker)
+        val removed = mutableListOf<Uri>()
+        every { deleteUnwritten(any(), any(), any()) } answers { removed.add(secondArg()) }
+        val target = mockk<Uri>()
+        try {
+            NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+                harness.translationActions = mockk {
+                    every { billing(StoredType.NOVELS) } returns Billing("DeepL", Payees("DeepL"))
+                }
+                harness.exportedChapters =
+                    mockk { coEvery { waitForTranslate(any()) } coAnswers { awaitCancellation() } }
+                val model = harness.openDetails(harness.novel(harness.source("alpha")))
+                model.exportEpub(target, includePictures = true, null, EpubTextMode.TRANSLATED, null, pickedSince = 7)
+                runCurrent()
+
+                model.cancelExportCheck()
+                advanceUntilIdle()
+
+                (model.exportAsk.value to model.isCheckingExport.value) shouldBe (null to false)
+            }
+        } finally {
+            unmockkStatic(::deleteUnwritten)
+        }
+
+        removed shouldBe listOf(target)
+        verify(exactly = 0) {
+            NovelEpubExportWorker.start(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        }
+    }
+
     // Asked again with its file picked: a no takes the empty file away, a yes writes it
     @ParameterizedTest(name = "answered yes {0}")
     @CsvSource("true", "false")
@@ -135,6 +244,7 @@ class NovelExportRestoreTest {
                 harness.translationActions = mockk {
                     every { billing(StoredType.NOVELS) } returns Billing("DeepL", Payees("DeepL"))
                 }
+                harness.exportedChapters = mockk { coEvery { waitForTranslate(any()) } returns true }
                 val novelId = harness.novel(harness.source("alpha"))
                 val model = harness.openDetails(novelId)
                 model.exportEpub(target, includePictures = true, null, EpubTextMode.TRANSLATED, null, pickedSince = 7)

@@ -41,7 +41,12 @@ data class RunPlan(
     val key: String,
     /** The engine a part kept from before is shown as answered by, its answer's own engine not being kept. */
     val engine: String = text.engine.name,
-)
+    /** The engine asked to read the parts, null where none is. */
+    val reader: TranslationEngine? = null,
+) {
+    /** Whether any engine asked for it charges. */
+    val charges get() = listOfNotNull(text.engine, text.backup?.engine, reader).any { it.chargesPerUse }
+}
 
 /** A chapter of one content type as the parts a [TranslationRun] translates: a novel's text, a manga's pages. */
 interface TranslationSubject<P, R> {
@@ -123,6 +128,10 @@ sealed interface PartResult {
         override val error: ErrorCode? = null,
         /** [ChapterTranslationResult.Original.previous], shown and never counted. */
         val previous: Map<String, String> = emptyMap(),
+        /** [ChapterTranslationResult.Original.beside]. */
+        val beside: ErrorCode? = null,
+        /** [ChapterTranslationResult.engine]. */
+        val engine: String? = null,
     ) : PartResult
 
     /** [ofText] where a text engine failed the part though it was read, as asked for a page's shorter lines. */
@@ -136,7 +145,7 @@ sealed interface PartResult {
 /** A text job's result as one part's. */
 fun ChapterTranslationResult.toPart(): PartResult = when (this) {
     is ChapterTranslationResult.Translated -> PartResult.Whole(translations, engine)
-    is ChapterTranslationResult.Original -> PartResult.Partial(translations, reason, error, previous)
+    is ChapterTranslationResult.Original -> PartResult.Partial(translations, reason, error, previous, beside, engine)
 }
 
 /**
@@ -151,13 +160,17 @@ fun chapterResultOf(
     charges: Boolean = false,
 ): ChapterTranslationResult {
     val answers = buildMap { parts.forEach { putAll(it.answers) } }
+    // Every engine that answered a part, once each, as a part answered by a backup names both
+    val engines = parts.mapNotNull {
+        when (it) {
+            is PartResult.Whole -> it.engine
+            is PartResult.Partial -> it.engine
+            is PartResult.Failed -> null
+        }
+    }.flatMap { it.split(TranslationPlanning.BILLED_TOGETHER) }
+        .filter(String::isNotEmpty).distinct().joinToString(TranslationPlanning.BILLED_TOGETHER)
     if (parts.size == expected && parts.all { it is PartResult.Whole }) {
-        // Every engine that answered a part, once each, as a part answered by a backup names both
-        val engines = parts.flatMap { (it as PartResult.Whole).engine.split(TranslationPlanning.BILLED_TOGETHER) }
-        return ChapterTranslationResult.Translated(
-            answers,
-            engines.filter(String::isNotEmpty).distinct().joinToString(TranslationPlanning.BILLED_TOGETHER),
-        )
+        return ChapterTranslationResult.Translated(answers, engines)
     }
     val reasons = parts.mapNotNullTo(HashSet()) { (it as? PartResult.Partial)?.reason }
     val reason = SHORTFALLS.firstOrNull { it in reasons } ?: Reason.ENGINE_FAILED
@@ -168,6 +181,7 @@ fun chapterResultOf(
         previous = buildMap {
             parts.forEach { putAll((it as? PartResult.Partial)?.previous.orEmpty()) }
         } - answers.keys,
+        engine = engines.ifEmpty { null },
     )
 }
 
@@ -231,14 +245,21 @@ class SpendGate(
         if (engine.chargesPerUse) record.refusal(engine, question) else null
 
     /** [engine] answered [questions] to no use, which is remembered where it charges. */
-    fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>) {
+    suspend fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>) {
         if (engine.chargesPerUse && questions.isNotEmpty()) record.unusable(engine, questions)
+    }
+
+    /** [engine] failed with [error]: a refused key, as it would be for every chapter, tells the taps paying it so. */
+    fun failed(engine: TranslationEngine, error: ErrorCode) {
+        if (engine.chargesPerUse && error in KEY_REFUSED) record.taps.forEach(Tap::keyRefused)
     }
 
     /** This gate for work whose answers count by [record]. */
     fun with(record: TapRecord) = SpendGate(isOpen, keptOnly, unstored, record, mayPay)
 
-    companion object Key : CoroutineContext.Key<SpendGate>
+    companion object Key : CoroutineContext.Key<SpendGate> {
+        private val KEY_REFUSED = setOf(ErrorCode.API_KEY_INVALID, ErrorCode.API_KEY_MISSING)
+    }
 }
 
 /**
@@ -342,6 +363,12 @@ class TranslationRun(
     // The run that wrote it, so a run only ever changes or removes its own
     private class Tally(val owner: Any, val done: Int, val parts: Int)
 
+    /** The [KeptNote]s of [text]'s chapter ([TranslationStorage.Session.notes]). */
+    suspend fun notesOf(text: ChapterJobSpec) = storage.session().notes(text.chapter, text.to)
+
+    /** Whether [text]'s chapter is recorded translated whole. */
+    suspend fun isFinished(text: ChapterJobSpec) = storage.isFinished(text)
+
     /** How far [chapter]'s run has got, null while none runs. */
     fun progress(chapter: ChapterKey): Flow<RunProgress?> =
         combine(tallies, texts, translator.progress) { tallies, texts, units ->
@@ -351,11 +378,15 @@ class TranslationRun(
             }
         }.distinctUntilChanged()
 
-    suspend fun <P, R> run(subject: TranslationSubject<P, R>, caller: TranslationCaller): RunResult {
+    suspend fun <P, R> run(subject: TranslationSubject<P, R>, by: TranslationCaller): RunResult {
         val plan = subject.plan
         val chapter = plan.text.chapter
         // Taken before the work, so a Clear translations during it drops the record with the rest
         val session = storage.session()
+        val place = session.placeOf(chapter)
+        val agreed = by.consent as? Consent.Agreed
+        val spent = agreed?.tap?.let { session.spent(chapter, plan.text.to, it) }
+        val caller = if (spent == null) by else TranslationCaller(agreed.with(spent), by.wanted)
         val owner = Any()
         val runningAs = enter(plan)
         tallies.update { it + (chapter.key to it[chapter.key].orEmpty() + Tally(owner, 0, subject.partCount)) }
@@ -450,6 +481,17 @@ class TranslationRun(
         }
         if (!whole || plan.inReadingLanguage) {
             if (whole) endedWhole(plan.text, session)
+            // One left halfway carries on under its tap, as does one with a part no engine answered
+            val answered = order.size == subject.partCount && ended.values.none { it.mayCarryOn }
+            // Nor does one end that only free engines were asked for, which are asked again as it is opened
+            if (!whole && answered && plan.charges && caller.wanted()) {
+                val short = chapterResultOf(ended.values, subject.partCount, charges = true)
+                val error = (short as? ChapterTranslationResult.Original)?.error
+                agreed?.tap?.let {
+                    it.close(place, error)
+                    spent?.close(it, error)
+                }
+            }
             return RunResult(ended, name = null)
         }
         val name = nameOf(plan, ended.values, caller)
@@ -463,6 +505,7 @@ class TranslationRun(
 
     private fun endedWhole(text: ChapterJobSpec, session: TranslationStorage.Session) {
         if (session !== storage.session() || storage.isEnded(text.chapter, text.stamp)) return
+        storage.taps.over(listOf(text.chapter.key))
         val ended = text.chapter.key to text.to
         wholes.update { it + (ended to (it[ended] ?: 0) + 1) }
     }
@@ -714,6 +757,10 @@ class TranslationRun(
     // Short for want of a usable answer, which another tap may ask for, rather than for a failure or a stop
     private val PartResult.isShortOfReply
         get() = error?.isReply ?: (this is PartResult.Partial && reason == Reason.INCOMPLETE)
+
+    // Short for something besides an answer of no use, which costs nothing to ask again
+    private val PartResult.mayCarryOn
+        get() = this !is PartResult.Whole && (!isShortOfReply || (this as? PartResult.Partial)?.beside != null)
 
     // A unit answered through its plain runs has a blank answer, so it goes as text alone, as in the text job's own
     private fun leadOf(units: List<String>, result: PartResult) =

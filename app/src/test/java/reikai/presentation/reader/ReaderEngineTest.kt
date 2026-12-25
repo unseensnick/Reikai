@@ -342,6 +342,10 @@ class ReaderEngineTest {
         override val own = flowOf<Boolean?>(null)
         override fun setOwn(on: Boolean?) = Unit
         override fun retry() = Unit
+        override suspend fun ask(switchedOn: Boolean) = null
+        override fun translate(ask: TranslateAsk, more: Int, onCountLost: () -> Unit) = Unit
+        override val chaptersLeft = flowOf(0)
+        override fun stopChaptersLeft() = Unit
         override fun progress(chapterId: Long) = flowOf(progress(chapterId))
         override val progressMode = mode
         override val bilingual = flowOf(false)

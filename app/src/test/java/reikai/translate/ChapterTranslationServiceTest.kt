@@ -15,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -53,6 +54,7 @@ import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.novel.content.NovelChapterContent
+import reikai.novel.export.TranslatedExport
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.TranslationStatus.Reason
 import reikai.translate.engine.EngineSelection
@@ -125,13 +127,22 @@ class ChapterTranslationServiceTest {
         val deleted = mutableListOf<Long>()
         val finished = mutableMapOf<Long, String?>()
 
+        // Those a test records as translated whole before
+        val recorded = mutableSetOf<Long>()
+        override suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String>? =
+            chapters.map { it.chapterId }.filter { it in recorded }.associateWith { "" }
+
         // As the folder does, true only when the record changed
         override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean {
             val changed = chapter.chapterId !in finished || finished[chapter.chapterId] != name
             finished[chapter.chapterId] = name
             return changed
         }
-        override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+
+        // Whether it reads what it was written, for a test in which the database has forgotten it
+        var reads = false
+        override suspend fun read(chapter: TranslatedChapter, to: String) =
+            if (reads) written.fold(emptyMap(), Map<String, String>::plus) else emptyMap()
         val written = mutableListOf<Map<String, String>>()
         private val filed = mutableMapOf<Long, Set<String>>()
 
@@ -179,6 +190,9 @@ class ChapterTranslationServiceTest {
     }
     private var sourceLanguage = "ko"
     private var selected: TranslationEngine? = engine
+
+    // One picked but not set up, as its key is gone
+    private var picked: TranslationEngine? = null
     private var backup: TranslationEngine? = null
     private var identifiedAs: String? = null
     private var identified = 0
@@ -196,6 +210,8 @@ class ChapterTranslationServiceTest {
 
     private val engines = object : EngineSelection {
         override fun selected() = selected
+
+        override fun picked() = picked ?: selected
 
         override fun backup() = backup
 
@@ -283,6 +299,43 @@ class ChapterTranslationServiceTest {
         consent: Consent = Consent.FREE,
     ) =
         service().translate(chapter, content, consent) { true }
+
+    // Whichever engine answers, a chapter nobody opened must cost nothing
+    @ParameterizedTest(name = "on the phone {0}, backup {1}: {2}")
+    @CsvSource("true, none, true", "true, free, true", "true, charging, false", "false, none, false")
+    fun `every neighbour is made ready ahead only where no engine that could answer charges`(
+        onPhone: Boolean,
+        second: String,
+        ahead: Boolean,
+    ) = runTest {
+        selected = mockk(relaxed = true) { every { isOffline } returns onPhone }
+        backup = mockk<TranslationEngine>(relaxed = true) { every { chargesPerUse } returns (second == "charging") }
+            .takeIf { second != "none" }
+
+        service().readAheadIsFree shouldBe ahead
+    }
+
+    @ParameterizedTest
+    @CsvSource("0, NOT_ASKED, true, 4", "10, NOT_ASKED, false, 5", "0, INCOMPLETE, false, 5")
+    fun `a tap on a series counts for a chapter reached waiting, not for one recorded whole or failed`(
+        whole: Long,
+        shown: Reason,
+        counts: Boolean,
+        left: Int,
+    ) = runTest {
+        engine.requiresApiKey = true
+        val service = service()
+        val payees = requireNotNull(service.payees)
+        val asked = AskedChapters(StoredType.NOVELS, MutableStateFlow(emptyMap()), { payees }, TranslationTaps())
+        val earlier = translatedChapter(novel, chapter.copy(id = 9L, url = "/b"))
+        asked.askAhead(earlier, setOf(earlier.owner.address), payees, more = 5)
+        folder.recorded += whole
+
+        val counted = service.reached(asked, chapter, TranslationStatus.Original(shown))
+
+        counted shouldBe counts
+        asked.left(earlier.owner.address).first() shouldBe left
+    }
 
     @Test
     fun `translation is off until asked for`() = runTest {
@@ -493,15 +546,163 @@ class ChapterTranslationServiceTest {
             (TranslationStatus.Original(Reason.DOWNLOADING) to emptyList<List<String>>())
     }
 
-    // An export of originals would replace an earlier one of the translation, as the manga export would not
-    @Test
-    fun `an export reads a stored translation while the engine's model is away`() = runTest {
+    // What is kept needs no engine, and an export of originals would replace an earlier one of the translation
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("DOWNLOADING", "UNSUPPORTED")
+    fun `a stored translation is shown while the engine cannot translate`(state: Readiness) = runTest {
         val _ = translate()
-        engine.ready = Readiness.DOWNLOADING
+        engine.ready = state
 
-        val result = service().translateInto("en", chapter, html("<p>가</p><p>나</p>"), Consent.KeptOnly, true) { true }
+        translate().status shouldBe TranslationStatus.Translated("Engine", "ko", "en")
+    }
+
+    // The first two are read by their notes, as no engine names their keys; one only without its key names its own
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["none is picked", "one never used is picked, not set up", "its own lost its key"])
+    fun `a chapter translated whole is shown so while no engine is set up`(engines: String) = runTest {
+        folder.reads = engines != "its own lost its key"
+        val _ = translate()
+        if (folder.reads) rows.rows.clear()
+        selected = null
+        picked = when (engines) {
+            "none is picked" -> null
+            "its own lost its key" -> engine
+            else -> Engine(name = "Other", cacheKey = "10", id = 10L)
+        }
+        engine.requests.clear()
+
+        val whole = translate()
+        val another = translate(html("<p>가</p><p>다</p>"))
+
+        whole.status shouldBe TranslationStatus.Translated("Engine", "ko", "en")
+        (another.status as TranslationStatus.Original).reason shouldBe Reason.NO_ENGINE
+        engine.requests.shouldBeEmpty()
+    }
+
+    // In the reader and in a book alike, whoever is picked now
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["another engine", "another engine without its key", "no engine"])
+    fun `lines an earlier engine translated are shown and credited to it in a chapter short of whole`(now: String) =
+        runTest {
+            folder.reads = true
+            val _ = translate()
+            val other = Engine(name = "Other", cacheKey = "10", id = 10L)
+            selected = other.takeIf { now == "another engine" }
+            picked = other.takeIf { now != "no engine" }
+
+            val partly = translate(html("<p>가</p><p>다</p>"), consent = Consent.KeptOnly)
+            val book = TranslatedExport(withOriginals = false)
+            val written = book.text("Chapter", "<p>stored</p>", partly, "en").html
+
+            (partly.status as TranslationStatus.Original).partly shouldBe true
+            partly.answeredBy shouldBe "Engine"
+            written shouldContain "EN 가"
+            (book.credits.translators to book.partly) shouldBe (listOf("Engine") to 1)
+        }
+
+    // Each line by who gave it: kept from before, or answered now
+    @Test
+    fun `a chapter two engines translated in part credits each`() = runTest {
+        folder.reads = true
+        val _ = translate(html("<p>가</p>"))
+        val other = Engine(name = "Other", cacheKey = "10", id = 10L)
+        selected = other
+        picked = other
+
+        val whole = translate(html("<p>가</p><p>다</p>"))
+        val partly = translate(html("<p>가</p><p>다</p><p>라</p>"), consent = Consent.KeptOnly)
+
+        (whole.answeredBy to partly.answeredBy) shouldBe ("Other + Engine" to "Other + Engine")
+    }
+
+    // The mark is no engine's answer
+    @Test
+    fun `lines the backup alone translated are credited to it in a chapter short of whole`() = runTest {
+        engine.fail = true
+        backup = Engine("Backup", cacheKey = "backup").apply { blanks = setOf("다") }
+
+        val partly = translate(html("<p>가</p><p>다</p><p>…!</p>"))
+
+        partly.isPartly shouldBe true
+        partly.answeredBy shouldBe "Backup"
+    }
+
+    @Test
+    fun `what the backup translated before Translate again is credited to it`() = runTest {
+        folder.reads = true
+        engine.fail = true
+        backup = Engine("Backup", cacheKey = "backup")
+        val _ = translate()
+        val _ = service().renew(listOf(translatedChapter(novel, chapter)))
+
+        translate(consent = Consent.KeptOnly).answeredBy shouldBe "Backup"
+    }
+
+    @Test
+    fun `what a chapter held before Translate again is credited to who gave it`() = runTest {
+        folder.reads = true
+        val _ = translate()
+        val _ = service().renew(listOf(translatedChapter(novel, chapter)))
+        val other = Engine(name = "Other", cacheKey = "10", id = 10L)
+        selected = other
+        picked = other
+
+        val held = translate(consent = Consent.KeptOnly)
+
+        held.content.text shouldContain "EN 가"
+        held.answeredBy shouldBe "Engine"
+    }
+
+    // An engine that reads no prompt rewrites nothing, but the rewrite was paid for
+    @Test
+    fun `a chapter Improve English rewrote stays so under an engine that reads no prompt`() = runTest {
+        folder.reads = true
+        preferences.targetLanguage().set("ko")
+        preferences.improveEnglish().set(TranslationPrompt.FIX)
+        engine.takesPrompt = true
+        val improved = translate()
+        rows.rows.clear()
+        selected = Engine(name = "Other", cacheKey = "10", id = 10L).apply { takesPrompt = false }
+
+        val after = translate()
+        val another = translate(html("<p>다</p>"))
+
+        improved.status shouldBe TranslationStatus.Polished("Engine")
+        (after.status to after.content.text) shouldBe (improved.status to improved.content.text)
+        (another.status to another.content.text) shouldBe (TranslationStatus.AsWritten to "<p>다</p>")
+    }
+
+    @Test
+    fun `a chapter Improve English cannot rewrite under an engine that reads no prompt keeps its names respelled`() =
+        runTest {
+            sourceLanguage = "en"
+            preferences.improveEnglish().set(TranslationPrompt.FIX)
+            glossary.put(StoredType.NOVELS, novel.id, GlossaryTerm("Reon", "Leon"))
+            engine.takesPrompt = false
+
+            val shown = translate(html("<p>Reon met Reonard.</p>"))
+
+            (shown.status to Jsoup.parse(shown.content.text).text()) shouldBe
+                (TranslationStatus.AsWritten to "Leon met Reonard.")
+            engine.requests.shouldBeEmpty()
+        }
+
+    // The reader, read aloud and the export all read a chapter here
+    @ParameterizedTest(name = "a tap that may pay {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a chapter translated before the engine was changed is shown so, credited to the engine that made it`(
+        mayPay: Boolean,
+    ) = runTest {
+        folder.reads = true
+        val _ = translate()
+        val other = Engine(name = "Other", cacheKey = "10", id = 10L)
+        selected = other
+        rows.rows.clear()
+
+        val result = translate(consent = if (mayPay) Consent.FREE else Consent.KeptOnly)
 
         result.status shouldBe TranslationStatus.Translated("Engine", "ko", "en")
+        other.requests.shouldBeEmpty()
     }
 
     // A caller that may pay would otherwise send the chapter to an engine with no model, whose failure a paid backup
@@ -510,10 +711,10 @@ class ChapterTranslationServiceTest {
     fun `an export whose engine's model is away asks for nothing, though it may pay`() = runTest {
         engine.ready = Readiness.DOWNLOADING
 
-        val result = service().translateInto("en", chapter, html("<p>가</p><p>나</p>"), Consent.FREE, true) { true }
+        val result = service().translateInto("en", chapter, html("<p>가</p><p>나</p>"), Consent.FREE) { true }
 
         (result.status to engine.requests) shouldBe
-            (TranslationStatus.Original(Reason.NOT_ASKED) to emptyList<List<String>>())
+            (TranslationStatus.Original(Reason.DOWNLOADING) to emptyList<List<String>>())
     }
 
     @Test

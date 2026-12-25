@@ -35,7 +35,7 @@ class ChapterTranslationSkipTest(
             snackbar,
             ApplicationProvider.getApplicationContext<Context>(),
             clearSelection = {},
-            billing = { Billing("Claude", Payees("Claude:account")).takeIf { paid } },
+            billing = { _, _ -> Billing("Claude", Payees("Claude:account")).takeIf { paid } },
             askAbove = { 0 },
             queue = { chapters, _, _ -> chapters.size },
             forget = { Deletion.WHOLE },

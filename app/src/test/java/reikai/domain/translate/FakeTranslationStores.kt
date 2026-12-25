@@ -211,6 +211,9 @@ class MemoryTranslationCache : TranslationCacheRepository {
     override suspend fun isRenewed(type: StoredType, entryId: Long, url: String) =
         renewed.keys.any { it.type == type && it.entryId == entryId && it.url == url }
 
+    override suspend fun renewedUrls(type: StoredType, entryId: Long, language: String) = renewed.keys
+        .filter { it.type == type && it.entryId == entryId && it.language == language }.mapTo(HashSet()) { it.url }
+
     override suspend fun keepRenewed(
         type: StoredType,
         entryId: Long,
@@ -247,6 +250,14 @@ class MemoryTranslationCache : TranslationCacheRepository {
         rows -= gone
         owners -= gone
         paid -= gone
+    }
+
+    override suspend fun ofChapter(chapter: CachedChapter, prefix: String) =
+        rows.filterKeys { it.startsWith(prefix) && owners[it] == chapter }
+
+    override suspend fun forgetRows(chapters: Collection<CachedChapter>, prefix: String) {
+        checkRoom()
+        forget(chapters.flatMap { ofChapter(it, prefix).keys }, emptyList())
     }
 
     override suspend fun clear() {

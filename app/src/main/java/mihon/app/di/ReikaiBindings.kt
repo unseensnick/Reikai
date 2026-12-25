@@ -44,12 +44,14 @@ import reikai.translate.ChapterTranslationService
 import reikai.translate.NovelQueueSubject
 import reikai.translate.QueueSubject
 import reikai.translate.Replan
-import reikai.translate.TranslationDeletions
+import reikai.translate.SeriesTapStore
+import reikai.translate.SeriesTaps
 import reikai.translate.TranslationJob
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationQueueStore
 import reikai.translate.TranslationStorage
+import reikai.translate.TranslationTaps
 import reikai.translate.engine.TranslationEngines
 import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.MlKitTranslator
@@ -86,9 +88,10 @@ object ReikaiBindings {
     fun providesQueueSubjects(novels: NovelQueueSubject, manga: MangaQueueSubject): List<QueueSubject> =
         listOf(novels, manga)
 
-    /** The one record of deleted translations, which the storage that deletes them keeps. */
+    /** The one record of the taps made to translate and what ended them. */
     @Provides
-    fun providesTranslationDeletions(storage: TranslationStorage): TranslationDeletions = storage.deletions
+    @SingleIn(AppScope::class)
+    fun providesTranslationTaps(saved: SeriesTapStore): TranslationTaps = TranslationTaps(SeriesTaps(saved))
 
     /** Translation's background queue, its pause kept in a preference and its job a WorkManager run. */
     @Provides
@@ -100,23 +103,27 @@ object ReikaiBindings {
         translation: ChapterTranslationService,
         engines: TranslationEngines,
         planning: TranslationPlanning,
-        deletions: TranslationDeletions,
+        taps: TranslationTaps,
         context: Context,
         @AppCoroutineScope scope: CoroutineScope,
     ): TranslationQueue {
         val paused = MutableStateFlow(preferences.queuePaused().get())
         scope.launch { paused.drop(1).collect { preferences.queuePaused().set(it) } }
+        val ranAway = MutableStateFlow(preferences.queueRanAway().get())
+        scope.launch { ranAway.drop(1).collect { preferences.queueRanAway().set(it) } }
         val queue = TranslationQueue(
             subjects,
             store,
             paused,
+            ranAway,
             scope,
             engines,
             payees = { roles -> planning.global().payees(roles) },
             isOn = { preferences.enabled().get() },
             settingsVersion = translation::settingsVersion,
             parallel = { preferences.parallelChapters().get() },
-            deletions,
+            taps,
+            translation::forgetSpent,
         ) { TranslationJob.start(context) }
         // What a held chapter waits on: a changed setting, any change of where a language model or the page models
         // stand (a failed download too), or an engine starting or stopping to charge with no setting changed; a chapter

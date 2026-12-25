@@ -69,6 +69,9 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
     override suspend fun isRenewed(type: StoredType, entryId: Long, url: String): Boolean =
         queries.isRenewed(type.toDbValue(), entryId, url).awaitAsOne() > 0
 
+    override suspend fun renewedUrls(type: StoredType, entryId: Long, language: String): Set<String> =
+        queries.renewedUrls(type.toDbValue(), entryId, language).awaitAsList().toSet()
+
     override suspend fun keepRenewed(
         type: StoredType,
         entryId: Long,
@@ -115,6 +118,22 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
         chapters.groupBy { it.type to it.entryId }.forEach { (owner, own) ->
             own.map { it.chapterId }.chunked(MAX_VARIABLES).forEach {
                 queries.forgetChapterSegments(owner.first.toDbValue(), owner.second, it)
+            }
+        }
+    }
+
+    override suspend fun ofChapter(chapter: CachedChapter, prefix: String): Map<String, String> {
+        val found = queries
+            .chapterSegments(chapter.type.toDbValue(), chapter.entryId, chapter.chapterId, prefix)
+            .awaitAsList()
+        if (found.isNotEmpty()) queries.touch(System.currentTimeMillis(), found.map { it.key })
+        return found.associate { it.key to it.translation }
+    }
+
+    override suspend fun forgetRows(chapters: Collection<CachedChapter>, prefix: String) = database.transaction {
+        chapters.groupBy { it.type to it.entryId }.forEach { (owner, own) ->
+            own.map { it.chapterId }.chunked(MAX_VARIABLES).forEach {
+                queries.forgetChapterSegmentsWith(owner.first.toDbValue(), owner.second, it, prefix)
             }
         }
     }

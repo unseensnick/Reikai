@@ -17,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -133,6 +134,12 @@ class TranslationQueueTest {
         var planning: CompletableDeferred<Unit>? = null
         var gone = false
 
+        /** Whether each chapter is recorded translated whole. */
+        var finished = false
+
+        /** Why nothing can translate a chapter now. */
+        var unready: TranslationStatus? = null
+
         fun subject(type: StoredType) = object : QueueSubject {
             override val type = type
             override val roles = EngineRole.TEXT_WITH_BACKUP
@@ -140,11 +147,11 @@ class TranslationQueueTest {
                 gone -> QueuePlan.Gone
                 waiting || entry.chapterId in heldFor -> QueuePlan.Held(HoldReason.MODELS)
                 skippedAs != null -> QueuePlan.Skipped(skippedAs!!)
-                type == StoredType.MANGA -> QueuePlan.Run(roles, pages)
+                type == StoredType.MANGA -> QueuePlan.Run(roles, { finished }, unready, pages)
                 else -> {
                     val spec = specFor(entry).stamped(counted.storage.planStamp())
                     planning?.await()
-                    QueuePlan.Run(roles) { caller ->
+                    QueuePlan.Run(roles, { finished }, unready) { caller ->
                         chapterOutcome(listOf(translator.translate(spec, caller).toPart()), 1, caller.wanted())
                     }
                 }
@@ -214,6 +221,7 @@ class TranslationQueueTest {
             listOf(specs.subject(StoredType.NOVELS), specs.subject(StoredType.MANGA)),
             saved,
             paused,
+            MutableStateFlow(false),
             scope,
             object : EngineSelection {
                 override fun selected() = engine
@@ -224,7 +232,8 @@ class TranslationQueueTest {
             isOn = { specs.on },
             settingsVersion = { specs.version },
             parallel = { parallel },
-            counted.storage.deletions,
+            counted.storage.taps,
+            counted.storage::forgetSpent,
         ) {
             jobStarts++
         }
@@ -421,7 +430,7 @@ class TranslationQueueTest {
         specs.pages = { caller ->
             paid += caller.consent.mayPay(engine)
             when (meanwhile) {
-                "its translation deleted" -> counted.storage.deletions.allDeleted()
+                "its translation deleted" -> counted.storage.taps.allOver()
                 "an answer nothing could keep" -> caller.consent.unstored()
             }
             paid += caller.consent.mayPay(engine)
@@ -738,6 +747,250 @@ class TranslationQueueTest {
         engine.requests shouldBe emptyList()
         jobStarts shouldBe 0
         paused.value shouldBe true
+    }
+
+    // A reader finished it while it waited: a change since, or an Undo, is no new tap on it
+    @ParameterizedTest(name = "a {0} chapter, cleared and put back meanwhile {1}")
+    @CsvSource("NOVELS, false", "NOVELS, true", "MANGA, false", "MANGA, true")
+    fun `a queued chapter translated whole elsewhere waits for a new tap to be paid for again`(
+        type: StoredType,
+        undone: Boolean,
+    ) = runTest {
+        answering(false, false, false)
+        val queue = queue()
+        queue.tapOn(type, 10)
+        if (undone) queue.clear()
+        queue.finished(ChapterKey(type, 10))
+        if (undone) queue.undoClear()
+
+        queue.run()
+
+        engine.requests shouldBe emptyList()
+        queue.queued.value.map { it.state } shouldBe listOf(QueueState.Held(HoldReason.CHARGES))
+
+        queue.tapOn(type, 10)
+        queue.run()
+
+        queue.queued.value shouldBe emptyList()
+        engine.requests.isEmpty() shouldBe false
+    }
+
+    // Read from what is kept alone, a chapter kept whole is done, and one short of that is held for a tap as before
+    @ParameterizedTest(name = "recorded finished {0}, kept whole {1}: held {2}")
+    @CsvSource("true, true, false", "true, false, true", "false, true, true")
+    fun `a chapter finished before leaves the queue unpaid`(
+        finished: Boolean,
+        whole: Boolean,
+        held: Boolean,
+    ) = runTest {
+        val queue = queue()
+        val manga = mutableListOf<Consent>()
+        specs.pages = { caller ->
+            manga += caller.consent
+            if (whole) ChapterOutcome.Done else ChapterOutcome.Stopped
+        }
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.run()
+        engine.requests.clear()
+        engine.charges = true
+        specs.finished = finished
+        if (!whole) specs.unitWord = "new"
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
+
+        queue.run()
+
+        engine.requests shouldBe emptyList()
+        manga shouldBe List(if (finished) 1 else 0) { Consent.KeptOnly }
+        queue.queued.value.map { it.state } shouldBe List(if (held) 2 else 0) { QueueState.Held(HoldReason.CHARGES) }
+    }
+
+    // Whatever stopped its engine, or what it charges, a chapter kept whole has nothing left to wait for
+    @ParameterizedTest(name = "recorded finished {0}, read whole {1}: held {2}")
+    @CsvSource("true, true, false", "true, false, true", "false, true, true")
+    fun `a chapter no engine can translate now leaves the queue only where it is kept whole`(
+        finished: Boolean,
+        whole: Boolean,
+        held: Boolean,
+    ) = runTest {
+        val queue = queue()
+        val consents = mutableListOf<Consent>()
+        specs.pages = { caller ->
+            consents += caller.consent
+            if (whole) ChapterOutcome.Done else ChapterOutcome.Stopped
+        }
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.run()
+        engine.requests.clear()
+        specs.finished = finished
+        specs.unready = TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE)
+        if (!whole) specs.unitWord = "new"
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true)
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L), tap = true)
+
+        queue.run()
+
+        engine.requests shouldBe emptyList()
+        consents shouldBe List(if (finished) 1 else 0) { Consent.KeptOnly }
+        queue.queued.value.map { it.state } shouldBe List(if (held) 2 else 0) { QueueState.Held(HoldReason.SETUP) }
+    }
+
+    @Test
+    fun `a chapter read from what is kept as its engine stops charging is translated, not held`() = runTest {
+        val queue = queue()
+        engine.charges = true
+        specs.finished = true
+        val consents = mutableListOf<Boolean>()
+        specs.pages = { caller ->
+            consents += caller.consent.mayPay(engine)
+            engine.charges = false
+            specs.version++
+            if (consents.last()) ChapterOutcome.Done else ChapterOutcome.Stopped
+        }
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
+
+        queue.run()
+
+        consents shouldBe listOf(false, true)
+        queue.queued.value shouldBe emptyList()
+    }
+
+    // Pays the engine once for each of [answers], cut off or whole, whichever way its type asks: a novel through its
+    // job, a manga chapter as its pages do
+    private fun answering(vararg answers: Boolean): MutableList<Boolean> {
+        engine.charges = true
+        engine.failure = TranslationResult.ErrorCode.CUT_OFF
+        val left = answers.toMutableList()
+        engine.onRequest = { engine.fail = left.removeFirst() }
+        specs.pages = { caller ->
+            engine.requests += listOf("page")
+            val cutOff = left.removeFirst()
+            caller.consent.record.run { if (cutOff) cutOff(engine) else whole(engine) }
+            if (cutOff) ChapterOutcome.Failed(TranslationResult.ErrorCode.CUT_OFF) else ChapterOutcome.Done
+        }
+        return left
+    }
+
+    private suspend fun TranslationQueue.tapOn(type: StoredType, vararg chapters: Long) =
+        enqueue(EntryId.of(type, 1), chapters.map { it to it }, tap = true, agreed = agreedTo("Fake"))
+
+    // Each chapter has a tap of its own, so none of them reaches its own stop
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `an engine cut off in two chapters in a row pauses the queue, which says why until it is resumed`(
+        type: StoredType,
+    ) = runTest {
+        answering(true, true)
+        val queue = queue()
+        queue.tapOn(type, 10, 11, 12)
+
+        queue.run()
+
+        engine.requests.size shouldBe 2
+        queue.failed.value.map { it.chapterId } shouldBe listOf(10L, 11L)
+        queue.queued.value.map { it.chapterId } shouldBe listOf(12L)
+        queue.stoppedRunaway.first() shouldBe true
+
+        queue.resume()
+
+        paused.value shouldBe false
+        queue.stoppedRunaway.first() shouldBe false
+    }
+
+    // Its own tap counts one cut-off alone, so only the queue's count says the engine is stopped
+    @Test
+    fun `a manga chapter whose cut-off paused the queue pays the engine for no page after it`() = runTest {
+        engine.charges = true
+        var chapters = 0
+        var askedAfter = 0
+        specs.pages = { caller ->
+            val record = caller.consent.record
+            record.cutOff(engine)
+            if (++chapters == 2) {
+                repeat(3) {
+                    askedAfter += listOf(record, record.ofImages())
+                        .count { caller.wanted() && caller.consent.mayPay(engine) && it.refusal(engine) == null }
+                    // As a request already out may be answered, which starts nothing again
+                    record.whole(engine)
+                }
+            }
+            ChapterOutcome.Failed(TranslationResult.ErrorCode.CUT_OFF)
+        }
+        val queue = queue()
+        queue.tapOn(StoredType.MANGA, 10, 11, 12)
+
+        queue.run()
+
+        (chapters to askedAfter) shouldBe (2 to 0)
+    }
+
+    // As the tap's own count goes: a whole answer between two is no runaway, and a resume starts the count again
+    @ParameterizedTest(name = "resumed between: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `an engine cut off now and then does not pause the queue`(resumed: Boolean) = runTest {
+        if (resumed) answering(true, true, true) else answering(true, false, true)
+        val queue = queue()
+        queue.tapOn(StoredType.MANGA, 10, 11, 12)
+
+        queue.run()
+        if (resumed) {
+            queue.resume()
+            queue.run()
+        }
+
+        engine.requests.size shouldBe 3
+        paused.value shouldBe false
+    }
+
+    // Its engine is asked nothing more for it, so its backup may finish it; another chapter would pay under its own tap
+    @Test
+    fun `the chapter an engine ran away on goes on to its end, and one beside it stops`() = runTest {
+        engine.charges = true
+        parallel = 2
+        val ranAway = CompletableDeferred<Unit>()
+        val wanted = mutableMapOf<String, Boolean>()
+        var chapters = 0
+        specs.pages = { caller ->
+            if (chapters++ == 0) {
+                repeat(2) { caller.consent.record.cutOff(engine) }
+                ranAway.complete(Unit)
+                wanted["ran away"] = caller.wanted()
+                ChapterOutcome.Done
+            } else {
+                ranAway.await()
+                wanted["beside"] = caller.wanted()
+                ChapterOutcome.Stopped
+            }
+        }
+        val queue = queue()
+        queue.tapOn(StoredType.MANGA, 10, 11)
+
+        queue.run()
+
+        wanted shouldBe mapOf("ran away" to true, "beside" to false)
+        queue.queued.value.map { it.chapterId } shouldBe listOf(11L)
+    }
+
+    // Paused by the user before the second cut-off lands, it was not the engine that paused it
+    @ParameterizedTest(name = "the user pauses first: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `the user's own pause stops the chapter an engine ran away on too`(first: Boolean) = runTest {
+        engine.charges = true
+        val wanted = mutableListOf<Boolean>()
+        val queue = queue()
+        specs.pages = { caller ->
+            if (first) queue.pause()
+            repeat(2) { caller.consent.record.cutOff(engine) }
+            if (!first) queue.pause()
+            wanted += caller.wanted()
+            ChapterOutcome.Stopped
+        }
+        queue.tapOn(StoredType.MANGA, 10)
+
+        queue.run()
+
+        wanted shouldBe listOf(false)
+        queue.stoppedRunaway.first() shouldBe !first
     }
 
     @Test
@@ -1273,7 +1526,7 @@ class TranslationQueueTest {
 
         queue.run()
 
-        queue.failedInLastRun() shouldBe 1
+        queue.lastRunEnd() shouldBe RunEnd.Failed(1, canRetry = true)
     }
 
     @Test
@@ -1663,7 +1916,7 @@ class TranslationQueueTest {
         queue.run()
 
         queue.failed.value.size shouldBe listed
-        queue.failedInLastRun() shouldBe listed
+        queue.lastRunEnd() shouldBe RunEnd.Failed(1, canRetry = true).takeIf { listed == 1 }
         queue.queued.value shouldBe emptyList()
     }
 
@@ -1676,7 +1929,104 @@ class TranslationQueueTest {
 
         queue.finished(ChapterKey(StoredType.NOVELS, 10))
 
-        queue.failedInLastRun() shouldBe 1
+        queue.lastRunEnd() shouldBe RunEnd.Failed(1, canRetry = true)
+    }
+
+    // A Retry on a paused queue starts nothing, so its end says why it paused and offers none
+    @ParameterizedTest(name = "{0}: {1} left, told {2}")
+    @CsvSource(
+        "MANGA, 0, ran away",
+        "NOVELS, 0, ran away",
+        "MANGA, 1, ran away",
+        "NOVELS, 1, ran away",
+        "MANGA, 0, full",
+        "NOVELS, 0, full",
+        "NOVELS, 1, full",
+    )
+    fun `a run that paused by itself ends saying why, with nothing left to translate too`(
+        type: StoredType,
+        left: Int,
+        why: String,
+    ) = runTest {
+        if (why == "full") {
+            engine.charges = true
+            engine.fail = true
+            engine.failure = TranslationResult.ErrorCode.STORAGE_FAILED
+            specs.pages = { ChapterOutcome.Failed(TranslationResult.ErrorCode.STORAGE_FAILED) }
+        } else {
+            answering(true, true)
+        }
+        val queue = queue()
+        val taken = if (why == "full") 1 else 2
+        queue.tapOn(type, *(1L..taken + left).toList().toLongArray())
+
+        queue.run()
+
+        queue.lastRunEnd() shouldBe RunEnd.Paused(left, isFull = why == "full")
+    }
+
+    @Test
+    fun `a run the user paused after a failure offers no Retry`() = runTest {
+        val queue = queue()
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
+        specs.pages = {
+            queue.pause()
+            ChapterOutcome.Failed(TranslationResult.ErrorCode.BAD_ANSWER)
+        }
+
+        queue.run()
+
+        queue.lastRunEnd() shouldBe RunEnd.Failed(1, canRetry = false)
+    }
+
+    // Nothing is left for the runaway to pay for, and no row would be left to resume it by
+    @ParameterizedTest(name = "{0}, paused by the user {1}: still paused {2}")
+    @CsvSource(
+        "cleared, false, false",
+        "each removed, false, false",
+        "each finished, false, false",
+        "one removed, false, true",
+        "cleared and undone, false, true",
+        "cleared, true, true",
+        "each removed, true, true",
+    )
+    fun `a queue emptied is no longer paused by the engine that ran away`(
+        emptied: String,
+        byUser: Boolean,
+        stillPaused: Boolean,
+    ) = runTest {
+        if (!byUser) answering(true, true)
+        val queue = queue()
+        queue.tapOn(StoredType.MANGA, 10, 11)
+        if (byUser) queue.pause() else queue.run()
+        val both = listOf(10L, 11L).map { ChapterKey(StoredType.MANGA, it) }
+
+        when (emptied) {
+            "each removed" -> both.forEach { queue.dequeue(listOf(it)) }
+            "each finished" -> both.forEach { queue.finished(it) }
+            "one removed" -> queue.dequeue(both.take(1))
+            else -> queue.clear()
+        }
+        if ("undone" in emptied) queue.undoClear()
+
+        paused.value shouldBe stillPaused
+        queue.stoppedRunaway.first() shouldBe (stillPaused && !byUser)
+    }
+
+    // The runaway's count is over with its pause, or the first cut-off of what is queued next would pause it again
+    @Test
+    fun `a queue emptied after a runaway counts cut-offs from none`() = runTest {
+        answering(true, true, true)
+        val queue = queue()
+        queue.tapOn(StoredType.MANGA, 10, 11)
+        queue.run()
+        queue.clear()
+
+        queue.tapOn(StoredType.MANGA, 12)
+        queue.run()
+
+        engine.requests.size shouldBe 3
+        paused.value shouldBe false
     }
 
     companion object {

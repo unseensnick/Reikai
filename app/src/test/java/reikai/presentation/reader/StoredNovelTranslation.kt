@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.novel.content.NovelChapterContent
+import reikai.translate.AskedChapters
 import reikai.translate.Billing
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterKey
@@ -38,6 +39,7 @@ import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
+import reikai.translate.waitsForTranslate
 
 /** Each chapter through the app's own run, job and [counted] storage, on an engine asked for it in three requests. */
 class StoredNovelTranslation(scope: CoroutineScope, private val counted: CountedStorage, charges: Boolean) :
@@ -111,8 +113,15 @@ class StoredNovelTranslation(scope: CoroutineScope, private val counted: Counted
 
     suspend fun announce(chapterId: Long) = replans.emit(Replan.Ended(setOf<ChapterKey>(keyed(chapterId).key)))
 
-    private fun keyed(chapterId: Long) =
-        TranslatedSeries.novel(1, "src", "/n").chapter(chapterId, "Chapter", "/c$chapterId")
+    /** The novel whose chapters are translated. */
+    var series = TranslatedSeries.novel(1, "src", "/n")
+
+    private fun keyed(chapterId: Long) = series.chapter(chapterId, "Chapter", "/c$chapterId")
+
+    override suspend fun isFinished(chapter: NovelChapter) = shown[chapter.id] is TranslationStatus.Translated
+
+    override suspend fun reached(asked: AskedChapters, chapter: NovelChapter, status: TranslationStatus) =
+        status.waitsForTranslate && asked.reached(keyed(chapter.id)) { false }
 
     /** Clear translations, or Delete translation of [chapterId] as the service does it, told to an open reader. */
     suspend fun delete(ended: String, chapterId: Long) {

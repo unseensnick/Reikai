@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
@@ -25,6 +26,7 @@ import reikai.translate.PaidRequests
 import reikai.translate.Payees
 import reikai.translate.SharedRecord
 import reikai.translate.SpendGate
+import reikai.translate.SpentAnswers
 import reikai.translate.Stopped
 import reikai.translate.Tap
 import reikai.translate.TranslationCaller
@@ -132,6 +134,39 @@ class GatedImagesTest {
         asked shouldBe listOf("page 1", "page 2", "page 3", "page 1")
     }
 
+    @ParameterizedTest(name = "{0}, the engine charges {1}: {2}")
+    @CsvSource(
+        "API_KEY_INVALID, true, KEY_REFUSED",
+        "API_KEY_MISSING, true, KEY_REFUSED",
+        "NETWORK_ERROR, true, ",
+        "API_KEY_INVALID, false, ",
+    )
+    fun `a page read on a refused key says so to the tap that agreed to pay it`(
+        error: ErrorCode,
+        charges: Boolean,
+        ending: Tap.Ending?,
+    ) = runTest {
+        val refusing = chargingEngine { throw TranslationFailure("refused", error) }
+        every { refusing.chargesPerUse } returns charges
+        var ended: Tap.Ending? = null
+        val answers = ImageAnswers(
+            TranslationStorage(MemoryTranslationCache(), mockk(relaxed = true), NoPendingCarries).session(),
+            IMAGE_CHAPTER,
+            "en",
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            { true },
+        ) { false }
+        val images =
+            GatedImages(refusing as ReadsImages, SpendGate({ true }, record = Tap { ended = it }) { true }, answers)
+
+        val _ = runCatching { images.readAboutImage(ByteArray(1), "page") { it } }
+
+        ended shouldBe ending
+    }
+
     /** How an engine that charges answers a question to no use. */
     enum class Unusable(val reply: () -> String) {
         GARBLED({ "?" }),
@@ -176,6 +211,44 @@ class GatedImagesTest {
             read(Tap(), 1) shouldBe first
             asked.size shouldBe 3
         }
+
+    enum class Closed { LEFT_SHORT, LEFT_SHORT_APP_KILLED, ROW_UNREADABLE, DECLINED }
+
+    // Left short of an answer that gave no error and no reply, which says why no more than an unreadable row does
+    @ParameterizedTest
+    @EnumSource(Closed::class)
+    fun `a chapter at its end under its tap is asked no new question about a page`(case: Closed) = runTest {
+        val charging = chargingEngine { "answer" }
+        val storage = TranslationStorage(MemoryTranslationCache(), mockk(relaxed = true), NoPendingCarries)
+        val session = storage.session()
+        val answers = ImageAnswers(
+            session,
+            IMAGE_CHAPTER,
+            "en",
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            { true },
+        ) { false }
+        val record = when (case) {
+            Closed.LEFT_SHORT -> Tap().also { it.close(answers.place, null) }
+            Closed.DECLINED -> Tap().also { it.close(answers.place, ErrorCode.DECLINED) }
+            Closed.LEFT_SHORT_APP_KILLED -> {
+                session.spent(IMAGE_CHAPTER, "en", Tap()).close(Tap(), null)
+                storage.session().spent(IMAGE_CHAPTER, "en", Tap(onChapter = false)).over(Tap(onChapter = false))
+            }
+            Closed.ROW_UNREADABLE -> {
+                val rows = mapOf(SpentAnswers.endOf("en") to SpentAnswers.answerOf("garbage"))
+                SpentAnswers(answers.place, "en", rows) { true }.over(Tap())
+            }
+        }
+        val images = GatedImages(charging as ReadsImages, SpendGate({ true }, record = record) { true }, answers)
+
+        val _ = runCatching { images.readAboutImage(ByteArray(1), "new page") { it } }
+
+        asked shouldBe emptyList()
+    }
 
     @Test
     fun `a question the network failed was paid for nothing, so it is asked again under the same tap`() = runTest {

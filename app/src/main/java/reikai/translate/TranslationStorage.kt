@@ -10,6 +10,7 @@ import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
 import reikai.domain.local.PendingCarries
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.RenewedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.engine.TranslationFailure
@@ -33,12 +34,11 @@ class TranslationStorage(
     private val cache: TranslationCacheRepository,
     private val files: TranslationFiles,
     private val pending: PendingCarries,
+    /** What was deleted or translated whole and when, by which a reader's earlier taps end. */
+    val taps: TranslationTaps = TranslationTaps(),
 ) {
 
     @Volatile private var generation = 0
-
-    /** What was deleted and when, by which a reader's earlier taps end. */
-    val deletions = TranslationDeletions()
 
     // Every write and every read of what a forget deletes, so a forget is never seen half done
     private val writing = Mutex()
@@ -53,6 +53,10 @@ class TranslationStorage(
     // The stamp of each chapter's last forget or Translate again, by its ChapterKey, and of each local move away from an
     // address, by its owner and chapter address
     private val forgotten = ConcurrentHashMap<Any, Long>()
+
+    // When each answer of no use this process kept was, by [Tap.tick], for a tap made since to end; one kept before the
+    // app started is older than any
+    private val spentAt = ConcurrentHashMap<String, Long>()
 
     fun session() = current
 
@@ -97,7 +101,7 @@ class TranslationStorage(
 
     /** Deletes every stored translation; false when some of the storage folder's could not be deleted. */
     suspend fun clear(): Boolean = writing.withLock {
-        deletions.allDeleted()
+        taps.allOver()
         cache.clear()
         val whole = files.clearAll()
         generation += 1
@@ -133,6 +137,7 @@ class TranslationStorage(
             cutShort(told)
             throw e
         }
+        val _ = written { cache.forgetRows(chapters.map { it.cached }, SpentAnswers.ROWS) }
         stop()
     }
 
@@ -150,7 +155,7 @@ class TranslationStorage(
     ): Boolean = forgetting(
         chapters.map { it.key },
         retire = {
-            deletions.deleted(chapters.map { it.key })
+            taps.over(chapters.map { it.key })
             retire(chapters)
         },
         stop,
@@ -221,6 +226,34 @@ class TranslationStorage(
     /** Of [chapters], those translated whole into [to], each with its name translated, blank for none. */
     suspend fun finished(chapters: List<TranslatedChapter>, to: String) = files.finished(chapters, to)
 
+    /**
+     * Those of [chapters] a Translate into [to] still has work on: not recorded translated whole, or given Translate again
+     * since; all of them while the record cannot be read.
+     */
+    suspend fun unfinished(chapters: List<TranslatedChapter>, to: String): List<TranslatedChapter> {
+        val finished = finished(chapters, to).orEmpty()
+        val renewed = chapters.map { it.series }.distinct()
+            .associateWith { cache.renewedUrls(it.storedType, it.rawId, to) }
+        return chapters.filter { it.chapterId !in finished || it.chapterUrl in renewed.getValue(it.series) }
+    }
+
+    /**
+     * Whether [chapter] has nothing left to translate into [to] without a tap on it: translated whole, or at its end
+     * short of what was answered to no use, which waits for Retry ([Tap.close]).
+     */
+    suspend fun isSettled(chapter: TranslatedChapter, to: String) = unfinished(listOf(chapter), to).isEmpty() ||
+        cache.ofChapter(chapter.cached, SpentAnswers.ROWS).keys.any {
+            SpentAnswers.questionOf(it) == SpentAnswers.endOf(to)
+        }
+
+    /** Forgets what [chapters] were paid for to no use, as a tap on each asks for it again. */
+    suspend fun forgetSpent(chapters: Collection<CachedChapter>) = writing.withLock {
+        val _ = written { cache.forgetRows(chapters, SpentAnswers.ROWS) }
+    }
+
+    /** Whether [text]'s chapter is translated whole, as [unfinished] tells it. */
+    suspend fun isFinished(text: ChapterJobSpec) = unfinished(listOf(text.chapter), text.to).isEmpty()
+
     val finishedChanges get() = files.finishedChanges
 
     private companion object {
@@ -240,6 +273,34 @@ class TranslationStorage(
          * deleted, as each of its questions may then be asked anew, under the tap it is queued with too.
          */
         fun placeOf(chapter: TranslatedChapter) = "${chapter.key}@${endedAt(chapter)}"
+
+        /**
+         * What [chapter] was paid for to no use, as a run of it into [to] under [tap] may not ask again: all of it, or
+         * what came since where the user tapped the chapter itself, which forgets the rest.
+         */
+        suspend fun spent(chapter: TranslatedChapter, to: String, tap: Tap): SpentAnswers = writing.withLock {
+            val rows = cache.ofChapter(chapter.cached, SpentAnswers.ROWS)
+            val before = tap.tappedAt?.let { at -> rows.keys.filter { (spentAt[it] ?: 0) < at } }.orEmpty()
+            if (before.isNotEmpty()) written { cache.forget(before, emptyList()) }
+            val place = placeOf(chapter)
+            val kept = (rows - before.toSet()).entries
+                .associate { (key, row) -> SpentAnswers.questionOf(key) to SpentAnswers.answerOf(row) }
+            SpentAnswers(place, to, kept) { answers -> keepSpent(chapter, place, answers) }
+        }
+
+        // Dropped, as if kept, where Translate again or a delete came since: its questions are asked anew then anyway
+        private suspend fun keepSpent(chapter: TranslatedChapter, place: String, answers: Map<String, Unusable>) =
+            writing.withLock {
+                if (generation != since || placeOf(chapter) != place) return@withLock true
+                val rows = answers.entries
+                    .associate { (question, answer) ->
+                        SpentAnswers.rowKey(chapter.key, question) to SpentAnswers.rowOf(answer)
+                    }
+                written { cache.put(rows, chapter.cached) }.also {
+                    val at = Tap.tick()
+                    rows.keys.forEach { spentAt[it] = at }
+                }
+            }
 
         /**
          * [keys] as the cache holds them. Reads take no lock, so none waits on a write's folder I/O: what a read finds is
@@ -269,22 +330,30 @@ class TranslationStorage(
         // Given Translate again, a file entry counts only where it was filed since and no answer paid since differs, so
         // an answer paid since replaces the one filed, and a run killed before its file was written loses nothing
         suspend fun read(chapter: TranslatedChapter, to: String): Map<String, String>? {
+            // A note is no answer: whether what it names still counts is asked of that
             val at = renewedAt(chapter, to) ?: return files.read(chapter, to)
             val file = files.read(chapter, to) ?: return null
             val paid = paidSince(file.keys, chapter, to, at)
             val filed = cache.renewedAmong(chapter.renewedIn(to), file.keys.map { FILED + it })
-            return file.filterKeys { key -> paid[key]?.let { it == file[key] } ?: (FILED + key in filed) }
+            return file.filterKeys { key ->
+                KeptNote.isNote(key) || (paid[key]?.let { it == file[key] } ?: (FILED + key in filed))
+            }
         }
 
+        /** Every [KeptNote] [chapter]'s file in [to] holds, by where it is kept; null while the file cannot be read. */
+        suspend fun notes(chapter: TranslatedChapter, to: String): Map<String, String>? =
+            files.read(chapter, to)?.filterKeys(KeptNote::isNote)
+
         /**
-         * What [chapter] held of [keys] before Translate again marked it in [to], cache and file, empty where it is not
-         * marked: shown until each is answered anew, never counted as answered, so a failing engine leaves it readable.
+         * What [chapter] held before Translate again marked it in [to], [keys] of the cache and its whole file, empty
+         * where it is not marked: shown until each is answered anew, never counted as answered, so a failing engine
+         * leaves it readable.
          */
         suspend fun previous(keys: Collection<String>, chapter: TranslatedChapter, to: String): Map<String, String>? {
             if (renewedAt(chapter, to) == null) return emptyMap()
             // Null while its file cannot be read, so nothing paid for passes for missing
             val file = files.read(chapter, to) ?: return null
-            return cache.get(keys) + file.filterKeys { it in keys }
+            return cache.get(keys) + file
         }
 
         /**
@@ -430,11 +499,17 @@ class TranslationStorage(
             val marked = chapter.renewedIn(to)
             val given = cache.renewedWith(marked, WRITING).map { it.removePrefix(WRITING) }
             val filed = cache.renewedAmong(marked, given.map { FILED + it }).mapTo(HashSet()) { it.removePrefix(FILED) }
-            val owed = given.filter { it !in filed }
+            val (notes, owed) = given.filter { it !in filed }.partition(KeptNote::isNote)
             if (owed.isNotEmpty()) {
                 val rows = cache.get(owed)
                 if (rows.size < owed.size || !files.write(chapter, to, rows)) return false
                 keepRenewed(chapter, rows.keys.map { FILED + it }, to)
+            }
+            // No cache holds a note, so the chapter's next run writes one its file refused. Until then an old note there would
+            // show the translation before this one, where the file still holds it
+            if (notes.isNotEmpty()) {
+                val file = files.read(chapter, to) ?: return false
+                if (notes.any { KeptNote.of(file[it])?.key.let { old -> old in file && old !in given } }) return false
             }
             cache.endRenewal(marked)
             return true

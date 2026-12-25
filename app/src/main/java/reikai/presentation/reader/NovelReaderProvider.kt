@@ -284,6 +284,15 @@ class NovelReaderProvider(
 
             override fun retry() = viewModel.retryTranslation()
 
+            override suspend fun ask(switchedOn: Boolean) = viewModel.translateAsk(switchedOn)
+
+            override fun translate(ask: TranslateAsk, more: Int, onCountLost: () -> Unit) =
+                viewModel.translate(ask, more, onCountLost)
+
+            override val chaptersLeft: Flow<Int> = viewModel.chaptersLeft
+
+            override fun stopChaptersLeft() = viewModel.stopChaptersLeft()
+
             override fun progress(chapterId: Long) = viewModel.translationProgress(chapterId)
 
             override val progressMode = ProgressMode.BLOCKING

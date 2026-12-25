@@ -399,7 +399,7 @@ class PaidRequestsTest {
 
     // Two cut-off texts stop an engine for its texts alone
     @Test
-    fun `a stopped engine still leaves an image question to ask, and no text`() {
+    fun `a stopped engine still leaves an image question to ask, and no text`() = runTest {
         val engine = Engine(chargesPerUse = true)
         fun consent(tap: Tap) = Consent.Agreed(tap) { Payees(Spending.payee(engine)) }
         fun shared() = SharedRecord({ emptyList() }, { listOf(consent(Tap())) })
@@ -421,7 +421,9 @@ class PaidRequestsTest {
             // Held once it claimed the question, as a slow database does
             var reads = 0
             val cached = suspend { null.also { if (++reads == 2) held.await() } }
-            paid.question("q", cached, { false }, { false }, chapter, spent = { "garbled" }) { "never" }
+            paid.question("q", cached, {
+                false
+            }, { false }, chapter, spent = { Unusable(reply = "garbled") }) { "never" }
         }
         runCurrent()
         val waiter = async { paid.question("q", { null }, { true }, { true }, chapter) { "asked" } }

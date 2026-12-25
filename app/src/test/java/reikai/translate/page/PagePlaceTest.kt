@@ -93,7 +93,11 @@ class PagePlaceTest {
     private fun tapped(tap: Tap) =
         TranslationCaller(Consent.Agreed(tap) { Payees(Spending.payee(engine)) }) { true }
 
-    private suspend fun subject(changed: Change?, index: Int = 3): TranslationSubject<MangaPart, PageRead> {
+    private suspend fun subject(
+        changed: Change?,
+        index: Int = 3,
+        pages: Int = 1,
+    ): TranslationSubject<MangaPart, PageRead> {
         val terms = listOf(GlossaryTerm("相原", "Aihara")).filter { changed == Change.TERM_ON_NO_PAGE }
         val font = if (changed == Change.FONT) "Serif" else ""
         val (read, drawn) =
@@ -111,7 +115,7 @@ class PagePlaceTest {
             spec.stamped(storage.planStamp()),
         )
         val real =
-            MangaSubject(run, flowOf(part), 1, mockk(), storage::session, SourceHold {}, { _, _ -> }, failed = {})
+            MangaSubject(run, flowOf(part), pages, mockk(), storage::session, SourceHold {}, { _, _ -> }, failed = {})
         return object : TranslationSubject<MangaPart, PageRead> by real {
             override suspend fun kept(part: MangaPart): PartResult? = null
 
@@ -140,12 +144,13 @@ class PagePlaceTest {
         } shouldBe Unusable.entries.associateWith { Triple(1, true, false) }
     }
 
+    // Of a chapter whose other pages are still to load, as one seen whole and answered to no use waits for a new tap
     @Test
     fun `the same line on another page is asked there under the same tap`() = runTest {
         val tap = Tap()
         val runs = runs()
 
-        repeat(2) { page -> repeat(2) { val _ = runs.run(subject(null, page), tapped(tap)) } }
+        repeat(2) { page -> repeat(2) { val _ = runs.run(subject(null, page, pages = 3), tapped(tap)) } }
 
         engine.requests.size shouldBe 2
     }

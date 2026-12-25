@@ -22,6 +22,12 @@ interface TranslationCacheRepository {
     /** Removes [keys] and every row last stored for one of [chapters]. */
     suspend fun forget(keys: Collection<String>, chapters: Collection<CachedChapter>)
 
+    /** The rows last stored for [chapter] whose keys start [prefix], which holds no wildcard; none in a cache that keeps no chapters. */
+    suspend fun ofChapter(chapter: CachedChapter, prefix: String): Map<String, String> = emptyMap()
+
+    /** Removes the rows [ofChapter] gives for each of [chapters]. */
+    suspend fun forgetRows(chapters: Collection<CachedChapter>, prefix: String) = Unit
+
     /** Clears every row, and every chapter given Translate again ([renew]). */
     suspend fun clear()
 
@@ -39,6 +45,9 @@ interface TranslationCacheRepository {
 
     /** Whether [type]'s series row [entryId]'s chapter at [url] is marked in any language. */
     suspend fun isRenewed(type: StoredType, entryId: Long, url: String): Boolean = false
+
+    /** The urls of [entryId]'s chapters marked in [language], one read for a whole series. */
+    suspend fun renewedUrls(type: StoredType, entryId: Long, language: String): Set<String> = emptySet()
 
     /**
      * Records [ids] as answered since under the mark in [language] of [type]'s series row [entryId]'s chapter at [url], or

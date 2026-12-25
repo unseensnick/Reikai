@@ -46,10 +46,17 @@ class NovelQueueSubject(
         // row, and the copy queued may have left the device while another stays
         val chapter = readFrom(row, row.toPicked()) { chapters.getById(it) } ?: return QueuePlan.Gone
         val novel = if (chapter.novelId == owner.id) owner else novels.getById(chapter.novelId) ?: return QueuePlan.Gone
-        // As its plan would end, but before its text is prepared, which every wake of a held chapter would do again
-        if (!service.hasEngine) return QueuePlan.Skipped(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
+        // As its plan would end, but before its text is prepared, which every wake of a held chapter would do again; one
+        // recorded translated whole is read, as what is kept may still make it so
+        if (!service.hasEngine && service.unfinished(listOf(translatedChapter(novel, chapter))).isNotEmpty()) {
+            return QueuePlan.Skipped(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
+        }
         return when (val planned = service.plan(chapter, prepared.of(chapter))) {
-            is ChapterTranslationService.Planned.Job -> QueuePlan.Run(roles) { caller ->
+            is ChapterTranslationService.Planned.Job -> QueuePlan.Run(
+                roles,
+                { service.isFinished(planned) },
+                planned.unready,
+            ) { caller ->
                 // A novel chapter is one part, its text
                 chapterOutcome(listOf(service.run(planned, caller).toPart()), expected = 1, caller.wanted())
             }

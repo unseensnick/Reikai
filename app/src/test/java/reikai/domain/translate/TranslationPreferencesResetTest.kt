@@ -64,7 +64,7 @@ class TranslationPreferencesResetTest {
     private companion object {
         // The switch itself, app state, and an engine's setup the user typed in
         val KEPT = setOf(
-            "enabled", "queuePaused", "characterOffersDismissed", "prompts",
+            "enabled", "queuePaused", "queueRanAway", "characterOffersDismissed", "prompts",
             "pageAiPreset", "pageClaudeModel", "claudeModel", "aiPreset", "claudeApiKey",
             "deepLApiKey", "googleApiKey", "libreTranslateUrl", "libreTranslateApiKey",
             "customHttpUrl", "customHttpApiKey", "customHttpMethod", "customHttpHeaders", "customHttpTemplate",

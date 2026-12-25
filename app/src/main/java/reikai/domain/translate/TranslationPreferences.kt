@@ -131,6 +131,9 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** Whether the background queue is paused; app state, not a setting. */
     fun queuePaused() = preferenceStore.getBoolean(Preference.appStateKey("translation_queue_paused"), false)
 
+    /** Whether what paused the queue is an engine that charges running past its length limit. */
+    fun queueRanAway() = preferenceStore.getBoolean(Preference.appStateKey("translation_queue_ran_away"), false)
+
     /** Models (ML Kit's language packs, the manga page models) download only on Wi-Fi; the key is ML Kit's. */
     fun modelsWifiOnly() = preferenceStore.getBoolean("translation_mlkit_wifi_only", false)
 

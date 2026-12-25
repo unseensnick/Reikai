@@ -99,6 +99,7 @@ import reikai.domain.track.ownChapterNumbers
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.download.NovelDownloadedTexts
+import reikai.novel.export.ExportedChapters
 import reikai.novel.host.ChapterItem
 import reikai.novel.host.NovelItem
 import reikai.novel.host.SourceNovel
@@ -171,9 +172,12 @@ class NovelReaderViewModelHarness private constructor(
     var translation: NovelChapterTranslation = NovelChapterTranslation.Off
     var translationActions: TranslationActions = mockk(relaxed = true)
 
+    /** What a details page's export reads its chapters by. */
+    var exportedChapters: ExportedChapters = mockk(relaxed = true)
+
     /** The translation storage, whose record of what was deleted the models and the queue read. */
     val translationStorage = CountedStorage()
-    val translationDeletions = translationStorage.storage.deletions
+    val translationTaps = translationStorage.storage.taps
 
     /** The background queue, whose chapters a tap queued the models count as asked for; it never runs here. */
     val translationQueue = TranslationQueue(
@@ -184,6 +188,7 @@ class NovelReaderViewModelHarness private constructor(
             override suspend fun save(entries: List<QueueEntry>) = true
         },
         pausedFlag = MutableStateFlow(true),
+        runawayFlag = MutableStateFlow(false),
         saveScope = appScope,
         engines = object : EngineSelection {
             override fun selected() = null
@@ -192,7 +197,8 @@ class NovelReaderViewModelHarness private constructor(
         isOn = { true },
         settingsVersion = { 0L },
         parallel = { 1 },
-        deletions = translationDeletions,
+        taps = translationTaps,
+        forgetSpent = {},
         startJob = {},
     )
 
@@ -203,7 +209,7 @@ class NovelReaderViewModelHarness private constructor(
     val reikaiLibraryPreferences = ReikaiLibraryPreferences(store)
 
     private val database = DatabaseBindings.providesDatabase(driver)
-    private val novelRepo = NovelRepositoryImpl(database)
+    val novelRepo = NovelRepositoryImpl(database)
 
     /** Runs before a position save's write lands, for a case that holds it on a slow database. */
     var beforePlaceSave: suspend () -> Unit = {}
@@ -642,7 +648,7 @@ class NovelReaderViewModelHarness private constructor(
             chapterTextCache = chapterTextCache,
             chapterTranslation = translation,
             translationQueue = translationQueue,
-            translationDeletions = translationDeletions,
+            translationTaps = translationTaps,
             downloadManagerProvider = { downloadManager },
             orderResolver = NovelReadingOrderResolver(
                 getNextNovelChapter,
@@ -754,7 +760,7 @@ class NovelReaderViewModelHarness private constructor(
             chapterTextCache = chapterTextCache,
             chapterTranslation = translation,
             translationQueue = translationQueue,
-            translationDeletions = translationDeletions,
+            translationTaps = translationTaps,
             pageFetcher = mockk { every { chapterSaved } returns pageSaves },
             deleteChaptersBehindReader = deleteChaptersBehindReader,
             basePreferences = basePreferences,
@@ -871,6 +877,7 @@ class NovelReaderViewModelHarness private constructor(
             sourceContacts = sourceContacts,
             translation = mockk(relaxed = true),
             translationActions = translationActions,
+            exportedChapters = exportedChapters,
         ).also { model ->
             track(model)
             restubDefaultDispatcher()

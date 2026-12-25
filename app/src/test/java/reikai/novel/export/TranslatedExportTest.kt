@@ -99,7 +99,7 @@ class TranslatedExportTest {
     @Test
     fun `a chapter shown partly translated is written as shown, credited and counted as partly translated`() {
         val export = TranslatedExport(withOriginals = false)
-        val partly = result(TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)).copy(answeredBy = "Engine")
+        val partly = result(partly(TranslationStatus.Reason.NOT_ASKED)).copy(answeredBy = "Engine")
 
         val text = export.text("c", "<p>stored</p>", partly, "en")
 
@@ -107,13 +107,24 @@ class TranslatedExportTest {
         (export.untranslated to export.partly) shouldBe (0 to 1)
     }
 
+    @Test
+    fun `translated lines nobody is known to have given are written all the same`() {
+        val export = TranslatedExport(withOriginals = false)
+
+        val text = export.text("c", "<p>stored</p>", result(partly(TranslationStatus.Reason.NOT_ASKED)), "en")
+
+        (text.html to export.credits.translators) shouldBe (translated.text to emptyList())
+    }
+
     companion object {
+        private fun partly(reason: TranslationStatus.Reason) = TranslationStatus.Original(reason, partly = true)
+
         @JvmStatic
         fun originalsShown() = listOf(
             Arguments.of(TranslationStatus.Translated("Engine", "ja", "en"), false, true),
             Arguments.of(TranslationStatus.Polished("Engine"), true, false),
-            Arguments.of(TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED), false, true),
-            Arguments.of(TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED), true, false),
+            Arguments.of(partly(TranslationStatus.Reason.ENGINE_FAILED), false, true),
+            Arguments.of(partly(TranslationStatus.Reason.ENGINE_FAILED), true, false),
         )
     }
 }
