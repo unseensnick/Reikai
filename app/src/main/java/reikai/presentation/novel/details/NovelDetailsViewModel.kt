@@ -92,7 +92,6 @@ import reikai.domain.merge.DetailsRemoval
 import reikai.domain.merge.DownloadTargets
 import reikai.domain.merge.GroupChapterFlags
 import reikai.domain.merge.GroupMarks
-import reikai.domain.merge.MergeScope
 import reikai.domain.merge.RemovalPrompt
 import reikai.domain.merge.mergeMemberName
 import reikai.domain.merge.onePerMergedChapter
@@ -152,6 +151,7 @@ import reikai.novel.download.NovelDownloadedTexts
 import reikai.novel.download.toDownloadState
 import reikai.novel.export.EpubRun
 import reikai.novel.export.EpubTextMode
+import reikai.novel.export.ExportedChapters
 import reikai.novel.export.NovelEpubExportWorker
 import reikai.novel.export.chaptersInRun
 import reikai.novel.install.LnPluginInstaller
@@ -265,6 +265,7 @@ class NovelDetailsViewModel(
     private val sourceContacts: SourceContacts,
     private val translation: NovelChapterTranslation,
     private val translationActions: TranslationActions,
+    private val exportedChapters: ExportedChapters,
 ) : ViewModel() {
 
     private val subscriberGate = SubscriberGate()
@@ -1710,19 +1711,16 @@ class NovelDetailsViewModel(
     val wordCountChecked: StateFlow<Int>
         field = MutableStateFlow(0)
 
-    /**
-     * The Export as EPUB dialog, told how many of the novel's chapters are on the device to put in a book; [hasEngine]
-     * is the page's own read of whether a translation engine is set up.
-     */
-    fun showExportDialog(hasEngine: Boolean) {
+    /** The Export as EPUB dialog, told how many of the novel's chapters are on the device to put in a book. */
+    fun showExportDialog() {
         val loaded = state.value as? NovelDetailsState.Loaded ?: return
         showDialog(
             NovelDetailsDialog.ExportEpub(
                 onDevice = null,
                 total = 0,
                 missing = emptyList(),
-                // A translated book needs an engine and a novel set to translate, or every chapter stays as it is
-                translates = hasEngine && translation.translates(loaded.novel.viewerFlags),
+                // A novel set to translate has what is kept to export, whether or not an engine is set up now
+                translates = translation.translates(loaded.novel.viewerFlags),
             ),
         )
         viewModelScope.launchIO {
@@ -1814,16 +1812,15 @@ class NovelDetailsViewModel(
     val exportAsk: StateFlow<ExportAsk?>
         field = MutableStateFlow<ExportAsk?>(null)
 
-    // An export writes each chapter as it is listed, its own translation or none
     private suspend fun exportBilling(chapters: List<NovelChapter>) =
-        translationActions.billing(StoredType.NOVELS, chapters.map { it.toPicked() }, MergeScope.Source)
+        translationActions.billing(StoredType.NOVELS)?.takeIf { exportedChapters.waitForTranslate(chapters) }
 
     /** Asks about exporting [run] in [mode] first where it must be ([exportAsk]), else goes on to [pick] its file. */
     fun askBeforeExport(includePictures: Boolean, run: EpubRun?, mode: EpubTextMode, pick: () -> Unit) {
         val chosen = run?.let { chaptersInRun(exportCounted, it, NovelChapter::id) } ?: exportCounted
         dismissDialog()
         viewModelScope.launch {
-            // Off Main: what is translated is read from the storage folder
+            // Off Main: each chapter is read as the book would be, until one has something to pay for
             val billing = if (mode == EpubTextMode.ORIGINAL) null else withIOContext { exportBilling(chosen) }
             if (billing == null) {
                 pick()

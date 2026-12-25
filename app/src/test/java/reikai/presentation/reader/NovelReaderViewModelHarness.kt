@@ -99,6 +99,7 @@ import reikai.domain.track.ownChapterNumbers
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.download.NovelDownloadedTexts
+import reikai.novel.export.ExportedChapters
 import reikai.novel.host.ChapterItem
 import reikai.novel.host.NovelItem
 import reikai.novel.host.SourceNovel
@@ -170,6 +171,9 @@ class NovelReaderViewModelHarness private constructor(
     /** The translation step every model and read aloud session this builds use; off unless a case sets one. */
     var translation: NovelChapterTranslation = NovelChapterTranslation.Off
     var translationActions: TranslationActions = mockk(relaxed = true)
+
+    /** What a details page's export reads its chapters by. */
+    var exportedChapters: ExportedChapters = mockk(relaxed = true)
 
     /** The translation storage, whose record of what was deleted the models and the queue read. */
     val translationStorage = CountedStorage()
@@ -873,6 +877,7 @@ class NovelReaderViewModelHarness private constructor(
             sourceContacts = sourceContacts,
             translation = mockk(relaxed = true),
             translationActions = translationActions,
+            exportedChapters = exportedChapters,
         ).also { model ->
             track(model)
             restubDefaultDispatcher()

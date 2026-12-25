@@ -3,6 +3,7 @@ package reikai.presentation.library
 import dev.icerock.moko.resources.StringResource
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -55,15 +56,15 @@ class LibraryTranslationTest {
         }
     }
 
-    // Whether any of them is still to be translated is the actions' to say, over both halves the dialog offers
+    // Not whether each is translated already, a read per series over a selection as wide as the library
     @Test
-    fun `Translate over a selection asks what bills for its chapters, on the device or not`() = runTest {
+    fun `Translate over a selection counts its chapters and names what bills without reading each series`() = runTest {
         val on = PickedChapter(1, 1, 0, "1", "/1")
         val off = PickedChapter(2, 1, 1, "2", "/2")
         val paid = Billing("Claude", Payees("Claude"))
         val actions = mockk<TranslationActions> {
             coEvery { chapters(any(), any()) } returns Split(listOf(on), listOf(off))
-            coEvery { billing(StoredType.MANGA, listOf(on, off), any()) } returns paid
+            every { billing(StoredType.MANGA) } returns paid
         }
 
         LibraryTranslation(StoredType.MANGA, actions, this) { it }.offered(setOf(EntryId.Manga(1L))) shouldBe

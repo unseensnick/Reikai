@@ -199,7 +199,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                     )
                 },
                 onWordCount = viewModel::showWordCountDialog,
-                onExport = { viewModel.showExportDialog(translationSetup.hasEngine) },
+                onExport = viewModel::showExportDialog,
                 chapterTranslation = translationSetup.chapters(
                     translateDownloaded = viewModel::translateDownloaded,
                     translateSelected = viewModel::translateSelected,

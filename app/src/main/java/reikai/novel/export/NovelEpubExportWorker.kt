@@ -50,9 +50,7 @@ import reikai.storage.deleteUnwritten
 import reikai.translate.ChapterTranslationService
 import reikai.translate.Consent
 import reikai.translate.ExportRun
-import reikai.translate.NovelChapterTranslation
 import reikai.translate.Payees
-import reikai.translate.PreparedChapters
 import reikai.translate.Tap
 import reikai.translate.TapAsk
 import reikai.util.runCatchingCancellable
@@ -96,7 +94,7 @@ class NovelEpubExportWorker(
 
     @Inject private lateinit var adultChecker: AdultContentChecker
 
-    @Inject private lateinit var preparedChapters: PreparedChapters
+    @Inject private lateinit var exportedChapters: ExportedChapters
 
     @Inject private lateinit var translation: ChapterTranslationService
 
@@ -229,7 +227,12 @@ class NovelEpubExportWorker(
                     if (mode == EpubTextMode.ORIGINAL) {
                         ExportText(stored, chapter.name)
                     } else {
-                        texts.text(chapter.name, stored, translated(chapter, raw, pinnedTarget), pinnedTarget)
+                        // Read per chapter, since an engine switched to a paid one mid-export must not pay for the
+                        // rest; translated in order, for names to be learned
+                        val consent = Consent.ofExport(ask, translation.payeesNow)
+                        val translated =
+                            exportedChapters.translated(chapter, raw, pinnedTarget, consent) { !isStopped }
+                        texts.text(chapter.name, stored, translated, pinnedTarget)
                     }
                 }
             },
@@ -250,21 +253,6 @@ class NovelEpubExportWorker(
         // Counted once the book is written, so a book that failed, which the notice names, adds none
         books.written(texts.untranslated, texts.partly)
         return true
-    }
-
-    /**
-     * [chapter] translated as the reader translates it, joining its chapter's job so an export and the queue never pay
-     * twice. Exported chapters are translated in order, for names to be learned.
-     */
-    private suspend fun translated(
-        chapter: NovelChapter,
-        raw: String,
-        target: String,
-    ): NovelChapterTranslation.Translation {
-        val prepared = preparedChapters.of(chapter, raw)
-        // Read per chapter, since an engine switched to a paid one mid-export must not pay for the rest
-        val consent = Consent.ofExport(ask, translation.payeesNow)
-        return translation.translateInto(target, chapter, prepared, consent) { !isStopped }
     }
 
     /** Loaded as the library draws it, so a custom cover, a local series' own file and a cached one all count. */

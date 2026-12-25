@@ -32,11 +32,13 @@ class LibraryTranslation(
     /** Whether translation is switched on; while off nothing here is offered, not even deleting. */
     val isOn get() = actions.isOn
 
-    /** How many chapters of [entries] a Translate takes, and what bills for them, null where nothing does. */
+    /**
+     * How many chapters of [entries] a Translate takes, and what bills, null where nothing does. Whether they are all
+     * translated already is not read: over a library's selection that is a folder and a query for each series.
+     */
     suspend fun offered(entries: Set<EntryId>): Pair<TranslateCounts, Billing?> {
         val split = actions.chapters(type, ownIds(entries))
-        return TranslateCounts(split.downloaded.size, split.notDownloaded.size) to
-            actions.billing(type, split.downloaded + split.notDownloaded)
+        return TranslateCounts(split.downloaded.size, split.notDownloaded.size) to actions.billing(type)
     }
 
     /**
