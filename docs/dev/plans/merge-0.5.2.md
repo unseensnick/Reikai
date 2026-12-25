@@ -211,6 +211,7 @@ Today one lock per merge group covers the pushes and refreshes. It is taken on a
 5. After a migration that copies, unreading the waiting chapter on one series leaves it waiting on the other, which still has it read.
 6. An app killed in the middle of a push leaves the chapter waiting with no retry scheduled. It goes out with the next chapter read or the next failed push.
 7. An unread lowers what waits to the highest chapter still read, also when those chapters were never sent. With the tracker at 10, 11 to 30 read with updating off, finishing 31 offline and unreading it sends 30.
+8. A service that gives a title another id on one row only (MangaBaka, through a refresh) leaves a second copy's waiting chapter under the old id. An unread or a hand edit on the renumbered row does not reach it.
 
 Tests, on both content types: an edit during a slow refresh in both orders, a lower push keeping a higher waiting one, a retry after a push that already covered it, a caught-up waiting value cleared, sharing turned off during a refresh, the caller having the higher id of a group, a binding removed while waiting, an unread push during a refresh, and no lock left over.
 
