@@ -48,7 +48,8 @@ class AcceptedAnswer private constructor(val original: String, val translation: 
 }
 
 /** [this] region with [answer]'s original and translation. */
-fun PageRegion.answeredBy(answer: AcceptedAnswer) = copy(original = answer.original, lettering = answer.translation)
+fun PageRegion.answeredBy(answer: AcceptedAnswer) =
+    copy(original = answer.original, lettering = answer.translation, foundEmpty = false)
 
 /**
  * A reply to a question about one region, read the one way every such reply is: a JSON object whose original and

@@ -286,10 +286,12 @@ class PageReader(
         }
         // The model can answer a block the detector found over the art with a neighbour's whole text (懇請 lettered
         // twice): a copy, in a box far too short for it, of a region whose box holds that text goes before anything
-        // more is asked about it, so the art under it is not erased
+        // more is asked about it, so the art under it is not erased. Here and below, a region with no English of its own
+        // says nothing in another's place, or an answer paid for would go with it
         val kept = read.filterNot { r ->
             holdsLittle(r.region, r.glyph, w, h) && read.any { o ->
-                o !== r && isCopy(r.region.original, o.region.original) && !holdsLittle(o.region, o.glyph, w, h)
+                o !== r && o.region.lettering.isNotBlank() && isCopy(r.region.original, o.region.original) &&
+                    !holdsLittle(o.region, o.glyph, w, h)
             }
         }
         // Where both boxes could hold it, or neither, each copy is read alone, else only the one too short for it, and
@@ -365,7 +367,13 @@ class PageReader(
         // invent one over a mark (a squiggle read as 끄응): a copy goes, and the rest are read again alone from
         // their own box, where an invented one reads as nothing. A short one is only read again: a sound effect drawn
         // twice, one copy boxed, is no copy of a block's text
-        val unrepeated = outside.filter { o -> numbered.none { isCopy(o.original, it.original) } }.distinct()
+        val unrepeated = outside.filter { o ->
+            numbered.none {
+                it.lettering.isNotBlank() &&
+                    isCopy(o.original, it.original)
+            }
+        }
+            .distinct()
         val checkable = unrepeated.filter { written && MissedText.isLettering(it.original) }
         // Past the cap a text keeps the page's own answer, and nothing below asks about it either. One with no answer
         // goes, as the draw waits for every region's and this one would never get one, on Retry either
@@ -474,7 +482,7 @@ class PageReader(
                 j != i && (
                     (box.shareIn(at) > FRAGMENT_INSIDE && isShort(r.original)) ||
                         (
-                            (!alsoBlank || j < i) && box.overlaps(at) &&
+                            o.lettering.isNotBlank() && (!alsoBlank || j < i) && box.overlaps(at) &&
                                 (
                                     isCopy(r.original, o.original) ||
                                         (box.shareIn(at) > FRAGMENT_INSIDE && repeats(r.original, o.original))
@@ -495,7 +503,9 @@ class PageReader(
             if (written && copied && r !in unchecked && joinAnswers.none { it === r }) {
                 // Read as nothing, it goes only where the others say all of it, or an answer paid for would go with it
                 confirmed(page, r, 2 * pageGlyph, target, keepsOwn = false)
-                    ?: r.takeUnless { isSaid(r.original, others.map { it.original }) }
+                    ?: r.takeUnless {
+                        isSaid(r.original, others.filter { it.lettering.isNotBlank() }.map { it.original })
+                    }
             } else {
                 r
             }
@@ -914,7 +924,10 @@ class PageReader(
             !p.isApart && (p.unread?.original.isNullOrEmpty() || left(whole.original, p, p.unread.original) != null)
         }
         // Lettered already as another region's
-        if (others.any { it.region != null && isCopy(whole.original, it.region.original) }) {
+        if (others.any { o ->
+                o.region?.let { it.lettering.isNotBlank() && isCopy(whole.original, it.original) } == true
+            }
+        ) {
             return open.firstOrNull()?.let { JoinedAnswer(null, it, answered) }
         }
         // Every block with an answer of its own, the one the page read gave this line to says part of it, however short

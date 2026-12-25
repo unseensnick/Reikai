@@ -2,8 +2,10 @@
 
 package reikai.translate.page
 
+import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.ints.shouldBeGreaterThan
@@ -2244,6 +2246,136 @@ class PageReaderTest {
             listOf("Hola adios" to Box(100, 100, 450, 300).onPage(720, 1500))
     }
 
+    // The detector found the middle of a sign, read alone as nothing; asked for the whole of it, the engine reads it
+    @ParameterizedTest
+    @ValueSource(strings = ["sign", "caption"])
+    fun `a sign found empty and then read whole is lettered in what it was read as`(kind: String) = runTest {
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.XY_1000
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) = when {
+                prompt.startsWith("This manga page has numbered") ->
+                    """{"boxes": [{"n": 1, "kind": "$kind", "text": "天魔殿大", "translation": ""}, """ +
+                        """{"n": 2, "kind": "speech", "text": "こんにちは", "translation": "Hello"}]}"""
+                prompt.startsWith("This crop from a manga page shows lettering drawn") ->
+                    """{"box": [500, 400, 950, 720], "text": "天魔殿大門", "translation": "Demon Hall Gate"}"""
+                prompt.startsWith("Transcribe") -> """{"original": "天魔殿大門", "translation": "Demon Hall Gate"}"""
+                else -> """{"text": "", "translation": ""}"""
+            }
+        }
+        val sign = List(3) { Box(440 + 60 * it, 910, 480 + 60 * it, 1150) }
+        val speech = List(7) { Box(80 + 20 * it, 160, 95 + 20 * it, 290) }
+        val blocks = listOf(
+            TextBlock(Box(440, 910, 602, 1150), sign),
+            TextBlock(Box(80, 160, 230, 290), speech, bubble = Box(70, 150, 240, 300)),
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = blocks)
+
+        read.map { it.lettering to it.foundEmpty } shouldBe listOf("Demon Hall Gate" to false, "Hello" to false)
+    }
+
+    // Three blocks holding [SAME], the first with no English of its own however its own read ends: found empty, or
+    // garbled, when it still holds the page back
+    private fun saysNothing(read: List<PageRegion>, garbled: Boolean) = assertSoftly(read) {
+        read.map { it.lettering } shouldContain "Paid"
+        read.count { it.lettering.isBlank() && MissedText.isLeftOut(it, "es") } shouldBe if (garbled) 1 else 0
+        read.count { it.foundEmpty } shouldBe if (garbled) 0 else 1
+    }
+
+    private fun ends(garbled: Boolean) = if (garbled) "{" else NOTHING
+
+    // [box] full of small lettering, so it holds its text and is asked for no wider box
+    private fun lettered(box: Box, bubble: Box? = null) = TextBlock(
+        box,
+        (box.left until box.right step 20).map { Box(it, box.top, it + 20, box.bottom) },
+        bubble = bubble,
+    )
+
+    @ParameterizedTest(name = "its own read garbled: {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a refused join is lettered though a line with no English holds the same text`(garbled: Boolean) = runTest {
+        val far = Box(400, 900, 450, 1100)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "with": [2], "kind": "speech", "text": "$SAME", "translation": "Paid"}, """ +
+                """{"n": 2, "kind": "none", "text": "", "translation": ""}, """ +
+                """{"n": 3, "kind": "speech", "text": "$SAME", "translation": ""}]}""",
+            "{",
+            NOTHING,
+            ends(garbled),
+        )
+        val blocks = listOf(Box(100, 100, 150, 300), Box(250, 100, 300, 300))
+            .map { TextBlock(it, listOf(it), bubble = it.grown(10, within = Box(0, 0, 720, 1500))) }
+
+        saysNothing(read(engine, PageMode.RAW, blocks = blocks + TextBlock(far, listOf(far))), garbled)
+    }
+
+    @ParameterizedTest(name = "its own read garbled: {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a blank block's own answer stays beside a line of its text with no English`(garbled: Boolean) = runTest {
+        val (line, beside) = Box(100, 100, 200, 300) to Box(190, 100, 290, 300)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "speech", "text": "$SAME", "translation": ""}, """ +
+                """{"n": 2, "kind": "none", "text": "", "translation": ""}]}""",
+            ends(garbled),
+            """{"text": "$SAME", "translation": "Paid"}""",
+            ends(garbled),
+        )
+        val blocks = listOf(lettered(line), lettered(beside, bubble = beside))
+
+        val read = read(engine, PageMode.RAW, blocks = blocks)
+
+        // Found empty, the line is said by the block beside it, which has English
+        read.map { it.lettering } shouldBe if (garbled) listOf("", "Paid") else listOf("Paid")
+        read.any { MissedText.isLeftOut(it, "es") } shouldBe garbled
+    }
+
+    // Listed again outside the boxes, or on a block far too short for it, each read alone in its place
+    @Test
+    fun `text listed again outside the boxes is kept beside its block with no English`() = runTest {
+        val block = Box(100, 100, 200, 300)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "speech", "text": "$SAME", "translation": ""}], """ +
+                """"outside": [{"box": [600, 600, 800, 800], "text": "$SAME", "translation": "Paid"}]}""",
+            """{"text": "$SAME", "translation": "Paid"}""",
+            NOTHING,
+        )
+
+        saysNothing(read(engine, PageMode.RAW, blocks = listOf(lettered(block))), garbled = false)
+    }
+
+    @Test
+    fun `a line answered on a block too short for it is kept where the block holding it has no English`() = runTest {
+        val (short, line) = Box(600, 900, 620, 920) to Box(100, 100, 200, 300)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "speech", "text": "$SAME", "translation": ""}, """ +
+                """{"n": 2, "kind": "speech", "text": "$SAME", "translation": "Paid"}]}""",
+        )
+        val blocks = listOf(lettered(line), TextBlock(short, listOf(short)))
+
+        saysNothing(read(engine, PageMode.RAW, blocks = blocks), garbled = false)
+    }
+
+    // A block answered blank reads as part of the first line, which then reads as nothing alone; the last holds the
+    // same line and nothing answered it
+    @Test
+    fun `a line whose own read finds none keeps its English beside a copy with none`() = runTest {
+        val boxes = listOf(Box(100, 100, 200, 300), Box(300, 600, 400, 800), Box(500, 1100, 600, 1300))
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "speech", "text": "あやゆよわらりる", "translation": "Paid"}, """ +
+                """{"n": 2, "kind": "speech", "text": "", "translation": ""}, """ +
+                """{"n": 3, "kind": "speech", "text": "あやゆよわらりる", "translation": ""}]}""",
+            NOTHING,
+            "{",
+            """{"text": "$SAME", "translation": "Part"}""",
+            NOTHING,
+            "{",
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = boxes.map { lettered(it, bubble = it) })
+
+        read.map { it.lettering } shouldBe listOf("Paid", "Part", "")
+    }
+
     // Each of the join's two blocks read alone every way it can end, against each answer the join itself can have.
     // Unanswered are exactly those that hold text nothing answered: a read alone that found some the join's lacks, or
     // one unread where no answer of the join's stands
@@ -3051,6 +3183,8 @@ class PageReaderTest {
     }
 
     companion object {
+        private const val SAME = "あやゆよわ"
+        private const val NOTHING = """{"text": "", "translation": ""}"""
         private val A = Box(100, 100, 200, 300)
         private val B = Box(100, 320, 200, 500)
         private val C = Box(400, 100, 500, 300)
