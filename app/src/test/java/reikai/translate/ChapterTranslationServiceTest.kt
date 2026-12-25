@@ -649,6 +649,21 @@ class ChapterTranslationServiceTest {
         (another.status to another.content.text) shouldBe (TranslationStatus.AsWritten to "<p>다</p>")
     }
 
+    @Test
+    fun `a chapter Improve English cannot rewrite under an engine that reads no prompt keeps its names respelled`() =
+        runTest {
+            sourceLanguage = "en"
+            preferences.improveEnglish().set(TranslationPrompt.FIX)
+            glossary.put(StoredType.NOVELS, novel.id, GlossaryTerm("Reon", "Leon"))
+            engine.takesPrompt = false
+
+            val shown = translate(html("<p>Reon met Reonard.</p>"))
+
+            (shown.status to Jsoup.parse(shown.content.text).text()) shouldBe
+                (TranslationStatus.AsWritten to "Leon met Reonard.")
+            engine.requests.shouldBeEmpty()
+        }
+
     // The reader, read aloud and the export all read a chapter here
     @ParameterizedTest(name = "a tap that may pay {0}")
     @ValueSource(booleans = [true, false])
