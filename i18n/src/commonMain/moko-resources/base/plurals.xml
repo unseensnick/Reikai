@@ -365,6 +365,10 @@
         <item quantity="one">Translate %d chapter?</item>
         <item quantity="other">Translate %d chapters?</item>
     </plurals>
+    <plurals name="translation_export_ask_title">
+        <item quantity="one">Export %d translated chapter?</item>
+        <item quantity="other">Export %d translated chapters?</item>
+    </plurals>
     <plurals name="translation_delete_title">
         <item quantity="one">Delete %d chapter's translation?</item>
         <item quantity="other">Delete the translations of %d chapters?</item>
