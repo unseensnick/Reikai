@@ -338,6 +338,9 @@ class ChapterTranslationService(
         }
     }
 
+    /** Whether [plan]'s chapter is recorded translated whole. */
+    suspend fun isFinished(plan: Planned.Job) = storage.isFinished(plan.spec)
+
     private fun shownName(result: ChapterTranslationResult, name: String) =
         result.translations[name]?.takeIf { it.isNotBlank() && it != name }
 

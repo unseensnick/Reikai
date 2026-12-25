@@ -49,7 +49,9 @@ class NovelQueueSubject(
         // As its plan would end, but before its text is prepared, which every wake of a held chapter would do again
         if (!service.hasEngine) return QueuePlan.Skipped(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         return when (val planned = service.plan(chapter, prepared.of(chapter))) {
-            is ChapterTranslationService.Planned.Job -> QueuePlan.Run(roles) { caller ->
+            is ChapterTranslationService.Planned.Job -> QueuePlan.Run(roles, {
+                service.isFinished(planned)
+            }) { caller ->
                 // A novel chapter is one part, its text
                 chapterOutcome(listOf(service.run(planned, caller).toPart()), expected = 1, caller.wanted())
             }

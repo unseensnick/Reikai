@@ -703,7 +703,7 @@ class UnfinishedPageTest {
     private val payees get() = Payees(Spending.payee(engine))
 
     private fun tapped() =
-        AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, storage.deletions).apply { ask(7) }
+        AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, storage.taps).apply { ask(7) }
 
     // Its answers are in the database, so drawing it again on return costs nothing
     @Test
@@ -1018,7 +1018,7 @@ class UnfinishedPageTest {
             every { roles } returns setOf(EngineRole.TEXT)
             coEvery { plan(any()) } coAnswers {
                 val plan = planned()
-                QueuePlan.Run(setOf(EngineRole.TEXT)) { caller ->
+                QueuePlan.Run(setOf(EngineRole.TEXT), { false }) { caller ->
                     val parts = List(pages) { MangaPart(it, "k$it", "r$it", WIDTH, HEIGHT) { imageOf(it) } }
                     val run = translator.subject(plan, parts.asFlow(), pages, SourceHold {}, { _, _ -> }, {})
                     chapterOutcome(runs.run(run, caller).parts.values, pages, caller.wanted())
@@ -1041,7 +1041,7 @@ class UnfinishedPageTest {
             isOn = { true },
             settingsVersion = { 0L },
             parallel = { 1 },
-            storage.deletions,
+            storage.taps,
         ) {}
     }
 

@@ -173,7 +173,7 @@ class NovelReaderViewModelHarness private constructor(
 
     /** The translation storage, whose record of what was deleted the models and the queue read. */
     val translationStorage = CountedStorage()
-    val translationDeletions = translationStorage.storage.deletions
+    val translationTaps = translationStorage.storage.taps
 
     /** The background queue, whose chapters a tap queued the models count as asked for; it never runs here. */
     val translationQueue = TranslationQueue(
@@ -193,7 +193,7 @@ class NovelReaderViewModelHarness private constructor(
         isOn = { true },
         settingsVersion = { 0L },
         parallel = { 1 },
-        deletions = translationDeletions,
+        taps = translationTaps,
         startJob = {},
     )
 
@@ -643,7 +643,7 @@ class NovelReaderViewModelHarness private constructor(
             chapterTextCache = chapterTextCache,
             chapterTranslation = translation,
             translationQueue = translationQueue,
-            translationDeletions = translationDeletions,
+            translationTaps = translationTaps,
             downloadManagerProvider = { downloadManager },
             orderResolver = NovelReadingOrderResolver(
                 getNextNovelChapter,
@@ -755,7 +755,7 @@ class NovelReaderViewModelHarness private constructor(
             chapterTextCache = chapterTextCache,
             chapterTranslation = translation,
             translationQueue = translationQueue,
-            translationDeletions = translationDeletions,
+            translationTaps = translationTaps,
             pageFetcher = mockk { every { chapterSaved } returns pageSaves },
             deleteChaptersBehindReader = deleteChaptersBehindReader,
             basePreferences = basePreferences,

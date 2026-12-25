@@ -103,7 +103,7 @@ class PaidOncePerTapTest {
             every { type } returns StoredType.MANGA
             every { roles } returns setOf(EngineRole.TEXT)
             coEvery { plan(any()) } coAnswers {
-                QueuePlan.Run(setOf(EngineRole.TEXT)) { caller ->
+                QueuePlan.Run(setOf(EngineRole.TEXT), { false }) { caller ->
                     chapterOutcome(
                         runs.run(Pages(storage.planStamp()), caller).parts.values,
                         pages.size,
@@ -128,9 +128,9 @@ class PaidOncePerTapTest {
             isOn = { true },
             settingsVersion = { version },
             parallel = { 1 },
-            storage.deletions,
+            storage.taps,
         ) {}
-        private val asked = AskedChapters(StoredType.MANGA, queue.asked, { payees }, storage.deletions)
+        private val asked = AskedChapters(StoredType.MANGA, queue.asked, { payees }, storage.taps)
 
         suspend fun retranslate() = storage.renew(listOf(chapter), "en") {}
 

@@ -32,11 +32,14 @@ class Tap(
     // The questions an engine that charges answered to no use, each by its place and key
     private val spent = ConcurrentHashMap<String, Unusable>()
 
+    // The places a chapter of which came to its end with every part left answered to no use, each with what that was
+    private val closed = ConcurrentHashMap<String, Unusable>()
+
     // Whichever run asked
     private val cutOffs = CutOffs()
 
     override fun refusal(engine: TranslationEngine, question: String?, text: Boolean) =
-        question?.let(spent::get) ?: STOPPED.takeIf { text && cutOffs.isStopped(engine) }
+        question?.let { spent[it] ?: closed[placeOf(it)] } ?: STOPPED.takeIf { text && cutOffs.isStopped(engine) }
 
     override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) =
         spent.putAll(questions)
@@ -49,6 +52,14 @@ class Tap(
     override fun whole(engine: TranslationEngine) {
         cutOffs.whole(engine)
         among?.whole(engine)
+    }
+
+    /**
+     * The chapter at [place] came to its end short only of what engines answered to no use, [error] the first of it:
+     * nothing more of it is asked, what no run reached included, so opened again it says so and waits for Retry.
+     */
+    fun close(place: String, error: TranslationResult.ErrorCode?) {
+        closed[place] = Unusable(error?.let { TranslationResult.Error("Answered to no use before", it) })
     }
 
     /**

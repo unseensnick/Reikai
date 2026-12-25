@@ -139,7 +139,7 @@ class TranslationQueue(
     /** How many chapters [run] translates at once, read each time it takes one. */
     private val parallel: () -> Int,
     /** What was deleted and when, which ends what a running chapter's tap agreed to. */
-    private val deletions: TranslationDeletions,
+    private val taps: TranslationTaps,
     /** Starts the foreground job, which calls [run]. */
     private val startJob: () -> Unit,
 ) {
@@ -212,14 +212,22 @@ class TranslationQueue(
     val doneInRun: StateFlow<Int>
         field = MutableStateFlow(0)
 
-    /** [chapter] was translated whole, whoever ran it: a failed entry for it goes, from the last [clear]'s Undo too. */
+    /**
+     * [chapter] was translated whole, whoever ran it: a failed entry for it goes, from the last [clear]'s Undo too, and
+     * what a tap agreed to pay for one still queued is over.
+     */
     suspend fun finished(chapter: ChapterKey) = edit { all ->
         wholes.merge(chapter, 1, Int::plus)
-        if (all[chapter]?.state is QueueState.Failed) {
+        val entry = all[chapter]
+        if (entry?.state is QueueState.Failed) {
             all -= chapter
             newFailures -= chapter
+        } else if (entry != null) {
+            all[chapter] = entry.untapped()
         }
-        if (cleared[chapter]?.state is QueueState.Failed) cleared = cleared - chapter
+        val undoable = cleared[chapter] ?: return@edit
+        cleared =
+            if (undoable.state is QueueState.Failed) cleared - chapter else cleared + (chapter to undoable.untapped())
     }
 
     /** How many chapters failed during the last [run], however many were already failed when it began. */
@@ -303,8 +311,8 @@ class TranslationQueue(
      * a new tap where its engine charges. One running stops at its next paid request.
      */
     suspend fun endTaps() = edit { all ->
-        all.replaceAll { _, entry -> entry.copy(asked = null, tap = null) }
-        cleared = cleared.mapValues { it.value.copy(asked = null, tap = null) }
+        all.replaceAll { _, entry -> entry.untapped() }
+        cleared = cleared.mapValues { it.value.untapped() }
     }
 
     /**
@@ -434,7 +442,7 @@ class TranslationQueue(
         val free = Tap()
         while (true) {
             val settings = settingsVersion(entry.series)
-            val planned = deletions.now()
+            val planned = taps.now()
             val finishes = lock.withLock { wholes[entry.key] }
             var roles = emptySet<EngineRole>()
             var tap = free
@@ -446,6 +454,12 @@ class TranslationQueue(
                     is QueuePlan.Skipped -> return settle(entry, skippedState(plan.status))
                     is QueuePlan.Run -> {
                         roles = plan.roles
+                        // Held while an engine it uses charges that no tap agreed to
+                        if (!TranslationPlanning.covers(entries.value[entry.key]?.agreed, payees(roles))) {
+                            val kept = plan.isFinished() && plan.run(keptCaller(entry)) == ChapterOutcome.Done
+                            if (!kept && settingsVersion(entry.series) != settings) continue
+                            return settle(entry, QueueState.Held(HoldReason.CHARGES).takeUnless { kept }, kept)
+                        }
                         tap = entries.value[entry.key]?.tap ?: free
                         // Paid for already with nowhere to keep it, by a reader showing the chapter
                         if (tap.unstored && payees(roles) != null) {
@@ -457,7 +471,7 @@ class TranslationQueue(
                         // deleted pays for the next plan alone
                         val agreed = Consent.Agreed(tap) {
                             entries.value[entry.key]?.agreed.takeUnless {
-                                tap.unstored || deletions.isDeletedSince(entry.key, planned)
+                                tap.unstored || taps.isOverSince(entry.key, planned)
                             }
                         }
                         val caller = TranslationCaller(agreed) {
@@ -509,18 +523,13 @@ class TranslationQueue(
         }
     }
 
-    // Held rather than dropped while translation is off, any type, so switching it back on resumes the queue; held
-    // too while an engine the plan uses charges that no tap agreed to, a free tap included
+    // Held rather than dropped while translation is off, any type, so switching it back on resumes the queue
     private suspend fun planOf(entry: QueueEntry): QueuePlan {
         if (!isOn()) return QueuePlan.Held(HoldReason.OFF)
-        val plan = subjects[entry.type]?.plan(entry) ?: return QueuePlan.Gone
-        if (plan is QueuePlan.Run) {
-            if (!TranslationPlanning.covers(entries.value[entry.key]?.agreed, payees(plan.roles))) {
-                return QueuePlan.Held(HoldReason.CHARGES)
-            }
-        }
-        return plan
+        return subjects[entry.type]?.plan(entry) ?: QueuePlan.Gone
     }
+
+    private fun keptCaller(entry: QueueEntry) = TranslationCaller(Consent.KeptOnly) { isWanted(entry) }
 
     private fun isPausedFor(tap: Tap) = pausedFlag.value && tap !== ending
 
@@ -669,6 +678,8 @@ class TranslationQueue(
     // Under a tap of its own from now on, where it agreed to pay an engine. Spent by whoever runs the chapter, the queue
     // is saved without it
     private fun QueueEntry.tapped() = copy(tap = asked?.let { Tap(cutOffs, ::saveSpent) })
+
+    private fun QueueEntry.untapped() = copy(asked = null, tap = null)
 
     private fun saveSpent() {
         saveScope.launch { lock.withLock { if (loaded) saveSoon(saved(entries.value.values)) } }

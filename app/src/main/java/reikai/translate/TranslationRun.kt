@@ -123,6 +123,8 @@ sealed interface PartResult {
         override val error: ErrorCode? = null,
         /** [ChapterTranslationResult.Original.previous], shown and never counted. */
         val previous: Map<String, String> = emptyMap(),
+        /** [ChapterTranslationResult.Original.beside]. */
+        val beside: ErrorCode? = null,
     ) : PartResult
 
     data class Failed(val code: ErrorCode?) : PartResult {
@@ -135,7 +137,7 @@ sealed interface PartResult {
 /** A text job's result as one part's. */
 fun ChapterTranslationResult.toPart(): PartResult = when (this) {
     is ChapterTranslationResult.Translated -> PartResult.Whole(translations, engine)
-    is ChapterTranslationResult.Original -> PartResult.Partial(translations, reason, error, previous)
+    is ChapterTranslationResult.Original -> PartResult.Partial(translations, reason, error, previous, beside)
 }
 
 /**
@@ -341,6 +343,9 @@ class TranslationRun(
     // The run that wrote it, so a run only ever changes or removes its own
     private class Tally(val owner: Any, val done: Int, val parts: Int)
 
+    /** Whether [text]'s chapter is recorded translated whole. */
+    suspend fun isFinished(text: ChapterJobSpec) = storage.isFinished(text)
+
     /** How far [chapter]'s run has got, null while none runs. */
     fun progress(chapter: ChapterKey): Flow<RunProgress?> =
         combine(tallies, texts, translator.progress) { tallies, texts, units ->
@@ -355,6 +360,7 @@ class TranslationRun(
         val chapter = plan.text.chapter
         // Taken before the work, so a Clear translations during it drops the record with the rest
         val session = storage.session()
+        val place = session.placeOf(chapter)
         val owner = Any()
         val runningAs = enter(plan)
         tallies.update { it + (chapter.key to it[chapter.key].orEmpty() + Tally(owner, 0, subject.partCount)) }
@@ -449,6 +455,13 @@ class TranslationRun(
         }
         if (!whole || plan.inReadingLanguage) {
             if (whole) endedWhole(plan.text, session)
+            // One left halfway carries on under its tap, as does one with a part no engine answered
+            val answered = order.size == subject.partCount && ended.values.none { it.mayCarryOn }
+            if (!whole && answered && caller.wanted()) {
+                val short = chapterResultOf(ended.values, subject.partCount, charges = true)
+                val error = (short as? ChapterTranslationResult.Original)?.error
+                caller.consent.record.taps.forEach { it.close(place, error) }
+            }
             return RunResult(ended, name = null)
         }
         val name = nameOf(plan, ended.values, caller)
@@ -462,6 +475,7 @@ class TranslationRun(
 
     private fun endedWhole(text: ChapterJobSpec, session: TranslationStorage.Session) {
         if (session !== storage.session() || storage.isEnded(text.chapter, text.stamp)) return
+        storage.taps.over(listOf(text.chapter.key))
         val ended = text.chapter.key to text.to
         wholes.update { it + (ended to (it[ended] ?: 0) + 1) }
     }
@@ -713,6 +727,10 @@ class TranslationRun(
     // Short for want of a usable answer, which another tap may ask for, rather than for a failure or a stop
     private val PartResult.isShortOfReply
         get() = error?.isReply ?: (this is PartResult.Partial && reason == Reason.INCOMPLETE)
+
+    // Short for something besides an answer of no use, which costs nothing to ask again
+    private val PartResult.mayCarryOn
+        get() = this !is PartResult.Whole && (!isShortOfReply || (this as? PartResult.Partial)?.beside != null)
 
     // A unit answered through its plain runs has a blank answer, so it goes as text alone, as in the text job's own
     private fun leadOf(units: List<String>, result: PartResult) =

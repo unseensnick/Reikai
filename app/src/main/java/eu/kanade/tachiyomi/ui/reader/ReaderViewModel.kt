@@ -152,9 +152,9 @@ import reikai.presentation.reader.ReaderResume
 import reikai.presentation.reader.unloadForReload
 import reikai.translate.AskedChapters
 import reikai.translate.ChapterTranslationService
-import reikai.translate.TranslationDeletions
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationRun
+import reikai.translate.TranslationTaps
 import reikai.translate.page.DevicePages
 import reikai.translate.page.MangaPageTranslator
 import tachiyomi.core.common.preference.toggle
@@ -232,7 +232,7 @@ class ReaderViewModel(
     val translationPreferences: TranslationPreferences,
     private val chapterTranslation: ChapterTranslationService,
     translationQueue: TranslationQueue,
-    translationDeletions: TranslationDeletions,
+    translationTaps: TranslationTaps,
     // RK <--
 ) : ViewModel() {
 
@@ -257,7 +257,7 @@ class ReaderViewModel(
         mangaPageTranslator,
         translationRun,
         chapterTranslation.replans,
-        AskedChapters(StoredType.MANGA, translationQueue.asked, mangaPageTranslator::payees, translationDeletions),
+        AskedChapters(StoredType.MANGA, translationQueue.asked, mangaPageTranslator::payees, translationTaps),
         devicePages,
         { basePreferences.highQualityRenderer.get() },
     )

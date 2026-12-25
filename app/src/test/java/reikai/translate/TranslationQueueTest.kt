@@ -134,6 +134,9 @@ class TranslationQueueTest {
         var planning: CompletableDeferred<Unit>? = null
         var gone = false
 
+        /** Whether each chapter is recorded translated whole. */
+        var finished = false
+
         fun subject(type: StoredType) = object : QueueSubject {
             override val type = type
             override val roles = EngineRole.TEXT_WITH_BACKUP
@@ -141,11 +144,11 @@ class TranslationQueueTest {
                 gone -> QueuePlan.Gone
                 waiting || entry.chapterId in heldFor -> QueuePlan.Held(HoldReason.MODELS)
                 skippedAs != null -> QueuePlan.Skipped(skippedAs!!)
-                type == StoredType.MANGA -> QueuePlan.Run(roles, pages)
+                type == StoredType.MANGA -> QueuePlan.Run(roles, { finished }, pages)
                 else -> {
                     val spec = specFor(entry).stamped(counted.storage.planStamp())
                     planning?.await()
-                    QueuePlan.Run(roles) { caller ->
+                    QueuePlan.Run(roles, { finished }) { caller ->
                         chapterOutcome(listOf(translator.translate(spec, caller).toPart()), 1, caller.wanted())
                     }
                 }
@@ -226,7 +229,7 @@ class TranslationQueueTest {
             isOn = { specs.on },
             settingsVersion = { specs.version },
             parallel = { parallel },
-            counted.storage.deletions,
+            counted.storage.taps,
         ) {
             jobStarts++
         }
@@ -423,7 +426,7 @@ class TranslationQueueTest {
         specs.pages = { caller ->
             paid += caller.consent.mayPay(engine)
             when (meanwhile) {
-                "its translation deleted" -> counted.storage.deletions.allDeleted()
+                "its translation deleted" -> counted.storage.taps.allOver()
                 "an answer nothing could keep" -> caller.consent.unstored()
             }
             paid += caller.consent.mayPay(engine)
@@ -740,6 +743,82 @@ class TranslationQueueTest {
         engine.requests shouldBe emptyList()
         jobStarts shouldBe 0
         paused.value shouldBe true
+    }
+
+    // A reader finished it while it waited: a change since, or an Undo, is no new tap on it
+    @ParameterizedTest(name = "a {0} chapter, cleared and put back meanwhile {1}")
+    @CsvSource("NOVELS, false", "NOVELS, true", "MANGA, false", "MANGA, true")
+    fun `a queued chapter translated whole elsewhere waits for a new tap to be paid for again`(
+        type: StoredType,
+        undone: Boolean,
+    ) = runTest {
+        answering(false, false, false)
+        val queue = queue()
+        queue.tapOn(type, 10)
+        if (undone) queue.clear()
+        queue.finished(ChapterKey(type, 10))
+        if (undone) queue.undoClear()
+
+        queue.run()
+
+        engine.requests shouldBe emptyList()
+        queue.queued.value.map { it.state } shouldBe listOf(QueueState.Held(HoldReason.CHARGES))
+
+        queue.tapOn(type, 10)
+        queue.run()
+
+        queue.queued.value shouldBe emptyList()
+        engine.requests.isEmpty() shouldBe false
+    }
+
+    // Read from what is kept alone, a chapter kept whole is done, and one short of that is held for a tap as before
+    @ParameterizedTest(name = "recorded finished {0}, kept whole {1}: held {2}")
+    @CsvSource("true, true, false", "true, false, true", "false, true, true")
+    fun `a chapter finished before leaves the queue unpaid`(
+        finished: Boolean,
+        whole: Boolean,
+        held: Boolean,
+    ) = runTest {
+        val queue = queue()
+        val manga = mutableListOf<Consent>()
+        specs.pages = { caller ->
+            manga += caller.consent
+            if (whole) ChapterOutcome.Done else ChapterOutcome.Stopped
+        }
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.run()
+        engine.requests.clear()
+        engine.charges = true
+        specs.finished = finished
+        if (!whole) specs.unitWord = "new"
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
+
+        queue.run()
+
+        engine.requests shouldBe emptyList()
+        manga shouldBe List(if (finished) 1 else 0) { Consent.KeptOnly }
+        queue.queued.value.map { it.state } shouldBe List(if (held) 2 else 0) { QueueState.Held(HoldReason.CHARGES) }
+    }
+
+    @Test
+    fun `a chapter read from what is kept as its engine stops charging is translated, not held`() = runTest {
+        val queue = queue()
+        engine.charges = true
+        specs.finished = true
+        val consents = mutableListOf<Boolean>()
+        specs.pages = { caller ->
+            consents += caller.consent.mayPay(engine)
+            engine.charges = false
+            specs.version++
+            if (consents.last()) ChapterOutcome.Done else ChapterOutcome.Stopped
+        }
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
+
+        queue.run()
+
+        consents shouldBe listOf(false, true)
+        queue.queued.value shouldBe emptyList()
     }
 
     // Pays the engine once for each of [answers], cut off or whole, whichever way its type asks: a novel through its

@@ -70,8 +70,13 @@ fun TapRecord.at(place: String): TapRecord = object : TapRecord by this {
     override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) =
         this@at.unusable(engine, questions.mapKeys { placed(it.key) }, text)
 
-    private fun placed(question: String) = "$place\u0000$question"
+    private fun placed(question: String) = "$place$PLACE_END$question"
 }
+
+/** The chapter's place [TapRecord.at] put before [question], without the part's own. */
+internal fun placeOf(question: String) = question.substringBefore(PLACE_END).substringBefore('|')
+
+private const val PLACE_END = '\u0000'
 
 /**
  * The [TapRecord] of work done for several callers: [callers] are those there now, [consents] every one it was done

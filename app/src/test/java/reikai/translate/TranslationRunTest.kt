@@ -67,6 +67,7 @@ class TranslationRunTest {
         override var chargesPerUse = false
         var blanks = emptySet<String>()
         var failing = emptySet<String>()
+        var failure = ErrorCode.UNKNOWN
 
         // The texts an answer is broken before, and how
         var breaking = emptySet<String>()
@@ -89,7 +90,7 @@ class TranslationRunTest {
             froms[request.texts.first()] = request.from
             onRequest()
             if (request.texts.any(gated)) gate?.await()
-            if (request.texts.any { it in failing }) return TranslationResult.Error("down")
+            if (request.texts.any { it in failing }) return TranslationResult.Error("down", failure)
             val broken = broken?.takeIf { request.texts.any(breaking::contains) }
             return TranslationResult.Success(
                 request.texts.map {
@@ -1245,7 +1246,7 @@ class TranslationRunTest {
         rows.full = true
         val payees = { Payees(Spending.payee(engine)).takeIf { charges } }
         val queued = MutableStateFlow(emptyMap<ChapterKey, TapAsk>())
-        val chapters = AskedChapters(StoredType.MANGA, queued, payees, TranslationDeletions())
+        val chapters = AskedChapters(StoredType.MANGA, queued, payees, TranslationTaps())
         val runs = runs()
         suspend fun visit(leaves: String) {
             val drawing = CompletableDeferred<Unit>()
@@ -1287,7 +1288,97 @@ class TranslationRunTest {
     }
 
     private fun askedChapters() = Payees(Spending.payee(engine)).let { payees ->
-        AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, storage.deletions)
+        AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, storage.taps)
+    }
+
+    // How a page's first line is left, and what each later visit then sends of it and a second page, one line a request, its
+    // engine well again
+    @ParameterizedTest(name = "{0}: opened again it sends {1}, and once tapped again {2}")
+    @CsvSource(
+        "cut off, 0, 4",
+        "declined, 0, 4",
+        "unreadable, 0, 4",
+        "a network fault, 4, 0",
+        "a rate limit, 4, 0",
+        "a refused key, 4, 0",
+        "cut off with the backup out of reach, 2, 2",
+        "a network fault with the backup's declined, 4, 0",
+        "cut off with a page still to load, 2, 2",
+        "cut off as the reader leaves, 2, 2",
+        "cut off then given Translate again, 4, 0",
+    )
+    fun `a chapter whose last run was answered to no use waits for a tap, and any other carries on`(
+        left: String,
+        reopened: Int,
+        tapped: Int,
+    ) = runTest {
+        engine.chargesPerUse = true
+        val second = Engine("Backup").apply { chargesPerUse = true }.takeIf { "backup" in left }
+        val payees =
+            Payees(
+                listOfNotNull(
+                    engine,
+                    second,
+                ).joinToString(TranslationPlanning.BILLED_TOGETHER, transform = Spending::payee),
+            )
+        val chapters = AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, storage.taps)
+        val runs = runs()
+        var here = true
+        suspend fun visit(pages: List<String> = listOf("a", "b"), count: Int = pages.size) {
+            here = true
+            val subject =
+                Subject(pages, partCount = count, chunkSize = 1, stamp = storage.planStamp(), backup = second)
+            val _ = runs.run(subject, TranslationCaller(chapters.consent(chapter.chapterId, payees)) { here })
+        }
+        engine.failing = setOf("a-1")
+        engine.failure = when {
+            left.startsWith("cut off") -> ErrorCode.CUT_OFF
+            left == "declined" -> ErrorCode.DECLINED
+            left == "unreadable" -> ErrorCode.BAD_ANSWER
+            left == "a rate limit" -> ErrorCode.RATE_LIMITED
+            left == "a refused key" -> ErrorCode.API_KEY_INVALID
+            else -> ErrorCode.NETWORK_ERROR
+        }
+        second?.failing = setOf("a-1", "a-2")
+        second?.failure = if (left.endsWith("declined")) ErrorCode.DECLINED else ErrorCode.NETWORK_ERROR
+        if (left.endsWith("leaves")) engine.onRequest = { here = false }
+        chapters.ask(chapter.chapterId)
+        visit(listOf("a"), if ("still to load" in left) 2 else 1)
+        engine.failing = emptySet()
+        engine.onRequest = {}
+        if (left.endsWith("again")) storage.renew(listOf(chapter), "en") {}
+        engine.requests.clear()
+
+        visit()
+        val again = engine.requests.size
+        engine.requests.clear()
+        chapters.ask(chapter.chapterId)
+        visit()
+
+        (again to engine.requests.size) shouldBe (reopened to tapped)
+    }
+
+    // A changed name, prompt or font may make new questions of a chapter paid for whole, whoever's tap paid
+    @ParameterizedTest(name = "run by {0}")
+    @ValueSource(strings = ["the reader", "another caller"])
+    fun `a chapter translated whole is paid for no further under the tap made before it`(by: String) = runTest {
+        engine.chargesPerUse = true
+        val payees = Payees(Spending.payee(engine))
+        val runs = runs()
+        val chapters = askedChapters().apply { ask(chapter.chapterId) }
+        val other = TranslationCaller(Consent.Agreed(Tap()) { payees }) { true }
+        suspend fun run(part: String, caller: TranslationCaller) =
+            runs.run(Subject(listOf(part), stamp = storage.planStamp()), caller)
+        fun reader() = TranslationCaller(chapters.consent(chapter.chapterId, payees)) { true }
+        val _ = run("a", if (by == "the reader") reader() else other)
+        engine.requests.clear()
+
+        val _ = run("b", reader())
+        val under = engine.requests.size
+        chapters.ask(chapter.chapterId)
+        val _ = run("b", reader())
+
+        (under to engine.requests.size) shouldBe (0 to 1)
     }
 
     // The reader closed while its request is out, for the chapter's text or for its name asked alone

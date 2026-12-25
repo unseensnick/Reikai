@@ -376,6 +376,8 @@ sealed interface ChapterTranslationResult {
         val error: TranslationResult.ErrorCode? = null,
         /** Given Translate again, what it held before for lines not answered anew: shown, never counted. */
         val previous: Map<String, String> = emptyMap(),
+        /** A fault of its other engine that [error] is named over, which it may carry on from with no tap. */
+        val beside: TranslationResult.ErrorCode? = null,
     ) : ChapterTranslationResult {
         override val shown: Map<String, String> get() = previous + translations
     }
@@ -481,11 +483,13 @@ class ChapterTranslator(
             it == TranslationResult.ErrorCode.CUT_OFF && spec.engine.chargesPerUse &&
                 short.error !in TranslationRun.FATAL
         }
+        val error = paidCutOff ?: short.error ?: result.error
         return ChapterTranslationResult.Original(
             short.reason,
             both.translations,
-            paidCutOff ?: short.error ?: result.error,
+            error,
             previous = (both as? ChapterTranslationResult.Original)?.previous.orEmpty(),
+            beside = listOfNotNull(result.error, short.error).firstOrNull { !it.isReply },
         )
     }
 

@@ -206,8 +206,8 @@ class NovelReaderTranslationTest {
         advanceUntilIdle()
 
         when (ended) {
-            "Clear" -> harness.translationDeletions.allDeleted()
-            "Delete" -> harness.translationDeletions.deleted(listOf(key))
+            "Clear" -> harness.translationTaps.allOver()
+            "Delete" -> harness.translationTaps.over(listOf(key))
         }
         kept = false
         if (ended != "Clear") translation.replans.emit(Replan.Ended(setOf(key)))

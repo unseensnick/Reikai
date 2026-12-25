@@ -66,7 +66,9 @@ class MangaQueueSubject(
             is MangaPageTranslator.Plan.Run -> if (!translator.modelsReady()) {
                 QueuePlan.Held(HoldReason.MODELS)
             } else {
-                QueuePlan.Run(plan.roles) { caller -> translateDownloaded(plan, chapter, manga, caller) }
+                QueuePlan.Run(plan.roles, { deviceRuns.isFinished(plan) }) { caller ->
+                    translateDownloaded(plan, chapter, manga, caller)
+                }
             }
         }
     }

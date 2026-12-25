@@ -113,15 +113,15 @@ class TranslationStorageTest {
         chapterDeleted: Boolean,
         otherDeleted: Boolean,
     ) = runTest {
-        val before = storage.deletions.now()
+        val before = storage.taps.now()
         var during = before
         when (what) {
             "Clear" -> storage.clear()
-            "Delete" -> storage.forget(listOf(chapter)) { during = storage.deletions.now() }
+            "Delete" -> storage.forget(listOf(chapter)) { during = storage.taps.now() }
             else -> storage.renew(listOf(chapter), "en") {}
         }
         fun deletedSince(moment: Long) = listOf(chapter.key, chapter.key.copy(chapterId = 99))
-            .map { storage.deletions.isDeletedSince(it, moment) }
+            .map { storage.taps.isOverSince(it, moment) }
 
         deletedSince(before) shouldBe listOf(chapterDeleted, otherDeleted)
         (what == "Delete" && deletedSince(during).any { it }) shouldBe false

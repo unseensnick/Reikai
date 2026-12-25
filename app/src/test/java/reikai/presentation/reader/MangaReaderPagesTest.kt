@@ -402,7 +402,7 @@ class MangaReaderPagesTest {
             storage,
         )
         runs = TranslationRun(this, translatorOfUnits, storage, names)
-        val asked = AskedChapters(StoredType.MANGA, queued, { chargingPayees }, storage.deletions)
+        val asked = AskedChapters(StoredType.MANGA, queued, { chargingPayees }, storage.taps)
         // A chapter newly recorded whole arrives as the service sends it, beside the test's own changes
         val replans = merge(changes, runs.finished.map(Replan::Finished))
         return MangaReaderPages(
@@ -462,7 +462,7 @@ class MangaReaderPagesTest {
             isOn = { true },
             settingsVersion = { 0L },
             parallel = { 1 },
-            deletions = storage.deletions,
+            taps = storage.taps,
             startJob = {},
         )
         val tapped = suspend { queue.enqueue(EntryId.Manga(1), listOf(7L to 1L), tap = true, agreed = chargingPayees) }
@@ -830,7 +830,7 @@ class MangaReaderPagesTest {
     }
 
     // Nobody looks at a page after the delete, so only the delete itself can end the tap that paid for it. Translate
-    // again deletes nothing, and the chapter's tap answers for it
+    // again deletes nothing, but the chapter it finds whole ended its tap as it became so
     @ParameterizedTest(name = "{0}, tapped {1}, then {2}")
     @MethodSource("deletedThen")
     fun `a paid chapter is paid for again after its translation is deleted only by a tap made since`(
@@ -2076,7 +2076,12 @@ class MangaReaderPagesTest {
                     )
                 }
             }
-            return deletes + changes.map { Arguments.of("Translate again", "before", it, 12..12, 2, "translated") }
+            return deletes + changes.flatMap { then ->
+                listOf(
+                    Arguments.of("Translate again", "before", then, 6..6, 1, "NOT_ASKED"),
+                    Arguments.of("Translate again", "after", then, 12..12, 2, "translated"),
+                )
+            }
         }
     }
 }

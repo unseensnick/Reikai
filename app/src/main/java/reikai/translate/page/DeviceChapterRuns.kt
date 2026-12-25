@@ -25,6 +25,9 @@ class DeviceChapterRuns(
     /** How a run left a chapter: each part's [results], and the [parts] it named its [pages] by, which it kept under. */
     class Ran(val results: Collection<PartResult>, val pages: Int, val parts: List<MangaPart> = emptyList())
 
+    /** Whether [plan]'s chapter is recorded translated whole. */
+    suspend fun isFinished(plan: MangaPageTranslator.Plan.Run) = runs.isFinished(plan.text)
+
     /**
      * [chapter] of [manga] run under [plan] for [caller]; null when its pages are not on the device. Without [draws]
      * nothing runs: the parts are only named, so what was kept under them can be read with no page model on the device.

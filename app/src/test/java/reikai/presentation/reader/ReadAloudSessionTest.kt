@@ -1147,7 +1147,7 @@ class ReadAloudSessionTest {
         advanceTimeBy(1.minutes)
         harness.notification.onStop()
         runCurrent()
-        if (deleted) harness.translationDeletions.allDeleted()
+        if (deleted) harness.translationTaps.allOver()
         translation.consents.clear()
 
         val again = harness.open(reading.novel, reading.chapters[0].id)

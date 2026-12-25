@@ -37,7 +37,7 @@ class TranslationStorage(
     @Volatile private var generation = 0
 
     /** What was deleted and when, by which a reader's earlier taps end. */
-    val deletions = TranslationDeletions()
+    val taps = TranslationTaps()
 
     // Every write and every read of what a forget deletes, so a forget is never seen half done
     private val writing = Mutex()
@@ -96,7 +96,7 @@ class TranslationStorage(
 
     /** Deletes every stored translation; false when some of the storage folder's could not be deleted. */
     suspend fun clear(): Boolean = writing.withLock {
-        deletions.allDeleted()
+        taps.allOver()
         cache.clear()
         val whole = files.clearAll()
         generation += 1
@@ -149,7 +149,7 @@ class TranslationStorage(
     ): Boolean = forgetting(
         chapters.map { it.key },
         retire = {
-            deletions.deleted(chapters.map { it.key })
+            taps.over(chapters.map { it.key })
             retire(chapters)
         },
         stop,
@@ -219,6 +219,9 @@ class TranslationStorage(
 
     /** Of [chapters], those translated whole into [to], each with its name translated, blank for none. */
     suspend fun finished(chapters: List<TranslatedChapter>, to: String) = files.finished(chapters, to)
+
+    /** Whether [text]'s chapter is recorded translated whole; false while the record cannot be read. */
+    suspend fun isFinished(text: ChapterJobSpec) = !finished(listOf(text.chapter), text.to).isNullOrEmpty()
 
     val finishedChanges get() = files.finishedChanges
 
