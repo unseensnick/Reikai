@@ -156,7 +156,7 @@ class MangaReaderPagesTest {
         enabled().set(true)
         targetLanguage().set("en")
     }
-    private val chapterKey = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "第1話", "/c")
+    private val chapterKey = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
     private val run = MangaPageTranslator.Plan.Run(
         chapterKey,
         "ja",
@@ -419,7 +419,7 @@ class MangaReaderPagesTest {
     }
 
     private fun chapter(pages: Int, id: Long = 7, unreadable: Int? = null): ReaderChapter =
-        ReaderChapter(Chapter.create().copy(id = id, name = "第1話")).also { chapter ->
+        ReaderChapter(Chapter.create().copy(id = id, name = "C")).also { chapter ->
             val list = (0 until pages).map { index ->
                 val stream = {
                     if (index ==
@@ -1332,7 +1332,7 @@ class MangaReaderPagesTest {
     }
 
     @ParameterizedTest(name = "engine charges {0}, {1} of 2 pages drawn: recorded {2}")
-    @CsvSource("false, 2, EN 第1話", "false, 1, ", "true, 2, null", "true, 1, ")
+    @CsvSource("false, 2, EN C", "false, 1, ", "true, 2, null", "true, 1, ")
     fun `a chapter drawn whole is recorded once, its name read only as far as it was asked`(
         paid: Boolean,
         drawn: Int,

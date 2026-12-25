@@ -1629,8 +1629,8 @@ class TranslationRunTest {
 
     // "Chapter 1" of a Korean series read in English has nothing of Korean to translate, though a paid engine would be asked
     @ParameterizedTest(name = "{0} from {1}: asked {2}")
-    @CsvSource("Chapter 1, ko, 0", "제1장, ko, 1", "Chapter 1, auto, 1", "Chapitre 1, fr, 1")
-    fun `a name that reads in the target already is not asked for`(name: String, from: String, asked: Int) = runTest {
+    @CsvSource("Chapter 1, ko, 0", "Chapter 1, auto, 0", "제1장, ko, 1", "Chapter 5: The Encounter, ko, 1")
+    fun `a name with nothing to translate is not asked for`(name: String, from: String, asked: Int) = runTest {
         val subject = Subject(listOf("a"), chapter.copy(chapterName = name), namesApart = true, from = from)
 
         val result = runs().run(subject, always)
