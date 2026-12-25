@@ -236,10 +236,17 @@ class SpendGate(
         if (engine.chargesPerUse && questions.isNotEmpty()) record.unusable(engine, questions)
     }
 
+    /** [engine] failed with [error]: a refused key, as it would be for every chapter, tells the taps paying it so. */
+    fun failed(engine: TranslationEngine, error: ErrorCode) {
+        if (engine.chargesPerUse && error in KEY_REFUSED) record.taps.forEach(Tap::keyRefused)
+    }
+
     /** This gate for work whose answers count by [record]. */
     fun with(record: TapRecord) = SpendGate(isOpen, keptOnly, unstored, record, mayPay)
 
-    companion object Key : CoroutineContext.Key<SpendGate>
+    companion object Key : CoroutineContext.Key<SpendGate> {
+        private val KEY_REFUSED = setOf(ErrorCode.API_KEY_INVALID, ErrorCode.API_KEY_MISSING)
+    }
 }
 
 /**
@@ -454,7 +461,6 @@ class TranslationRun(
         }
         val ended = order.associateWith(results::getValue)
         val whole = order.size == subject.partCount && ended.values.all { it is PartResult.Whole }
-        if (ended.values.any { it.error in KEY_REFUSED }) caller.consent.record.taps.forEach(Tap::keyRefused)
         // A chapter in the reading language (a rewrite, a cleaned scanlation) records nothing finished, but made whole it
         // ends a Translate again mark all the same, or its earlier paid rewrites would be asked again
         if (whole && plan.inReadingLanguage && session.endRenewal(chapter, plan.text.to, plan.text.stamp)) {
@@ -790,6 +796,5 @@ class TranslationRun(
             // Read again, a later part would be paid for with nowhere to keep it
             ErrorCode.STORAGE_FAILED,
         )
-        private val KEY_REFUSED = setOf(ErrorCode.API_KEY_INVALID, ErrorCode.API_KEY_MISSING)
     }
 }

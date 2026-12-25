@@ -341,6 +341,7 @@ class PaidRequests {
                 } else {
                     end = Asked.End.Failed(error)
                     if (error.code.isReply) spent(batch, error)
+                    currentCoroutineContext()[SpendGate]?.failed(engine, error.code)
                 }
                 return
             }

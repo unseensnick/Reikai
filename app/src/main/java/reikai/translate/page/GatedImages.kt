@@ -60,6 +60,7 @@ internal class GatedImages(
                 withContext(gate) { engine.askAboutImage(jpeg, prompt) }
                     .also { if (read(it) == null) unusable(key, Unusable(reply = it)) }
             } catch (e: TranslationFailure) {
+                charging?.let { gate.failed(it, e.code) }
                 if (e.code.isReply) unusable(key, Unusable(TranslationResult.Error(e.message.orEmpty(), e.code)))
                 throw e
             } catch (e: IllegalArgumentException) {

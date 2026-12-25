@@ -1374,20 +1374,39 @@ class TranslationRunTest {
         (again to engine.requests.size) shouldBe (reopened to tapped)
     }
 
-    @ParameterizedTest(name = "{0}: {1} left")
-    @CsvSource("API_KEY_INVALID, 0", "API_KEY_MISSING, 0", "RATE_LIMITED, 2", "NETWORK_ERROR, 2")
+    @ParameterizedTest(name = "{0}, the backup {1}: {2} left")
+    @CsvSource(
+        "API_KEY_INVALID, not there, 0",
+        "API_KEY_INVALID, whole, 0",
+        "API_KEY_INVALID, cut off, 0",
+        "API_KEY_MISSING, not there, 0",
+        "RATE_LIMITED, not there, 2",
+        "RATE_LIMITED, whole, 2",
+        "NETWORK_ERROR, not there, 2",
+    )
     fun `a refused key ends a tap for chapters to come, and what may pass does not`(
         error: ErrorCode,
+        second: String,
         left: Int,
     ) = runTest {
         engine.chargesPerUse = true
-        val payees = Payees(Spending.payee(engine))
+        engine.failing = setOf("a-1")
+        engine.failure = error
+        val backup = Engine("Backup").takeIf { second != "not there" }?.apply {
+            chargesPerUse = true
+            if (second == "cut off") failing = setOf("a-1")
+            failure = ErrorCode.CUT_OFF
+        }
+        val payees = Payees(
+            listOfNotNull(engine, backup)
+                .joinToString(TranslationPlanning.BILLED_TOGETHER, transform = Spending::payee),
+        )
         val series = chapter.owner.address
         storage.taps.askAhead(chapter, setOf(series), payees, more = 2)
         val caller = TranslationCaller(askedChapters().consent(chapter.chapterId, payees)) { true }
 
         val _ = runs()
-            .run(Subject(listOf("a"), stamp = storage.planStamp(), failures = mapOf("a" to error)), caller)
+            .run(Subject(listOf("a"), stamp = storage.planStamp(), backup = backup), caller)
 
         storage.taps.left(chapter.key.type, series).first() shouldBe left
     }

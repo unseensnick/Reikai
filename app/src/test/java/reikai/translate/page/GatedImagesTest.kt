@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
@@ -130,6 +131,39 @@ class GatedImagesTest {
         read(Tap(), "page 1") shouldBe null
 
         asked shouldBe listOf("page 1", "page 2", "page 3", "page 1")
+    }
+
+    @ParameterizedTest(name = "{0}, the engine charges {1}: {2}")
+    @CsvSource(
+        "API_KEY_INVALID, true, KEY_REFUSED",
+        "API_KEY_MISSING, true, KEY_REFUSED",
+        "NETWORK_ERROR, true, ",
+        "API_KEY_INVALID, false, ",
+    )
+    fun `a page read on a refused key says so to the tap that agreed to pay it`(
+        error: ErrorCode,
+        charges: Boolean,
+        ending: Tap.Ending?,
+    ) = runTest {
+        val refusing = chargingEngine { throw TranslationFailure("refused", error) }
+        every { refusing.chargesPerUse } returns charges
+        var ended: Tap.Ending? = null
+        val answers = ImageAnswers(
+            TranslationStorage(MemoryTranslationCache(), mockk(relaxed = true), NoPendingCarries).session(),
+            IMAGE_CHAPTER,
+            "en",
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            { true },
+        ) { false }
+        val images =
+            GatedImages(refusing as ReadsImages, SpendGate({ true }, record = Tap { ended = it }) { true }, answers)
+
+        val _ = runCatching { images.readAboutImage(ByteArray(1), "page") { it } }
+
+        ended shouldBe ending
     }
 
     /** How an engine that charges answers a question to no use. */
