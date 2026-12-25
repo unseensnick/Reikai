@@ -189,6 +189,29 @@ class NovelReaderTranslationTest {
         }
     }
 
+    // The manga reader's is in MangaReaderTranslationSwitchTest
+    @Test
+    fun `Stop leaves the chapter on screen to its end`() = runTest {
+        NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+            harness.translation = translation
+            val id = harness.novel(harness.source("src"))
+            val series = harness.novelRepo.getById(id)!!.let { TranslatedSeries.novel(it.id, it.source, it.url) }
+            val chapters = (1..2).map { harness.chapter(id, it.toDouble()).id }
+            val payees = checkNotNull(translation.payees)
+            val taps = harness.translationTaps
+            val model = harness.open(id, chapters[0])
+            advanceUntilIdle()
+            taps.askAhead(series.chapter(99L, "Before", "/99"), setOf(series.address), payees, more = 5)
+            chapters.forEach { taps.count(series.chapter(it, "Chapter", "/$it"), payees) shouldBe true }
+
+            model.stopChaptersLeft()
+            advanceUntilIdle()
+
+            chapters.filter { taps.standing(ChapterKey(StoredType.NOVELS, it)) != null } shouldBe listOf(chapters[0])
+        }
+    }
+
     // Three requests a chapter, the one before being warmed as its original until the reader is in it
     @Test
     fun `a tap for more chapters counts for the chapter scrolled up into`() = runTest {

@@ -137,6 +137,20 @@ class AskedChaptersTest {
         chapters.mayTranslate(7, payees) shouldBe true
     }
 
+    @Test
+    fun `Stop leaves a chapter another series' tap counted`() = runTest {
+        val payees = Payees("Claude")
+        val chapters = AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, TranslationTaps())
+        val series = TranslatedSeries.manga(1, 2, "/s")
+        val other = TranslatedSeries.manga(2, 2, "/other")
+        chapters.askAhead(other.chapter(7, "Seven", "/7"), setOf(other.address), payees, more = 2)
+        chapters.reached(other.chapter(8, "Eight", "/8")) { false } shouldBe true
+
+        chapters.stop(series.address, onScreen = null)
+
+        chapters.mayTranslate(8, payees) shouldBe true
+    }
+
     // Off, nothing is asked at all, which is no other engine
     @ParameterizedTest(name = "\"{0}\" charges: {1} left")
     @CsvSource("Claude, 2", "DeepL, 0", "'', 2")

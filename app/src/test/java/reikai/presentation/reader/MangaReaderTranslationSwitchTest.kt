@@ -98,6 +98,30 @@ class MangaReaderTranslationSwitchTest {
 
     // The novel reader's is in NovelReaderTranslationTest
     @Test
+    fun `Stop leaves the chapter on screen to its end`() = runTest {
+        MangaReaderViewModelHarness.create().use { harness ->
+            val manga = harness.manga(1L, source = 100L, title = "Series")
+            harness.chapter(11L, manga, 1.0)
+            val series = TranslatedSeries.manga(manga.id, manga.source, manga.url)
+            val payees = Payees("Claude")
+            val taps = harness.translationTaps
+            val translator = mockk<MangaPageTranslator>(relaxed = true) {
+                coEvery { plan(any(), any(), any()) } returns MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+                every { payees() } returns payees
+            }
+
+            harness.open(manga, 11L, pageTranslator = translator) { model, _ ->
+                taps.askAhead(series.chapter(10L, "Before", "/10"), setOf(series.address), payees, more = 5)
+                listOf(11L, 12L).forEach { taps.count(series.chapter(it, "Chapter", "/$it"), payees) shouldBe true }
+                harness.settle(model) { model.stopChaptersLeft() }
+            }
+
+            listOf(11L, 12L).filter { taps.standing(ChapterKey(StoredType.MANGA, it)) != null } shouldBe listOf(11L)
+        }
+    }
+
+    // The novel reader's is in NovelReaderTranslationTest
+    @Test
     fun `Translate pays for the chapter its ask was opened on, and switching the series on pays nothing`() = runTest {
         MangaReaderViewModelHarness.create().use { harness ->
             val manga = harness.manga(1L, source = 100L, title = "Series")
