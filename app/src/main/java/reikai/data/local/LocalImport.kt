@@ -481,7 +481,7 @@ class LocalImport(
         // A new file goes in by the gateway's replace, under an in-flight name until whole, so a kill mid-copy
         // leaves no cut-off book in the series and the next import of that name clears what it left.
         if (replacing == null) {
-            val _ = folder.replace(context, name, expected, write)
+            val _ = folder.replace(context, name, expected, write = write)
         } else {
             // A replacing one is written beside it the same way and named by the journaled swap below.
             val target = folder.writeInFlight(context, name, expected, write)

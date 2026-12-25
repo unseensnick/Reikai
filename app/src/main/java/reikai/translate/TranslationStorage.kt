@@ -146,7 +146,8 @@ class TranslationStorage(
      * nothing more, [stop] is told under the same lock, then the cache rows their units files list or were stored for
      * go, and their files with them (units, pages, read records, finished marks). False when a file stays. Before all
      * that, under the same lock, [retire] is handed every one of [chapters], since a run stopped before it kept a file
-     * may have left old answers in the cache alone.
+     * may have left old answers in the cache alone. The files at an address another chapter's carry still leaves are
+     * that chapter's, and stay ([withOwnFiles]).
      */
     suspend fun forget(
         chapters: List<TranslatedChapter>,
@@ -164,9 +165,25 @@ class TranslationStorage(
         val carried = chapters.groupBy {
             it.owner
         }.flatMap { (owner, own) -> dropCarries(owner, own.map { it.chapterUrl }) }
-        cache.forget(files.storedKeys(chapters + carried), chapters.map { it.cached })
-        files.delete(chapters + carried)
+        val kept = withOwnFiles(chapters) + carried
+        cache.forget(files.storedKeys(kept), chapters.map { it.cached })
+        files.delete(kept)
     }
+
+    // Those of [chapters] whose address keeps what is theirs, not what another chapter's pending carry is still to take
+    // away from there. Until then nothing is filed under the rest or deleted from them: a page kept
+    // takes the page of its place, and whatever else is written would go with the one leaving
+    private suspend fun withOwnFiles(chapters: List<TranslatedChapter>) =
+        chapters.groupBy { it.series }.flatMap { (series, own) ->
+            val leaving = pending.leaving(series.storedType, series.rawId, own.mapTo(HashSet()) { it.chapterUrl })
+            own.filterNot { it.chapterUrl in leaving }
+        }
+
+    private suspend fun isBeingLeft(chapter: TranslatedChapter) = withOwnFiles(listOf(chapter)).isEmpty()
+
+    // Merges [entries] into [chapter]'s units file; false when they did not land there
+    private suspend fun file(chapter: TranslatedChapter, to: String, entries: Map<String, String>) =
+        !isBeingLeft(chapter) && files.write(chapter, to, entries)
 
     // When [chapter] was given Translate again in [to], read from the database each time, so none read before a mark is
     // kept over it; what it was answered since is asked for by id, never loaded whole
@@ -459,7 +476,7 @@ class TranslationStorage(
                     // Noted as owed to the file before the write and filed once it holds them, so a mark ends only once every
                     // write since landed ([endRenewal]), a failed one and one a kill cut short included
                     val _ = written { keepRenewed(chapter, entries.keys.map { WRITING + it }, to) }
-                    if (files.write(chapter, to, entries)) {
+                    if (file(chapter, to, entries)) {
                         val _ = written { keepRenewed(chapter, entries.keys.map { FILED + it }, to) }
                     }
                 }
@@ -473,7 +490,7 @@ class TranslationStorage(
         suspend fun finish(chapter: TranslatedChapter, to: String, name: String?, stamp: Long): Boolean =
             writing.withLock {
                 if (!isCurrent(chapter, stamp)) return@withLock false
-                val changed = files.finish(chapter, to, name)
+                val changed = !isBeingLeft(chapter) && files.finish(chapter, to, name)
                 endRenewal(chapter, to) || changed
             }
 
@@ -502,7 +519,7 @@ class TranslationStorage(
             val (notes, owed) = given.filter { it !in filed }.partition(KeptNote::isNote)
             if (owed.isNotEmpty()) {
                 val rows = cache.get(owed)
-                if (rows.size < owed.size || !files.write(chapter, to, rows)) return false
+                if (rows.size < owed.size || !file(chapter, to, rows)) return false
                 keepRenewed(chapter, rows.keys.map { FILED + it }, to)
             }
             // No cache holds a note, so the chapter's next run writes one its file refused. Until then an old note there would
@@ -619,6 +636,7 @@ class TranslationStorage(
             id: String?,
             write: suspend (isCurrent: () -> Boolean) -> PageWrite,
         ): PageWrite = writing.withLock {
+            if (isBeingLeft(chapter)) return@withLock PageWrite.NOT_STORED
             write {
                 isCurrent(chapter, stamp) &&
                     plannedPages[chapter.key to to]?.second.let { it == null || it == decision }

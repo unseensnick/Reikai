@@ -45,12 +45,18 @@ fun interface MovedChapterFiles {
  * The carries local moves recorded and have not made yet. A chapter's translation deleted at its new address must
  * not arrive there later from an old one, so the delete drops the carries leading to it.
  */
-fun interface PendingCarries {
+interface PendingCarries {
     /**
      * Drops every pending carry leading to [type]'s chapters at [urls] of series row [owner] (every chapter of it where
      * [urls] is null), directly or through an earlier one, and answers them, so their old files can go too.
      */
     suspend fun dropLeadingTo(type: StoredType, owner: Long, urls: Collection<String>?): List<MovedChapter>
+
+    /**
+     * Those of [urls] of series row [owner] a pending carry still leaves for another address: until it is made, what
+     * they keep is the chapter's that left, never one's that took the address since.
+     */
+    suspend fun leaving(type: StoredType, owner: Long, urls: Collection<String>): Set<String>
 }
 
 interface LocalChapterMoveRepository {

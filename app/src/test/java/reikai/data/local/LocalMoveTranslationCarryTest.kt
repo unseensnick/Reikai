@@ -32,6 +32,7 @@ import reikai.source.local.localChapterUnit
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslator
 import reikai.translate.KeptPage
+import reikai.translate.PageWrite
 import reikai.translate.SeriesEpochs
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TranslatedChapter
@@ -226,6 +227,58 @@ class LocalMoveTranslationCarryTest {
 
         folder.readPage(after, TO, 0, PAGE_KEY) shouldBe KeptPage.None
         folder.readPage(before, TO, 0, PAGE_KEY) shouldBe KeptPage.None
+    }
+
+    // Until its carry holds, what an address keeps is the chapter's that left it, whichever chapter took it since
+    @ParameterizedTest(name = "{0}: at 2 {1}, at 3 {2}")
+    @CsvSource(
+        "page kept, One, Two",
+        "finished, One, Two",
+        "units filed, One, Two",
+        "the chapter at 2 deleted, '', Two",
+        "the chapter at 3 deleted, One, ''",
+    )
+    fun `a chapter whose address another took keeps its translation until its carry replays`(
+        verb: String,
+        atTwo: String,
+        atThree: String,
+    ) = runTest {
+        val type = Type.MANGA
+        (type.seed + type.unreadChapter(11, 2, "B/c2")).forEach { val _ = driver.execute(null, it, 0).await() }
+        val (one, two, three) = listOf("B/c1", "B/c2", "B/c3").map { chapterAt(type.storedType, 2, "B", it) }
+        mapOf(one to "One", two to "Two").forEach { (chapter, name) ->
+            folder.write(chapter, TO, mapOf(name to name))
+            val _ = folder.writePage(chapter, TO, 0, name, PAGE) { true }
+            folder.finish(chapter, TO, name)
+        }
+        var cutOff = true
+        val carry = TranslationMoveCarry(storage, translationSettings, mockk(relaxed = true), mockk(relaxed = true))
+        val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { kind, moved ->
+            !cutOff && carry.carry(kind, moved)
+        }
+        val next = mapOf("B/c1" to "B/c2", "B/c2" to "B/c3")
+        moves.rename(type.storedType, SeriesRename(2, "B", "B", emptyMap())) { next.getValue(it) }
+        val stamp = storage.planStamp()
+
+        when (verb) {
+            "page kept" -> storage.session().writePage(two, TO, 0, "new", stamp, "d", PAGE) shouldBe
+                PageWrite.NOT_STORED
+            "finished" -> storage.session().finish(two, TO, "New", stamp) shouldBe false
+            "the chapter at 2 deleted" -> storage.forget(listOf(two)) {} shouldBe true
+            "the chapter at 3 deleted" -> storage.forget(listOf(three)) {} shouldBe true
+            else -> storage.session().write(two, TO, mapOf("new" to "New"), stamp)
+        }
+        cutOff = false
+        moves.replayCarries()
+
+        // The one text all of a chapter's kept things read, or none of them
+        suspend fun kept(chapter: TranslatedChapter) = listOf(
+            folder.read(chapter, TO)!!.keys.joinToString(),
+            listOf("One", "Two").filter { folder.readPage(chapter, TO, 0, it).keptBytes() != null }.joinToString(),
+            folder.finished(listOf(chapter), TO)!!.values.joinToString(),
+        ).distinct()
+        kept(two) shouldBe listOf(atTwo)
+        kept(three) shouldBe listOf(atThree)
     }
 
     // A row stored for the chapter names it by its series' row and its own, so the move renames it with the chapter
