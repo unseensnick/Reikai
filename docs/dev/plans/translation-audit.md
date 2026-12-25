@@ -148,8 +148,8 @@ Work list, one group a commit, in this order:
   - [x] **A chapter a runaway paid engine stopped is blamed on the network** (from an earlier review, confirmed in the code). `chapterResultOf` ranks a network fault above a cut-off answer, `ChapterTranslator.translate` lets a backup's fault replace the main engine's, and the manga reader keeps the last page's failure (`MangaReaderPages`, `failures`), so Retry may pay for runaway answers again with no word of why. Design below.
   - [x] **A chapter name with nothing to translate is asked for** (found on the A22). `Chapter 1` of a Japanese series read in English cost a request of its own on an engine that charges and came back `Chapter 1` (`ChapterNameTranslation.translate`).
   - [x] **`TranslationRun`: `order.associateWith(results::getValue)` throws if a part has no result** (same review). Does not hold: a part enters `order` before it is either settled as kept or sent on, every part sent on is answered or named `Failed` by the end of the run, `work` gives one result per read, and all three real `read`s give one per part (`recorded.map` in `MangaPageTranslator.read`, `List(count)` in `PagePipeline`, `NovelSubject`'s one part); a failure anywhere ends the run by its own exception before the line is reached. Left as it is.
-  - [ ] **The export's ask names a charge for chapters that cost nothing.** With both chapters kept whole it asked "Translate 2 chapters?" and named the charge, then sent nothing: `NovelDetailsViewModel.exportEpub` counts every chapter on the device. The ask has to stay, since a finished mark does not make a chapter free: answers are kept by engine, model and prompt, so after a change its lines are asked again, and knowing which needs every chapter's plan. Fix the wording instead: ask about exporting that many chapters translated, and say that only text with no translation kept is charged. The same line fits the Translate verbs' ask for a selection that holds finished chapters; Translate again keeps its own, as it pays for all of it. Check the manga export for the same ask.
-  - [ ] **The Lettering font row reads "null" when the font's file is gone.** `SettingsTranslationScreen.fontItems`: the stored value is in no entry, and `ListPreference`'s default subtitle formats the null. Name the font that is drawn instead (the bundled one, `NovelFontManager.isGone`); Drawn text font has the same default, Caption font shows a fixed summary.
+  - [x] **The export's ask names a charge for chapters that cost nothing.** With both chapters kept whole it asked "Translate 2 chapters?" and named the charge, then sent nothing: `NovelDetailsViewModel.exportEpub` counts every chapter on the device. The ask has to stay, since a finished mark does not make a chapter free: answers are kept by engine, model and prompt, so after a change its lines are asked again, and knowing which needs every chapter's plan. Fix the wording instead: ask about exporting that many chapters translated, and say that only text with no translation kept is charged. The same line fits the Translate verbs' ask for a selection that holds finished chapters; Translate again keeps its own, as it pays for all of it. Check the manga export for the same ask.
+  - [x] **The Lettering font row reads "null" when the font's file is gone.** `SettingsTranslationScreen.fontItems`: the stored value is in no entry, and `ListPreference`'s default subtitle formats the null. Name the font that is drawn instead (the bundled one, `NovelFontManager.isGone`); Drawn text font has the same default, Caption font shows a fixed summary.
 
   **Design for the wave of marks, failed rows, the export dialog, the cut-off and chapter names.**
 
@@ -173,6 +173,12 @@ Work list, one group a commit, in this order:
   | `っ` with a zero-width space or BOM | en | `…`, the character kept | it shows nothing |
 
   Novel lines, titles, names and manga text go through the same `EchoedAnswers` and `Stored`. A manga page whose engine reads and translates at once is judged by `RegionAnswer`; only how the *page ends* takes the rule (`MissedText.isLeftOut`), since `PageReader` uses the old answer to tell a stroke of the art from text.
+
+  | Marks on a page | Asked about again alone |
+  |---|---|
+  | in a bubble, handed back or left blank | no, their punctuation answers them |
+  | over the art | as before: a stroke is often read as one, and goes where that read finds nothing |
+  | in a bubble, but the phone's recognisers read another character | yes, the reading is in doubt and not its answer |
 
   *Failed rows.* `TranslationRun` tells of every run that ended whole (`whole`), not only of a new finished record: a rewrite records none, and reopening a chapter recorded earlier heals a row left from before.
 
