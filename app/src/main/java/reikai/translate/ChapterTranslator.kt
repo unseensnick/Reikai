@@ -352,7 +352,12 @@ data class TranslationProgress(val done: Int, val total: Int)
  * One caller of a job: what it may spend ([consent], read live at each paid request, so an engine that starts charging
  * mid-run is refused rather than paid) and whether it still wants the chapter.
  */
-class TranslationCaller(val consent: Consent, val wanted: () -> Boolean) {
+class TranslationCaller(
+    val consent: Consent,
+    /** Waited on before each request, for a caller still finding out whether it wants one ([SpendGate.held]). */
+    val held: suspend () -> Unit = {},
+    val wanted: () -> Boolean,
+) {
     val canTranslate get() = consent != Consent.KeptOnly
 
     /** Whether [engine] may be paid for this caller now: it still wants the chapter, and the engine is free or agreed. */
@@ -581,6 +586,7 @@ class ChapterTranslator(
     // A shared job pays an engine for any caller still wanting it that agreed to that engine
     private fun gateOf(job: Job) = SpendGate(
         { wanted(job) },
+        held = { synchronized(jobs) { job.callers.toList() }.forEach { it.held() } },
         unstored = { synchronized(jobs) { job.consents.toList() }.forEach(Consent::unstored) },
         record = SharedRecord(
             { synchronized(jobs) { job.callers.toList() } },

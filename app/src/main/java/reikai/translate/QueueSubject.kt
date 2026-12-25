@@ -93,10 +93,14 @@ sealed interface QueuePlan {
     /**
      * Translated by [run] with the engines of [roles], whose charging holds an entry nobody asked for, unless
      * [isFinished], recorded translated whole before, when what is kept may still make it so for nothing. [unready] is
-     * why nothing can translate it now, held or failed by it ([skippedState]) under the same exception.
+     * why nothing can translate it now, held or failed by it ([skippedState]) under the same exception. [key] is what
+     * decides its answers ([standingKey]), and [keyNow] the one it would run under if planned again now, null where it
+     * would not run; planning so records nothing and fetches nothing this plan prepared.
      */
     class Run(
         val roles: Set<EngineRole>,
+        val key: String,
+        val keyNow: suspend () -> String?,
         val isFinished: suspend () -> Boolean,
         val unready: TranslationStatus? = null,
         val run: suspend (TranslationCaller) -> ChapterOutcome,
@@ -114,6 +118,13 @@ sealed interface QueuePlan {
      */
     data class Skipped(val status: TranslationStatus) : QueuePlan
 }
+
+/**
+ * What decides the answers a run still has to ask for: [decided], its own key ([RunPlan.key]), and the backup [text] falls
+ * back on, which that key leaves out so runs apart only by it share their parts.
+ */
+fun standingKey(decided: String, text: ChapterJobSpec): String =
+    (listOf(decided) + text.backup?.sentInputs.orEmpty()).joinToString("\u0000")
 
 /** How a chapter's run ended in the queue. */
 sealed interface ChapterOutcome {

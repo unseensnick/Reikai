@@ -26,6 +26,7 @@ import reikai.translate.TranslationStatus
 import reikai.translate.chapterOutcome
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.readFrom
+import reikai.translate.standingKey
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.model.Manga
@@ -50,7 +51,13 @@ class MangaQueueSubject(
 
     override val roles = MangaPageTranslator.ROLES
 
-    override suspend fun plan(entry: QueueEntry): QueuePlan {
+    override suspend fun plan(entry: QueueEntry): QueuePlan =
+        planned(entry) { manga, chapter -> translator.planOrKept(manga, chapter) }
+
+    private suspend fun planned(
+        entry: QueueEntry,
+        by: suspend (Manga, Chapter) -> Pair<MangaPageTranslator.Plan, TranslationStatus?>,
+    ): QueuePlan {
         val row = chapters.getChapterById(entry.chapterId) ?: return QueuePlan.Gone
         val owner = mangas.getMangaById(row.mangaId)
         // A merged series' members share the switch, so a held chapter loads no group on each wake
@@ -61,19 +68,34 @@ class MangaQueueSubject(
         // the copy queued may have left the device while another stays
         val chapter = readFrom(row, row.toPicked()) { chapters.getChapterById(it) } ?: return QueuePlan.Gone
         val manga = if (chapter.mangaId == owner.id) owner else mangas.getMangaById(chapter.mangaId)
-        val (plan, why) = translator.planOrKept(manga, chapter)
+        val (plan, why) = by(manga, chapter)
         return when (plan) {
             is MangaPageTranslator.Plan.Skip -> QueuePlan.Skipped(plan.status)
             is MangaPageTranslator.Plan.Run -> {
                 // Held, not dropped, while the page models are still on their way
                 val models = TranslationStatus.Original(TranslationStatus.Reason.MODELS_MISSING)
                     .takeIf { !translator.modelsReady() }
-                QueuePlan.Run(plan.roles, { deviceRuns.isFinished(plan) }, why ?: models) { caller ->
+                QueuePlan.Run(
+                    plan.roles,
+                    standingKey(plan.runKey, plan.text),
+                    { keyNow(entry) },
+                    { deviceRuns.isFinished(plan) },
+                    why ?: models,
+                ) { caller ->
                     translateDownloaded(plan, chapter, manga, caller)
                 }
             }
         }
     }
+
+    // One no engine can translate now is a Skip here, so it stands no more
+    private suspend fun keyNow(entry: QueueEntry): String? =
+        (
+            planned(entry) { manga, chapter ->
+                translator.plan(manga, chapter, recorded = false) to null
+            } as? QueuePlan.Run
+            )
+            ?.key
 
     override suspend fun translatedAs(picked: List<PickedChapter>): List<PickedChapter> {
         val copies = mangas.getMangaByIds(picked.map { it.seriesId }.distinct()).flatMap { owner ->

@@ -5,7 +5,9 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.runs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -275,6 +277,21 @@ class MangaPageTranslatorTest {
             PageWrite.KEPT
     }
 
+    // The run it is made for goes on drawing until it is told its plan changed
+    @Test
+    fun `a plan made only to see whether a run's stands leaves that run's pages kept`() = runTest {
+        val planned = mutableListOf<String>()
+        val storage = mockk<TranslationStorage>(relaxed = true) {
+            every { planPages(any(), any(), capture(planned), any()) } just runs
+        }
+        val run = planned(true, true, null, "ja", "phone", storage = storage) as MangaPageTranslator.Plan.Run
+
+        val now = planned(true, true, null, "ja", "phone", storage = storage, eraseGrow = 2.0, recorded = false)
+
+        planned shouldBe listOf(run.decision)
+        ((now as MangaPageTranslator.Plan.Run).runKey == run.runKey) shouldBe false
+    }
+
     // A whole-page reader is told the user's own prompt, its placeholders filled, but nothing for the built-in one left
     // as it is, so its questions and every answer kept under them stay the same
     @ParameterizedTest(name = "{0}")
@@ -542,6 +559,7 @@ class MangaPageTranslatorTest {
         manga: Manga = Manga.create().copy(id = 1, source = 2, title = "T"),
         fonts: Triple<String, String, String> = Triple("", "", ""),
         fontsGone: Boolean = false,
+        recorded: Boolean = true,
     ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
             every { global() } returns
@@ -598,7 +616,7 @@ class MangaPageTranslatorTest {
             PaidRequests(),
         )
         val switched = manga.copy(viewerFlags = TranslationSwitch.flagOf(own))
-        return translator.plan(switched, Chapter.create().copy(id = 3, name = "C", url = "/c"), keptOnly)
+        return translator.plan(switched, Chapter.create().copy(id = 3, name = "C", url = "/c"), keptOnly, recorded)
     }
 
     private val vision = mockk<TranslationEngine>(relaxed = true, moreInterfaces = arrayOf(ReadsImages::class)) {

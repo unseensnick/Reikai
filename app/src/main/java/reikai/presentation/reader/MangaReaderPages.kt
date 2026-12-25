@@ -569,7 +569,7 @@ class MangaReaderPages(
             if (onDevice == null) found(plan.chapter)
         }
         val current = { scope.isActive && plans.value[id] === plan }
-        val caller = TranslationCaller(consent, current)
+        val caller = TranslationCaller(consent, wanted = current)
         val parts = Channel<MangaPart>(Channel.UNLIMITED)
         val source = SourceHold { onDevice?.recycle() }
         val release = source.take()

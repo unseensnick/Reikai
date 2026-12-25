@@ -56,7 +56,7 @@ class ChapterNameTranslation(
         // One with nothing to translate is asked of no engine, but one kept before still reads as it was answered
         val settled = nothingToTranslate(name, to) || (tap != null && asked in tap.unanswered)
         val now = if (settled) Consent.KeptOnly else consent
-        val result = translator.translate(spec, TranslationCaller(now, wanted))
+        val result = translator.translate(spec, TranslationCaller(now, wanted = wanted))
         if (result is ChapterTranslationResult.Original && (result.wasAsked || name in result.translations)) {
             tap?.unanswered?.add(asked)
         }

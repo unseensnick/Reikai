@@ -39,11 +39,13 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.RenewedChapter
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
+import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
 import reikai.novel.content.NovelChapterContent
 import reikai.presentation.recents.EmittingPreferenceStore
@@ -120,7 +122,7 @@ class TranslationActionsTest {
     private val prepared = mockk<PreparedChapters> {
         coEvery { of(any()) } answers {
             planned += firstArg<NovelChapter>().id
-            NovelChapterContent("<p>가</p>", isPlainText = false)
+            NovelChapterContent("<p>가나</p>", isPlainText = false)
         }
     }
     private val groupChapters = mockk<GetNextNovelChapter> {
@@ -190,10 +192,11 @@ class TranslationActionsTest {
 
     private lateinit var runs: TranslationRun
 
+    private val glossary = FakeGlossaryRepository()
+
     // The settings it watches bind to IO as it is built, and read there they would race what a test sets
     private val service = try {
         mockIoDispatcher(StandardTestDispatcher(scope.testScheduler))
-        val glossary = FakeGlossaryRepository()
         val settings = FakeEntryTranslationSettings()
         val seriesSettings = SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions)
         val translator = ChapterTranslator(scope, storage, glossary, EchoedAnswers { null }, PaidRequests())
@@ -314,7 +317,7 @@ class TranslationActionsTest {
 
     private data class Queued(val series: EntryId, val chapterId: Long, val sourceOrder: Long, val agreed: Payees?)
 
-    private fun planning() = TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true))
+    private fun planning() = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true))
 
     private fun actions() = TranslationActions(queue, service, planning(), preferences, listOf(novels, manga))
 
@@ -764,11 +767,68 @@ class TranslationActionsTest {
         verb.reach(this@TranslationActionsTest, type, merge) shouldBe reaches
     }
 
+    // Whether a running chapter goes on or starts over, over the plan its type makes; its text is not prepared twice
+    @ParameterizedTest(name = "{0} leaves it running {1}")
+    @CsvSource(
+        "another prompt, true",
+        "its prompt, false",
+        "its prompt on an engine that reads none, true",
+        "Translate novels, true",
+        "its own switch, false",
+        "the chunk size, true",
+        "the engine, false",
+        "the backup, false",
+        "a name it holds, false",
+        "a name it does not hold, true",
+        "a learned name, true",
+    )
+    fun `a running novel chapter's plan stands unless a change decides its answers`(
+        change: String,
+        stands: Boolean,
+    ) = scope.runTest {
+        engine = engine("Claude", charges = true)
+        every { engine!!.takesPrompt } returns (change != "its prompt on an engine that reads none")
+        backup = engine("Backup", charges = true)
+        novelRows[3] = novelSibling.copy(viewerFlags = NovelTranslation.flagOf(true))
+        val plan = novels.plan(QueueEntry(1, 2, 40, 1)) as QueuePlan.Run
+        fun editPrompt(id: String) = preferences.prompts().run {
+            set(get().map { if (it.id == id) it.copy(text = it.text + " Be terse.") else it })
+        }
+        suspend fun name(source: String, learned: Boolean = false) =
+            GlossaryTerm(source, "Name", learned = learned).let {
+                if (learned) {
+                    glossary.learn(StoredType.NOVELS, 3, listOf(it))
+                } else {
+                    glossary.put(StoredType.NOVELS, 3, it)
+                }
+            }
+
+        when (change) {
+            "another prompt" -> editPrompt(TranslationPrompt.FIX)
+            "Translate novels" -> preferences.translateNovels().set(!preferences.translateNovels().get())
+            "its own switch" -> novelRows[3] = novelSibling.copy(viewerFlags = NovelTranslation.flagOf(false))
+            "the chunk size" -> preferences.chunkSize().set(3)
+            "the engine" -> engine = engine("Gemini", charges = true)
+            "the backup" -> backup = null
+            "a name it holds" -> name("가나")
+            "a name it does not hold" -> name("다라")
+            "a learned name" -> name("가나", learned = true)
+            else -> editPrompt(TranslationPrompt.TRANSLATE)
+        }
+
+        (plan.keyNow() == plan.key) shouldBe stands
+        planned shouldBe listOf(41L)
+    }
+
     // Manga only: a novel chapter is its text, which a source that gives none fails to load
     @Test
     fun `a manga chapter that opens with no pages fails for that rather than counting as translated`() = runTest {
         coEvery { pageTranslator.plan(any(), any()) } returns
-            mockk<MangaPageTranslator.Plan.Run> { every { roles } returns emptySet() }
+            mockk<MangaPageTranslator.Plan.Run> {
+                every { roles } returns emptySet()
+                every { runKey } returns "plan"
+                every { text } returns mockk { every { backup } returns null }
+            }
         every { pageTranslator.modelsReady() } returns true
         val plan = manga.plan(QueueEntry(1, 2, 40, 1, StoredType.MANGA)) as QueuePlan.Run
 

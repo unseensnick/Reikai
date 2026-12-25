@@ -15,6 +15,7 @@ import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.ownersOf
 import reikai.domain.translate.TranslationPreferences
+import reikai.novel.content.NovelChapterContent
 import reikai.novel.download.NovelDownloadCache
 import reikai.translate.engine.EngineRole
 
@@ -37,7 +38,10 @@ class NovelQueueSubject(
 
     override val roles = EngineRole.TEXT_WITH_BACKUP
 
-    override suspend fun plan(entry: QueueEntry): QueuePlan {
+    override suspend fun plan(entry: QueueEntry): QueuePlan = plan(entry, ready = null)
+
+    // [ready] the chapter a run already prepared, with its text, which is not read again to see whether its plan stands
+    private suspend fun plan(entry: QueueEntry, ready: Pair<Long, NovelChapterContent>?): QueuePlan {
         val row = chapters.getById(entry.chapterId) ?: return QueuePlan.Gone
         // Before its text is prepared, which may fetch it from its source
         val owner = novels.getById(row.novelId) ?: return QueuePlan.Gone
@@ -51,9 +55,12 @@ class NovelQueueSubject(
         if (!service.hasEngine && service.unfinished(listOf(translatedChapter(novel, chapter))).isNotEmpty()) {
             return QueuePlan.Skipped(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
         }
-        return when (val planned = service.plan(chapter, prepared.of(chapter))) {
+        val content = ready?.takeIf { it.first == chapter.id }?.second ?: prepared.of(chapter)
+        return when (val planned = service.plan(chapter, content)) {
             is ChapterTranslationService.Planned.Job -> QueuePlan.Run(
                 roles,
+                standingKey(planned.subject.plan.key, planned.spec),
+                { (plan(entry, chapter.id to content) as? QueuePlan.Run)?.takeIf { it.unready == null }?.key },
                 { service.isFinished(planned) },
                 planned.unready,
             ) { caller ->

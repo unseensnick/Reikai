@@ -137,6 +137,17 @@ class TranslationQueueTest {
         /** Whether each chapter is recorded translated whole. */
         var finished = false
 
+        /** How many times a chapter was run, whichever its type. */
+        var runs = 0
+
+        /** Awaited as a running chapter's plan is made again. */
+        var planningAgain: CompletableDeferred<Unit>? = null
+
+        private suspend fun keyNow(key: () -> String): String {
+            planningAgain?.await()
+            return key()
+        }
+
         /** Why nothing can translate a chapter now. */
         var unready: TranslationStatus? = null
 
@@ -147,11 +158,17 @@ class TranslationQueueTest {
                 gone -> QueuePlan.Gone
                 waiting || entry.chapterId in heldFor -> QueuePlan.Held(HoldReason.MODELS)
                 skippedAs != null -> QueuePlan.Skipped(skippedAs!!)
-                type == StoredType.MANGA -> QueuePlan.Run(roles, { finished }, unready, pages)
+                type == StoredType.MANGA ->
+                    QueuePlan.Run(roles, "pages in $target", { keyNow { "pages in $target" } }, { finished }, unready) {
+                        runs++
+                        pages(it)
+                    }
                 else -> {
                     val spec = specFor(entry).stamped(counted.storage.planStamp())
                     planning?.await()
-                    QueuePlan.Run(roles, { finished }, unready) { caller ->
+                    val key = { standingKey(specFor(entry).jobKey, specFor(entry)) }
+                    QueuePlan.Run(roles, key(), { keyNow(key) }, { finished }, unready) { caller ->
+                        runs++
                         chapterOutcome(listOf(translator.translate(spec, caller).toPart()), 1, caller.wanted())
                     }
                 }
@@ -1128,6 +1145,81 @@ class TranslationQueueTest {
         queue.run()
 
         engine.requests.size shouldBe 3
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a setting that decides none of a running chapter's answers leaves it running`(type: StoredType) = runTest {
+        val queue = queue()
+        specs.pages = { caller ->
+            specs.version++
+            caller.held()
+            if (caller.wanted()) ChapterOutcome.Done else ChapterOutcome.Stopped
+        }
+        engine.onRequest = { specs.version++ }
+        queue.enqueue(EntryId.of(type, 1), listOf(10L to 1L))
+
+        queue.run()
+
+        specs.runs shouldBe 1
+        queue.doneInRun.value shouldBe 1
+    }
+
+    // Asked under the old key, a line would be paid for again under the new one
+    @Test
+    fun `nothing is sent for a running chapter while a change of settings is checked`() = runTest {
+        specs.planningAgain = CompletableDeferred()
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        engine.onRequest = {
+            if (it == 1) {
+                specs.target = "de"
+                specs.version++
+            }
+        }
+        val run = launch { queue.run() }
+        runCurrent()
+        val sentMeanwhile = engine.requests.size
+
+        specs.planningAgain?.complete(Unit)
+        run.join()
+
+        sentMeanwhile shouldBe 1
+        engine.requests.size shouldBe 3
+    }
+
+    // The engine that failed is no longer the one asked
+    @Test
+    fun `a chapter whose request fails as its engine is changed is planned again under the new one`() = runTest {
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        engine.onRequest = {
+            engine.fail = it == 1
+            if (it == 1) {
+                specs.target = "de"
+                specs.version++
+            }
+        }
+
+        queue.run()
+
+        queue.failed.value shouldBe emptyList()
+        queue.doneInRun.value shouldBe 1
+    }
+
+    @Test
+    fun `switching translation off mid-chapter holds the chapter before its next request`() = runTest {
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        engine.onRequest = {
+            specs.on = false
+            specs.version++
+        }
+
+        queue.run()
+
+        engine.requests.size shouldBe 1
+        queue.queued.value.map { it.state } shouldBe listOf(QueueState.Held(HoldReason.OFF))
     }
 
     @Test

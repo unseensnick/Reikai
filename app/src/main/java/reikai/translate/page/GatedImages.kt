@@ -59,7 +59,7 @@ internal class GatedImages(
         // The reply its tap paid for before is read as it was then, so a page ends the same however often it is run
         return answers.of(jpeg, prompt, read, spent = { key -> charging?.let { gate.refusal(it, key) } }) { key ->
             // Agreed to still, or no tap would be left to say what it had paid for
-            charging?.let(gate::check)
+            charging?.let { gate.check(it) }
             try {
                 withContext(gate) { engine.askAboutImage(jpeg, prompt) }
                     .also { if (read(it) == null) unusable(key, Unusable(reply = it)) }

@@ -390,13 +390,14 @@ class UnfinishedPageTest {
             mayPay -> Consent.Agreed(tap) { payees }
             else -> Consent.KeptOnly
         }
-        val caller = TranslationCaller(consent, wanted)
+        val caller = TranslationCaller(consent, wanted = wanted)
         if (joined != null) {
             onAsk = {
                 if (this@UnfinishedPageTest.asked.last() == joinsAt) {
                     onAsk = {}
                     joining()
-                    val second = if (retries) TranslationCaller(Consent.Agreed(Tap()) { payees }, wanted) else caller
+                    val second =
+                        if (retries) TranslationCaller(Consent.Agreed(Tap()) { payees }, wanted = wanted) else caller
                     launch { val _ = runs.run(subject(joined, joined), second) }
                     // Virtual time moves on only once the second run waits on the first one's page
                     delay(1)
@@ -1546,7 +1547,7 @@ class UnfinishedPageTest {
                 val id = firstArg<QueueEntry>().chapterId
                 val nth = (id - chapter.chapterId).toInt()
                 val plan = planned(if (nth == 0) chapter else chapter.copy(chapterId = id, chapterUrl = "/c$nth"))
-                QueuePlan.Run(setOf(EngineRole.TEXT), { false }) { caller ->
+                QueuePlan.Run(setOf(EngineRole.TEXT), "plan", { "plan" }, { false }) { caller ->
                     val parts =
                         List(pages) {
                             MangaPart(it, "page", "k$it", "r$it", WIDTH, HEIGHT) { imageOf(it + nth * pages) }
