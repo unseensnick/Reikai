@@ -17,13 +17,25 @@ value class Payees(val joined: String)
  * for the text answers an engine cuts off at its cap, its stop. One such answer costs a whole cap and ends only what
  * asked it, as one odd page must not keep the pages after it from being asked; two with no text answered whole between
  * them are a model that runs away on whatever it is sent ([CutOffs]). Never saved, so all of it is lost as the app is
- * killed. [onUnstored] is told once it is [unstored], whoever ran the chapter under it, and [among] counts its cut-off
- * answers with those of the taps beside it (the queue's), telling which tap gave the one that stopped an engine there.
+ * killed. [onEnding] is told once each way it ends, and [among] counts its cut-off answers with those of the taps
+ * beside it (the queue's, a [SeriesTap]'s).
  */
 class Tap(
     private val among: CutOffs? = null,
-    private val onUnstored: () -> Unit = {},
+    private val onEnding: (Ending) -> Unit = {},
 ) : TapRecord {
+    /** Why a tap pays for no more. */
+    enum class Ending {
+        /** [unstored]. */
+        UNSTORED,
+
+        /** [close]d. */
+        CLOSED,
+
+        /** An engine it agreed to pay refused its key, as it would for every chapter. */
+        KEY_REFUSED,
+    }
+
     override val taps get() = setOf(this)
 
     /** The name jobs no engine answered, by their chapter's place and their keys, one that is free included. */
@@ -60,7 +72,11 @@ class Tap(
      */
     fun close(place: String, error: TranslationResult.ErrorCode?) {
         closed[place] = Unusable(error?.let { TranslationResult.Error("Answered to no use before", it) })
+        onEnding(Ending.CLOSED)
     }
+
+    /** An engine it agreed to pay refused its key. */
+    fun keyRefused() = onEnding(Ending.KEY_REFUSED)
 
     /**
      * Whether an answer paid for under it could be kept nowhere, as the phone is full: its chapter run again would pay
@@ -71,7 +87,7 @@ class Tap(
         set(value) {
             val first = value && !field
             field = value
-            if (first) onUnstored()
+            if (first) onEnding(Ending.UNSTORED)
         }
 
     private companion object {

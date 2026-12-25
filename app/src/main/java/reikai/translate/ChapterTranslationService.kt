@@ -343,6 +343,12 @@ class ChapterTranslationService(
     /** Those of [chapters] not translated whole into the reading language ([TranslationStorage.unfinished]). */
     suspend fun unfinished(chapters: List<TranslatedChapter>) = storage.unfinished(chapters, targetLanguage())
 
+    override suspend fun reached(asked: AskedChapters, chapter: NovelChapter, status: TranslationStatus): Boolean {
+        if (!status.waitsForTranslate) return false
+        val located = translatedChapter(novels.getById(chapter.novelId) ?: return false, chapter)
+        return asked.reached(located) { unfinished(listOf(located)).isEmpty() }
+    }
+
     /** Whether [plan]'s chapter is recorded translated whole. */
     suspend fun isFinished(plan: Planned.Job) = storage.isFinished(plan.spec)
 

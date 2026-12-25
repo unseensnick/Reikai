@@ -26,10 +26,46 @@ class AskedChapters(
         agreed?.let { taps.ask(ChapterKey(type, chapterId), it) }
     }
 
+    /**
+     * One tap on [chapter] that counts for [more] chapters of [series] after it too, each as a reader reaches it
+     * ([reached]). It writes a file, so it is made off the main thread, as [reached] is.
+     */
+    fun askAhead(chapter: TranslatedChapter, series: Set<String>, agreed: Payees, more: Int) =
+        taps.askAhead(chapter, series, agreed, more)
+
+    /** Whether a tap on its series may count for [chapterId], for a reader to ask [reached] once it is read. */
+    fun mayReach(chapterId: Long) = taps.mayCount(ChapterKey(type, chapterId))
+
+    /**
+     * Whether a tap made before on its series counts for [chapter], which a reader came to and found waiting for
+     * Translate: it is then asked for as by a tap of its own. One recorded translated whole ([isFinished]) is never
+     * counted, whatever it lacks now.
+     */
+    suspend fun reached(chapter: TranslatedChapter, isFinished: suspend () -> Boolean): Boolean {
+        restore()
+        return mayReach(chapter.chapterId) && !isFinished() && taps.count(chapter, payees())
+    }
+
+    /** Reads the taps saved for chapters to come, and ends those on engines other than the ones that charge now. */
+    fun restore() {
+        val now = payees()
+        // Off, nothing is asked at all, which is no other engine
+        if (now != ChapterTranslationService.PAYEES_WHILE_OFF) taps.restore(type, now)
+    }
+
+    /** How many more chapters of [series] a tap counts for. */
+    fun left(series: String) = taps.left(type, series)
+
+    /** Ends the tap that counts for chapters of [series] to come. */
+    fun stop(series: String) = taps.stop(type, series)
+
     /** Takes back a reader's own tap on [chapterId], whose translation it paid for is gone; only another pays anew. */
     fun withdraw(chapterId: Long) {
         taps.withdraw(ChapterKey(type, chapterId))
     }
+
+    /** Ends what a tap made for chapters to come pays of [chapterId] ([TranslationTaps.endAhead]). */
+    fun endAhead(chapterId: Long) = taps.endAhead(ChapterKey(type, chapterId))
 
     /** Whether [chapterId] may be sent to the engine: always while nothing charges, else only to the one agreed to. */
     fun mayTranslate(chapterId: Long, needed: Payees?) =

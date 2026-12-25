@@ -143,6 +143,7 @@ import reikai.presentation.reader.NovelReaderViewModel
 import reikai.presentation.reader.PageColorAdjust
 import reikai.presentation.reader.ReaderBottomButtonsDialog
 import reikai.presentation.reader.ReaderChapterListDialog
+import reikai.presentation.reader.ReaderChaptersLeft
 import reikai.presentation.reader.ReaderDialog
 import reikai.presentation.reader.ReaderEngine
 import reikai.presentation.reader.ReaderLoadingDialog
@@ -170,6 +171,7 @@ import reikai.presentation.reader.openView
 import reikai.presentation.reader.pageColorAdjust
 import reikai.presentation.reader.putEntryId
 import reikai.presentation.reader.readEntryId
+import reikai.presentation.reader.rememberTranslateAsk
 import reikai.presentation.reader.requestedView
 import reikai.presentation.reader.setAsCoverMessage
 import reikai.presentation.reader.settings.ReaderSettingsPages
@@ -1291,9 +1293,11 @@ class ReaderActivity : BaseActivity() {
                             onShowOriginal = { translation.setOwn(false) },
                             onTranslate = { translation.setOwn(true) },
                             onRetry = translation::retry,
+                            onAsk = rememberTranslateAsk(translation),
                             improveEnglish = improve,
                             onImproveEnglish = translation::setImproveEnglish,
                         )
+                        ReaderChaptersLeft(translation)
                         pages?.let { ReaderTranslationStrip(it, labelled = true) }
                     }
                 }

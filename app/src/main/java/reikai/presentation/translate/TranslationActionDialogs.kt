@@ -2,8 +2,13 @@ package reikai.presentation.translate
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -11,12 +16,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.StringResource
 import reikai.translate.Billing
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
+import tachiyomi.presentation.core.components.RadioItem
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -48,6 +56,54 @@ fun TranslateAskDialog(
 }
 
 /**
+ * Asked before a reader translates its chapter on an engine that bills ([billing]): the tap counts for that chapter,
+ * which is picked each time, or for some after it too, given to [onConfirm].
+ */
+@Composable
+fun TranslateAheadDialog(billing: Billing, onConfirm: (more: Int) -> Unit, onDismissRequest: () -> Unit) {
+    var picked by rememberSaveable { mutableStateOf<Int?>(0) }
+    var typed by rememberSaveable { mutableStateOf("") }
+    val more = picked ?: typed.toIntOrNull()?.takeIf { it > 0 }
+    AskDialog(
+        title = pluralStringResource(MR.plurals.translation_ask_title, 1 + (more ?: 0), 1 + (more ?: 0)),
+        confirm = MR.strings.translation_translate,
+        onConfirm = { more?.let(onConfirm) },
+        onDismissRequest,
+        canConfirm = more != null,
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            PaidNotice(billing)
+            AHEAD.forEach { count ->
+                val label = if (count == 0) {
+                    stringResource(MR.strings.improve_this_chapter)
+                } else {
+                    pluralStringResource(MR.plurals.translation_ask_next, count, count)
+                }
+                RadioItem(label, selected = picked == count, onClick = { picked = count })
+            }
+            RadioItem(
+                stringResource(MR.strings.translation_ask_number),
+                selected = picked == null,
+                onClick = { picked = null },
+            )
+            if (picked == null) {
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { text -> typed = text.filter(Char::isDigit).take(AHEAD_DIGITS) },
+                    label = { Text(stringResource(MR.strings.translation_ask_number_label)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+private val AHEAD = listOf(0, 5, 10, 25)
+private const val AHEAD_DIGITS = 3
+
+/**
  * Asked before [count] chapters are exported translated on an engine that bills ([billing]), answered as
  * [TranslateAskDialog] is. Not asked where each is translated whole, as what is kept is exported whoever translated it.
  */
@@ -67,13 +123,14 @@ private fun AskDialog(
     confirm: StringResource,
     onConfirm: () -> Unit,
     onDismissRequest: () -> Unit,
+    canConfirm: Boolean = true,
     text: @Composable () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
         title = { Text(title) },
         text = text,
-        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(confirm)) } },
+        confirmButton = { TextButton(onClick = onConfirm, enabled = canConfirm) { Text(stringResource(confirm)) } },
         dismissButton = { TextButton(onClick = onDismissRequest) { Text(stringResource(MR.strings.action_cancel)) } },
     )
 }

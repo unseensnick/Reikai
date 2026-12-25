@@ -1,5 +1,6 @@
 package reikai.translate
 
+import reikai.domain.library.StoredType
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -8,9 +9,9 @@ import java.util.concurrent.atomic.AtomicLong
  * whoever ran it, or its translation was deleted, by Clear translations or a chapter's Delete translation. Both are on
  * one clock and compared rather than announced, so a tap made while a delete runs is never taken for one made before
  * it. Translate again ends none. Kept while the app runs and never saved, so a chapter left halfway carries on in the
- * next reader that opens it.
+ * next reader that opens it. One tap can count for chapters to come too, which is saved ([SeriesTaps]).
  */
-class TranslationTaps {
+class TranslationTaps(private val series: SeriesTaps = SeriesTaps(SeriesTapStore.Unsaved)) {
     private val clock = AtomicLong()
 
     @Volatile private var allOver = 0L
@@ -25,12 +26,14 @@ class TranslationTaps {
     /** Every tap so far is over, the queue's included. */
     fun allOver() {
         allOver = clock.incrementAndGet()
+        series.clear()
     }
 
     /** Every tap so far on one of [chapters] is over. */
     fun over(chapters: Collection<ChapterKey>) {
         val at = clock.incrementAndGet()
         chapters.forEach { over[it] = at }
+        chapters.groupBy({ it.type }, { it.chapterId }).forEach(series::over)
     }
 
     /** Whether what was agreed to for [chapter] by [moment] ([now]) is over. */
@@ -40,10 +43,42 @@ class TranslationTaps {
         asked[chapter] = TapAsk(payees) to now()
     }
 
+    /** One tap on [chapter] that counts for [more] of [series] after it as well ([SeriesTaps.agree]). */
+    fun askAhead(chapter: TranslatedChapter, series: Set<String>, payees: Payees, more: Int) {
+        val tap = this.series.agree(chapter, series, payees, more) ?: Tap()
+        asked[chapter.key] = TapAsk(payees, tap) to now()
+    }
+
+    /** Whether an earlier tap may count for [chapter] ([SeriesTaps.mayTake]). */
+    fun mayCount(chapter: ChapterKey) = series.mayTake(chapter.type, chapter.chapterId)
+
+    /**
+     * Whether an earlier tap on its series counts for [chapter], which it is then asked under ([SeriesTaps.take]). One
+     * already asked under a tap that stands was sent all that tap pays for, so none is spent on it again.
+     */
+    fun count(chapter: TranslatedChapter, payees: Payees?): Boolean {
+        if (payees == null || standing(chapter.key)?.payees == payees) return false
+        val tap = series.take(chapter, payees) ?: return false
+        asked[chapter.key] = TapAsk(payees, tap) to now()
+        return true
+    }
+
+    /** Reads the taps saved for chapters to come, ending those of [type] that agreed to others than [payees]. */
+    fun restore(type: StoredType, payees: Payees?) = series.endOthers(type, payees)
+
+    /** How many more chapters of [series] a tap counts for. */
+    fun left(type: StoredType, series: String) = this.series.left(type, series)
+
+    /** Ends the tap that counts for chapters of [series] to come. */
+    fun stop(type: StoredType, series: String) = this.series.stop(type, series)
+
     /** Takes back the tap on [chapter], for want of what it paid for; only another pays anew. */
     fun withdraw(chapter: ChapterKey) {
         asked -= chapter
     }
+
+    /** What a tap made for chapters to come paid for of [chapter] is gone, so it gives it no other; off the main thread. */
+    fun endAhead(chapter: ChapterKey) = series.over(chapter.type, setOf(chapter.chapterId))
 
     /** The tap on [chapter], null once it is over. */
     fun standing(

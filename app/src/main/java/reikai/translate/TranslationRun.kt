@@ -451,6 +451,7 @@ class TranslationRun(
         }
         val ended = order.associateWith(results::getValue)
         val whole = order.size == subject.partCount && ended.values.all { it is PartResult.Whole }
+        if (ended.values.any { it.error in KEY_REFUSED }) caller.consent.record.taps.forEach(Tap::keyRefused)
         // A chapter in the reading language (a rewrite, a cleaned scanlation) records nothing finished, but made whole it
         // ends a Translate again mark all the same, or its earlier paid rewrites would be asked again
         if (whole && plan.inReadingLanguage && session.endRenewal(chapter, plan.text.to, plan.text.stamp)) {
@@ -783,5 +784,6 @@ class TranslationRun(
             // Read again, a later part would be paid for with nowhere to keep it
             ErrorCode.STORAGE_FAILED,
         )
+        private val KEY_REFUSED = setOf(ErrorCode.API_KEY_INVALID, ErrorCode.API_KEY_MISSING)
     }
 }

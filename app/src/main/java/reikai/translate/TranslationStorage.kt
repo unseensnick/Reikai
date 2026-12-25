@@ -32,12 +32,11 @@ class TranslationStorage(
     private val cache: TranslationCacheRepository,
     private val files: TranslationFiles,
     private val pending: PendingCarries,
+    /** What was deleted or translated whole and when, by which a reader's earlier taps end. */
+    val taps: TranslationTaps = TranslationTaps(),
 ) {
 
     @Volatile private var generation = 0
-
-    /** What was deleted and when, by which a reader's earlier taps end. */
-    val taps = TranslationTaps()
 
     // Every write and every read of what a forget deletes, so a forget is never seen half done
     private val writing = Mutex()

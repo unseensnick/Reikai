@@ -39,6 +39,7 @@ import reikai.translate.ModelsState
 import reikai.translate.PartResult
 import reikai.translate.Replan
 import reikai.translate.SourceHold
+import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationCaller
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationProgress
@@ -114,6 +115,8 @@ class MangaReaderPages(
     replans: Flow<Replan>,
     /** Which chapters may be paid for: this reader's own taps, and those a tap queued ([AskedChapters]). */
     private val asked: AskedChapters,
+    /** Whether a chapter is recorded translated whole, which no tap made for chapters to come is counted down for. */
+    private val isFinished: suspend (TranslatedChapter) -> Boolean,
     /** A chapter's pages on the device, read again from a loader of the run's own. */
     private val devicePages: DevicePages,
     /** Whether the high quality renderer draws the pages, the only one that shows a translated page. */
@@ -127,6 +130,14 @@ class MangaReaderPages(
     // Chapters an engine that charges would read, shown with their kept pages only until Translate is tapped
     private val unasked = MutableStateFlow<Set<Long>>(emptySet())
     private val failures = MutableStateFlow<Map<Long, TranslationStatus>>(emptyMap())
+
+    // Those of [unasked] found short of translated, which a tap made for chapters to come may count for ([reach]): the
+    // chapter open, and the one after it where its pages are on the device
+    private val waiting = ConcurrentHashMap<Long, TranslatedChapter>()
+
+    @Volatile private var open: Long? = null
+
+    @Volatile private var next: Long? = null
 
     // Each chapter's plan as watched, and of those served only their kept pages, the ones showing why: until a kept page
     // is drawn, and again once a page turns out not kept or cannot be read
@@ -152,16 +163,26 @@ class MangaReaderPages(
 
     init {
         // The page models moving on arrive here too, a failed download included, so none waits on one that is over
-        scope.launch { replans.collect(::replan) }
+        scope.launch {
+            replans.collect { change ->
+                // A tap for chapters to come ends as soon as another engine is picked, though none is read meanwhile
+                if (change is Replan.All || change is Replan.Readiness) withContext(io) { asked.restore() }
+                replan(change)
+            }
+        }
+        scope.launch(io) { asked.restore() }
         scope.launch { asked.queuedAsks.collect(::rerunIfShort) }
     }
 
     /**
      * The chapters on hand now: one not yet followed is planned under [mangaOf] it, its own member of a merged series,
-     * as the background queue plans it, and its pages watched once loaded.
+     * as the background queue plans it, and its pages watched once loaded. The first is the one open, and [after] the one
+     * read next.
      */
-    fun follow(chapters: List<ReaderChapter>, mangaOf: (ReaderChapter) -> Manga) {
+    fun follow(chapters: List<ReaderChapter>, after: ReaderChapter? = null, mangaOf: (ReaderChapter) -> Manga) {
         val ids = chapters.map { it.chapter.id }.toSet()
+        open = chapters.firstOrNull()?.chapter?.id
+        next = after?.chapter?.id
         // A chapter out of reach is let go: its run stops at its next paid call, and its translations are dropped
         watching.keys.filter { it !in ids }.forEach { forget(it, Pages.DROP) }
         for (chapter in chapters) {
@@ -170,6 +191,20 @@ class MangaReaderPages(
             val manga = mangaOf(chapter)
             followed[id] = chapter to manga
             watching[id] = scope.launch { watch(manga, chapter) }
+        }
+        listOfNotNull(open, next).forEach(::reach)
+    }
+
+    // [id], waiting for Translate, asked for where a tap made before on its series counts for it: once it is open, or the
+    // next one with its pages on the device
+    private fun reach(id: Long) {
+        val chapter = waiting[id] ?: return
+        val onDevice = followed[id]?.first?.pageLoader?.isLocal == true
+        if (id != open && (id != next || !onDevice)) return
+        scope.launch {
+            val counted = withContext(io) { asked.reached(chapter) { isFinished(chapter) } }
+            val (held, manga) = followed[id] ?: return@launch
+            if (counted) rerun(id, held, manga, Pages.KEEP)
         }
     }
 
@@ -181,6 +216,7 @@ class MangaReaderPages(
         followed.clear()
         plans.value = emptyMap()
         unasked.value = emptySet()
+        waiting.clear()
         failures.value = emptyMap()
         answeredBy.value = emptyMap()
         planneds.clear()
@@ -237,6 +273,8 @@ class MangaReaderPages(
     // pay for the page again; a run still out first finishes the pages that tap agreed to
     private fun spent(chapterId: Long) {
         asked.withdraw(chapterId)
+        // Though the reader closes, or the chapter would be given a tap again as one counted before
+        val _ = appScope.launch(io) { asked.endAhead(chapterId) }
         unasked.update { it + chapterId }
     }
 
@@ -294,8 +332,14 @@ class MangaReaderPages(
      * [chapterId] translated on a tap, though its engine charges: planned and read again by the next [follow], and
      * every other chapter left as it was.
      */
-    fun ask(chapterId: Long) = synchronized(images) {
+    fun ask(chapterId: Long) {
         asked.ask(chapterId)
+        again(chapterId)
+    }
+
+    /** [chapterId], just asked for, planned and read again by the next [follow]. */
+    fun again(chapterId: Long) = synchronized(images) {
+        waiting -= chapterId
         unasked.update { it - chapterId }
         planneds -= chapterId
         missing -= chapterId
@@ -336,6 +380,7 @@ class MangaReaderPages(
         followed -= id
         plans.update { it - id }
         unasked.update { it - id }
+        waiting -= id
         failures.update { it - id }
         answeredBy.update { it - id }
         planneds -= id
@@ -507,7 +552,11 @@ class MangaReaderPages(
             }
         }
         fun drawn(index: Int, bytes: ByteArray) = show(index, bytes, keptBy = plan)
-        if (!mayPay && servesKept == null) unasked.update { it + id }
+        if (!mayPay && servesKept == null) {
+            unasked.update { it + id }
+            // Read online its pages come only as they are turned to, so it is found short as it is opened
+            if (onDevice == null) found(plan.chapter)
+        }
         val current = { scope.isActive && plans.value[id] === plan }
         val caller = TranslationCaller(consent, current)
         val parts = Channel<MangaPart>(Channel.UNLIMITED)
@@ -663,9 +712,11 @@ class MangaReaderPages(
         }
         // Ends as the queue would end it: a page left partly blank or failed shows Retry, a failure seen live stands
         val status = TranslationPlanning.statusOf(result, plan.shownFrom, plan.to, plan.mode == PageMode.OVERLAID)
+        val unread = TranslationPlanning.isFolderUnreadable(status)
+        if (!mayPay && !unread && result !is ChapterTranslationResult.Translated && current()) found(plan.chapter)
         // Asked of no engine, a page that failed leaves the chapter waiting for Translate
-        val failedUnasked = !mayPay && status is TranslationStatus.Original &&
-            status.reason == TranslationStatus.Reason.ENGINE_FAILED && !TranslationPlanning.isFolderUnreadable(status)
+        val failedUnasked = !mayPay && !unread && status is TranslationStatus.Original &&
+            status.reason == TranslationStatus.Reason.ENGINE_FAILED
         if (status is TranslationStatus.Original && status.reason in SHOWN_FAILED && !failedUnasked && current()) {
             // Retry pays for a page cut off again, so a later page's fault does not stand in its place
             val paidCutOff = plan.payees != null && status.error == ErrorCode.CUT_OFF
@@ -677,6 +728,12 @@ class MangaReaderPages(
                 }
             }
         }
+    }
+
+    // Short of translated and waiting for Translate
+    private fun found(chapter: TranslatedChapter) {
+        waiting[chapter.chapterId] = chapter
+        reach(chapter.chapterId)
     }
 
     private fun failure(code: ErrorCode?) =

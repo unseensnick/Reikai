@@ -55,6 +55,7 @@ import reikai.domain.translate.ImproveEnglish
 import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.components.UndatedChapterDate
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.Payees
 import reikai.translate.TranslationProgress
 import reikai.translate.TranslationStatus
 import reikai.util.mockIoDispatcher
@@ -342,6 +343,10 @@ class ReaderEngineTest {
         override val own = flowOf<Boolean?>(null)
         override fun setOwn(on: Boolean?) = Unit
         override fun retry() = Unit
+        override suspend fun billing() = null
+        override fun translateAhead(agreed: Payees, more: Int) = Unit
+        override val chaptersLeft = flowOf(0)
+        override fun stopChaptersLeft() = Unit
         override fun progress(chapterId: Long) = flowOf(progress(chapterId))
         override val progressMode = mode
         override val bilingual = flowOf(false)

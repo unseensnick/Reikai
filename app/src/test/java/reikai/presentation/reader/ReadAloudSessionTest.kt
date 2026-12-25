@@ -13,6 +13,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -28,6 +29,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.tts.TtsPauseReason
 import reikai.domain.novel.tts.TtsPlayback
@@ -950,6 +952,25 @@ class ReadAloudSessionTest {
 
         translation.consents.filter { it.first == next }.map { it.second != Consent.KeptOnly } shouldBe listOf(queued)
     }
+
+    @Test
+    fun `read aloud translates the chapters a tap on their series counts for as it comes to them`() =
+        sessionTest { harness ->
+            val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+            harness.translation = translation
+            val paragraphs = (1..6).map { "Line $it" }
+            val reading = reading(harness, paragraphs = paragraphs)
+            closeReader(harness, reading)
+            val first = translation.series.chapter(reading.chapters[0].id, "Chapter", "/c")
+            harness.translationTaps.askAhead(first, setOf(translation.series.address), translation.payees!!, more = 1)
+
+            repeat(paragraphs.size - 1) { finishParagraph(harness) }
+            harness.engines.last().finishLast(true)
+            advanceTimeBy(1.minutes)
+
+            val left = harness.translationTaps.left(StoredType.NOVELS, translation.series.address).first()
+            Triple(harness.notification.last?.asking, translation.engine.requests, left) shouldBe Triple(null, 3, 0)
+        }
 
     // Fetched as its original while the chapter before was spoken, then the tap: its text is read again, not asked about
     @Test

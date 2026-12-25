@@ -1358,6 +1358,24 @@ class TranslationRunTest {
         (again to engine.requests.size) shouldBe (reopened to tapped)
     }
 
+    @ParameterizedTest(name = "{0}: {1} left")
+    @CsvSource("API_KEY_INVALID, 0", "API_KEY_MISSING, 0", "RATE_LIMITED, 2", "NETWORK_ERROR, 2")
+    fun `a refused key ends a tap for chapters to come, and what may pass does not`(
+        error: ErrorCode,
+        left: Int,
+    ) = runTest {
+        engine.chargesPerUse = true
+        val payees = Payees(Spending.payee(engine))
+        val series = chapter.owner.address
+        storage.taps.askAhead(chapter, setOf(series), payees, more = 2)
+        val caller = TranslationCaller(askedChapters().consent(chapter.chapterId, payees)) { true }
+
+        val _ = runs()
+            .run(Subject(listOf("a"), stamp = storage.planStamp(), failures = mapOf("a" to error)), caller)
+
+        storage.taps.left(chapter.key.type, series).first() shouldBe left
+    }
+
     // A changed name, prompt or font may make new questions of a chapter paid for whole, whoever's tap paid
     @ParameterizedTest(name = "run by {0}")
     @ValueSource(strings = ["the reader", "another caller"])

@@ -71,6 +71,9 @@ data class TranslatedChapter(
  * reinstall and a title the source changes.
  */
 data class TranslatedSeries(val series: EntryId, val source: String, val seriesUrl: String) {
+    /** It in one word, whatever row holds it. */
+    val address: String get() = "$source\u0000$seriesUrl"
+
     fun chapter(chapterId: Long, name: String, url: String) =
         TranslatedChapter(series, chapterId, source, seriesUrl, name, url)
 

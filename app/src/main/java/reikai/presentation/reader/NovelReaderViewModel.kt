@@ -40,7 +40,9 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -138,13 +140,17 @@ import reikai.presentation.reader.text.NovelWindowReach
 import reikai.translate.AskedChapters
 import reikai.translate.Consent
 import reikai.translate.NovelChapterTranslation
+import reikai.translate.Payees
 import reikai.translate.Replan
+import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationStatus
 import reikai.translate.TranslationTaps
 import reikai.translate.engine.logTranslationFailure
 import reikai.translate.isReplaceable
+import reikai.translate.translatedChapter
+import reikai.translate.waitsForTranslate
 import reikai.util.runCatchingCancellable
 import reikai.util.snapshotOnChange
 import tachiyomi.core.common.i18n.stringResource
@@ -263,6 +269,12 @@ class NovelReaderViewModel(
     init {
         // The saved queue loads on first use, and a chapter a tap queued before the app last closed counts as asked
         viewModelScope.launch(io) { translationQueue.restore() }
+        // A tap for chapters to come ends as soon as another engine is picked, though none is read meanwhile
+        viewModelScope.launch(io) {
+            chapterTranslation.replans.onStart { emit(Replan.Readiness) }
+                .filter { it is Replan.All || it is Replan.Readiness }
+                .collect { askedChapters.restore() }
+        }
     }
 
     /** Session-scoped, so the source cache inside it lives exactly as long as this reading session. */
@@ -383,6 +395,38 @@ class NovelReaderViewModel(
     fun retryTranslation() {
         if (!TranslationPlanning.isFolderUnreadable(chapter.value?.translation)) askedChapters.ask(currentChapterId)
         reloadChapter(fromSource = false)
+    }
+
+    /** Translate on the chapter on screen, paid to [agreed] for it and for [more] after it as they are reached. */
+    fun translateAhead(agreed: Payees, more: Int) {
+        val chapterId = currentChapterId
+        viewModelScope.launchIO {
+            val chapter = chapterRepo.getById(chapterId).takeIf { more > 0 }
+            val owner = chapter?.let { novelRepo.getById(it.novelId) }
+            if (owner == null) {
+                askedChapters.ask(chapterId, agreed)
+            } else {
+                // Each member of the group read
+                val series = novelRepo.getByIds(memberIds).mapTo(HashSet(), ::addressOf)
+                askedChapters.askAhead(translatedChapter(owner, chapter), series, agreed, more)
+            }
+            reloadChapter(fromSource = false)
+        }
+    }
+
+    private fun addressOf(novel: Novel) = TranslatedSeries.novel(novel.id, novel.source, novel.url).address
+
+    /** How many more chapters of the novel on screen a tap counts for. */
+    val chaptersLeft: Flow<Int> get() = chapter.map { currentNovelId }.distinctUntilChanged().flatMapLatest { id ->
+        novelRepo.getById(id)?.let { askedChapters.left(addressOf(it)) } ?: flowOf(0)
+    }
+
+    /** What bills for a Translate on the chapter on screen, null for an engine that costs nothing. */
+    fun translationBilling() = chapterTranslation.billing
+
+    /** Has a tap count for no more chapters to come. */
+    fun stopChaptersLeft() {
+        viewModelScope.launchIO { novelRepo.getById(currentNovelId)?.let { askedChapters.stop(addressOf(it)) } }
     }
 
     /** The novel on screen once its source is loaded, whose language a selected passage is translated from. */
@@ -1286,7 +1330,16 @@ class NovelReaderViewModel(
         // Warmed as its original because it was not the next chapter; once it may be translated it opens again
         // where the reader is, as Retry does. One warmed while a model downloaded was dropped and warmed again as it
         // landed ([chapterChanges]); one still waiting on its model is left as it is.
-        if (reopens(target, arriving.translation)) reloadChapter(fromSource = false)
+        if (reopens(target, arriving.translation)) {
+            reloadChapter(fromSource = false)
+        } else if (arriving.translation.waitsForTranslate) {
+            // Off the lane, since the chapter reads as it is meanwhile
+            viewModelScope.launchIO {
+                val row = chapterRepo.getById(target) ?: return@launchIO
+                val counted = chapterTranslation.reached(askedChapters, row, arriving.translation)
+                if (counted && currentChapterId == target) reloadChapter(fromSource = false)
+            }
+        }
         return passed
     }
 
@@ -1371,10 +1424,9 @@ class NovelReaderViewModel(
                 // Opened, so a chapter Translate again reached asks anew now
                 awaitingOpen -= row.id
                 val text = try {
-                    htmlCache[row.id]?.takeUnless { it.translation.isReplaceable } ?: loadChapterHtml(
+                    htmlCache[row.id]?.takeUnless { it.translation.isReplaceable } ?: loadReached(
                         row,
                         fromSource,
-                        consent = askedChapters.consent(row.id, chapterTranslation.payees),
                         wanted = { request.ticket == openTickets.get() && generation == textGeneration },
                     ).also { loaded ->
                         val _ = cacheIfCurrent(row.id, loaded, generation)
@@ -1903,12 +1955,9 @@ class NovelReaderViewModel(
      */
     private fun warmNeighbour(chapterId: Long?, translates: Boolean) {
         val id = chapterId ?: return
-        val consent = if (translates && id !in awaitingOpen) {
-            askedChapters.consent(id, chapterTranslation.payees)
-        } else {
-            Consent.KeptOnly
-        }
-        val mayTranslate = consent != Consent.KeptOnly
+        val asks = translates && id !in awaitingOpen
+        val consent = if (asks) askedChapters.consent(id, chapterTranslation.payees) else Consent.KeptOnly
+        val mayTranslate = consent != Consent.KeptOnly || (asks && askedChapters.mayReach(id))
         // A chapter warmed without paying is warmed again once it may pay, as when it becomes the next one
         val held = htmlCache[id]
         if (held != null && !(mayTranslate && held.translation.isReplaceable)) return
@@ -1921,10 +1970,12 @@ class NovelReaderViewModel(
                 // than the source, since the reload that change ran skips a warm already running.
                 do {
                     val generation = textGeneration
-                    val loaded = loadChapterHtml(row, consent = consent, wanted = {
-                        generation ==
-                            textGeneration
-                    })
+                    val wanted = { generation == textGeneration }
+                    val loaded = if (asks) {
+                        loadReached(row, wanted = wanted)
+                    } else {
+                        loadChapterHtml(row, consent = consent, wanted = wanted)
+                    }
                     val cached = cacheIfCurrent(id, loaded, generation)
                 } while (!cached)
                 warmFailures.remove(id)
@@ -2052,6 +2103,20 @@ class NovelReaderViewModel(
                 if (!chapter.read && !incognito.of(chapter.novelId)) progressSlot.markChapterRead(chapter, context)
             }
         }
+    }
+
+    // [chapter] as an open or the read-ahead comes to it: read under the tap it has, and where it waits for one, again
+    // under the tap its series was given for chapters to come
+    private suspend fun loadReached(
+        chapter: NovelChapter,
+        fromSource: Boolean = false,
+        wanted: () -> Boolean,
+    ): NovelChapterText {
+        suspend fun load() =
+            loadChapterHtml(chapter, fromSource, askedChapters.consent(chapter.id, chapterTranslation.payees), wanted)
+        val text = load()
+        val counted = wanted() && chapterTranslation.reached(askedChapters, chapter, text.translation)
+        return if (counted) load() else text
     }
 
     private suspend fun loadChapterHtml(

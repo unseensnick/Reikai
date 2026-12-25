@@ -15,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -124,6 +125,11 @@ class ChapterTranslationServiceTest {
     private class Folder : TranslationFilesStub() {
         val deleted = mutableListOf<Long>()
         val finished = mutableMapOf<Long, String?>()
+
+        // Those a test records as translated whole before
+        val recorded = mutableSetOf<Long>()
+        override suspend fun finished(chapters: List<TranslatedChapter>, to: String): Map<Long, String>? =
+            chapters.map { it.chapterId }.filter { it in recorded }.associateWith { "" }
 
         // As the folder does, true only when the record changed
         override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?): Boolean {
@@ -287,6 +293,28 @@ class ChapterTranslationServiceTest {
         consent: Consent = Consent.FREE,
     ) =
         service().translate(chapter, content, consent) { true }
+
+    @ParameterizedTest
+    @CsvSource("0, NOT_ASKED, true, 4", "10, NOT_ASKED, false, 5", "0, INCOMPLETE, false, 5")
+    fun `a tap on a series counts for a chapter reached waiting, not for one recorded whole or failed`(
+        whole: Long,
+        shown: Reason,
+        counts: Boolean,
+        left: Int,
+    ) = runTest {
+        engine.requiresApiKey = true
+        val service = service()
+        val payees = requireNotNull(service.payees)
+        val asked = AskedChapters(StoredType.NOVELS, MutableStateFlow(emptyMap()), { payees }, TranslationTaps())
+        val earlier = translatedChapter(novel, chapter.copy(id = 9L, url = "/b"))
+        asked.askAhead(earlier, setOf(earlier.owner.address), payees, more = 5)
+        folder.recorded += whole
+
+        val counted = service.reached(asked, chapter, TranslationStatus.Original(shown))
+
+        counted shouldBe counts
+        asked.left(earlier.owner.address).first() shouldBe left
+    }
 
     @Test
     fun `translation is off until asked for`() = runTest {

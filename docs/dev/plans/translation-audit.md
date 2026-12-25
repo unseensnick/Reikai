@@ -307,6 +307,7 @@ A tap counts for a chapter's place (`placeOf`), so Translate again opens a close
 | | |
 |---|---|
 | The ask | a reader's Translate, where an engine charges: This chapter (picked each time), this and the next 5, 10 or 25, or a number. Free engines translate at once as now, and Retry, the details page and the queue's own ask are for the chapters they name |
+| Tapped before under the same engines | counts nothing: it was sent all a tap pays for, so it waits for Retry or Translate |
 | Counts one | a chapter of the series that is shown waiting for Translate and is not recorded finished. A chapter kept whole, already in the reading language or without text counts nothing |
 | When | as it is opened, and the next one as the reader reads ahead. A manga chapter read online is counted as it is opened alone, since its pages are not fetched ahead |
 | Order of saving | the count is saved before the chapter may pay; where it cannot be saved the agreement ends, so a kill never gives a chapter back |
@@ -318,6 +319,7 @@ A tap counts for a chapter's place (`placeOf`), so Translate again opens a close
 | A runaway stop, or a refused key | the tap of a chapter it counted says so. The cut-offs in a row are counted across its chapters, as the queue's are |
 | An answer nothing could keep | the same: each later chapter would lose one too |
 | Stop in the reader's menu, Clear translations | at once |
+| Translation switched off | does not end it: nothing is asked meanwhile |
 | A file unreadable, of another form, or naming other engines | read as no agreement, and deleted |
 
 ## Device results

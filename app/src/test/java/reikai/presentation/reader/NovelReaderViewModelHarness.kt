@@ -204,7 +204,7 @@ class NovelReaderViewModelHarness private constructor(
     val reikaiLibraryPreferences = ReikaiLibraryPreferences(store)
 
     private val database = DatabaseBindings.providesDatabase(driver)
-    private val novelRepo = NovelRepositoryImpl(database)
+    val novelRepo = NovelRepositoryImpl(database)
 
     /** Runs before a position save's write lands, for a case that holds it on a slow database. */
     var beforePlaceSave: suspend () -> Unit = {}

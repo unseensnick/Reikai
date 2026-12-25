@@ -2,6 +2,8 @@ package reikai.translate
 
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -71,6 +73,44 @@ class AskedChaptersTest {
 
         reader(type).mayTranslate(7, Payees("Claude")) shouldBe asked
     }
+
+    // Chapter 8, after a tap on 7 that counts for two more. Asked under a tap that stands, it was sent all a tap pays for
+    @ParameterizedTest(name = "recorded whole {0}, tapped before on {1}: counted {2}")
+    @CsvSource("false, , true", "true, , false", "false, Claude, false", "false, DeepL, true")
+    fun `a chapter reached is counted unless it is whole or was asked for already`(
+        whole: Boolean,
+        before: String?,
+        counted: Boolean,
+    ) = runTest {
+        val taps = TranslationTaps()
+        var payees = Payees(before.orEmpty())
+        val chapters = AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, taps)
+        val series = TranslatedSeries.manga(1, 2, "/s")
+        if (before != null) chapters.ask(8)
+        payees = Payees("Claude")
+        chapters.askAhead(series.chapter(7, "Seven", "/7"), setOf(series.address), payees, more = 2)
+
+        val reached = chapters.reached(series.chapter(8, "Eight", "/8")) { whole }
+
+        (reached to chapters.mayTranslate(8, payees)) shouldBe (counted to (counted || before == "Claude"))
+    }
+
+    // Off, nothing is asked at all, which is no other engine
+    @ParameterizedTest(name = "\"{0}\" charges: {1} left")
+    @CsvSource("Claude, 2", "DeepL, 0", "'', 2")
+    fun `a tap for chapters to come ends with its engine, not while translation is off`(charges: String, left: Int) =
+        runTest {
+            var payees = Payees("Claude")
+            val chapters =
+                AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, TranslationTaps())
+            val series = TranslatedSeries.manga(1, 2, "/s")
+            chapters.askAhead(series.chapter(7, "Seven", "/7"), setOf(series.address), payees, more = 2)
+
+            payees = Payees(charges)
+            chapters.restore()
+
+            chapters.left(series.address).first() shouldBe left
+        }
 
     // The run under it paid for an answer nothing could keep: again under the same tap, it would pay for it again
     @ParameterizedTest(name = "asked by {0} and by {1}, {2} charges now: translates {3}")

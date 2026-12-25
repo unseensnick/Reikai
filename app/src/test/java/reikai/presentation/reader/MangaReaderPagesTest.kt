@@ -170,6 +170,9 @@ class MangaReaderPagesTest {
     )
     private val changes = MutableSharedFlow<Replan>()
 
+    // Whether the chapters are recorded translated whole
+    private var recordedWhole = false
+
     // The chapters a tap queued, as the queue holds them
     private val queuedAsks = MutableStateFlow(emptyMap<ChapterKey, TapAsk>())
 
@@ -262,6 +265,9 @@ class MangaReaderPagesTest {
     // The engine a plan that charges names, and its payee, which a reader tap and the queue agree to
     private val chargingEngine = "Claude"
     private val chargingPayees = Payees(Spending.payee(Door(chargingEngine, chargesPerUse = true)))
+
+    // Those that charge now, another engine's once a test picks one
+    private var pickedPayees = chargingPayees
 
     private class Door(override val name: String, override val chargesPerUse: Boolean) : TranslationEngine {
         override val id = 1L
@@ -404,7 +410,7 @@ class MangaReaderPagesTest {
             storage,
         )
         runs = TranslationRun(this, translatorOfUnits, storage, names)
-        val asked = AskedChapters(StoredType.MANGA, queued, { chargingPayees }, storage.taps)
+        val asked = AskedChapters(StoredType.MANGA, queued, { pickedPayees }, storage.taps)
         // A chapter newly recorded whole arrives as the service sends it, beside the test's own changes
         val replans = merge(changes, runs.finished.map(Replan::Finished))
         return MangaReaderPages(
@@ -414,6 +420,7 @@ class MangaReaderPagesTest {
             runs,
             replans,
             asked,
+            { recordedWhole },
             devicePages,
             { highQuality },
             StandardTestDispatcher(testScheduler),
@@ -1862,6 +1869,99 @@ class MangaReaderPagesTest {
             chapter.pages!!.map { translation.image(it) != null } shouldBe listOf(true, true)
             scope.cancel()
         }
+
+    // Chapter 8, where a tap on chapter 7 of its series counts for two more. The pages of one read online come only as the
+    // reader turns to them, so it is counted as it is opened
+    @ParameterizedTest(name = "{0}, on the device {1}, recorded whole {2}: counted {3}")
+    @CsvSource(
+        "open, true, false, true",
+        "open, false, false, true",
+        "next, true, false, true",
+        "next, false, false, false",
+        "next then open, false, false, true",
+        "previous, true, false, false",
+        "open, true, true, false",
+    )
+    fun `a tap on the series counts for the chapter opened and the next one ready`(
+        place: String,
+        local: Boolean,
+        whole: Boolean,
+        counted: Boolean,
+    ) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val series = chapterKey.owner.address
+        storage.taps.askAhead(chapterKey, setOf(series), chargingPayees, more = 2)
+        recordedWhole = whole
+        onDevice = OwnLoader(image = 3).takeIf { local }
+        val read = chapterKey.copy(chapterId = 8, chapterUrl = "/c8")
+        val planned = run.copy(chapter = read, text = run.text.copy(chapter = read), payees = chargingPayees)
+        val translator = translator().apply {
+            coEvery { plan(any(), any()) } coAnswers {
+                stamped(
+                    if (secondArg<Chapter>().id ==
+                        8L
+                    ) {
+                        planned
+                    } else {
+                        MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+                    },
+                )
+            }
+        }
+        val translation = pages(translator, scope)
+        val other = chapter(pages = 1, id = 6)
+        val chapter = chapter(pages = 1, id = 8).apply { pageLoader = OwnLoader(image = 0, isLocal = local) }
+
+        if (place == "previous") translation.follow(listOf(other, chapter)) { Manga.create() }
+        if (place.startsWith("next")) translation.follow(listOf(other, chapter), chapter) { Manga.create() }
+        advanceUntilIdle()
+        if (place.endsWith("open")) translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        (readAgain.size to storage.taps.left(StoredType.MANGA, series).first()) shouldBe
+            (if (counted) 1 to 1 else 0 to 2)
+        scope.cancel()
+    }
+
+    // The tap that paid for it is spent, and the one on its series is not to give it another
+    @Test
+    fun `a page gone from a chapter counted under a tap for more is not paid for again`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translation = pages(translator(run.copy(payees = chargingPayees)), scope)
+        storage.taps.askAhead(chapterKey, setOf(chapterKey.owner.address), chargingPayees, more = 2)
+        failingAt = mapOf(1 to ErrorCode.NETWORK_ERROR)
+        val chapter = chapter(pages = 2)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        written.clear()
+        val _ = drawn(translation, chapter)
+        advanceUntilIdle()
+        val paid = readAgain.size
+
+        translation.follow(emptyList()) { Manga.create() }
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        readAgain.size shouldBe paid
+        scope.cancel()
+    }
+
+    @ParameterizedTest(name = "while the reader is open {0}")
+    @ValueSource(booleans = [false, true])
+    fun `another engine picked ends a tap for chapters to come, though no chapter is read`(open: Boolean) = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val series = chapterKey.owner.address
+        storage.taps.askAhead(chapterKey, setOf(series), chargingPayees, more = 2)
+        if (!open) pickedPayees = Payees("another")
+        val _ = pages(translator(), scope)
+        runCurrent()
+        pickedPayees = Payees("another")
+        if (open) changes.emit(Replan.All)
+        runCurrent()
+
+        storage.taps.left(StoredType.MANGA, series).first() shouldBe 0
+        scope.cancel()
+    }
 
     @Test
     fun `an engine that charges offers Translate before an online chapter's pages have loaded`() = runTest {

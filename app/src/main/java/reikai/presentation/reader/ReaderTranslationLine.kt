@@ -53,6 +53,8 @@ fun ReaderTranslationLine(
     onTranslate: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Translate on a chapter nobody asked for yet, which an engine that charges asks about first. */
+    onAsk: () -> Unit = onRetry,
     /** The chapter's Improve settings, null where they cannot be set. */
     improveEnglish: ImproveEnglish.Menu? = null,
     onImproveEnglish: (ImproveEnglish.Scope, Boolean?) -> Unit = { _, _ -> },
@@ -116,7 +118,7 @@ fun ReaderTranslationLine(
             Reason.UNREADABLE_LANGUAGE -> stringResource(MR.strings.translation_page_language_unsupported) to null
             Reason.NOT_ASKED, Reason.STOPPED -> stringResource(
                 if (status.partly) MR.strings.translation_partly else MR.strings.translation_untranslated,
-            ) to (MR.strings.translation_translate to onRetry)
+            ) to (MR.strings.translation_translate to onAsk)
         }
     }
     Row(

@@ -2,6 +2,7 @@ package reikai.presentation.reader
 
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
@@ -9,7 +10,11 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import reikai.domain.library.StoredType
+import reikai.domain.manga.MergedChapterProvider
+import reikai.translate.Payees
 import reikai.translate.Replan
+import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationStatus
 import reikai.translate.page.MangaPageTranslator
 import reikai.util.resetVirtualDispatchers
@@ -54,6 +59,36 @@ class MangaReaderTranslationSwitchTest {
             }
 
             shown shouldBe TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE)
+        }
+    }
+
+    // The novel reader's is in NovelReaderTranslationTest
+    @Test
+    fun `Translate for more chapters counts for every source of the series read, until it is stopped`() = runTest {
+        MangaReaderViewModelHarness.create().use { harness ->
+            val manga = harness.manga(1L, source = 100L, title = "Series")
+            val sibling = harness.manga(2L, source = 200L, title = "Sibling")
+            val address = TranslatedSeries.manga(sibling.id, sibling.source, sibling.url).address
+            harness.chapter(11L, manga, 1.0)
+            val payees = Payees("Claude")
+            val translator = mockk<MangaPageTranslator>(relaxed = true) {
+                coEvery { plan(any(), any()) } returns MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+                every { payees() } returns payees
+            }
+
+            val group = harness.single(manga).let {
+                MergedChapterProvider.Group(mapOf(1L to manga, 2L to sibling), it.chapters, it.sourceNameByMangaId)
+            }
+
+            val left = harness.open(manga, 11L, group = group, pageTranslator = translator) { model, _ ->
+                harness.settle(model) { model.translatePagesAhead(payees, 5) }
+                val agreed = model.chaptersLeft.first() to
+                    harness.translationTaps.left(StoredType.MANGA, address).first()
+                harness.settle(model) { model.stopChaptersLeft() }
+                agreed to model.chaptersLeft.first()
+            }
+
+            left shouldBe ((5 to 5) to 0)
         }
     }
 }

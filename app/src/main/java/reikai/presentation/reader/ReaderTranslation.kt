@@ -2,6 +2,8 @@ package reikai.presentation.reader
 
 import kotlinx.coroutines.flow.Flow
 import reikai.domain.translate.ImproveEnglish
+import reikai.translate.Billing
+import reikai.translate.Payees
 import reikai.translate.TranslationProgress
 import reikai.translate.TranslationStatus
 
@@ -28,6 +30,18 @@ interface ReaderTranslation {
 
     /** Asks for the open chapter's translation again, after a failure or a stop. */
     fun retry()
+
+    /** What bills for a Translate on the open chapter, null for an engine that costs nothing. */
+    suspend fun billing(): Billing?
+
+    /** Translates the open chapter, paid to [agreed], and [more] of its series after it as each is reached. */
+    fun translateAhead(agreed: Payees, more: Int)
+
+    /** How many more chapters of the series a tap counts for, zero for none. */
+    val chaptersLeft: Flow<Int>
+
+    /** Has a tap count for no more chapters to come. */
+    fun stopChaptersLeft()
 
     /**
      * Whether each translated paragraph shows under its original; a global setting, not this series'. Null for a type

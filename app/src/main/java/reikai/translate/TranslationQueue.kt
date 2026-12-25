@@ -677,7 +677,17 @@ class TranslationQueue(
 
     // Under a tap of its own from now on, where it agreed to pay an engine. Spent by whoever runs the chapter, the queue
     // is saved without it
-    private fun QueueEntry.tapped() = copy(tap = asked?.let { Tap(cutOffs, ::saveSpent) })
+    private fun QueueEntry.tapped() = copy(
+        tap = asked?.let {
+            Tap(cutOffs) {
+                if (it ==
+                    Tap.Ending.UNSTORED
+                ) {
+                    saveSpent()
+                }
+            }
+        },
+    )
 
     private fun QueueEntry.untapped() = copy(asked = null, tap = null)
 

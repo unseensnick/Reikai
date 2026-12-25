@@ -231,6 +231,8 @@ class MangaReaderViewModelHarness private constructor(
         }
     }
 
+    val translationTaps = TranslationTaps()
+
     /** A group of [manga] alone, as the provider resolves an unmerged series. */
     suspend fun single(manga: Manga): MergedChapterProvider.Group = MergedChapterProvider.Group(
         mangaById = mapOf(manga.id to manga),
@@ -383,7 +385,8 @@ class MangaReaderViewModelHarness private constructor(
                 translationPreferences = TranslationPreferences(prefs),
                 chapterTranslation = mockk(relaxed = true) { every { replans } returns translationReplans },
                 translationQueue = mockk(relaxed = true) { every { asked } returns MutableStateFlow(emptyMap()) },
-                translationTaps = TranslationTaps(),
+                translationTaps = translationTaps,
+                translationActions = mockk(relaxed = true),
                 updateChapter = UpdateChapter(chapters),
                 setMangaViewerFlags = spyk(SetMangaViewerFlags(mangas)) {
                     coEvery { awaitSetReadingMode(any(), any()) } coAnswers {

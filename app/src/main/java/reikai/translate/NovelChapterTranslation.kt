@@ -128,6 +128,12 @@ interface NovelChapterTranslation {
      */
     val payees: Payees? get() = null
 
+    /**
+     * Whether a tap made before on its series counts for [chapter], read as [status] ([AskedChapters.reached]): the
+     * reader and read aloud come to a chapter alike.
+     */
+    suspend fun reached(asked: AskedChapters, chapter: NovelChapter, status: TranslationStatus): Boolean = false
+
     /** What an ask to pay for a chapter shows, kept with it so a yes agrees to that alone; null when none charges. */
     val billing: Billing? get() = null
 
