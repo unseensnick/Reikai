@@ -41,6 +41,7 @@ internal class VisionPageReader(
         val (width, height) = page.width to page.height
         val wholes = reader.wholeBoxes
         fun boxOf(region: PageRegion) = wholes[region.box] ?: region.box.inPixels(width, height)
+        val empty = regions.filter { it.box in reader.foundEmpty && MissedText.unanswered(it, to) }
         return object : Checking {
             override val read = read
             override val votes = true
@@ -50,7 +51,7 @@ internal class VisionPageReader(
             override fun vote(raster: Raster, check: () -> ReadingCheck?) {
                 doubts = check()?.let { opened ->
                     val gray = raster.gray()
-                    regions.filter(ReadingCheck::isChecked).associate {
+                    regions.filter { it in empty || ReadingCheck.isChecked(it) }.associate {
                         val box = boxOf(it)
                         box to opened.vote(raster, gray, lines, box, it.original)
                     }
@@ -62,12 +63,19 @@ internal class VisionPageReader(
             override suspend fun checked(raster: Raster): PageRead {
                 val votes = doubts ?: return read
                 val image = RasterPageImage(raster)
+
+                // A drawing read whole was read by the engine twice already, which one blank look does not outweigh
+                fun mayGo(box: Box) = box !in wholes.values && ReadingCheck.isOnArt(box, blocks, found.bubbles)
+                // The recognisers' silence says something only where they can read the page's script: they read no
+                // Hangul, and Korean's own reads nothing of many a true sound effect
+                val canHear = regions.none { MissedText.isKorean(it.original) } &&
+                    regions.any { ReadingCheck.isChecked(it) && !votes.getValue(boxOf(it)).isUnheard }
+                val gone = empty.filter { canHear && votes.getValue(boxOf(it)).isUnheard && mayGo(boxOf(it)) }
                 val checked = ReadingCheck.checkedRegions(
-                    regions,
+                    regions - gone.toSet(),
                     ::boxOf,
                     votes::getValue,
-                    // A drawing read whole was read by the engine twice already, which one blank look does not outweigh
-                    mayGo = { it !in wholes.values && ReadingCheck.isOnArt(it, blocks, found.bubbles) },
+                    ::mayGo,
                 ) { box, first ->
                     ReadingCheck.retranslate(second, image, box, target, to, names.ofBox(first), instructions)
                 }

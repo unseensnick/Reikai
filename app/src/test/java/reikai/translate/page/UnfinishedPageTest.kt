@@ -559,9 +559,51 @@ class UnfinishedPageTest {
         shownShort("""{"text": "あやゆよわ", "translation": ""}""", blankLeft, listOf("again 1"))
     }
 
+    // Neither says there is no text there, so neither is kept as saying so
+    @Test
+    fun `a page with text answered with a field left out is shown without it`() = runTest {
+        shownShort("""{"text": ""}""", blankLeft, listOf("again 1"))
+    }
+
+    @Test
+    fun `a page with text answered in Latin letters is shown without it`() = runTest {
+        shownShort("""{"text": "AYAYU", "translation": ""}""", blankLeft, listOf("again 1"))
+    }
+
     @Test
     fun `a page with text handed back as it was is shown without it`() = runTest {
         shownShort("""{"text": "あやゆよわ", "translation": "あやゆよわ"}""", blankLeft, listOf("again 1"))
+    }
+
+    // The read alone answered: there is no text. The phone's recognisers do not agree, so the page is not done either
+    private suspend fun TestScope.foundEmpty() {
+        shownShortPage()
+        online = true
+        val better = cropAnswer
+        cropAnswer = """{"text": "", "translation": ""}"""
+
+        val asks = List(3) {
+            run() shouldBe blankLeft
+            lettered shouldBe listOf(listOf("One", ""))
+            asked.toList()
+        }
+        asks shouldBe listOf(listOf("page", "again 1"), emptyList(), emptyList())
+        isFinished() shouldBe false
+
+        val _ = storage.renew(listOf(chapter), "en") {}
+        cropAnswer = better
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldBe listOf("page", "again 1")
+    }
+
+    @Test
+    fun `text its own read finds none in is asked about once, whatever Retry is tapped, until Translate again`() =
+        runTest { foundEmpty() }
+
+    @Test
+    fun `text its own read finds none in is asked about once of a free engine too`() = runTest {
+        charges = false
+        foundEmpty()
     }
 
     // It would show its original for good, though the page has text now

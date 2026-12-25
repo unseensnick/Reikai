@@ -79,6 +79,75 @@ class VisionPageReaderTest {
             listOf(listOf(true, true), listOf(true, false))
     }
 
+    // 鉄格子模様, a wall's pattern the page read as text with no translation, read alone as [alone], beside a bubble
+    private class Wall(private val bubble: String, private val alone: String) : ReadsImages {
+        override val boxes = BoxStyle.XY_1000
+        var asked = 0
+
+        override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+            asked++
+            return if (prompt.startsWith("This manga page")) {
+                """{"boxes": [{"n": 1, "kind": "caption", "text": "鉄格子模様", "translation": ""}, """ +
+                    """{"n": 2, "kind": "speech", "text": "$bubble", "translation": "Hello"}]}"""
+            } else {
+                alone
+            }
+        }
+    }
+
+    // Each region the page ends with, with the requests it took
+    private suspend fun wallRead(case: String): Pair<List<String>, Int> {
+        val bubble = if (case == "a Korean page") "안녕하세요" else "こんにちは"
+        val nothing = """{"text": "", "translation": ""}"""
+        val engine = Wall(
+            bubble,
+            if (case ==
+                "left untranslated alone"
+            ) {
+                nothing.replace("\"\",", "\"鉄格子模様\",")
+            } else {
+                nothing
+            },
+        )
+        // Numbered from the right, as the page is read
+        val pattern = Box(140, 20, 160, 120)
+        val speech = Box(20, 20, 40, 120)
+        val round = listOf(Box(10, 10, 50, 130)) +
+            if (case == "in a bubble") listOf(Box(130, 10, 170, 130)) else emptyList()
+        val check = mockk<ReadingCheck> {
+            every { vote(any(), any(), any(), any(), "鉄格子模様") } returns Vote({ 0 }, isUnheard = case != "heard")
+            every { vote(any(), any(), any(), any(), bubble) } returns
+                Vote({ 0 }, isUnheard = case == "nothing on the page heard")
+        }
+        val checking = VisionPageReader(
+            engine.questions(),
+            PageMode.RAW,
+            "ja",
+            "English",
+            "en",
+            checks = case != "not checked",
+            PageNames(emptyList()),
+            learn = null,
+        ).read(page, Detection(BooleanArray(200 * 200), listOf(pattern, speech), round))
+        checking.vote(page) { check }
+        val read = checking.checked(page).regions.map { it.original }.also { clearMocks(check) }
+        return read to engine.asked
+    }
+
+    // The witness asks nothing: one request for the page and one for the pattern read alone
+    @Test
+    fun `text its own read finds none in goes only where the phone reads none there and can read the page`() = runTest {
+        val stays = listOf("鉄格子模様", "こんにちは") to 2
+
+        wallRead("unheard") shouldBe (listOf("こんにちは") to 2)
+        wallRead("heard") shouldBe stays
+        wallRead("in a bubble") shouldBe stays
+        wallRead("nothing on the page heard") shouldBe stays
+        wallRead("left untranslated alone") shouldBe stays
+        wallRead("not checked") shouldBe stays
+        wallRead("a Korean page") shouldBe (listOf("鉄格子模様", "안녕하세요") to 2)
+    }
+
     // A sign of three big glyphs, 天魔殿, whose block holds only its top, boxed whole from a wider crop and read from a
     // close crop of that box, whose right edge (125 of 720 px) comes back from the region's fractions a pixel short
     private class Signs(private val close: String) : ReadsImages {

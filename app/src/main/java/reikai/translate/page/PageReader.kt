@@ -169,6 +169,12 @@ class PageReader(
      */
     internal val wholeBoxes = mutableMapOf<PageBox, Box>()
 
+    /**
+     * The regions the page read gave an original but no translation, whose own read then answered that they hold no text
+     * ([RegionReply.isBlank]), by their boxes: one of the two is wrong, so each stays unanswered until a third witness.
+     */
+    internal val foundEmpty = mutableSetOf<PageBox>()
+
     // Every question after the page's own read, which has answered what they ask about already
     internal val second = SecondReadings(engine)
 
@@ -1012,9 +1018,9 @@ class PageReader(
     }
 
     /**
-     * What a region [reread] alone came to: [region], null where it goes, once [settled], which keeps the reply for a
-     * later run; else asked again, with the text it was [heard] as where the reply held some. [madeOut] where the reply
-     * could be read at all.
+     * What a region [reread] alone came to: [region], null where it goes, once [settled]; else left as the page read
+     * gave it, with the text it was [heard] as where the reply held some. [madeOut] where the reply could be read and
+     * says what the region is.
      */
     private class Reread(
         val region: PageRegion?,
@@ -1025,9 +1031,9 @@ class PageReader(
 
     /**
      * [region] read again alone in a crop [margin] wider. Only an accepted answer is taken; a region with no original may
-     * also rightly read as nothing. Text left untranslated is asked again on Retry, as is a garbled reply, unless the
-     * region is [noise], which nothing but text of its own makes any. A stroke handed back is no text either, for a
-     * region of noise or a blank one ([markChecked]).
+     * also rightly read as nothing, and one with its own is left for a witness ([foundEmpty]). Text left untranslated is
+     * asked again on Retry, as is a garbled reply, unless the region is [noise], which nothing but text of its own makes
+     * any. A stroke handed back is no text either, for a region of noise or a blank one ([markChecked]).
      */
     private suspend fun reread(
         page: PageImage,
@@ -1041,9 +1047,9 @@ class PageReader(
             when {
                 reply == null -> Reread(null, madeOut = false).takeIf { noise }
                 reply.accepted != null -> Reread(region.answeredBy(reply.accepted))
-                reply.verdict == RegionAnswer.NO_TEXT -> Reread(region).takeIf {
-                    !MissedText.hasOriginal(region.original)
-                }
+                reply.verdict == RegionAnswer.NO_TEXT && !MissedText.hasOriginal(region.original) -> Reread(region)
+                // An answer though it leaves the region unanswered: kept, or every Retry would pay for the same one
+                reply.isBlank -> Reread(region, settled = false, madeOut = false).also { foundEmpty += region.box }
                 isStroke(reply.original) && (noise || region.original.isBlank()) ->
                     Reread(region.takeIf { it.lettering.isNotBlank() }, heard = reply.original)
                 else -> null.also { heard = reply.original }
