@@ -215,6 +215,11 @@ class AiContractTest {
             "two lines under one id | {'translations': {'1': 'A', '2': “B?”, “C.”, '3': 'C', '4': 'D'}, 'names': []} | A;-;C;D",
             "an id left out after it | {'translations': {'1': 'A', '2': “B? C.”, '4': 'D'}, 'names': []} | A;-;-;D",
             "text with no quote opening it | {'translations': {'1': 'A', '2': B, b?”, '3': 'C', '4': 'D'}, 'names': []} | A;-;C;D",
+            "the last id unquoted | {'translations': {'1': 'A', '2': 'B', '3': “C.”, 4: “D.”}, 'names': []} | A;B;-;-",
+            "the last id with one quote | {'translations': {'1': 'A', '2': 'B', '3': “C.”, 4”: “D.”}, 'names': []} | A;B;-;-",
+            "the last id in single quotes | {'translations': {'1': 'A', '2': 'B', '3': “C.”, `4`: “D.”}} | A;B;-;-",
+            "the last id left out | {'translations': {'1': 'A', '2': 'B', '3': “C.” “D.”}} | A;B;-;-",
+            "words before the object, one line lost | Here it is: {'translations': {'1': 'A', '2': “B”, '3': 'C', '4': 'D'}} | A;-;C;D",
             "a brace inside the last line | {'translations': {'1': “A.”, '2': 'B', '3': 'C', '4': 'D {“d”}, then on.”}, 'names': []} | A.;B;C;D {“d”}, then on.",
             "an id inside a line of an answer cut off | {'translations': {'1': 'A', '2': 'It read “b”, '3': 'on', then | A;-;-;-",
             "cut off after a speech | {'translations': {'1': 'A', '2': “B.”, '3': 'C', '4': '“D.” | A;-;-;-",
@@ -225,22 +230,32 @@ class AiContractTest {
         answer: String,
         read: String,
     ) {
-        val kept = AiContract.contractAnswer(answer.replace('\'', '"'), listOf("a", "b", "c", "d"))
+        val reply = answer.replace('\'', '"').replace('`', '\'')
+        val kept = AiContract.contractAnswer(reply, listOf("a", "b", "c", "d"))
 
         kept.texts.joinToString(";") { it ?: "-" } shouldBe read.replace('\'', '"')
         kept.broken shouldBe TranslationResult.Broken.MISQUOTED
     }
 
-    // With its marks 「うん」 is long enough to tell a merge, and the answer before it would be thrown away
+    // Bare, 「ちがう」 is too short to tell a merge, and every line after it would be kept under the id before its own
     @Test
-    fun `a line of speech is measured without its marks`() {
-        val texts = listOf("「はい」", "「うん」", "가나다라마바사아자차", "카타파하가나다라마바")
-        val answer = """{"translations": {"1": "Yes, of course I", "3": "${"c".repeat(
-            20,
-        )}", "4": "${"d".repeat(20)}"}}"""
+    fun `short speech merged and numbered on is measured with its marks`() {
+        val texts = listOf("雨が降り始めていた。", "彼は扉を開けて外を見た。", "「そうだ」", "「ちがう」", "「いいえ」", "「やめて」")
+        val lines =
+            listOf(
+                "It had begun to rain.",
+                "He opened the door and looked out.",
+                "That's it. Wrong.",
+                "No.",
+                "Stop it.",
+            )
+        val ids = lines.withIndex().joinToString { (i, text) -> "\"${i + 1}\": \"$text\"" }
 
-        AiContract.answerOf(texts, TranslationRequest(texts, "ja", "en"), cut = false) { answer }.texts shouldBe
-            listOf("“Yes, of course I”", null, "c".repeat(20), "d".repeat(20))
+        val read = AiContract.contractAnswer("""{"translations": {$ids}}""", texts) { answer, text ->
+            if (text.startsWith('「')) "“$answer”" else answer
+        }
+
+        read.texts shouldBe lines.take(2) + List(4) { null }
     }
 
     // Ten units answered by raw JSON values, [read] the ids kept. Numbered on after a merge, every later answer is one
@@ -326,7 +341,7 @@ class AiContractTest {
             "a draft inside the object | {'plan': 'Draft: {'translations': {'1': 'A?', '2': 'B?', '3': 'C",
             "an id written inside a line, then given | {'translations': {'1': 'So, '2': 'X', '3': 'on', '2': 'B', '3': 'C'}}",
             "a broken line past the last sent | {'translations': {'1': 'A', '2': 'B', '3': 'C', '4': 'D”, }}",
-            "a curly draft in thinking never closed | <think>{'translations': {'1': “A?”, '2': “B?”, '3': “C?”}, 'names': []}",
+            "a curly draft in thinking never closed | <think>{'translations': {'1': “A, a?”, '2': “B?”, '3': “C?”}, 'names': []}",
             "a draft in thinking never closed | <think>{'translations': {'1': 'A?', '2': 'B?', '3': 'C?'",
             "no line whole | {'translations': {'1': 'A”, '2”: 'B",
         ],

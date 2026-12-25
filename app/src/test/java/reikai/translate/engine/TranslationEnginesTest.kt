@@ -771,7 +771,7 @@ class TranslationEnginesTest {
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = ["AI", "Claude"])
-    fun `a line of speech goes out without its marks and its answer comes back with the target's`(engine: String) =
+    fun `a line of speech goes out without its marks and its answer comes back with them`(engine: String) =
         runTest(AGREED) {
             preferences.aiPreset().set(AiPreset.OLLAMA.name)
             preferences.claudeApiKey().set("ck")
@@ -779,10 +779,10 @@ class TranslationEnginesTest {
             answers += 200 to if (engine == "AI") chat(answer) else claude(answer)
 
             val result = (if (engine == "AI") AiEngine(http(), preferences) else ClaudeEngine(http(), preferences))
-                .asked(request("「네.」", "그는 끄덕였다."))
+                .asked(request("“Yes.”", "He nod.").copy(from = "en"))
 
             result shouldBe TranslationResult.Success(listOf("“Yes.”", "He nodded."))
-            sent.single().text() shouldContain """{\"1\":\"네.\",\"2\":\"그는 끄덕였다.\"}"""
+            sent.single().text() shouldContain """{\"1\":\"Yes.\",\"2\":\"He nod.\"}"""
         }
 
     @Test

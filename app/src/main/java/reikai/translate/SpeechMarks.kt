@@ -1,5 +1,7 @@
 package reikai.translate
 
+import android.icu.util.LocaleData
+import android.icu.util.ULocale
 import reikai.translate.ChapterTranslationService.Companion.sameLanguage
 import reikai.translate.engine.TagMarkup
 
@@ -12,24 +14,34 @@ import reikai.translate.engine.TagMarkup
 object SpeechMarks {
 
     /** Which ends of a text a pair of marks stands at: both round all of it, or one of a speech over paragraphs. */
-    class Ends(val opens: Boolean, val closes: Boolean)
+    class Ends(val opens: Boolean, val closes: Boolean) {
+        val whole get() = opens && closes
+    }
 
-    /** The [Ends] of [text] that [open] and [close] mark, none where what stands there pairs off inside it (「A」とB). */
+    /**
+     * The [Ends] of [text] that [open] and [close] mark, none where what stands there pairs off inside it (「A」とB) or is
+     * an apostrophe.
+     */
     fun endsOf(text: String, open: Char, close: Char): Ends {
-        if (open == close) {
-            val whole = text.count { it == open } == 2 && text.first() == open && text.last() == open
-            return Ends(whole, whole)
-        }
+        val marks = text.indices.filter { (text[it] == open || text[it] == close) && !isApostrophe(text, it) }
+        if (open == close) return (marks == listOf(0, text.lastIndex)).let { Ends(it, it) }
         val opened = ArrayDeque<Int>()
-        text.forEachIndexed { i, c ->
-            if (c == open) opened.addLast(i)
-            if (c == close) {
+        var closes = false
+        marks.forEach { i ->
+            if (text[i] == open) {
+                opened.addLast(i)
+            } else {
                 val from = opened.removeLastOrNull()
-                if (i == text.lastIndex) return Ends(from == 0 || 0 in opened, from == null || from == 0)
+                if (i == text.lastIndex) {
+                    if (from == 0) return Ends(opens = true, closes = true)
+                    closes = from == null
+                }
             }
         }
-        return Ends(0 in opened, closes = false)
+        return Ends(0 in opened, closes)
     }
+
+    private fun isApostrophe(text: String, at: Int) = text[at] in "'’" && at > 0 && text[at - 1].isLetter()
 
     /** [text] as an AI engine is sent it. */
     fun bare(text: String): String = spoken(text)?.bare ?: text
@@ -40,39 +52,40 @@ object SpeechMarks {
      */
     fun onto(answer: String, source: String, from: String, to: String): String {
         val sent = spoken(source) ?: return answer
-        val said = Line.of(answer, ANY)
+        // Of speech, quotation marks of any kind round all of the answer are the ones it was sent without
+        val said = Line.of(answer) { core ->
+            val (open, close) = (core.firstOrNull() ?: ' ') to (core.lastOrNull() ?: ' ')
+            endsOf(core, open, close)
+                .takeIf { it.whole && open in QUOTES && close in QUOTES && open in SINGLE == close in SINGLE }
+        }
         if (said.words.isBlank()) return said.bare
         if (said.bare == sent.bare && EchoedAnswers.mayEcho(said.bare, to)) return source
-        val (open, close) = if (sameLanguage(from, to)) {
-            sent.pair.take(1) to sent.pair.takeLast(1)
-        } else {
-            marksOf(to)
-        }
-        return said.lead + (if (sent.ends.opens) open else "") + said.words +
-            (if (sent.ends.closes) close else "") + said.trail
+        val marks = if (sameLanguage(from, to)) null else LocaleData.getInstance(ULocale.forLanguageTag(to))
+        val open = marks?.getDelimiter(LocaleData.QUOTATION_START) ?: sent.open
+        val close = marks?.getDelimiter(LocaleData.QUOTATION_END) ?: sent.close
+        return said.lead + open.takeIf { sent.open.isNotEmpty() }.orEmpty() + said.words +
+            close.takeIf { sent.close.isNotEmpty() }.orEmpty() + said.trail
     }
 
-    private fun spoken(text: String) =
-        Line.of(text, PROVOKING).takeIf { (it.ends.opens || it.ends.closes) && it.words.isNotBlank() }
+    private fun spoken(text: String) = Line.of(text) { core ->
+        PROVOKING.map { endsOf(core, it[0], it[1]) }.firstOrNull { it.whole }
+            ?: BRACKETS.map { endsOf(core, it[0], it[1]) }.firstOrNull { it.opens || it.closes }
+    }.takeIf { it.open + it.close != "" && it.words.isNotBlank() }
 
     // A text taken apart: the tags around all of it, the marks inside those, and its words
-    private class Line(val lead: String, val words: String, val trail: String, val pair: String, val ends: Ends) {
+    private class Line(val lead: String, val open: String, val words: String, val close: String, val trail: String) {
         val bare = lead + words + trail
 
         companion object {
-            fun of(text: String, pairs: List<String>): Line {
+            fun of(text: String, marksOf: (String) -> Ends?): Line {
                 val line = text.trim()
                 val lead = leadingTags.find(line)!!.value
                 val trail = trailingTags.find(line, lead.length)!!.value
                 val core = line.substring(lead.length, line.length - trail.length)
-                val found = pairs.map { it to endsOf(core, it.first(), it.last()) }
-                // Round all of it, else at one end, where only a pair sharing no mark with another can tell
-                val (pair, ends) = found.firstOrNull { (_, ends) -> ends.opens && ends.closes }
-                    ?: found.firstOrNull { (pair, ends) -> pair in PROVOKING && (ends.opens || ends.closes) }
-                    ?: ("" to Ends(opens = false, closes = false))
-                val from = if (ends.opens) 1 else 0
-                val until = core.length - if (ends.closes) 1 else 0
-                return Line(lead, core.substring(from, maxOf(from, until)).trim(), trail, pair, ends)
+                val ends = marksOf(core)
+                val open = if (ends?.opens == true) core.take(1) else ""
+                val close = if (ends?.closes == true) core.takeLast(1) else ""
+                return Line(lead, open, core.removePrefix(open).removeSuffix(close).trim(), close, trail)
             }
         }
     }
@@ -80,18 +93,14 @@ object SpeechMarks {
     private val leadingTags = Regex("^(?:${TagMarkup.tag.pattern})*")
     private val trailingTags = Regex("(?:${TagMarkup.tag.pattern})*\\z")
 
-    // Guillemets and straight quotes came back as sound JSON, so they stay on
-    private val PROVOKING = listOf("「」", "『』", "“”", "＂＂")
-    private val ANY = PROVOKING + listOf("\"\"", "«»", "„“", "„”")
+    // Only a bracket shows which way it faces, so only these are taken off at one end: ” opens speech, closes „ or ends
+    // a quote inside a line, by language
+    private val BRACKETS = listOf("「」", "『』")
 
-    // As CLDR gives each language's quotation marks; those it lists none of ours for take the curly pair
-    private fun marksOf(to: String): Pair<String, String> = when (to.substringBefore('-').lowercase()) {
-        "ja" -> "「" to "」"
-        "zh" -> if (to.contains("Hant", ignoreCase = true)) "「" to "」" else "“" to "”"
-        "fr" -> "«\u00A0" to "\u00A0»"
-        "be", "ca", "el", "es", "eu", "fa", "hy", "it", "nb", "no", "ru", "sq", "uk" -> "«" to "»"
-        "bg", "cs", "de", "et", "is", "ka", "lt", "mk", "sk", "sl" -> "„" to "“"
-        "hr", "hu", "pl", "ro", "sr" -> "„" to "”"
-        else -> "“" to "”"
-    }
+    // Guillemets and straight quotes came back as sound JSON, so they stay on
+    private val PROVOKING = BRACKETS + listOf("“”", "＂＂")
+
+    // Unicode's quotation marks
+    private const val SINGLE = "'‘’‚‛‹›＇"
+    private const val QUOTES = "$SINGLE\"«»“”„‟⹂「」『』〝〞〟﹁﹂﹃﹄＂｢｣"
 }
