@@ -62,6 +62,7 @@ class ShorterLinesTest {
         open: Boolean = true,
         keptOnly: Boolean = false,
         stamp: Long = Long.MAX_VALUE,
+        carried: Set<String> = emptySet(),
     ) = ShorterLines(
         engine,
         "en",
@@ -70,6 +71,7 @@ class ShorterLinesTest {
         paid,
         IMAGE_CHAPTER,
         stamp,
+        carried,
     )
 
     @Test
@@ -425,6 +427,59 @@ class ShorterLinesTest {
         next.missing.mapValues { it.value?.code } shouldBe
             if (again) emptyMap() else mapOf(line to TranslationResult.ErrorCode.DECLINED)
     }
+
+    // Given Translate again, later than every answer so far whatever the clock says
+    private suspend fun renewed() {
+        val _ = storage.renew(listOf(IMAGE_CHAPTER), "en") {}
+        cache.renewed.replaceAll { _, _ -> Long.MAX_VALUE }
+    }
+
+    @Test
+    fun `a line lettered before Translate again is answered by what was kept then, others are not`() = runTest {
+        val said = listOf("Where did everyone go", "Not here either")
+        val _ = lines(engine()).of(said)
+        renewed()
+        asked.clear()
+
+        val kept = lines(engine(), keptOnly = true, carried = setOf(said[0]))
+
+        kept.of(said) shouldBe listOf("Where", null)
+        kept.missing.keys shouldBe setOf(said[1])
+        asked shouldBe emptyList()
+        lines(engine(), carried = setOf(said[0])).of(said) shouldBe listOf("Where", "Not h")
+        asked shouldBe listOf(listOf(said[1]))
+    }
+
+    // A second refusal alone settles a line, so forgetting the first would pay for a third request
+    @ParameterizedTest(name = "carried {0}: asked {1} times")
+    @CsvSource("true, 1", "false, 2")
+    fun `a line lettered before Translate again keeps the refusal paid for then`(isCarried: Boolean, times: Int) =
+        runTest {
+            val refusing = object : TranslationEngine by engine(charges = true) {
+                override suspend fun translate(request: TranslationRequest): TranslationResult {
+                    asked += request.texts
+                    return TranslationResult.Error("no", TranslationResult.ErrorCode.DECLINED)
+                }
+            }
+            val line = "Where did everyone go"
+            suspend fun draw(carried: Set<String>) = ShorterLines(
+                refusing,
+                "en",
+                storage.session(),
+                SpendGate({ true }) { true },
+                paid,
+                IMAGE_CHAPTER,
+                Long.MAX_VALUE,
+                carried,
+            ).of(listOf(line))
+            val _ = draw(emptySet())
+            renewed()
+            asked.clear()
+
+            repeat(3) { val _ = draw(if (isCarried) setOf(line) else emptySet()) }
+
+            asked.size shouldBe times
+        }
 
     @Test
     fun `a line refused earlier in a run is read back once another run was answered`() = runTest {

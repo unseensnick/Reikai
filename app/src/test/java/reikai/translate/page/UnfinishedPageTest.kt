@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import com.hippo.unifile.UniFile
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
@@ -782,6 +783,25 @@ class UnfinishedPageTest {
             readAgainEmpty { pageAnswer = pageAnswer.replace("\"One\"", "\"$better\"") }
             endsAs(listOf(better, old))
         }
+    }
+
+    // Its shorter English was paid for before Translate again, and a line read anew is asked for anew
+    @Test
+    fun `an old line an empty spot takes is not asked shorter again`() = runTest {
+        online = true
+        cramped = listOf("One", "Better")
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldContain "Better"
+
+        readAgainEmpty()
+        // Later than the answers above whatever the clock says
+        cache.renewed.replaceAll { _, _ -> Long.MAX_VALUE }
+
+        (run() is PartResult.Whole) shouldBe true
+        (lettered.first() to asked.filter { it in cramped }) shouldBe (listOf("One", "Better") to listOf("One"))
+        storage = started()
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldBe emptyList()
     }
 
     // An invented line leaves so, as does one a changed Find text no longer finds

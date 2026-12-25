@@ -535,7 +535,10 @@ class MangaPageTranslator(
         val kept = seams.associate { (part, seam) -> seam.record to keptSeam(run, part, seam, session) }
         val unkept = seams.filter { (_, seam) -> kept[seam.record] == null }
         var reads = emptyList<PartRead<PageRead>>()
-        val first = claimedRead(run, unkept, session) { bands ->
+        val readOf = { index: Int ->
+            (reads.getOrNull(parts.indexOfFirst { it.index == index }) as? PartRead.Ok)?.read
+        }
+        val first = claimedRead(run, unkept, session, readOf) { bands ->
             val read = readWithBands(run, parts, bands, session, gate, due, asked, failed)
             reads = read.take(parts.size)
             read.drop(parts.size)
@@ -556,7 +559,7 @@ class MangaPageTranslator(
                     }
             }
             if (left.isEmpty()) break
-            val again = claimedRead(run, left, session) { bands ->
+            val again = claimedRead(run, left, session, readOf) { bands ->
                 val retake = phone.due()
                 try {
                     readWithBands(run, emptyList(), bands, session, gate, retake, asked, failed)
@@ -579,12 +582,14 @@ class MangaPageTranslator(
     /**
      * [bands] claimed for [run] so no two runs pay for one: a band another run is reading is left to it
      * ([Claimed.theirs]), one kept since it was looked for is taken, and the rest go to [read] together and are kept,
-     * each claim let go as soon as its band is, so a run waiting on one waits on no other. [read] runs even with none.
+     * each claim let go as soon as its band is, so a run waiting on one waits on no other. [read] runs even with none,
+     * and [readOf] then has the pages read beside them, by index.
      */
     private suspend fun claimedRead(
         run: Plan.Run,
         bands: List<Pair<MangaPart, PageSeam>>,
         session: TranslationStorage.Session,
+        readOf: (Int) -> PageRead?,
         read: suspend (List<Pair<MangaPart, PageSeam>>) -> List<PartRead<PageRead>>,
     ): Claimed {
         val mine = bands.associateWith { CompletableDeferred<Unit>() }
@@ -603,7 +608,8 @@ class MangaPageTranslator(
             claimed.filter { (_, seam) -> seam.record in late }.forEach(::release)
             val reads = read(unread)
             val crossing = late + unread.mapIndexed { k, band ->
-                (band.second.record to keepSeam(run, band.first, band.second, reads[k], session)).also { release(band) }
+                val kept = keepSeam(run, band.first, band.second, reads[k], session, readOf)
+                (band.second.record to kept).also { release(band) }
             }
             return Claimed(crossing, theirs)
         } finally {
@@ -710,6 +716,7 @@ class MangaPageTranslator(
         seam: PageSeam,
         read: PartRead<PageRead>,
         session: TranslationStorage.Session,
+        readOf: (Int) -> PageRead?,
     ): Crossing? {
         val (line, height) = bandOf(part, seam)
         if (read !is PartRead.Ok) {
@@ -724,7 +731,19 @@ class MangaPageTranslator(
         return seamLock(seam.record).withLock {
             keptSeam(run, part, seam, session)?.let { return@withLock it }
             if (short != null) return@withLock Crossing(regions, short)
-            // Before it is kept, so both its pages letter what a spot of it takes from the reading before ([HeldText])
+            // Before it is kept, so both its pages letter what a spot of it takes from the reading before ([HeldText]).
+            // A half a page lettered alone stands, as beside a spot, or the two would be drawn over each other
+            fun isHalved(old: PageRegion, atFoot: Boolean): Boolean {
+                val (index, pageHeight) = if (atFoot == seam.atFoot) {
+                    part.index to part.height
+                } else {
+                    otherIndex(part, seam) to seam.otherSize.second
+                }
+                val placed = listOf(Seams.onPage(old, height, line, pageHeight, above = atFoot))
+                return readOf(index)?.regions.orEmpty().any {
+                    it.lettering.isNotBlank() && Seams.isHalf(it, placed, above = atFoot)
+                }
+            }
             val kept = heldOver(
                 run,
                 PageRead(regions, read.read.core),
@@ -733,7 +752,7 @@ class MangaPageTranslator(
                 part.width to height,
                 session,
                 beside = read.read.regions,
-            )
+            ) { old -> !isHalved(old, atFoot = true) && !isHalved(old, atFoot = false) }
             val stamp = run.text.stamp
             val record = PageRecord.encode(kept, part.width, height)
             when (session.writeRecord(run.chapter, run.to, seam.index, seam.record, stamp, run.decision, record)) {
@@ -754,12 +773,13 @@ class MangaPageTranslator(
         size: Pair<Int, Int>,
         session: TranslationStorage.Session,
         beside: List<PageRegion> = read.regions,
+        free: (PageRegion) -> Boolean = { true },
     ): PageRead {
         if (!HeldText.isWanted(read.regions)) return read
         val (width, height) = size
         val held = session.heldRecord(run.chapter, run.to, index, record.first, record.second)
             .fold({ PageRecord.decode(it, width, height) }, { null }, { throw unreadable() }) ?: return read
-        return HeldText.over(read, held, run.to, width, height, beside)
+        return HeldText.over(read, held, run.to, width, height, beside, free)
     }
 
     /** A seam's patch as a page lays it: [Kept] by the other page's draw, else [Drawn] beside its pages in this one. */
@@ -1143,7 +1163,10 @@ class MangaPageTranslator(
             val (own, record) = page.read to (part.record to part.legacyRecord)
             val read = PageRead(regions, own.core, own.recorded, own.cutOff, own.bands, own.refused)
             val filled = try {
-                heldOver(run, read, part.index, record, part.width to part.height, session)
+                heldOver(run, read, part.index, record, part.width to part.height, session) { line ->
+                    // One its seam stands in for would be recorded, drawn by neither and out of the menu's count
+                    line in Seams.own(regions + line, part.seams.map { it.atFoot })
+                }
             } catch (e: TranslationFailure) {
                 results[i] = PartResult.Failed(failure(e, failed))
                 return@mapNotNull null
@@ -1226,7 +1249,8 @@ class MangaPageTranslator(
         blank.forEach { (i, regions) ->
             results[i] = shorts[i]?.invoke() ?: keep(i, PageMarks.spots(spotsOf(run, regions)))
         }
-        val shorter = shorter(run, session, gate)
+        val carried = drawing.flatMap { (_, regions) -> regions.filter { it.carried }.map { it.lettering } }.toSet()
+        val shorter = shorter(run, session, gate, carried)
 
         if (drawing.isEmpty()) return@withIOContext results.map { it!! }
         try {
@@ -1375,8 +1399,8 @@ class MangaPageTranslator(
 
     private fun sentOf(run: Plan.Run, region: PageRegion) = if (run.readsWhole) region.lettering else region.original
 
-    private fun shorter(run: Plan.Run, session: TranslationStorage.Session, gate: SpendGate) =
-        run.shortens?.let { ShorterLines(it, run.to, session, gate, paid, run.chapter, run.text.stamp) }
+    private fun shorter(run: Plan.Run, session: TranslationStorage.Session, gate: SpendGate, carried: Set<String>) =
+        run.shortens?.let { ShorterLines(it, run.to, session, gate, paid, run.chapter, run.text.stamp, carried) }
 
     private suspend fun pipeline(run: Plan.Run): PagePipeline {
         val lettering = painter(run.font) { LetterPainter.bundled(context.assets) }

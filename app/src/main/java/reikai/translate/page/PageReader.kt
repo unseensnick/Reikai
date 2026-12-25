@@ -71,6 +71,11 @@ data class PageRegion(
      * one of the two is wrong, so it is left as drawn, but nothing more is asked about it and it holds no page back.
      */
     val foundEmpty: Boolean = false,
+    /**
+     * An older reading's line in the place of a [foundEmpty] spot ([HeldText]): it takes no line of a newer reading's
+     * place across a page break ([Seams.own]), and its shorter English is the one paid for with it ([ShorterLines]).
+     */
+    val carried: Boolean = false,
 )
 
 /**
@@ -530,6 +535,8 @@ class PageReader(
         copies.forEach { if (isUnsaid(it, said, w, h)) said += if (written) asPrint(it.region) else it.region }
         var left = MAX_OUTSIDE - checkable.size
         for (o in listedAgain) {
+            // In no script of the page's, neither asked about nor lettered, as any other region is not
+            if (written && !MissedText.isLettering(o.original)) continue
             val copy = Copy(o, numbered.filter { isCopy(o.original, it.original) }.map { it.box })
             if (!isUnsaid(copy, said, w, h)) continue
             val own = if (written && left-- > 0) confirmed(page, o, 2 * pageGlyph, target) else o

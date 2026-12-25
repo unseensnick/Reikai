@@ -2452,6 +2452,22 @@ class PageReaderTest {
         (read.joinToString("") { it.lettering } to engine.readAgain) shouldBe (lines to asked)
     }
 
+    // As a title in Latin letters is no text of the page's own language anywhere else
+    @ParameterizedTest(name = "beside {0} other texts")
+    @ValueSource(ints = [0, 8])
+    fun `a copy in no script of the page's is neither asked about nor lettered`(others: Int) = runTest {
+        val said = """"kind": "caption", "text": "GAME OVER", "translation": "FIN DEL JUEGO""""
+        val texts = List(others) { i ->
+            val text = "かきくけこさしす"[i].toString().repeat(5)
+            """{"box": [${100 * i}, 900, ${100 * i + 90}, 990], "text": "$text", "translation": "Other"}"""
+        } + """{"box": [600, 600, 800, 700], $said}"""
+        val engine = Numbered("""{"boxes": [{"n": 1, $said}], "outside": [${texts.joinToString()}]}""")
+
+        val read = read(engine, PageMode.RAW, blocks = listOf(lettered(Box(100, 100, 200, 300))))
+
+        (read.map { it.lettering } to engine.readAgain) shouldBe (emptyList<String>() to others)
+    }
+
     // Said nowhere else, it was paid for all the same
     @Test
     fun `a copy stays where the bubble it copies reads as another line`() = runTest {

@@ -16,7 +16,8 @@ internal object HeldText {
 
     /**
      * [read], a page or band [width] by [height], with each spot [held] has lines in English in the place of replaced by
-     * them, each line once, and their marks for the erase. A place one of [beside] has English in is lettered already.
+     * them, each line once, and their marks for the erase. A line is left out where the English of [beside] covers over
+     * half of it, or where it is not [free].
      */
     fun over(
         read: PageRead,
@@ -25,14 +26,16 @@ internal object HeldText {
         width: Int,
         height: Int,
         beside: List<PageRegion> = read.regions,
+        free: (PageRegion) -> Boolean = { true },
     ): PageRead {
+        val new = beside.filter { it.lettering.isNotBlank() }.map { it.box.inPixels(width, height) }
         fun isSamePlace(a: PageRegion, b: PageRegion): Boolean {
             return a.box.inPixels(width, height).overlap(b.box.inPixels(width, height)) > HALF
         }
         val lines = held.regions.filter { line ->
             !Seams.isCrossing(line) && hasEnglish(line, to) && !MissedText.isLeftOut(line, to) &&
-                beside.none { it.lettering.isNotBlank() && isSamePlace(it, line) }
-        }
+                line.box.inPixels(width, height).let { covered(it, new) <= it.area * HALF } && free(line)
+        }.map { it.copy(carried = true) }
         val placed = mutableListOf<PageRegion>()
         val regions = read.regions.flatMap { region ->
             val here = if (isSpot(region)) lines.filter { isSamePlace(it, region) } else emptyList()
@@ -48,6 +51,15 @@ internal object HeldText {
         region.lettering.isNotBlank() && region.lettering != SoundMarks.answerTo(region.original, to)
 
     private fun isSpot(region: PageRegion) = region.foundEmpty && !Seams.isCrossing(region)
+
+    // The pixels of [box] inside any of [others]
+    private fun covered(box: Box, others: List<Box>): Int {
+        val over = others.filter { it.overlaps(box) }
+        if (over.isEmpty()) return 0
+        return (box.top until box.bottom).sumOf { y ->
+            (box.left until box.right).count { x -> over.any { it.holds(x, y) } }
+        }
+    }
 
     // [core] with [held]'s marks inside [boxes], as Find text may have changed since and the erase would leave lettering
     // under the line. Rows are the mask's own, which a decoder may have rounded a pixel wider than [width]; as it was where
@@ -71,6 +83,6 @@ internal object HeldText {
         return marked
     }
 
-    // Above it, two boxes are one place, as the erase takes two regions for one text
+    // Above it, two boxes are one place, as the erase takes two regions for one text, and an old line is lettered anew
     private const val HALF = 0.5
 }

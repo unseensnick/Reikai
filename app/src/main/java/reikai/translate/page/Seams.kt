@@ -64,12 +64,14 @@ internal object Seams {
     /**
      * The regions of a page with seams [atFoot] (one per seam) that the page draws itself: all but its seams', and the
      * halves of theirs it read alone ([isHalf]), which each seam's one draw letters instead. A seam left unread, or found
-     * empty, letters nothing, so the page's own answer for its half stands.
+     * empty, letters nothing, so the page's own answer for its half stands, as does one beside an older reading's line
+     * ([PageRegion.carried]).
      */
     fun own(regions: List<PageRegion>, atFoot: List<Boolean>): List<PageRegion> =
         regions.filterNot(::isCrossing).filterNot { region ->
             atFoot.any { foot ->
-                isHalf(region, regions.filter { isAt(it, foot) && !it.unread && !it.foundEmpty }, foot)
+                val lettered = regions.filter { isAt(it, foot) && !it.unread && !it.foundEmpty }
+                isHalf(region, lettered.filterNot { it.carried && region.lettering.isNotBlank() }, foot)
             }
         }
 

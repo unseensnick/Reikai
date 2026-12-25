@@ -43,7 +43,7 @@ class HeldTextTest {
         val spot = spot("20 20 40 40")
         val old = region(at, english, original).copy(kind = RegionKind.SIGN, drawing = true, whole = true)
 
-        over(read(spot), read(old)).regions shouldBe listOf(if (takes) old else spot)
+        over(read(spot), read(old)).regions shouldBe listOf(if (takes) old.copy(carried = true) else spot)
     }
 
     @Test
@@ -65,10 +65,12 @@ class HeldTextTest {
         val wide = region("20 20 40 40", "Wide")
         val gone = region("60 20 70 30", "Seen by the old reading alone")
 
+        fun carried(vararg lines: PageRegion) = lines.map { it.copy(carried = true) }
+
         over(read(first, spot("20 20 40 40"), last), read(gone, one, two)).regions shouldBe
-            listOf(first, one, two, last)
+            listOf(first) + carried(one, two) + last
         over(read(first, spot("20 20 40 29"), spot("20 31 40 40"), last), read(wide)).regions shouldBe
-            listOf(first, wide, last)
+            listOf(first) + carried(wide) + last
     }
 
     @Test
@@ -80,7 +82,52 @@ class HeldTextTest {
         over(read(spot, new), old).regions shouldBe listOf(spot, new)
         over(read(spot), old, beside = listOf(spot, new)).regions shouldBe listOf(spot)
         over(read(spot, new.copy(lettering = "")), old).regions shouldBe
-            old.regions + new.copy(lettering = "")
+            listOf(old.regions.single().copy(carried = true), new.copy(lettering = ""))
+    }
+
+    // At half it is carried: the most the new reading can letter of it and the line still be mostly its own
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "a corner of it, 21 21 25 25, 90 90 95 95, true",
+        "half of it, 20 20 40 30, 90 90 95 95, true",
+        "over half of it, 20 20 40 31, 90 90 95 95, false",
+        "over half of it by two together, 20 20 40 26, 20 34 40 40, false",
+        "half of it by two over each other, 20 20 40 28, 20 22 40 30, true",
+        "all of it from a box far larger, 0 0 90 90, 90 90 95 95, false",
+    )
+    fun `an old line comes back unless new ones cover over half of it`(
+        case: String,
+        one: String,
+        two: String,
+        comes: Boolean,
+    ) {
+        val new = listOf(region(one, "One"), region(two, "Two"))
+        val old = read(region("20 20 40 40", "Old"))
+
+        over(read(spot("20 20 40 40"), *new.toTypedArray()), old).regions.map { it.lettering } shouldBe
+            listOf(if (comes) "Old" else "", "One", "Two")
+    }
+
+    // The effect stood in the old reading too, and the new one's own is lettered there
+    @Test
+    fun `a bubble comes back without the small line in it that is read anew`() {
+        val old = read(region("20 20 60 60", "The whole bubble"), region("21 21 25 25", "Boom"))
+
+        over(read(spot("20 20 60 60"), region("21 21 25 25", "Thud")), old).regions.map { it.lettering } shouldBe
+            listOf("The whole bubble", "Thud")
+    }
+
+    // The page beside may be read in another batch, so nothing but its own draw knows what it lettered at the break
+    @Test
+    fun `an old line across a break leaves the new line beside it on the page, and takes its empty half`() {
+        val band = over(read(spot("20 45 60 55")), read(region("20 47 60 60", "Old across"))).regions
+        fun page(own: PageRegion) = Seams.own(
+            (band + own).map { Seams.onPage(it, SIDE, 50, 50, above = true) },
+            listOf(true),
+        ).map { it.lettering }
+
+        page(region("20 20 60 48", "New")) shouldBe listOf("New")
+        page(spot("20 20 60 48")) shouldBe emptyList()
     }
 
     // A mask may be a pixel larger each way than the page it is of

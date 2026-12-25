@@ -565,9 +565,62 @@ class PhoneModelLoadsTest {
 
     @Test
     fun `an empty spot across a seam takes no line its band letters elsewhere in that place`() = runTest {
-        besideSpot = listOf(PageRegion(PageBox(0.25f, 0.5f, 0.75f, 0.58f), WORD, "Below", null))
+        besideSpot = listOf(0.4f to 0.49f, 0.51f to 0.6f).map { (top, bottom) ->
+            PageRegion(PageBox(0.25f, top, 0.75f, bottom), WORD, "New", null)
+        }
 
         readOverSeam(spot = true).flatten().map { it.lettering to it.foundEmpty } shouldBe List(4) { "" to true }
+    }
+
+    // The band calls the bubble empty where a page read a half of it alone: two lines in one bubble otherwise
+    @Test
+    fun `an empty spot across a seam takes no line that meets one a page letters at its edge`() = runTest {
+        suspend fun beside(top: Float, bottom: Float, english: String): List<List<String>> {
+            records.clear()
+            ownRegions = listOf(PageRegion(PageBox(0.25f, top, 0.75f, bottom), WORD, english, null))
+            return readOverSeam(spot = true).map { page -> page.map { it.lettering } }
+        }
+        for ((top, bottom) in listOf(0.9f to 0.97f, 0.03f to 0.1f)) {
+            beside(top, bottom, "Half") shouldBe
+                listOf(listOf("Half", ""), listOf("Half", "", ""), listOf("Half", ""))
+        }
+
+        // Off the edge it is no half of the line
+        beside(0.8f, 0.9f, "Own") shouldBe
+            listOf(listOf("Own", "Hello"), listOf("Own", "Hello", "Hello"), listOf("Own", "Hello"))
+        // With no English it is dropped for the line, on each page with a seam at its foot
+        beside(0.9f, 0.97f, "") shouldBe listOf(listOf("Hello"), listOf("Hello", "Hello"), listOf("", "Hello"))
+    }
+
+    // A line its seam's new one stands in for is drawn by neither, and would leave the menu's count with the spot
+    @Test
+    fun `a page's spot takes no old line its seam's new one would keep from the draw`() = runTest {
+        countPipelineCalls()
+        val part = strip().first()
+        fun region(top: Float, bottom: Float, english: String, empty: Boolean = false) =
+            PageRegion(PageBox(0.2f, top, 0.8f, bottom), WORD, english, null, foundEmpty = empty)
+        val seam = part.seams.single()
+        records[seam.index to seam.record] = PageRecord.encode(
+            PageRead(listOf(region(0.45f, 0.6f, "New across")), BooleanArray(WIDTH * 2 * WIDTH)),
+            WIDTH,
+            2 * WIDTH,
+        )
+        restubDefaultDispatcher()
+        for ((foot, spots) in listOf(0.99f to 1, 0.97f to 0)) {
+            val old = PageRead(listOf(region(0.9f, foot, "Old")), BooleanArray(WIDTH * HEIGHT))
+            coEvery { session.heldRecord(any(), any(), any(), any(), any()) } returns
+                KeptPage.of(PageRecord.encode(old, WIDTH, HEIGHT))
+            val read = listOf(region(0.98f, 1.04f, "New across"), region(0.9f, 0.97f, "", empty = true))
+            val page = Answered(
+                part,
+                PageRead(read, BooleanArray(WIDTH * HEIGHT)),
+                PartResult.Whole(emptyMap(), "Engine"),
+            )
+
+            val _ = translator().draw(run, listOf(page), session, gate, { _, _ -> }, { _, _ -> }) {}
+
+            PageMarks.spotsOn(files.getValue(part.index to part.key)) shouldBe spots
+        }
     }
 
     @Test
