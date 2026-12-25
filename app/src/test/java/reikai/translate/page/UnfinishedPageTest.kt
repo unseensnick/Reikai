@@ -1389,6 +1389,22 @@ class UnfinishedPageTest {
         lettered shouldBe listOf(listOf("One", "……！"))
     }
 
+    // Its page read again, as after an update that asks no more about such a bubble
+    @Test
+    fun `a bubble of sound marks answered in words before keeps them, asking nothing more about it`() = runTest {
+        val gasp = pageAnswer.replace("あやゆよわ", "……っ！").replace("Two", "……っ！")
+        pageAnswer = pageAnswer.replace("あやゆよわ", "かかかかか").replace("Two", "")
+        cropAnswer = """{"text": "……っ！", "translation": "Ngh!"}"""
+        val _ = run()
+        cache.rows.values.remove(pageAnswer) shouldBe true
+        pageAnswer = gasp
+
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+
+        lettered shouldBe listOf(listOf("One", "Ngh!"))
+        asked shouldBe listOf("page", "again 2")
+    }
+
     // Drawn, the page would read as partly translated, in an export too
     @Test
     fun `a page with nothing lettered but a bubble of sound marks is left as it was`() = runTest {

@@ -378,7 +378,8 @@ class PageReader(
             // box the model gave outside every block, which can sit on bare art
             val untranscribed = soundUntranscribed(region) && numbered.any { it === region }
             val source = read.firstOrNull { it.region === region }
-            // Its punctuation answers a bubble of sound marks; over the art a stroke is read as one, so it is asked about
+            // Its punctuation answers a bubble of sound marks no answer in words was kept for; over the art a stroke is
+            // read as one, so it is asked about
             val marks = source?.onArt == false && SoundMarks.answerTo(region.original, to) != null
             // A blank block on a page in Latin letters cannot be read alone into text the re-read would keep
             val asked = (((blank || untranscribed) && written) || (unanswered(region) && !marks)) &&
@@ -387,10 +388,10 @@ class PageReader(
             val found = source?.found == true
             // Answered as no text, or as a stroke over the art: nothing but text of its own makes it any
             val noise = if (blank) !found else source?.onArt == true && isMark(region)
-            val alone = if (asked) {
-                reread(page, region, 2 * pageGlyph, target, noise)
-            } else {
-                null
+            val alone = when {
+                asked -> reread(page, region, 2 * pageGlyph, target, noise)
+                marks && unanswered(region) -> keptAlone(page, region, 2 * pageGlyph, target)
+                else -> null
             }
             val own = if (alone?.settled == true) alone.region else region
             // A bubble of long vowel marks (ーー!) is lettering drawn in the original still, so it keeps its English
@@ -1040,6 +1041,12 @@ class PageReader(
         } ?: Reread(region, settled = false, madeOut = false, heard)
     }
 
+    /** What a [reread] of [region] kept before answered it, null where none did: nothing is asked. */
+    private suspend fun keptAlone(page: PageImage, region: PageRegion, margin: Int, target: String): Reread? =
+        second.keptAboutImage(cropOf(page, region, margin).jpeg, missedPrompt(target, region.original)) { reply ->
+            RegionReply.of(reply, to)?.accepted?.let { Reread(region.answeredBy(it)) }
+        }
+
     /**
      * [region] asked about alone, boxed in a crop [margin] wider, its reply read as every region's is ([RegionReply]);
      * null where [settles] makes nothing of it, and only a reply it settles on is kept for a later run. A garbled one
@@ -1052,13 +1059,14 @@ class PageReader(
         target: String,
         prompt: String = missedPrompt(target, region.original),
         settles: (RegionReply?) -> T?,
-    ): T? {
-        val w = page.width
-        val h = page.height
-        val box = region.box.inPixels(w, h)
+    ): T? = second.readAboutImage(cropOf(page, region, margin).jpeg, prompt) { reply ->
+        settles(RegionReply.of(reply, to))
+    }
+
+    private fun cropOf(page: PageImage, region: PageRegion, margin: Int): EncodedImage {
+        val box = region.box.inPixels(page.width, page.height)
         val (left, top, right, bottom) = box.grown(margin, within = page.bounds)
-        val crop = page.part(left, top, right, bottom, CROP_SIDE, outlines = listOf(box))
-        return second.readAboutImage(crop.jpeg, prompt) { reply -> settles(RegionReply.of(reply, to)) }
+        return page.part(left, top, right, bottom, CROP_SIDE, outlines = listOf(box))
     }
 
     private suspend fun closeUp(page: PageImage, region: PageRegion): PageRegion {

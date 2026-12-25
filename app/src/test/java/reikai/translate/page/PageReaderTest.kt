@@ -1056,6 +1056,74 @@ class PageReaderTest {
         (engine.readAgain to (text in read.map { it.original })) shouldBe (asked to stays)
     }
 
+    // Over the art its box is asked about under the very question a bubble's was before its marks answered it
+    @ParameterizedTest(name = "kept {0}: lettered {1}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        っっっっ！ and Ngh! | Hello, Ngh!
+        nothing             | Hello, ''""",
+    )
+    fun `a bubble of sound marks takes an answer in words kept for it, asking nothing`(
+        kept: String,
+        lettering: String,
+    ) = runTest {
+        val mark = Box(400, 600, 430, 660)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "はい、そうです", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sfx", "text": "っっっっ！", "translation": ""}]}""",
+            if (kept == "nothing") {
+                "garbled"
+            } else {
+                kept.split(" and ").let { (text, words) -> """{"text": "$text", "translation": "$words"}""" }
+            },
+        )
+        val speech = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val storage = TranslationStorage(MemoryTranslationCache(), mockk(relaxed = true), NoPendingCarries)
+        suspend fun read(inBubble: Boolean): List<PageRegion> {
+            val answers = ImageAnswers(
+                storage.session(),
+                IMAGE_CHAPTER,
+                "es",
+                Long.MAX_VALUE,
+                "reader",
+                null,
+                PaidRequests(),
+                { true },
+            ) { false }
+            val block = TextBlock(mark, listOf(mark), mark.takeIf { inBubble })
+            val gated = GatedImages(engine, SpendGate({ true }) { true }, answers)
+            return read(gated, PageMode.RAW, blocks = listOf(speech, block))
+        }
+        val _ = read(inBubble = false)
+        engine.readAgain shouldBe 1
+
+        val read = read(inBubble = true)
+
+        read.joinToString { it.lettering } shouldBe lettering.replace("''", "")
+        engine.readAgain shouldBe 1
+    }
+
+    // The same box kept as no text, as where an earlier page read answered it blank, says nothing of these marks
+    @ParameterizedTest(name = "page {0}, kept {1}: {2}")
+    @CsvSource("……っ！, '', ……っ！", "Eep!, Ngh!, Eep!")
+    fun `a bubble of sound marks keeps its page's answer over one kept for its box that is no better`(
+        answered: String,
+        kept: String,
+        lettering: String,
+    ) = runTest {
+        val mark = Box(400, 600, 430, 660)
+        val page = Engine(BoxStyle.XY_1000, """{"boxes": [{"n": 1, "text": "……っ！", "translation": "$answered"}]}""")
+        val engine = object : ImageQuestions by page.questions() {
+            override suspend fun <T : Any> keptAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? =
+                read("""{"text": "${if (kept.isEmpty()) "" else "……っ！"}", "translation": "$kept"}""")
+        }
+
+        val read = read(engine, PageMode.RAW, blocks = listOf(TextBlock(mark, listOf(mark), mark)))
+
+        read.map { it.original to it.lettering } shouldBe listOf("……っ！" to lettering)
+    }
+
     // A short block on the art read alone as a kanji, on a page whose read wrote none: Japanese and Korean write Han
     // too, so it is no mark of a foreign script
     @ParameterizedTest(name = "{0}")
