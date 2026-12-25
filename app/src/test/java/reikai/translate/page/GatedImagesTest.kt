@@ -26,6 +26,7 @@ import reikai.translate.PaidRequests
 import reikai.translate.Payees
 import reikai.translate.SharedRecord
 import reikai.translate.SpendGate
+import reikai.translate.SpentAnswers
 import reikai.translate.Stopped
 import reikai.translate.Tap
 import reikai.translate.TranslationCaller
@@ -210,6 +211,44 @@ class GatedImagesTest {
             read(Tap(), 1) shouldBe first
             asked.size shouldBe 3
         }
+
+    enum class Closed { LEFT_SHORT, LEFT_SHORT_APP_KILLED, ROW_UNREADABLE, DECLINED }
+
+    // Left short of an answer that gave no error and no reply, which says why no more than an unreadable row does
+    @ParameterizedTest
+    @EnumSource(Closed::class)
+    fun `a chapter at its end under its tap is asked no new question about a page`(case: Closed) = runTest {
+        val charging = chargingEngine { "answer" }
+        val storage = TranslationStorage(MemoryTranslationCache(), mockk(relaxed = true), NoPendingCarries)
+        val session = storage.session()
+        val answers = ImageAnswers(
+            session,
+            IMAGE_CHAPTER,
+            "en",
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            { true },
+        ) { false }
+        val record = when (case) {
+            Closed.LEFT_SHORT -> Tap().also { it.close(answers.place, null) }
+            Closed.DECLINED -> Tap().also { it.close(answers.place, ErrorCode.DECLINED) }
+            Closed.LEFT_SHORT_APP_KILLED -> {
+                session.spent(IMAGE_CHAPTER, "en", Tap()).close(Tap(), null)
+                storage.session().spent(IMAGE_CHAPTER, "en", Tap(onChapter = false)).over(Tap(onChapter = false))
+            }
+            Closed.ROW_UNREADABLE -> {
+                val rows = mapOf(SpentAnswers.endOf("en") to SpentAnswers.answerOf("garbage"))
+                SpentAnswers(answers.place, "en", rows) { true }.over(Tap())
+            }
+        }
+        val images = GatedImages(charging as ReadsImages, SpendGate({ true }, record = record) { true }, answers)
+
+        val _ = runCatching { images.readAboutImage(ByteArray(1), "new page") { it } }
+
+        asked shouldBe emptyList()
+    }
 
     @Test
     fun `a question the network failed was paid for nothing, so it is asked again under the same tap`() = runTest {

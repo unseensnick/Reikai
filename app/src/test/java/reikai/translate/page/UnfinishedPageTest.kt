@@ -507,6 +507,27 @@ class UnfinishedPageTest {
         } shouldBe cases.associateWith { Triple(1, emptyList<String>(), true) }
     }
 
+    // A setting that alters what is asked, and not who is paid, is no tap
+    @Test
+    fun `a chapter left short of an answer asks nothing under changed settings until Retry`() = runTest {
+        shownShortPage()
+        cutCrop = "again 1"
+        cutAnswer = "{"
+        val tap = Tap()
+        run(tap = tap) shouldBe blankLeft
+
+        names = "changed"
+        val _ = run(tap = tap)
+        val reopened = asked.toList()
+        storage = started()
+        val _ = run(tap = Tap(onChapter = false))
+        val restarted = asked.toList()
+        val _ = run()
+
+        (reopened to restarted) shouldBe (emptyList<String>() to emptyList())
+        asked.first() shouldBe "page"
+    }
+
     // The bubble's read alone came back to no use, and the page's other question is still out as the reader taps Retry
     @Test
     fun `Retry on a page still being read asks anew what was answered to no use`() = runTest {

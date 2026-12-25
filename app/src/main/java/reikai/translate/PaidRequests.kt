@@ -112,8 +112,9 @@ class PaidRequests {
     /**
      * One question by [key]: [cached]'s kept reply, else the reply [ask] gets, kept by [keep] where [takes] it. A
      * question out for another call is waited for, and that call's reply taken or nothing (null), never asked again;
-     * one that call failed to get an answer to is asked here. [spent] gives, or throws, what this caller's tap already
-     * paid for the question to no use, so it is not asked again and counts as no request.
+     * one that call failed to get an answer to is asked here. [spent] is what this caller's tap already paid for the
+     * question to no use, null for nothing: it ends the question as it did then, thrown where it failed, else its reply
+     * or none, and counts as no request.
      */
     suspend fun question(
         key: String,
@@ -121,7 +122,7 @@ class PaidRequests {
         takes: (String) -> Boolean,
         keep: suspend (String) -> Boolean,
         chapter: ChapterKey?,
-        spent: () -> String? = { null },
+        spent: () -> Unusable? = { null },
         ask: suspend () -> String,
     ): String? {
         cached()?.let { return it.also { record(chapter) { s -> s.copy(cached = s.cached + 1) } } }
@@ -133,7 +134,10 @@ class PaidRequests {
                     // Another call may have kept one since
                     cached()?.let { return it.also { answered = true } }
                     // Let go unanswered, since a waiter may be under a tap that never paid for it
-                    spent()?.let { return it }
+                    spent()?.let { before ->
+                        before.error?.let { throw TranslationFailure(it.message, it.code) }
+                        return before.reply
+                    }
                     val meter = Meter()
                     var returned = false
                     val reply = try {

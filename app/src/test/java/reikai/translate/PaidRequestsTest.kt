@@ -421,7 +421,9 @@ class PaidRequestsTest {
             // Held once it claimed the question, as a slow database does
             var reads = 0
             val cached = suspend { null.also { if (++reads == 2) held.await() } }
-            paid.question("q", cached, { false }, { false }, chapter, spent = { "garbled" }) { "never" }
+            paid.question("q", cached, {
+                false
+            }, { false }, chapter, spent = { Unusable(reply = "garbled") }) { "never" }
         }
         runCurrent()
         val waiter = async { paid.question("q", { null }, { true }, { true }, chapter) { "asked" } }
