@@ -282,15 +282,21 @@ class ReaderViewModel(
     val ownPageTranslation: Flow<Boolean?> =
         state.map { it.manga?.viewerFlags?.let(TranslationSwitch::ofFlags) }.distinctUntilChanged()
 
+    // The switch's writes, in the order they were tapped, as the novel reader's flag writes are: two at once over a
+    // merged series' members could leave them disagreeing, or the earlier tap's landing last
+    private val switchWrites = ReaderProgressWrites(appScope)
+
     fun setPageTranslation(on: Boolean?) {
         val manga = manga ?: return
-        appScope.launchIO {
-            viewerFlags.write { setMangaViewerFlags.awaitSetTranslation(it, on) }
-            val updated = withSeriesViewerFlags(getManga.await(manga.id))
+        switchWrites.launch {
+            val updated = withIOContext {
+                viewerFlags.write { setMangaViewerFlags.awaitSetTranslation(it, on) }
+                withSeriesViewerFlags(getManga.await(manga.id))
+            }
             // A new manga in state builds a new viewer, which gets its chapters only from the event below
-            val currChapters = state.value.viewerChapters ?: return@launchIO
+            val currChapters = state.value.viewerChapters ?: return@launch
             currChapters.currChapter.requestedPage = currChapters.currChapter.pageOnScreen()
-            withUIContext { pageTranslation.reset() }
+            pageTranslation.reset()
             mutableState.update { it.copy(manga = updated) }
             eventChannel.send(Event.ReloadViewerChapters)
         }

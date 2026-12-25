@@ -58,6 +58,7 @@ import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.source.SourceKey
 import reikai.domain.track.ownChapterNumbers
 import reikai.domain.translate.TranslationPreferences
+import reikai.domain.translate.TranslationSwitch
 import reikai.translate.Replan
 import reikai.translate.TranslationStatus
 import reikai.translate.TranslationTaps
@@ -395,6 +396,10 @@ class MangaReaderViewModelHarness private constructor(
                     }
                     coEvery { awaitSetOrientation(any(), any()) } coAnswers {
                         if (slowFlagWrite(firstArg(), secondArg())) slowWrite()
+                        callOriginal()
+                    }
+                    coEvery { awaitSetTranslation(any(), any()) } coAnswers {
+                        if (slowFlagWrite(firstArg(), TranslationSwitch.flagOf(secondArg()))) slowWrite()
                         callOriginal()
                     }
                 },
