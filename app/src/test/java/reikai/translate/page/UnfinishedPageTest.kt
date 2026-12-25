@@ -107,12 +107,12 @@ class UnfinishedPageTest {
     val root = TemporaryFolder()
 
     /** An engine that charges unless told otherwise, answering the page with two doubted bubbles; the second one's re-read may be cut off. */
-    private inner class Engine : TranslationEngine, ReadsImages {
+    private inner class Engine(private val isFree: Boolean = false) : TranslationEngine, ReadsImages {
         override val id = 1L
         override val name get() = picked
         override val requiresApiKey = false
         override val isOffline = false
-        override val chargesPerUse get() = charges
+        override val chargesPerUse get() = charges && !isFree
         override val cacheKey = "engine"
         override val tags = TagHandling.NONE
         override val boxes = BoxStyle.XY_1000
@@ -177,6 +177,7 @@ class UnfinishedPageTest {
     private val pageAnswers = ArrayDeque<String>()
 
     private val engine = Engine()
+    private var textEngine = engine
     private val glossary = FakeGlossaryRepository()
     private val chapter = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
     private val cache = MemoryTranslationCache()
@@ -337,7 +338,7 @@ class UnfinishedPageTest {
         picked,
         "",
         "decision",
-        ChapterJobSpec(chapter, emptyList(), engine, picked.lowercase(), "ja", "en").stamped(storage.planStamp()),
+        ChapterJobSpec(chapter, emptyList(), textEngine, picked.lowercase(), "ja", "en").stamped(storage.planStamp()),
         reader = engine,
         readKey = picked.lowercase() + names,
         checks = true,
@@ -507,9 +508,10 @@ class UnfinishedPageTest {
         } shouldBe cases.associateWith { Triple(1, emptyList<String>(), true) }
     }
 
-    // A setting that alters what is asked, and not who is paid, is no tap
+    // A setting that alters what is asked, and not who is paid, is no tap, though the page's reader alone charges
     @Test
     fun `a chapter left short of an answer asks nothing under changed settings until Retry`() = runTest {
+        textEngine = Engine(isFree = true)
         shownShortPage()
         cutCrop = "again 1"
         cutAnswer = "{"
