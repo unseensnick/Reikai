@@ -120,11 +120,12 @@ sealed interface QueuePlan {
 }
 
 /**
- * What decides the answers a run still has to ask for: [decided], its own key ([RunPlan.key]), and the backup [text] falls
- * back on, which that key leaves out so runs apart only by it share their parts.
+ * What decides the answers a run still has to ask for: [decided], its own key ([RunPlan.key]), and what that key leaves out:
+ * the [backup] its text falls back on, so runs apart only by it share their parts, and [told], what its engine is told
+ * without a kept answer being found by it. Compared alone, never stored.
  */
-fun standingKey(decided: String, text: ChapterJobSpec): String =
-    (listOf(decided) + text.backup?.sentInputs.orEmpty()).joinToString("\u0000")
+fun standingKey(decided: String, backup: ChapterJobSpec?, told: String = ""): String =
+    (listOf(decided, told) + backup?.sentInputs.orEmpty()).joinToString("\u0000")
 
 /** How a chapter's run ended in the queue. */
 sealed interface ChapterOutcome {

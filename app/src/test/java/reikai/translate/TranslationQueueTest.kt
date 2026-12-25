@@ -166,7 +166,7 @@ class TranslationQueueTest {
                 else -> {
                     val spec = specFor(entry).stamped(counted.storage.planStamp())
                     planning?.await()
-                    val key = { standingKey(specFor(entry).jobKey, specFor(entry)) }
+                    val key = { standingKey(specFor(entry).jobKey, specFor(entry).backup) }
                     QueuePlan.Run(roles, key(), { keyNow(key) }, { finished }, unready) { caller ->
                         runs++
                         chapterOutcome(listOf(translator.translate(spec, caller).toPart()), 1, caller.wanted())

@@ -61,7 +61,7 @@ class NovelQueueSubject(
         return when (val planned = service.plan(chapter, content)) {
             is ChapterTranslationService.Planned.Job -> QueuePlan.Run(
                 roles,
-                standingKey(planned.subject.plan.key, planned.spec),
+                standingKey(planned.subject.plan.key, planned.spec.backup),
                 { (plan(entry, chapter.id to content) as? QueuePlan.Run)?.takeIf { it.unready == null }?.key },
                 { service.isFinished(planned) },
                 planned.unready,

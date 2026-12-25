@@ -26,7 +26,6 @@ import reikai.translate.TranslationStatus
 import reikai.translate.chapterOutcome
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.readFrom
-import reikai.translate.standingKey
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.model.Manga
@@ -77,7 +76,7 @@ class MangaQueueSubject(
                     .takeIf { !translator.modelsReady() }
                 QueuePlan.Run(
                     plan.roles,
-                    standingKey(plan.runKey, plan.text),
+                    plan.standingKey,
                     { keyNow(entry) },
                     { deviceRuns.isFinished(plan) },
                     why ?: models,

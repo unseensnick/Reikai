@@ -65,6 +65,65 @@ class MangaPageTranslatorTest {
 
     private var hasEngine = true
 
+    private var specTerms = emptyList<GlossaryTerm>()
+    private var specBackup: ChapterJobSpec? = null
+
+    // A page in "en" is a scanlation cleaned, its English rewritten by the text engine. None of these moves the key a
+    // whole-page reader's kept page is found by
+    @ParameterizedTest(name = "{0}, a page in {2} read by {1}: starts over {3}")
+    @CsvSource(
+        "a name corrected, phone, ja, true",
+        "a name corrected, engine, ja, true",
+        "a name corrected, engine, en, true",
+        "a name learned, engine, ja, false",
+        "the prompt in use, engine, ja, false",
+        "Check page readings turned off, engine, ja, false",
+        "the text backup, phone, ja, true",
+        "the text backup, engine, ja, false",
+        "the text backup, engine, en, true",
+    )
+    fun `which change starts a running manga chapter over`(
+        change: String,
+        reader: String,
+        language: String,
+        over: Boolean,
+    ) =
+        runTest {
+            suspend fun run(prompt: String, checks: PageReaderSetup.Checks) = planned(
+                true,
+                true,
+                true,
+                language,
+                reader,
+                improve = TranslationPrompt.FIX,
+                prompt = prompt,
+                checks = checks,
+            ) as MangaPageTranslator.Plan.Run
+            every { engine.takesPrompt } returns true
+            val taro = GlossaryTerm("TARO", "Taro")
+            specTerms = listOf(taro)
+            val before = run("text", PageReaderSetup.Checks.ON)
+            when (change) {
+                "a name corrected" -> specTerms = listOf(GlossaryTerm("TARO", "Tarou"))
+                "a name learned" -> specTerms = listOf(taro, GlossaryTerm("JIRO", "Jiro", learned = true))
+                "the text backup" -> specBackup = ChapterJobSpec(
+                    TranslatedChapter(EntryId.Manga(1), 3, "2", "/m", "C", "/c"),
+                    emptyList(),
+                    engine,
+                    "backup",
+                    "ja",
+                    "en",
+                )
+            }
+            val now = run(
+                if (change == "the prompt in use") "edited" else "text",
+                if ("Check" in change) PageReaderSetup.Checks.OFF else PageReaderSetup.Checks.ON,
+            )
+
+            (now.standingKey != before.standingKey) shouldBe over
+            if (reader == "engine" && language == "ja") now.decision shouldBe before.decision
+        }
+
     // The epochs the series' answers were keyed under before keys were made from what is sent
     private var oldEpochs = SeriesEpochs()
 
@@ -592,6 +651,8 @@ class MangaPageTranslatorTest {
                     arg(5),
                     prompt = prompt,
                     legacyEpoch = legacy,
+                    terms = specTerms,
+                    backup = specBackup,
                 )
             }
         }

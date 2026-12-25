@@ -78,6 +78,7 @@ import reikai.translate.page.image.Raster
 import reikai.translate.page.letter.LetterPainter
 import reikai.translate.page.model.PageModel
 import reikai.translate.page.model.PageModels
+import reikai.translate.standingKey
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
@@ -191,6 +192,19 @@ class MangaPageTranslator(
 
             /** Its [reikai.translate.RunPlan.key]: the chapter too, so a page two chapters share is still each one's own. */
             val runKey get() = "${chapter.key}|$decision"
+
+            /**
+             * Its [reikai.translate.QueuePlan.Run.key]. A whole-page reader is told the user's own names, which [decision]
+             * leaves out so an edit reads no kept page again: the pages still to be read start over under them. Names it
+             * learns count for nothing, or a chapter would start over as it learns. The text engine then writes only a
+             * cleaned page's rewrite, so its backup decides no other page.
+             */
+            val standingKey: String
+                get() = if (readsWhole) {
+                    standingKey(runKey, text.backup.takeIf { rewrite != null }, text.usersTerms)
+                } else {
+                    standingKey(runKey, text.backup)
+                }
         }
     }
 
@@ -292,7 +306,7 @@ class MangaPageTranslator(
                 listOf(job.engineKey, Hash.sha256(job.prompt.orEmpty())) + listOf(engineFrom, to, epoch).takeIf {
                     job === spec
                 }.orEmpty()
-            } + Hash.sha256(termsKey(job))
+            } + Hash.sha256(job.usersTerms)
             val byText = textOf(spec)
             val rewrittenBy = rewriteSpec?.let { listOf(IMPROVED) + textOf(it) }.orEmpty()
             return when {
@@ -373,9 +387,6 @@ class MangaPageTranslator(
         } else {
             AiContract.filled(global.style.on(prompt.text, prose = false), from, to)
         }
-
-    // The user's own terms a job swaps or keeps, as the part of a page's key an edit to them misses by
-    private fun termsKey(spec: ChapterJobSpec) = GlossarySwap.encoded(spec.terms.filter { it.isUsers })
 
     /**
      * Every engine that would charge for a manga chapter now, for a tap in the reader to agree to. A plan bills some of them
@@ -1714,6 +1725,9 @@ suspend fun MangaPageTranslator.planOrKept(
     val kept = plan(manga, chapter, keptOnly = true) as? MangaPageTranslator.Plan.Run ?: return plan to null
     return kept to why
 }
+
+// The user's own terms a job swaps or keeps, as the part of a page's key an edit to them misses by
+private val ChapterJobSpec.usersTerms get() = GlossarySwap.encoded(terms.filter { it.isUsers })
 
 /** Where [chapter]'s translated pages are kept and which job is theirs. */
 fun translatedChapter(manga: Manga, chapter: Chapter) =

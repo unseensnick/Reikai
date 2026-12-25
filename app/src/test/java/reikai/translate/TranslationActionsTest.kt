@@ -826,8 +826,7 @@ class TranslationActionsTest {
         coEvery { pageTranslator.plan(any(), any()) } returns
             mockk<MangaPageTranslator.Plan.Run> {
                 every { roles } returns emptySet()
-                every { runKey } returns "plan"
-                every { text } returns mockk { every { backup } returns null }
+                every { standingKey } returns "plan"
             }
         every { pageTranslator.modelsReady() } returns true
         val plan = manga.plan(QueueEntry(1, 2, 40, 1, StoredType.MANGA)) as QueuePlan.Run
