@@ -501,7 +501,10 @@ class ChapterTranslationService(
 
     fun targetLanguage(): String = planning.target()
 
-    override val readAheadIsFree get() = planning.global().engine?.engine?.isOffline == true
+    override val readAheadIsFree: Boolean get() {
+        val global = planning.global()
+        return global.engine?.engine?.isOffline == true && global.payees(EngineRole.TEXT_WITH_BACKUP) == null
+    }
 
     /** Whether an engine is set up, which [plan] needs before anything else of a chapter is read. */
     val hasEngine get() = planning.global().engine != null

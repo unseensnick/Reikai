@@ -119,7 +119,10 @@ interface NovelChapterTranslation {
     /** Emits each change that may alter what [translate] gives, and the series it reaches. */
     val replans: Flow<Replan>
 
-    /** Whether a read-ahead may translate every neighbour: true for an engine on the device, which costs nothing. */
+    /**
+     * Whether a read-ahead may translate every neighbour: true for an engine on the device with none that charges behind
+     * it, as whichever answers a chapter nobody opened must cost nothing.
+     */
     val readAheadIsFree: Boolean
 
     /**

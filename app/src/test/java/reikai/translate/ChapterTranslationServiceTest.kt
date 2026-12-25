@@ -294,6 +294,21 @@ class ChapterTranslationServiceTest {
     ) =
         service().translate(chapter, content, consent) { true }
 
+    // Whichever engine answers, a chapter nobody opened must cost nothing
+    @ParameterizedTest(name = "on the phone {0}, backup {1}: {2}")
+    @CsvSource("true, none, true", "true, free, true", "true, charging, false", "false, none, false")
+    fun `every neighbour is made ready ahead only where no engine that could answer charges`(
+        onPhone: Boolean,
+        second: String,
+        ahead: Boolean,
+    ) = runTest {
+        selected = mockk(relaxed = true) { every { isOffline } returns onPhone }
+        backup = mockk<TranslationEngine>(relaxed = true) { every { chargesPerUse } returns (second == "charging") }
+            .takeIf { second != "none" }
+
+        service().readAheadIsFree shouldBe ahead
+    }
+
     @ParameterizedTest
     @CsvSource("0, NOT_ASKED, true, 4", "10, NOT_ASKED, false, 5", "0, INCOMPLETE, false, 5")
     fun `a tap on a series counts for a chapter reached waiting, not for one recorded whole or failed`(
