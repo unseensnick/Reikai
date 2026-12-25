@@ -151,10 +151,11 @@ import reikai.presentation.reader.HeldPage
 import reikai.presentation.reader.MangaReaderPages
 import reikai.presentation.reader.ReaderLoadState
 import reikai.presentation.reader.ReaderResume
+import reikai.presentation.reader.TranslateAsk
+import reikai.presentation.reader.translateAsk
 import reikai.presentation.reader.unloadForReload
 import reikai.translate.AskedChapters
 import reikai.translate.ChapterTranslationService
-import reikai.translate.Payees
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationActions
 import reikai.translate.TranslationQueue
@@ -283,8 +284,6 @@ class ReaderViewModel(
 
     fun setPageTranslation(on: Boolean?) {
         val manga = manga ?: return
-        // Translate is a tap on this chapter, so an engine that charges reads it without asking again
-        if (on == true) state.value.visibleChapter?.chapter?.id?.let(pageTranslation::ask)
         appScope.launchIO {
             viewerFlags.write { setMangaViewerFlags.awaitSetTranslation(it, on) }
             val updated = withSeriesViewerFlags(getManga.await(manga.id))
@@ -325,25 +324,39 @@ class ReaderViewModel(
         followPages(state.value)
     }
 
-    /** What bills for a Translate on the chapter on screen, null for an engine that costs nothing. */
-    suspend fun pageTranslationBilling() = withIOContext { translationActions.billing(StoredType.MANGA) }
-
-    /** Translate on the chapter on screen, paid to [agreed] for it and for [more] after it as they are reached. */
-    fun translatePagesAhead(agreed: Payees, more: Int) {
-        val chapter = state.value.visibleChapter?.chapter ?: return
+    /** What a Translate on the chapter on screen is asked about ([ReaderTranslation.ask]). */
+    suspend fun pageTranslateAsk(switchedOn: Boolean): TranslateAsk? {
+        val chapter = state.value.visibleChapter?.chapter ?: return null
         val series = seriesOf(mangaForChapterId(chapter.mangaId))
+        return withIOContext {
+            translateAsk(chapter.id, translationActions.billing(StoredType.MANGA), switchedOn) {
+                chapterTranslation.unfinished(listOf(series.chapter(chapter.id, chapter.name, chapter.url))).isEmpty()
+            }
+        }
+    }
+
+    /** Translate on [ask]'s chapter, and on [more] after it as they are reached ([ReaderTranslation.translate]). */
+    fun translatePages(ask: TranslateAsk, more: Int, onCountLost: () -> Unit) {
         viewModelScope.launchIO {
-            if (more > 0) {
+            val agreed = ask.billing.payees
+            val chapter = if (more > 0) getChapter.await(ask.chapterId) else null
+            if (chapter == null) {
+                askedChapters.ask(ask.chapterId, agreed)
+            } else {
+                val series = seriesOf(mangaForChapterId(chapter.mangaId))
                 val members = mergedGroup?.mangaById?.values.orEmpty().mapTo(hashSetOf(series.address)) {
                     seriesOf(it).address
                 }
-                askedChapters.askAhead(series.chapter(chapter.id, chapter.name, chapter.url), members, agreed, more)
-            } else {
-                askedChapters.ask(chapter.id, agreed)
+                val asked = series.chapter(chapter.id, chapter.name, chapter.url)
+                if (!askedChapters.askAhead(asked, members, agreed, more)) withUIContext { onCountLost() }
             }
-            withUIContext {
-                pageTranslation.again(chapter.id)
-                followPages(state.value)
+            if (ask.switchedOn) {
+                setPageTranslation(true)
+            } else {
+                withUIContext {
+                    pageTranslation.again(ask.chapterId)
+                    followPages(state.value)
+                }
             }
         }
     }

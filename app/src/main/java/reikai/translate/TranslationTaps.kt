@@ -43,10 +43,14 @@ class TranslationTaps(private val series: SeriesTaps = SeriesTaps(SeriesTapStore
         asked[chapter] = TapAsk(payees) to now()
     }
 
-    /** One tap on [chapter] that counts for [more] of [series] after it as well ([SeriesTaps.agree]). */
-    fun askAhead(chapter: TranslatedChapter, series: Set<String>, payees: Payees, more: Int) {
-        val tap = this.series.agree(chapter, series, payees, more) ?: Tap()
-        asked[chapter.key] = TapAsk(payees, tap) to now()
+    /**
+     * One tap on [chapter] that counts for [more] of [series] after it as well ([SeriesTaps.agree]); false where that
+     * could not be saved, when it is a tap on [chapter] alone.
+     */
+    fun askAhead(chapter: TranslatedChapter, series: Set<String>, payees: Payees, more: Int): Boolean {
+        val tap = this.series.agree(chapter, series, payees, more)
+        asked[chapter.key] = TapAsk(payees, tap ?: Tap()) to now()
+        return tap != null
     }
 
     /** Whether an earlier tap may count for [chapter] ([SeriesTaps.mayTake]). */

@@ -12,6 +12,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.domain.library.StoredType
 import reikai.domain.manga.MergedChapterProvider
+import reikai.translate.Billing
+import reikai.translate.ChapterKey
 import reikai.translate.Payees
 import reikai.translate.Replan
 import reikai.translate.TranslatedSeries
@@ -81,7 +83,9 @@ class MangaReaderTranslationSwitchTest {
             }
 
             val left = harness.open(manga, 11L, group = group, pageTranslator = translator) { model, _ ->
-                harness.settle(model) { model.translatePagesAhead(payees, 5) }
+                harness.settle(model) {
+                    model.translatePages(TranslateAsk(11L, Billing("Claude", payees), switchedOn = false), more = 5) {}
+                }
                 val agreed = model.chaptersLeft.first() to
                     harness.translationTaps.left(StoredType.MANGA, address).first()
                 harness.settle(model) { model.stopChaptersLeft() }
@@ -89,6 +93,37 @@ class MangaReaderTranslationSwitchTest {
             }
 
             left shouldBe ((5 to 5) to 0)
+        }
+    }
+
+    // The novel reader's is in NovelReaderTranslationTest
+    @Test
+    fun `Translate pays for the chapter its ask was opened on, and switching the series on pays nothing`() = runTest {
+        MangaReaderViewModelHarness.create().use { harness ->
+            val manga = harness.manga(1L, source = 100L, title = "Series")
+            harness.chapter(11L, manga, 1.0)
+            harness.chapter(12L, manga, 2.0)
+            val payees = Payees("Claude")
+            val translator = mockk<MangaPageTranslator>(relaxed = true) {
+                coEvery { plan(any(), any(), any()) } returns MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
+                every { payees() } returns payees
+            }
+            fun asked() = listOf(11L, 12L).filter {
+                harness.translationTaps.standing(ChapterKey(StoredType.MANGA, it)) !=
+                    null
+            }
+
+            val paid = harness.open(manga, 11L, pageTranslator = translator) { model, _ ->
+                harness.settle(model) { model.setPageTranslation(true) }
+                val bySwitch = asked()
+                // Opened on the next chapter, which is not the one on screen now
+                harness.settle(model) {
+                    model.translatePages(TranslateAsk(12L, Billing("Claude", payees), switchedOn = true), more = 0) {}
+                }
+                bySwitch to asked()
+            }
+
+            paid shouldBe (emptyList<Long>() to listOf(12L))
         }
     }
 }

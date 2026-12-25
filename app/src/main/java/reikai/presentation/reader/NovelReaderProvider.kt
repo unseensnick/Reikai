@@ -50,7 +50,6 @@ import reikai.presentation.components.UndatedChapterDate
 import reikai.presentation.details.novelDetailsIntent
 import reikai.presentation.reader.settings.sheetDualPageRowsShown
 import reikai.presentation.reader.text.NovelWindowDiff
-import reikai.translate.Payees
 import reikai.translate.TranslationStatus
 import reikai.util.snapshotOnChange
 import tachiyomi.core.common.util.lang.withIOContext
@@ -285,9 +284,10 @@ class NovelReaderProvider(
 
             override fun retry() = viewModel.retryTranslation()
 
-            override suspend fun billing() = viewModel.translationBilling()
+            override suspend fun ask(switchedOn: Boolean) = viewModel.translateAsk(switchedOn)
 
-            override fun translateAhead(agreed: Payees, more: Int) = viewModel.translateAhead(agreed, more)
+            override fun translate(ask: TranslateAsk, more: Int, onCountLost: () -> Unit) =
+                viewModel.translate(ask, more, onCountLost)
 
             override val chaptersLeft: Flow<Int> = viewModel.chaptersLeft
 

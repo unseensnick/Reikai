@@ -2324,6 +2324,7 @@
     <string name="translation_ask_kept">%1$s charges only for text with no saved translation</string>
     <string name="translation_ask_number">Another number</string>
     <string name="translation_ask_number_label">Chapters after this one</string>
+    <string name="translation_ask_number_not_saved">The number could not be saved, translating this chapter only</string>
     <string name="translation_ask_rereads">Check page readings may read some speech bubbles again, one more paid request each</string>
     <string name="translation_library_fetch">These chapters are fetched from the source as they are translated</string>
     <string name="translation_library_fetch_paid">These chapters are fetched from the source, and %1$s charges for all text with no saved translation, so a whole series can cost a lot</string>

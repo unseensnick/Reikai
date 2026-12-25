@@ -35,8 +35,8 @@ import reikai.presentation.reader.ReaderDisplayFilters
 import reikai.presentation.reader.ReaderTextSettings
 import reikai.presentation.reader.ReaderTextState
 import reikai.presentation.reader.ReaderTranslation
+import reikai.presentation.reader.TranslateAsk
 import reikai.presentation.recents.EmittingPreferenceStore
-import reikai.translate.Payees
 import reikai.translate.TranslationStatus
 
 /**
@@ -232,8 +232,8 @@ internal object TranslationOn : ReaderTranslation {
     override val own = flowOf<Boolean?>(null)
     override fun setOwn(on: Boolean?) = Unit
     override fun retry() = Unit
-    override suspend fun billing() = null
-    override fun translateAhead(agreed: Payees, more: Int) = Unit
+    override suspend fun ask(switchedOn: Boolean) = null
+    override fun translate(ask: TranslateAsk, more: Int, onCountLost: () -> Unit) = Unit
     override val chaptersLeft = flowOf(0)
     override fun stopChaptersLeft() = Unit
 

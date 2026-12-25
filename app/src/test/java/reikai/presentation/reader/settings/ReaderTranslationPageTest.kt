@@ -15,7 +15,7 @@ import reikai.domain.translate.ImproveEnglish
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.reader.ProgressMode
 import reikai.presentation.reader.ReaderTranslation
-import reikai.translate.Payees
+import reikai.presentation.reader.TranslateAsk
 import reikai.translate.TranslationStatus
 
 /** The reader sheet's Translation tab sets this series' own switch and shows the language translated into. */
@@ -36,8 +36,8 @@ class ReaderTranslationPageTest {
                 own.value = on
             }
             override fun retry() = Unit
-            override suspend fun billing() = null
-            override fun translateAhead(agreed: Payees, more: Int) = Unit
+            override suspend fun ask(switchedOn: Boolean) = null
+            override fun translate(ask: TranslateAsk, more: Int, onCountLost: () -> Unit) = Unit
             override val chaptersLeft = flowOf(0)
             override fun stopChaptersLeft() = Unit
 

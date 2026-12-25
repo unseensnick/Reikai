@@ -111,7 +111,7 @@ For both, the finished notice counts the chapters left in their original, such a
 
 An engine that charges per use never translates on its own: not on opening a chapter, not ahead, and not in the background. Tap **Translate** on the line in the reader, or queue chapters yourself, and it asks first.
 
-In the reader, that question also lets one tap count for the next chapters: 5, 10, 25 or your own number.
+In the reader, that question also lets one tap count for the next chapters: 5, 10, 25 or your own number. **Translate** on a series that shows its original asks the same first, or just shows the translation where the chapter has one.
 
 - Each chapter you open that has no translation yet uses one, also when you only pass through it with Next. The next chapter is made ready while you read; an online manga chapter waits until you open it.
 - The count has no time limit. It ends when it runs out, when you change the engine or model, or when the engine refuses your key or keeps running past its length limit.

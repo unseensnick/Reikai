@@ -118,6 +118,8 @@ class StoredNovelTranslation(scope: CoroutineScope, private val counted: Counted
 
     private fun keyed(chapterId: Long) = series.chapter(chapterId, "Chapter", "/c$chapterId")
 
+    override suspend fun isFinished(chapter: NovelChapter) = shown[chapter.id] is TranslationStatus.Translated
+
     override suspend fun reached(asked: AskedChapters, chapter: NovelChapter, status: TranslationStatus) =
         status.waitsForTranslate && asked.reached(keyed(chapter.id)) { false }
 

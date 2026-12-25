@@ -149,7 +149,7 @@ class NovelReaderTranslationTest {
             val model = harness.open(novel, chapters[0].id)
             advanceUntilIdle()
 
-            model.translateAhead(translation.payees!!, more = 1)
+            model.translate(checkNotNull(model.translateAsk(false)), more = 1) {}
             advanceUntilIdle()
             val ahead = translation.engine.requests to model.chaptersLeft.first()
             val _ = model.nextChapter()
@@ -170,7 +170,7 @@ class NovelReaderTranslationTest {
             val model = harness.open(novel, harness.chapter(novel, 1.0).id)
             advanceUntilIdle()
             suspend fun left(more: Int): Int {
-                model.translateAhead(translation.payees!!, more)
+                model.translate(checkNotNull(model.translateAsk(false)), more = more) {}
                 advanceUntilIdle()
                 return model.chaptersLeft.first()
             }
@@ -204,7 +204,7 @@ class NovelReaderTranslationTest {
             val opened = harness.chapter(novel, 2.0)
             val model = harness.open(novel, opened.id)
             advanceUntilIdle()
-            model.translateAhead(translation.payees!!, more = 5)
+            model.translate(checkNotNull(model.translateAsk(false)), more = 5) {}
             advanceUntilIdle()
             val before = translation.engine.requests to model.chaptersLeft.first()
 
@@ -236,10 +236,71 @@ class NovelReaderTranslationTest {
             val model = harness.open(novel, opened.id)
             advanceUntilIdle()
 
-            model.translateAhead(translation.payees!!, more = 5)
+            model.translate(checkNotNull(model.translateAsk(false)), more = 5) {}
             advanceUntilIdle()
 
             (translation.engine.requests to model.chaptersLeft.first()) shouldBe (6 to 4)
+        }
+    }
+
+    // Read again as the switch comes on: nothing is paid by the switch alone, one yes pays, a chapter kept asks nothing
+    @ParameterizedTest(name = "translated before {0}, asked first {1}: asks {2}, requests {3}")
+    @CsvSource("false, true, true, 3", "false, false, true, 0", "true, true, false, 0")
+    fun `Translate on a novel showing its original pays only with a yes, and asks nothing for one kept whole`(
+        kept: Boolean,
+        agreed: Boolean,
+        asks: Boolean,
+        requests: Int,
+    ) = runTest {
+        NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+            harness.translation = translation
+            val novel = harness.novel(harness.source("src"))
+            val chapter = harness.chapter(novel, 1.0)
+            val model = harness.open(novel, chapter.id)
+            advanceUntilIdle()
+            if (kept) model.retryTranslation()
+            advanceUntilIdle()
+            harness.settleAppWrites { model.setTranslation(false) }
+            advanceUntilIdle()
+            val before = translation.engine.requests
+
+            val ask = model.translateAsk(switchedOn = true)
+            harness.settleAppWrites {
+                if (agreed && ask != null) model.translate(ask, more = 0) {} else model.setTranslation(true)
+                advanceUntilIdle()
+            }
+            advanceUntilIdle()
+
+            (ask != null) shouldBe asks
+            translation.engine.requests - before shouldBe requests
+            NovelTranslation.ofFlags(harness.viewerFlagsOf(novel)) shouldBe true
+        }
+    }
+
+    // Turned while the ask was open
+    @Test
+    fun `a yes pays for the chapter the ask was opened on, not the one on screen by then`() = runTest {
+        NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            val translation = StoredNovelTranslation(this, harness.translationStorage, charges = true)
+            harness.translation = translation
+            val novel = harness.novel(harness.source("src"))
+            val opened = harness.chapter(novel, 1.0)
+            val next = harness.chapter(novel, 2.0)
+            val model = harness.open(novel, opened.id)
+            advanceUntilIdle()
+            val ask = checkNotNull(model.translateAsk(switchedOn = false))
+            val _ = model.nextChapter()
+            advanceUntilIdle()
+
+            model.translate(ask, more = 0) {}
+            advanceUntilIdle()
+            val onNext = translation.engine.requests
+            val _ = model.previousChapter()
+            advanceUntilIdle()
+
+            (onNext to translation.engine.requests) shouldBe (0 to 3)
+            translation.shown[next.id] shouldBe TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED)
         }
     }
 

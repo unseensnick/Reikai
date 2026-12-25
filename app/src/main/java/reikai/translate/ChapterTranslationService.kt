@@ -352,6 +352,9 @@ class ChapterTranslationService(
     /** Whether [chapter] waits for no translation but one the user taps it for ([TranslationStorage.isSettled]). */
     suspend fun isSettled(chapter: TranslatedChapter) = storage.isSettled(chapter, targetLanguage())
 
+    override suspend fun isFinished(chapter: NovelChapter) =
+        novels.getById(chapter.novelId)?.let { unfinished(listOf(translatedChapter(it, chapter))).isEmpty() } == true
+
     /** Forgets what [chapters] were paid for to no use ([TranslationStorage.forgetSpent]). */
     suspend fun forgetSpent(chapters: Collection<CachedChapter>) = storage.forgetSpent(chapters)
 

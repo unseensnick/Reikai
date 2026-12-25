@@ -28,9 +28,10 @@ class AskedChapters(
 
     /**
      * One tap on [chapter] that counts for [more] chapters of [series] after it too, each as a reader reaches it
-     * ([reached]). It writes a file, so it is made off the main thread, as [reached] is.
+     * ([reached]). It writes a file, so it is made off the main thread, as [reached] is. False where the file could not
+     * be written, when the tap is [chapter]'s alone.
      */
-    fun askAhead(chapter: TranslatedChapter, series: Set<String>, agreed: Payees, more: Int) =
+    fun askAhead(chapter: TranslatedChapter, series: Set<String>, agreed: Payees, more: Int): Boolean =
         taps.askAhead(chapter, series, agreed, more)
 
     /** Whether a tap on its series may count for [chapterId], for a reader to ask [reached] once it is read. */

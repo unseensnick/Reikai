@@ -145,6 +145,9 @@ interface NovelChapterTranslation {
      */
     suspend fun reached(asked: AskedChapters, chapter: NovelChapter, status: TranslationStatus): Boolean = false
 
+    /** Whether [chapter] is recorded translated whole. */
+    suspend fun isFinished(chapter: NovelChapter): Boolean = false
+
     /** What an ask to pay for a chapter shows, kept with it so a yes agrees to that alone; null when none charges. */
     val billing: Billing? get() = null
 

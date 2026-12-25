@@ -42,6 +42,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -156,6 +160,11 @@ fun RadioItem(label: String, selected: Boolean, onClick: () -> Unit) {
             )
         },
         onClick = onClick,
+        // RK: or a screen reader says neither that it is a choice nor whether it is picked
+        modifier = Modifier.semantics {
+            role = Role.RadioButton
+            this.selected = selected
+        },
     )
 }
 
@@ -442,9 +451,10 @@ private fun BaseSettingsItem(
     label: String,
     widget: @Composable RowScope.() -> Unit,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier, // RK
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier // RK
             .clickable(onClick = onClick)
             .fillMaxWidth()
             .padding(

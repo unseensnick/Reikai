@@ -140,7 +140,6 @@ import reikai.presentation.reader.text.NovelWindowReach
 import reikai.translate.AskedChapters
 import reikai.translate.Consent
 import reikai.translate.NovelChapterTranslation
-import reikai.translate.Payees
 import reikai.translate.Replan
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationPlanning
@@ -155,6 +154,7 @@ import reikai.util.runCatchingCancellable
 import reikai.util.snapshotOnChange
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchUI
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import java.io.ByteArrayInputStream
@@ -397,20 +397,37 @@ class NovelReaderViewModel(
         reloadChapter(fromSource = false)
     }
 
-    /** Translate on the chapter on screen, paid to [agreed] for it and for [more] after it as they are reached. */
-    fun translateAhead(agreed: Payees, more: Int) {
+    /** What a Translate on the chapter on screen is asked about ([ReaderTranslation.ask]). */
+    suspend fun translateAsk(switchedOn: Boolean): TranslateAsk? {
         val chapterId = currentChapterId
+        return withContext(io) {
+            translateAsk(chapterId, chapterTranslation.billing, switchedOn) {
+                chapterRepo.getById(chapterId)?.let { chapterTranslation.isFinished(it) } == true
+            }
+        }
+    }
+
+    /**
+     * Translate on [ask]'s chapter, and on [more] after it as they are reached ([ReaderTranslation.translate]). Left
+     * meanwhile, it is translated when it is next read.
+     */
+    fun translate(ask: TranslateAsk, more: Int, onCountLost: () -> Unit) {
         viewModelScope.launchIO {
-            val chapter = chapterRepo.getById(chapterId).takeIf { more > 0 }
+            val agreed = ask.billing.payees
+            val chapter = if (more > 0) chapterRepo.getById(ask.chapterId) else null
             val owner = chapter?.let { novelRepo.getById(it.novelId) }
             if (owner == null) {
-                askedChapters.ask(chapterId, agreed)
+                askedChapters.ask(ask.chapterId, agreed)
             } else {
                 // Each member of the group read
                 val series = novelRepo.getByIds(memberIds).mapTo(HashSet(), ::addressOf)
-                askedChapters.askAhead(translatedChapter(owner, chapter), series, agreed, more)
+                val kept = askedChapters.askAhead(translatedChapter(owner, chapter), series, agreed, more)
+                if (!kept) withUIContext { onCountLost() }
             }
-            reloadChapter(fromSource = false)
+            when {
+                ask.switchedOn -> setTranslation(true)
+                currentChapterId == ask.chapterId -> reloadChapter(fromSource = false)
+            }
         }
     }
 
@@ -420,9 +437,6 @@ class NovelReaderViewModel(
     val chaptersLeft: Flow<Int> get() = chapter.map { currentNovelId }.distinctUntilChanged().flatMapLatest { id ->
         novelRepo.getById(id)?.let { askedChapters.left(addressOf(it)) } ?: flowOf(0)
     }
-
-    /** What bills for a Translate on the chapter on screen, null for an engine that costs nothing. */
-    fun translationBilling() = chapterTranslation.billing
 
     /** Has a tap count for no more chapters to come. */
     fun stopChaptersLeft() {
@@ -711,8 +725,6 @@ class NovelReaderViewModel(
 
     /** The reader's Show original and its sheet's switch: the chapter is reprocessed once the choice is written. */
     fun setTranslation(on: Boolean?) {
-        // Translate is a tap on this chapter, so an engine that charges translates it without asking again
-        if (on == true) askedChapters.ask(currentChapterId)
         ownTranslation.value = on
         flagWrites.launch {
             withContext(io) { viewerFlags.await().write { setNovelViewerFlags.awaitSetTranslation(it, on) } }

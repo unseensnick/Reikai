@@ -95,6 +95,27 @@ class AskedChaptersTest {
         (reached to chapters.mayTranslate(8, payees)) shouldBe (counted to (counted || before == "Claude"))
     }
 
+    @ParameterizedTest(name = "saved {0}: {1} left")
+    @CsvSource("true, 2", "false, 0")
+    fun `a tap for more chapters that could not be saved says so, and is for its own chapter alone`(
+        saves: Boolean,
+        left: Int,
+    ) = runTest {
+        val store = object : SeriesTapStore {
+            override fun load() = emptyList<SeriesTap>()
+            override fun save(taps: List<SeriesTap>) = saves
+        }
+        val payees = Payees("Claude")
+        val taps = TranslationTaps(SeriesTaps(store))
+        val chapters = AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, taps)
+        val series = TranslatedSeries.manga(1, 2, "/s")
+
+        chapters.askAhead(series.chapter(7, "Seven", "/7"), setOf(series.address), payees, more = 2) shouldBe saves
+
+        chapters.mayTranslate(7, payees) shouldBe true
+        chapters.left(series.address).first() shouldBe left
+    }
+
     // The one on screen goes on to its end, and one the user tapped is no chapter to come
     @ParameterizedTest(name = "on screen: {0}, tapped itself since: {1}, may be paid for after: {2}")
     @CsvSource("7, false, false", "8, false, true", "7, true, true")

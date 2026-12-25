@@ -46,7 +46,6 @@ import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.components.UndatedChapterDate
 import reikai.presentation.components.chapterSubtitle
 import reikai.presentation.details.mangaDetailsIntent
-import reikai.translate.Payees
 import reikai.translate.TranslationProgress
 import reikai.translate.TranslationStatus
 import tachiyomi.core.common.util.lang.launchIO
@@ -365,9 +364,10 @@ class MangaReaderProvider(
 
             override fun retry() = viewModel.retryPageTranslation()
 
-            override suspend fun billing() = viewModel.pageTranslationBilling()
+            override suspend fun ask(switchedOn: Boolean) = viewModel.pageTranslateAsk(switchedOn)
 
-            override fun translateAhead(agreed: Payees, more: Int) = viewModel.translatePagesAhead(agreed, more)
+            override fun translate(ask: TranslateAsk, more: Int, onCountLost: () -> Unit) =
+                viewModel.translatePages(ask, more, onCountLost)
 
             override val chaptersLeft: Flow<Int> = viewModel.chaptersLeft
 
