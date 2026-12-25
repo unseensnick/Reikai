@@ -831,6 +831,11 @@ class ChapterTranslator(
         ): ChapterTranslationResult.Original {
             // A line of marks answered in words before was paid for, so those stay until the chapter is whole
             val answered = found.filterKeys { it !in marks || it !in previous }
+            // Marks are never an answer by themselves, so a chapter with nothing else to show has no translation
+            val onlyMarks = (previous + answered).all { (text, answer) ->
+                answer == echoes.marksIn(text, spec.from, spec.to)
+            }
+            if (onlyMarks) return ChapterTranslationResult.Original(reason, emptyMap(), error)
             return ChapterTranslationResult.Original(reason, answered, error, previous - answered.keys)
         }
     }

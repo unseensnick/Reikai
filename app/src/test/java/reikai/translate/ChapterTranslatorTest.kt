@@ -1526,6 +1526,43 @@ class ChapterTranslatorTest {
         translator().translate(spec, always).shouldBeInstanceOf<Translated>().engine shouldBe "Backup"
     }
 
+    // Its punctuation alone would show the chapter as partly translated by an engine that answered nothing
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["read from what is kept", "the engine down", "an echo kept", "an echo kept from before"])
+    fun `a chapter with nothing but a line of sound marks answered has no translation`(case: String) = runTest {
+        val spec = gaspSpec("「……っ！」", "行く")
+        if ("echo" in case) cache.put(mapOf(ChapterTranslator.unitKey(spec, "「……っ！」") to "「……っ！」"))
+        if ("before" in case) {
+            val _ = storage.renew(listOf(chapter), "en") {}
+        }
+        engine.fail = true
+        val caller = if (case == "the engine down") always else TranslationCaller(Consent.KeptOnly) { true }
+
+        val result = translator().translate(spec.stamped(storage.planStamp()), caller)
+
+        result.shouldBeInstanceOf<Original>().shown shouldBe emptyMap()
+    }
+
+    @Test
+    fun `a line of sound marks answered in words is shown though nothing else is answered`() = runTest {
+        val spec = gaspSpec("「……っ！」", "行く")
+        cache.put(mapOf(ChapterTranslator.unitKey(spec, "「……っ！」") to "Ngh!"))
+
+        val result = translator().translate(spec, TranslationCaller(Consent.KeptOnly) { true })
+
+        result.shown shouldBe mapOf("「……っ！」" to "Ngh!")
+    }
+
+    @Test
+    fun `a line of sound marks is shown beside a line answered`() = runTest {
+        val spec = gaspSpec("「……っ！」", "行く", "来る")
+        cache.put(mapOf(ChapterTranslator.unitKey(spec, "行く") to "Go"))
+
+        val result = translator().translate(spec, TranslationCaller(Consent.KeptOnly) { true })
+
+        result.shown shouldBe mapOf("「……っ！」" to "「……！」", "行く" to "Go")
+    }
+
     // A formatted run of marks inside a line whose tags broke goes with no request of its own
     @Test
     fun `a run of sound marks is not asked for beside its line`() = runTest {

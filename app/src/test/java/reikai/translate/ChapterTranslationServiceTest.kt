@@ -1166,6 +1166,18 @@ class ChapterTranslationServiceTest {
     }
 
     @Test
+    fun `a chapter with nothing answered but a line of sound marks shows its original, no part translated`() = runTest {
+        sourceLanguage = "ja"
+        engine.fail = true
+
+        val shown = translate(html("<p>行く</p><p>「……っ！」</p>"))
+
+        (shown.content.text to shown.answeredBy) shouldBe ("<p>行く</p><p>「……っ！」</p>" to null)
+        shown.status shouldBe
+            TranslationStatus.Original(Reason.ENGINE_FAILED, TranslationResult.ErrorCode.NETWORK_ERROR)
+    }
+
+    @Test
     fun `Translate chapter names separately asks again for a name a model kept beside its text`() = runTest {
         engine.keepsTitlesWhileLearning = true
         val kept = translate().title

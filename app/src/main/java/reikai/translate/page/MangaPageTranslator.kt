@@ -908,15 +908,14 @@ class MangaPageTranslator(
         }
     }
 
-    // [regions], [read] lettered, of a page short of some answers, each of those left as drawn
+    // [regions], [read] lettered, of a page short of some answers, each of those left as drawn, and all of them where only
+    // sound marks have theirs, which are no translation by themselves
     private fun leftAsDrawn(run: Plan.Run, regions: List<PageRegion>, page: Answered<MangaPart, PageRead>) =
         regions.zip(page.read.regions) { region, own ->
-            if (isAnswered(run, own, page) && region.lettering.isNotBlank()) {
-                region
-            } else {
-                region.copy(lettering = "", unread = true)
-            }
-        }
+            if (isAnswered(run, own, page) && region.lettering.isNotBlank()) region else region.leftAsDrawn()
+        }.let { left -> if (letteredOf(run, left) > 0) left else left.map { it.leftAsDrawn() } }
+
+    private fun PageRegion.leftAsDrawn() = copy(lettering = "", unread = true)
 
     // Whether [region] of [page] has its English: from the page's reader, or a record of it, else from the text engine
     private fun isAnswered(run: Plan.Run, region: PageRegion, page: Answered<MangaPart, PageRead>) = when {
@@ -1145,7 +1144,7 @@ class MangaPageTranslator(
         // Shown though the folder could not take it, as nothing counts on its being there
         suspend fun keepUnfinished(i: Int, short: () -> PartResult, page: ByteArray): PartResult {
             val part = pages[i].part
-            val bytes = page + LETTERED + letteredOf(lettered.first { it.first == i }.second).toByte()
+            val bytes = page + LETTERED + letteredOf(run, lettered.first { it.first == i }.second).toByte()
             val (stamp, decision) = run.text.stamp to run.decision
             val write =
                 session.writeUnfinishedPage(run.chapter, run.to, part.index, part.key, stamp, decision, bytes)
@@ -1307,12 +1306,13 @@ class MangaPageTranslator(
         val part = page.part
         return session.wholePage(run.chapter, run.to, part.index, part.key, part.legacyKey, part.goneKeys)
             .fold({ it.isNotEmpty() }, { false }, { false }) ||
-            previous(run, part, session).fold({ letteredOn(it) > letteredOf(regions) }, { false }, { false })
+            previous(run, part, session).fold({ letteredOn(it) > letteredOf(run, regions) }, { false }, { false })
     }
 
-    // How many of [regions] have their English, as many as a byte holds
-    private fun letteredOf(regions: List<PageRegion>) =
-        regions.count { it.lettering.isNotBlank() }.coerceAtMost(Byte.MAX_VALUE.toInt())
+    // How many of [regions] have their English, sound marks read as their punctuation aside, as many as a byte holds
+    private fun letteredOf(run: Plan.Run, regions: List<PageRegion>) =
+        regions.count { it.lettering.isNotBlank() && it.lettering != SoundMarks.answerTo(it.original, run.to) }
+            .coerceAtMost(Byte.MAX_VALUE.toInt())
 
     // [letteredOf] as [draw] wrote it past the end of an unfinished page's picture, where no decoder reads; 0 for a
     // picture without it, a whole page or one an older version kept, which gives way to any reading

@@ -1321,16 +1321,44 @@ class UnfinishedPageTest {
         isFinished() shouldBe true
     }
 
+    private val gasp = """{"original": "……っ！", "text": "……っ！", "translation": "……っ！"}"""
+
+    // The first bubble's check cut off, its first reading and the gasp both show
     @Test
     fun `a bubble of sound marks handed back is lettered though its page is short of another`() = runTest {
+        pageAnswer = pageAnswer.replace("あやゆよわ", "……っ！").replace("Two", "……っ！")
+        cropAnswer = gasp
+
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+
+        lettered shouldBe listOf(listOf("One", "……！"))
+    }
+
+    // Drawn, the page would read as partly translated, in an export too
+    @Test
+    fun `a page with nothing lettered but a bubble of sound marks is left as it was`() = runTest {
         pageAnswer = pageAnswer.replace("あいうえお", "……っ！").replace("One", "……っ！").replace("あやゆよわ", "かかかかか")
             .replace("Two", "")
-        cropAnswer = """{"original": "……っ！", "text": "……っ！", "translation": "……っ！"}"""
+        cropAnswer = gasp
 
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+
+        lettered shouldBe emptyList()
+        held() shouldBe null
+    }
+
+    @Test
+    fun `an unfinished page stays over a reading with a bubble of sound marks for one of its lines`() = runTest {
         val _ = run()
+        val full = shownUnfinished.single()
+        val _ = storage.renew(listOf(chapter), "en") {}
+        crops.clear()
+        pageAnswer = pageAnswer.replace("あやゆよわ", "……っ！").replace("Two", "……っ！")
+        cropAnswer = gasp
 
-        lettered shouldBe listOf(listOf("……！", ""))
-        isFinished() shouldBe false
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+
+        held() shouldBe full
     }
 
     private companion object {
