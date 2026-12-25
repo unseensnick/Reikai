@@ -1843,6 +1843,17 @@ class ChapterTranslatorTest {
         translator().translate(spec, always).shouldBeInstanceOf<Translated>().engine shouldBe "Backup"
     }
 
+    @Test
+    fun `a chapter short of whole is named for the backup alone where the main engine gave no more than sound marks`() =
+        runTest {
+            engine.fail = true
+            backupEngine.blanks = setOf("来る")
+            val spec = gaspSpec("「……っ！」", "行く", "来る")
+                .let { it.copy(backup = it.copy(engine = backupEngine, engineKey = "backup")) }
+
+            translator().translate(spec, always).shouldBeInstanceOf<Original>().engine shouldBe "Backup"
+        }
+
     // Its punctuation alone would show the chapter as partly translated by an engine that answered nothing
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = ["read from what is kept", "the engine down", "an echo kept", "an echo kept from before"])
