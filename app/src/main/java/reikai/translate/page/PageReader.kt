@@ -159,6 +159,12 @@ class PageReader(
     private val bubbles: List<Box> = emptyList(),
 ) {
 
+    /**
+     * The box in pixels each drawing was last read whole from ([wholeDrawings]), by its box on the page: turned back
+     * from its fractions it can come out a pixel short, another crop, which would be paid for as another question.
+     */
+    internal val wholeBoxes = mutableMapOf<PageBox, Box>()
+
     // Every question after the page's own read, which has answered what they ask about already
     internal val second = SecondReadings(engine)
 
@@ -607,7 +613,7 @@ class PageReader(
                 }
                 val kept = (others - parts.toSet()).none { it.box.inPixels(w, h).overlaps(found) } &&
                     characters(whole.original) >= characters(region.original)
-                (whole to parts).takeIf { kept }
+                (whole to parts).takeIf { kept }?.also { wholeBoxes[whole.box] = found }
             } ?: continue
             read = read.mapNotNull { if (it === region) whole else it.takeUnless { o -> o in parts } }
         }

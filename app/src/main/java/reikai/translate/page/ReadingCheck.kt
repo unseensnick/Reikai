@@ -23,7 +23,7 @@ internal class Vote(suspects: (String) -> Int, val isUnheard: Boolean = false) :
  * What the engine's second look at a region came to: its [answer], null where it gave none, and whether it [isEmpty], the
  * engine saying the region holds no text. A look that failed is none of these, so it is no [SecondLook].
  */
-internal class SecondLook<out T : Any>(val answer: T?, val isEmpty: Boolean)
+internal class SecondLook(val answer: AcceptedAnswer?, val isEmpty: Boolean)
 
 /**
  * Check readings: an image-reading engine's transcription of a region set against the phone's two recognisers
@@ -136,27 +136,26 @@ internal class ReadingCheck(
         }
 
         /**
-         * [regions] of a [width] by [height] page with each translated one whose original the [vote] doubts read
+         * [regions] with each translated one whose original the [vote] on its box ([boxOf]) doubts read
          * [again], given its first reading, the original and English both replaced when the re-read is accepted and
-         * [better]; else it keeps its first. One [isOnArt] of which the vote [Vote.isUnheard] is read again too, and goes
-         * where that finds no text: either alone can miss lettering drawn into the art.
+         * [better]; else it keeps its first. One that [mayGo] of which the vote [Vote.isUnheard] is read again too, and
+         * goes where that finds no text: either alone can miss lettering drawn into the art.
          */
         suspend fun checkedRegions(
             regions: List<PageRegion>,
-            width: Int,
-            height: Int,
+            boxOf: (PageRegion) -> Box,
             vote: (Box) -> Vote,
-            isOnArt: (Box) -> Boolean,
-            again: suspend (Box, String) -> SecondLook<AcceptedAnswer>?,
+            mayGo: (Box) -> Boolean,
+            again: suspend (Box, String) -> SecondLook?,
         ): List<PageRegion> {
             val checked = regions.filter(::isChecked)
             var doubted = 0
             return regions.mapNotNull { region ->
-                val box = region.box.inPixels(width, height)
                 if (region !in checked) return@mapNotNull region
+                val box = boxOf(region)
                 val suspects = vote(box)
-                // Two silent recognisers count as no doubt of any character, so silence over the art is a doubt of its own
-                val unheard = suspects.isUnheard && isOnArt(box)
+                // Two silent recognisers count as no doubt of any character, so silence is a doubt of its own
+                val unheard = suspects.isUnheard && mayGo(box)
                 if (suspects(region.original) == 0 && !unheard) return@mapNotNull region
                 doubted++
                 val look = again(box, region.original) ?: return@mapNotNull region
@@ -182,14 +181,11 @@ internal class ReadingCheck(
             ReadingVote.normalized(again).size >= ReadingVote.normalized(first).size - ReadingVote.MAX_INNER_GAP &&
                 suspects(again) < suspects(first)
 
-        /** The engine's second transcription of [box], or null when it reads neither original text nor nothing there. */
-        suspend fun transcribe(engine: SecondReadings, image: PageImage, box: Box): SecondLook<String>? = orNull {
-            // Kept only where it reads an original or nothing at all, so a refusal is asked again on Retry rather than
-            // ending the check
+        /** The engine's second transcription of [box], or null when it reads no original text there ([orNull]). */
+        suspend fun transcribe(engine: SecondReadings, image: PageImage, box: Box): String? = orNull {
+            // Kept only where it reads an original, so a refusal is asked again on Retry rather than ending the check
             engine.opinion(closeCrop(image, box).jpeg, TRANSCRIBE) { reply ->
-                val read = MissedText.oneLine(reply)
-                SecondLook(read.takeIf(MissedText::hasOriginal), isEmpty = read.isEmpty())
-                    .takeIf { it.answer != null || it.isEmpty }
+                MissedText.oneLine(reply).takeIf { MissedText.hasOriginal(it) }
             }
         }
 
@@ -205,7 +201,7 @@ internal class ReadingCheck(
             to: String,
             terms: List<Pair<String, String>>,
             instructions: String = "",
-        ): SecondLook<AcceptedAnswer>? = orNull {
+        ): SecondLook? = orNull {
             val prompt = retranslate(target, terms, instructions)
             engine.opinion(closeCrop(image, box).jpeg, prompt) { reply ->
                 RegionReply.of(reply, to, "original", MissedText::oneLine)

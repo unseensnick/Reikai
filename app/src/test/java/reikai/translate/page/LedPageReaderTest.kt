@@ -96,25 +96,20 @@ class LedPageReaderTest {
         read.cutOff?.code shouldBe TranslationResult.ErrorCode.NETWORK_ERROR
     }
 
-    // Invented text goes only where the phone heard none of it and the engine's second look reads nothing, off any bubble
+    // Its question never says to answer nothing where there is no text, so an empty reply is no word that there is none
     @Test
-    fun `a block neither the phone nor a second look finds text in goes, unless it is in a bubble`() = runTest {
-        suspend fun checked(unheard: Boolean, bubbles: List<Box>, second: String, doubted: Int = 0): List<String> {
+    fun `a block's text stays after an empty second look, one asked only where a character is doubted`() = runTest {
+        suspend fun checked(vote: Vote): Pair<List<String>, Int> {
             rows.clear()
-            val check = mockk<ReadingCheck> {
-                every { vote(any(), any(), any(), any(), any()) } returns Vote({ doubted }, unheard)
-            }
-            val checking = reader(Turns("お前", second), checks = true)
-                .read(page, Detection(found.core, found.lines, bubbles))
+            val engine = Turns("お前", "")
+            val check = mockk<ReadingCheck> { every { vote(any(), any(), any(), any(), any()) } returns vote }
+            val checking = reader(engine, checks = true).read(page, found)
             checking.vote(page) { check }
-            return checking.checked(page).regions.map { it.original }
+            return checking.checked(page).regions.map { it.original } to engine.asked
         }
-        val bubble = listOf(Box(40, 40, 160, 100))
 
-        checked(unheard = true, emptyList(), "") shouldBe emptyList()
-        checked(unheard = true, emptyList(), "I cannot read this") shouldBe listOf("お前")
-        checked(unheard = false, emptyList(), "", doubted = 1) shouldBe listOf("お前")
-        checked(unheard = true, bubble, "") shouldBe listOf("お前")
+        checked(Vote({ 1 }, isUnheard = true)) shouldBe (listOf("お前") to 2)
+        checked(Vote({ 0 }, isUnheard = true)) shouldBe (listOf("お前") to 1)
     }
 
     // The prompt asks for nothing where the box holds no text, so a refusal is off its spec: not kept, asked again at once

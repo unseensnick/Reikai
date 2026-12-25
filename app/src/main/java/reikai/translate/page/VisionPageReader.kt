@@ -38,6 +38,9 @@ internal class VisionPageReader(
         val read = PageRead(regions, found.core, cutOff = second.cutOff, refused = second.refused)
         if (!checks || regions.none(ReadingCheck::isChecked)) return Checking.done(read)
         val lines = found.lines
+        val (width, height) = page.width to page.height
+        val wholes = reader.wholeBoxes
+        fun boxOf(region: PageRegion) = wholes[region.box] ?: region.box.inPixels(width, height)
         return object : Checking {
             override val read = read
             override val votes = true
@@ -48,7 +51,7 @@ internal class VisionPageReader(
                 doubts = check()?.let { opened ->
                     val gray = raster.gray()
                     regions.filter(ReadingCheck::isChecked).associate {
-                        val box = it.box.inPixels(raster.width, raster.height)
+                        val box = boxOf(it)
                         box to opened.vote(raster, gray, lines, box, it.original)
                     }
                 }
@@ -61,10 +64,10 @@ internal class VisionPageReader(
                 val image = RasterPageImage(raster)
                 val checked = ReadingCheck.checkedRegions(
                     regions,
-                    raster.width,
-                    raster.height,
+                    ::boxOf,
                     votes::getValue,
-                    isOnArt = { ReadingCheck.isOnArt(it, blocks, found.bubbles) },
+                    // A drawing read whole was read by the engine twice already, which one blank look does not outweigh
+                    mayGo = { it !in wholes.values && ReadingCheck.isOnArt(it, blocks, found.bubbles) },
                 ) { box, first ->
                     ReadingCheck.retranslate(second, image, box, target, to, names.ofBox(first), instructions)
                 }

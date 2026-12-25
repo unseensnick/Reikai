@@ -10,6 +10,7 @@ import com.hippo.unifile.UniFile
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
+import io.mockk.clearAllMocks
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -293,6 +294,8 @@ class UnfinishedPageTest {
 
     @After
     fun tearDown() {
+        // A mock holds on to every page it was handed, which adds up over the suite's process
+        clearAllMocks()
         unmockkAll()
         resetVirtualDispatchers()
     }

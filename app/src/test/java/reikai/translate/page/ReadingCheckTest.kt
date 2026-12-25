@@ -65,10 +65,9 @@ class ReadingCheckTest {
 
             val checked = ReadingCheck.checkedRegions(
                 listOf(doubted, missed, noBetter, trusted, untranslated),
-                Page.width,
-                Page.height,
+                { it.box.inPixels(Page.width, Page.height) },
                 vote = { Vote({ text -> suspects[text] ?: 0 }) },
-                isOnArt = { true },
+                mayGo = { true },
             ) { box, _ ->
                 reread += box.top
                 when (box.top) {
@@ -106,6 +105,12 @@ class ReadingCheckTest {
             "the look fails | true | 1 | true | | true | Cipher",
             "the look is garbled | true | 1 | true | no text | true | Cipher",
             "the look reads Latin letters | true | 1 | true | {\"original\": \"SAKU\", \"translation\": \"\"} | true | Cipher",
+            "an error object | true | 1 | true | {\"error\": \"busy\"} | true | Cipher",
+            "an empty object | true | 1 | true | {} | true | Cipher",
+            "the text under another key | true | 1 | true | {\"text\": \"金田が来たぞ\", \"translation\": \"\"} | true | Cipher",
+            "fields of the wrong kind | true | 1 | true | {\"original\": [\"金田\"], \"translation\": null} | true | Cipher",
+            "no translation field | true | 1 | true | {\"original\": \"\"} | true | Cipher",
+            "a null translation | true | 1 | true | {\"original\": \"\", \"translation\": null} | true | Cipher",
             "a sound without its text | true | 1 | true | {\"original\": \"\", \"translation\": \"Boom\"} | true | Cipher",
         ],
     )
@@ -122,10 +127,9 @@ class ReadingCheckTest {
 
         val checked = ReadingCheck.checkedRegions(
             listOf(region(0.1f, "サイファー", "Cipher")),
-            Page.width,
-            Page.height,
+            { it.box.inPixels(Page.width, Page.height) },
             vote = { Vote({ doubts }, unheard) },
-            isOnArt = { onArt },
+            mayGo = { onArt },
         ) { box, _ ->
             asked = true
             retranslated(Engine(answer).questions(), box)
@@ -133,19 +137,6 @@ class ReadingCheckTest {
 
         checked.joinToString { it.lettering } shouldBe lettered.orEmpty()
         asked shouldBe askedAgain
-    }
-
-    @Test
-    fun `a second look that finds no text is kept, so Retry does not pay for it again`() = runTest {
-        val rows = mutableMapOf<String, String>()
-        val engine = Turns("", "東京駅")
-
-        val read = listOf(1, 2).map {
-            ReadingCheck.transcribe(SecondReadings(gated(engine, rows)), Page, Box(40, 40, 120, 80))
-        }
-
-        read.map { it?.isEmpty } shouldBe listOf(true, true)
-        engine.asked shouldBe 1
     }
 
     // A bubble the detector found, a balloon it missed, and text on the page's own paper or the art
@@ -238,10 +229,9 @@ class ReadingCheckTest {
         val regions = listOf(region(0.1f, "サイファー", "Cipher"), region(0.5f, "サイファー", "Cipher"))
         suspend fun checked(asked: SecondReadings) = ReadingCheck.checkedRegions(
             regions,
-            Page.width,
-            Page.height,
+            { it.box.inPixels(Page.width, Page.height) },
             vote = { Vote({ text -> if (text == "サイファー") 1 else 0 }) },
-            isOnArt = { true },
+            mayGo = { true },
         ) { box, _ -> ReadingCheck.retranslate(asked, page, box, "English", "en", emptyList()) }.map { it.lettering }
 
         val first = SecondReadings(gated(engine, rows))
@@ -335,7 +325,7 @@ class ReadingCheckTest {
                 SecondReadings(Engine(answer).questions()),
                 Page,
                 Box(40, 40, 120, 80),
-            )?.answer.orEmpty() shouldBe
+            ).orEmpty() shouldBe
                 read.orEmpty()
         }
 
@@ -407,10 +397,9 @@ class ReadingCheckTest {
 
         val checked = ReadingCheck.checkedRegions(
             listOf(doubted),
-            Page.width,
-            Page.height,
+            { it.box.inPixels(Page.width, Page.height) },
             vote = { Vote({ text -> if (text == "サイファー") 1 else 0 }) },
-            isOnArt = { true },
+            mayGo = { true },
         ) { box, _ -> retranslated(Engine(answer).questions(), box) }
 
         checked shouldBe listOf(doubted)
@@ -436,16 +425,16 @@ class ReadingCheckTest {
             listOf(null, "東京駅=Tokyo Station")
     }
 
-    // A refusal reads no original, so the check keeps the first reading, and Retry asks the re-read again
+    // A refusal or an empty reply reads no original, so the check keeps the first reading, and Retry asks the re-read again
     @Test
     fun `a transcription re-read that reads no original is asked again on Retry`() = runTest {
         val rows = mutableMapOf<String, String>()
-        val engine = Turns("I cannot read this", "東京駅")
+        val engine = Turns("I cannot read this", "", "東京駅")
 
-        val read = listOf(1, 2).map {
+        val read = listOf(1, 2, 3).map {
             gated(engine, rows).let { ReadingCheck.transcribe(SecondReadings(it), Page, Box(40, 40, 120, 80)) }
         }
 
-        read.map { it?.answer } shouldBe listOf(null, "東京駅")
+        read shouldBe listOf(null, null, "東京駅")
     }
 }

@@ -58,20 +58,24 @@ class RegionReply private constructor(
     val original: String,
     val verdict: RegionAnswer,
     val accepted: AcceptedAnswer?,
-    /** Blank in both, the reply that says the region holds no text; one in Latin letters alone is [RegionAnswer.NO_TEXT] too. */
+    /**
+     * Whether the original and the translation were both answered, and blank: the reply that says the region holds no
+     * text, where one that leaves either out, or answers in Latin letters, is [RegionAnswer.NO_TEXT] too.
+     */
     val isBlank: Boolean,
 ) {
     companion object {
         /** [reply] read, null where it holds no object (garbled); [cleaned] tidies the original before it is judged. */
         fun of(reply: String, to: String, originalKey: String = "text", cleaned: (String) -> String = String::trim) =
             AiContract.answerObjectOrNull(reply)?.let { answer ->
-                val original = cleaned(answer[originalKey]?.stringOrNull().orEmpty())
-                val translation = answer["translation"]?.stringOrNull().orEmpty().trim()
+                val written = listOf(originalKey, "translation").map { answer[it]?.stringOrNull() }
+                val original = cleaned(written[0].orEmpty())
+                val translation = written[1].orEmpty().trim()
                 RegionReply(
                     original,
                     RegionAnswer.judge(original, translation, to),
                     AcceptedAnswer.of(original, translation, to),
-                    isBlank = original.isBlank() && translation.isEmpty(),
+                    isBlank = written.all { it?.isBlank() == true },
                 )
             }
     }

@@ -85,6 +85,8 @@ class ReadingVoteTest {
         "the other does, クイシンボウ, '', クイツンボウ, false",
         "read in the other kana, ドン, どん, '', false",
         "both read nothing, 東京, '', '', true",
+        "marks alone that both read, ーー！, ーー！, ーー, false",
+        "marks alone that neither read, ・・・, '', '', false",
     )
     fun `a reading is unheard where neither recogniser reads a character of it`(
         case: String,

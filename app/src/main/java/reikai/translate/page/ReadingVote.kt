@@ -51,11 +51,13 @@ internal object ReadingVote {
 
     /**
      * Whether neither recogniser read a character of [vision], both having read something else or nothing: what they do
-     * over bare art, where they read 73 of 74 true Japanese and Chinese regions in part at least.
+     * over bare art, where they read 73 of 74 true Japanese and Chinese regions in part at least. A reading of marks alone
+     * (`ーー！`) has no character to go unread.
      */
     fun isUnheard(vision: String, recogniser: String, mangaOcr: String): Boolean {
+        val read = originals(vision)
         val heard = originals(recogniser) + originals(mangaOcr)
-        return originals(vision).none { it in heard }
+        return read.isNotEmpty() && read.none { it in heard }
     }
 
     /** The original script's characters in [text], [normalized], katakana as hiragana (ドン read as どん). */

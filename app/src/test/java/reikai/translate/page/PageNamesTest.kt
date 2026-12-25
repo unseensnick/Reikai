@@ -23,6 +23,7 @@ class PageNamesTest {
         "마교의 정예들, true",
         "검은 달의 기사, true",
         "Lin Mo Yu, true",
+        "'Mr. Smith, Jr.', true",
         "무신(武神), true",
         "シルフィエット・グレイラット, true",
         "アレクサンドロス, true",
@@ -35,6 +36,7 @@ class PageNamesTest {
         "오라버니?, false",
         "'オイ、タイ', false",
         "先生…, false",
+        "'오빠, 언니', false",
         "アイウエオカキクケコサ, false",
         "モノラミンナダセ一トドナル, false",
         "ヒロマニフルエテギルヒ, false",
@@ -48,7 +50,7 @@ class PageNamesTest {
     }
 
     @Test
-    fun `a box is told the names its first reading holds, and the user's own that read as names`() {
+    fun `a box is told the learned names its first reading holds, and all the user's own`() {
         val names = PageNames(
             listOf(
                 learned("花蓮"),
@@ -59,9 +61,9 @@ class PageNamesTest {
             ),
         )
 
-        names.ofBox("花\n蓮 へ").sources() shouldBe listOf("花蓮", "相原", "藤原")
+        names.ofBox("花\n蓮 へ").sources() shouldBe listOf("花蓮", "相原", "危ない！", "藤原")
         names.ofBox("危ない！").sources() shouldBe listOf("危ない！", "相原", "藤原")
-        names.ofBox("").sources() shouldBe listOf("相原", "藤原")
+        names.ofBox("").sources() shouldBe listOf("相原", "危ない！", "藤原")
         names.ofPage.sources() shouldBe listOf("相原", "危ない！", "藤原", "花蓮", "金田")
     }
 

@@ -22,12 +22,12 @@ class PageNames(terms: List<GlossaryTerm>) {
 
     /**
      * The names a question about one box is told, by what the box was [first] read as, blank for nothing: those it holds,
-     * then the user's own names, since the box may hold more than was read.
+     * then the rest of the user's own, since the box may hold more than was read.
      */
     fun ofBox(first: String): List<Pair<String, String>> {
         val text = bare(first)
         val (held, others) = usable.partition { bare(it.source) in text }
-        return listed(held + others.filter { it.isUsers && !isPassage(it.source) })
+        return listed(held + others.filter { it.isUsers })
     }
 
     private fun listed(names: List<GlossaryTerm>) = names.take(MAX_LISTED).map { it.source to it.target }
@@ -53,7 +53,11 @@ class PageNames(terms: List<GlossaryTerm>) {
          */
         fun isPassage(source: String): Boolean = source.any { it in SENTENCE_MARKS } ||
             source.split(BREAKS).any(::isLongKana) ||
-            (MissedText.hasOriginal(source) && !MissedText.isKorean(source) && source.split(SPACES).size > MOST_WORDS)
+            // A name in Latin letters can hold a comma (Mr. Smith, Jr.) and any number of words
+            (
+                MissedText.hasOriginal(source) &&
+                    (',' in source || (!MissedText.isKorean(source) && source.split(SPACES).size > MOST_WORDS))
+                )
 
         // One other letter allowed, as a long vowel mark is often read as 一
         private fun isLongKana(run: String) = run.length > LONGEST_KANA && run.count { it in KANA } >= run.length - 1
@@ -61,7 +65,7 @@ class PageNames(terms: List<GlossaryTerm>) {
         // As AiContract.NAMES asks for them
         private val KINDS = setOf("character", "place", "family", "organisation", "event")
 
-        private const val SENTENCE_MARKS = "!?！？。、，,…‥"
+        private const val SENTENCE_MARKS = "!?！？。、，…‥"
         private val BREAKS = Regex("""[^\p{L}\p{M}]+""")
         private val SPACES = Regex("""\s+""")
         private val KANA = '\u3041'..'\u30FF'

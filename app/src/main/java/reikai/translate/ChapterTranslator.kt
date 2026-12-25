@@ -35,6 +35,7 @@ import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.answeredUnder
+import reikai.translate.page.PageNames
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.source.local.LocalSource
@@ -872,7 +873,11 @@ class ChapterTranslator(
                     under = spec.engineKey,
                 )
             }
-            if (spec.learnNames) glossary.learnFound(spec.chapter.series, spec.terms, asked.names, asks.size)
+            if (spec.learnNames) {
+                glossary.learnFound(spec.chapter.series, spec.terms, asked.names, asks.size) { name ->
+                    spec.chapter.series !is EntryId.Manga || PageNames.isLearnable(name, asks.map { it.text })
+                }
+            }
             // A tagged unit whose plain run landed is answered so, its runs stored under keys of their own; a piece
             // answered blank is left unstored, so its words show and it is asked again in a later run
             val plainly = fellBack.filter {
