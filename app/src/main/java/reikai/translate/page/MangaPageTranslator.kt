@@ -374,10 +374,10 @@ class MangaPageTranslator(
     private fun termsKey(spec: ChapterJobSpec) = GlossarySwap.encoded(spec.terms.filter { it.isUsers })
 
     /**
-     * Every engine that would charge for a manga chapter now, for a tap to agree to. A plan bills some of them
+     * Every engine that would charge for a manga chapter now, for a tap in the reader to agree to. A plan bills some of them
      * ([Plan.Run.payees], its roles being some of [ROLES]), which the tap covers ([TranslationPlanning.covers]).
      */
-    fun payees(): Payees? = planning.global().payees(ROLES)
+    fun payees(): Payees? = planning.readerPayees(ROLES)
 
     /** Whether the page models are all on the device. */
     fun modelsReady(): Boolean = models.missingBytes() == 0L

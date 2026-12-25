@@ -511,7 +511,7 @@ class ChapterTranslationService(
 
     // Off names no engine, so it counts as charging on one no engine is named: a reader's may-translate taken while
     // off is never permission to pay once the switch comes on
-    override val payees get() = if (!isOn) PAYEES_WHILE_OFF else payeesNow
+    override val payees get() = planning.readerPayees(EngineRole.TEXT_WITH_BACKUP)
 
     /** The engines that would charge for a chapter, null when none does. */
     val payeesNow: Payees? get() = planning.global().payees(EngineRole.TEXT_WITH_BACKUP)
@@ -529,9 +529,6 @@ class ChapterTranslationService(
 
     companion object {
         const val AUTO = "auto"
-
-        /** [payees] while translation is off: no engine's, so no tap agrees to it. */
-        val PAYEES_WHILE_OFF = Payees("")
 
         // Identification guesses on less; a shorter line with none of the chapter's characters is a name or a number
         private const val AS_WRITTEN_LETTERS = 20

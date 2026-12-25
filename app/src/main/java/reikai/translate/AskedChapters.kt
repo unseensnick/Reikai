@@ -50,7 +50,7 @@ class AskedChapters(
     fun restore() {
         val now = payees()
         // Off, nothing is asked at all, which is no other engine
-        if (now != ChapterTranslationService.PAYEES_WHILE_OFF) taps.restore(type, now)
+        if (now != TranslationPlanning.PAYEES_WHILE_OFF) taps.restore(type, now)
     }
 
     /** How many more chapters of [series] a tap counts for. */

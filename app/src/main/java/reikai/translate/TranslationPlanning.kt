@@ -206,6 +206,14 @@ class TranslationPlanning(
     }
 
     /**
+     * The engines of [roles] that charge now, as a tap in a reader agrees to them; while translation is off
+     * [PAYEES_WHILE_OFF], as nothing is asked at all then, which is no other engine.
+     */
+    fun readerPayees(
+        roles: Set<EngineRole>,
+    ): Payees? = global().let { if (it.isOn) it.payees(roles) else PAYEES_WHILE_OFF }
+
+    /**
      * [global] as each translation setting is written, built off Main, since it may build the engines and checks
      * whether Check readings' models are here.
      */
@@ -347,6 +355,9 @@ class TranslationPlanning(
         }
 
     companion object {
+        /** What charges while translation is off: no engine's, so no tap agrees to it. */
+        val PAYEES_WHILE_OFF = Payees("")
+
         // The page detector's threshold for each Find text choice: lower takes fainter marks for text
         internal val FIND_TEXT = mapOf(
             TranslationPreferences.LESS to 0.4f,

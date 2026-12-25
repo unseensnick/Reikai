@@ -6,6 +6,8 @@ import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,8 +25,11 @@ import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.PromptStyle
 import reikai.domain.translate.TranslationFilesStub
+import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
+import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.AskedChapters
 import reikai.translate.ChapterJobSpec
 import reikai.translate.KeptPage
 import reikai.translate.PageWrite
@@ -37,8 +42,10 @@ import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.TranslationStatus
 import reikai.translate.TranslationStorage
+import reikai.translate.TranslationTaps
 import reikai.translate.engine.Credentials
 import reikai.translate.engine.EngineRole
+import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
@@ -455,6 +462,37 @@ class MangaPageTranslatorTest {
     }
 
     private val glossary = FakeGlossaryRepository()
+
+    // Off, nothing is asked at all, which is no other engine
+    @Test
+    fun `translation switched off keeps a tap that counts for manga chapters to come`() = runTest {
+        every { engine.chargesPerUse } returns true
+        val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
+        val engines = object : EngineSelection {
+            override fun selected() = engine
+        }
+        val translator = MangaPageTranslator(
+            mockk(),
+            TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true)),
+            mockk(),
+            mockk(),
+            mockk(),
+            mockk(),
+            mockk(),
+            glossary,
+            PaidRequests(),
+        )
+        val asked = AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), translator::payees, TranslationTaps())
+        val chapter = TranslatedChapter(EntryId.Manga(1), 10, "src", "/m", "Chapter 1", "/c1")
+        val series = chapter.owner.address
+        asked.askAhead(chapter, setOf(series), translator.payees()!!, more = 5)
+
+        preferences.enabled().set(false)
+        asked.restore()
+
+        asked.left(series).first() shouldBe 5
+    }
+
     private suspend fun planned(
         on: Boolean,
         mangaDefault: Boolean,
