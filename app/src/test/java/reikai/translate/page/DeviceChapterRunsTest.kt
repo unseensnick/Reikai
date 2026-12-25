@@ -6,22 +6,28 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.ui.reader.loader.DownloadPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import mihon.core.archive.ArchiveEntry
 import mihon.core.archive.ArchiveReader
 import mihon.core.archive.archiveReader
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.translate.Consent
 import reikai.translate.TranslationCaller
+import reikai.translate.TranslationRun
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult.ErrorCode
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 
@@ -61,10 +67,27 @@ class DeviceChapterRunsTest {
                 DownloadPageLoader(context, ReaderChapter(chapter), manga, mockk(), manager, provider)
         }
 
-        val ran = DeviceChapterRuns(pages, mockk(), mockk())
-            .run(mockk(), chapter, manga, TranslationCaller(Consent.KeptOnly) { true })
+        val ran = DeviceChapterRuns(pages, mockk(), runs(emptyMap()))
+            .run(mockk(relaxed = true), chapter, manga, TranslationCaller(Consent.KeptOnly) { true })
 
         ran?.pages shouldBe 0
+    }
+
+    private fun runs(notes: Map<String, String>?) = mockk<TranslationRun> { coEvery { notesOf(any()) } returns notes }
+
+    // A page an engine since changed drew may be kept there, and would be paid for again
+    @Test
+    fun `a chapter whose folder cannot be read fails as that, its pages closed`() = runTest {
+        val loader = mockk<DownloadPageLoader>(relaxed = true)
+        val pages = mockk<DevicePages> { coEvery { open(any(), any()) } returns loader }
+
+        val failure = shouldThrow<TranslationFailure> {
+            DeviceChapterRuns(pages, mockk(), runs(null))
+                .run(mockk(relaxed = true), chapter, manga, TranslationCaller(Consent.KeptOnly) { true })
+        }
+
+        failure.code shouldBe ErrorCode.STORAGE_FAILED
+        verify { loader.recycle() }
     }
 
     private companion object {

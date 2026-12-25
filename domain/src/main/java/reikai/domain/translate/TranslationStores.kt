@@ -40,6 +40,9 @@ interface TranslationCacheRepository {
     /** Whether [type]'s series row [entryId]'s chapter at [url] is marked in any language. */
     suspend fun isRenewed(type: StoredType, entryId: Long, url: String): Boolean = false
 
+    /** The urls of [entryId]'s chapters marked in [language], one read for a whole series. */
+    suspend fun renewedUrls(type: StoredType, entryId: Long, language: String): Set<String> = emptySet()
+
     /**
      * Records [ids] as answered since under the mark in [language] of [type]'s series row [entryId]'s chapter at [url], or
      * under every mark it has when null.

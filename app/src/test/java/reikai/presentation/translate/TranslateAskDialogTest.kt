@@ -82,7 +82,7 @@ class TranslateAskDialogTest {
             SnackbarHostState(),
             ApplicationProvider.getApplicationContext(),
             clearSelection = {},
-            billing = { Billing("Claude", Payees("Claude")) },
+            billing = { _, _ -> Billing("Claude", Payees("Claude")) },
             askAbove = { 0 },
             queue = { chapters, _, _ -> chapters.size },
             forget = { Deletion.WHOLE },

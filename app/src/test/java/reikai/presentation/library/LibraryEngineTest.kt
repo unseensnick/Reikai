@@ -738,8 +738,7 @@ class LibraryEngineTest {
 
     private fun translationCounting(answer: TranslateCounts, billed: Billing? = null) =
         mockk<LibraryTranslation>(relaxed = true) {
-            coEvery { counts(any()) } returns answer
-            every { billing } returns billed
+            coEvery { offered(any()) } returns (answer to billed)
         }
 
     @Test

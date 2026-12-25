@@ -276,19 +276,18 @@ class ChapterTranslationService(
     ): Translation = translateInto(targetLanguage(), chapter, prepared, consent, wanted = wanted)
 
     /**
-     * As [translate], into [to] whatever the setting says now, for work that pinned its language as it began. An export
-     * passes [keptWhileUnready]: a chapter whose engine is not ready (its language model away) is read from what is
-     * kept, sending nothing, so neither that engine nor a backup is asked for it, as the CBZ export asks nothing.
+     * As [translate], into [to] whatever the setting says now, for work that pinned its language as it began. A chapter
+     * whose engine is not ready (its language model away, or a language it cannot translate) is read from what is kept,
+     * sending nothing, so neither that engine nor a backup is asked for it; short of whole it says what it waits on.
      */
     suspend fun translateInto(
         to: String,
         chapter: NovelChapter,
         prepared: NovelChapterContent,
         consent: Consent,
-        keptWhileUnready: Boolean = false,
         wanted: () -> Boolean,
     ): Translation {
-        val plan = when (val planned = plan(chapter, prepared, to, keptWhileUnready)) {
+        val plan = when (val planned = plan(chapter, prepared, to, keptWhileUnready = true)) {
             is Planned.Skip -> return if (planned.inReadingLanguage) {
                 respelled(chapter, prepared, to, planned.status)
             } else {
@@ -296,8 +295,11 @@ class ChapterTranslationService(
             }
             is Planned.Job -> planned
         }
-        val result = run(plan, TranslationCaller(if (plan.keptOnly) Consent.KeptOnly else consent, wanted))
-        val status = TranslationPlanning.statusOf(result, plan.spec.from, plan.spec.to, plan.rewrite)
+        val result = run(plan, TranslationCaller(if (plan.unready != null) Consent.KeptOnly else consent, wanted))
+        val ended = TranslationPlanning.statusOf(result, plan.spec.from, plan.spec.to, plan.rewrite)
+        // Asked nothing, a chapter short of whole says what its engine waits on, not that nobody asked
+        val unasked = (ended as? TranslationStatus.Original)?.reason == TranslationStatus.Reason.NOT_ASKED
+        val status = plan.unready?.takeIf { unasked } ?: ended
         // A stopped chapter, or one with nothing answered, shows its original
         if (!TranslationPlanning.shows(result) || result.shown.isEmpty()) return Translation(prepared, status)
         val rebuilt = plan.segments.rebuild(result.shown + plan.asWritten.associateWith { it }, plan.spec.to)
@@ -338,6 +340,9 @@ class ChapterTranslationService(
         }
     }
 
+    /** Those of [chapters] not translated whole into the reading language ([TranslationStorage.unfinished]). */
+    suspend fun unfinished(chapters: List<TranslatedChapter>) = storage.unfinished(chapters, targetLanguage())
+
     /** Whether [plan]'s chapter is recorded translated whole. */
     suspend fun isFinished(plan: Planned.Job) = storage.isFinished(plan.spec)
 
@@ -350,14 +355,14 @@ class ChapterTranslationService(
         data class Skip(val status: TranslationStatus, val inReadingLanguage: Boolean = false) : Planned
 
         /**
-         * [asWritten] the units already in the target language, never sent and rebuilt as themselves; [keptOnly] for a
-         * chapter whose engine is not ready, read from what is kept alone.
+         * [asWritten] the units already in the target language, never sent and rebuilt as themselves; [unready] is
+         * why the chapter's engine is not ready, when it is read from what is kept alone.
          */
         class Job(
             val subject: NovelSubject,
             val segments: TranslationSegments,
             val asWritten: Set<String>,
-            val keptOnly: Boolean = false,
+            val unready: TranslationStatus? = null,
         ) : Planned {
             val spec get() = subject.plan.text
 
@@ -367,7 +372,7 @@ class ChapterTranslationService(
 
     /**
      * What translating [chapter] into [to] would do. A chapter whose engine is not ready is skipped, unless
-     * [keptWhileUnready], when it plans to read only what is kept ([Planned.Job.keptOnly]).
+     * [keptWhileUnready], when it plans to read only what is kept ([Planned.Job.unready]).
      */
     suspend fun plan(
         chapter: NovelChapter,
@@ -435,7 +440,7 @@ class ChapterTranslationService(
             NovelSubject(RunPlan(spec, rewrite, namesApart, key = spec.jobKey)),
             segments,
             asWritten,
-            keptOnly = unready != null,
+            unready = unready,
         )
     }
 

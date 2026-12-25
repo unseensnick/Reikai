@@ -220,8 +220,19 @@ class TranslationStorage(
     /** Of [chapters], those translated whole into [to], each with its name translated, blank for none. */
     suspend fun finished(chapters: List<TranslatedChapter>, to: String) = files.finished(chapters, to)
 
-    /** Whether [text]'s chapter is recorded translated whole; false while the record cannot be read. */
-    suspend fun isFinished(text: ChapterJobSpec) = !finished(listOf(text.chapter), text.to).isNullOrEmpty()
+    /**
+     * Those of [chapters] a Translate into [to] still has work on: not recorded translated whole, or given Translate again
+     * since; all of them while the record cannot be read.
+     */
+    suspend fun unfinished(chapters: List<TranslatedChapter>, to: String): List<TranslatedChapter> {
+        val finished = finished(chapters, to).orEmpty()
+        val renewed = chapters.map { it.series }.distinct()
+            .associateWith { cache.renewedUrls(it.storedType, it.rawId, to) }
+        return chapters.filter { it.chapterId !in finished || it.chapterUrl in renewed.getValue(it.series) }
+    }
+
+    /** Whether [text]'s chapter is translated whole, as [unfinished] tells it. */
+    suspend fun isFinished(text: ChapterJobSpec) = unfinished(listOf(text.chapter), text.to).isEmpty()
 
     val finishedChanges get() = files.finishedChanges
 
@@ -271,22 +282,30 @@ class TranslationStorage(
         // Given Translate again, a file entry counts only where it was filed since and no answer paid since differs, so
         // an answer paid since replaces the one filed, and a run killed before its file was written loses nothing
         suspend fun read(chapter: TranslatedChapter, to: String): Map<String, String>? {
+            // A note is no answer: whether what it names still counts is asked of that
             val at = renewedAt(chapter, to) ?: return files.read(chapter, to)
             val file = files.read(chapter, to) ?: return null
             val paid = paidSince(file.keys, chapter, to, at)
             val filed = cache.renewedAmong(chapter.renewedIn(to), file.keys.map { FILED + it })
-            return file.filterKeys { key -> paid[key]?.let { it == file[key] } ?: (FILED + key in filed) }
+            return file.filterKeys { key ->
+                KeptNote.isNote(key) || (paid[key]?.let { it == file[key] } ?: (FILED + key in filed))
+            }
         }
 
+        /** Every [KeptNote] [chapter]'s file in [to] holds, by where it is kept; null while the file cannot be read. */
+        suspend fun notes(chapter: TranslatedChapter, to: String): Map<String, String>? =
+            files.read(chapter, to)?.filterKeys(KeptNote::isNote)
+
         /**
-         * What [chapter] held of [keys] before Translate again marked it in [to], cache and file, empty where it is not
-         * marked: shown until each is answered anew, never counted as answered, so a failing engine leaves it readable.
+         * What [chapter] held before Translate again marked it in [to], [keys] of the cache and its whole file, empty
+         * where it is not marked: shown until each is answered anew, never counted as answered, so a failing engine
+         * leaves it readable.
          */
         suspend fun previous(keys: Collection<String>, chapter: TranslatedChapter, to: String): Map<String, String>? {
             if (renewedAt(chapter, to) == null) return emptyMap()
             // Null while its file cannot be read, so nothing paid for passes for missing
             val file = files.read(chapter, to) ?: return null
-            return cache.get(keys) + file.filterKeys { it in keys }
+            return cache.get(keys) + file
         }
 
         /**

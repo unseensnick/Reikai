@@ -287,13 +287,13 @@ Branch `wave/5-taprules`, cut from `15273d5c96`. Parts A, B and C are built one 
 
 A tap counts for a chapter's place (`placeOf`), so Translate again opens a closed one. An export's one tap closes a chapter at a time.
 
-**C. A finished chapter after a change of engine.** A key is a hash of everything sent, so an old engine's answers cannot be found from the new settings. Each answer's key is therefore noted by its text as it is kept, in the units file the answer is in (`EarlierAnswers`), with the engine and what it was asked under; a manga chapter notes the decision its pages were kept under. No key, prompt or version changes, and an older build reads the file as before.
+**C. A finished chapter after a change of engine.** A key is a hash of everything sent, so an old engine's answers cannot be found from the new settings. Each answer's key is therefore noted by its text as it is kept, in the units file the answer is in (`KeptNote`), with the engine and what it was asked under; a manga chapter notes the decision its pages were kept under. No key, prompt or version changes, and an older build reads the file as before.
 
 | Changed since the answer | A line or page already translated | One not yet translated |
 |---|---|---|
 | Engine, model, backup or page reader | shown and counted as translated, credited to the engine that wrote it | the new engine's, under a tap where it charges |
 | The prompt, or the language translated from | the same | the same |
-| A name in the glossary | asked again, as now: the change is meant to reach the text | the same |
+| A name in the glossary | asked again, as now: the change is meant to reach the text. Once another engine has been picked since, it stays | the same |
 | Font, erase or kinds lettered | drawn again for free, as now; a page an earlier engine drew stays as drawn | the same |
 | The language translated into | shows its original and offers Translate, and the earlier language's text comes back at no cost when switched back | the same |
 

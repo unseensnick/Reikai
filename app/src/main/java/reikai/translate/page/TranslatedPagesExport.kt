@@ -128,9 +128,9 @@ class TranslatedPagesExport(
 
     // The engines whose answers the run kept or drew, as the reader line credits them; with nothing run, the plan's
     private fun engines(run: MangaPageTranslator.Plan.Run, ran: DeviceChapterRuns.Ran?) =
-        ran?.results.orEmpty().filterIsInstance<PartResult.Whole>().map { it.engine }.distinct().ifEmpty {
-            listOf(run.engine)
-        }
+        ran?.results.orEmpty().filterIsInstance<PartResult.Whole>().map { it.engine }.ifEmpty {
+            ran?.parts.orEmpty().map { part -> part.note?.engine ?: run.engine }
+        }.distinct().ifEmpty { listOf(run.engine) }
 
     // The scanlation group kept beside the engines, whose pages these are underneath
     private suspend fun comicInfo(manga: Manga, chapter: Chapter, to: String, engines: List<String>, mark: String) =

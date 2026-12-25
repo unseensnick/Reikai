@@ -128,7 +128,9 @@ class MangaReaderPagesTest {
         val finished = mutableListOf<String?>()
         var pagesKept = 0
         private val recorded = mutableSetOf<Long>()
-        override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+        var unreadable = false
+        override suspend fun read(chapter: TranslatedChapter, to: String) =
+            emptyMap<String, String>().takeUnless { unreadable }
         override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
 
         override suspend fun writePage(
@@ -1376,20 +1378,21 @@ class MangaReaderPagesTest {
     // it at once, asking and paying nothing, and says why only where a page is not kept
     @ParameterizedTest(name = "{0}, every page kept {1}")
     @CsvSource(
-        "page models missing, true",
-        "page models missing, false",
-        "engine not ready, true",
-        "engine not ready, false",
+        "page models missing, true,",
+        "page models missing, false,",
+        "engine not ready, true, DOWNLOADING",
+        "engine not ready, false, DOWNLOADING",
+        "language it cannot translate, true, UNSUPPORTED_LANGUAGE",
     )
     fun `with no model or engine ready the pages kept whole are drawn and nothing is read`(
         why: String,
         allKept: Boolean,
+        reason: TranslationStatus.Reason?,
     ) = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
         kept = if (allKept) mapOf(0 to byteArrayOf(5), 1 to byteArrayOf(6)) else mapOf(0 to byteArrayOf(5))
-        val unready = TranslationStatus.Original(TranslationStatus.Reason.DOWNLOADING)
-        val translator = if (why == "engine not ready") {
-            translator(MangaPageTranslator.Plan.Skip(unready)).also {
+        val translator = if (reason != null) {
+            translator(MangaPageTranslator.Plan.Skip(TranslationStatus.Original(reason))).also {
                 coEvery { it.plan(any(), any(), true) } returns run
             }
         } else {
@@ -1405,6 +1408,22 @@ class MangaReaderPagesTest {
         drawn(translation, chapter) shouldBe listOf(listOf<Byte>(5), listOf<Byte>(6).takeIf { allKept })
         (translation.statusOf(7).first() is TranslationStatus.Original) shouldBe !allKept
         readAgain shouldBe emptyList<List<Byte>>()
+        scope.cancel()
+    }
+
+    // It may hold pages an engine since changed drew, which would be paid for again
+    @Test
+    fun `a chapter whose storage folder cannot be read says so and reads no page`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        folder.unreadable = true
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 2)
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        translation.statusOf(7).first() shouldBe TranslationPlanning.FOLDER_UNREADABLE
+        (subjectsMade to readAgain) shouldBe (0 to emptyList<List<Byte>>())
         scope.cancel()
     }
 

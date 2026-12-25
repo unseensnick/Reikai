@@ -131,7 +131,11 @@ class ChapterTranslationServiceTest {
             finished[chapter.chapterId] = name
             return changed
         }
-        override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+
+        // Whether it reads what it was written, for a test in which the database has forgotten it
+        var reads = false
+        override suspend fun read(chapter: TranslatedChapter, to: String) =
+            if (reads) written.fold(emptyMap(), Map<String, String>::plus) else emptyMap()
         val written = mutableListOf<Map<String, String>>()
         private val filed = mutableMapOf<Long, Set<String>>()
 
@@ -493,15 +497,32 @@ class ChapterTranslationServiceTest {
             (TranslationStatus.Original(Reason.DOWNLOADING) to emptyList<List<String>>())
     }
 
-    // An export of originals would replace an earlier one of the translation, as the manga export would not
-    @Test
-    fun `an export reads a stored translation while the engine's model is away`() = runTest {
+    // What is kept needs no engine, and an export of originals would replace an earlier one of the translation
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("DOWNLOADING", "UNSUPPORTED")
+    fun `a stored translation is shown while the engine cannot translate`(state: Readiness) = runTest {
         val _ = translate()
-        engine.ready = Readiness.DOWNLOADING
+        engine.ready = state
 
-        val result = service().translateInto("en", chapter, html("<p>가</p><p>나</p>"), Consent.KeptOnly, true) { true }
+        translate().status shouldBe TranslationStatus.Translated("Engine", "ko", "en")
+    }
+
+    // The reader, read aloud and the export all read a chapter here
+    @ParameterizedTest(name = "a tap that may pay {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a chapter translated before the engine was changed is shown so, credited to the engine that made it`(
+        mayPay: Boolean,
+    ) = runTest {
+        folder.reads = true
+        val _ = translate()
+        val other = Engine(name = "Other", cacheKey = "10", id = 10L)
+        selected = other
+        rows.rows.clear()
+
+        val result = translate(consent = if (mayPay) Consent.FREE else Consent.KeptOnly)
 
         result.status shouldBe TranslationStatus.Translated("Engine", "ko", "en")
+        other.requests.shouldBeEmpty()
     }
 
     // A caller that may pay would otherwise send the chapter to an engine with no model, whose failure a paid backup
@@ -510,10 +531,10 @@ class ChapterTranslationServiceTest {
     fun `an export whose engine's model is away asks for nothing, though it may pay`() = runTest {
         engine.ready = Readiness.DOWNLOADING
 
-        val result = service().translateInto("en", chapter, html("<p>가</p><p>나</p>"), Consent.FREE, true) { true }
+        val result = service().translateInto("en", chapter, html("<p>가</p><p>나</p>"), Consent.FREE) { true }
 
         (result.status to engine.requests) shouldBe
-            (TranslationStatus.Original(Reason.NOT_ASKED) to emptyList<List<String>>())
+            (TranslationStatus.Original(Reason.DOWNLOADING) to emptyList<List<String>>())
     }
 
     @Test

@@ -225,12 +225,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
             val run = viewModel.exportRun(from, to)
             // A range past what the dialog counted is never widened to every chapter.
             if (from >= 1 && run == null) return@NovelDetailsDialogs
-            if (!viewModel.askBeforeExport(
-                    pictures,
-                    run,
-                    mode,
-                )
-            ) {
+            viewModel.askBeforeExport(pictures, run, mode) {
                 exportEpub(pictures, run, mode, epubFileName(mode.bookTitle(s.novel.title, translatedWord)), null)
             }
         }

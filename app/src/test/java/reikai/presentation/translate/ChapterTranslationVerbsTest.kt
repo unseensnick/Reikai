@@ -3,12 +3,14 @@ package reikai.presentation.translate
 import android.content.Context
 import androidx.compose.material3.SnackbarHostState
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -17,9 +19,15 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.library.StoredType
+import reikai.domain.merge.MergeScope
 import reikai.translate.Billing
 import reikai.translate.Deletion
 import reikai.translate.Payees
+import reikai.translate.PickedChapter
+import reikai.translate.TranslationActions
+import reikai.util.mockIoDispatcher
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
@@ -53,7 +61,7 @@ class ChapterTranslationVerbsTest {
             SnackbarHostState(),
             mockk(relaxed = true),
             clearSelection = {},
-            billing = { charging?.let { Billing(it, Payees("$it:account")) } },
+            billing = { _, _ -> charging?.let { Billing(it, Payees("$it:account")) } },
             askAbove = { 0 },
             queue = { chapters, anew, agreed ->
                 queued += Triple(chapters, anew, agreed)
@@ -88,7 +96,7 @@ class ChapterTranslationVerbsTest {
             SnackbarHostState(),
             mockk(relaxed = true),
             clearSelection = {},
-            billing = { null },
+            billing = { _, _ -> null },
             askAbove = { above },
             queue = { chapters, _, _ -> chapters.size.also { queued += it } },
             forget = { Deletion.WHOLE },
@@ -99,6 +107,39 @@ class ChapterTranslationVerbsTest {
 
         ((verbs.asking.value != null) to queued) shouldBe (asks to if (asks) 0 else count)
         scope.cancel()
+    }
+
+    // Finished chapters cost nothing to translate, and all of them cost again when asked anew
+    @ParameterizedTest(name = "again {0}")
+    @ValueSource(booleans = [true, false])
+    fun `chapters translated whole are asked about only to be translated again`(again: Boolean) = runTest {
+        mockIoDispatcher(StandardTestDispatcher(testScheduler))
+        val scope = CoroutineScope(coroutineContext + Job())
+        val actions = mockk<TranslationActions> {
+            every { billing(StoredType.NOVELS) } returns claude
+            coEvery { billing(StoredType.NOVELS, any(), any()) } returns null
+            every { askAbove } returns 0
+            coEvery { translate(any(), any(), any(), any(), any()) } returns 1
+        }
+        val verbs = ChapterTranslationVerbs.of<Long>(
+            actions,
+            StoredType.NOVELS,
+            scope,
+            scope,
+            SnackbarHostState(),
+            mockk(relaxed = true),
+            clearSelection = {},
+            members = { emptyList() },
+            picked = { PickedChapter(it, 1, 0, "Chapter", "/c") },
+            mergeScope = { MergeScope.Source },
+        )
+
+        verbs.translate(listOf(7L), again)
+        advanceUntilIdle()
+
+        (verbs.asking.value != null) shouldBe again
+        scope.cancel()
+        unmockkStatic(Dispatchers::class)
     }
 
     @ParameterizedTest(name = "the delete {0}: failure shown {1}")
@@ -120,7 +161,7 @@ class ChapterTranslationVerbsTest {
             snackbar,
             mockk(relaxed = true),
             clearSelection = {},
-            billing = { claude },
+            billing = { _, _ -> claude },
             askAbove = { 0 },
             queue = { _, _, _ -> 0 },
             forget = {
@@ -164,7 +205,7 @@ class ChapterTranslationVerbsTest {
                 snackbar,
                 mockk(relaxed = true),
                 clearSelection = {},
-                billing = { null },
+                billing = { _, _ -> null },
                 askAbove = { 0 },
                 queue = { _, _, _ ->
                     when (case) {

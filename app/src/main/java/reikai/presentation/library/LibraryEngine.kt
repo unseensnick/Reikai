@@ -769,11 +769,12 @@ class LibraryEngine(
         // Off Main: counting reads every selected series' chapters and what is on the device, and the billing reads
         // whether Check readings' models are here
         viewModelScope.launchIO {
+            val offered = translations.map { it.offered(entries) }
             // One engine that charges is named, and only it is agreed to: a type another engine bills stays held
-            val billing = translations.mapNotNull { it.billing }.let { paid ->
+            val billing = offered.mapNotNull { it.second }.let { paid ->
                 paid.firstOrNull()?.copy(rereads = paid.any { it.rereads })
             }
-            val counts = translations.map { it.counts(entries) }
+            val counts = offered.map { it.first }
                 .reduce { a, b -> TranslateCounts(a.downloaded + b.downloaded, a.notDownloaded + b.notDownloaded) }
             mutableDialog.value = LibraryDialog.Translate(entries, counts, billing)
         }

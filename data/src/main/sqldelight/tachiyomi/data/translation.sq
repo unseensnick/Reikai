@@ -401,6 +401,10 @@ WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url
 isRenewed:
 SELECT count(*) FROM translation_renewal WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url;
 
+renewedUrls:
+SELECT chapter_url FROM translation_renewal
+WHERE content_type = :contentType AND entry_id = :entryId AND language = :language;
+
 -- Under every language the chapter is marked in: a key names its language, so one recorded under another is never read
 keepRenewed:
 INSERT OR IGNORE INTO translation_renewed(content_type, entry_id, chapter_url, language, id)

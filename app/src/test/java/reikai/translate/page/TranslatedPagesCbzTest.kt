@@ -23,6 +23,7 @@ import reikai.domain.translate.NoPendingCarries
 import reikai.translate.ChapterJobSpec
 import reikai.translate.Consent
 import reikai.translate.ExportedAs
+import reikai.translate.KeptNote
 import reikai.translate.KeptPage
 import reikai.translate.PartResult
 import reikai.translate.TranslatedChapter
@@ -70,6 +71,10 @@ class TranslatedPagesCbzTest {
     private var onDevice = 2
     private var ranDrawing: Boolean? = null
 
+    // Who the pages kept are noted to be from, and whether a run counted each whole
+    private var noted: KeptNote? = null
+    private var whole = true
+
     private val translator = mockk<MangaPageTranslator> {
         coEvery { plan(any(), any(), any()) } answers { plan }
         every { modelsReady() } answers { modelsReady }
@@ -89,8 +94,9 @@ class TranslatedPagesCbzTest {
             ranFor = arg<TranslationCaller>(3).consent
             ranDrawing = arg<Boolean>(4)
             if (ranDrawing == true) drawn?.let { kept = it }
-            val parts = List(2) { MangaPart(it, RUN_KEY, "r", 10, 10) { ByteArray(0) } }
-            DeviceChapterRuns.Ran(List(2) { PartResult.Whole(emptyMap(), "Engine") }, 2, parts)
+            val parts = List(2) { MangaPart(it, RUN_KEY, "r", 10, 10, image = "$it", note = noted) { ByteArray(0) } }
+            val results = List(if (whole) 2 else 0) { PartResult.Whole(emptyMap(), "Engine") }
+            DeviceChapterRuns.Ran(results, 2, parts)
         }
     }
 
@@ -163,6 +169,15 @@ class TranslatedPagesCbzTest {
 
         info shouldContain "<Translator>Engine</Translator>"
         info shouldContain "reikai:machine-translated"
+    }
+
+    @Test
+    fun `with the page models away a page an engine since changed drew is credited to that one`() = runTest {
+        modelsReady = false
+        whole = false
+        noted = KeptNote("under", RUN_KEY, "Earlier")
+
+        written().second["ComicInfo.xml"].orEmpty() shouldContain "<Translator>Earlier</Translator>"
     }
 
     // Off, switched off before the export ran, is a chapter left in its original as a novel's is; a scanlation in the

@@ -37,8 +37,11 @@ class ChapterTranslationVerbs<C>(
     private val snackbar: SnackbarHostState,
     private val context: Context,
     private val clearSelection: () -> Unit,
-    /** What would charge for these chapters, null when nothing does; read off Main, since it may check model files. */
-    private val billing: suspend () -> Billing?,
+    /**
+     * What would charge for the chapters, to be asked anew when again, null when nothing does; read off Main, since it
+     * may check model files.
+     */
+    private val billing: suspend (chapters: List<C>, again: Boolean) -> Billing?,
     /** Above how many chapters a Translate asks first even where nothing charges; 0 never. */
     private val askAbove: () -> Int,
     /**
@@ -83,7 +86,7 @@ class ChapterTranslationVerbs<C>(
                 )
             }
             else -> scope.launch {
-                val paid = billing()
+                val paid = billing(chapters, again)
                 if (paid != null || askAbove().let { it > 0 && chapters.size > it }) {
                     asking.value = Ask.Translate(chapters, again, paid, left)
                 } else {
@@ -95,7 +98,7 @@ class ChapterTranslationVerbs<C>(
 
     /** Asks before deleting [chapters]' translations. */
     fun delete(chapters: List<C>) {
-        if (chapters.isNotEmpty()) scope.launch { asking.value = Ask.Delete(chapters, billing()) }
+        if (chapters.isNotEmpty()) scope.launch { asking.value = Ask.Delete(chapters, billing(chapters, true)) }
     }
 
     fun confirm(ask: Ask<C>) {
@@ -147,7 +150,11 @@ class ChapterTranslationVerbs<C>(
             snackbar,
             context,
             clearSelection,
-            billing = { withIOContext { actions.billing(type) } },
+            billing = { chapters, again ->
+                withIOContext {
+                    if (again) actions.billing(type) else actions.billing(type, chapters.map(picked), mergeScope())
+                }
+            },
             askAbove = { actions.askAbove },
             queue = { chapters, again, agreed ->
                 val chosen = chapters.map(picked)

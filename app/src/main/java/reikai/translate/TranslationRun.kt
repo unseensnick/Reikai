@@ -343,6 +343,9 @@ class TranslationRun(
     // The run that wrote it, so a run only ever changes or removes its own
     private class Tally(val owner: Any, val done: Int, val parts: Int)
 
+    /** The [KeptNote]s of [text]'s chapter ([TranslationStorage.Session.notes]). */
+    suspend fun notesOf(text: ChapterJobSpec) = storage.session().notes(text.chapter, text.to)
+
     /** Whether [text]'s chapter is recorded translated whole. */
     suspend fun isFinished(text: ChapterJobSpec) = storage.isFinished(text)
 

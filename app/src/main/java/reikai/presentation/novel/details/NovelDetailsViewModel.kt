@@ -92,6 +92,7 @@ import reikai.domain.merge.DetailsRemoval
 import reikai.domain.merge.DownloadTargets
 import reikai.domain.merge.GroupChapterFlags
 import reikai.domain.merge.GroupMarks
+import reikai.domain.merge.MergeScope
 import reikai.domain.merge.RemovalPrompt
 import reikai.domain.merge.mergeMemberName
 import reikai.domain.merge.onePerMergedChapter
@@ -1726,7 +1727,7 @@ class NovelDetailsViewModel(
         )
         viewModelScope.launchIO {
             val scope = downloadedTexts.chaptersOf(loaded.novel.id, sourceScoped = false)
-            exportCounted = scope.onDisk.map { it.id }
+            exportCounted = scope.onDisk
             dialog.update {
                 (it as? NovelDetailsDialog.ExportEpub)?.copy(
                     onDevice = scope.onDisk.size,
@@ -1745,7 +1746,7 @@ class NovelDetailsViewModel(
     }
 
     // The chapters on the device as the Export dialog counted them, which its positions index.
-    private var exportCounted: List<Long> = emptyList()
+    private var exportCounted: List<NovelChapter> = emptyList()
 
     /**
      * The chapters the Export dialog's [from] and [to] positions name, by id, or null when [from] names none it
@@ -1753,14 +1754,15 @@ class NovelDetailsViewModel(
      */
     fun exportRun(from: Int, to: Int): EpubRun? {
         val first = exportCounted.getOrNull(from - 1) ?: return null
-        return EpubRun(from, first, exportCounted.getOrNull(to - 1) ?: exportCounted.last())
+        return EpubRun(from, first.id, (exportCounted.getOrNull(to - 1) ?: exportCounted.last()).id)
     }
 
     /**
      * Writes the novel to [target], [run]'s chapters or, when null, all on the device. The picker's answer can
      * reach a model rebuilt after the process died, before it loads, so this reads neither the page nor the dialog.
      * [agreed] is what the ask before the picker named, null when there was none; engines that charge now and are not
-     * among them are asked about first. [pickedSince] is when the picker opened.
+     * among them are asked about first, unless every chapter is translated already. [pickedSince] is when the picker
+     * opened.
      */
     fun exportEpub(
         target: Uri,
@@ -1771,16 +1773,16 @@ class NovelDetailsViewModel(
         pickedSince: Long,
     ) {
         dismissDialog()
-        val billing = translationActions.billing(StoredType.NOVELS).takeIf { mode != EpubTextMode.ORIGINAL }
-        if (billing != null && !TranslationPlanning.covers(agreed, billing.payees)) {
-            viewModelScope.launchIO {
-                val onDevice = downloadedTexts.chaptersOf(novelId, sourceScoped = false).onDisk
-                val count = (run?.let { chaptersInRun(onDevice, it, NovelChapter::id) } ?: onDevice).size
-                exportAsk.value = ExportAsk(includePictures, run, mode, count, billing, target, pickedSince)
-            }
-            return
-        }
         appScope.launchIO {
+            if (mode != EpubTextMode.ORIGINAL) {
+                val onDevice = downloadedTexts.chaptersOf(novelId, sourceScoped = false).onDisk
+                val chosen = run?.let { chaptersInRun(onDevice, it, NovelChapter::id) } ?: onDevice
+                val billing = exportBilling(chosen)
+                if (billing != null && !TranslationPlanning.covers(agreed, billing.payees)) {
+                    exportAsk.value = ExportAsk(includePictures, run, mode, chosen.size, billing, target, pickedSince)
+                    return@launchIO
+                }
+            }
             NovelEpubExportWorker.start(
                 context,
                 listOf(novelId),
@@ -1812,16 +1814,23 @@ class NovelDetailsViewModel(
     val exportAsk: StateFlow<ExportAsk?>
         field = MutableStateFlow<ExportAsk?>(null)
 
-    /** True when exporting [run] in [mode] must be asked about first, which [exportAsk] then holds. */
-    fun askBeforeExport(includePictures: Boolean, run: EpubRun?, mode: EpubTextMode): Boolean {
-        val billing =
-            translationActions.billing(StoredType.NOVELS).takeIf { mode != EpubTextMode.ORIGINAL }
-                ?: return false
-        val count = run?.let { exportCounted.indexOf(it.lastId) - exportCounted.indexOf(it.firstId) + 1 }
-            ?: exportCounted.size
+    // An export writes each chapter as it is listed, its own translation or none
+    private suspend fun exportBilling(chapters: List<NovelChapter>) =
+        translationActions.billing(StoredType.NOVELS, chapters.map { it.toPicked() }, MergeScope.Source)
+
+    /** Asks about exporting [run] in [mode] first where it must be ([exportAsk]), else goes on to [pick] its file. */
+    fun askBeforeExport(includePictures: Boolean, run: EpubRun?, mode: EpubTextMode, pick: () -> Unit) {
+        val chosen = run?.let { chaptersInRun(exportCounted, it, NovelChapter::id) } ?: exportCounted
         dismissDialog()
-        exportAsk.value = ExportAsk(includePictures, run, mode, count, billing)
-        return true
+        viewModelScope.launch {
+            // Off Main: what is translated is read from the storage folder
+            val billing = if (mode == EpubTextMode.ORIGINAL) null else withIOContext { exportBilling(chosen) }
+            if (billing == null) {
+                pick()
+            } else {
+                exportAsk.value = ExportAsk(includePictures, run, mode, chosen.size, billing)
+            }
+        }
     }
 
     /** The ask answered yes, its export about to start. */

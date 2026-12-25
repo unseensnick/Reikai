@@ -88,7 +88,10 @@ class TranslationActionsTest {
 
         var finished = false
         override suspend fun finished(chapters: List<TranslatedChapter>, to: String) =
-            if (finished) chapters.associate { it.chapterId to "" } else emptyMap()
+            chapters.filter { finished || it.chapterId in whole }.associate { it.chapterId to "" }
+
+        // The chapters recorded translated whole where not all are
+        var whole = emptySet<Long>()
 
         var onDelete: () -> Unit = {}
         var stays = false
@@ -599,6 +602,31 @@ class TranslationActionsTest {
     }
 
     // By it the queue serves a chapter no tap covers from what is kept, rather than hold it for a charge
+    // Chapter 40 is read as its copy on the device, 41
+    @ParameterizedTest(name = "{0}, translated whole {1}, given Translate again {2}: asks {3}")
+    @CsvSource(
+        "NOVELS, 10|41, false, false",
+        "MANGA, 10|41, false, false",
+        "NOVELS, 10, false, true",
+        "MANGA, 10, false, true",
+        "NOVELS, 10|41, true, true",
+        "MANGA, 10|41, true, true",
+    )
+    fun `only chapters not translated whole are asked about before an engine that charges`(
+        type: StoredType,
+        whole: String,
+        again: Boolean,
+        asks: Boolean,
+    ) = scope.runTest {
+        engine = engine("Claude", charges = true)
+        folder.whole = whole.split('|').map(String::toLong).toSet()
+        if (again) cache.renew(listOf(RenewedChapter(type, 3, "/c41", "en")), 1)
+
+        val billing = actions().billing(type, listOf(picked(10, 3), picked(40, 2)), MergeScope.Group)
+
+        (billing?.engine == "Claude") shouldBe asks
+    }
+
     @ParameterizedTest(name = "{0}, recorded finished {1}")
     @CsvSource("NOVELS, true", "NOVELS, false", "MANGA, true", "MANGA, false")
     fun `a queued chapter's plan says whether it is recorded translated whole`(

@@ -2,6 +2,7 @@ package reikai.presentation.novel.details
 
 import android.net.Uri
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -103,7 +104,8 @@ class NovelExportRestoreTest {
         val target = mockk<Uri>()
         val asked = NovelReaderViewModelHarness.create(testScheduler).use { harness ->
             harness.translationActions = mockk {
-                every { billing(StoredType.NOVELS) } returns charging?.let { Billing(it, Payees(it)) }
+                coEvery { billing(StoredType.NOVELS, match { it.size == 2 }, any()) } returns
+                    charging?.let { Billing(it, Payees(it)) }
             }
             val novelId = harness.novel(harness.source("alpha"))
             val chapters = (1..3).map { harness.chapter(novelId, it.toDouble()) }
@@ -122,6 +124,32 @@ class NovelExportRestoreTest {
             if (asks == null) Triple(null, null, null) else Triple(asks, 2, target)
     }
 
+    // Before a file is picked for it; the billing is null where each chapter chosen is translated whole
+    @ParameterizedTest(name = "{0} charges, {1}: asks {2}")
+    @CsvSource(
+        nullValues = ["null"],
+        value = ["DeepL, TRANSLATED, true", "null, BOTH, false", "DeepL, ORIGINAL, false"],
+    )
+    fun `an export is asked about before its file is picked only where something is to be paid for`(
+        charging: String?,
+        mode: EpubTextMode,
+        asks: Boolean,
+    ) = runTest {
+        val picks = mutableListOf<String>()
+        val asked = NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            harness.translationActions = mockk {
+                coEvery { billing(StoredType.NOVELS, any(), any()) } returns charging?.let { Billing(it, Payees(it)) }
+            }
+            val model = harness.openDetails(harness.novel(harness.source("alpha")))
+            model.askBeforeExport(includePictures = true, null, mode) { picks += "file" }
+            advanceUntilIdle()
+
+            model.exportAsk.value
+        }
+
+        ((asked != null) to picks.size) shouldBe (asks to if (asks) 0 else 1)
+    }
+
     // Asked again with its file picked: a no takes the empty file away, a yes writes it
     @ParameterizedTest(name = "answered yes {0}")
     @CsvSource("true", "false")
@@ -133,7 +161,7 @@ class NovelExportRestoreTest {
         try {
             NovelReaderViewModelHarness.create(testScheduler).use { harness ->
                 harness.translationActions = mockk {
-                    every { billing(StoredType.NOVELS) } returns Billing("DeepL", Payees("DeepL"))
+                    coEvery { billing(StoredType.NOVELS, any(), any()) } returns Billing("DeepL", Payees("DeepL"))
                 }
                 val novelId = harness.novel(harness.source("alpha"))
                 val model = harness.openDetails(novelId)

@@ -8,6 +8,8 @@ import reikai.translate.PartResult
 import reikai.translate.SourceHold
 import reikai.translate.TranslationCaller
 import reikai.translate.TranslationRun
+import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult.ErrorCode
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 
@@ -40,6 +42,11 @@ class DeviceChapterRuns(
         draws: Boolean = true,
     ): Ran? {
         val loader = devicePages.open(chapter, manga) ?: return null
+        val notes = PageNotes.of(plan, runs)
+        if (notes == null) {
+            loader.recycle()
+            throw TranslationFailure("The storage folder could not be read", ErrorCode.STORAGE_FAILED)
+        }
         // A part job the reader joined goes on reading after this run, so the last of them recycles the loader
         val pagesFrom = SourceHold(loader::recycle)
         val release = pagesFrom.take()
@@ -49,7 +56,8 @@ class DeviceChapterRuns(
             val named = mutableListOf<MangaPart>()
             val parts = flow {
                 eachWithNeighbours(loader, pages) { page, here, beside ->
-                    emit(translator.part(plan, page.index, here.bytes, here.read) { below -> beside(below) })
+                    val part = translator.part(plan, page.index, here.bytes, here.read) { below -> beside(below) }
+                    emit(notes.on(part, here.bytes))
                 }
             }.onEach { named += it }
             if (!draws) return Ran(emptyList(), pages.size, parts.toList())

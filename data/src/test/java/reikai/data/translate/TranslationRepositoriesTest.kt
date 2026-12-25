@@ -81,6 +81,21 @@ class TranslationRepositoriesTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
+    fun `a series' chapters given Translate again are named for one language and one series`(type: StoredType) =
+        runTest {
+            val cache = TranslationCacheRepositoryImpl(database)
+            val marked = RenewedChapter(type, 1, "/c", "en")
+            cache.renew(listOf(marked, marked.copy(url = "/d", language = "de")), 5)
+
+            val other = StoredType.entries.first { it != type }
+
+            cache.renewedUrls(type, 1, "en") shouldBe setOf("/c")
+            cache.renewedUrls(type, 2, "en") shouldBe emptySet()
+            cache.renewedUrls(other, 1, "en") shouldBe emptySet()
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
     fun `a glossary keeps the user's entry over a learned name and forgets a deleted one`(type: StoredType) = runTest {
         val glossary = GlossaryRepositoryImpl(database)
         glossary.put(type, 1, GlossaryTerm("레온", "Leon", "character"))

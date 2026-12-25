@@ -69,6 +69,9 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
     override suspend fun isRenewed(type: StoredType, entryId: Long, url: String): Boolean =
         queries.isRenewed(type.toDbValue(), entryId, url).awaitAsOne() > 0
 
+    override suspend fun renewedUrls(type: StoredType, entryId: Long, language: String): Set<String> =
+        queries.renewedUrls(type.toDbValue(), entryId, language).awaitAsList().toSet()
+
     override suspend fun keepRenewed(
         type: StoredType,
         entryId: Long,

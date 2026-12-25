@@ -55,6 +55,7 @@ import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaPart
 import reikai.translate.page.Neighbour
 import reikai.translate.page.PageMode
+import reikai.translate.page.PageNotes
 import reikai.util.changedKeys
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.manga.model.Manga
@@ -475,6 +476,12 @@ class MangaReaderPages(
         if (plan !is MangaPageTranslator.Plan.Run) return
         val pages = (chapter.stateFlow.first { it is ReaderChapter.State.Loaded } as ReaderChapter.State.Loaded).pages
         if (pages.isEmpty()) return
+        // Pages an engine since changed drew count as kept; while the folder cannot name them none is read anew
+        val notes = PageNotes.of(plan, runs, io)
+        if (notes == null) {
+            if (plans.value[id] === plan) failures.update { it + (id to TranslationPlanning.FOLDER_UNREADABLE) }
+            return
+        }
         // The reader recycles its own loader as it likes, which unmaps an archive, so a chapter it read from the device
         // is read only through a loader of the run's own, and one it read online only from its page files in the
         // chapter cache, which a recycle leaves alone; one it already let go is left
@@ -598,7 +605,7 @@ class MangaReaderPages(
             }
             // Nor is one whose neighbour cannot be read, rather than kept with half of a bubble their seam cuts
             val part = try {
-                translator.part(plan, page.index, image, read) { below -> neighbour(page, below) }
+                notes.on(translator.part(plan, page.index, image, read) { below -> neighbour(page, below) }, image)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 logcat(LogPriority.WARN, e) { "A page beside one to translate could not be read" }
@@ -738,9 +745,12 @@ class MangaReaderPages(
         // Pages read and hashed at once, each its whole image in memory: enough to keep a run fed
         const val FEED_AT_ONCE = 3
 
-        // The engine's own model not ready to read more ([TranslationPlanning.notReady]), whose kept pages are still drawn
-        val ENGINE_UNREADY =
-            setOf(TranslationStatus.Reason.DOWNLOADING, TranslationStatus.Reason.LANGUAGE_MODEL_FAILED)
+        // The engine not ready to read more ([TranslationPlanning.notReady]), whose kept pages are still drawn
+        val ENGINE_UNREADY = setOf(
+            TranslationStatus.Reason.DOWNLOADING,
+            TranslationStatus.Reason.LANGUAGE_MODEL_FAILED,
+            TranslationStatus.Reason.UNSUPPORTED_LANGUAGE,
+        )
 
         // The run's ends the queue fails; stopped and not asked are shown through [unasked], a settings change replans
         val SHOWN_FAILED = setOf(TranslationStatus.Reason.ENGINE_FAILED, TranslationStatus.Reason.INCOMPLETE)

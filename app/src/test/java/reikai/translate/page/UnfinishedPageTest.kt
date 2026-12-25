@@ -106,7 +106,7 @@ class UnfinishedPageTest {
     /** An engine that charges unless told otherwise, answering the page with two doubted bubbles; the second one's re-read may be cut off. */
     private inner class Engine : TranslationEngine, ReadsImages {
         override val id = 1L
-        override val name = "Engine"
+        override val name get() = picked
         override val requiresApiKey = false
         override val isOffline = false
         override val chargesPerUse get() = charges
@@ -142,6 +142,11 @@ class UnfinishedPageTest {
     }
 
     private var charges = true
+
+    // The engine picked now, and what its page is read under beside it, as the glossary's names
+    private var picked = "Engine"
+    private var names = ""
+    private var mode = PageMode.RAW
 
     // The lines a page's lettering is too cramped for, and how the engine answers one asked shorter
     private var cramped = emptyList<String>()
@@ -316,14 +321,15 @@ class UnfinishedPageTest {
         chapter,
         "ja",
         "en",
-        "Engine",
+        picked,
         "",
         "decision",
-        ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp()),
+        ChapterJobSpec(chapter, emptyList(), engine, picked.lowercase(), "ja", "en").stamped(storage.planStamp()),
         reader = engine,
-        readKey = "engine",
+        readKey = picked.lowercase() + names,
         checks = true,
         learnNames = true,
+        mode = mode,
     )
 
     private fun TestScope.runs(paid: PaidRequests) = TranslationRun(
@@ -351,9 +357,13 @@ class UnfinishedPageTest {
         val translator = translator(paid)
         val runs = runs(paid)
         restubDefaultDispatcher()
+        // Its keys as the engine and names picked now make them
+        val keyed = if (picked + names == "Engine") "" else picked + names
+        val page = MangaPart(0, "k$keyed", "r$keyed", WIDTH, HEIGHT) { image }
+        val noted = checkNotNull(PageNotes.of(plan, runs)).on(page, image)
         fun subject(whole: MutableList<List<Byte>>, before: MutableList<List<Byte>>) = translator.subject(
             plan,
-            flowOf(part),
+            flowOf(noted),
             1,
             SourceHold {},
             shown = { _, bytes -> whole += bytes.toList() },
@@ -603,6 +613,87 @@ class UnfinishedPageTest {
         }
         // Nor does it count as read since, on the next run
         run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+    }
+
+    @Test
+    fun `a page kept whole is shown after the engine is changed, credited to who drew it and asked for nothing`() =
+        runTest {
+            online = true
+            val _ = run()
+            val whole = shown.single()
+            picked = "Other"
+            storage = started()
+
+            for (mayPay in listOf(true, false)) {
+                run(mayPay) shouldBe PartResult.Whole(emptyMap(), "Engine")
+                assertSoftly {
+                    asked shouldBe emptyList()
+                    shown shouldBe listOf(whole)
+                    isFinished() shouldBe true
+                }
+            }
+            picked = "Engine"
+            val _ = run()
+            asked shouldBe emptyList()
+        }
+
+    @Test
+    fun `a page given Translate again after the change is read anew by the new engine, the old one shown till then`() =
+        runTest {
+            online = true
+            val _ = run()
+            val whole = shown.single()
+            picked = "Other"
+            val _ = storage.renew(listOf(chapter), "en") {}
+
+            run(mayPay = false).let { it is PartResult.Whole } shouldBe false
+            (asked to shownUnfinished) shouldBe (emptyList<String>() to listOf(whole))
+
+            run() shouldBe PartResult.Whole(emptyMap(), "Other")
+            asked.first() shouldBe "page"
+
+            // The one asked for last stays, whichever engine is picked after
+            picked = "Engine"
+            run() shouldBe PartResult.Whole(emptyMap(), "Other")
+            asked shouldBe emptyList()
+        }
+
+    @Test
+    fun `a page whose names changed under the same engine is read anew`() = runTest {
+        online = true
+        val _ = run()
+        names = " Leon"
+
+        val _ = run()
+
+        asked.first() shouldBe "page"
+    }
+
+    // One in the reading language already is cleaned, never the page an earlier engine lettered from another
+    @Test
+    fun `a page translated before its chapter was taken as in the reading language is read anew`() = runTest {
+        online = true
+        val _ = run()
+        picked = "Other"
+        mode = PageMode.OVERLAID
+
+        val _ = run()
+
+        asked.isEmpty() shouldBe false
+    }
+
+    // Kept by a version that noted none
+    @Test
+    fun `a page kept with no note is shown after a change once its chapter was opened`() = runTest {
+        storage.session().writePage(chapter, "en", 0, "k", storage.planStamp(), "decision", image) shouldBe
+            PageWrite.KEPT
+        val _ = run(mayPay = false)
+        shown shouldBe listOf(image.toList())
+        picked = "Other"
+
+        val _ = run()
+
+        (asked to shown) shouldBe (emptyList<String>() to listOf(image.toList()))
     }
 
     // The next reading leaves the second bubble blank and is cut off asking about it

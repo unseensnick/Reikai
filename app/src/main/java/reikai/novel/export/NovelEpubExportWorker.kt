@@ -260,8 +260,7 @@ class NovelEpubExportWorker(
         val prepared = preparedChapters.of(chapter, raw)
         // Read per chapter, since an engine switched to a paid one mid-export must not pay for the rest
         val consent = Consent.ofExport(ask, translation.payeesNow)
-        // As the CBZ export does, what is kept is exported while the engine's model is away, paying nothing
-        return translation.translateInto(target, chapter, prepared, consent, keptWhileUnready = true) { !isStopped }
+        return translation.translateInto(target, chapter, prepared, consent) { !isStopped }
     }
 
     /** Loaded as the library draws it, so a custom cover, a local series' own file and a cached one all count. */

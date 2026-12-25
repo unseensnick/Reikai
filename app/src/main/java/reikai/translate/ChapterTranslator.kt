@@ -654,7 +654,8 @@ class ChapterTranslator(
 
     /**
      * What the cache and the file hold for a chapter, keyed by the cache key of each unit and fallback piece: [spec]'s
-     * own answers, and [other]'s (the chapter's other engine, main or backup) for a text [spec] has none for.
+     * own answers, and [other]'s (the chapter's other engine, main or backup) for a text [spec] has none for; for one
+     * neither has, what an engine answered under settings since changed, found by its [KeptNote].
      */
     private inner class Stored(private val spec: ChapterJobSpec, private val other: ChapterJobSpec?) {
         private val texts = spec.units.flatMap { listOf(it) + TranslationSegments.fallbackTexts(it) }.distinct()
@@ -663,6 +664,10 @@ class ChapterTranslator(
 
         // The texts whose answer is [other]'s, for naming the engines that answered
         private val fromOther = mutableSetOf<String>()
+
+        // The texts whose answer was asked under an engine or settings since changed, each with who gave it ([KeptNote])
+        private val fromEarlier = mutableMapOf<String, String>()
+        private val unders = listOfNotNull(spec, other).mapTo(HashSet()) { KeptNote.underOf(it) }
 
         // Lines of sound marks no engine answered, each read as its punctuation: never sent and never stored
         private val marks = mutableSetOf<String>()
@@ -732,6 +737,13 @@ class ChapterTranslator(
             }
             found += own + others
             fromOther += others.keys
+            val earlier = earlier(file, texts.filterNot(::has)) { session.get(it, spec.chapter, spec.to) }
+            found += earlier.mapValues { it.value.first }
+            fromEarlier += earlier.mapValues { it.value.second }
+            if (read != null) {
+                val notes = noted(usable.keys) + other?.let { noted(others.keys.filter(::has), it) }.orEmpty()
+                unfiled = unfiled + notes.filter { (key, note) -> file[key] != note }
+            }
             texts.filterNot(::has).forEach { text ->
                 echoes.marksIn(text, spec.from, spec.to)?.let {
                     found[text] = it
@@ -745,8 +757,38 @@ class ChapterTranslator(
             if (before == null) return
             val now = before +
                 legacyKeys.mapNotNull { (old, key) -> before[old]?.takeIf { key !in before }?.let { key to it } }
-            previous = (other?.let { answers(now, byOtherKey, it) }.orEmpty() + answers(now, byKey, spec))
+            val held = earlier(now, texts) { emptyMap() }.mapValues { it.value.first }
+            previous = (held + other?.let { answers(now, byOtherKey, it) }.orEmpty() + answers(now, byKey, spec))
                 .filter { (text, answer) -> TranslationSegments.accepts(text, answer) }
+        }
+
+        // Those of [texts] that [stored], or else [cached], answers by its note alone, each with its answer and who gave
+        // it. One noted under these very settings is out of reach for a changed name, so it is asked again
+        private suspend fun earlier(
+            stored: Map<String, String>,
+            texts: List<String>,
+            cached: suspend (List<String>) -> Map<String, String>,
+        ): Map<String, Pair<String, String>> {
+            val notes = texts.mapNotNull { text ->
+                KeptNote.of(stored[KeptNote.ofText(text, spec)])?.takeIf { it.under !in unders }?.let { text to it }
+            }.toMap()
+            if (notes.isEmpty()) return emptyMap()
+            val byKey = notes.entries.associate { (text, note) -> note.key to text }
+            val held = stored.filterKeys { it in byKey }
+            val answers = answers(cached((byKey.keys - held.keys).toList()) + held, byKey, spec)
+            val all = found + answers
+            return answers.filter { (text, answer) ->
+                TranslationSegments.accepts(text, answer) || plainCovered(text, all)
+            }.mapValues { (text, answer) -> answer to notes.getValue(text).engine }
+        }
+
+        /** [texts]' notes as [by] answered them. */
+        fun noted(texts: Collection<String>, by: ChapterJobSpec = spec): Map<String, String> {
+            val under = KeptNote.underOf(by)
+            return texts.associate {
+                val key = if (by === spec) keyOf(it) else unitKey(by, it)
+                KeptNote.ofText(it, by) to KeptNote(under, key, by.engine.name).encoded()
+            }
         }
 
         // The chapter's name was sent and keyed as the source wrote it before it was sent as a line of its text, stray
@@ -788,9 +830,11 @@ class ChapterTranslator(
         fun answeredBy(): String {
             val answered = spec.units.filter { has(it) && it !in marks }
             return listOfNotNull(
-                spec.engine.name.takeIf { answered.any { it !in fromOther } || answered.isEmpty() },
+                spec.engine.name.takeIf {
+                    answered.any { it !in fromOther && it !in fromEarlier } || answered.isEmpty()
+                },
                 other?.engine?.name?.takeIf { answered.any { it in fromOther } },
-            ).distinct().joinToString(TranslationPlanning.BILLED_TOGETHER)
+            ).plus(answered.mapNotNull(fromEarlier::get)).distinct().joinToString(TranslationPlanning.BILLED_TOGETHER)
         }
 
         /** A unit answered whole, or through its fallback with every piece there. */
@@ -800,7 +844,7 @@ class ChapterTranslator(
         }
 
         /** As [has], by this job's own engine. */
-        fun hasOwn(unit: String): Boolean = has(unit) && unit !in fromOther
+        fun hasOwn(unit: String): Boolean = has(unit) && unit !in fromOther && unit !in fromEarlier
 
         fun add(answers: Map<String, String>) {
             found.putAll(answers)
@@ -978,7 +1022,7 @@ class ChapterTranslator(
             val entries = landed.mapKeys { (ask, _) -> ask.key }
             val put = runCatchingCancellable { session.put(entries, spec.chapter, spec.stamp) }
             if (put.getOrDefault(true)) {
-                fresh.getOrPut(session, ::mutableMapOf) += entries
+                fresh.getOrPut(session, ::mutableMapOf) += entries + stored.noted(landed.keys.map { it.text })
                 stored.add(landed.mapKeys { (ask, _) -> ask.text })
             }
             return put.getOrThrow()

@@ -49,7 +49,7 @@ fun TranslateAskDialog(
 
 /**
  * Asked before [count] chapters are exported translated on an engine that bills ([billing]), answered as
- * [TranslateAskDialog] is. Asked of finished chapters too, as after a change of engine or prompt their text is paid for.
+ * [TranslateAskDialog] is. Not asked where each is translated whole, as what is kept is exported whoever translated it.
  */
 @Composable
 fun ExportAskDialog(count: Int, billing: Billing, onConfirm: () -> Unit, onDismissRequest: () -> Unit) {
