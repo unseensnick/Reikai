@@ -170,8 +170,12 @@ internal class ReadingCheck(
         fun isOnArt(box: Box, blocks: List<TextBlock>, bubbles: List<Box>) =
             (bubbles + blocks.mapNotNull { it.bubble ?: it.balloon }).none { it.overlaps(box) }
 
-        /** Whether [region] is one [checkedRegions] has the vote on: translated, its original in an original script. */
-        fun isChecked(region: PageRegion) = region.lettering.isNotBlank() && MissedText.hasOriginal(region.original)
+        /**
+         * Whether [region] is one [checkedRegions] has the vote on: translated, its original in an original script, and
+         * not lettered in words kept for its sound marks, about which nothing more is asked.
+         */
+        fun isChecked(region: PageRegion) =
+            region.lettering.isNotBlank() && !region.keptWords && MissedText.hasOriginal(region.original)
 
         /**
          * Whether the vote, as [suspects], doubts the re-read [again] less than [first]: a re-read can misread too. One

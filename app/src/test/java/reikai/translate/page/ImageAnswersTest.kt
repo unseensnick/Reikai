@@ -389,6 +389,41 @@ class ImageAnswersTest {
         (again.exceptionOrNull() as TranslationFailure).code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
         asked shouldBe emptyList()
     }
+
+    // A failure that was no reply stays unreadable here, or a page asking again would be cut short by it
+    @ParameterizedTest(name = "failed as {0}: named {1}")
+    @CsvSource(
+        "CUT_OFF, CUT_OFF",
+        "DECLINED, DECLINED",
+        "BAD_ANSWER, BAD_ANSWER",
+        "NETWORK_ERROR, BAD_ANSWER",
+        "RATE_LIMITED, BAD_ANSWER",
+    )
+    fun `a question an engine that charges failed is named as it failed when asked again in the run`(
+        failed: TranslationResult.ErrorCode,
+        named: TranslationResult.ErrorCode,
+    ) = runTest {
+        val answers = ImageAnswers(
+            storage.session(),
+            IMAGE_CHAPTER,
+            "en",
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            { true },
+        ) { false }
+        suspend fun ask() = answers.of(ByteArray(1), "whole page", { it }) {
+            asked += "q"
+            throw TranslationFailure("as the engine put it", failed)
+        }
+        val _ = runCatching { ask() }
+
+        val again = runCatching { ask() }
+
+        (again.exceptionOrNull() as TranslationFailure).code shouldBe named
+        asked.size shouldBe 1
+    }
 }
 
 /** The chapter a test's image answers are kept as, which no forget reaches. */

@@ -127,7 +127,8 @@ sealed interface PartResult {
         val beside: ErrorCode? = null,
     ) : PartResult
 
-    data class Failed(val code: ErrorCode?) : PartResult {
+    /** [ofText] where a text engine failed the part though it was read, as asked for a page's shorter lines. */
+    data class Failed(val code: ErrorCode?, val ofText: Boolean = false) : PartResult {
         override val answers: Map<String, String> get() = emptyMap()
 
         override val error: ErrorCode? get() = code
@@ -783,7 +784,9 @@ class TranslationRun(
     private fun fatalOf(result: PartResult, plan: RunPlan, caller: TranslationCaller): ErrorCode? {
         val engines = listOfNotNull(plan.text, plan.text.backup).map { it.engine }
         val spent = engines.none { !it.chargesPerUse || caller.consent.record.refusal(it) == null }
-        return result.error?.takeIf { it in FATAL || (spent && it == ErrorCode.CUT_OFF) }
+        // A question about a page's images cut off is no word on the text engine, which still reads images once stopped
+        val ofText = (result as? PartResult.Failed)?.ofText != false
+        return result.error?.takeIf { it in FATAL || (spent && ofText && it == ErrorCode.CUT_OFF) }
     }
 
     internal companion object {

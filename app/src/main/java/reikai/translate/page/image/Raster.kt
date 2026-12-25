@@ -79,6 +79,9 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     /** The share of this box's area that lies inside [other]. */
     fun shareIn(other: Box) = intersectionArea(other).toDouble() / maxOf(1, area)
 
+    /** The share of the smaller box the two share. */
+    fun overlap(other: Box) = maxOf(shareIn(other), other.shareIn(this))
+
     /** The box round this one and [other]. */
     infix fun union(other: Box) =
         Box(minOf(left, other.left), minOf(top, other.top), maxOf(right, other.right), maxOf(bottom, other.bottom))

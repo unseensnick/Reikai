@@ -14,11 +14,18 @@ class TranslatedPagesExportTest {
     private val original = byteArrayOf(1)
 
     @ParameterizedTest(name = "{0}: translated {1}")
-    @CsvSource("kept, true", "left as it was, false", "not kept, false", "not translated, false")
+    @CsvSource(
+        "kept, true",
+        "left as it was, false",
+        "nothing but spots, false",
+        "not kept, false",
+        "not translated, false",
+    )
     fun `a page is exported as its kept translation, else as its original`(kept: String, translated: Boolean) {
         val answer = when (kept) {
             "kept" -> KeptPage.of(byteArrayOf(9))
             "left as it was" -> KeptPage.of(ByteArray(0))
+            "nothing but spots" -> KeptPage.of(PageMarks.spots(2))
             "not kept" -> KeptPage.None
             else -> null
         }

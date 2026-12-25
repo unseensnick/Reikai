@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import com.hippo.unifile.UniFile
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
@@ -160,10 +161,16 @@ class UnfinishedPageTest {
     // What the crop cut off is answered with, a failure after !
     private var cutAnswer = "!NETWORK_ERROR"
     private var cropAnswer = """{"original": "かきくけこ", "text": "かきくけこ", "translation": "Better"}"""
+
+    // The text a reading the check doubts holds
+    private var doubted = "あ"
     private val lettered = mutableListOf<List<String>>()
     private var onAsk: suspend () -> Unit = {}
     private var pageAnswer = """{"boxes": [{"n": 1, "kind": "speech", "text": "あいうえお", "translation": "One"}, """ +
         """{"n": 2, "kind": "speech", "text": "あやゆよわ", "translation": "Two"}]}"""
+
+    // The kinds of text lettered
+    private var kinds = RegionKind.entries.toSet()
 
     // What each page is answered with in turn, before [pageAnswer]
     private val pageAnswers = ArrayDeque<String>()
@@ -174,6 +181,7 @@ class UnfinishedPageTest {
     private val cache = MemoryTranslationCache()
     private var refuses = emptySet<Refused>()
     private var unreadable = false
+    private var unreadableRecords = false
 
     private enum class Refused { RECORD, PAGE, UNFINISHED }
 
@@ -202,6 +210,9 @@ class UnfinishedPageTest {
 
             override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
                 if (unreadable) KeptPage.Unknown else folder.readPage(chapter, to, index, key)
+
+            override suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String) =
+                if (unreadableRecords) KeptPage.Unknown else folder.readRecord(chapter, to, index, key)
 
             override suspend fun writePage(
                 chapter: TranslatedChapter,
@@ -253,7 +264,7 @@ class UnfinishedPageTest {
             out.toByteArray()
         }
     }
-    private val part = MangaPart(0, "k", "r", WIDTH, HEIGHT) { image }
+    private var part = MangaPart(0, "k", "r", WIDTH, HEIGHT) { image }
 
     @Before
     fun setUp() {
@@ -262,7 +273,7 @@ class UnfinishedPageTest {
         mockkObject(ReadingCheck.Companion)
         every { ReadingCheck.opened(any(), any()) } returns mockk {
             every { vote(any(), any(), any(), any(), any()) } returns
-                Vote({ if (it.startsWith("あ")) 1 else 0 })
+                Vote({ if (doubted in it) 1 else 0 })
         }
         mockkObject(LetterPainter.Companion)
         every { LetterPainter.bundled(any()) } returns LetterPainter(Typeface.DEFAULT)
@@ -331,6 +342,7 @@ class UnfinishedPageTest {
         checks = true,
         learnNames = true,
         mode = mode,
+        kinds = kinds,
     )
 
     private fun TestScope.runs(paid: PaidRequests) = TranslationRun(
@@ -528,6 +540,17 @@ class UnfinishedPageTest {
         asked shouldBe emptyList()
     }
 
+    @Test
+    fun `a page whose read is cut off fails as cut off, asked once under its tap`() = runTest {
+        pageAnswer = "!CUT_OFF"
+        val tap = Tap()
+
+        run(tap = tap) shouldBe PartResult.Failed(ErrorCode.CUT_OFF)
+        asked shouldBe listOf("page")
+        run(tap = tap) shouldBe PartResult.Failed(ErrorCode.CUT_OFF)
+        asked shouldBe emptyList()
+    }
+
     private val blankLeft = PartResult.Partial(emptyMap(), Reason.INCOMPLETE)
 
     @Test
@@ -555,9 +578,142 @@ class UnfinishedPageTest {
         shownShort("""{"text": "あやゆよわ", "translation": ""}""", blankLeft, listOf("again 1"))
     }
 
+    // Neither says there is no text there, so neither is kept as saying so
+    @Test
+    fun `a page with text answered with a field left out is shown without it`() = runTest {
+        shownShort("""{"text": ""}""", blankLeft, listOf("again 1"))
+    }
+
+    @Test
+    fun `a page with text answered in Latin letters is shown without it`() = runTest {
+        shownShort("""{"text": "AYAYU", "translation": ""}""", blankLeft, listOf("again 1"))
+    }
+
     @Test
     fun `a page with text handed back as it was is shown without it`() = runTest {
         shownShort("""{"text": "あやゆよわ", "translation": "あやゆよわ"}""", blankLeft, listOf("again 1"))
+    }
+
+    private val empty = """{"text": "", "translation": ""}"""
+
+    // The read alone answered: there is no text. The spot stays as drawn and holds nothing back
+    private suspend fun TestScope.foundEmpty() {
+        shownShortPage()
+        online = true
+        val better = cropAnswer
+        cropAnswer = empty
+
+        val asks = List(3) {
+            (run() is PartResult.Whole) shouldBe true
+            asked.toList().also { _ -> if (it == 0) lettered shouldBe listOf(listOf("One", "")) }
+        }
+        asks shouldBe listOf(listOf("page", "again 1"), emptyList(), emptyList())
+        isFinished() shouldBe true
+        PageMarks.spotsOn(shown.single().toByteArray()) shouldBe 1
+
+        val _ = storage.renew(listOf(chapter), "en") {}
+        cropAnswer = better
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldBe listOf("page", "again 1")
+        // With no spot the picture's bytes are its own alone
+        ("reikai.spots" in String(shown.last().toByteArray(), Charsets.ISO_8859_1)) shouldBe false
+    }
+
+    @Test
+    fun `a page whose one text its own read finds none in is whole, asked about once until Translate again`() =
+        runTest { foundEmpty() }
+
+    @Test
+    fun `a page whose one text its own read finds none in is whole on a free engine too`() = runTest {
+        charges = false
+        foundEmpty()
+    }
+
+    @Test
+    fun `a spot handed back as it was and found empty is left as drawn`() = runTest {
+        shownShortPage()
+        pageAnswer = pageAnswer.replace("\"translation\": \"\"", "\"translation\": \"あやゆよわ\"")
+        online = true
+        cropAnswer = empty
+
+        (run() is PartResult.Whole) shouldBe true
+
+        lettered shouldBe listOf(listOf("One", ""))
+        PageMarks.spotsOn(shown.single().toByteArray()) shouldBe 1
+    }
+
+    // Paid for, and most of it can be read
+    @Test
+    fun `english still holding original letters stays lettered where its own read finds no text`() = runTest {
+        shownShortPage()
+        pageAnswer =
+            pageAnswer.replace("あやゆよわ", "ゴゴゴゴ").replace("\"translation\": \"\"", "\"translation\": \"Rumble ゴゴ\"")
+        online = true
+        cropAnswer = empty
+
+        (run() is PartResult.Whole) shouldBe true
+
+        lettered shouldBe listOf(listOf("One", "Rumble ゴゴ"))
+        PageMarks.spotsOn(shown.single().toByteArray()) shouldBe 0
+    }
+
+    // The user asked for it to be left as drawn, so it is nothing to tell them
+    @Test
+    fun `an empty spot of a kind left as drawn is not counted`() = runTest {
+        kinds -= RegionKind.SFX
+        shownShortPage()
+        pageAnswer = pageAnswer.replace(""""n": 2, "kind": "speech"""", """"n": 2, "kind": "sfx"""")
+        online = true
+        cropAnswer = empty
+
+        (run() is PartResult.Whole) shouldBe true
+
+        PageMarks.spotsOn(shown.last().toByteArray()) shouldBe 0
+    }
+
+    @Test
+    fun `a page with an empty spot and a line nobody could read stays unfinished, asking that line alone`() = runTest {
+        shownShortPage()
+        pageAnswer = pageAnswer.replace("\"translation\": \"One\"", "\"translation\": \"\"")
+        cropAnswer = empty
+        cutCrop = "again 1"
+        cutAnswer = "{"
+
+        repeat(2) { run() shouldBe blankLeft }
+
+        asked shouldBe listOf("again 1")
+        isFinished() shouldBe false
+    }
+
+    @Test
+    fun `a page an unusable reply left unfinished is whole once a later tap finds its spot empty`() = runTest {
+        shownShortPage()
+        cropAnswer = empty
+        cutCrop = "again 1"
+        cutAnswer = "{"
+        run() shouldBe blankLeft
+
+        online = true
+        (run() is PartResult.Whole) shouldBe true
+
+        asked shouldBe listOf("again 1")
+        isFinished() shouldBe true
+    }
+
+    @Test
+    fun `a page of nothing but empty spots is whole and shows its original`() = runTest {
+        shownShortPage()
+        pageAnswer = pageAnswer.replace("\"translation\": \"One\"", "\"translation\": \"\"")
+        online = true
+        cropAnswer = empty
+
+        repeat(2) { (run() is PartResult.Whole) shouldBe true }
+
+        asked shouldBe emptyList()
+        val file = shown.single().toByteArray()
+        (PageMarks.isAsItWas(file) to PageMarks.spotsOn(file)) shouldBe (true to 2)
+        lettered shouldBe emptyList()
+        isFinished() shouldBe true
     }
 
     // It would show its original for good, though the page has text now
@@ -579,6 +735,206 @@ class UnfinishedPageTest {
 
         val unfinished = shownUnfinished.single()
         held() shouldBe unfinished
+    }
+
+    // Given Translate again, the page is read as [reading] makes it, its second bubble's own read finding no text
+    private suspend fun TestScope.readAgainEmpty(reading: () -> Unit = {}) {
+        val _ = storage.renew(listOf(chapter), "en") {}
+        crops.clear()
+        shownShortPage()
+        cropAnswer = empty
+        reading()
+    }
+
+    private val nothingAnswered = { pageAnswer = pageAnswer.replace("\"One\"", "\"\"") }
+
+    // The page ends lettered as [lines], and no later run or start of the app asks about it
+    private suspend fun TestScope.endsAs(lines: List<String>) {
+        (run() is PartResult.Whole) shouldBe true
+        asked.first() shouldBe "page"
+        lettered shouldBe listOf(lines)
+        PageMarks.spotsOn(shown.single().toByteArray()) shouldBe 0
+        val page = shown.toList()
+        isFinished() shouldBe true
+        repeat(3) {
+            if (it == 2) storage = started()
+            (run() is PartResult.Whole) shouldBe true
+            (asked.toList() to shown.toList()) shouldBe (emptyList<String>() to page)
+        }
+        held() shouldBe null
+    }
+
+    @Test
+    fun `an empty spot takes the line the page held there before Translate again`() = runTest {
+        for (paid in listOf(true, false)) {
+            val answers = pageAnswer to cropAnswer
+            charges = paid
+            online = true
+            (run() is PartResult.Whole) shouldBe true
+            val old = lettered.single()
+            readAgainEmpty()
+            endsAs(listOf("One", old.last()))
+            readAgainEmpty(nothingAnswered)
+            endsAs(listOf("One", old.last()))
+            pageAnswer = answers.first
+            cropAnswer = answers.second
+            crops.clear()
+            val _ = storage.renew(listOf(chapter), "en") {}
+        }
+    }
+
+    // The old page lettered a pattern as text, beside a line now read better
+    @Test
+    fun `a corrected line takes the place of the old one on each Translate again`() = runTest {
+        online = true
+        val _ = run()
+        val old = lettered.single().last()
+        for (better in listOf("Corrected", "Again", "Once more")) {
+            readAgainEmpty { pageAnswer = pageAnswer.replace("\"One\"", "\"$better\"") }
+            endsAs(listOf(better, old))
+        }
+    }
+
+    // Its shorter English was paid for before Translate again, and a line read anew is asked for anew
+    @Test
+    fun `an old line an empty spot takes is not asked shorter again`() = runTest {
+        online = true
+        cramped = listOf("One", "Better")
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldContain "Better"
+
+        readAgainEmpty()
+        // Later than the answers above whatever the clock says
+        cache.renewed.replaceAll { _, _ -> Long.MAX_VALUE }
+
+        (run() is PartResult.Whole) shouldBe true
+        (lettered.first() to asked.filter { it in cramped }) shouldBe (listOf("One", "Better") to listOf("One"))
+        storage = started()
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldBe emptyList()
+    }
+
+    // An invented line leaves so, as does one a changed Find text no longer finds
+    @Test
+    fun `a page read anew as holding no text takes the place of the one held whole`() = runTest {
+        online = true
+        val _ = run()
+        readAgainEmpty { pageAnswer = """{"boxes": []}""" }
+
+        (run() is PartResult.Whole) shouldBe true
+        PageMarks.isAsItWas(shown.single().toByteArray()) shouldBe true
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldBe emptyList()
+        isFinished() shouldBe true
+    }
+
+    private fun record() = root.root.walk().single { it.isFile && it.name.startsWith("read.") }
+
+    @Test
+    fun `an empty spot stays as drawn where the old record is gone or broken`() = runTest {
+        online = true
+        for (lose in listOf<(File) -> Unit>({ it.delete() shouldBe true }, { it.writeText("{") })) {
+            val answers = pageAnswer to cropAnswer
+            val _ = run()
+            lose(record())
+            readAgainEmpty()
+            storage = started()
+
+            (run() is PartResult.Whole) shouldBe true
+
+            lettered shouldBe listOf(listOf("One", ""))
+            PageMarks.spotsOn(shown.single().toByteArray()) shouldBe 1
+            pageAnswer = answers.first
+            cropAnswer = answers.second
+            crops.clear()
+            val _ = storage.renew(listOf(chapter), "en") {}
+        }
+    }
+
+    // Kept without it, the page would lose for good a line that was paid for
+    @Test
+    fun `a page with an empty spot fails while the folder cannot tell what it held there`() = runTest {
+        online = true
+        val _ = run()
+        val (whole, old) = shown.single() to lettered.single().last()
+        readAgainEmpty()
+        onAsk = { unreadableRecords = true }
+
+        run() shouldBe PartResult.Failed(ErrorCode.STORAGE_FAILED)
+
+        shown shouldBe emptyList()
+        held() shouldBe whole
+        onAsk = {}
+        unreadableRecords = false
+        (run() is PartResult.Whole) shouldBe true
+        (asked.toList() to lettered.toList()) shouldBe (emptyList<String>() to listOf(listOf("One", old)))
+    }
+
+    // Read again on Retry, it would stand beside the old line otherwise, shown as paid for and not kept
+    @Test
+    fun `a reading still short of an answer takes nothing of the old one`() = runTest {
+        online = true
+        val _ = run()
+        readAgainEmpty(nothingAnswered)
+        root.root.walk().filter { it.isFile && it.extension == "webp" }.forEach { it.delete() shouldBe true }
+        online = false
+
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+
+        lettered shouldBe emptyList()
+    }
+
+    @Test
+    fun `an empty spot takes the line of a record kept under the key before`() = runTest {
+        online = true
+        val _ = run()
+        val old = lettered.single().last()
+        readAgainEmpty()
+        part = MangaPart(0, "k2", "r2", WIDTH, HEIGHT, legacyKey = "k", legacyRecord = "r") { image }
+
+        (run() is PartResult.Whole) shouldBe true
+        lettered shouldBe listOf(listOf("One", old))
+        val page = shown.toList()
+
+        storage = started()
+        part = MangaPart(0, "k2", "r2", WIDTH, HEIGHT) { image }
+        (run() is PartResult.Whole) shouldBe true
+        (asked.toList() to shown.toList()) shouldBe (emptyList<String>() to page)
+        isFinished() shouldBe true
+    }
+
+    // Asked for anew, it is what the tap was for
+    @Test
+    fun `a spot the page held empty too stays as drawn`() = runTest {
+        shownShortPage()
+        online = true
+        cropAnswer = empty
+        val _ = run()
+        val _ = storage.renew(listOf(chapter), "en") {}
+        pageAnswer = pageAnswer.replace("\"One\"", "\"Other\"")
+
+        (run() is PartResult.Whole) shouldBe true
+
+        lettered shouldBe listOf(listOf("Other", ""))
+    }
+
+    @Test
+    fun `a page of nothing but empty spots gives way to a first reading that found text`() = runTest {
+        val answers = pageAnswer
+        shownShortPage()
+        nothingAnswered()
+        cropAnswer = empty
+        online = true
+        (run() is PartResult.Whole) shouldBe true
+        val _ = storage.renew(listOf(chapter), "en") {}
+        pageAnswer = answers
+        crops.clear()
+        online = false
+
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+
+        lettered.size shouldBe 1
+        held() shouldBe shownUnfinished.last()
     }
 
     // A region that is cut off every time still leaves the page lettered, each run asking it alone
@@ -1003,7 +1359,7 @@ class UnfinishedPageTest {
         val shortens = shorten
         shorten = answer
 
-        run() shouldBe PartResult.Failed(code)
+        run() shouldBe PartResult.Failed(code, ofText = true)
         assertSoftly {
             failures shouldBe listOf(code)
             asked shouldBe listOf("page", LONG)
@@ -1115,7 +1471,7 @@ class UnfinishedPageTest {
                     val parts =
                         List(pages) { MangaPart(it, "k$it", "r$it", WIDTH, HEIGHT) { imageOf(it + nth * pages) } }
                     val run = translator.subject(plan, parts.asFlow(), pages, SourceHold {}, { _, _ -> }, {})
-                    chapterOutcome(runs.run(run, caller).parts.values, pages, caller.wanted())
+                    chapterOutcome(runs.run(run, caller).parts.values, pages, caller.wanted(), charges)
                 }
             }
         }
@@ -1176,6 +1532,34 @@ class UnfinishedPageTest {
             val left = listOf(QueueState.Failed.of(ErrorCode.NETWORK_ERROR))
             garbledBesideNoNetwork(garbledFirst = true, asks = 2, left)
         }
+
+    // Its Retry pays for the runaway answer again, which the fault beside it must not hide
+    @Test
+    fun `a page cut off beside one the network failed is paid for once, its chapter failed as cut off`() = runTest {
+        online = true
+        pageAnswers += listOf("!NETWORK_ERROR", "!CUT_OFF")
+        val queue = queueOf(2)
+        val _ = queue.enqueue(chapter.series, listOf(chapter.chapterId to 1L), tap = true, agreed = payees)
+
+        repeat(2) { queue.run() }
+
+        queue.failed.value.map { it.state } shouldBe listOf(QueueState.Failed.of(ErrorCode.CUT_OFF))
+        asked.count { it == "page" } shouldBe 2
+    }
+
+    @Test
+    fun `a page cut off beside one the network failed leaves a free engine's chapter its one more try`() = runTest {
+        online = true
+        charges = false
+        pageAnswers += listOf("!CUT_OFF", "!CUT_OFF", "!NETWORK_ERROR")
+        val queue = queueOf(2)
+        val _ = queue.enqueue(chapter.series, listOf(chapter.chapterId to 1L), tap = true)
+
+        repeat(2) { queue.run() }
+
+        queue.failed.value shouldBe emptyList()
+        asked.count { it == "page" } shouldBe 5
+    }
 
     // A page left for the engine being stopped is no page waiting for a tap: queued again, it would be paid for again
     // under the tap that paid for it
@@ -1268,7 +1652,7 @@ class UnfinishedPageTest {
         answersCramped(LONG)
         shorten = failing(ErrorCode.NETWORK_ERROR)
 
-        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR, ofText = true)
 
         assertSoftly {
             shownUnfinished shouldBe listOf(whole)
@@ -1463,6 +1847,51 @@ class UnfinishedPageTest {
         run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
 
         lettered shouldBe listOf(listOf("One", "……！"))
+    }
+
+    // Its page read again, as after an update that asks no more about such a bubble
+    @Test
+    fun `a bubble of sound marks answered in words before keeps them, asking nothing more about it`() = runTest {
+        val gasp = pageAnswer.replace("あやゆよわ", "……っ！").replace("Two", "……っ！")
+        pageAnswer = pageAnswer.replace("あやゆよわ", "かかかかか").replace("Two", "")
+        cropAnswer = """{"text": "……っ！", "translation": "Ngh!"}"""
+        val _ = run()
+        cache.rows.values.remove(pageAnswer) shouldBe true
+        pageAnswer = gasp
+
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+
+        lettered shouldBe listOf(listOf("One", "Ngh!"))
+        asked shouldBe listOf("page", "again 2")
+    }
+
+    // Asked about, it would be paid for, and a fault there would leave a finished page unfinished
+    @Test
+    fun `a bubble of sound marks lettered in words kept for it is not checked`() = runTest {
+        val gasp = pageAnswer.replace("あいうえお", "かきくけこ").replace("あやゆよわ", "……っ！").replace("Two", "……っ！")
+        pageAnswer = pageAnswer.replace("あやゆよわ", "かかかかか").replace("Two", "")
+        cropAnswer = """{"text": "……っ！", "translation": "Ngh!"}"""
+        val _ = run()
+        cache.rows.values.remove(pageAnswer) shouldBe true
+        pageAnswer = gasp
+        doubted = "っ"
+        cutCrop = "again 3"
+
+        (run() is PartResult.Whole) shouldBe true
+
+        lettered shouldBe listOf(listOf("One", "Ngh!"))
+        asked shouldBe listOf("page")
+    }
+
+    @Test
+    fun `a bubble of sound marks its page's read lettered in words is checked`() = runTest {
+        pageAnswer = pageAnswer.replace("あいうえお", "かきくけこ").replace("あやゆよわ", "……っ！")
+        doubted = "っ"
+        online = true
+
+        val _ = run()
+
+        asked shouldBe listOf("page", "again 1")
     }
 
     // Drawn, the page would read as partly translated, in an export too

@@ -48,11 +48,11 @@ class TranslatedPagesExport(
 
     companion object {
         /**
-         * A page's kept translation, else its [original]; an empty kept file is a page left as it was. A kept page that
-         * could not be read throws, so the chapter's earlier export is not replaced by one of originals.
+         * A page's kept translation, else its [original]; a kept file with no picture is a page left as it was. A kept
+         * page that could not be read throws, so the chapter's earlier export is not replaced by one of originals.
          */
         internal fun exported(kept: KeptPage?, original: ByteArray): ByteArray = kept?.fold(
-            kept = { it.takeIf { bytes -> bytes.isNotEmpty() } ?: original },
+            kept = { it.takeUnless(PageMarks::isAsItWas) ?: original },
             none = { original },
             unknown = { throw UnreadableTranslation() },
         ) ?: original

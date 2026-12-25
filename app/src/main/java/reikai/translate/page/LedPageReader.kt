@@ -1,7 +1,6 @@
 package reikai.translate.page
 
 import reikai.translate.engine.TranslationFailure
-import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
@@ -42,7 +41,7 @@ internal class LedPageReader(
             }
             val text = try {
                 (engine.readAboutImage(jpeg, PROMPT, read) ?: engine.readAboutImage(jpeg, PROMPT, read))
-                    ?: if (replied) "" else throw TranslationFailure("No reply for a block", ErrorCode.BAD_ANSWER)
+                    ?: if (replied) "" else throw engine.whyUnanswered(jpeg, PROMPT)
             } catch (e: TranslationFailure) {
                 if (!e.code.isReply) throw e
                 refused = refused ?: e

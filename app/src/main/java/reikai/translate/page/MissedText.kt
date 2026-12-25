@@ -136,11 +136,12 @@ internal object MissedText {
         RegionAnswer.missing(region.original, region.lettering, to)
 
     /**
-     * [unanswered] as a page ends by it: not for a line of [SoundMarks] alone, which its punctuation answers. A read asks
-     * [unanswered] instead of one outside a bubble, or a stroke of the art read as such a mark would pass for text.
+     * [unanswered] as a page ends by it: not for a line of [SoundMarks] alone, which its punctuation answers, nor for a
+     * spot its own read found empty ([PageRegion.foundEmpty]). A read asks [unanswered] instead of one outside a bubble,
+     * or a stroke of the art read as such a mark would pass for text.
      */
-    fun isLeftOut(region: PageRegion, to: String) =
-        region.unread || (unanswered(region, to) && SoundMarks.answerTo(region.original, to) == null)
+    fun isLeftOut(region: PageRegion, to: String) = region.unread ||
+        (!region.foundEmpty && unanswered(region, to) && SoundMarks.answerTo(region.original, to) == null)
 
     /**
      * The glyphs [text] is lettered in, one a character: kana, the kana blocks' marks (ー, ・), CJK ideographs and Hangul

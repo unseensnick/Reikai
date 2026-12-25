@@ -4,6 +4,8 @@ import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.translate.page.PageBox
+import reikai.translate.page.PageRegion
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.MaskOps
 import reikai.translate.page.image.TextBlocks
@@ -53,9 +55,11 @@ class LettersTest {
             text: String,
             vararg from: Int,
         ) = Letter(text, Box(0, 0, 10, 10), 5.0, 5.0, 1, 0, 20.0, from = from.toList())
-        val letters = listOf(letter("cramped", 1), letter("roomy", 2), letter("joined", 1, 3))
+        val letters =
+            listOf(letter("cramped", 1), letter("roomy", 2), letter("joined", 1, 3), letter("kept words", 4))
+        val regions = List(5) { PageRegion(PageBox(0f, 0f, 1f, 1f), "", "", letterBox = null, keptWords = it == 4) }
 
-        Letters.crampedEnglish(letters, listOf(1, 3)) shouldBe listOf("cramped")
+        Letters.crampedEnglish(letters, listOf(1, 3, 4), regions) shouldBe listOf("cramped")
     }
 
     @Test

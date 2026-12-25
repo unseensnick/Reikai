@@ -180,6 +180,20 @@ class SeamsTest {
 
         (half in Seams.own(listOf(seam, half), listOf(true))) shouldBe true
         (half in Seams.own(listOf(seam.copy(unread = false), half), listOf(true))) shouldBe false
+        (half in Seams.own(listOf(seam.copy(unread = false, foundEmpty = true), half), listOf(true))) shouldBe true
+    }
+
+    @Test
+    fun `an empty spot across a seam counts once, on the page above`() {
+        fun spot(top: Float, bottom: Float) =
+            PageRegion(PageBox(0.2f, top, 0.6f, bottom), "口", "", letterBox = null, foundEmpty = true)
+        val half = spot(0.94f, 1f)
+        val halfBelow = spot(0f, 0.06f)
+
+        Seams.spots(listOf(spot(0.4f, 0.5f), spot(0.9f, 1.1f), half)) shouldBe 2
+        Seams.spots(listOf(spot(-0.1f, 0.1f), halfBelow)) shouldBe 0
+        // Read by its page alone, with no seam to count it
+        Seams.spots(listOf(half, halfBelow, spot(0.9f, 1.1f).copy(foundEmpty = false))) shouldBe 2
     }
 
     @ParameterizedTest(name = "{0}")

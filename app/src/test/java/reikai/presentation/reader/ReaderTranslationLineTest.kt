@@ -1,6 +1,7 @@
 package reikai.presentation.reader
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasScrollAction
@@ -146,6 +147,32 @@ class ReaderTranslationLineTest {
             }
         }
 
+        compose.onNodeWithText("Translated by Qwen").assertExists()
+    }
+
+    @Test
+    fun `a chapter with spots left as drawn says how many`() {
+        var spots by mutableIntStateOf(2)
+        var from by mutableStateOf("ja")
+        compose.setContent {
+            ComposeTestHost {
+                ReaderTranslationLine(
+                    status = TranslationStatus.Translated("Qwen", from, "en", spots),
+                    ownTranslation = null,
+                    targetLanguage = "en",
+                    onPickLanguage = {},
+                    onShowOriginal = {},
+                    onTranslate = {},
+                    onRetry = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Translated from Japanese by Qwen, 2 spots left as drawn").assertExists()
+        spots = 1
+        from = ChapterTranslationService.AUTO
+        compose.onNodeWithText("Translated by Qwen, 1 spot left as drawn").assertExists()
+        spots = 0
         compose.onNodeWithText("Translated by Qwen").assertExists()
     }
 
