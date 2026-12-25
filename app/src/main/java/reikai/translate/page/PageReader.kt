@@ -286,14 +286,14 @@ class PageReader(
         }
         // The model can answer a block the detector found over the art with a neighbour's whole text (懇請 lettered
         // twice): a copy, in a box far too short for it, of a region whose box holds that text goes before anything
-        // more is asked about it, so the art under it is not erased. Here and below, a region with no English of its own
-        // says nothing in another's place, or an answer paid for would go with it
-        val kept = read.filterNot { r ->
-            holdsLittle(r.region, r.glyph, w, h) && read.any { o ->
-                o !== r && o.region.lettering.isNotBlank() && isCopy(r.region.original, o.region.original) &&
-                    !holdsLittle(o.region, o.glyph, w, h)
+        // more is asked about it, so the art under it is not erased, unless nothing says it in the end ([isUnsaid])
+        val copies = read.mapNotNull { r ->
+            val of = read.filter { o ->
+                o !== r && isCopy(r.region.original, o.region.original) && !holdsLittle(o.region, o.glyph, w, h)
             }
+            Copy(r.region, of.map { it.region.box }).takeIf { of.isNotEmpty() && holdsLittle(r.region, r.glyph, w, h) }
         }
+        val kept = read.filterNot { r -> copies.any { it.region === r.region } }
         // Where both boxes could hold it, or neither, each copy is read alone, else only the one too short for it, and
         // keeps what it reads there: nothing over texture the detector took for text, its own text over a sound effect
         // the model gave a neighbour's, the same line where it is lettered twice. A block over the art can be answered
@@ -367,13 +367,9 @@ class PageReader(
         // invent one over a mark (a squiggle read as 끄응): a copy goes, and the rest are read again alone from
         // their own box, where an invented one reads as nothing. A short one is only read again: a sound effect drawn
         // twice, one copy boxed, is no copy of a block's text
-        val unrepeated = outside.filter { o ->
-            numbered.none {
-                it.lettering.isNotBlank() &&
-                    isCopy(o.original, it.original)
-            }
+        val (listedAgain, unrepeated) = outside.distinct().partition { o ->
+            numbered.any { isCopy(o.original, it.original) }
         }
-            .distinct()
         val checkable = unrepeated.filter { written && MissedText.isLettering(it.original) }
         // Past the cap a text keeps the page's own answer, and nothing below asks about it either. One with no answer
         // goes, as the draw waits for every region's and this one would never get one, on Retry either
@@ -510,27 +506,36 @@ class PageReader(
                 r
             }
         }
+
         // A sign on the art whose box holds its characters at far less than the page's glyph: small print drawn into the
         // scene (a poster's slogan, a label on a vehicle), left as drawn and its English a note, as a sign drawn large is.
         // Its box, not its lines: a stylised title the detector found a thin stroke of is boxed round all of it by now
-        val marked = if (!written) {
-            copiesRead
-        } else {
-            copiesRead.map { r ->
-                val px = r.box.inPixels(w, h)
-                val own = blocks.indices.filter { blocks[it].box.shareIn(px) > SMALL_INSIDE }
-                val small = own.isNotEmpty() &&
-                    own.all {
-                        answers[it]?.text("kind") == SIGN && blocks[it].bubble == null &&
-                            blocks[it].balloon == null
-                    } &&
-                    characters(r.original) >= DRAWN_CHARACTERS &&
-                    px.area < SMALL_AREA * characters(r.original) * speechGlyph * speechGlyph
-                if (small) r.copy(drawing = true) else r
-            }
+        fun asPrint(r: PageRegion): PageRegion {
+            val px = r.box.inPixels(w, h)
+            val own = blocks.indices.filter { blocks[it].box.shareIn(px) > SMALL_INSIDE }
+            val small = own.isNotEmpty() &&
+                own.all {
+                    answers[it]?.text("kind") == SIGN && blocks[it].bubble == null &&
+                        blocks[it].balloon == null
+                } &&
+                characters(r.original) >= DRAWN_CHARACTERS &&
+                px.area < SMALL_AREA * characters(r.original) * speechGlyph * speechGlyph
+            return if (small) r.copy(drawing = true) else r
         }
+        val marked = if (written) copiesRead.map(::asPrint) else copiesRead
         // Only text in the scripts a whole reading can answer with: a page in Latin letters could never keep one
-        return (if (written) wholeDrawings(page, marked, target, unchecked) else marked) + unread
+        val said = (if (written) wholeDrawings(page, marked, target, unchecked) else marked).toMutableList()
+        // With every read alone in, a copy goes where its text has English, its own answer paid for else: one on a block
+        // first, as text from outside the boxes is read alone, held to its cap
+        copies.forEach { if (isUnsaid(it, said, w, h)) said += if (written) asPrint(it.region) else it.region }
+        var left = MAX_OUTSIDE - checkable.size
+        for (o in listedAgain) {
+            val copy = Copy(o, numbered.filter { isCopy(o.original, it.original) }.map { it.box })
+            if (!isUnsaid(copy, said, w, h)) continue
+            val own = if (written && left-- > 0) confirmed(page, o, 2 * pageGlyph, target) else o
+            own?.let { said += if (written) asPrint(it) else it }
+        }
+        return said + unread
     }
 
     /**
@@ -722,6 +727,21 @@ class PageReader(
         /** Whether the page read says it holds text, rather than a bubble it passed over. */
         val found: Boolean,
     )
+
+    /** A [region] answered with the text of the regions boxed at [of], where its own box does not hold it. */
+    private class Copy(val region: PageRegion, val of: List<PageBox>)
+
+    // Whether [copy] has English no region of [said] has: to the letter anywhere, or as the region it copies reads it
+    private fun isUnsaid(copy: Copy, said: List<PageRegion>, w: Int, h: Int): Boolean {
+        val text = copy.region.original
+        return !unanswered(copy.region) && said.filter { it.lettering.isNotBlank() }.none { o ->
+            val at = o.box.inPixels(w, h)
+            isCopy(text, o.original) || (
+                copy.of.any { it.inPixels(w, h).overlap(at) > FRAGMENT_INSIDE } &&
+                    (repeats(text, o.original) || holds(o.original, text))
+                )
+        }
+    }
 
     /** What a read alone settled a region as: what it became, or null where it goes. */
     private class Alone(val region: PageRegion?)

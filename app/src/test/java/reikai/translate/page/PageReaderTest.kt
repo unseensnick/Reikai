@@ -2336,8 +2336,8 @@ class PageReaderTest {
         val engine = Numbered(
             """{"boxes": [{"n": 1, "kind": "speech", "text": "$SAME", "translation": ""}], """ +
                 """"outside": [{"box": [600, 600, 800, 800], "text": "$SAME", "translation": "Paid"}]}""",
-            """{"text": "$SAME", "translation": "Paid"}""",
             NOTHING,
+            """{"text": "$SAME", "translation": "Paid"}""",
         )
 
         saysNothing(read(engine, PageMode.RAW, blocks = listOf(lettered(block))), garbled = false)
@@ -2353,6 +2353,118 @@ class PageReaderTest {
         val blocks = listOf(lettered(line), TextBlock(short, listOf(short)))
 
         saysNothing(read(engine, PageMode.RAW, blocks = blocks), garbled = false)
+    }
+
+    // Its copy, on a block far too short for it or listed outside the boxes, waits for the bubble's own read and goes
+    @Test
+    fun `a bubble its own read answers is lettered once, its copy asked nothing`() = runTest {
+        val (short, line) = Box(600, 900, 620, 920) to Box(100, 100, 200, 300)
+        val bubble = lettered(line, bubble = line)
+        val unanswered = """{"n": 1, "kind": "speech", "text": "$SAME", "translation": ""}"""
+        val sliver = """{"n": 2, "kind": "speech", "text": "$SAME", "translation": "Paid"}"""
+        val outside = """{"box": [600, 600, 800, 800], "text": "$SAME", "translation": "Paid"}"""
+        for ((page, blocks) in listOf(
+            """{"boxes": [$unanswered, $sliver]}""" to listOf(bubble, TextBlock(short, listOf(short))),
+            """{"boxes": [$unanswered], "outside": [$outside]}""" to listOf(bubble),
+        )) {
+            // A character apart from the page read's, as two readings of one line often are
+            for (own in listOf(SAME, "あやゆよお")) {
+                val engine = Numbered(page, """{"text": "$own", "translation": "Its own"}""")
+
+                val read = read(engine, PageMode.RAW, blocks = blocks)
+
+                (read.map { it.lettering to it.box } to engine.readAgain) shouldBe
+                    (listOf("Its own" to line.onPage(720, 1500)) to 1)
+            }
+        }
+    }
+
+    // [own] the bubble's own read, [beside] a line far from both; the rest reads as nothing alone
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "a second copy goes with the first, '', あやゆよわ, 600 940 620 960, Second, Paid",
+        "a near line elsewhere is another, '', あやゆよお, 400 1100 500 1300, Near, Near/Paid",
+        "the bubble read as more, あやゆよわかきくけこさし, かかかかか, 400 1100 500 1300, Far, Its own/Far",
+    )
+    fun `a copy goes only where its line is said`(
+        case: String,
+        own: String,
+        beside: String,
+        at: String,
+        english: String,
+        lines: String,
+    ) = runTest {
+        val (left, top, right, bottom) = at.split(" ").map { it.toInt() }
+        val (short, line, third) = listOf(
+            Box(600, 900, 620, 920),
+            Box(100, 100, 200, 300),
+            Box(left, top, right, bottom),
+        )
+        val replies = if (own.isEmpty()) emptyArray() else arrayOf("""{"text": "$own", "translation": "Its own"}""")
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "speech", "text": "$SAME", "translation": ""}, """ +
+                """{"n": 2, "kind": "speech", "text": "$SAME", "translation": "Paid"}, """ +
+                """{"n": 3, "kind": "speech", "text": "$beside", "translation": "$english"}]}""",
+            *replies,
+        )
+        val blocks = listOf(lettered(line, bubble = line), TextBlock(short, listOf(short)), lettered(third))
+
+        val read = read(engine, PageMode.RAW, blocks = blocks)
+
+        read.map { it.lettering }.filter { it.isNotEmpty() } shouldBe lines.split("/")
+    }
+
+    // A sign's copy too small for its text is a note, as any small print is; one with no English of its own is nothing
+    @Test
+    fun `a copy lettered in the end is as any region answered so`() = runTest {
+        val (short, line) = Box(600, 900, 620, 920) to Box(100, 100, 200, 300)
+        val blocks = listOf(lettered(line, bubble = line), TextBlock(short, listOf(short)))
+        for ((english, ends) in listOf("Paid" to listOf(false, true), "" to listOf(false))) {
+            val engine = Numbered(
+                """{"boxes": [{"n": 1, "kind": "speech", "text": "$SAME", "translation": ""}, """ +
+                    """{"n": 2, "kind": "sign", "text": "$SAME", "translation": "$english"}]}""",
+            )
+
+            read(engine, PageMode.RAW, blocks = blocks).map { it.drawing } shouldBe ends
+        }
+    }
+
+    // Most often invented over the art, so its own read decides, as for any such text, and no more are read than those
+    @ParameterizedTest(name = "beside {0} other texts")
+    @CsvSource("0, 2, ''", "8, 9, Paid")
+    fun `a copy outside the boxes is read alone within the cap once its bubble has no English`(
+        others: Int,
+        asked: Int,
+        lines: String,
+    ) = runTest {
+        val texts = List(others) { i ->
+            """{"box": [${100 * i}, 900, ${100 * i + 90}, 990], "text": "${"かきくけこさしす"[i].toString().repeat(5)}", """ +
+                """"translation": "Other"}"""
+        } + """{"box": [600, 600, 640, 640], "text": "$SAME", "translation": "Paid"}"""
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "speech", "text": "$SAME", "translation": ""}], """ +
+                """"outside": [${texts.joinToString()}]}""",
+        )
+        val block = Box(100, 100, 200, 300)
+
+        val read = read(engine, PageMode.RAW, blocks = listOf(lettered(block, bubble = block)))
+
+        (read.joinToString("") { it.lettering } to engine.readAgain) shouldBe (lines to asked)
+    }
+
+    // Said nowhere else, it was paid for all the same
+    @Test
+    fun `a copy stays where the bubble it copies reads as another line`() = runTest {
+        val (short, line) = Box(600, 900, 620, 920) to Box(100, 100, 200, 300)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "kind": "speech", "text": "$SAME", "translation": ""}, """ +
+                """{"n": 2, "kind": "speech", "text": "$SAME", "translation": "Paid"}]}""",
+            """{"text": "かきくけこ", "translation": "Another"}""",
+        )
+        val blocks = listOf(lettered(line, bubble = line), TextBlock(short, listOf(short)))
+
+        read(engine, PageMode.RAW, blocks = blocks).map { it.lettering } shouldBe listOf("Another", "Paid")
+        engine.readAgain shouldBe 1
     }
 
     // A block answered blank reads as part of the first line, which then reads as nothing alone; the last holds the
