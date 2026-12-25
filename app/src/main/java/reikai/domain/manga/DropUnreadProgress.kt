@@ -3,6 +3,7 @@ package reikai.domain.manga
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
@@ -59,7 +60,7 @@ class DropUnreadProgress(
                 getTracks.groupIds(track.mangaId)
             }
             delayedTrackingStore.lowerTakenBack(
-                track.id,
+                track.toDbTrack(),
                 unread = { trackedChapterNumber.ofManga(unread.filter { it.mangaId in reach }) },
                 stillRead = {
                     val read = reach.flatMap { chapterRepository.getChapterByMangaId(it) }.filter { it.read }

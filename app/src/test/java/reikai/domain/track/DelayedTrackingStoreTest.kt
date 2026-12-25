@@ -82,6 +82,22 @@ class DelayedTrackingStoreTest {
     }
 
     @Test
+    fun `what waits for another title is not among a title's rows`() {
+        queue.add(1L, 12.0, "title")
+        queue.add(2L, 12.0, "title")
+        queue.add(3L, 12.0, "other")
+
+        queue.rowsWaitingFor(1L, "title").toSet() shouldBe setOf(1L, 2L)
+    }
+
+    @Test
+    fun `a chapter an older version queued is among its row's titles`() {
+        file.edit().putFloat("1", 12f).apply()
+
+        queue.rowsWaitingFor(1L, "title") shouldBe listOf(1L)
+    }
+
+    @Test
     fun `a chapter without a number is not queued`() {
         queue.add(1L, -1.0, "title")
 

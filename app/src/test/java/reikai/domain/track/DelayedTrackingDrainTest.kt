@@ -1,7 +1,6 @@
 package reikai.domain.track
 
 import androidx.work.ListenableWorker
-import eu.kanade.domain.track.store.DelayedTrackingStore.DelayedTrackingItem
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -13,13 +12,15 @@ import org.junit.jupiter.api.Test
 class DelayedTrackingDrainTest {
 
     private class Queue(vararg items: Pair<Long, Float>) {
-        val items = items.associate { it }.toMutableMap()
+        val store = mangaTrackingQueue().also { store ->
+            items.forEach { (id, chapter) -> store.add(id, chapter.toDouble(), "title") }
+        }
+        val waiting get() = store.getItems().mapTo(HashSet()) { it.trackId }
         val pushed = mutableListOf<String>()
 
         suspend fun drain(runAttemptCount: Int = 0, tracks: Map<Long, String>) = drainDelayedTracking(
             runAttemptCount = runAttemptCount,
-            items = { items.map { DelayedTrackingItem(it.key, it.value) } },
-            remove = { items.remove(it) },
+            queue = store,
             trackOf = { if (it == UNREADABLE) error("database read failed") else tracks[it] },
             push = { pushed += it },
         )
@@ -31,7 +32,7 @@ class DelayedTrackingDrainTest {
 
         val _ = queue.drain(tracks = emptyMap())
 
-        queue.items.keys shouldBe emptySet()
+        queue.waiting shouldBe emptySet()
     }
 
     @Test
@@ -41,6 +42,17 @@ class DelayedTrackingDrainTest {
         val _ = queue.drain(tracks = emptyMap())
 
         queue.pushed shouldBe emptyList()
+    }
+
+    /** Deleted row ids are given out again. */
+    @Test
+    fun `a queued id bound again just before it is dropped stays queued`() = runTest {
+        val queue = mangaTrackingQueue().apply { add(GONE, 3.0, "title") }
+        val found = ArrayDeque(listOf(null, "series"))
+
+        val _ = drainDelayedTracking(0, queue, trackOf = { found.removeFirst() }, push = {})
+
+        queue.waiting(GONE)?.chapter shouldBe 3.0
     }
 
     @Test
@@ -58,7 +70,7 @@ class DelayedTrackingDrainTest {
 
         val result = queue.drain(tracks = mapOf(TRACKED to "series"))
 
-        queue.items.keys shouldBe setOf(UNREADABLE, TRACKED)
+        queue.waiting shouldBe setOf(UNREADABLE, TRACKED)
         queue.pushed shouldBe listOf("series")
         result shouldBe ListenableWorker.Result.retry()
     }

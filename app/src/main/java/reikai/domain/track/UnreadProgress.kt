@@ -11,6 +11,7 @@ import logcat.asLog
 import logcat.logcat
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
+import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
 /**
  * Whether marking the chapters numbered [unread] as unread takes back progress that [reached] a chapter. It
@@ -42,21 +43,22 @@ internal fun DelayedTrackingStore.launchTakeBack(
 }
 
 /**
- * Lowers the chapter waiting for [trackId] to the highest one still read when an unread took it back, since the
- * chapters below it were waiting along with it, or drops it when none is. [unread] and [stillRead] are numbered
- * as a push sends them ([TrackedChapterNumber]), since that is what waits, and are asked for only when something
- * does. A failed read of them keeps it waiting. Called with the queue [DelayedTrackingStore.settled], and not
+ * Lowers the chapter waiting for [track]'s title, on whichever row, to the highest one still read when an unread
+ * took it back, so the ones read below it still go out, or drops it when none is. [unread] and [stillRead] are
+ * numbered as a push sends them ([TrackedChapterNumber]), since that is what waits, and are asked for only when
+ * something does. A failed read of them keeps it waiting. Called with the queue [DelayedTrackingStore.settled], and not
  * under the row's [TrackRowLock], which a push holds while it sends: this is what stops it ([pushToStoredRow]).
  */
 internal suspend fun DelayedTrackingStore.lowerTakenBack(
-    trackId: Long,
+    track: DbTrack,
     unread: suspend () -> List<Double>,
     stillRead: suspend () -> List<Double>,
 ) {
     try {
-        val waiting = waiting(trackId) ?: return
+        val rows = rowsWaitingFor(track.id!!, track.titleKey).ifEmpty { return }
         val highest = highestStillRead(stillRead(), { true }, { it })
-        if (unreadTakesBack(unread(), highest, waiting.chapter)) lower(trackId, highest)
+        val numbers = unread()
+        rows.forEach { if (unreadTakesBack(numbers, highest, waiting(it)?.chapter)) lower(it, highest) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

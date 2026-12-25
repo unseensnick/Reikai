@@ -82,7 +82,7 @@ class PushNovelUnread(
 
     private suspend fun takeBack(unread: List<NovelChapter>) = tracksFor(unread).forEach { (track, reached) ->
         delayedTrackingStore.lowerTakenBack(
-            track.id,
+            track.toDbTrack(),
             unread = { trackedChapterNumber.ofNovels(reached) },
             stillRead = {
                 val read = getNovelTracks.groupIds(track.novelId)

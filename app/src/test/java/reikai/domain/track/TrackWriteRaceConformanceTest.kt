@@ -547,6 +547,7 @@ class TrackWriteRaceConformanceTest {
         bind(LOW, picked(remoteId = 11L))
         retry(LOW)
 
+        service.refreshes shouldBe 0
         service.updates.filter { it > 5.0 } shouldBe emptyList()
         waiting(LOW) shouldBe null
     }
@@ -1030,6 +1031,32 @@ class TrackWriteRaceConformanceTest {
         settle()
 
         service.updates shouldBe listOf(12.0)
+    }
+
+    /** As a migration leaves it, or two sources tracked apart and merged since. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an unread lowers what waits on another row of the same title`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        put(HIGH, progress = 9.0)
+        wait(LOW, 12.0)
+
+        unread(HIGH, listOf(12.0), stillRead = listOf(10.0))
+        settle()
+
+        waiting(LOW) shouldBe 10f
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter set by hand replaces what waits on another row of the same title`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        put(HIGH, progress = 9.0)
+        wait(LOW, 12.0)
+
+        start { editChapter(HIGH, 5) }
+
+        waiting(LOW) shouldBe null
     }
 
     /** Its chapter numbers belong to the source it serves, so only manga has such a row. */

@@ -16,7 +16,7 @@ import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
  * type's own table. The edit lands on the row [reread] finds, not on [track], the copy the sheet holds. Both
  * the manga and the novel writer end here, so a server binding nobody has started is kept from its 0
  * ([sendsProgressTo]) on both, and a failure is toasted rather than thrown. An edit that sets the chapter
- * passes [replacesWaiting]: once saved it is newer than whatever was read before it was made, even a higher
+ * passes [replacesWaiting]: once saved it is newer than whatever was queued before it was made, even a higher
  * chapter waiting in [queue], which would otherwise go out later and undo it.
  */
 suspend fun Tracker.pushTrackEdit(
@@ -40,7 +40,7 @@ suspend fun Tracker.pushTrackEdit(
                 queue.settled {
                     persist(row)
                     val id = row.id ?: return@settled
-                    if (replacesWaiting) queue.keepSince(id, made)
+                    if (replacesWaiting) queue.rowsWaitingFor(id, title).forEach { queue.keepSince(it, made) }
                     queue.retitle(id, title, row.titleKey)
                 }
             }

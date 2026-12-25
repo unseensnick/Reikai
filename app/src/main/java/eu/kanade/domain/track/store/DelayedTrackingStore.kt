@@ -83,6 +83,13 @@ open class DelayedTrackingStore(context: Context, name: String) {
         else -> null
     }
 
+    /**
+     * The rows with something waiting for [title], [trackId] among them. A migration leaves the old series its
+     * row and two sources tracked apart keep one each, so what waits need not be on the row a series shows.
+     */
+    fun rowsWaitingFor(trackId: Long, title: String): List<Long> = preferences.all.keys.map { it.toLong() }
+        .filter { it == trackId || waiting(it)?.title == title }
+
     /** Drops what waits for [trackId] unless it is ahead of [chapter], in single precision, as some services count. */
     fun removeUpTo(trackId: Long, chapter: Double) {
         if ((waiting(trackId) ?: return).chapter.toFloat() <= chapter.toFloat()) remove(trackId)
