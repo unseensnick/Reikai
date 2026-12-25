@@ -1082,7 +1082,7 @@ class PageErase(
         }
         // A model sometimes lists one region twice: the same English over much the same spot keeps only the first
         return kept.filterIndexed { k, (_, r) ->
-            kept.take(k).none { (_, o) -> o.lettering.trim() == r.lettering.trim() && overlap(o.box, r.box) > 0.5 }
+            kept.take(k).none { (_, o) -> o.lettering.trim() == r.lettering.trim() && o.box.overlap(r.box) > 0.5 }
         }
     }
 
@@ -1136,9 +1136,6 @@ class PageErase(
 
     // Twice a line's deepest pixel: its strokes' thickness, whatever its box
     private fun band(i: Int) = 2f * ShapeOps.distance(lines.maskOf(i), 5).max()
-
-    // The share of the smaller box the two share
-    private fun overlap(a: Box, b: Box) = maxOf(a.shareIn(b), b.shareIn(a))
 
     private fun bare(text: String) = text.replace(NOT_WORD, "").lowercase()
 

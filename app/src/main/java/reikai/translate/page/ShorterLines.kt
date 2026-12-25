@@ -31,6 +31,8 @@ internal class ShorterLines(
     private val chapter: TranslatedChapter,
     /** The stamp its run was planned at: a line answered after Translate again or Delete translation is not kept. */
     private val stamp: Long,
+    /** Lines lettered before Translate again ([PageRegion.carried]): what was kept of them then answers them still. */
+    private val carried: Set<String> = emptySet(),
 ) {
     /** Whether an answer could be kept nowhere, as the phone is full: it is used, and nothing more is to be asked. */
     var unstored = false
@@ -58,13 +60,13 @@ internal class ShorterLines(
             Ask(it, Hash.sha256(listOf(SHORTER, engine.cacheKey, PROMPT, to, it).joinToString("\u0000")))
         }
         if (gate.keptOnly) {
-            val kept = session.get(asks.map { it.key }, chapter, to)
+            val kept = keptOf(asks)
             asks.filter { it.key !in kept }.forEach { missing[it.text] = null }
             return asks.map { shorterOf(kept[it.key], it.text) }
         }
         val answers = mutableMapOf<Ask, String>()
         // One refused before goes alone, so a line is never settled for another's sake
-        val marks = session.get(asks.map { REFUSED + it.key }, chapter, to)
+        val marks = keptOf(asks, REFUSED)
         val (alone, together) = asks.partition { REFUSED + it.key in marks }
         val groups = listOf(together).filter { it.isNotEmpty() } + alone.map(::listOf)
         for ((at, group) in groups.withIndex()) {
@@ -92,9 +94,7 @@ internal class ShorterLines(
                     sent.add(it)
                     TranslationRequest(it, to, to, prompt = PROMPT)
                 },
-                cached = { asks ->
-                    session.get(asks.map { it.key }, chapter, to).let { kept -> asks.associateWithKept(kept) }
-                },
+                cached = { asks -> asks.associateWithKept(keptOf(asks)) },
                 // An answer no shorter is kept too, so the line is not asked again at the next draw
                 judge = { _, answer -> answer },
                 store = { answers -> session.put(answers.mapKeys { (ask, _) -> ask.key }, chapter, stamp) },
@@ -144,6 +144,12 @@ internal class ShorterLines(
             gate.unstored()
         }
         return again
+    }
+
+    // What is kept under [asks]' keys after [mark], for the chapter's run, or at all for a line [carried]
+    private suspend fun keptOf(asks: List<Ask>, mark: String = ""): Map<String, String> {
+        val (before, since) = asks.partition { it.text in carried }
+        return session.get(since.map { mark + it.key }, chapter, to) + session.get(before.map { mark + it.key })
     }
 
     private fun List<Ask>.associateWithKept(kept: Map<String, String>) =

@@ -54,6 +54,7 @@ import reikai.translate.page.DevicePages
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaPart
 import reikai.translate.page.Neighbour
+import reikai.translate.page.PageMarks
 import reikai.translate.page.PageMode
 import reikai.util.changedKeys
 import tachiyomi.core.common.util.system.logcat
@@ -67,8 +68,8 @@ data class PageId(val chapterId: Long, val index: Int)
 
 // Equal only to itself, so a page shown again reads as changed to [MangaReaderPages.arrived] whatever its image; null
 // [source] is its original drawn again, kept as a new value so a collector that missed the translation still redraws it.
-// [mark] tells one image from another.
-private class Shown(@Volatile var source: Source?, val mark: Pair<Int, Int>? = null)
+// [mark] tells one image from another, and [spots] is how many spots it leaves as drawn.
+private class Shown(@Volatile var source: Source?, val mark: Pair<Int, Int>? = null, val spots: Int = 0)
 
 // Where a shown page's image comes from: its [file], read as it is drawn, since three long strip chapters held here fill
 // the heap; or the bytes [held] while no file is known to have them. [keptBy] is the plan whose run counted it kept, a
@@ -141,6 +142,9 @@ class MangaReaderPages(
     private val answeredBy = MutableStateFlow<Map<Long, String>>(emptyMap())
     private val images = MutableStateFlow(emptyMap<PageId, Shown>())
 
+    // The spots of each page shown as its original because it holds nothing else, which has no image to count them on
+    private val spotsAlone = MutableStateFlow(emptyMap<PageId, Int>())
+
     // The plan each chapter's run is out for, of the runs that read more than what is kept
     private val running = ConcurrentHashMap<Long, MangaPageTranslator.Plan>()
     private val watching = HashMap<Long, Job>()
@@ -186,6 +190,7 @@ class MangaReaderPages(
         missing.clear()
         drawnAny.clear()
         short.value = emptyMap()
+        spotsAlone.value = emptyMap()
         images.update { all -> all.drawnAgain { true } }
     }
 
@@ -199,7 +204,7 @@ class MangaReaderPages(
         val source = shown.source ?: return null
         source.held?.let { return it }
         val file = source.file()
-        file.fold({ it }, { null }, { null })?.takeIf { it.isNotEmpty() }?.let { return it }
+        file.fold({ it }, { null }, { null })?.takeUnless(PageMarks::isAsItWas)?.let { return it }
         // Another image, or another file of this one, took the page while its file was read
         return if (drawnAsOriginal(id, shown, source, file)) null else image(page)
     }
@@ -252,12 +257,22 @@ class MangaReaderPages(
         return PageId(own.chapter.chapter.id, own.index)
     }
 
-    /** What [chapterId] shows as: translated, or why it is not, and whether some of its pages are drawn translated. */
+    /**
+     * What [chapterId] shows as: translated, with the spots its pages shown leave as drawn, or why it is not, and whether
+     * some of its pages are drawn translated.
+     */
     fun statusOf(chapterId: Long): Flow<TranslationStatus> = combine(
         reasonOf(chapterId),
-        images.map { all -> all.any { (page, shown) -> page.chapterId == chapterId && shown.source != null } },
-    ) { status, partly ->
-        if (status is TranslationStatus.Original) status.copy(partly = partly) else status
+        images.map { all ->
+            all.filter { (page, shown) -> page.chapterId == chapterId && shown.source != null }.values
+        },
+        spotsAlone.map { all -> all.filterKeys { it.chapterId == chapterId }.values.sum() },
+    ) { status, shown, alone ->
+        when (status) {
+            is TranslationStatus.Original -> status.copy(partly = shown.isNotEmpty())
+            is TranslationStatus.Translated -> status.copy(spots = alone + shown.sumOf { it.spots })
+            else -> status
+        }
     }.distinctUntilChanged()
 
     private fun reasonOf(chapterId: Long): Flow<TranslationStatus> =
@@ -341,6 +356,7 @@ class MangaReaderPages(
         missing -= id
         drawnAny -= id
         short.update { it - id }
+        if (pages != Pages.KEEP) spotsAlone.update { all -> all.filterKeys { it.chapterId != id } }
         images.update { all ->
             when (pages) {
                 Pages.REDRAW -> all.drawnAgain { it.chapterId == id }
@@ -683,22 +699,31 @@ class MangaReaderPages(
         // Hashed before the lock, which the main thread takes too
         val mark = bytes.size to bytes.contentHashCode()
         synchronized(images) {
-            show(PageId(chapterId, index), mark, source)
+            show(
+                PageId(chapterId, index),
+                mark.takeUnless {
+                    PageMarks.isAsItWas(bytes)
+                },
+                source,
+                PageMarks.spotsOn(bytes),
+            )
             if (source.keptBy != null) drawn(chapterId, index)
         }
     }
 
-    private fun show(page: PageId, mark: Pair<Int, Int>, source: Source) {
+    // [mark] null for a page left as it was
+    private fun show(page: PageId, mark: Pair<Int, Int>?, source: Source, spots: Int) {
         // A page left as it was is its original: one drawn translated before, an old page held before Translate again, is
         // drawn as its original again
-        if (mark.first == 0) {
+        spotsAlone.update { if (mark == null && spots > 0) it + (page to spots) else it - page }
+        if (mark == null) {
             if (images.value[page]?.source != null) images.update { it + (page to Shown(null)) }
             return
         }
         val shown = images.value[page]
         // The same image drawn again would draw the page again for nothing, as a run after the models land re-shows a
         // page; only where it is read from may have changed
-        if (shown?.mark == mark) shown.source = source else images.update { it + (page to Shown(source, mark)) }
+        if (shown?.mark == mark) shown.source = source else images.update { it + (page to Shown(source, mark, spots)) }
     }
 
     // A kept page drawn, which a chapter served its kept pages counts: it says why only while a page is not kept

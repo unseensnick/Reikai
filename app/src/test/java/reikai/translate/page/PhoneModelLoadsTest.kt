@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
@@ -94,6 +95,12 @@ class PhoneModelLoadsTest {
 
     // Each band read with text across its seam that nothing could read
     private var unreadBands = false
+
+    // Each band read with a spot across its seam whose own read found no text
+    private var emptyBands = false
+
+    // What such a band reads beside it, across no seam
+    private var besideSpot = emptyList<PageRegion>()
 
     // The first look for a seam's record answers what it found, then waits for this before handing it back; a keep of
     // [slowKeep]'s seam record waits for [keeping]
@@ -188,6 +195,8 @@ class PhoneModelLoadsTest {
         }
         coEvery { writeUnfinishedPage(any(), any(), any(), any(), any(), any(), any()) } returns PageWrite.NOT_STORED
         coEvery { previousPage(any(), any(), any(), any(), any(), any()) } returns KeptPage.None
+        coEvery { wholePage(any(), any(), any(), any(), any(), any()) } returns KeptPage.None
+        coEvery { heldRecord(any(), any(), any(), any(), any()) } returns KeptPage.None
         coEvery { writePage(any(), any(), any(), any(), any(), any(), any()) } answers {
             if (arg<String>(3) in refusedPages) return@answers PageWrite.NOT_STORED
             files[arg<Int>(2) to arg<String>(3)] = arg(6)
@@ -250,6 +259,9 @@ class PhoneModelLoadsTest {
                     Result.success(
                         PageRead(listOf(across), BooleanArray(raster.width * raster.height), cutOff = cutOff),
                     )
+                } else if (band && emptyBands) {
+                    val across = PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.6f), "口", "", null, foundEmpty = true)
+                    Result.success(PageRead(besideSpot + across, BooleanArray(raster.width * raster.height)))
                 } else if (band && unreadBands) {
                     val across = PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.6f), "", "", null, unread = true)
                     Result.success(PageRead(listOf(across), BooleanArray(raster.width * raster.height)))
@@ -470,6 +482,192 @@ class PhoneModelLoadsTest {
 
         read.map { (it as PartRead.Ok).read.regions.any(PageRegion::unread) } shouldBe List(3) { true }
         records.keys.map { it.second }.filter { it in seamRecords } shouldBe emptyList()
+    }
+
+    // Nothing on it is drawn, so no patch is made of it, and it holds neither page back
+    @Test
+    fun `a seam holding only an empty spot is kept and leaves both its pages whole`() = runTest {
+        countPipelineCalls()
+        emptyBands = true
+        ownRegions = listOf(PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.5f), WORD, "Hello", null))
+        val parts = strip()
+
+        val pages = translator().read(run, parts, session, gate) {}.mapIndexed { i, read ->
+            Answered(parts[i], (read as PartRead.Ok).read, PartResult.Whole(emptyMap(), "Engine"))
+        }
+        val results = translator().draw(run, pages, session, gate, { _, _ -> }, { _, _ -> }) {}
+
+        results.map { it is PartResult.Whole } shouldBe List(3) { true }
+        shortens.size shouldBe 3
+        seamRecords.all { seam -> records.keys.any { it.second == seam } } shouldBe true
+        // Each on the page above it
+        parts.map { PageMarks.spotsOn(files.getValue(it.index to it.key)) } shouldBe listOf(1, 1, 0)
+    }
+
+    @Test
+    fun `an empty spot across a seam is counted on the page above though nothing on it is lettered`() = runTest {
+        countPipelineCalls()
+        emptyBands = true
+        val parts = strip()
+
+        val pages = translator().read(run, parts, session, gate) {}.mapIndexed { i, read ->
+            Answered(parts[i], (read as PartRead.Ok).read, PartResult.Whole(emptyMap(), "Engine"))
+        }
+        val _ = translator().draw(run, pages, session, gate, { _, _ -> }, { _, _ -> }) {}
+
+        draws shouldBe 0
+        parts.map { PageMarks.spotsOn(files.getValue(it.index to it.key)) } shouldBe listOf(1, 1, 0)
+    }
+
+    // The regions of each page of a strip whose seams were read "Hello" before Translate again, its mask marked in full
+    private suspend fun readOverSeam(spot: Boolean): List<List<PageRegion>> {
+        countPipelineCalls()
+        emptyBands = spot
+        val parts = strip()
+        val across = PageRegion(PageBox(0.25f, 0.4f, 0.75f, 0.6f), WORD, "Hello", null, kind = RegionKind.SPEECH)
+        coEvery { session.heldRecord(any(), any(), any(), any(), any()) } answers {
+            val seam = parts.flatMap { it.seams }.firstOrNull { it.record == arg(3) }
+            if (seam == null) return@answers KeptPage.None
+            val height = MangaPageTranslator.bandOf(parts.first { seam in it.seams }, seam).second
+            KeptPage.of(
+                PageRecord.encode(
+                    PageRead(
+                        listOf(across),
+                        BooleanArray(WIDTH * height) {
+                            true
+                        },
+                    ),
+                    WIDTH,
+                    height,
+                ),
+            )
+        }
+
+        val read = translator().read(run, parts, session, gate) {}.map { (it as PartRead.Ok).read }
+
+        records.filterKeys { it.second in seamRecords }.size shouldBe 2
+        return read.map { it.regions }
+    }
+
+    @Test
+    fun `an empty spot across a seam takes the line its band held there, a half on each page`() = runTest {
+        val read = readOverSeam(spot = true)
+
+        read.map { page -> page.map { it.lettering to it.kind } } shouldBe
+            listOf(1, 2, 1).map { n -> List(n) { "Hello" to RegionKind.SPEECH } }
+        read.map { page -> page.map { Seams.isAt(it, atFoot = true) } } shouldBe
+            listOf(listOf(true), listOf(false, true), listOf(false))
+        // What the erase needs of it, inside its box alone
+        val kept = PageRecord.decode(records.entries.first { it.key.second in seamRecords }.value, WIDTH, 2 * WIDTH)!!
+        val box = PageBox(0.25f, 0.4f, 0.75f, 0.6f).inPixels(WIDTH, 2 * WIDTH)
+        kept.core.count { it } shouldBe box.area
+    }
+
+    @Test
+    fun `an empty spot across a seam takes no line its band letters elsewhere in that place`() = runTest {
+        besideSpot = listOf(0.4f to 0.49f, 0.51f to 0.6f).map { (top, bottom) ->
+            PageRegion(PageBox(0.25f, top, 0.75f, bottom), WORD, "New", null)
+        }
+
+        readOverSeam(spot = true).flatten().map { it.lettering to it.foundEmpty } shouldBe List(4) { "" to true }
+    }
+
+    // The band calls the bubble empty where a page read a half of it alone: two lines in one bubble otherwise
+    @Test
+    fun `an empty spot across a seam takes no line that meets one a page letters at its edge`() = runTest {
+        suspend fun beside(top: Float, bottom: Float, english: String): List<List<String>> {
+            records.clear()
+            ownRegions = listOf(PageRegion(PageBox(0.25f, top, 0.75f, bottom), WORD, english, null))
+            return readOverSeam(spot = true).map { page -> page.map { it.lettering } }
+        }
+        for ((top, bottom) in listOf(0.9f to 0.97f, 0.03f to 0.1f)) {
+            beside(top, bottom, "Half") shouldBe
+                listOf(listOf("Half", ""), listOf("Half", "", ""), listOf("Half", ""))
+        }
+
+        // Off the edge it is no half of the line
+        beside(0.8f, 0.9f, "Own") shouldBe
+            listOf(listOf("Own", "Hello"), listOf("Own", "Hello", "Hello"), listOf("Own", "Hello"))
+        // With no English it is dropped for the line, on each page with a seam at its foot
+        beside(0.9f, 0.97f, "") shouldBe listOf(listOf("Hello"), listOf("Hello", "Hello"), listOf("", "Hello"))
+    }
+
+    // A line its seam's new one stands in for is drawn by neither, and would leave the menu's count with the spot
+    @Test
+    fun `a page's spot takes no old line its seam's new one would keep from the draw`() = runTest {
+        countPipelineCalls()
+        val part = strip().first()
+        fun region(top: Float, bottom: Float, english: String, empty: Boolean = false) =
+            PageRegion(PageBox(0.2f, top, 0.8f, bottom), WORD, english, null, foundEmpty = empty)
+        val seam = part.seams.single()
+        records[seam.index to seam.record] = PageRecord.encode(
+            PageRead(listOf(region(0.45f, 0.6f, "New across")), BooleanArray(WIDTH * 2 * WIDTH)),
+            WIDTH,
+            2 * WIDTH,
+        )
+        restubDefaultDispatcher()
+        for ((foot, spots) in listOf(0.99f to 1, 0.97f to 0)) {
+            val old = PageRead(listOf(region(0.9f, foot, "Old")), BooleanArray(WIDTH * HEIGHT))
+            coEvery { session.heldRecord(any(), any(), any(), any(), any()) } returns
+                KeptPage.of(PageRecord.encode(old, WIDTH, HEIGHT))
+            val read = listOf(region(0.98f, 1.04f, "New across"), region(0.9f, 0.97f, "", empty = true))
+            val page = Answered(
+                part,
+                PageRead(read, BooleanArray(WIDTH * HEIGHT)),
+                PartResult.Whole(emptyMap(), "Engine"),
+            )
+
+            val _ = translator().draw(run, listOf(page), session, gate, { _, _ -> }, { _, _ -> }) {}
+
+            PageMarks.spotsOn(files.getValue(part.index to part.key)) shouldBe spots
+        }
+    }
+
+    @Test
+    fun `a band read anew as holding no text loses the line it held`() = runTest {
+        readOverSeam(spot = false) shouldBe List(3) { emptyList() }
+    }
+
+    // Kept as its old picture, the page above would show half of the old line beside half of the new one
+    @Test
+    fun `a page whose spot takes an old line letters its seam as the page below does`() = runTest {
+        countPipelineCalls()
+        val parts = strip()
+        fun region(top: Float, bottom: Float, english: String, empty: Boolean = false) =
+            PageRegion(PageBox(0.2f, top, 0.8f, bottom), WORD, english, null, foundEmpty = empty)
+        parts.flatMap { it.seams }.distinctBy { it.record }.forEach { seam ->
+            records[seam.index to seam.record] = PageRecord.encode(
+                PageRead(listOf(region(0.4f, 0.6f, "New across")), BooleanArray(WIDTH * 2 * WIDTH)),
+                WIDTH,
+                2 * WIDTH,
+            )
+        }
+        val old = listOf(region(0.1f, 0.2f, "A"), region(0.3f, 0.4f, "B"), region(0.95f, 1.05f, "Old across"))
+        coEvery { session.wholePage(any(), any(), any(), any(), any(), any()) } returns
+            KeptPage.of(byteArrayOf(1, 2, 3))
+        coEvery { session.heldRecord(any(), any(), any(), any(), any()) } returns
+            KeptPage.of(PageRecord.encode(PageRead(old, BooleanArray(WIDTH * HEIGHT)), WIDTH, HEIGHT))
+        restubDefaultDispatcher()
+        val pages = parts.mapIndexed { i, part ->
+            val crossing = part.seams.map {
+                if (it.atFoot) region(0.95f, 1.05f, "New across") else region(-0.05f, 0.05f, "New across")
+            }
+            val own = if (i == 0) region(0.3f, 0.4f, "", empty = true) else region(0.3f, 0.4f, "Own")
+            val read = PageRead(crossing + own, BooleanArray(WIDTH * HEIGHT))
+            Answered(part, read, PartResult.Whole(emptyMap(), "Engine"))
+        }
+
+        val results = translator().draw(run, pages, session, gate, { _, _ -> }, { _, _ -> }) {}
+
+        results.all { it is PartResult.Whole } shouldBe true
+        parts.map { p ->
+            PageRecord.decode(records.getValue(p.index to p.record), WIDTH, HEIGHT)!!.regions.map { it.lettering }
+        } shouldBe listOf(
+            listOf("New across", "B"),
+            listOf("New across", "New across", "Own"),
+            listOf("New across", "Own"),
+        )
+        files.getValue(0 to parts[0].key).size shouldBeGreaterThan 3
     }
 
     // What each page read of its own is shown, its half of the text the cut went through too; the seam is asked again

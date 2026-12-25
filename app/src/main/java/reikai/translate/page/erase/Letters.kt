@@ -1,5 +1,6 @@
 package reikai.translate.page.erase
 
+import reikai.translate.page.PageRegion
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Components
 
@@ -29,9 +30,10 @@ internal object Letters {
     /** [letters] with one bubble's side-by-side columns joined and a name plate's lines split, as they are lettered. */
     fun arranged(letters: List<Letter>, lines: Components): List<Letter> = split(joined(letters), lines)
 
-    /** The English of [letters] made of one region each that [cramped] names ([Letter.from]). */
-    fun crampedEnglish(letters: List<Letter>, cramped: List<Int>): List<String> =
-        letters.filter { it.from.singleOrNull() in cramped }.map { it.lettering }
+    /** The English of [letters] made of one region each that [cramped] names ([Letter.from]), of [regions]. */
+    fun crampedEnglish(letters: List<Letter>, cramped: List<Int>, regions: List<PageRegion>): List<String> =
+        letters.filter { l -> l.from.singleOrNull()?.let { it in cramped && !regions[it].keptWords } == true }
+            .map { it.lettering }
 
     /** [letters] with each cramped one's English swapped for the shorter one [shorter] holds for it. */
     fun shortened(letters: List<Letter>, cramped: List<Int>, shorter: Map<String, String>): List<Letter> =

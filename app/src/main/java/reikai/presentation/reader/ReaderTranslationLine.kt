@@ -37,6 +37,7 @@ import reikai.translate.TranslationStatus
 import reikai.translate.TranslationStatus.Reason
 import reikai.translate.creditedAs
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 
 /**
@@ -75,6 +76,12 @@ fun ReaderTranslationLine(
                 languageName(status.from),
                 creditedAs(status.engine),
             )
+        }.let { line ->
+            if (status.spots == 0) {
+                line
+            } else {
+                pluralStringResource(MR.plurals.translation_line_spots, status.spots, line, status.spots)
+            }
         } to (MR.strings.translation_show_original to onShowOriginal)
         is TranslationStatus.Polished ->
             stringResource(MR.strings.translation_line_polished, creditedAs(status.engine)) to

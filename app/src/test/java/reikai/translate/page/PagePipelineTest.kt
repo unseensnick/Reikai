@@ -446,6 +446,8 @@ class PagePipelineTest {
         val region = PageRegion(PageBox(0.1f, 0.1f, 0.2f, 0.2f), "", "", letterBox = null, unread = true)
 
         PagePipeline.isLeftOut(region, RegionKind.entries.toSet(), emptyList(), 1000, 1000) shouldBe true
+        val spot = region.copy(original = "口", unread = false, foundEmpty = true)
+        PagePipeline.isLeftOut(spot, RegionKind.entries.toSet(), emptyList(), 1000, 1000) shouldBe true
     }
 
     @ParameterizedTest(name = "{0}")
