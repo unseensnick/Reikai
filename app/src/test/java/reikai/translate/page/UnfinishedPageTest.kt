@@ -174,6 +174,7 @@ class UnfinishedPageTest {
     private val cache = MemoryTranslationCache()
     private var refuses = emptySet<Refused>()
     private var unreadable = false
+    private var unreadableRecords = false
 
     private enum class Refused { RECORD, PAGE, UNFINISHED }
 
@@ -202,6 +203,9 @@ class UnfinishedPageTest {
 
             override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
                 if (unreadable) KeptPage.Unknown else folder.readPage(chapter, to, index, key)
+
+            override suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String) =
+                if (unreadableRecords) KeptPage.Unknown else folder.readRecord(chapter, to, index, key)
 
             override suspend fun writePage(
                 chapter: TranslatedChapter,
@@ -722,200 +726,156 @@ class UnfinishedPageTest {
         held() shouldBe unfinished
     }
 
-    // Every way a reading since Translate again can come back poorer than the page held whole, [first] lettering that one
-    private suspend fun TestScope.staysHeld(first: () -> Unit = {}, poorer: () -> Unit) {
-        val answers = pageAnswer to cropAnswer
-        online = true
-        first()
-        (run() is PartResult.Whole) shouldBe true
-        val whole = shown.single()
+    // Given Translate again, the page is read as [reading] makes it, its second bubble's own read finding no text
+    private suspend fun TestScope.readAgainEmpty(reading: () -> Unit = {}) {
         val _ = storage.renew(listOf(chapter), "en") {}
         crops.clear()
         shownShortPage()
         cropAnswer = empty
-        poorer()
-
-        assertSoftly {
-            (run() is PartResult.Whole) shouldBe true
-            asked.first() shouldBe "page"
-            (shown.toList() to lettered.toList()) shouldBe (listOf(whole) to emptyList<List<String>>())
-            isFinished() shouldBe true
-            repeat(2) {
-                (run() is PartResult.Whole) shouldBe true
-                (asked.toList() to shown.toList()) shouldBe (emptyList<String>() to listOf(whole))
-            }
-            storage = started()
-            (run() is PartResult.Whole) shouldBe true
-            (asked.toList() to shown.toList()) shouldBe (emptyList<String>() to listOf(whole))
-            held() shouldBe null
-        }
-        pageAnswer = answers.first
-        cropAnswer = answers.second
+        reading()
     }
 
     private val nothingAnswered = { pageAnswer = pageAnswer.replace("\"One\"", "\"\"") }
 
-    @Test
-    fun `a page held whole stays, and ends its chapter, over a reading that lost a line to an empty spot`() = runTest {
-        staysHeld {}
-        charges = false
-        staysHeld {}
+    // The page ends lettered as [lines], and no later run or start of the app asks about it
+    private suspend fun TestScope.endsAs(lines: List<String>) {
+        (run() is PartResult.Whole) shouldBe true
+        asked.first() shouldBe "page"
+        lettered shouldBe listOf(lines)
+        PageMarks.spotsOn(shown.single().toByteArray()) shouldBe 0
+        val page = shown.toList()
+        isFinished() shouldBe true
+        repeat(3) {
+            if (it == 2) storage = started()
+            (run() is PartResult.Whole) shouldBe true
+            (asked.toList() to shown.toList()) shouldBe (emptyList<String>() to page)
+        }
+        held() shouldBe null
     }
 
     @Test
-    fun `a page held whole stays over a reading whose every line is an empty spot`() = runTest {
-        staysHeld(poorer = nothingAnswered)
-        charges = false
-        staysHeld(poorer = nothingAnswered)
+    fun `an empty spot takes the line the page held there before Translate again`() = runTest {
+        for (paid in listOf(true, false)) {
+            val answers = pageAnswer to cropAnswer
+            charges = paid
+            online = true
+            (run() is PartResult.Whole) shouldBe true
+            val old = lettered.single()
+            readAgainEmpty()
+            endsAs(listOf("One", old.last()))
+            readAgainEmpty(nothingAnswered)
+            endsAs(listOf("One", old.last()))
+            pageAnswer = answers.first
+            cropAnswer = answers.second
+            crops.clear()
+            val _ = storage.renew(listOf(chapter), "en") {}
+        }
     }
 
+    // The old page lettered a pattern as text, beside a line now read better
     @Test
-    fun `a page held whole stays over a reading that found no text at all`() = runTest {
-        staysHeld { pageAnswer = """{"boxes": []}""" }
-    }
-
-    // Neither may leave the chapter done with nothing to show for the answers, nor lose the page
-    private suspend fun TestScope.heldThough(refused: () -> Unit, roomAgain: () -> Unit) {
+    fun `a corrected line takes the place of the old one on each Translate again`() = runTest {
         online = true
         val _ = run()
-        val whole = shown.single()
-        val _ = storage.renew(listOf(chapter), "en") {}
-        crops.clear()
-        shownShortPage()
-        cropAnswer = empty
-        refused()
+        val old = lettered.single().last()
+        for (better in listOf("Corrected", "Again", "Once more")) {
+            readAgainEmpty { pageAnswer = pageAnswer.replace("\"One\"", "\"$better\"") }
+            endsAs(listOf(better, old))
+        }
+    }
+
+    // An invented line leaves so, as does one a changed Find text no longer finds
+    @Test
+    fun `a page read anew as holding no text takes the place of the one held whole`() = runTest {
+        online = true
+        val _ = run()
+        readAgainEmpty { pageAnswer = """{"boxes": []}""" }
+
+        (run() is PartResult.Whole) shouldBe true
+        PageMarks.isAsItWas(shown.single().toByteArray()) shouldBe true
+        (run() is PartResult.Whole) shouldBe true
+        asked shouldBe emptyList()
+        isFinished() shouldBe true
+    }
+
+    private fun record() = root.root.walk().single { it.isFile && it.name.startsWith("read.") }
+
+    @Test
+    fun `an empty spot stays as drawn where the old record is gone or broken`() = runTest {
+        online = true
+        for (lose in listOf<(File) -> Unit>({ it.delete() shouldBe true }, { it.writeText("{") })) {
+            val answers = pageAnswer to cropAnswer
+            val _ = run()
+            lose(record())
+            readAgainEmpty()
+            storage = started()
+
+            (run() is PartResult.Whole) shouldBe true
+
+            lettered shouldBe listOf(listOf("One", ""))
+            PageMarks.spotsOn(shown.single().toByteArray()) shouldBe 1
+            pageAnswer = answers.first
+            cropAnswer = answers.second
+            crops.clear()
+            val _ = storage.renew(listOf(chapter), "en") {}
+        }
+    }
+
+    // Kept without it, the page would lose for good a line that was paid for
+    @Test
+    fun `a page with an empty spot fails while the folder cannot tell what it held there`() = runTest {
+        online = true
+        val _ = run()
+        val (whole, old) = shown.single() to lettered.single().last()
+        readAgainEmpty()
+        onAsk = { unreadableRecords = true }
 
         run() shouldBe PartResult.Failed(ErrorCode.STORAGE_FAILED)
+
         shown shouldBe emptyList()
-
-        roomAgain()
         held() shouldBe whole
+        onAsk = {}
+        unreadableRecords = false
         (run() is PartResult.Whole) shouldBe true
-        shown shouldBe listOf(whole)
+        (asked.toList() to lettered.toList()) shouldBe (emptyList<String>() to listOf(listOf("One", old)))
     }
 
+    // Read again on Retry, it would stand beside the old line otherwise, shown as paid for and not kept
     @Test
-    fun `a held page whose record the folder cannot take again is not counted yet`() = runTest {
-        heldThough({ refuses = setOf(Refused.RECORD) }) { refuses = emptySet() }
-        asked shouldBe emptyList()
-    }
-
-    @Test
-    fun `a held page stays, uncounted, where nothing could store the answers of the reading it beat`() = runTest {
-        heldThough({ cache.full = true }) { cache.full = false }
-    }
-
-    @Test
-    fun `a held page the folder cannot tell of fails the page and is not replaced`() = runTest {
-        heldThough({ unreadable = true }) { unreadable = false }
-    }
-
-    // How much it letters is not known, so it is not taken to be less
-    @Test
-    fun `a page held whole with no record stays over a reading with an empty spot`() = runTest {
+    fun `a reading still short of an answer takes nothing of the old one`() = runTest {
         online = true
         val _ = run()
-        val whole = shown.single()
-        root.root.walk().filter {
-            it.isFile && it.name.startsWith("read.")
-        }.toList().onEach { it.delete() }.size shouldBe
-            1
-        val _ = storage.renew(listOf(chapter), "en") {}
-        storage = started()
-        crops.clear()
-        shownShortPage()
-        cropAnswer = empty
-
-        (run() is PartResult.Whole) shouldBe true
-        shown shouldBe listOf(whole)
-    }
-
-    @Test
-    fun `a page held as it was, its record gone, gives way to a reading with English and an empty spot`() = runTest {
-        online = true
-        pageAnswer = """{"boxes": []}"""
-        cropAnswer = empty
-        val _ = run()
-        root.root.walk().filter {
-            it.isFile && it.name.startsWith("read.")
-        }.toList().onEach { it.delete() }.size shouldBe
-            1
-        val _ = storage.renew(listOf(chapter), "en") {}
-        storage = started()
-        crops.clear()
-        shownShortPage()
-
-        (run() is PartResult.Whole) shouldBe true
-        lettered shouldBe listOf(listOf("One", ""))
-    }
-
-    // As when the font changes after Translate again: the file is under another key, but the record is not
-    @Test
-    fun `a page whose held file is gone is drawn from its held record over a poorer reading`() = runTest {
-        online = true
-        val _ = run()
-        val fuller = lettered.single()
-        val _ = storage.renew(listOf(chapter), "en") {}
+        readAgainEmpty(nothingAnswered)
         root.root.walk().filter { it.isFile && it.extension == "webp" }.forEach { it.delete() shouldBe true }
-        storage = started()
-        crops.clear()
-        shownShortPage()
-        cropAnswer = empty
+        online = false
 
-        (run() is PartResult.Whole) shouldBe true
-        lettered shouldBe listOf(fuller)
-        PageMarks.spotsOn(shown.single().toByteArray()) shouldBe 0
-        (run() is PartResult.Whole) shouldBe true
-        asked shouldBe emptyList()
-    }
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
 
-    // Under that font's name still, as the bundled one's it would be served in the gone one for good
-    @Test
-    fun `a page held in a font since gone stays under its name over a poorer reading`() = runTest {
-        online = true
-        val _ = run()
-        val whole = shown.single()
-        val _ = storage.renew(listOf(chapter), "en") {}
-        storage = started()
-        crops.clear()
-        part = MangaPart(0, "bundled", "r", WIDTH, HEIGHT, goneKeys = listOf("k")) { image }
-        shownShortPage()
-        cropAnswer = empty
-
-        (run() is PartResult.Whole) shouldBe true
-        shown shouldBe listOf(whole)
         lettered shouldBe emptyList()
-        storage.session().readPage(chapter, "en", 0, "bundled") shouldBe KeptPage.None
-        (run() is PartResult.Whole) shouldBe true
-        asked shouldBe emptyList()
     }
 
-    // Drawn from it, the page would count as whole with a line of it missing
     @Test
-    fun `a page is not drawn from a held record with a line no one answered`() = runTest {
+    fun `an empty spot takes the line of a record kept under the key before`() = runTest {
         online = true
         val _ = run()
-        val _ = storage.renew(listOf(chapter), "en") {}
-        root.root.walk().filter { it.isFile && it.extension == "webp" }.forEach { it.delete() shouldBe true }
-        fun line(x: Float, english: String) = PageRegion(PageBox(x, 0.1f, x + 0.1f, 0.2f), "あいうえお", english, null)
-        val read = PageRead(
-            listOf(line(0.1f, "One"), line(0.3f, "Two"), line(0.5f, "")),
-            BooleanArray(WIDTH * HEIGHT),
-        )
-        root.root.walk().single { it.isFile && it.name.startsWith("read.") }
-            .writeBytes(PageRecord.encode(read, WIDTH, HEIGHT))
-        storage = started()
-        crops.clear()
-        shownShortPage()
-        cropAnswer = empty
+        val old = lettered.single().last()
+        readAgainEmpty()
+        part = MangaPart(0, "k2", "r2", WIDTH, HEIGHT, legacyKey = "k", legacyRecord = "r") { image }
 
         (run() is PartResult.Whole) shouldBe true
-        lettered shouldBe listOf(listOf("One", ""))
+        lettered shouldBe listOf(listOf("One", old))
+        val page = shown.toList()
+
+        storage = started()
+        part = MangaPart(0, "k2", "r2", WIDTH, HEIGHT) { image }
+        (run() is PartResult.Whole) shouldBe true
+        (asked.toList() to shown.toList()) shouldBe (emptyList<String>() to page)
+        isFinished() shouldBe true
     }
 
     // Asked for anew, it is what the tap was for
     @Test
-    fun `a new reading as full as the held page takes its place, an empty spot in both`() = runTest {
+    fun `a spot the page held empty too stays as drawn`() = runTest {
         shownShortPage()
         online = true
         cropAnswer = empty

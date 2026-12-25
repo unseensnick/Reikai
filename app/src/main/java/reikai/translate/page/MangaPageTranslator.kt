@@ -724,34 +724,42 @@ class MangaPageTranslator(
         return seamLock(seam.record).withLock {
             keptSeam(run, part, seam, session)?.let { return@withLock it }
             if (short != null) return@withLock Crossing(regions, short)
-            // One held from before Translate again that letters more stays, as a page does ([heldOver])
-            val (record, kept) = heldSeam(run, part, seam, regions, session)
-                ?: (PageRecord.encode(PageRead(regions, read.read.core), part.width, height) to read.read)
-            val crossing = Seams.crossing(kept.regions, height, line)
+            // Before it is kept, so both its pages letter what a spot of it takes from the reading before ([HeldText])
+            val kept = heldOver(
+                run,
+                PageRead(regions, read.read.core),
+                seam.index,
+                seam.record to seam.legacyRecord,
+                part.width to height,
+                session,
+                beside = read.read.regions,
+            )
             val stamp = run.text.stamp
+            val record = PageRecord.encode(kept, part.width, height)
             when (session.writeRecord(run.chapter, run.to, seam.index, seam.record, stamp, run.decision, record)) {
-                PageWrite.KEPT -> Crossing(crossing)
-                PageWrite.NOT_STORED -> Crossing(crossing, PageRead(crossing, kept.core, cutOff = notStored()))
+                PageWrite.KEPT -> Crossing(kept.regions)
+                PageWrite.NOT_STORED -> Crossing(kept.regions, PageRead(kept.regions, kept.core, cutOff = notStored()))
                 PageWrite.SUPERSEDED -> null
             }
         }
     }
 
-    // [seam]'s record from before Translate again, with its read, where that letters more than [regions]
-    private suspend fun heldSeam(
+    // [read], a page or a seam's band under [index] of [size], its empty spots lettered from its [record] of before,
+    // today's key and the one before it. A folder that cannot tell throws: kept without them, those lines would be lost
+    private suspend fun heldOver(
         run: Plan.Run,
-        part: MangaPart,
-        seam: PageSeam,
-        regions: List<PageRegion>,
+        read: PageRead,
+        index: Int,
+        record: Pair<String, String?>,
+        size: Pair<Int, Int>,
         session: TranslationStorage.Session,
-    ): Pair<ByteArray, PageRead>? {
-        if (letteredOf(run, regions) > 0 && regions.none { it.foundEmpty }) return null
-        val record = session.heldRecord(run.chapter, run.to, seam.index, seam.record, seam.legacyRecord)
-            .fold({ it }, { null }, { throw unreadable() }) ?: return null
-        return PageRecord.decode(record, part.width, bandOf(part, seam).second)
-            ?.takeUnless { held -> held.regions.any { holdsBack(run, it) } }
-            ?.takeIf { letteredOf(run, it.regions) > letteredOf(run, regions) }
-            ?.let { record to it }
+        beside: List<PageRegion> = read.regions,
+    ): PageRead {
+        if (!HeldText.isWanted(read.regions)) return read
+        val (width, height) = size
+        val held = session.heldRecord(run.chapter, run.to, index, record.first, record.second)
+            .fold({ PageRecord.decode(it, width, height) }, { null }, { throw unreadable() }) ?: return read
+        return HeldText.over(read, held, run.to, width, height, beside)
     }
 
     /** A seam's patch as a page lays it: [Kept] by the other page's draw, else [Drawn] beside its pages in this one. */
@@ -1118,7 +1126,6 @@ class MangaPageTranslator(
         val failed: (ErrorCode?) -> Unit = if (gate.keptOnly) { _ -> } else reported
         val results = arrayOfNulls<PartResult>(pages.size)
         val unstored = { PartResult.Failed(failure(notStored(), failed)) }
-        val held = mutableMapOf<Int, HeldPage>()
         val lettered = answered.indices.mapNotNull { i ->
             val page = pages[i]
             val result = page.result
@@ -1131,23 +1138,20 @@ class MangaPageTranslator(
                 results[i] = if (page.ends == ErrorCode.STORAGE_FAILED) unstored() else short?.invoke() ?: result
                 return@mapNotNull null
             }
-            val fuller = try {
-                if (short == null) heldOver(run, page.part, regions, session) else null
+            if (short != null) return@mapNotNull i to regions
+            val part = page.part
+            val (own, record) = page.read to (part.record to part.legacyRecord)
+            val read = PageRead(regions, own.core, own.recorded, own.cutOff, own.bands, own.refused)
+            val filled = try {
+                heldOver(run, read, part.index, record, part.width to part.height, session)
             } catch (e: TranslationFailure) {
                 results[i] = PartResult.Failed(failure(e, failed))
                 return@mapNotNull null
-            } ?: return@mapNotNull i to regions
-            if (fuller.file != null) {
-                held[i] = fuller
-                return@mapNotNull null
             }
-            // Its file is under no key of this run's, so it is drawn from its record, as after a draw change
-            val read = fuller.read!!
-            pages[i] =
-                Answered(page.part, PageRead(read.regions, read.core, bands = page.read.bands), result, page.ends)
-            i to read.regions
+            pages[i] = Answered(part, filled, result, page.ends)
+            i to filled.regions
         }
-        suspend fun keep(i: Int, bytes: ByteArray, key: String = pages[i].part.key): PartResult {
+        suspend fun keep(i: Int, bytes: ByteArray): PartResult {
             val page = pages[i]
             // Not kept, the page is not done, so the chapter is not finished by it
             when (
@@ -1155,7 +1159,7 @@ class MangaPageTranslator(
                     run.chapter,
                     run.to,
                     page.part.index,
-                    key,
+                    page.part.key,
                     run.text.stamp,
                     run.decision,
                     bytes,
@@ -1195,15 +1199,6 @@ class MangaPageTranslator(
             if (write == PageWrite.NOT_STORED) unkept(part, bytes)
             shownUnfinished(part.index, bytes)
             return if (write == PageWrite.NOT_STORED) unstored() else short()
-        }
-        // Kept again as it was, its record first, so nothing is asked about it on a later run and its chapter can end
-        for ((i, page) in held) {
-            val part = pages[i].part
-            val stamp = run.text.stamp
-            val recorded = page.record?.let {
-                session.writeRecord(run.chapter, run.to, part.index, part.record, stamp, run.decision, it)
-            }
-            results[i] = if (recorded == PageWrite.NOT_STORED) unstored() else keep(i, page.file!!, page.key)
         }
         // Before the draw, so a page whose draw fails or is stopped is drawn again from its read, not read again. A page
         // whose record the folder could not take is shown but not kept: kept without it, a chapter given Translate again would
@@ -1361,43 +1356,9 @@ class MangaPageTranslator(
             }, { false }, { false })
     }
 
-    /**
-     * A page as held from before Translate again: its [file] under [key], null where none is found, and its [record],
-     * decoded as [read], null where it has none.
-     */
-    private class HeldPage(val key: String, val file: ByteArray?, val record: ByteArray?, val read: PageRead?)
-
-    /**
-     * What [part]'s page was held as before Translate again where that letters more than [regions], a whole reading that
-     * lost lines to empty spots or has no English at all: paid for, it stays, and ends its page. How much one with no
-     * record letters is not known, so it stays too. A folder that cannot tell throws.
-     */
-    private suspend fun heldOver(
-        run: Plan.Run,
-        part: MangaPart,
-        regions: List<PageRegion>,
-        session: TranslationStorage.Session,
-    ): HeldPage? {
-        val lettered = letteredOf(run, regions)
-        if (lettered > 0 && regions.none { it.foundEmpty }) return null
-        val record = session.heldRecord(run.chapter, run.to, part.index, part.record, part.legacyRecord)
-            .fold({ it }, { null }, { throw unreadable() })
-        val read = record?.let { PageRecord.decode(it, part.width, part.height) }
-            ?.takeUnless { read -> read.regions.any { holdsBack(run, it) } }
-        if (read != null && letteredOf(run, read.regions) <= lettered) return null
-        // Under a gone font's key it stays there, as the bundled font's would say it was lettered in that one
-        for ((from, key) in listOf(part.key to part.key, part.legacyKey to part.key) + part.goneKeys.map { it to it }) {
-            val file = session.wholePage(run.chapter, run.to, part.index, from ?: continue, legacy = null)
-                .fold({ it }, { null }, { throw unreadable() }) ?: continue
-            return HeldPage(key, file, record.takeIf { read != null }, read).takeUnless { PageMarks.isAsItWas(file) }
-        }
-        return read?.let { HeldPage(part.key, null, record, it) }
-    }
-
     // How many of [regions] have their English, sound marks read as their punctuation aside, as many as a byte holds
     private fun letteredOf(run: Plan.Run, regions: List<PageRegion>) =
-        regions.count { it.lettering.isNotBlank() && it.lettering != SoundMarks.answerTo(it.original, run.to) }
-            .coerceAtMost(Byte.MAX_VALUE.toInt())
+        regions.count { HeldText.hasEnglish(it, run.to) }.coerceAtMost(Byte.MAX_VALUE.toInt())
 
     // How many spots a page of [regions] leaves as drawn, of the kinds [run] letters
     private fun spotsOf(run: Plan.Run, regions: List<PageRegion>) =
