@@ -493,11 +493,17 @@ class TranslationStorage(
             val marked = chapter.renewedIn(to)
             val given = cache.renewedWith(marked, WRITING).map { it.removePrefix(WRITING) }
             val filed = cache.renewedAmong(marked, given.map { FILED + it }).mapTo(HashSet()) { it.removePrefix(FILED) }
-            val owed = given.filter { it !in filed }
+            val (notes, owed) = given.filter { it !in filed }.partition(KeptNote::isNote)
             if (owed.isNotEmpty()) {
                 val rows = cache.get(owed)
                 if (rows.size < owed.size || !files.write(chapter, to, rows)) return false
                 keepRenewed(chapter, rows.keys.map { FILED + it }, to)
+            }
+            // No cache holds a note, so the chapter's next run writes one its file refused. Until then an old note there would
+            // show the translation before this one, where the file still holds it
+            if (notes.isNotEmpty()) {
+                val file = files.read(chapter, to) ?: return false
+                if (notes.any { KeptNote.of(file[it])?.key.let { old -> old in file && old !in given } }) return false
             }
             cache.endRenewal(marked)
             return true

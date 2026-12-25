@@ -213,7 +213,7 @@ class ChapterTranslationService(
         seriesChanged.emit(series)
     }
 
-    /** The language [series] is in, null to follow the global Translate from; its text is translated again. */
+    /** The language [series] is in, null to follow the global Translate from; for what is translated from now on. */
     suspend fun setSourceLanguage(series: EntryId, language: String?) {
         settings.setSourceLanguage(series.storedType, series.rawId, language)
         seriesChanged.emit(series)

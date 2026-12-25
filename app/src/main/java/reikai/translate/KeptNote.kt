@@ -16,9 +16,12 @@ data class KeptNote(val under: String, val key: String, val engine: String) {
         private const val PREFIX = "kept:"
         private const val SEPARATOR = "\t"
 
-        /** Where [text]'s note is kept, a rewrite of a text in the reading language apart from its translation. */
-        fun ofText(text: String, spec: ChapterJobSpec) =
-            PREFIX + (if (spec.from == spec.to) "rewrite:" else "") + Hash.sha256(text).take(SHORT)
+        /**
+         * Where [text]'s note is kept, a rewrite of a text in the reading language apart from its translation, and one
+         * asked alone (the chapter's name) apart from a line of the chapter that reads the same.
+         */
+        fun ofText(text: String, spec: ChapterJobSpec) = PREFIX + (if (spec.from == spec.to) "rewrite:" else "") +
+            (if (spec.alone) "alone:" else "") + Hash.sha256(text).take(SHORT)
 
         /** Where the note of the page whose image is [hash] is kept, one [cleaned] apart from one translated. */
         fun ofPage(hash: String, cleaned: Boolean) = PREFIX + (if (cleaned) "cleaned:" else "page:") + hash.take(SHORT)

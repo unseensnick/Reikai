@@ -657,8 +657,9 @@ class ChapterTranslator(
 
     /**
      * What the cache and the file hold for a chapter, keyed by the cache key of each unit and fallback piece: [spec]'s
-     * own answers, and [other]'s (the chapter's other engine, main or backup) for a text [spec] has none for; for one
-     * neither has, what an engine answered under settings since changed, found by its [KeptNote].
+     * own answers, and [other]'s (the chapter's other engine, main or backup) for a text [spec] has none for. What
+     * an engine answered under settings since changed, found by its [KeptNote], comes before both: a text's note names the
+     * answer the user asked for last.
      */
     private inner class Stored(private val spec: ChapterJobSpec, private val other: ChapterJobSpec?) {
         private val texts = spec.units.flatMap { listOf(it) + TranslationSegments.fallbackTexts(it) }.distinct()
@@ -740,11 +741,13 @@ class ChapterTranslator(
             }
             found += own + others
             fromOther += others.keys
-            val earlier = earlier(file, texts.filterNot(::has)) { session.get(it, spec.chapter, spec.to) }
+            val earlier = earlier(file, texts) { session.get(it, spec.chapter, spec.to) }
             found += earlier.mapValues { it.value.first }
+            fromOther -= earlier.keys
             fromEarlier += earlier.mapValues { it.value.second }
             if (read != null) {
-                val notes = noted(usable.keys) + other?.let { noted(others.keys.filter(::has), it) }.orEmpty()
+                val notes = noted(usable.keys - earlier.keys) +
+                    other?.let { noted(others.keys.filter(::has) - earlier.keys, it) }.orEmpty()
                 unfiled = unfiled + notes.filter { (key, note) -> file[key] != note }
             }
             texts.filterNot(::has).forEach { text ->
@@ -761,7 +764,7 @@ class ChapterTranslator(
             val now = before +
                 legacyKeys.mapNotNull { (old, key) -> before[old]?.takeIf { key !in before }?.let { key to it } }
             val held = earlier(now, texts) { emptyMap() }.mapValues { it.value.first }
-            previous = (held + other?.let { answers(now, byOtherKey, it) }.orEmpty() + answers(now, byKey, spec))
+            previous = (other?.let { answers(now, byOtherKey, it) }.orEmpty() + answers(now, byKey, spec) + held)
                 .filter { (text, answer) -> TranslationSegments.accepts(text, answer) }
         }
 
@@ -852,6 +855,7 @@ class ChapterTranslator(
         fun add(answers: Map<String, String>) {
             found.putAll(answers)
             fromOther -= answers.keys
+            fromEarlier -= answers.keys
         }
 
         /**
