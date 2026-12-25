@@ -118,7 +118,7 @@ class PaidOncePerTapTest {
             scope,
             ChapterTranslator(scope, storage, FakeGlossaryRepository(), EchoedAnswers { null }, paid),
             storage,
-            mockk { coEvery { translate(any(), any(), any(), any(), any()) } returns null },
+            mockk { coEvery { translate(any(), any(), any(), any()) } returns null },
         )
         var pages = emptyList<String>()
         var version = 0L

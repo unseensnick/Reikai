@@ -354,10 +354,20 @@ data class TranslationProgress(val done: Int, val total: Int)
  */
 class TranslationCaller(
     val consent: Consent,
-    /** Waited on before each request, for a caller still finding out whether it wants one ([SpendGate.held]). */
-    val held: suspend () -> Unit = {},
-    val wanted: () -> Boolean,
+    private val held: suspend () -> Unit = {},
+    private val wanted: () -> Boolean,
 ) {
+    /** Waited on before each request, for a caller still finding out whether it wants one ([SpendGate.held]). */
+    suspend fun held() = held.invoke()
+
+    fun wanted() = wanted.invoke()
+
+    /**
+     * This caller spending under [consent]: the only way to build one from another, as [wanted] alone may say yes until
+     * [held] has run.
+     */
+    fun with(consent: Consent) = TranslationCaller(consent, held, wanted)
+
     val canTranslate get() = consent != Consent.KeptOnly
 
     /** Whether [engine] may be paid for this caller now: it still wants the chapter, and the engine is free or agreed. */

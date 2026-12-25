@@ -351,7 +351,7 @@ class UnfinishedPageTest {
         this,
         ChapterTranslator(this, storage, FakeGlossaryRepository(), EchoedAnswers { null }, paid),
         storage,
-        mockk { coEvery { translate(any(), any(), any(), any(), any()) } returns null },
+        mockk { coEvery { translate(any(), any(), any(), any()) } returns null },
     )
 
     // [joined] takes what a reader that opens the chapter while its page is being read is shown

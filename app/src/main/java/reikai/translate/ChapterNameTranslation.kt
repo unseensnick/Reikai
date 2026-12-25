@@ -22,13 +22,12 @@ class ChapterNameTranslation(
 ) {
     val isOn: Boolean get() = preferences.translateChapterNames().get()
 
-    /** [chapter]'s name from [from] into [to] as far as [consent] allows, while [wanted]; null when not. */
+    /** [chapter]'s name from [from] into [to] as far as [caller] agreed to pay, while it wants it; null when not. */
     suspend fun translate(
         chapter: TranslatedChapter,
         from: String,
         to: String,
-        consent: Consent,
-        wanted: () -> Boolean,
+        caller: TranslationCaller,
     ): String? {
         val global = planning.global()
         val selected = global.engine ?: return null
@@ -50,13 +49,12 @@ class ChapterNameTranslation(
             legacy = matched.legacy,
         ).stamped(matched.stamp)
             .let { if (isOn) apart(it) else it }
-        val tap = (consent as? Consent.Agreed)?.tap
+        val tap = (caller.consent as? Consent.Agreed)?.tap
         // A reader runs a chapter many times under one tap, and a name no engine answered is stored nowhere
         val asked = "${storage.session().placeOf(chapter)}|${spec.jobKey}"
         // One with nothing to translate is asked of no engine, but one kept before still reads as it was answered
         val settled = nothingToTranslate(name, to) || (tap != null && asked in tap.unanswered)
-        val now = if (settled) Consent.KeptOnly else consent
-        val result = translator.translate(spec, TranslationCaller(now, wanted = wanted))
+        val result = translator.translate(spec, if (settled) caller.with(Consent.KeptOnly) else caller)
         if (result is ChapterTranslationResult.Original && (result.wasAsked || name in result.translations)) {
             tap?.unanswered?.add(asked)
         }

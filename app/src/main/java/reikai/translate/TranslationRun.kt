@@ -389,7 +389,7 @@ class TranslationRun(
         val place = session.placeOf(chapter)
         val agreed = by.consent as? Consent.Agreed
         val spent = agreed?.tap?.let { session.spent(chapter, plan.text.to, it) }
-        val caller = if (spent == null) by else TranslationCaller(agreed.with(spent), by.held, by.wanted)
+        val caller = if (spent == null) by else by.with(agreed.with(spent))
         val owner = Any()
         val runningAs = enter(plan)
         tallies.update { it + (chapter.key to it[chapter.key].orEmpty() + Tally(owner, 0, subject.partCount)) }
@@ -524,7 +524,7 @@ class TranslationRun(
     private suspend fun nameOf(plan: RunPlan, results: Collection<PartResult>, caller: TranslationCaller): String? {
         val chapter = plan.text.chapter
         if (plan.namesApart) {
-            return names.translate(chapter, plan.text.from, plan.text.to, caller.consent, caller.wanted)
+            return names.translate(chapter, plan.text.from, plan.text.to, caller)
         }
         val name = chapter.nameLine
         return results.firstNotNullOfOrNull { it.answers[name] }?.let { ChapterNameTranslation.shown(name, it) }
@@ -718,7 +718,7 @@ class TranslationRun(
             (read as? PartRead.Ok)?.let {
                 full = full || it.ends == ErrorCode.STORAGE_FAILED
                 val ends = if (full) ErrorCode.STORAGE_FAILED else it.ends
-                val asker = if (full) TranslationCaller(Consent.KeptOnly, wanted = caller.wanted) else caller
+                val asker = if (full) caller.with(Consent.KeptOnly) else caller
                 val lead = previous.get()?.takeIf { (before) -> subject.follows(before, part) }?.second.orEmpty()
                 val units = subject.units(it.read)
                 val from = subject.from(it.read)
