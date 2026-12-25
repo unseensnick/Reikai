@@ -56,6 +56,7 @@ class TranslationTaps(private val series: SeriesTaps = SeriesTaps(SeriesTapStore
      * Whether an earlier tap on its series counts for [chapter], which it is then asked under ([SeriesTaps.take]). One
      * already asked under a tap that stands was sent all that tap pays for, so none is spent on it again.
      */
+    @Synchronized
     fun count(chapter: TranslatedChapter, payees: Payees?): Boolean {
         if (payees == null || standing(chapter.key)?.payees == payees) return false
         val tap = series.take(chapter, payees) ?: return false
@@ -69,8 +70,17 @@ class TranslationTaps(private val series: SeriesTaps = SeriesTaps(SeriesTapStore
     /** How many more chapters of [series] a tap counts for. */
     fun left(type: StoredType, series: String) = this.series.left(type, series)
 
-    /** Ends the tap that counts for chapters of [series] to come. */
-    fun stop(type: StoredType, series: String) = this.series.stop(type, series)
+    /**
+     * Ends the tap that counts for chapters of [series] to come, and what it pays for each it reached but the one
+     * [onScreen], so nothing more is sent for one made ready ahead; one the user tapped itself keeps that tap.
+     */
+    @Synchronized
+    fun stop(type: StoredType, series: String, onScreen: Long?) {
+        this.series.stop(type, series).forEach { id ->
+            if (id == onScreen) return@forEach
+            asked.computeIfPresent(ChapterKey(type, id)) { _, was -> was.takeIf { it.first.tap.tappedAt != null } }
+        }
+    }
 
     /** Takes back the tap on [chapter], for want of what it paid for; only another pays anew. */
     fun withdraw(chapter: ChapterKey) {

@@ -56,8 +56,8 @@ class AskedChapters(
     /** How many more chapters of [series] a tap counts for. */
     fun left(series: String) = taps.left(type, series)
 
-    /** Ends the tap that counts for chapters of [series] to come. */
-    fun stop(series: String) = taps.stop(type, series)
+    /** Ends the tap that counts for chapters of [series] to come, but for the one [onScreen] ([TranslationTaps.stop]). */
+    fun stop(series: String, onScreen: Long?) = taps.stop(type, series, onScreen)
 
     /** Takes back a reader's own tap on [chapterId], whose translation it paid for is gone; only another pays anew. */
     fun withdraw(chapterId: Long) {

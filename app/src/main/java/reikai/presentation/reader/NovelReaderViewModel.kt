@@ -426,7 +426,10 @@ class NovelReaderViewModel(
 
     /** Has a tap count for no more chapters to come. */
     fun stopChaptersLeft() {
-        viewModelScope.launchIO { novelRepo.getById(currentNovelId)?.let { askedChapters.stop(addressOf(it)) } }
+        val onScreen = currentChapterId
+        viewModelScope.launchIO {
+            novelRepo.getById(currentNovelId)?.let { askedChapters.stop(addressOf(it), onScreen) }
+        }
     }
 
     /** The novel on screen once its source is loaded, whose language a selected passage is translated from. */

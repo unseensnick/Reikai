@@ -357,7 +357,8 @@ class ReaderViewModel(
     /** Has a tap count for no more chapters to come. */
     fun stopChaptersLeft() {
         val address = seriesOf(manga ?: return).address
-        viewModelScope.launchIO { askedChapters.stop(address) }
+        val onScreen = state.value.visibleChapter?.chapter?.id
+        viewModelScope.launchIO { askedChapters.stop(address, onScreen) }
     }
 
     // Followed while translation is off too, so the switch coming on replans them; an Off plan builds no engine

@@ -371,6 +371,9 @@ class TranslationRun(
         // Taken before the work, so a Clear translations during it drops the record with the rest
         val session = storage.session()
         val place = session.placeOf(chapter)
+        val agreed = by.consent as? Consent.Agreed
+        val spent = agreed?.tap?.let { session.spent(chapter, plan.text.to, it) }
+        val caller = if (spent == null) by else TranslationCaller(agreed.with(spent), by.wanted)
         val owner = Any()
         val runningAs = enter(plan)
         tallies.update { it + (chapter.key to it[chapter.key].orEmpty() + Tally(owner, 0, subject.partCount)) }
@@ -378,9 +381,6 @@ class TranslationRun(
         // Each part's id as it comes, as [results] keeps no order; read once the run's work has ended
         val order = mutableListOf<String>()
         val previous = AtomicReference<Pair<P, List<ContextUnit>>?>()
-        val agreed = by.consent as? Consent.Agreed
-        val spent = agreed?.tap?.let { session.spent(chapter, plan.text.to, it) }
-        val caller = if (spent == null) by else TranslationCaller(agreed.with(spent), by.wanted)
         fun report() = tallies.update { all ->
             all.withOwn(chapter.key, owner) { Tally(owner, results.size, it.parts) }
         }

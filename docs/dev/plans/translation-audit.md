@@ -326,9 +326,10 @@ A tap counts for a chapter's place (`placeOf`), so Translate again opens a close
 |---|---|
 | None left | as the last is counted |
 | Another engine, model or account | the engines that charge now are no longer those it names |
-| A runaway stop, or a refused key | the tap of a chapter it counted says so. The cut-offs in a row are counted across its chapters, as the queue's are |
+| A runaway stop, or a refused key | the tap of a chapter it counted says so, a key refused before the backup answered too. The cut-offs in a row are counted across its chapters, as the queue's are |
 | An answer nothing could keep | the same: each later chapter would lose one too |
-| Stop in the reader's menu, Clear translations | at once |
+| Clear translations | at once |
+| Stop in the reader's menu | at once, and for a chapter made ready that is not on screen: a request already out is kept, nothing more is sent. The chapter on screen goes on to its end |
 | Translation switched off | does not end it: nothing is asked meanwhile |
 | A file unreadable, of another form, or naming other engines | read as no agreement, and deleted |
 

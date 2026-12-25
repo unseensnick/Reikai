@@ -95,6 +95,27 @@ class AskedChaptersTest {
         (reached to chapters.mayTranslate(8, payees)) shouldBe (counted to (counted || before == "Claude"))
     }
 
+    // The one on screen goes on to its end, and one the user tapped is no chapter to come
+    @ParameterizedTest(name = "on screen: {0}, tapped itself since: {1}, may be paid for after: {2}")
+    @CsvSource("7, false, false", "8, false, true", "7, true, true")
+    fun `Stop ends the tap of a chapter made ready that is not on screen`(
+        onScreen: Long,
+        tapped: Boolean,
+        goesOn: Boolean,
+    ) = runTest {
+        val payees = Payees("Claude")
+        val chapters = AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), { payees }, TranslationTaps())
+        val series = TranslatedSeries.manga(1, 2, "/s")
+        chapters.askAhead(series.chapter(7, "Seven", "/7"), setOf(series.address), payees, more = 2)
+        chapters.reached(series.chapter(8, "Eight", "/8")) { false } shouldBe true
+        if (tapped) chapters.ask(8)
+
+        chapters.stop(series.address, onScreen)
+
+        chapters.mayTranslate(8, payees) shouldBe goesOn
+        chapters.mayTranslate(7, payees) shouldBe true
+    }
+
     // Off, nothing is asked at all, which is no other engine
     @ParameterizedTest(name = "\"{0}\" charges: {1} left")
     @CsvSource("Claude, 2", "DeepL, 0", "'', 2")

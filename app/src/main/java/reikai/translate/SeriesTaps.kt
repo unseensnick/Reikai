@@ -204,9 +204,13 @@ class SeriesTaps(private val store: SeriesTapStore) {
     @Synchronized
     fun endOthers(type: StoredType, payees: Payees?) = keep { it.tap.type != type || it.tap.payees == payees?.joined }
 
-    /** Ends the one on [series]; a chapter it already gave a tap keeps that. */
+    /** Ends the one on [series]; returns the rows of its chapters not at an end yet. */
     @Synchronized
-    fun stop(type: StoredType, series: String) = keep { !it.isFor(type, series) }
+    fun stop(type: StoredType, series: String): Set<Long> {
+        val going = all().filter { it.isFor(type, series) }.flatMapTo(HashSet()) { it.tap.going.keys }
+        keep { !it.isFor(type, series) }
+        return going
+    }
 
     /** Ends them all. */
     @Synchronized
