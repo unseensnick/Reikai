@@ -403,6 +403,7 @@
     <string name="export_epub_range">%1$s - %2$s</string>
     <string name="export_epub_progress">Exporting %1$s</string>
     <string name="export_epub_failed">Could not export %1$s</string>
+    <string name="export_epub_checking">Checking which chapters are translated</string>
     <string name="export_epub_running">Exporting as EPUB</string>
     <string name="novel_page_use_for_details">Use page for details</string>
     <string name="novel_page_use_for_chapters">Use page for chapters</string>

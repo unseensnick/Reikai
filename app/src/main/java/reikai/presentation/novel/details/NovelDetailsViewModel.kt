@@ -29,6 +29,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,6 +54,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
+import kotlinx.coroutines.withContext
 import mihon.core.metro.AppCoroutineScope
 import reikai.data.coil.extractCoverColor
 import reikai.data.coil.seedColor
@@ -1771,12 +1773,18 @@ class NovelDetailsViewModel(
         pickedSince: Long,
     ) {
         dismissDialog()
-        appScope.launchIO {
+        exportCheck = appScope.launchIO {
             if (mode != EpubTextMode.ORIGINAL) {
                 val onDevice = downloadedTexts.chaptersOf(novelId, sourceScoped = false).onDisk
                 val chosen = run?.let { chaptersInRun(onDevice, it, NovelChapter::id) } ?: onDevice
-                val billing = exportBilling(chosen)
-                if (billing != null && !TranslationPlanning.covers(agreed, billing.payees)) {
+                val billing = try {
+                    exportBilling(chosen, agreed)
+                } catch (e: CancellationException) {
+                    // Called off, the file picked for it goes, as at a no to the ask
+                    withContext(NonCancellable) { val _ = deleteUnwritten(context, target, pickedSince) }
+                    throw e
+                }
+                if (billing != null) {
                     exportAsk.value = ExportAsk(includePictures, run, mode, chosen.size, billing, target, pickedSince)
                     return@launchIO
                 }
@@ -1812,14 +1820,35 @@ class NovelDetailsViewModel(
     val exportAsk: StateFlow<ExportAsk?>
         field = MutableStateFlow<ExportAsk?>(null)
 
-    private suspend fun exportBilling(chapters: List<NovelChapter>) =
-        translationActions.billing(StoredType.NOVELS)?.takeIf { exportedChapters.waitForTranslate(chapters) }
+    /** Whether an export's chapters are being read for anything to pay for, which on a long novel takes a while. */
+    val isCheckingExport: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
+    private var exportCheck: Job? = null
+
+    /** Calls off the export [isCheckingExport] is up for. */
+    fun cancelExportCheck() {
+        exportCheck?.cancel()
+    }
+
+    // What an export of [chapters] would pay beyond what was [agreed] to, null for nothing
+    private suspend fun exportBilling(chapters: List<NovelChapter>, agreed: Payees? = null): Billing? {
+        val billing = translationActions.billing(StoredType.NOVELS)
+            ?.takeUnless { TranslationPlanning.covers(agreed, it.payees) } ?: return null
+        isCheckingExport.value = true
+        return try {
+            billing.takeIf { exportedChapters.waitForTranslate(chapters) }
+        } finally {
+            isCheckingExport.value = false
+        }
+    }
 
     /** Asks about exporting [run] in [mode] first where it must be ([exportAsk]), else goes on to [pick] its file. */
     fun askBeforeExport(includePictures: Boolean, run: EpubRun?, mode: EpubTextMode, pick: () -> Unit) {
+        if (exportCheck?.isActive == true) return
         val chosen = run?.let { chaptersInRun(exportCounted, it, NovelChapter::id) } ?: exportCounted
         dismissDialog()
-        viewModelScope.launch {
+        exportCheck = viewModelScope.launch {
             // Off Main: each chapter is read as the book would be, until one has something to pay for
             val billing = if (mode == EpubTextMode.ORIGINAL) null else withIOContext { exportBilling(chosen) }
             if (billing == null) {

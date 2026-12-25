@@ -420,6 +420,8 @@ A tap counts for a chapter's place (`placeOf`), so Translate again opens a close
 | Translation switched off | does not end it: nothing is asked meanwhile |
 | A file unreadable, of another form, or naming other engines | read as no agreement, and deleted |
 
+**Accepted from the last review:** the row that closes a chapter holds whatever model a tap for the next chapters is on, so such a chapter waits for Retry there too; the rows of a series deleted from the library stay until the cache drops them; a migration and a restore carry no rows, so what was answered to no use may be asked once more there; forgetting the rows of thousands of chapters queued at once is unmeasured.
+
 ## Device results
 
 On the A22 (benchmark build of `f8854c8c7e`, Qwen3-VL 32B over USB):

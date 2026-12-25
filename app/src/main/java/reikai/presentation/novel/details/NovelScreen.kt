@@ -229,6 +229,8 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                 exportEpub(pictures, run, mode, epubFileName(mode.bookTitle(s.novel.title, translatedWord)), null)
             }
         }
+        val isCheckingExport by viewModel.isCheckingExport.collectAsStateWithLifecycle()
+        if (isCheckingExport) NovelExportCheckDialog(onCancel = viewModel::cancelExportCheck)
         val exportAsk by viewModel.exportAsk.collectAsStateWithLifecycle()
         exportAsk?.let { ask ->
             ExportAskDialog(
