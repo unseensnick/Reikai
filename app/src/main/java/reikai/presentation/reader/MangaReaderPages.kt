@@ -643,7 +643,7 @@ class MangaReaderPages(
         // replan on its way: it waits for Translate like any chapter nobody asked for
         val refused = ended.parts.values.any { it is PartResult.Partial && it.reason in WAITS_FOR_TRANSLATE }
         if (mayPay && current() && refused) unasked.update { it + id }
-        val result = chapterResultOf(ended.parts.values, pages.size)
+        val result = chapterResultOf(ended.parts.values, pages.size, charges = plan.payees != null)
         // Served its kept pages, a run asked nothing: a page short leaves it saying why, never failed
         if (servesKept != null) {
             if (result !is ChapterTranslationResult.Translated && current()) notKept(id, -1)
@@ -660,7 +660,15 @@ class MangaReaderPages(
         val failedUnasked = !mayPay && status is TranslationStatus.Original &&
             status.reason == TranslationStatus.Reason.ENGINE_FAILED && !TranslationPlanning.isFolderUnreadable(status)
         if (status is TranslationStatus.Original && status.reason in SHOWN_FAILED && !failedUnasked && current()) {
-            failures.update { if (id in it) it else it + (id to status) }
+            // Retry pays for a page cut off again, so a later page's fault does not stand in its place
+            val paidCutOff = plan.payees != null && status.error == ErrorCode.CUT_OFF
+            failures.update {
+                when {
+                    id !in it -> it + (id to status)
+                    paidCutOff -> it + (id to failure(ErrorCode.CUT_OFF))
+                    else -> it
+                }
+            }
         }
     }
 

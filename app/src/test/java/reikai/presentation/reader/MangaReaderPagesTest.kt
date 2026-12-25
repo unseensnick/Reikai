@@ -156,7 +156,7 @@ class MangaReaderPagesTest {
         enabled().set(true)
         targetLanguage().set("en")
     }
-    private val chapterKey = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
+    private val chapterKey = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "第1話", "/c")
     private val run = MangaPageTranslator.Plan.Run(
         chapterKey,
         "ja",
@@ -230,6 +230,9 @@ class MangaReaderPagesTest {
         }
     }
     private var failing: ErrorCode? = null
+
+    // Why each page of this index fails, one run after another
+    private var failingAt = emptyMap<Int, ErrorCode>()
 
     // Pages whose kept file the folder cannot read, and pages whose neighbour cannot be read
     private var keptUnreadable = emptySet<Int>()
@@ -306,7 +309,10 @@ class MangaReaderPagesTest {
                 failed(code)
                 return parts.map { PartRead.Failed(code) }
             }
-            return parts.map { PartRead.Ok(it.index) }
+            parts.mapNotNull { failingAt[it.index] }.forEach(failed)
+            return parts.map { part ->
+                failingAt[part.index]?.let { PartRead.Failed(it) } ?: PartRead.Ok(part.index)
+            }
         }
 
         override fun units(read: Int) = emptyList<String>()
@@ -413,7 +419,7 @@ class MangaReaderPagesTest {
     }
 
     private fun chapter(pages: Int, id: Long = 7, unreadable: Int? = null): ReaderChapter =
-        ReaderChapter(Chapter.create().copy(id = id, name = "C")).also { chapter ->
+        ReaderChapter(Chapter.create().copy(id = id, name = "第1話")).also { chapter ->
             val list = (0 until pages).map { index ->
                 val stream = {
                     if (index ==
@@ -1326,7 +1332,7 @@ class MangaReaderPagesTest {
     }
 
     @ParameterizedTest(name = "engine charges {0}, {1} of 2 pages drawn: recorded {2}")
-    @CsvSource("false, 2, EN C", "false, 1, ", "true, 2, null", "true, 1, ")
+    @CsvSource("false, 2, EN 第1話", "false, 1, ", "true, 2, null", "true, 1, ")
     fun `a chapter drawn whole is recorded once, its name read only as far as it was asked`(
         paid: Boolean,
         drawn: Int,
@@ -2031,6 +2037,24 @@ class MangaReaderPagesTest {
         (arrived.isNotEmpty() to (translation.image(chapter.pages!!.single()) != null)) shouldBe (again to true)
         scope.cancel()
     }
+
+    // Retry pays for the page cut off again, so a later page's lost connection does not stand in its place
+    @ParameterizedTest(name = "charging {0}: {1}")
+    @CsvSource("true, CUT_OFF", "false, NETWORK_ERROR")
+    fun `a paid page cut off is why its chapter failed, whatever failed after it`(charges: Boolean, why: ErrorCode) =
+        runTest {
+            val scope = CoroutineScope(coroutineContext + Job())
+            failingAt = mapOf(0 to ErrorCode.CUT_OFF, 1 to ErrorCode.NETWORK_ERROR)
+            val translation = pages(translator(run.copy(payees = chargingPayees.takeIf { charges })), scope)
+            translation.ask(7)
+
+            translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
+            advanceUntilIdle()
+
+            translation.statusOf(7).first() shouldBe
+                TranslationStatus.Original(TranslationStatus.Reason.ENGINE_FAILED, why)
+            scope.cancel()
+        }
 
     private companion object {
         @JvmStatic

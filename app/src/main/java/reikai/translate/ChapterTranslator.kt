@@ -475,10 +475,15 @@ class ChapterTranslator(
         val both = translateOne(spec, TranslationCaller(Consent.KeptOnly) { false }, backup)
         if (both is ChapterTranslationResult.Translated) return both
         val short = filled as? ChapterTranslationResult.Original ?: result
+        // Retry would pay the main engine for the same runaway answer, which the backup's own fault must not hide
+        val paidCutOff = result.error.takeIf {
+            it == TranslationResult.ErrorCode.CUT_OFF && spec.engine.chargesPerUse &&
+                short.error !in TranslationRun.FATAL
+        }
         return ChapterTranslationResult.Original(
             short.reason,
             both.translations,
-            short.error ?: result.error,
+            paidCutOff ?: short.error ?: result.error,
             previous = (both as? ChapterTranslationResult.Original)?.previous.orEmpty(),
         )
     }

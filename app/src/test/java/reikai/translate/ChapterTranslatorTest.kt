@@ -1475,6 +1475,29 @@ class ChapterTranslatorTest {
                 )
         }
 
+    // Retry would pay the main engine for the same runaway answer, which the backup's fault must not hide
+    @ParameterizedTest(name = "main charges {0}, backup fails with {1}: {2}")
+    @CsvSource(
+        "true, NETWORK_ERROR, CUT_OFF",
+        "false, NETWORK_ERROR, NETWORK_ERROR",
+        "true, RATE_LIMITED, RATE_LIMITED",
+    )
+    fun `a paid answer cut off is named over its backup's network fault`(
+        charges: Boolean,
+        backupFails: TranslationResult.ErrorCode,
+        named: TranslationResult.ErrorCode,
+    ) = runTest {
+        engine.chargesPerUse = charges
+        engine.fail = true
+        engine.failure = TranslationResult.ErrorCode.CUT_OFF
+        backupEngine.fail = true
+        backupEngine.failure = backupFails
+
+        val result = translator().translate(withBackup(), agreed())
+
+        result.shouldBeInstanceOf<Original>().error shouldBe named
+    }
+
     companion object {
         @JvmStatic
         fun consents() = listOf(Consent.FREE, Consent.KeptOnly)

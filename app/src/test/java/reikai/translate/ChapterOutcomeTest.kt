@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.engine.TranslationResult.ErrorCode
@@ -20,6 +21,28 @@ class ChapterOutcomeTest {
         outcome: ChapterOutcome,
     ) {
         chapterOutcome(parts, expected = 2, wanted) shouldBe outcome
+    }
+
+    // Retry pays the engine for the same runaway answer, so the network is not named in its place; free, the queue tries again
+    @ParameterizedTest(name = "{0} then {1}, charging {2}: {3}")
+    @CsvSource(
+        "NETWORK_ERROR, CUT_OFF, true, CUT_OFF",
+        "SERVICE_UNAVAILABLE, CUT_OFF, true, CUT_OFF",
+        "BAD_ANSWER, CUT_OFF, true, CUT_OFF",
+        "NETWORK_ERROR, BAD_ANSWER, true, NETWORK_ERROR",
+        "CUT_OFF, RATE_LIMITED, true, RATE_LIMITED",
+        "CUT_OFF, STORAGE_FAILED, true, STORAGE_FAILED",
+        "CUT_OFF, NETWORK_ERROR, false, NETWORK_ERROR",
+    )
+    fun `a paid answer cut off is named over a fault that may pass`(
+        first: ErrorCode,
+        second: ErrorCode,
+        charges: Boolean,
+        named: ErrorCode,
+    ) {
+        val parts = listOf(PartResult.Failed(first), PartResult.Failed(second))
+
+        chapterOutcome(parts, expected = 2, wanted = true, charges) shouldBe ChapterOutcome.Failed(named)
     }
 
     @Test

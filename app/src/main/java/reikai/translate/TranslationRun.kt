@@ -141,10 +141,14 @@ fun ChapterTranslationResult.toPart(): PartResult = when (this) {
 /**
  * What a chapter's [parts] of its [expected] come to, one rule for the queue's outcome and a reader's status: translated
  * when every part is whole, else its original for the first reason in [SHORTFALLS] a part gives, with the error that
- * ranks first ([rank]), of two alike the earlier part's. A part failed outright, or never reached, counts as the engine
- * failing.
+ * ranks first ([rank], by whether any engine of its plan [charges]), of two alike the earlier part's. A part failed
+ * outright, or never reached, counts as the engine failing.
  */
-fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTranslationResult {
+fun chapterResultOf(
+    parts: Collection<PartResult>,
+    expected: Int,
+    charges: Boolean = false,
+): ChapterTranslationResult {
     val answers = buildMap { parts.forEach { putAll(it.answers) } }
     if (parts.size == expected && parts.all { it is PartResult.Whole }) {
         // Every engine that answered a part, once each, as a part answered by a backup names both
@@ -159,7 +163,7 @@ fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTransl
     return ChapterTranslationResult.Original(
         reason,
         answers,
-        parts.mapNotNull { it.error }.minByOrNull { it.rank },
+        parts.mapNotNull { it.error }.minByOrNull { it.rank(charges) },
         previous = buildMap {
             parts.forEach { putAll((it as? PartResult.Partial)?.previous.orEmpty()) }
         } - answers.keys,
@@ -167,14 +171,15 @@ fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTransl
 }
 
 // One nothing could store before any other, as a caller stops paying on it; then what every later part would meet too,
-// so no retry is spent on it; then what the queue tries again on its own, which an answer of no use must not hide
-private val ErrorCode.rank
-    get() = when {
-        this == ErrorCode.STORAGE_FAILED -> 0
-        this in TranslationRun.FATAL -> 1
-        mayPass -> 2
-        else -> 3
-    }
+// so no retry is spent on it; then an answer cut off where an engine charges, which Retry would pay for again; then what
+// the queue tries again on its own, free, which an answer of no use must not hide
+private fun ErrorCode.rank(charges: Boolean) = when {
+    this == ErrorCode.STORAGE_FAILED -> 0
+    this in TranslationRun.FATAL -> 1
+    charges && this == ErrorCode.CUT_OFF -> 2
+    mayPass -> 3
+    else -> 4
+}
 
 // Settings changed and stopped say the chapter runs again; a part left partly blank outranks one the engine failed
 private val SHORTFALLS =
