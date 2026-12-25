@@ -314,15 +314,17 @@ fun TranslationQueueContent(
             title = stringResource(MR.strings.pref_translation_queue),
             navigateUp = onClose,
             actions = {
-                if (state.hasFailed) {
+                // Paused, a Retry starts nothing
+                if (state.hasFailed && !state.paused) {
                     TextButton(onClick = { onRetry(null) }) { Text(stringResource(MR.strings.action_retry)) }
                 }
+                // An empty queue too, or what is queued next would wait with nothing here to resume it by
+                if (state.paused) {
+                    TextButton(onClick = onResume) { Text(stringResource(MR.strings.action_resume)) }
+                } else if (state.series.isNotEmpty()) {
+                    TextButton(onClick = onPause) { Text(stringResource(MR.strings.action_pause)) }
+                }
                 if (state.series.isNotEmpty()) {
-                    if (state.paused) {
-                        TextButton(onClick = onResume) { Text(stringResource(MR.strings.action_resume)) }
-                    } else {
-                        TextButton(onClick = onPause) { Text(stringResource(MR.strings.action_pause)) }
-                    }
                     TextButton(onClick = onClear) { Text(stringResource(MR.strings.action_clear)) }
                 }
             },

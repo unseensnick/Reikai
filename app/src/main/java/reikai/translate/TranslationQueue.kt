@@ -115,6 +115,15 @@ interface TranslationQueueStore {
     suspend fun save(entries: List<QueueEntry>): Boolean
 }
 
+/** What the user is told as a [TranslationQueue.run] ends. */
+sealed interface RunEnd {
+    /** It paused by itself with [left] chapters to translate, an engine having run away or, [isFull], nowhere to keep more. */
+    data class Paused(val left: Int, val isFull: Boolean) : RunEnd
+
+    /** [count] chapters failed during it; [canRetry] unless it is paused, when trying them again starts nothing. */
+    data class Failed(val count: Int, val canRetry: Boolean) : RunEnd
+}
+
 /**
  * The background queue: chapters to translate ahead of reading, which pre-translation on download and the Translate
  * actions fill, and nothing interactive waits on (an opened chapter joins its chapter's job directly). Each chapter is
@@ -167,6 +176,9 @@ class TranslationQueue(
     // Under [lock]: what the last [clear] took off, in its order, as [undoClear] puts it back. A chapter then being
     // translated is kept here as its run leaves it, so one that finished meanwhile is not queued to be paid for again
     private var cleared = emptyMap<ChapterKey, QueueEntry>()
+
+    // Under [lock]: whether that [clear] ended a runaway's pause, which its Undo puts back
+    private var clearedRunaway = false
     private var unsaved: List<QueueEntry>? = null
     private var saver: Job? = null
 
@@ -233,8 +245,17 @@ class TranslationQueue(
             if (undoable.state is QueueState.Failed) cleared - chapter else cleared + (chapter to undoable.untapped())
     }
 
-    /** How many chapters failed during the last [run], however many were already failed when it began. */
-    suspend fun failedInLastRun(): Int = lock.withLock { newFailures.size }
+    /** How the last [run] ended for the user, however many chapters were already failed when it began; null for well. */
+    suspend fun lastRunEnd(): RunEnd? = lock.withLock {
+        val all = entries.value
+        val full = newFailures.any { (all[it]?.state as? QueueState.Failed)?.code == ErrorCode.STORAGE_FAILED }
+        when {
+            pausedFlag.value && (runawayFlag.value || full) ->
+                RunEnd.Paused(all.values.count { it.isQueued }, isFull = !runawayFlag.value)
+            newFailures.isEmpty() -> null
+            else -> RunEnd.Failed(newFailures.size, canRetry = !pausedFlag.value)
+        }
+    }
 
     /**
      * The saved queue, read and shown, for a screen that opens before anything has touched the queue; a job starts for
@@ -303,6 +324,7 @@ class TranslationQueue(
         val taken = all.filterValues { !it.isStopping }
         // A second tap, with nothing left to take off, leaves the first one's Undo standing
         if (taken.isNotEmpty()) {
+            clearedRunaway = pausedFlag.value && runawayFlag.value
             cleared = taken.mapValues { (_, entry) ->
                 if (entry.state is QueueState.Running) entry.copy(state = QueueState.Queued) else entry
             }
@@ -322,6 +344,7 @@ class TranslationQueue(
     /**
      * Puts back what the last [clear] took off, ahead of anything queued since, each as it was: its place, its failure
      * or hold, and what its tap agreed to pay. One still stopping carries on, and one queued again since stays as it is.
+     * A queue an engine ran away on is paused for it again, as nobody resumed it.
      */
     suspend fun undoClear() = change { all ->
         val since = all.toMap()
@@ -333,6 +356,11 @@ class TranslationQueue(
         }
         since.forEach { (key, entry) -> if (key !in cleared) all[key] = entry }
         cleared = emptyMap()
+        if (clearedRunaway) {
+            clearedRunaway = false
+            runawayFlag.value = true
+            pausedFlag.value = true
+        }
     }
 
     /**
@@ -362,11 +390,15 @@ class TranslationQueue(
     }
 
     suspend fun resume() {
+        endPause()
+        change { }
+    }
+
+    private fun endPause() {
         cutOffs.clear()
         ending = null
         runawayFlag.value = false
         pausedFlag.value = false
-        change { }
     }
 
     /**
@@ -617,6 +649,9 @@ class TranslationQueue(
         load()
         val all = LinkedHashMap(entries.value)
         block(all).also {
+            // An engine's runaway pauses the chapters left, so with none it is over; the user's own pause stands
+            val isEmpty = loaded && all.values.none { !it.isStopping }
+            if (isEmpty && pausedFlag.value && runawayFlag.value) endPause()
             val before = saved(entries.value.values)
             entries.value = all
             // The chapter in progress stays in the saved queue, so a run the system kills resumes it

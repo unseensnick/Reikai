@@ -1526,7 +1526,7 @@ class TranslationQueueTest {
 
         queue.run()
 
-        queue.failedInLastRun() shouldBe 1
+        queue.lastRunEnd() shouldBe RunEnd.Failed(1, canRetry = true)
     }
 
     @Test
@@ -1916,7 +1916,7 @@ class TranslationQueueTest {
         queue.run()
 
         queue.failed.value.size shouldBe listed
-        queue.failedInLastRun() shouldBe listed
+        queue.lastRunEnd() shouldBe RunEnd.Failed(1, canRetry = true).takeIf { listed == 1 }
         queue.queued.value shouldBe emptyList()
     }
 
@@ -1929,7 +1929,104 @@ class TranslationQueueTest {
 
         queue.finished(ChapterKey(StoredType.NOVELS, 10))
 
-        queue.failedInLastRun() shouldBe 1
+        queue.lastRunEnd() shouldBe RunEnd.Failed(1, canRetry = true)
+    }
+
+    // A Retry on a paused queue starts nothing, so its end says why it paused and offers none
+    @ParameterizedTest(name = "{0}: {1} left, told {2}")
+    @CsvSource(
+        "MANGA, 0, ran away",
+        "NOVELS, 0, ran away",
+        "MANGA, 1, ran away",
+        "NOVELS, 1, ran away",
+        "MANGA, 0, full",
+        "NOVELS, 0, full",
+        "NOVELS, 1, full",
+    )
+    fun `a run that paused by itself ends saying why, with nothing left to translate too`(
+        type: StoredType,
+        left: Int,
+        why: String,
+    ) = runTest {
+        if (why == "full") {
+            engine.charges = true
+            engine.fail = true
+            engine.failure = TranslationResult.ErrorCode.STORAGE_FAILED
+            specs.pages = { ChapterOutcome.Failed(TranslationResult.ErrorCode.STORAGE_FAILED) }
+        } else {
+            answering(true, true)
+        }
+        val queue = queue()
+        val taken = if (why == "full") 1 else 2
+        queue.tapOn(type, *(1L..taken + left).toList().toLongArray())
+
+        queue.run()
+
+        queue.lastRunEnd() shouldBe RunEnd.Paused(left, isFull = why == "full")
+    }
+
+    @Test
+    fun `a run the user paused after a failure offers no Retry`() = runTest {
+        val queue = queue()
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
+        specs.pages = {
+            queue.pause()
+            ChapterOutcome.Failed(TranslationResult.ErrorCode.BAD_ANSWER)
+        }
+
+        queue.run()
+
+        queue.lastRunEnd() shouldBe RunEnd.Failed(1, canRetry = false)
+    }
+
+    // Nothing is left for the runaway to pay for, and no row would be left to resume it by
+    @ParameterizedTest(name = "{0}, paused by the user {1}: still paused {2}")
+    @CsvSource(
+        "cleared, false, false",
+        "each removed, false, false",
+        "each finished, false, false",
+        "one removed, false, true",
+        "cleared and undone, false, true",
+        "cleared, true, true",
+        "each removed, true, true",
+    )
+    fun `a queue emptied is no longer paused by the engine that ran away`(
+        emptied: String,
+        byUser: Boolean,
+        stillPaused: Boolean,
+    ) = runTest {
+        if (!byUser) answering(true, true)
+        val queue = queue()
+        queue.tapOn(StoredType.MANGA, 10, 11)
+        if (byUser) queue.pause() else queue.run()
+        val both = listOf(10L, 11L).map { ChapterKey(StoredType.MANGA, it) }
+
+        when (emptied) {
+            "each removed" -> both.forEach { queue.dequeue(listOf(it)) }
+            "each finished" -> both.forEach { queue.finished(it) }
+            "one removed" -> queue.dequeue(both.take(1))
+            else -> queue.clear()
+        }
+        if ("undone" in emptied) queue.undoClear()
+
+        paused.value shouldBe stillPaused
+        queue.stoppedRunaway.first() shouldBe (stillPaused && !byUser)
+    }
+
+    // The runaway's count is over with its pause, or the first cut-off of what is queued next would pause it again
+    @Test
+    fun `a queue emptied after a runaway counts cut-offs from none`() = runTest {
+        answering(true, true, true)
+        val queue = queue()
+        queue.tapOn(StoredType.MANGA, 10, 11)
+        queue.run()
+        queue.clear()
+
+        queue.tapOn(StoredType.MANGA, 12)
+        queue.run()
+
+        engine.requests.size shouldBe 3
+        paused.value shouldBe false
     }
 
     companion object {

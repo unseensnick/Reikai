@@ -56,6 +56,37 @@ class TranslationQueueSectionTest {
         coVerify { queue.retry(null) }
     }
 
+    // A Retry starts nothing while paused, and with no Resume the queue would stay so
+    @Test
+    fun `a paused queue offers Resume with nothing left to translate too`() {
+        val failures = MutableStateFlow(
+            listOf(QueueEntry(1, seriesId = 1, chapterId = 11, sourceOrder = 0, state = QueueState.Failed.of(null))),
+        )
+        val queue = mockk<TranslationQueue>(relaxed = true) {
+            every { queued } returns MutableStateFlow(emptyList())
+            every { failed } returns failures
+            every { paused } returns MutableStateFlow(true)
+            every { notSaved } returns MutableStateFlow(false)
+            every { stoppedRunaway } returns MutableStateFlow(false)
+        }
+        val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
+        val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
+        compose.setContent {
+            ComposeTestHost(viewModels = mapOf(TranslationQueueModel::class to { model })) {
+                TranslationQueueSection(SnackbarHostState())
+            }
+        }
+        compose.onNodeWithText("Retry").assertDoesNotExist()
+        compose.onNodeWithText("Resume").assertExists()
+
+        failures.value = emptyList()
+        compose.onNodeWithText("Paused").assertExists()
+        compose.onNodeWithText("Clear").assertDoesNotExist()
+        compose.onNodeWithText("Resume").performClick()
+
+        coVerify { queue.resume() }
+    }
+
     @Test
     fun `a queue with chapters on hold says how many, so it does not read as only translating`() {
         val queue = mockk<TranslationQueue>(relaxed = true) {

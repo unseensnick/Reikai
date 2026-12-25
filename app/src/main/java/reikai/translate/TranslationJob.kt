@@ -20,7 +20,6 @@ import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mihon.app.di.AppGraph
@@ -28,6 +27,8 @@ import mihon.core.metro.metroGraph
 import reikai.data.notification.mainActivityPendingIntent
 import reikai.data.task.AppTask
 import reikai.data.work.stoppedAtTimeLimit
+import reikai.presentation.translate.engineErrorResource
+import reikai.translate.engine.TranslationResult.ErrorCode
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
@@ -65,13 +66,7 @@ class TranslationJob(private val context: Context, params: WorkerParameters) : C
                     counted.cancel()
                 }
                 // Asked once a run ends, never retried unasked on an engine that charges
-                val failedNow = queue.failedInLastRun()
-                val left = queue.queued.value.size
-                if (left > 0 && queue.stoppedRunaway.first()) {
-                    context.notify(Notifications.ID_TRANSLATION_FAILED, ranAway(left))
-                } else if (failedNow > 0) {
-                    context.notify(Notifications.ID_TRANSLATION_FAILED, failed(failedNow))
-                }
+                queue.lastRunEnd()?.let { context.notify(Notifications.ID_TRANSLATION_FAILED, ended(it)) }
             }
         } finally {
             updates.cancel()
@@ -81,31 +76,44 @@ class TranslationJob(private val context: Context, params: WorkerParameters) : C
         Result.success()
     }
 
-    private fun failed(count: Int) =
-        ended(context.pluralStringResource(MR.plurals.translation_queue_failed, count, count)) {
-            addAction(
-                0,
-                context.stringResource(MR.strings.action_retry),
-                NotificationReceiver.retryTranslationsPendingBroadcast(context),
-            )
+    private fun ended(end: RunEnd) = context.notificationBuilder(Notifications.CHANNEL_COMMON) {
+        setSmallIcon(android.R.drawable.stat_notify_error)
+        setAutoCancel(true)
+        setContentIntent(mainActivityPendingIntent(context, Constants.SHORTCUT_TRANSLATION_QUEUE))
+        when (end) {
+            is RunEnd.Failed -> {
+                val count = end.count
+                setContentTitle(context.pluralStringResource(MR.plurals.translation_queue_failed, count, count))
+                if (end.canRetry) {
+                    addAction(
+                        0,
+                        context.stringResource(MR.strings.action_retry),
+                        NotificationReceiver.retryTranslationsPendingBroadcast(context),
+                    )
+                }
+            }
+            // No Retry: the queue stays paused through one, and is resumed where its chapters are listed
+            is RunEnd.Paused -> {
+                val why = context.whyPaused(end)
+                setContentTitle(context.pausedTitle(end.left))
+                setContentText(why)
+                setStyle(NotificationCompat.BigTextStyle().bigText(why))
+            }
         }
+    }.build()
 
-    // No Retry: the queue stays paused through one, and is resumed where its chapters are listed
-    private fun ranAway(left: Int) =
-        ended(context.pluralStringResource(MR.plurals.translation_queue_paused, left, left)) {
-            val why = context.stringResource(MR.strings.translation_queue_ran_away)
-            setContentText(why)
-            setStyle(NotificationCompat.BigTextStyle().bigText(why))
-        }
+    private fun Context.pausedTitle(left: Int) = if (left > 0) {
+        pluralStringResource(MR.plurals.translation_queue_paused, left, left)
+    } else {
+        stringResource(MR.strings.paused)
+    }
 
-    private fun ended(title: String, more: NotificationCompat.Builder.() -> Unit) =
-        context.notificationBuilder(Notifications.CHANNEL_COMMON) {
-            setContentTitle(title)
-            setSmallIcon(android.R.drawable.stat_notify_error)
-            setAutoCancel(true)
-            setContentIntent(mainActivityPendingIntent(context, Constants.SHORTCUT_TRANSLATION_QUEUE))
-            more()
-        }.build()
+    private fun Context.whyPaused(end: RunEnd.Paused) = if (end.isFull) {
+        val storage = stringResource(engineErrorResource(ErrorCode.STORAGE_FAILED))
+        stringResource(MR.strings.translation_queue_failed_because, storage)
+    } else {
+        stringResource(MR.strings.translation_queue_ran_away)
+    }
 
     private fun progress(left: Int) = context.notificationBuilder(Notifications.CHANNEL_COMMON) {
         setContentTitle(context.stringResource(MR.strings.translation_queue_running))
