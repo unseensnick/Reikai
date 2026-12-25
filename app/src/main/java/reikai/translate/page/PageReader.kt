@@ -13,8 +13,6 @@ import reikai.translate.TargetScripts
 import reikai.translate.engine.AiContract
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.LearnedName
-import reikai.translate.engine.TranslationFailure
-import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.engine.stringOrNull
 import reikai.translate.page.ReadingVote.bare
 import reikai.translate.page.ReadingVote.originals
@@ -176,18 +174,19 @@ class PageReader(
     private fun unanswered(region: PageRegion) =
         RegionAnswer.judge(region.original, region.lettering, to) == RegionAnswer.UNANSWERED
 
-    private fun unreadable() = TranslationFailure("A page read could not be read twice", ErrorCode.BAD_ANSWER)
+    // A model sampling its answer can garble one; asked again, it usually answers whole. One [read] makes nothing of is
+    // not kept, so Retry asks afresh rather than replaying it
+    private suspend fun <T : Any> readTwice(sent: EncodedImage, prompt: String, read: (String) -> T?): T =
+        engine.readAboutImage(sent.jpeg, prompt, read)
+            ?: engine.readAboutImage(sent.jpeg, prompt, read)
+            ?: throw engine.whyUnanswered(sent.jpeg, prompt)
 
     /** [page]'s regions, the page in [from] (the series' language, Japanese when unknown). */
     suspend fun read(page: PageImage, mode: PageMode, from: String, targetLanguage: String): List<PageRegion> {
         if (mode == PageMode.RAW) return readNumbered(page, from, targetLanguage)
         val sent = page.whole(WHOLE_SIDE, WHOLE_PIXELS)
         val regionsOf = { reply: String -> AiContract.answerObjectOrNull(reply, regionList)?.let(::regionsIn) }
-        // A model sampling its answer can garble one; asked again, it usually answers whole. A garbled answer is not
-        // kept, so Retry asks afresh rather than replaying it
-        val answer = engine.readAboutImage(sent.jpeg, wholePrompt(sent), regionsOf)
-            ?: engine.readAboutImage(sent.jpeg, wholePrompt(sent), regionsOf)
-            ?: throw unreadable()
+        val answer = readTwice(sent, wholePrompt(sent), regionsOf)
         val lines = textLines.of(page)
         val read = answer.mapNotNull { (it as? JsonObject)?.region(sent) }
         // Before anything is asked about them, so an invented region costs no further request
@@ -213,12 +212,7 @@ class PageReader(
         } else {
             page.numbered(blocks.map { it.box }, NUMBERED_SIDE, NUMBERED_PIXELS)
         }
-        val prompt = numberedPrompt(target, sent)
-        // A model sampling its answer can garble one; asked again, it usually answers whole. One unread is not kept, so
-        // Retry asks twice afresh rather than replaying it
-        val answer = engine.readAboutImage(sent.jpeg, prompt, ::numberedAnswer)
-            ?: engine.readAboutImage(sent.jpeg, prompt, ::numberedAnswer)
-            ?: throw unreadable()
+        val answer = readTwice(sent, numberedPrompt(target, sent), ::numberedAnswer)
         learn?.let { learned ->
             val texts = ((answer["boxes"] as JsonArray) + (answer["outside"] as? JsonArray).orEmpty())
                 .mapNotNull { (it as? JsonObject)?.text("text")?.takeIf(String::isNotBlank) }

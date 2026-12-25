@@ -73,6 +73,8 @@ class PageReaderTest {
             if (!prompt.startsWith("This manga page has numbered")) keepsGarbled += read("{") != null
             return read(inner.askAboutImage(jpeg, prompt))
         }
+
+        override fun whyUnanswered(jpeg: ByteArray, prompt: String) = inner.questions().whyUnanswered(jpeg, prompt)
     }
 
     /** Answers every question with [answer], keeping each prompt it was asked. */
@@ -1936,6 +1938,52 @@ class PageReaderTest {
 
         shouldThrow<TranslationFailure> { read(engine, mode, blocks = BLOCKS.take(1)) }
             .code shouldBe ErrorCode.BAD_ANSWER
+    }
+
+    // The last try is the one the page ended on
+    @ParameterizedTest(name = "{0}, charging {1}: {2} then {3} is {4}, asked {5}")
+    @CsvSource(
+        "RAW, false, !CUT_OFF, !CUT_OFF, CUT_OFF, 2",
+        "OVERLAID, false, !CUT_OFF, !CUT_OFF, CUT_OFF, 2",
+        "RAW, false, garbled, !CUT_OFF, CUT_OFF, 2",
+        "RAW, false, !CUT_OFF, garbled, BAD_ANSWER, 2",
+        "RAW, true, !CUT_OFF, unasked, CUT_OFF, 1",
+        "OVERLAID, true, !CUT_OFF, unasked, CUT_OFF, 1",
+        "RAW, true, garbled, unasked, BAD_ANSWER, 1",
+    )
+    fun `a page read that comes to nothing fails as its last try did`(
+        mode: PageMode,
+        charging: Boolean,
+        first: String,
+        second: String,
+        code: ErrorCode,
+        times: Int,
+    ) = runTest {
+        val left = ArrayDeque(listOf(first, second))
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.XY_1000
+
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+                val reply = left.removeFirst()
+                if (reply.startsWith("!")) throw TranslationFailure(reply, ErrorCode.valueOf(reply.drop(1)))
+                return reply
+            }
+        }
+        val storage = TranslationStorage(MemoryTranslationCache(), mockk(relaxed = true), NoPendingCarries)
+        val answers = ImageAnswers(
+            storage.session(),
+            IMAGE_CHAPTER,
+            "es",
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            { true },
+        ) { !charging }
+        val gated = GatedImages(engine, SpendGate({ true }) { true }, answers)
+
+        shouldThrow<TranslationFailure> { read(gated, mode, blocks = BLOCKS.take(1)) }.code shouldBe code
+        (2 - left.size) shouldBe times
     }
 
     // An engine answering in pixels answers in the image it scaled to, so the page goes no larger than that

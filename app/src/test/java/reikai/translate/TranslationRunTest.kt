@@ -138,6 +138,8 @@ class TranslationRunTest {
         private val held: (String) -> Boolean = { true },
         // Parts whose apply fails, as a page the folder cannot keep
         private val applyFailures: Map<String, ErrorCode> = emptyMap(),
+        // Whether those are its text's, as a page's shorter lines are, or its images'
+        private val ofText: Boolean = true,
         // What ends the run after a part's read, as an answer nothing could store
         private val ends: Map<String, ErrorCode> = emptyMap(),
         // A part's own language, as a manga page read on no one language shows by its script
@@ -206,7 +208,7 @@ class TranslationRunTest {
             applied += parts.map { it.part }
             stored += parts.filter { it.result is PartResult.Whole }.map { it.part }
             return parts.map { answered ->
-                applyFailures[answered.part]?.let { PartResult.Failed(it) }
+                applyFailures[answered.part]?.let { PartResult.Failed(it, ofText) }
                     ?: answered.result
             }
         }
@@ -1018,6 +1020,29 @@ class TranslationRunTest {
         result.parts.getValue("c") shouldBe PartResult.Failed(ErrorCode.CUT_OFF)
     }
 
+    // Stopped for its text by another chapter under the same tap, as an export's, the engine still reads images
+    @ParameterizedTest(name = "cut off as it was read {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a question about a page's images cut off ends that page alone though the engine is stopped for its text`(
+        read: Boolean,
+    ) = runTest {
+        engine.chargesPerUse = true
+        val tap = Tap().also { tap -> repeat(2) { tap.cutOff(engine) } }
+        val failure = mapOf("a" to ErrorCode.CUT_OFF)
+        val subject = Subject(
+            listOf("a", "b", "c"),
+            failures = if (read) failure else emptyMap(),
+            applyFailures = if (read) emptyMap() else failure,
+            ofText = false,
+            lines = listOf("a", "b", "c").associateWith { emptyList() },
+        )
+
+        val result = runs().run(subject, tapped(tap))
+
+        subject.reads shouldBe listOf(listOf("a"), listOf("b"), listOf("c"))
+        result.parts.mapValues { it.value.error } shouldBe mapOf("a" to ErrorCode.CUT_OFF, "b" to null, "c" to null)
+    }
+
     // The first run is held drawing, so its count still stands as the second begins
     @ParameterizedTest(name = "another tap {0}: asked again {1}")
     @CsvSource("true, true", "false, false")
@@ -1114,7 +1139,7 @@ class TranslationRunTest {
         runCurrent()
         drawing.complete(Unit)
 
-        first.await().parts.getValue("b") shouldBe PartResult.Failed(ErrorCode.CUT_OFF)
+        first.await().parts.getValue("b") shouldBe PartResult.Failed(ErrorCode.CUT_OFF, ofText = true)
         (second.await().parts.getValue("b") is PartResult.Whole) shouldBe true
         engine.requests.map { it.first() } shouldBe listOf("a-1", "one", "two", "three")
     }

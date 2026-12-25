@@ -146,7 +146,7 @@ Work list, one group a commit, in this order:
   - [ ] **A gasp answered in words before can show as its punctuation.** On an unfinished manga page, an answer in words that an earlier single-bubble read gave a gasp is no longer looked up, since `PageReader` asks nothing for such a bubble; it stays stored, but what was paid for is hidden. Traced, not run. Look for a kept answer first (`Consent.KeptOnly` asks no engine), and read the marks as punctuation only where there is none.
   - On the A22, build of `ea5e0e9c2b`: chapter 248, left unfinished by its gasp, opens as translated whole with no request; the EPUB export's options wrap; its ask reads "Export 2 translated chapters?", charged only for text with no saved translation, and Cancel sent nothing; Translate again's ask keeps its own words.
   - On the same build, Test Pages KO translated again with its first answer cut off, "Charges per use" on: page 2 finished, the queue listed the chapter as failed, opening it sent nothing and offered Translate, and that tap sent 3 requests, all for page 1. The failed row then went, and two older rows of other chapters stayed.
-  - [ ] **A cut-off page read is called unreadable.** The same check's row read "the engine's answer couldn't be read", not "cut off at its length limit": `ImageAnswers.of` turns a `CUT_OFF` failure into null like any unreadable answer, and `PageReader.unreadable` (thrown by `read` and `readNumbered`) and the repeat of a question answered in this run say `BAD_ANSWER`. So the rank that names a paid cut-off first never sees one from a page read. Keep the code the question failed with and throw that. A wrong reason only; what is asked and charged is right.
+  - [x] **A cut-off page read is called unreadable.** The same check's row read "the engine's answer couldn't be read", not "cut off at its length limit": `ImageAnswers.of` turns a `CUT_OFF` failure into null like any unreadable answer, and `PageReader.unreadable` (thrown by `read` and `readNumbered`) and the repeat of a question answered in this run say `BAD_ANSWER`. So the rank that names a paid cut-off first never sees one from a page read. Keep the code the question failed with and throw that. A wrong reason only; what is asked and charged is right.
   - [x] **A failed queue row outlives the chapter it is about.** A chapter that failed in the queue and is then finished by Retry in the reader stays listed as "Couldn't translate", counted in Settings too; only the queue clears it (`TranslationQueue`, `QueueState.Failed`). Its own Retry sends 0 requests and removes it. Drop a failed entry once its chapter is recorded whole, for both types.
   - [x] **The EPUB export dialog squeezes "Original and translated"** into a chip four lines tall with its words broken, since the three chips share one `Row` (`NovelExportDialog.kt`); the row should wrap (`FlowRow`), as should the chapters row for longer languages.
   - [x] **A chapter a runaway paid engine stopped is blamed on the network** (from an earlier review, confirmed in the code). `chapterResultOf` ranks a network fault above a cut-off answer, `ChapterTranslator.translate` lets a backup's fault replace the main engine's, and the manga reader keeps the last page's failure (`MangaReaderPages`, `failures`), so Retry may pay for runaway answers again with no word of why. Design below.
@@ -154,6 +154,29 @@ Work list, one group a commit, in this order:
   - [x] **`TranslationRun`: `order.associateWith(results::getValue)` throws if a part has no result** (same review). Does not hold: a part enters `order` before it is either settled as kept or sent on, every part sent on is answered or named `Failed` by the end of the run, `work` gives one result per read, and all three real `read`s give one per part (`recorded.map` in `MangaPageTranslator.read`, `List(count)` in `PagePipeline`, `NovelSubject`'s one part); a failure anywhere ends the run by its own exception before the line is reached. Left as it is.
   - [x] **The export's ask names a charge for chapters that cost nothing.** With both chapters kept whole it asked "Translate 2 chapters?" and named the charge, then sent nothing: `NovelDetailsViewModel.exportEpub` counts every chapter on the device. The ask has to stay, since a finished mark does not make a chapter free: answers are kept by engine, model and prompt, so after a change its lines are asked again, and knowing which needs every chapter's plan. Fix the wording instead: ask about exporting that many chapters translated, and say that only text with no translation kept is charged. The same line fits the Translate verbs' ask for a selection that holds finished chapters; Translate again keeps its own, as it pays for all of it. Check the manga export for the same ask.
   - [x] **The Lettering font row reads "null" when the font's file is gone.** `SettingsTranslationScreen.fontItems`: the stored value is in no entry, and `ListPreference`'s default subtitle formats the null. Name the font that is drawn instead (the bundled one, `NovelFontManager.isGone`); Drawn text font has the same default, Caption font shows a fixed summary.
+
+  **Design for why a page read failed, and a gasp's kept words.**
+
+  *Why.* `ImageAnswers` keeps, with each question's last answer of the run, the failure it came to (`Came`), and gives it back: thrown where an engine that charges is asked the same again, read by the page reader and the led reader (`ImageQuestions.whyUnanswered`) where both tries of a free engine came to nothing. The last try's failure is the one named, as the page ended on it. `ImageAnswers.of` still answers null for an unreadable reply, so nothing else is asked, dropped or kept.
+
+  | Tries of one question | Named before | Named now |
+  |---|---|---|
+  | Charging: cut off (asked once) | unreadable | cut off |
+  | Charging: garbled, or malformed | unreadable | unreadable |
+  | Charging: declined, asked again by another batch | unreadable | declined |
+  | Charging: network or limit, asked again by another batch | unreadable | unreadable: named as itself, `SecondReadings` would end the page's other questions on it |
+  | Free: cut off twice | unreadable | cut off |
+  | Free: garbled, then cut off | unreadable | cut off |
+  | Free: cut off, then garbled | unreadable | unreadable |
+
+  | Where the code is read | Effect of cut off for unreadable |
+  |---|---|
+  | `chapterResultOf`, a plan that charges | named before a network fault; the queue tries neither again on its own |
+  | the same, a free plan | ranks with unreadable, below a network fault, so the free retry stands |
+  | `TranslationRun.fatalOf`, the text engine already stopped under the tap | would end the run at that page, so it counts a text answer's cut-off alone (`PartResult.Failed.ofText`) |
+  | `SecondReadings` | neither ends a page's questions; a first cut-off there still leaves the page partly blank, as before |
+
+  *Words.* A bubble of marks the page's read left unanswered is looked up under the question `PageReader.reread` would ask (`keptAboutImage`), and takes an accepted answer; with none it keeps its marks, lettered as their punctuation. Over the art it is asked as before.
 
   **Design for the wave of marks, failed rows, the export dialog, the cut-off and chapter names.**
 

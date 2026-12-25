@@ -477,7 +477,7 @@ class MangaPageTranslator(
         parts: List<MangaPart>,
         session: TranslationStorage.Session,
         gate: SpendGate,
-        asked: MutableMap<String, String?> = mutableMapOf(),
+        asked: MutableMap<String, ImageAnswers.Came> = mutableMapOf(),
         failed: (ErrorCode?) -> Unit,
     ): List<PartRead<PageRead>> = withIOContext {
         // Due from the start, so a draw beginning beside it, as the group before this one is drawn, lets it ask first
@@ -528,7 +528,7 @@ class MangaPageTranslator(
         session: TranslationStorage.Session,
         gate: SpendGate,
         due: PhoneLock.Due,
-        asked: MutableMap<String, String?>,
+        asked: MutableMap<String, ImageAnswers.Came>,
         failed: (ErrorCode?) -> Unit,
     ): List<PartRead<PageRead>> {
         val seams = parts.flatMap { part -> part.seams.map { part to it } }.distinctBy { (_, seam) -> seam.record }
@@ -626,7 +626,7 @@ class MangaPageTranslator(
         session: TranslationStorage.Session,
         gate: SpendGate,
         due: PhoneLock.Due,
-        asked: MutableMap<String, String?>,
+        asked: MutableMap<String, ImageAnswers.Came>,
         failed: (ErrorCode?) -> Unit,
     ): List<PartRead<PageRead>> {
         val batch = parts.map { it.index }.toSet()
@@ -999,7 +999,7 @@ class MangaPageTranslator(
         session: TranslationStorage.Session,
         gate: SpendGate,
         due: PhoneLock.Due,
-        asked: MutableMap<String, String?>,
+        asked: MutableMap<String, ImageAnswers.Came>,
         failed: (ErrorCode?) -> Unit,
         asks: (Int, Detection) -> Boolean = { _, _ -> true },
         needs: (Int) -> List<Int> = { emptyList() },
@@ -1242,7 +1242,7 @@ class MangaPageTranslator(
                     val left = shorter?.missing?.filterKeys { it in lines }?.takeIf { it.isNotEmpty() } ?: return null
                     val why = left.values.firstNotNullOfOrNull { it }
                     return {
-                        why?.let { PartResult.Failed(failure(it, failed)) } ?: PartResult.Partial(
+                        why?.let { PartResult.Failed(failure(it, failed), ofText = true) } ?: PartResult.Partial(
                             pages[i].result.answers,
                             ChapterTranslationResult.Reason.NOT_ASKED,
                         )

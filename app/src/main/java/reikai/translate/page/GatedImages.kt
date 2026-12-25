@@ -32,6 +32,9 @@ interface ImageQuestions {
 
     /** [readAboutImage] from an answer kept before alone, null where there is none: nothing is asked. */
     suspend fun <T : Any> keptAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? = null
+
+    /** Why [readAboutImage] last gave null for the question: as its engine failed it, else as an answer unreadable. */
+    fun whyUnanswered(jpeg: ByteArray, prompt: String): TranslationFailure
 }
 
 /**
@@ -83,4 +86,6 @@ internal class GatedImages(
 
     override suspend fun <T : Any> keptAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?) =
         answers.kept(jpeg, prompt, read)
+
+    override fun whyUnanswered(jpeg: ByteArray, prompt: String) = answers.whyUnanswered(jpeg, prompt)
 }

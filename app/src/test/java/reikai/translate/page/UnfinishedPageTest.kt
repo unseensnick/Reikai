@@ -518,6 +518,17 @@ class UnfinishedPageTest {
         asked shouldBe emptyList()
     }
 
+    @Test
+    fun `a page whose read is cut off fails as cut off, asked once under its tap`() = runTest {
+        pageAnswer = "!CUT_OFF"
+        val tap = Tap()
+
+        run(tap = tap) shouldBe PartResult.Failed(ErrorCode.CUT_OFF)
+        asked shouldBe listOf("page")
+        run(tap = tap) shouldBe PartResult.Failed(ErrorCode.CUT_OFF)
+        asked shouldBe emptyList()
+    }
+
     private val blankLeft = PartResult.Partial(emptyMap(), Reason.INCOMPLETE)
 
     @Test
@@ -912,7 +923,7 @@ class UnfinishedPageTest {
         val shortens = shorten
         shorten = answer
 
-        run() shouldBe PartResult.Failed(code)
+        run() shouldBe PartResult.Failed(code, ofText = true)
         assertSoftly {
             failures shouldBe listOf(code)
             asked shouldBe listOf("page", LONG)
@@ -1021,7 +1032,7 @@ class UnfinishedPageTest {
                 QueuePlan.Run(setOf(EngineRole.TEXT)) { caller ->
                     val parts = List(pages) { MangaPart(it, "k$it", "r$it", WIDTH, HEIGHT) { imageOf(it) } }
                     val run = translator.subject(plan, parts.asFlow(), pages, SourceHold {}, { _, _ -> }, {})
-                    chapterOutcome(runs.run(run, caller).parts.values, pages, caller.wanted())
+                    chapterOutcome(runs.run(run, caller).parts.values, pages, caller.wanted(), charges)
                 }
             }
         }
@@ -1080,6 +1091,34 @@ class UnfinishedPageTest {
             val left = listOf(QueueState.Failed.of(ErrorCode.NETWORK_ERROR))
             garbledBesideNoNetwork(garbledFirst = true, asks = 2, left)
         }
+
+    // Its Retry pays for the runaway answer again, which the fault beside it must not hide
+    @Test
+    fun `a page cut off beside one the network failed is paid for once, its chapter failed as cut off`() = runTest {
+        online = true
+        pageAnswers += listOf("!NETWORK_ERROR", "!CUT_OFF")
+        val queue = queueOf(2)
+        val _ = queue.enqueue(chapter.series, listOf(chapter.chapterId to 1L), tap = true, agreed = payees)
+
+        repeat(2) { queue.run() }
+
+        queue.failed.value.map { it.state } shouldBe listOf(QueueState.Failed.of(ErrorCode.CUT_OFF))
+        asked.count { it == "page" } shouldBe 2
+    }
+
+    @Test
+    fun `a page cut off beside one the network failed leaves a free engine's chapter its one more try`() = runTest {
+        online = true
+        charges = false
+        pageAnswers += listOf("!CUT_OFF", "!CUT_OFF", "!NETWORK_ERROR")
+        val queue = queueOf(2)
+        val _ = queue.enqueue(chapter.series, listOf(chapter.chapterId to 1L), tap = true)
+
+        repeat(2) { queue.run() }
+
+        queue.failed.value shouldBe emptyList()
+        asked.count { it == "page" } shouldBe 5
+    }
 
     // A page left for the engine being stopped is no page waiting for a tap: queued again, it would be paid for again
     // under the tap that paid for it
@@ -1153,7 +1192,7 @@ class UnfinishedPageTest {
         answersCramped(LONG)
         shorten = failing(ErrorCode.NETWORK_ERROR)
 
-        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR, ofText = true)
 
         assertSoftly {
             shownUnfinished shouldBe listOf(whole)

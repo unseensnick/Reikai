@@ -126,7 +126,7 @@ internal class MangaSubject(
 ) : TranslationSubject<MangaPart, PageRead> {
 
     // What this run asked about its pages' images, in whichever batch ([ImageAnswers])
-    private val asked = mutableMapOf<String, String?>()
+    private val asked = mutableMapOf<String, ImageAnswers.Came>()
 
     // The pages drawn that the folder could not take, for a run that joined them
     private val unkept = ConcurrentHashMap<String, ByteArray>()

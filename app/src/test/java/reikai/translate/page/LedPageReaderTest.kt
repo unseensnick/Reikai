@@ -159,7 +159,7 @@ class LedPageReaderTest {
             val retry = read()
 
             first.regions.map { it.original to it.unread } shouldBe listOf("お前" to false, "" to true)
-            first.refused?.code shouldBe TranslationResult.ErrorCode.BAD_ANSWER
+            first.refused?.code shouldBe TranslationResult.ErrorCode.CUT_OFF
             retry.regions.map { it.original to it.unread } shouldBe listOf("お前" to false, "だれ" to false)
             engine.asked shouldBe 4
         }

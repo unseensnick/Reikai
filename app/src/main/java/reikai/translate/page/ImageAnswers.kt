@@ -31,13 +31,16 @@ internal class ImageAnswers(
     /** Told as an answer could be kept nowhere, since a read nobody wants any more ends with no result to say so. */
     private val notKept: () -> Unit = {},
     /**
-     * Each question's last answer this run, usable or not, by its key, which an engine that charges answers a repeat
+     * What each question came to last this run, usable or not, by its key, which an engine that charges answers a repeat
      * with: the run's own, handed to each of its batches, as two can ask about one strip's band.
      */
-    private val asked: MutableMap<String, String?> = mutableMapOf(),
+    private val asked: MutableMap<String, Came> = mutableMapOf(),
     /** Whether a question asked again in one run may go out again ([reikai.translate.engine.Spending.mayAskAgain]). */
     private val mayAskAgain: () -> Boolean,
 ) {
+    /** What a question came to: its [reply], else the [failure] to say why where the engine did answer. */
+    class Came(val reply: String? = null, val failure: TranslationFailure? = null)
+
     // What ends every later question: a refusal they would meet too, or an answer nothing could keep
     private var ended: TranslationFailure? = null
 
@@ -65,9 +68,10 @@ internal class ImageAnswers(
         // used; an engine that charges is never paid twice for it, so it gets this run's answer back, read as the first
         // was
         if (key in asked && !mayAskAgain()) {
-            return read(asked[key] ?: throw TranslationFailure("The question was not answered", ErrorCode.BAD_ANSWER))
+            val last = asked.getValue(key)
+            return read(last.reply ?: throw last.failure ?: unread())
         }
-        asked[key] = null
+        asked[key] = Came()
         val answer = try {
             paid.question(
                 key,
@@ -85,13 +89,21 @@ internal class ImageAnswers(
             )
         } catch (e: TranslationFailure) {
             if (e.code in TranslationRun.FATAL) ended = e
+            // Any other failure would end more than the question where it is asked again ([SecondReadings])
+            if (e.code.isReply) asked[key] = Came(failure = e)
             // An answer the engine could not read (cut off at its cap) is one nothing can be read from
             if (!e.code.isUnreadable) throw e
-            null
+            return null
         }
-        asked[key] = answer
+        asked[key] = Came(answer)
         return answer?.let(read)
     }
+
+    /** [ImageQuestions.whyUnanswered], as this run asked it last. */
+    fun whyUnanswered(jpeg: ByteArray, prompt: String) =
+        asked[keyOf(readKey, jpeg, questionOf(prompt))]?.failure ?: unread()
+
+    private fun unread() = TranslationFailure("The question was not answered", ErrorCode.BAD_ANSWER)
 
     // One nothing could store counts as kept, so a run waiting on it does not pay for it with nowhere to keep it either
     private suspend fun put(key: String, answer: String) = try {
