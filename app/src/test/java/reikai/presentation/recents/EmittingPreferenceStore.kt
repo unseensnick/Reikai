@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A preference store whose [Preference.changes] actually emits. `InMemoryPreferenceStore`'s does not:
@@ -21,9 +22,10 @@ import tachiyomi.core.common.preference.PreferenceStore
  */
 class EmittingPreferenceStore : PreferenceStore {
 
-    private val flows = mutableMapOf<String, MutableStateFlow<Any?>>()
-    private val written = mutableSetOf<String>()
-    private val serializers = mutableMapOf<String, (Any?) -> String>()
+    // Read off the main thread too, by a flow over every setting: a plain map loses a value two threads look up at once
+    private val flows = ConcurrentHashMap<String, MutableStateFlow<Any?>>()
+    private val written: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val serializers = ConcurrentHashMap<String, (Any?) -> String>()
     private val keys = MutableSharedFlow<String?>(extraBufferCapacity = 64)
 
     @Suppress("UNCHECKED_CAST")
