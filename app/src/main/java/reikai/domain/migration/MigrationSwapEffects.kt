@@ -36,8 +36,12 @@ class MigrationSwapEffects(
      * Runs [swap] as one transaction, then announces the translate switch it gave [to], which takes the source's reader
      * flags whole: a chapter of [to] already being translated goes by it.
      */
-    suspend fun swapping(to: EntryId, transactions: Transactions, swap: suspend () -> Unit) =
-        TranslationSwitch.writing(listOf(to)) { transactions.runThrowingOnRollback(swap) }
+    suspend fun swapping(to: EntryId, transactions: Transactions, swap: suspend () -> Unit) {
+        val _ = TranslationSwitch.writing(listOf(to)) {
+            transactions.runThrowingOnRollback(swap)
+            true
+        }
+    }
 
     /** [categoryIds] is what the category option carried, or null without it. */
     suspend fun afterSwap(

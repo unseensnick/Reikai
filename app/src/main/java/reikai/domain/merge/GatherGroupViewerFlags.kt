@@ -78,8 +78,10 @@ class GatherGroupViewerFlags(
         mergeManager.libraryGroups().filter { it.size > 1 }.forEach { ids ->
             val group = GroupViewerFlags.of(ids.first(), ids)
             GroupViewerFlags.chosen(ids.map { member(it) }, masks).forEach { (mask, flag) ->
-                val switched = if (mask == TranslationSwitch.MASK) ids.map(series) else emptyList()
-                TranslationSwitch.writing(switched) { group.write { val _ = write(it, flag, mask) } }
+                group.write { id ->
+                    val switched = if (mask == TranslationSwitch.MASK) listOf(series(id)) else emptyList()
+                    val _ = TranslationSwitch.writing(switched) { write(id, flag, mask) }
+                }
             }
         }
     }

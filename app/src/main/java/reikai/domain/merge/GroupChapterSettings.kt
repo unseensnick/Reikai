@@ -89,7 +89,7 @@ inline fun <E> E.withOwnerChapterFlags(members: Collection<E>, flagsOf: (E) -> L
  */
 fun viewerFlagWrite(
     series: (Long) -> EntryId,
-    update: suspend (ids: List<Long>, flags: Long) -> Unit,
+    update: suspend (ids: List<Long>, flags: Long) -> Boolean,
 ): suspend (List<Long>, Long) -> Unit = { ids, flags ->
-    TranslationSwitch.writing(ids.map(series)) { update(ids, flags) }
+    val _ = TranslationSwitch.writing(ids.map(series)) { update(ids, flags) }
 }
