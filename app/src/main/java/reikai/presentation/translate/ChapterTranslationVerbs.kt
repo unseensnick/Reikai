@@ -170,6 +170,7 @@ fun <C> ChapterTranslationDialogs(verbs: ChapterTranslationVerbs<C>) {
         is ChapterTranslationVerbs.Ask.Translate -> TranslateAskDialog(
             count = shown.chapters.size,
             billing = shown.billing,
+            again = shown.again,
             onConfirm = { verbs.confirm(shown) },
             onDismissRequest = verbs::dismiss,
         )

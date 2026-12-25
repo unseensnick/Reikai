@@ -1326,6 +1326,57 @@ class UnfinishedPageTest {
         (shownUnfinished to held()) shouldBe (emptyList<List<Byte>>() to null)
     }
 
+    // Read again alone it comes back as it is too, which is all there is to say of it
+    @Test
+    fun `a bubble of sound marks handed back is lettered as its punctuation, its page whole`() = runTest {
+        pageAnswer = pageAnswer.replace("あやゆよわ", "……っ！").replace("Two", "……っ！").replace("あいうえお", "かきくけこ")
+        cropAnswer = """{"original": "……っ！", "text": "……っ！", "translation": "……っ！"}"""
+
+        val result = run()
+
+        lettered shouldBe listOf(listOf("One", "……！"))
+        (result is PartResult.Whole) shouldBe true
+        isFinished() shouldBe true
+    }
+
+    // The first bubble's check cut off, its first reading and the gasp both show
+    @Test
+    fun `a bubble of sound marks handed back is lettered though its page is short of another`() = runTest {
+        pageAnswer = pageAnswer.replace("あやゆよわ", "……っ！").replace("Two", "……っ！")
+        cutCrop = "again 1"
+
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+
+        lettered shouldBe listOf(listOf("One", "……！"))
+    }
+
+    // Drawn, the page would read as partly translated, in an export too
+    @Test
+    fun `a page with nothing lettered but a bubble of sound marks is left as it was`() = runTest {
+        pageAnswer = pageAnswer.replace("あいうえお", "……っ！").replace("One", "……っ！").replace("あやゆよわ", "かかかかか")
+            .replace("Two", "")
+        cutCrop = "again 1"
+
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+
+        lettered shouldBe emptyList()
+        held() shouldBe null
+    }
+
+    @Test
+    fun `an unfinished page stays over a reading with a bubble of sound marks for one of its lines`() = runTest {
+        val _ = run()
+        val full = shownUnfinished.single()
+        val _ = storage.renew(listOf(chapter), "en") {}
+        crops.clear()
+        pageAnswer = pageAnswer.replace("あやゆよわ", "……っ！").replace("Two", "……っ！")
+        cutCrop = "again 1"
+
+        run() shouldBe PartResult.Failed(ErrorCode.NETWORK_ERROR)
+
+        held() shouldBe full
+    }
+
     private companion object {
         const val LONG = "Far too long"
         const val WIDTH = 400

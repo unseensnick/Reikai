@@ -884,7 +884,7 @@ data object SettingsTranslationScreen : SearchableSettings {
      * or any font the novel reader offers, its bundled OpenDyslexic and the user's own included.
      */
     @Composable
-    private fun fontItems(prefs: TranslationPreferences): List<Preference.PreferenceItem<out Any, out Any>> {
+    internal fun fontItems(prefs: TranslationPreferences): List<Preference.PreferenceItem<out Any, out Any>> {
         val context = LocalContext.current
         val fonts = remember { context.appGraph.novelFontManager }
         // What the novel reader offers past its source default: the system's families, its bundled faces, the user's
@@ -897,6 +897,8 @@ data object SettingsTranslationScreen : SearchableSettings {
                 preference = prefs.letteringFont(),
                 entries = mapOf("" to LETTERING_DEFAULT) + added,
                 title = stringResource(MR.strings.pref_lettering_font),
+                // Pages set in a font that is gone are drawn in the app's own
+                subtitleProvider = { font, names -> names[font] ?: LETTERING_DEFAULT },
             ),
             Preference.PreferenceItem.ListPreference(
                 preference = prefs.captionFont(),
@@ -908,6 +910,7 @@ data object SettingsTranslationScreen : SearchableSettings {
                 preference = prefs.drawnFont(),
                 entries = mapOf("" to DRAWN_DEFAULT) + added,
                 title = stringResource(MR.strings.pref_drawn_font),
+                subtitleProvider = { font, names -> names[font] ?: DRAWN_DEFAULT },
             ),
         )
     }

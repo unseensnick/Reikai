@@ -282,7 +282,14 @@ fun TranslationQueueScreen() {
         )
         val asking by model.asking.collectAsStateWithLifecycle()
         asking?.let { (_, billing) ->
-            TranslateAskDialog(1, billing, onConfirm = model::confirmAgree, onDismissRequest = model::dismissAgree)
+            TranslateAskDialog(
+                count = 1,
+                billing,
+                // The row does not say whether Translate again queued it, so it names the larger bill
+                again = true,
+                onConfirm = model::confirmAgree,
+                onDismissRequest = model::dismissAgree,
+            )
         }
     }
 }

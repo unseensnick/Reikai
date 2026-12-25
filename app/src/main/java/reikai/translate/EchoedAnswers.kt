@@ -12,19 +12,33 @@ import java.lang.Character.UnicodeScript
 @Inject
 class EchoedAnswers(private val language: ChapterLanguage) {
 
+    /** [source], of sound marks alone, as it reads in [to] ([SoundMarks]); null for any other, or a rewrite's own. */
+    fun marksIn(source: String, from: String, to: String): String? =
+        SoundMarks.answerTo(source, to).takeUnless { sameLanguage(from, to) }
+
     /**
-     * [answers], by source text, without the ones that echo their source untranslated from [from] into [to], or the
-     * text it was [sentAs] once the glossary's names were swapped in, which an echo hands back.
+     * [answers], by source text, that answer it: none that echoes it untranslated from [from] into [to], or the text it
+     * was [sentAs] once the glossary's names were swapped in, which an echo hands back. Marks answered in marks read as
+     * their punctuation.
      */
-    suspend fun dropFrom(
+    suspend fun usable(
         answers: Map<String, String>,
         from: String,
         to: String,
         sentAs: (String) -> String = { it },
-    ): Map<String, String> = answers.filterNot { (source, answer) ->
-        isEcho(source, answer, from, to) ||
-            sentAs(source).let { sent -> sent != source && isScriptEcho(sent, answer, from, to) }
+    ): Map<String, String> = buildMap {
+        answers.forEach { (source, answer) ->
+            val marks = marksIn(source, from, to)?.takeIf { SoundMarks.answerTo(answer, to) != null }
+            if (marks != null) {
+                put(source, marks)
+            } else if (!isEcho(source, answer, from, to) && !isSentEcho(source, sentAs(source), answer, from, to)) {
+                put(source, answer)
+            }
+        }
     }
+
+    private fun isSentEcho(source: String, sent: String, answer: String, from: String, to: String) =
+        sent != source && isScriptEcho(sent, answer, from, to)
 
     // The sent text handed back while it still holds letters the target is not written in. By script alone: a unit of
     // names only sends their right spelling, which language identification can misread as another language

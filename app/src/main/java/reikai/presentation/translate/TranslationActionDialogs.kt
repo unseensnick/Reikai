@@ -21,18 +21,59 @@ import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 
 /**
- * Asked before [count] chapters queue on an engine that bills ([billing]), or past the size the user set. A yes calls
- * [onConfirm] alone, which closes it, so a caller can undo on a no what it did for the ask.
+ * Asked before [count] chapters queue on an engine that bills ([billing]), or past the size the user set; [again] for
+ * chapters paid for whole, whatever is kept of them. A yes calls [onConfirm] alone, which closes it, so a caller can
+ * undo on a no what it did for the ask.
  */
 @Composable
-fun TranslateAskDialog(count: Int, billing: Billing?, onConfirm: () -> Unit, onDismissRequest: () -> Unit) {
+fun TranslateAskDialog(
+    count: Int,
+    billing: Billing?,
+    again: Boolean,
+    onConfirm: () -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    AskDialog(
+        title = pluralStringResource(MR.plurals.translation_ask_title, count, count),
+        confirm = MR.strings.translation_translate,
+        onConfirm,
+        onDismissRequest,
+    ) {
+        when {
+            billing == null -> Text(stringResource(MR.strings.translation_ask_many))
+            again -> PaidNotice(billing, MR.strings.translation_ask_paid)
+            else -> PaidNotice(billing)
+        }
+    }
+}
+
+/**
+ * Asked before [count] chapters are exported translated on an engine that bills ([billing]), answered as
+ * [TranslateAskDialog] is. Asked of finished chapters too, as after a change of engine or prompt their text is paid for.
+ */
+@Composable
+fun ExportAskDialog(count: Int, billing: Billing, onConfirm: () -> Unit, onDismissRequest: () -> Unit) {
+    AskDialog(
+        title = pluralStringResource(MR.plurals.translation_export_ask_title, count, count),
+        confirm = MR.strings.export,
+        onConfirm,
+        onDismissRequest,
+    ) { PaidNotice(billing) }
+}
+
+@Composable
+private fun AskDialog(
+    title: String,
+    confirm: StringResource,
+    onConfirm: () -> Unit,
+    onDismissRequest: () -> Unit,
+    text: @Composable () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
-        title = { Text(pluralStringResource(MR.plurals.translation_ask_title, count, count)) },
-        text = { billing?.let { PaidNotice(it) } ?: Text(stringResource(MR.strings.translation_ask_many)) },
-        confirmButton = {
-            TextButton(onClick = onConfirm) { Text(stringResource(MR.strings.translation_translate)) }
-        },
+        title = { Text(title) },
+        text = text,
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(confirm)) } },
         dismissButton = { TextButton(onClick = onDismissRequest) { Text(stringResource(MR.strings.action_cancel)) } },
     )
 }
@@ -65,7 +106,7 @@ fun DeleteTranslationsDialog(count: Int, billing: Billing?, onConfirm: () -> Uni
 @Composable
 private fun PaidNotice(
     billing: Billing,
-    charges: StringResource = MR.strings.translation_ask_paid,
+    charges: StringResource = MR.strings.translation_ask_kept,
     color: Color = Color.Unspecified,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

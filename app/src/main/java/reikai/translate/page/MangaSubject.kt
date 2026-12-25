@@ -9,6 +9,7 @@ import reikai.translate.KeptPage
 import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.RunPlan
+import reikai.translate.SoundMarks
 import reikai.translate.SourceHold
 import reikai.translate.SpendGate
 import reikai.translate.TranslationStorage
@@ -184,8 +185,9 @@ internal class MangaSubject(
     override fun units(read: PageRead): List<String> = when {
         read.recorded -> emptyList()
         !run.readsWhole -> read.regions.map { it.original }
-        run.rewrite == null || read.regions.any { MissedText.unanswered(it, run.to) } -> emptyList()
-        else -> read.regions.map { it.lettering }
+        run.rewrite == null || read.regions.any { MissedText.isLeftOut(it, run.to) } -> emptyList()
+        // A line of sound marks handed back has no word to polish
+        else -> read.regions.map { it.lettering }.filter { SoundMarks.answerTo(it, run.to) == null }
     }.filter { it.isNotBlank() }.distinct()
 
     // Read on Detect by an engine that only transcribes, a page in Hangul is told to the text engine as Korean. Only

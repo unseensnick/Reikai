@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import reikai.translate.SoundMarks
 import reikai.translate.TargetScripts
 import reikai.translate.engine.AiContract
 import reikai.translate.engine.BoxStyle
@@ -382,9 +383,12 @@ class PageReader(
             // mark labelled one meets the same checks; one the read alone writes nothing for keeps its English. Not a
             // box the model gave outside every block, which can sit on bare art
             val untranscribed = soundUntranscribed(region) && numbered.any { it === region }
-            // A blank block on a page in Latin letters cannot be read alone into text the re-read would keep
-            val asked = (((blank || untranscribed) && written) || unanswered(region)) && region !in askedAlone
             val source = read.firstOrNull { it.region === region }
+            // Its punctuation answers a bubble of sound marks; over the art a stroke is read as one, so it is asked about
+            val marks = source?.onArt == false && SoundMarks.answerTo(region.original, to) != null
+            // A blank block on a page in Latin letters cannot be read alone into text the re-read would keep
+            val asked = (((blank || untranscribed) && written) || (unanswered(region) && !marks)) &&
+                region !in askedAlone
             val refused = source?.refused
             val found = source?.found == true
             // Answered as no text, or as a stroke over the art: nothing but text of its own makes it any

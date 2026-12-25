@@ -141,10 +141,14 @@ fun ChapterTranslationResult.toPart(): PartResult = when (this) {
 /**
  * What a chapter's [parts] of its [expected] come to, one rule for the queue's outcome and a reader's status: translated
  * when every part is whole, else its original for the first reason in [SHORTFALLS] a part gives, with the error that
- * ranks first ([rank]), of two alike the earlier part's. A part failed outright, or never reached, counts as the engine
- * failing.
+ * ranks first ([rank], by whether any engine of its plan [charges]), of two alike the earlier part's. A part failed
+ * outright, or never reached, counts as the engine failing.
  */
-fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTranslationResult {
+fun chapterResultOf(
+    parts: Collection<PartResult>,
+    expected: Int,
+    charges: Boolean = false,
+): ChapterTranslationResult {
     val answers = buildMap { parts.forEach { putAll(it.answers) } }
     if (parts.size == expected && parts.all { it is PartResult.Whole }) {
         // Every engine that answered a part, once each, as a part answered by a backup names both
@@ -159,7 +163,7 @@ fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTransl
     return ChapterTranslationResult.Original(
         reason,
         answers,
-        parts.mapNotNull { it.error }.minByOrNull { it.rank },
+        parts.mapNotNull { it.error }.minByOrNull { it.rank(charges) },
         previous = buildMap {
             parts.forEach { putAll((it as? PartResult.Partial)?.previous.orEmpty()) }
         } - answers.keys,
@@ -167,14 +171,15 @@ fun chapterResultOf(parts: Collection<PartResult>, expected: Int): ChapterTransl
 }
 
 // One nothing could store before any other, as a caller stops paying on it; then what every later part would meet too,
-// so no retry is spent on it; then what the queue tries again on its own, which an answer of no use must not hide
-private val ErrorCode.rank
-    get() = when {
-        this == ErrorCode.STORAGE_FAILED -> 0
-        this in TranslationRun.FATAL -> 1
-        mayPass -> 2
-        else -> 3
-    }
+// so no retry is spent on it; then an answer cut off where an engine charges, which Retry would pay for again; then what
+// the queue tries again on its own, free, which an answer of no use must not hide
+private fun ErrorCode.rank(charges: Boolean) = when {
+    this == ErrorCode.STORAGE_FAILED -> 0
+    this in TranslationRun.FATAL -> 1
+    charges && this == ErrorCode.CUT_OFF -> 2
+    mayPass -> 3
+    else -> 4
+}
 
 // Settings changed and stopped say the chapter runs again; a part left partly blank outranks one the engine failed
 private val SHORTFALLS =
@@ -264,6 +269,16 @@ class TranslationRun(
 
     /** Each chapter newly recorded translated whole, whichever caller ran it, for a reader showing it short of that. */
     val finished: Flow<ChapterKey> = finishes.changedKeys()
+
+    // Each chapter a run of ended whole and stood since the process began, to how many times one did
+    private val wholes = MutableStateFlow(emptyMap<Pair<ChapterKey, String>, Int>())
+
+    /**
+     * Each chapter a run ended whole, with the language it was translated into, new to the record or not, unless its
+     * translation was deleted or renewed meanwhile: for the queue, whose failed entry for it is then done with. A
+     * rewrite records nothing, so [finished] misses it.
+     */
+    val whole: Flow<Pair<ChapterKey, String>> = wholes.changedKeys()
 
     // [session] is the storage's as it began, and [by] the run that began it: once Clear translations ended the one or a
     // verb the other, a run starts a part of its own. A part outlives its run's callers, so [stop] may not find [by].
@@ -432,13 +447,23 @@ class TranslationRun(
         if (whole && plan.inReadingLanguage && session.endRenewal(chapter, plan.text.to, plan.text.stamp)) {
             finishes.update { it + (chapter.key to (it[chapter.key] ?: 0) + 1) }
         }
-        if (!whole || plan.inReadingLanguage) return RunResult(ended, name = null)
+        if (!whole || plan.inReadingLanguage) {
+            if (whole) endedWhole(plan.text, session)
+            return RunResult(ended, name = null)
+        }
         val name = nameOf(plan, ended.values, caller)
         // Announced only when new, or a reader drawing a finished chapter again would announce it again, and again
         if (session.finish(chapter, plan.text.to, name, plan.text.stamp)) {
             finishes.update { it + (chapter.key to (it[chapter.key] ?: 0) + 1) }
         }
+        endedWhole(plan.text, session)
         return RunResult(ended, name = name)
+    }
+
+    private fun endedWhole(text: ChapterJobSpec, session: TranslationStorage.Session) {
+        if (session !== storage.session() || storage.isEnded(text.chapter, text.stamp)) return
+        val ended = text.chapter.key to text.to
+        wholes.update { it + (ended to (it[ended] ?: 0) + 1) }
     }
 
     private fun Map<ChapterKey, List<Tally>>.withOwn(key: ChapterKey, owner: Any, change: (Tally) -> Tally?) =

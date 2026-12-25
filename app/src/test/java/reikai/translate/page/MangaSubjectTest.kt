@@ -199,7 +199,8 @@ class MangaSubjectTest {
         sent: String,
     ) {
         val regions = listOf(region("ダメ", "No"), region("おはよう", "Morning"), region("ダメ", "No")) +
-            region(" ", "") + listOfNotNull(region("はい", "").takeIf { missed })
+            region("っ！", "っ！").takeIf { reader != "phone" }.let(::listOfNotNull) + region(" ", "") +
+            listOfNotNull(region("はい", "").takeIf { missed })
 
         val units = subject(reader).units(PageRead(regions, BooleanArray(0), recorded))
 

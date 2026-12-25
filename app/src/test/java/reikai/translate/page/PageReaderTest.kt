@@ -1017,6 +1017,43 @@ class PageReaderTest {
         engine.readAgain shouldBe asked
     }
 
+    // A block in a bubble of its own (over the art where not), read as given: its punctuation answers a bubble of sound
+    // marks, so an engine that charges is asked nothing more, where a stroke of the art read as one is asked about
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock = """
+        marks handed back in a bubble | 「……っ！」 | 「……っ！」 | true  | 0 | true
+        marks left out in a bubble    | 「……っ！」 | ''          | true  | 0 | true
+        a word left out in a bubble   | えっ！       | ''          | true  | 1 | true
+        marks handed back on the art  | っ！         | っ！        | false | 1 | false
+        a run of marks on the art     | っっっっ！   | っっっっ！  | false | 1 | true""",
+    )
+    fun `a bubble of sound marks is not asked about again`(
+        case: String,
+        text: String,
+        translation: String,
+        inBubble: Boolean,
+        asked: Int,
+        stays: Boolean,
+    ) = runTest {
+        val mark = Box(400, 600, 430, 660)
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "はい、そうです", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sfx", "text": "$text", "translation": "$translation"}]}""",
+            if (inBubble) """{"text": "$text", "translation": "Eh!"}""" else """{"text": "", "translation": ""}""",
+        )
+        val speech = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+
+        val read = read(
+            engine,
+            PageMode.RAW,
+            blocks = listOf(speech, TextBlock(mark, listOf(mark), mark.takeIf { inBubble })),
+        )
+
+        (engine.readAgain to (text in read.map { it.original })) shouldBe (asked to stays)
+    }
+
     // A short block on the art read alone as a kanji, on a page whose read wrote none: Japanese and Korean write Han
     // too, so it is no mark of a foreign script
     @ParameterizedTest(name = "{0}")

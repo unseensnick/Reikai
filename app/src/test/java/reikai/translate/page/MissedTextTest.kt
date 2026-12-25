@@ -110,4 +110,22 @@ class MissedTextTest {
 
         MissedText.findBeside(lines, emptyList(), 400, 200).blocks.size shouldBe blocks
     }
+
+    // A page ends by it. A read asks whether a region was answered instead, so a stroke misread as っ still goes
+    @ParameterizedTest(name = "{0} lettered {1}: left out {2}")
+    @CsvSource(
+        "……っ！, ……っ！, false",
+        "……っ！, '', false",
+        "あっ！, あっ！, true",
+        "あっ！, '', true",
+        "あっ！, Ah!, false",
+    )
+    fun `a line of sound marks is never text a page was left without`(text: String, lettering: String, out: Boolean) {
+        MissedText.isLeftOut(region.copy(original = text, lettering = lettering), "en") shouldBe out
+    }
+
+    @Test
+    fun `a line of sound marks never read is still left out`() {
+        MissedText.isLeftOut(region.copy(original = "っ", lettering = "", unread = true), "en") shouldBe true
+    }
 }

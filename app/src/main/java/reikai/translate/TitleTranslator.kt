@@ -81,7 +81,8 @@ class TitleTranslator(
             // One cached before echoes were caught reads as unanswered, so the title is asked again
             cached = { asks ->
                 val stored = session.get(asks.map { it.key })
-                answered(asks.mapNotNull { ask -> stored[ask.key]?.let { ask to it } }.toMap(), from, to)
+                asks.mapNotNull { ask -> echoes.marksIn(ask.text, from, to)?.let { ask to it } }.toMap() +
+                    answered(asks.mapNotNull { ask -> stored[ask.key]?.let { ask to it } }.toMap(), from, to)
             },
             judge = { ask, answer -> answered(mapOf(ask to answer), from, to)[ask] },
             store = { answers -> session.put(answers.mapKeys { (ask, _) -> ask.key }) },
@@ -96,7 +97,7 @@ class TitleTranslator(
     private suspend fun answered(answers: Map<Ask, String>, from: String, to: String): Map<Ask, String> {
         val byText = answers.filter { (ask, answer) -> TranslationSegments.answers(ask.text, answer) }
             .mapKeys { (ask, _) -> ask.text }
-        val kept = echoes.dropFrom(byText, from, to)
+        val kept = echoes.usable(byText, from, to)
         return answers.filterKeys { it.text in kept }
     }
 }

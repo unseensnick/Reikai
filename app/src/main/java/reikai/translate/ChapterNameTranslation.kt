@@ -53,7 +53,9 @@ class ChapterNameTranslation(
         val tap = (consent as? Consent.Agreed)?.tap
         // A reader runs a chapter many times under one tap, and a name no engine answered is stored nowhere
         val asked = "${storage.session().placeOf(chapter)}|${spec.jobKey}"
-        val now = if (tap != null && asked in tap.unanswered) Consent.KeptOnly else consent
+        // One with nothing to translate is asked of no engine, but one kept before still reads as it was answered
+        val settled = nothingToTranslate(name, to) || (tap != null && asked in tap.unanswered)
+        val now = if (settled) Consent.KeptOnly else consent
         val result = translator.translate(spec, TranslationCaller(now, wanted))
         if (result is ChapterTranslationResult.Original && (result.wasAsked || name in result.translations)) {
             tap?.unanswered?.add(asked)
@@ -77,8 +79,16 @@ class ChapterNameTranslation(
         backup = spec.backup?.let(::apart),
     )
 
-    private companion object {
+    companion object {
         // In the old keys' epoch, which keyed a name answered alone apart from one answered beside its text
-        const val NAME_EPOCH = ":name"
+        private const val NAME_EPOCH = ":name"
+
+        /** Whether [name] is left as it is in [to]: no letters to translate, or into English no more than its own label. */
+        fun nothingToTranslate(name: String, to: String): Boolean =
+            name.codePoints().noneMatch(Character::isLetter) ||
+                (ChapterTranslationService.sameLanguage(to, "en") && ENGLISH_LABEL.matches(name))
+
+        private const val LABEL = """(?:chapter|ch|volume|vol|episode|ep|part)\.?\s*\d+(?:\.\d+)?"""
+        private val ENGLISH_LABEL = Regex("$LABEL(?:,?\\s*$LABEL)*", RegexOption.IGNORE_CASE)
     }
 }

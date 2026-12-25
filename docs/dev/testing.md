@@ -177,6 +177,7 @@ A screen not listed here can stop rendering, or lose a button's wiring, with the
 | Show setting and type chips | `ShownContentUiTest` | the choices, and the chips, badges and Recents categories a hidden type takes away |
 | Migration list | `EntryMigrationListTest`, `MigrationListDialogsTest` | back and up ask before stopping; each dialog renders |
 | Migration commit bar | `MigrationCommitBarTest` | the Migrate button clears the navigation bar |
+| Export as EPUB dialog | `NovelExportDialogTest` | a choice keeps its words on one line on a narrow phone, larger fonts included |
 | Browse long-press dialogs | `EntryAddDialogsTest` | remove, categories, add anyway and group add reach the flow, for manga and novels |
 | Browse sources filter | `SourcesFilterContentTest` | hiding novels on the Novels chip shows the manga half |
 | Extension uninstall prompt | `UninstallPromptDialogTest` | a private extension's and an LN plugin's prompt name what they uninstall, and only Uninstall uninstalls |

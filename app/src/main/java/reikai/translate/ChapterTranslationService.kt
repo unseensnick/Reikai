@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -108,6 +109,12 @@ class ChapterTranslationService(
         runs.finished.map(Replan::Finished),
         ended.map(Replan::Ended),
     )
+
+    /**
+     * Each chapter a run ended whole in the language read now ([TranslationRun.whole]): what a failed entry of the queue
+     * would be tried again into, which an export pinned to another language does not make whole.
+     */
+    val whole: Flow<ChapterKey> = runs.whole.filter { it.second == targetLanguage() }.map { it.first }
 
     private val globalVersion = AtomicLong()
     private val mangaVersion = AtomicLong()

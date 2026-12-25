@@ -122,6 +122,7 @@ object ReikaiBindings {
         // stand (a failed download too), or an engine starting or stopping to charge with no setting changed; a chapter
         // finishing changes no other chapter's plan
         scope.launch { translation.replans.filter { it !is Replan.Finished }.collect { queue.wake(it) } }
+        scope.launch { translation.whole.collect { queue.finished(it) } }
         return queue
     }
 

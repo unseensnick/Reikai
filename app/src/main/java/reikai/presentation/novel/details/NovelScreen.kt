@@ -72,7 +72,7 @@ import reikai.presentation.novel.browse.NovelSourceSettingsSheet
 import reikai.presentation.novel.search.NovelChapterSearchRoute
 import reikai.presentation.reader.novelResumeIntent
 import reikai.presentation.translate.ChapterTranslationDialogs
-import reikai.presentation.translate.TranslateAskDialog
+import reikai.presentation.translate.ExportAskDialog
 import reikai.presentation.translate.detailsTranslationSetup
 import reikai.translate.Payees
 import tachiyomi.i18n.MR
@@ -236,7 +236,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
         }
         val exportAsk by viewModel.exportAsk.collectAsStateWithLifecycle()
         exportAsk?.let { ask ->
-            TranslateAskDialog(
+            ExportAskDialog(
                 count = ask.count,
                 billing = ask.billing,
                 onConfirm = {
