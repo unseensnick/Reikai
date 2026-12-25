@@ -254,6 +254,72 @@ Questions 1 to 6 were ruled by the owner on 2026-12-22, each as recommended: (1)
     - Seen by the same review, older than this work: `PageReader.markChecked` and `confirmed` let text with no translation go on one blank reply, with no witness: short sound effects over the art, text the model gave outside every block, and copies. Traced, not measured on real pages.
     - A page left unfinished by an older build finishes under the next tap, not unasked: no build before this branch kept the blank reply, so such a page needs its one question asked again either way.
 
+### Design: what a tap pays for (questions 8, 9 and 10)
+
+Branch `wave/5-taprules`, cut from `15273d5c96`. Parts A, B and C are built one after the other, each for both types; D is built on them.
+
+**A. A runaway engine pauses the queue.** A tap counts an engine's cut-off answers in a row and stops it at the second (`Tap.cutOff`), but every queued chapter has a tap of its own, and a novel chapter's run ends at its first cut-off, so no novel chapter would ever reach two and a queue of them would pay one cap each. The queue therefore keeps one more count over all its taps (`CutOffs`, the tap's own counter taken out as a class), and pauses at the second in a row, whichever chapters gave them.
+
+| Cut-off answers in a row, one engine that charges | The queue |
+|---|---|
+| One, in any chapter | goes on |
+| Two in one manga chapter, or one in each of two chapters (either type) | pauses, and says why |
+| One, then an answer that gave all it was asked for, then one | goes on, as the tap's own rule does |
+| Two, given to a reader under a tap the queue holds | pauses: it is the same tap |
+| Two, given to a reader's own tap | goes on: the queue asked nothing |
+
+| While it is paused so | |
+|---|---|
+| The chapter that gave the second | carries on to its own end (its backup may finish it, and the engine is stopped for it) and is then listed as failed or taken off as done, so nothing is left to ask again under its tap |
+| Other chapters running beside it | stop at their next request, as in any pause |
+| Resume | clears the reason and the count; the failed chapter waits for its own Retry |
+| A restart | still paused, with the reason |
+| The user's own Pause, a full phone, the daily time limit | pause with no reason shown, as before |
+
+**B. When a tap ends.** The refusals a tap remembers stand as they are; what is new is when nothing at all is paid for under it any more.
+
+| How a run of the chapter ended | The tap |
+|---|---|
+| Whole, whoever ran it | ended for that chapter: a later settings change or a deleted file waits for Translate |
+| Short, and every part left was answered to no use (declined, garbled, left out, cut off) | closed for that chapter: a reopened chapter sends nothing and shows the same failure with its Retry, which is a new tap |
+| Short, with any part left by a network fault, a limit, a refused key or full storage | stands, so the chapter carries on by itself, and what was answered to no use is still not sent again |
+| Left halfway, paused, or planned again under changed settings | stands |
+
+A tap counts for a chapter's place (`placeOf`), so Translate again opens a closed one. An export's one tap closes a chapter at a time.
+
+**C. A finished chapter after a change of engine.** A key is a hash of everything sent, so an old engine's answers cannot be found from the new settings. Each answer's key is therefore noted by its text as it is kept, in the units file the answer is in (`EarlierAnswers`), with the engine and what it was asked under; a manga chapter notes the decision its pages were kept under. No key, prompt or version changes, and an older build reads the file as before.
+
+| Changed since the answer | A line or page already translated | One not yet translated |
+|---|---|---|
+| Engine, model, backup or page reader | shown and counted as translated, credited to the engine that wrote it | the new engine's, under a tap where it charges |
+| The prompt, or the language translated from | the same | the same |
+| A name in the glossary | asked again, as now: the change is meant to reach the text | the same |
+| Font, erase or kinds lettered | drawn again for free, as now; a page an earlier engine drew stays as drawn | the same |
+| The language translated into | shows its original and offers Translate, and the earlier language's text comes back at no cost when switched back | the same |
+
+- *A partly translated chapter* keeps every line and page it has, and only the rest is asked of the new engine. Asking for the whole of it again would buy the paid lines twice, and hiding them until then would lose them; Translate again redoes it whole.
+- *Another target language* is another translation: text in the old one is no answer to the reader, and read aloud would speak it in the wrong voice.
+- *A chapter translated before this was built* has no note, and gets one the next time it is opened under the settings that made it.
+- *The queue* holds a chapter for a charge only once nothing kept makes it whole.
+
+**D. One tap for more chapters.** An agreement is a series, the engines the ask named (`Payees`, which hold the account and model) and how many chapters are left. It is one per series, and lives in a file of its own under `noBackupFilesDir`, which neither the app's backup nor Android's copies.
+
+| | |
+|---|---|
+| The ask | a reader's Translate, where an engine charges: This chapter (picked each time), this and the next 5, 10 or 25, or a number. Free engines translate at once as now, and Retry, the details page and the queue's own ask are for the chapters they name |
+| Counts one | a chapter of the series that is shown waiting for Translate and is not recorded finished. A chapter kept whole, already in the reading language or without text counts nothing |
+| When | as it is opened, and the next one as the reader reads ahead. A manga chapter read online is counted as it is opened alone, since its pages are not fetched ahead |
+| Order of saving | the count is saved before the chapter may pay; where it cannot be saved the agreement ends, so a kill never gives a chapter back |
+
+| Ends it for good | How it is seen |
+|---|---|
+| None left | as the last is counted |
+| Another engine, model or account | the engines that charge now are no longer those it names |
+| A runaway stop, or a refused key | the tap of a chapter it counted says so. The cut-offs in a row are counted across its chapters, as the queue's are |
+| An answer nothing could keep | the same: each later chapter would lose one too |
+| Stop in the reader's menu, Clear translations | at once |
+| A file unreadable, of another form, or naming other engines | read as no agreement, and deleted |
+
 ## Device results
 
 On the A22 (benchmark build of `f8854c8c7e`, Qwen3-VL 32B over USB):
