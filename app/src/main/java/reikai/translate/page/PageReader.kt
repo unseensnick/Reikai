@@ -15,10 +15,11 @@ import reikai.translate.engine.LearnedName
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.engine.stringOrNull
+import reikai.translate.page.ReadingVote.bare
+import reikai.translate.page.ReadingVote.originals
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.TextBlock
 import reikai.translate.page.image.TextBlocks
-import java.text.Normalizer
 import kotlin.math.max
 import kotlin.math.min
 
@@ -146,10 +147,10 @@ class PageReader(
     private val engine: ImageQuestions,
     private val textLines: PageTextLines,
     private val textBlocks: PageTextBlocks,
-    /** The series' names, each source with its spelling, which a raw page's translations are told to use. */
-    private val terms: List<Pair<String, String>> = emptyList(),
-    /** Where the names a raw page's read meets go, with how many regions it answered; null when none are learned. */
-    private val learn: (suspend (List<LearnedName>, Int) -> Unit)? = null,
+    /** The series' names, which a raw page's translations are told to spell as given. */
+    private val names: PageNames = PageNames(emptyList()),
+    /** Where the names a raw page's read meets go, with the texts it answered; null when none are learned. */
+    private val learn: (suspend (List<LearnedName>, List<String>) -> Unit)? = null,
     /** The target language's code, which a region's answer is judged against ([RegionAnswer]). */
     private val to: String,
     /** The user's own instructions for the translations, told with the names in every question that translates. */
@@ -157,6 +158,12 @@ class PageReader(
     /** The page's detected bubbles, in its pixels. */
     private val bubbles: List<Box> = emptyList(),
 ) {
+
+    /**
+     * The box in pixels each drawing was last read whole from ([wholeDrawings]), by its box on the page: turned back
+     * from its fractions it can come out a pixel short, another crop, which would be paid for as another question.
+     */
+    internal val wholeBoxes = mutableMapOf<PageBox, Box>()
 
     // Every question after the page's own read, which has answered what they ask about already
     internal val second = SecondReadings(engine)
@@ -212,9 +219,9 @@ class PageReader(
             ?: engine.readAboutImage(sent.jpeg, prompt, ::numberedAnswer)
             ?: throw unreadable()
         learn?.let { learned ->
-            val originals = ((answer["boxes"] as JsonArray) + (answer["outside"] as? JsonArray).orEmpty())
+            val texts = ((answer["boxes"] as JsonArray) + (answer["outside"] as? JsonArray).orEmpty())
                 .mapNotNull { (it as? JsonObject)?.text("text")?.takeIf(String::isNotBlank) }
-            learned(AiContract.learnedNames(answer, originals.joinToString("\n")), originals.size)
+            learned(AiContract.learnedNames(answer, texts.joinToString("\n")), texts)
         }
         val answers = (answer["boxes"] as JsonArray).mapNotNull { it as? JsonObject }
             .mapNotNull { a -> a.number("n")?.let { it - 1 to a } }
@@ -583,7 +590,7 @@ class PageReader(
             val box = region.box.inPixels(w, h)
             val others = read.filter { it !== region }
             val (whole, parts) = boxedWhole(page, region, 2 * maxOf(box.width, box.height)) {
-                drawnWholePrompt(it, target)
+                drawnWholePrompt(it, target, region.original)
             }.firstNotNullOfOrNull { (found, answer) ->
                 val holds = found.left <= box.left + HOLD && found.top <= box.top + HOLD &&
                     found.right >= box.right - HOLD && found.bottom >= box.bottom - HOLD
@@ -593,7 +600,9 @@ class PageReader(
                     o.overlaps(found) && o.shareIn(found) <= MOSTLY
                 }
                 if (!holds || crosses) return@firstNotNullOfOrNull null
-                val accepted = ReadingCheck.retranslate(second, page, found, target, to, terms, instructions)
+                // The wider crop's reading, since the first holds only the part the detector boxed
+                val listed = names.ofBox(answer.text("text"))
+                val accepted = ReadingCheck.retranslate(second, page, found, target, to, listed, instructions)?.answer
                     ?: AcceptedAnswer.of(answer.text("text").trim(), answer.text("translation").trim(), to)
                     ?: return@firstNotNullOfOrNull null
                 val whole = region.answeredBy(accepted).copy(box = found.onPage(w, h), whole = true)
@@ -604,7 +613,7 @@ class PageReader(
                 }
                 val kept = (others - parts.toSet()).none { it.box.inPixels(w, h).overlaps(found) } &&
                     characters(whole.original) >= characters(region.original)
-                (whole to parts).takeIf { kept }
+                (whole to parts).takeIf { kept }?.also { wholeBoxes[whole.box] = found }
             } ?: continue
             read = read.mapNotNull { if (it === region) whole else it.takeUnless { o -> o in parts } }
         }
@@ -658,7 +667,7 @@ class PageReader(
         target: String,
     ): PageRegion? {
         // A read that rightly finds nothing is kept, so it is not paid for again
-        val alone = askAlone(page, region, margin, target, missedPrompt(target, MARKS)) { reply ->
+        val alone = askAlone(page, region, margin, target, missedPrompt(target, region.original, MARKS)) { reply ->
             when {
                 reply == null -> null
                 !MissedText.isLettering(reply.original) -> Alone(null)
@@ -771,12 +780,6 @@ class PageReader(
     // into no original text has none to judge by
     private fun isForeignMark(text: String, scripts: Set<Character.UnicodeScript>) = scripts.isNotEmpty() &&
         ReadingVote.normalized(text).size == 1 && !TargetScripts.isWrittenOn(text, scripts)
-
-    // The original script's characters in [text], as the vote compares them, katakana as hiragana (ドン read as どん)
-    private fun originals(text: String) = ReadingVote.normalized(text)
-        .filter { MissedText.hasOriginal(String(Character.toChars(it))) }
-        .map { if (it in KATAKANA) it - KANA_SHIFT else it }
-        .toSet()
 
     private fun numberedAnswer(text: String): JsonObject? =
         AiContract.answerObjectOrNull(text)?.takeIf { it["boxes"] is JsonArray }
@@ -940,9 +943,6 @@ class PageReader(
     private fun soundUntranscribed(answer: JsonObject) = answer.text("kind") == RegionKind.SFX.name.lowercase() &&
         answer.text("text").isBlank() && answer.text("translation").isNotBlank()
 
-    private fun bare(text: String) =
-        Normalizer.normalize(text, Normalizer.Form.NFKC).filterNot(Char::isWhitespace)
-
     private fun gap(a: Box, b: Box) = maxOf(a.gapX(b), a.gapY(b), 0)
 
     /**
@@ -1052,7 +1052,7 @@ class PageReader(
         region: PageRegion,
         margin: Int,
         target: String,
-        prompt: String = missedPrompt(target),
+        prompt: String = missedPrompt(target, region.original),
         settles: (RegionReply?) -> T?,
     ): T? {
         val w = page.width
@@ -1166,7 +1166,7 @@ class PageReader(
             "\"$NO_TEXT\", \"text\": original text, \"translation\": its translation into $target}], " +
             "\"outside\": [{$shape, \"kind\": \"speech\" | \"caption\" | \"sfx\" | \"$SIGN\", " +
             "\"text\": original text, \"translation\": its translation}]}, each outside " +
-            "$unit." + AiContract.spellings(terms) + (if (learn != null) AiContract.NAMES else "")
+            "$unit." + AiContract.spellings(names.ofPage) + (if (learn != null) AiContract.NAMES else "")
     }
 
     // The text is named, so the box is drawn round that text and not round its neighbours
@@ -1178,13 +1178,13 @@ class PageReader(
     }
 
     // Not given the first read's text: that read saw only the part in the box, and naming it keeps the model to it
-    private fun drawnWholePrompt(image: EncodedImage, target: String): String {
+    private fun drawnWholePrompt(image: EncodedImage, target: String, first: String): String {
         val (shape, unit) = boxShape(image)
         return "This crop from a manga page shows lettering drawn into the art, such as a sign, a title or the name " +
             "of a technique; only part of it may be inside the red box. Give one box around all of that lettering, " +
             "every character of it and nothing else, read all of it, and translate it into $target, keeping every " +
             "name.$guide Reply with only JSON: {$shape, \"text\": original text, \"translation\": its translation} " +
-            "with $unit." + AiContract.spellings(terms)
+            "with $unit." + AiContract.spellings(names.ofBox(first))
     }
 
     // Asked to transcribe too, since naming the words keeps the box on the right lettering
@@ -1197,11 +1197,12 @@ class PageReader(
             "letters. Reply with only JSON: {\"english\": \"...\", $shape} with $unit."
     }
 
-    private fun missedPrompt(target: String, nothing: String = "no such text") =
+    // [first] is what the page read answered the box as, which decides the names listed ([PageNames.ofBox])
+    private fun missedPrompt(target: String, first: String, nothing: String = "no such text") =
         "Read the Japanese, Chinese or Korean text inside the red box of this manga crop and translate it into " +
             "$target, keeping every name and form of address. If it holds $nothing, give empty strings. " +
             "${soundEffects(target)}$guide Reply with only JSON: {\"text\": \"...\", \"translation\": \"...\"}." +
-            AiContract.spellings(terms)
+            AiContract.spellings(names.ofBox(first))
 
     companion object {
         // Claude scales a larger image down to these, so the pixels it answers in are the ones sent
@@ -1218,13 +1219,11 @@ class PageReader(
         // A text this like another's (difflib's ratio) is that one listed again
         private const val REPEAT = 0.8
         private const val REPEAT_LEAST = 4
-        private val KATAKANA = 0x30A1..0x30F6
 
         // A read alone of a few characters over the art: measured on squiggles and a sound effect's strokes, which it
         // answers as punctuation or nothing, against sound effects it reads whole
         private const val MARKS =
             "no such text, or only a mark, a squiggle, or strokes that are part of a larger drawn word"
-        private const val KANA_SHIFT = 0x60
 
         // A box read round a whole text may sit this many pixels inside the part found and still hold it, or of the
         // crop's edge and still run to it

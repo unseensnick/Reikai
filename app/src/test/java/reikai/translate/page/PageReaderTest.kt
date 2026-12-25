@@ -6,6 +6,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.mockk.mockk
@@ -18,6 +19,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
@@ -1709,15 +1711,16 @@ class PageReaderTest {
                 """{"source": "상원", "target": "Sangwon", "kind": "character"}, """ +
                 """{"source": "철수", "target": "Cheolsu", "kind": "character"}], "text": "", "translation": ""}""",
         )
-        var met: Pair<List<String>, Int>? = null
-        val learn: (suspend (List<LearnedName>, Int) -> Unit)? =
+        var met: Pair<List<String>, List<String>>? = null
+        val learn: (suspend (List<LearnedName>, List<String>) -> Unit)? =
             if (learns) {
-                { names, sent -> met = names.map { it.source } to sent }
+                { names, texts -> met = names.map { it.source } to texts }
             } else {
                 null
             }
 
-        PageReader(engine.questions(), { emptyList() }, { BLOCKS.take(1) }, listOf("민철" to "Mincheol"), learn, "en")
+        val names = PageNames(listOf(GlossaryTerm("민철", "Mincheol")))
+        PageReader(engine.questions(), { emptyList() }, { BLOCKS.take(1) }, names, learn, "en")
             .read(Sheet(), PageMode.RAW, "ko", "English")
 
         val (numbered, alone) = engine.prompts
@@ -1726,8 +1729,87 @@ class PageReaderTest {
         numbered.contains("keeping every name and form of address") shouldBe true
         alone.contains("keeping every name and form of address") shouldBe true
         numbered.contains("\"names\"") shouldBe learns
-        met shouldBe if (learns) listOf("상원") to 1 else null
+        met shouldBe if (learns) listOf("상원") to listOf("상원 형") else null
     }
+
+    // A model copies a name it is told into a box it cannot read, so a box read alone is told a learned one only where
+    // the page read it there
+    @Test
+    fun `a box read alone is told the learned names its first reading holds`() = runTest {
+        val engine = Asked(
+            """{"boxes": [{"n": 1, "text": "상원 형", "translation": ""}, {"n": 2, "text": "", "translation": ""}], """ +
+                """"text": "", "translation": ""}""",
+        )
+        val names = PageNames(listOf("상원" to "Sangwon", "민철" to "Mincheol").map { learned(it.first, it.second) })
+
+        PageReader(engine.questions(), { emptyList() }, { BLOCKS.take(2) }, names, to = "en")
+            .read(Sheet(), PageMode.RAW, "ko", "English")
+
+        engine.prompts.map { listOf("상원 = Sangwon" in it, "민철 = Mincheol" in it) } shouldBe
+            listOf(listOf(true, true), listOf(true, false), listOf(false, false))
+    }
+
+    @Test
+    fun `a mark over the art checked alone is told the learned names its first reading holds`() = runTest {
+        val speech = Box(100, 100, 160, 400)
+        val mark = Box(400, 600, 430, 660)
+        val blocks = listOf(
+            TextBlock(speech, listOf(speech), bubble = Box(80, 80, 180, 420)),
+            TextBlock(mark, listOf(mark)),
+        )
+        val engine = Asked(
+            """{"boxes": [{"n": 1, "text": "안녕하세요", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sound", "text": "상원", "translation": "Sangwon"}], """ +
+                """"text": "상원", "translation": "Sangwon"}""",
+        )
+        val names = PageNames(listOf("상원" to "Sangwon", "민철" to "Mincheol").map { learned(it.first, it.second) })
+
+        PageReader(engine.questions(), { emptyList() }, { blocks }, names, to = "en")
+            .read(Sheet(), PageMode.RAW, "ko", "English")
+
+        engine.prompts.map { listOf("상원 = Sangwon" in it, "민철 = Mincheol" in it) } shouldBe
+            listOf(listOf(true, true), listOf(true, false))
+    }
+
+    // The names listed are in no question's key, so listing fewer of them pays for nothing again
+    @Test
+    fun `a page and its boxes read under one list of names are not asked again under another`() = runTest {
+        val rows = mutableMapOf<String, String>()
+        val cache = object : TranslationCacheRepository {
+            override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+            override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) = rows.putAll(entries)
+            override suspend fun forget(keys: Collection<String>, chapters: Collection<CachedChapter>) = Unit
+            override suspend fun clear() = rows.clear()
+        }
+        val storage = TranslationStorage(cache, mockk(relaxed = true), NoPendingCarries)
+        val engine = Asked(
+            """{"boxes": [{"n": 1, "text": "상원 형", "translation": ""}], "text": "상원 형", "translation": "Hyung"}""",
+        )
+        suspend fun lettered(vararg terms: GlossaryTerm): List<String> {
+            val answers = ImageAnswers(
+                storage.session(),
+                IMAGE_CHAPTER,
+                "en",
+                Long.MAX_VALUE,
+                "reader",
+                null,
+                PaidRequests(),
+                { true },
+            ) { true }
+            val asked = GatedImages(engine, SpendGate({ true }) { true }, answers)
+            return PageReader(asked, { emptyList() }, { BLOCKS.take(1) }, PageNames(terms.toList()), to = "en")
+                .read(Sheet(), PageMode.RAW, "ko", "English").map { it.lettering }
+        }
+
+        val first = lettered(learned("상원", "Sangwon"), GlossaryTerm("안녕!", "Hi!"))
+        val asked = engine.prompts.size
+        val second = lettered()
+
+        (first to second) shouldBe (listOf("Hyung") to listOf("Hyung"))
+        (asked to engine.prompts.size) shouldBe (2 to 2)
+    }
+
+    private fun learned(source: String, target: String) = GlossaryTerm(source, target, learned = true)
 
     @Test
     fun `a numbered read answered garbled is asked for once more`() = runTest {
@@ -2691,6 +2773,38 @@ class PageReaderTest {
         val read = read(engine, PageMode.RAW, blocks = blocks)
 
         read.joinToString { it.lettering } shouldBe "Demon Hall Gate, Hello"
+    }
+
+    @Test
+    fun `a drawing read whole is told the learned names its whole reading holds`() = runTest {
+        val sign = Box(80, 160, 120, 290)
+        val columns = (0 until 6).map { Box(440 + 30 * it, 910, 452 + 30 * it, 1150) }
+        val blocks = listOf(
+            TextBlock(sign, listOf(sign)),
+            TextBlock(Box(440, 910, 602, 1150), columns, bubble = Box(420, 890, 622, 1170)),
+        )
+        val answers = ByPrompt(
+            """{"boxes": [{"n": 1, "kind": "sign", "text": "天魔殿", "translation": "Demon Hall"}, """ +
+                """{"n": 2, "kind": "speech", "text": "こんにちは", "translation": "Hello"}]}""",
+            """{"text": "天魔殿", "translation": "Demon Hall"}""",
+            """{"box": [200, 284, 327, 819], "text": "天魔殿大門", "translation": "Demon Gate"}""",
+            close = """{"original": "天魔殿大門", "translation": "Demon Hall Gate"}""",
+        )
+        val prompts = mutableListOf<String>()
+        val engine = object : ReadsImages by answers {
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+                prompts += prompt
+                return answers.askAboutImage(jpeg, prompt)
+            }
+        }
+        val names = PageNames(listOf("大門", "藤原").map { learned(it, "x") })
+
+        val _ = PageReader(engine.questions(), { emptyList() }, { blocks }, names, to = "en")
+            .read(Sheet(), PageMode.RAW, "ja", "English")
+
+        prompts.map { prompt -> listOf("大門", "藤原").filter { "$it = x" in prompt } } shouldBe
+            listOf(listOf("大門", "藤原")) + List(prompts.size - 2) { emptyList() } + listOf(listOf("大門"))
+        prompts.size shouldBeGreaterThan 2
     }
 
     // Two drawn blocks of one column, top and foot, beside a bubble at the page's glyph: the top's whole reading takes

@@ -112,7 +112,7 @@ class PhoneModelLoadsTest {
         mockkObject(ReadingCheck.Companion)
         every { ReadingCheck.opened(any(), any()) } answers {
             checkOpens++
-            mockk { every { vote(any(), any(), any(), any(), any()) } returns { 0 } }
+            mockk { every { vote(any(), any(), any(), any(), any()) } returns Vote({ 0 }) }
         }
         mockkObject(LetterPainter.Companion)
         every { LetterPainter.bundled(any()) } returns LetterPainter(Typeface.DEFAULT)

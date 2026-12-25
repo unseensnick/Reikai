@@ -76,6 +76,28 @@ class ReadingVoteTest {
             .joinToString("") { String(Character.toChars(read[it])) } shouldBe suspect.orEmpty()
     }
 
+    // The first two are the phone's own models on a drawn pig's head and on ズーン, Test Pages JA pages 4 and 2
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "art read as one stray character and dots, オイダイショウチ, 发：, ..., true",
+        "a drawn sound both misread, ズーン‥, 不, っく, true",
+        "one recogniser reads a character of it, クイシンボウ, 2インボウ, ..., false",
+        "the other does, クイシンボウ, '', クイツンボウ, false",
+        "read in the other kana, ドン, どん, '', false",
+        "both read nothing, 東京, '', '', true",
+        "marks alone that both read, ーー！, ーー！, ーー, false",
+        "marks alone that neither read, ・・・, '', '', false",
+    )
+    fun `a reading is unheard where neither recogniser reads a character of it`(
+        case: String,
+        vision: String,
+        recogniser: String?,
+        mangaOcr: String?,
+        unheard: Boolean,
+    ) {
+        ReadingVote.isUnheard(vision, recogniser.orEmpty(), mangaOcr.orEmpty()) shouldBe unheard
+    }
+
     // Korean has one recogniser: the readings are KO page 0 and 1's, as the model and PP-OCRv5's Korean recogniser read
     // them. The vote is on the first reading; a re-read is scored against the same recogniser's reading
     @ParameterizedTest(name = "{0}")
