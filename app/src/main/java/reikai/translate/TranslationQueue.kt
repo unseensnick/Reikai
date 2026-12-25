@@ -153,7 +153,10 @@ class TranslationQueue(
     private var jobDue = false
 
     // Under [lock]: chapters that failed since the current run began, which its end tells the user about
-    private var newFailures = 0
+    private val newFailures = mutableSetOf<ChapterKey>()
+
+    // Under [lock]: how often each chapter was [finished] since the process began, so a run that fails it after is not listed
+    private val wholes = mutableMapOf<ChapterKey, Int>()
 
     // Under [lock]: what the last [clear] took off, in its order, as [undoClear] puts it back. A chapter then being
     // translated is kept here as its run leaves it, so one that finished meanwhile is not queued to be paid for again
@@ -197,8 +200,18 @@ class TranslationQueue(
     val doneInRun: StateFlow<Int>
         field = MutableStateFlow(0)
 
+    /** [chapter] was translated whole, whoever ran it: a failed entry for it goes, from the last [clear]'s Undo too. */
+    suspend fun finished(chapter: ChapterKey) = edit { all ->
+        wholes.merge(chapter, 1, Int::plus)
+        if (all[chapter]?.state is QueueState.Failed) {
+            all -= chapter
+            newFailures -= chapter
+        }
+        if (cleared[chapter]?.state is QueueState.Failed) cleared = cleared - chapter
+    }
+
     /** How many chapters failed during the last [run], however many were already failed when it began. */
-    suspend fun failedInLastRun(): Int = lock.withLock { newFailures }
+    suspend fun failedInLastRun(): Int = lock.withLock { newFailures.size }
 
     /**
      * The saved queue, read and shown, for a screen that opens before anything has touched the queue; a job starts for
@@ -342,7 +355,7 @@ class TranslationQueue(
             runner.lock()
             holdsRunner = true
             lock.withLock {
-                newFailures = 0
+                newFailures.clear()
                 doneInRun.value = 0
             }
             coroutineScope {
@@ -398,6 +411,7 @@ class TranslationQueue(
         while (true) {
             val settings = settingsVersion(entry.series)
             val planned = deletions.now()
+            val finishes = lock.withLock { wholes[entry.key] }
             var roles = emptySet<EngineRole>()
             var tap = free
             val outcome = try {
@@ -456,7 +470,10 @@ class TranslationQueue(
                     }
                     // The next chapters would each be paid for with nowhere to keep them, one taken as this settles too
                     if (outcome.code == ErrorCode.STORAGE_FAILED && payees(roles) != null) pause()
-                    return settle(entry, QueueState.Failed.of(outcome.code.takeUnless { outcome.partlyBlank }))
+                    // Finished meanwhile by a reader, it has nothing left to list
+                    return settle(entry, QueueState.Failed.of(outcome.code.takeUnless { outcome.partlyBlank })) {
+                        wholes[entry.key] != finishes
+                    }
                 }
                 ChapterOutcome.Stopped -> {
                     if (pausedFlag.value) return settle(entry, QueueState.Queued)
@@ -483,9 +500,16 @@ class TranslationQueue(
 
     private fun isWanted(entry: QueueEntry) = entries.value[entry.key]?.state == entry.state
 
-    // Ends a running chapter's turn in [state], or takes it off when null, counted done when it was [translated]; one
-    // taken off meanwhile goes whatever its end, uncounted, and one its run already settled is left as it is
-    private suspend fun settle(entry: QueueEntry, state: QueueState?, translated: Boolean = false) = edit { all ->
+    // Ends a running chapter's turn in [end], or takes it off when null, counted done when it was [translated]; one
+    // taken off meanwhile, or [gone] as read under the lock, goes whatever its end, uncounted, and one its run already
+    // settled is left as it is
+    private suspend fun settle(
+        entry: QueueEntry,
+        end: QueueState?,
+        translated: Boolean = false,
+        gone: () -> Boolean = { false },
+    ) = edit { all ->
+        val state = end.takeUnless { gone() }
         val key = entry.key
         val now = all[key]?.state as? QueueState.Running ?: return@edit
         if (now.run != (entry.state as QueueState.Running).run) return@edit
@@ -500,7 +524,7 @@ class TranslationQueue(
             state == null || now.stopping -> all -= key
             else -> {
                 all[key] = all.getValue(key).copy(state = state)
-                if (state is QueueState.Failed) newFailures++
+                if (state is QueueState.Failed) newFailures += key
             }
         }
     }

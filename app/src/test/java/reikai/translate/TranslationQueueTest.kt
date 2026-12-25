@@ -1616,6 +1616,69 @@ class TranslationQueueTest {
         (queue.queued.value + queue.failed.value).map { it.state } shouldBe listOfNotNull(left)
     }
 
+    // Finished by Retry in the reader, a chapter that failed here is no longer one that could not be translated
+    @ParameterizedTest(name = "{0}: failed listed {1}")
+    @CsvSource("finished, 0", "another chapter finished, 1", "finished between Clear and Undo, 0")
+    fun `a failed entry goes once its chapter is translated whole elsewhere`(case: String, listed: Int) = runTest {
+        saved.tasks = listOf(QueueEntry(1, 1, 10, 1, state = QueueState.Failed.of(NETWORK_ERROR)))
+        val queue = queue()
+        queue.restore()
+        if ("Clear" in case) queue.clear()
+
+        queue.finished(ChapterKey(StoredType.NOVELS, if ("another" in case) 20 else 10))
+        queue.undoClear()
+        advanceUntilIdle()
+
+        queue.failed.value.size shouldBe listed
+        saved.tasks.size shouldBe listed
+    }
+
+    // Tapped or waiting, an entry is its own run's to settle
+    @ParameterizedTest(name = "held {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a chapter still to translate stays queued though it was translated whole elsewhere`(held: Boolean) = runTest {
+        if (held) specs.heldFor = setOf(10L)
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        if (held) queue.run()
+
+        queue.finished(ChapterKey(StoredType.NOVELS, 10))
+
+        queue.queued.value.map { it.chapterId } shouldBe listOf(10L)
+    }
+
+    @ParameterizedTest(name = "a reader finishes it {0}: failed listed {1}")
+    @CsvSource("as the queue runs it, 0", "never, 1")
+    fun `a chapter a reader finished while the queue failed it is not listed as failed`(
+        finishes: String,
+        listed: Int,
+    ) = runTest {
+        val queue = queue()
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
+        specs.pages = {
+            if (finishes != "never") queue.finished(ChapterKey(StoredType.MANGA, 10))
+            ChapterOutcome.Failed(TranslationResult.ErrorCode.BAD_ANSWER)
+        }
+
+        queue.run()
+
+        queue.failed.value.size shouldBe listed
+        queue.failedInLastRun() shouldBe listed
+        queue.queued.value shouldBe emptyList()
+    }
+
+    @Test
+    fun `a chapter that failed in the last run and was finished since is not told of as failed`() = runTest {
+        engine.fail = true
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L, 20L to 2L))
+        queue.run()
+
+        queue.finished(ChapterKey(StoredType.NOVELS, 10))
+
+        queue.failedInLastRun() shouldBe 1
+    }
+
     companion object {
         private fun original(reason: TranslationStatus.Reason) = TranslationStatus.Original(reason)
 

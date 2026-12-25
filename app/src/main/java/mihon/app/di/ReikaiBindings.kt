@@ -49,6 +49,7 @@ import reikai.translate.TranslationJob
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationQueueStore
+import reikai.translate.TranslationRun
 import reikai.translate.TranslationStorage
 import reikai.translate.engine.TranslationEngines
 import reikai.translate.mlkit.GeminiNano
@@ -98,6 +99,7 @@ object ReikaiBindings {
         store: TranslationQueueStore,
         preferences: TranslationPreferences,
         translation: ChapterTranslationService,
+        runs: TranslationRun,
         engines: TranslationEngines,
         planning: TranslationPlanning,
         deletions: TranslationDeletions,
@@ -122,6 +124,7 @@ object ReikaiBindings {
         // stand (a failed download too), or an engine starting or stopping to charge with no setting changed; a chapter
         // finishing changes no other chapter's plan
         scope.launch { translation.replans.filter { it !is Replan.Finished }.collect { queue.wake(it) } }
+        scope.launch { runs.whole.collect { queue.finished(it) } }
         return queue
     }
 

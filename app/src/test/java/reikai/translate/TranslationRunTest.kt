@@ -146,6 +146,7 @@ class TranslationRunTest {
         stamp: Long = Long.MAX_VALUE,
         // A backup text engine its plan names, its key left out of the plan's as a part answers alike either way
         backup: TranslationEngine? = null,
+        from: String = "ko",
         // A read waits for this, as a page's read takes its time
         private val readGate: CompletableDeferred<Unit>? = null,
         private val readHeld: (String) -> Boolean = { true },
@@ -167,7 +168,7 @@ class TranslationRunTest {
 
         override fun hold() = source.take()
         override val plan = RunPlan(
-            ChapterJobSpec(chapter, emptyList(), engine, engine.cacheKey, "ko", "en", chunkSize = chunkSize)
+            ChapterJobSpec(chapter, emptyList(), engine, engine.cacheKey, from, "en", chunkSize = chunkSize)
                 .let { spec -> spec.copy(backup = backup?.let { spec.copy(engine = it, engineKey = it.cacheKey) }) }
                 .stamped(stamp),
             inReadingLanguage,
@@ -234,7 +235,7 @@ class TranslationRunTest {
     private val storage = TranslationStorage(cache, folder, NoPendingCarries)
     private val paid = PaidRequests()
     private val glossary = FakeGlossaryRepository()
-    private val chapter = TranslatedChapter(EntryId.Manga(1), 10, "src", "/m", "Chapter 1", "/c1")
+    private val chapter = TranslatedChapter(EntryId.Manga(1), 10, "src", "/m", "제1장", "/c1")
     private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
         enabled().set(true)
         targetLanguage().set("en")
@@ -1583,5 +1584,46 @@ class TranslationRunTest {
 
         subject.reads.flatten() shouldBe listOf("a", "b")
         result.parts.getValue("c") shouldBe PartResult.Failed(ErrorCode.STORAGE_FAILED)
+    }
+
+    // Where a run ends whole it is told, a rewrite and a chapter recorded before included, so a failed queue entry goes
+    @ParameterizedTest(name = "{0}: told {1} times")
+    @CsvSource(
+        "a translation run twice, 2",
+        "a rewrite, 1",
+        "read from what is kept, 1",
+        "a part short, 0",
+        "deleted meanwhile, 0",
+        "cleared meanwhile, 0",
+    )
+    fun `every run that ends whole and stands is told`(case: String, times: Int) = runTest {
+        val runs = runs()
+        val told = mutableListOf<ChapterKey>()
+        backgroundScope.launch { runs.whole.collect { told += it } }
+        runCurrent()
+        if (case == "a part short") engine.blanks = setOf("a-1")
+        val kept = if (case == "read from what is kept") setOf("a") else emptySet()
+        val caller = if (kept.isEmpty()) always else TranslationCaller(Consent.KeptOnly) { true }
+        val subject = Subject(
+            listOf("a"),
+            inReadingLanguage = case == "a rewrite",
+            stamp = storage.planStamp(),
+            keptIds = kept,
+            applying = { _, _ ->
+                if (case == "deleted meanwhile") {
+                    val _ = storage.forget(listOf(chapter)) {}
+                }
+                if (case == "cleared meanwhile") {
+                    val _ = storage.clear()
+                }
+            },
+        )
+
+        repeat(if (case == "a translation run twice") 2 else 1) {
+            val _ = runs.run(subject, caller)
+            runCurrent()
+        }
+
+        told shouldBe List(times) { chapter.key }
     }
 }

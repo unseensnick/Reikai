@@ -265,6 +265,15 @@ class TranslationRun(
     /** Each chapter newly recorded translated whole, whichever caller ran it, for a reader showing it short of that. */
     val finished: Flow<ChapterKey> = finishes.changedKeys()
 
+    // Each chapter a run of ended whole and stood since the process began, to how many times one did
+    private val wholes = MutableStateFlow(emptyMap<ChapterKey, Int>())
+
+    /**
+     * Each chapter a run ended whole, new to the record or not, unless its translation was deleted or renewed meanwhile:
+     * for the queue, whose failed entry for it is then done with. A rewrite records nothing, so [finished] misses it.
+     */
+    val whole: Flow<ChapterKey> = wholes.changedKeys()
+
     // [session] is the storage's as it began, and [by] the run that began it: once Clear translations ended the one or a
     // verb the other, a run starts a part of its own. A part outlives its run's callers, so [stop] may not find [by].
     // [subject] is that run's, which has the part's output where nothing could store it
@@ -432,13 +441,22 @@ class TranslationRun(
         if (whole && plan.inReadingLanguage && session.endRenewal(chapter, plan.text.to, plan.text.stamp)) {
             finishes.update { it + (chapter.key to (it[chapter.key] ?: 0) + 1) }
         }
-        if (!whole || plan.inReadingLanguage) return RunResult(ended, name = null)
+        if (!whole || plan.inReadingLanguage) {
+            if (whole) endedWhole(plan.text, session)
+            return RunResult(ended, name = null)
+        }
         val name = nameOf(plan, ended.values, caller)
         // Announced only when new, or a reader drawing a finished chapter again would announce it again, and again
         if (session.finish(chapter, plan.text.to, name, plan.text.stamp)) {
             finishes.update { it + (chapter.key to (it[chapter.key] ?: 0) + 1) }
         }
+        endedWhole(plan.text, session)
         return RunResult(ended, name = name)
+    }
+
+    private fun endedWhole(text: ChapterJobSpec, session: TranslationStorage.Session) {
+        if (session !== storage.session() || storage.isEnded(text.chapter, text.stamp)) return
+        wholes.update { it + (text.chapter.key to (it[text.chapter.key] ?: 0) + 1) }
     }
 
     private fun Map<ChapterKey, List<Tally>>.withOwn(key: ChapterKey, owner: Any, change: (Tally) -> Tally?) =
