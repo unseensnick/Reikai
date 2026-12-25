@@ -1177,6 +1177,21 @@ class ChapterTranslationServiceTest {
             TranslationStatus.Original(Reason.ENGINE_FAILED, TranslationResult.ErrorCode.NETWORK_ERROR)
     }
 
+    // A failed entry is tried again into the language read now, which an export pinned to another does not finish
+    @ParameterizedTest(name = "into {0}: told {1}")
+    @CsvSource("en, 1", "es, 0")
+    fun `a chapter made whole is told to the queue only in the language read now`(to: String, told: Int) = runTest {
+        val service = service()
+        val whole = mutableListOf<ChapterKey>()
+        backgroundScope.launch { service.whole.collect { whole += it } }
+        runCurrent()
+
+        val _ = service.translateInto(to, chapter, html("<p>가</p>"), Consent.FREE) { true }
+        runCurrent()
+
+        whole shouldBe List(told) { ChapterKey(StoredType.NOVELS, chapter.id) }
+    }
+
     @Test
     fun `Translate chapter names separately asks again for a name a model kept beside its text`() = runTest {
         engine.keepsTitlesWhileLearning = true

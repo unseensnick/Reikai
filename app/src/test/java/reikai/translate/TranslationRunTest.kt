@@ -1598,7 +1598,7 @@ class TranslationRunTest {
     )
     fun `every run that ends whole and stands is told`(case: String, times: Int) = runTest {
         val runs = runs()
-        val told = mutableListOf<ChapterKey>()
+        val told = mutableListOf<Pair<ChapterKey, String>>()
         backgroundScope.launch { runs.whole.collect { told += it } }
         runCurrent()
         if (case == "a part short") engine.blanks = setOf("a-1")
@@ -1624,7 +1624,7 @@ class TranslationRunTest {
             runCurrent()
         }
 
-        told shouldBe List(times) { chapter.key }
+        told shouldBe List(times) { chapter.key to "en" }
     }
 
     // "Chapter 1" of a Korean series read in English has nothing of Korean to translate, though a paid engine would be asked

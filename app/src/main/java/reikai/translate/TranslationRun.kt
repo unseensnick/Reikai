@@ -271,13 +271,14 @@ class TranslationRun(
     val finished: Flow<ChapterKey> = finishes.changedKeys()
 
     // Each chapter a run of ended whole and stood since the process began, to how many times one did
-    private val wholes = MutableStateFlow(emptyMap<ChapterKey, Int>())
+    private val wholes = MutableStateFlow(emptyMap<Pair<ChapterKey, String>, Int>())
 
     /**
-     * Each chapter a run ended whole, new to the record or not, unless its translation was deleted or renewed meanwhile:
-     * for the queue, whose failed entry for it is then done with. A rewrite records nothing, so [finished] misses it.
+     * Each chapter a run ended whole, with the language it was translated into, new to the record or not, unless its
+     * translation was deleted or renewed meanwhile: for the queue, whose failed entry for it is then done with. A
+     * rewrite records nothing, so [finished] misses it.
      */
-    val whole: Flow<ChapterKey> = wholes.changedKeys()
+    val whole: Flow<Pair<ChapterKey, String>> = wholes.changedKeys()
 
     // [session] is the storage's as it began, and [by] the run that began it: once Clear translations ended the one or a
     // verb the other, a run starts a part of its own. A part outlives its run's callers, so [stop] may not find [by].
@@ -461,7 +462,8 @@ class TranslationRun(
 
     private fun endedWhole(text: ChapterJobSpec, session: TranslationStorage.Session) {
         if (session !== storage.session() || storage.isEnded(text.chapter, text.stamp)) return
-        wholes.update { it + (text.chapter.key to (it[text.chapter.key] ?: 0) + 1) }
+        val ended = text.chapter.key to text.to
+        wholes.update { it + (ended to (it[ended] ?: 0) + 1) }
     }
 
     private fun Map<ChapterKey, List<Tally>>.withOwn(key: ChapterKey, owner: Any, change: (Tally) -> Tally?) =
