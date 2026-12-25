@@ -437,6 +437,17 @@ On the A22 (benchmark build of `f8854c8c7e`, Qwen3-VL 32B over USB):
 - **Novel chapter (Japanese, Syosetu, installed for this):** a 28-page chapter translated in about 95 seconds with 67 requests, peak memory 343 MB, and reads correctly. 67 requests at 20 paragraphs a request is a lead worth counting before the fixes (retries or echo checks?).
 - **High findings on the phone:** the ONNX telemetry provider is registered and `libonnxruntime.so` loads on the main thread at every cold start (here its telemetry client fails to start, so nothing is sent; cold start 1,309 ms to compare after the fix); on the queue screen, agreeing to a held paid chapter leaves it held.
 - **Mutation sample:** the audit's tests lens mutated tests by reasoning and confirmed 59 tests that cannot fail or pin mocks (root cause 21); real mutation runs come with each fix, since every fix's test is mutated before it lands.
+**Paid translation rules, A22, 2026-12-25** (benchmark build of `7a5abf1d24`, a counting proxy, "Charges per use" on, 無職転生 chapters 234 to 240 and 환생천마 144화):
+
+- **The ask:** opening an untranslated chapter sent 0 requests. The ask offers this chapter (preselected), the next 5, 10 or 25, or another number; with 2 typed its title counts 3 chapters.
+- **As read:** the open chapter finished (22 requests), then the next was made ready by itself. The menu read "1 more chapter to translate as you read"; Stop let the request in flight end, removed the line, and nothing more was sent, on opening that half done chapter either.
+- **Cut-off answer:** the reader stopped after one, gave the reason and Retry; Retry sent only what was missing. 47 requests over both chapters, no two alike.
+- **Engine whose every answer is cut, in the queue:** two of three chapters failed, then the queue paused with "the engine's answers keep running past its length limit, and each is charged"; the third was never sent, nothing went out while paused, and Resume took up the third alone.
+- **Another model picked:** the finished chapters of both types stay shown, credited to the model that made them, 0 requests; the next, unfinished chapter waits for Translate.
+- **Page 71's empty spot:** the chapter now ends translated, "1 spot left as drawn" in the menu only, 0 requests.
+- **Found:** quoted speech lost from paid answers (its own box), and the menu line's wording (below).
+- [ ] **"Not finished yet" where nothing was started, or all is done.** A manga chapter already translated says it, with Translate beside it, for up to about 13 seconds while its kept pages are looked up; a novel chapter never asked for says it always, since `ChapterTranslationService` sets `partly` for any text it shows (its marks-only lines count as translated). Say nothing, or that it is checking, until the look-up is done, and count only translated words as partly.
+
 **Second defects batch, A22, 2026-12-24** (benchmark build of `da3209da94`, a counting proxy in front of the local model, "Charges per use" on):
 
 - **Novel reader:** opening and reopening an untranslated chapter sent 0 requests. One tap, then leaving: the request in flight finished and was kept, and nothing more was sent until the next tap. That tap finished the chapter without resending what was kept.
