@@ -35,6 +35,7 @@ import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.answeredUnder
+import reikai.translate.page.PageNames
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.source.local.LocalSource
@@ -897,7 +898,11 @@ class ChapterTranslator(
                     under = spec.engineKey,
                 )
             }
-            if (spec.learnNames) glossary.learnFound(spec.chapter.series, spec.terms, asked.names, asks.size)
+            if (spec.learnNames) {
+                glossary.learnFound(spec.chapter.series, spec.terms, asked.names, asks.size) { name ->
+                    spec.chapter.series !is EntryId.Manga || PageNames.isLearnable(name, asks.map { it.text })
+                }
+            }
             // A tagged unit whose plain run landed is answered so, its runs stored under keys of their own; a piece
             // answered blank is left unstored, so its words show and it is asked again in a later run
             val plainly = fellBack.filter {
@@ -1078,13 +1083,14 @@ class ChapterTranslator(
  * The names an engine met in [sent] texts, learned into [series]' glossary, insert-if-absent so a user's own entry and
  * an earlier learned one are never changed. None that is a spelling [terms] swapped in, which would come back as a
  * name of its own and shadow the entry, and none at all where more came back than [sent] texts could hold, a model
- * listing everything it saw.
+ * listing everything it saw. Of the rest, only those [holds] takes.
  */
 internal suspend fun GlossaryRepository.learnFound(
     series: EntryId,
     terms: List<GlossaryTerm>,
     found: List<LearnedName>,
     sent: Int,
+    holds: (LearnedName) -> Boolean = { true },
 ) {
     val names = found.filter { name -> terms.none { it.target == name.source } }
     if (names.isEmpty() || names.size > maxOf(MAX_NAMES, sent)) return
@@ -1093,7 +1099,7 @@ internal suspend fun GlossaryRepository.learnFound(
         learn(
             series.storedType,
             series.rawId,
-            names.map {
+            names.filter(holds).map {
                 GlossaryTerm(it.source, it.target, it.kind, learned = true)
             },
         )

@@ -1446,6 +1446,21 @@ class ChapterTranslatorTest {
         glossary.terms(StoredType.NOVELS, chapter.series.rawId) shouldBe emptyList()
     }
 
+    // A page's units are its balloons, and one handed back whole as a name would be told to every later page
+    @Test
+    fun `a page's balloon handed back as a name is not learned, where a novel's paragraph is`() = runTest {
+        engine.takesPrompt = true
+        engine.names = listOf(LearnedName("민철", "Mincheol", "character"), LearnedName("쓰르르", "Chirr", "sfx"))
+        val novel = spec(units = listOf("민철 형", "쓰르르")).copy(learnNames = true)
+        val page = novel.copy(chapter = chapter.copy(series = EntryId.Manga(1)))
+
+        val _ = translator().translate(novel, always)
+        val _ = translator().translate(page, always)
+
+        glossary.terms(StoredType.MANGA, 1).map { it.source } shouldBe listOf("민철")
+        glossary.terms(StoredType.NOVELS, chapter.series.rawId).map { it.source } shouldBe listOf("민철", "쓰르르")
+    }
+
     @ParameterizedTest(name = "learning {0}")
     @ValueSource(booleans = [true, false])
     fun `names an AI engine meets go to the chapter's own novel as learned, never over or as the user's`(

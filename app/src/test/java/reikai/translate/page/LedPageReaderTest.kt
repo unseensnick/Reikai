@@ -86,7 +86,7 @@ class LedPageReaderTest {
             override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) =
                 if (prompt == LedPageReader.PROMPT) "お前" else throw offline
         }
-        val check = mockk<ReadingCheck> { every { vote(any(), any(), any(), any(), any()) } returns { 1 } }
+        val check = mockk<ReadingCheck> { every { vote(any(), any(), any(), any(), any()) } returns Vote({ 1 }) }
 
         val checking = reader(engine, checks = true).read(page, found)
         checking.vote(page) { check }
@@ -94,6 +94,22 @@ class LedPageReaderTest {
 
         read.regions.map { it.original } shouldBe listOf("お前")
         read.cutOff?.code shouldBe TranslationResult.ErrorCode.NETWORK_ERROR
+    }
+
+    // Its question never says to answer nothing where there is no text, so an empty reply is no word that there is none
+    @Test
+    fun `a block's text stays after an empty second look, one asked only where a character is doubted`() = runTest {
+        suspend fun checked(vote: Vote): Pair<List<String>, Int> {
+            rows.clear()
+            val engine = Turns("お前", "")
+            val check = mockk<ReadingCheck> { every { vote(any(), any(), any(), any(), any()) } returns vote }
+            val checking = reader(engine, checks = true).read(page, found)
+            checking.vote(page) { check }
+            return checking.checked(page).regions.map { it.original } to engine.asked
+        }
+
+        checked(Vote({ 1 }, isUnheard = true)) shouldBe (listOf("お前") to 2)
+        checked(Vote({ 0 }, isUnheard = true)) shouldBe (listOf("お前") to 1)
     }
 
     // The prompt asks for nothing where the box holds no text, so a refusal is off its spec: not kept, asked again at once

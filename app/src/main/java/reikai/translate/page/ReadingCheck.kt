@@ -14,6 +14,18 @@ import reikai.translate.page.model.PageModel
 import java.io.File
 
 /**
+ * The phone's recognisers on one reading of a region: how many characters of a reading of it they read another way, and
+ * whether they read none of the first one ([ReadingVote.isUnheard]), which Korean's lone recogniser never settles.
+ */
+internal class Vote(suspects: (String) -> Int, val isUnheard: Boolean = false) : (String) -> Int by suspects
+
+/**
+ * What the engine's second look at a region came to: its [answer], null where it gave none, and whether it [isEmpty], the
+ * engine saying the region holds no text. A look that failed is none of these, so it is no [SecondLook].
+ */
+internal class SecondLook(val answer: AcceptedAnswer?, val isEmpty: Boolean)
+
+/**
  * Check readings: an image-reading engine's transcription of a region set against the phone's two recognisers
  * ([ReadingVote]), or Korean against its own one, and a region they doubt read again by the engine from a close crop,
  * told nothing of what they read. Open for one batch's votes, about 155 MB held until its step ends.
@@ -30,11 +42,11 @@ internal class ReadingCheck(
      * reading of it the recognisers read another way, by [ReadingVote.alone] where [first], the reading checked, is
      * Korean, else both.
      */
-    fun vote(page: Raster, gray: IntArray, lines: List<Box>, box: Box, first: String): (String) -> Int {
+    fun vote(page: Raster, gray: IntArray, lines: List<Box>, box: Box, first: String): Vote {
         val mine = linesIn(lines, box)
         if (MissedText.isKorean(first)) {
-            val heard = korean?.read(page, mine) ?: return { 0 }
-            return { reading -> ReadingVote.alone(reading, heard, first) }
+            val heard = korean?.read(page, mine) ?: return Vote({ 0 })
+            return Vote({ reading -> ReadingVote.alone(reading, heard, first) })
         }
         val recognised = recogniser.read(page, mine)
         val read = if (mine.isEmpty()) {
@@ -42,7 +54,10 @@ internal class ReadingCheck(
         } else {
             TextBlock(box, mine).crops(page.width, page.height).joinToString("") { mangaOcr.read(gray, page.width, it) }
         }
-        return { reading -> ReadingVote.suspects(reading, recognised, read).size }
+        return Vote(
+            { reading -> ReadingVote.suspects(reading, recognised, read).size },
+            isUnheard = ReadingVote.isUnheard(first, recognised, read),
+        )
     }
 
     companion object {
@@ -121,30 +136,39 @@ internal class ReadingCheck(
         }
 
         /**
-         * [regions] of a [width] by [height] page with each translated one whose original the [vote] doubts read
-         * [again], the original and English both replaced when the re-read is accepted and [better]; else it keeps its
-         * first.
+         * [regions] with each translated one whose original the [vote] on its box ([boxOf]) doubts read
+         * [again], given its first reading, the original and English both replaced when the re-read is accepted and
+         * [better]; else it keeps its first. One that [mayGo] of which the vote [Vote.isUnheard] is read again too, and
+         * goes where that finds no text: either alone can miss lettering drawn into the art.
          */
         suspend fun checkedRegions(
             regions: List<PageRegion>,
-            width: Int,
-            height: Int,
-            vote: (Box) -> (String) -> Int,
-            again: suspend (Box) -> AcceptedAnswer?,
+            boxOf: (PageRegion) -> Box,
+            vote: (Box) -> Vote,
+            mayGo: (Box) -> Boolean,
+            again: suspend (Box, String) -> SecondLook?,
         ): List<PageRegion> {
             val checked = regions.filter(::isChecked)
             var doubted = 0
-            return regions.map { region ->
-                val box = region.box.inPixels(width, height)
-                if (region !in checked) return@map region
+            return regions.mapNotNull { region ->
+                if (region !in checked) return@mapNotNull region
+                val box = boxOf(region)
                 val suspects = vote(box)
-                if (suspects(region.original) == 0) return@map region
+                // Two silent recognisers count as no doubt of any character, so silence is a doubt of its own
+                val unheard = suspects.isUnheard && mayGo(box)
+                if (suspects(region.original) == 0 && !unheard) return@mapNotNull region
                 doubted++
-                val answer = again(box) ?: return@map region
-                if (!better(answer.original, region.original, suspects)) return@map region
+                val look = again(box, region.original) ?: return@mapNotNull region
+                if (look.isEmpty && unheard) return@mapNotNull null
+                val answer = look.answer ?: return@mapNotNull region
+                if (!better(answer.original, region.original, suspects)) return@mapNotNull region
                 region.answeredBy(answer)
             }.also { logged(checked.size, doubted) }
         }
+
+        /** Whether [box] is over the art: it meets none of the [bubbles], nor a balloon the detector missed. */
+        fun isOnArt(box: Box, blocks: List<TextBlock>, bubbles: List<Box>) =
+            (bubbles + blocks.mapNotNull { it.bubble ?: it.balloon }).none { it.overlaps(box) }
 
         /** Whether [region] is one [checkedRegions] has the vote on: translated, its original in an original script. */
         fun isChecked(region: PageRegion) = region.lettering.isNotBlank() && MissedText.hasOriginal(region.original)
@@ -177,12 +201,13 @@ internal class ReadingCheck(
             to: String,
             terms: List<Pair<String, String>>,
             instructions: String = "",
-        ): AcceptedAnswer? = orNull {
+        ): SecondLook? = orNull {
             val prompt = retranslate(target, terms, instructions)
             engine.opinion(closeCrop(image, box).jpeg, prompt) { reply ->
                 RegionReply.of(reply, to, "original", MissedText::oneLine)
                     ?.takeIf { it.accepted != null || it.verdict == RegionAnswer.NO_TEXT }
-            }?.accepted
+                    ?.let { SecondLook(it.accepted, isEmpty = it.isBlank) }
+            }
         }
 
         // A re-read is a second opinion, so one that cannot be answered keeps the first reading rather than failing the

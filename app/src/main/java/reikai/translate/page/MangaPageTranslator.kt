@@ -1036,9 +1036,13 @@ class MangaPageTranslator(
                 val target = AiContract.languageName(run.to)
                 val raw = run.mode == PageMode.RAW
                 val checks = run.checks && raw
-                val terms = if (raw) pageTerms(run.text.terms) else emptyList()
-                val learn: (suspend (List<LearnedName>, Int) -> Unit)? = if (run.learnNames) {
-                    { found, sent -> glossary.learnFound(run.text.chapter.series, run.text.terms, found, sent) }
+                val names = PageNames(if (raw) run.text.terms else emptyList())
+                val learn: (suspend (List<LearnedName>, List<String>) -> Unit)? = if (run.learnNames) {
+                    { found, texts ->
+                        glossary.learnFound(run.text.chapter.series, run.text.terms, found, texts.size) {
+                            PageNames.isLearnable(it, texts)
+                        }
+                    }
                 } else {
                     null
                 }
@@ -1050,7 +1054,7 @@ class MangaPageTranslator(
                         target,
                         run.to,
                         checks,
-                        terms,
+                        names,
                         learn,
                         run.instructions,
                     )
@@ -1419,18 +1423,6 @@ class MangaPageTranslator(
         // Ends of a run whose text is not to be shown: nobody wants it, or it answers to settings since changed
         private val ENDED =
             setOf(ChapterTranslationResult.Reason.STOPPED, ChapterTranslationResult.Reason.SETTINGS_CHANGED)
-
-        // About 1,500 tokens of names beside a page image, which a 16,384-token local model still fits
-        private const val MAX_PAGE_TERMS = 100
-
-        /**
-         * The names a raw page's translations are told, of those its text job would swap or list: the user's own
-         * first, then the learned ones, capped, since a page cannot say which it holds before it is read.
-         */
-        internal fun pageTerms(terms: List<GlossaryTerm>) = terms.filter { it.source.length >= GlossaryTerm.MIN_SOURCE }
-            .sortedByDescending { it.isUsers }
-            .take(MAX_PAGE_TERMS)
-            .map { it.source to it.target }
 
         /**
          * Raised when a change to the erase, fill or lettering changes the pixels drawn, so every kept page is drawn

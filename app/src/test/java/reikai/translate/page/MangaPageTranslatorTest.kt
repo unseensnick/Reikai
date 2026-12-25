@@ -340,18 +340,6 @@ class MangaPageTranslatorTest {
     }
 
     @Test
-    fun `a raw page is told the user's names first, then learned ones, up to a hundred, none too short to swap`() {
-        val learned = (1..120).map { GlossaryTerm("学$it", "L$it", learned = true) }
-        val users = listOf(GlossaryTerm("相原", "Aihara"), GlossaryTerm("A", "Short"))
-
-        val told = MangaPageTranslator.pageTerms(learned + users)
-
-        told.size shouldBe 100
-        told.first() shouldBe ("相原" to "Aihara")
-        told[1] shouldBe ("学1" to "L1")
-    }
-
-    @Test
     fun `an improved cleaned chapter is rewritten by the text engine, which decides its pages again`() = runTest {
         every { engine.takesPrompt } returns true
         val off = planned(on = true, mangaDefault = true, own = true, language = "en", reader = "engine")

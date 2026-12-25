@@ -49,6 +49,26 @@ internal object ReadingVote {
     fun normalized(text: String): IntArray =
         Normalizer.normalize(text, Normalizer.Form.NFKC).codePoints().filter { it !in IGNORED }.toArray()
 
+    /**
+     * Whether neither recogniser read a character of [vision], both having read something else or nothing: what they do
+     * over bare art, where they read 73 of 74 true Japanese and Chinese regions in part at least. A reading of marks alone
+     * (`ーー！`) has no character to go unread.
+     */
+    fun isUnheard(vision: String, recogniser: String, mangaOcr: String): Boolean {
+        val read = originals(vision)
+        val heard = originals(recogniser) + originals(mangaOcr)
+        return read.isNotEmpty() && read.none { it in heard }
+    }
+
+    /** The original script's characters in [text], [normalized], katakana as hiragana (ドン read as どん). */
+    fun originals(text: String): Set<Int> = normalized(text)
+        .filter { MissedText.hasOriginal(String(Character.toChars(it))) }
+        .map { if (it in KATAKANA) it - KANA_SHIFT else it }
+        .toSet()
+
+    /** [text] in NFKC without its spaces and line breaks, for a comparison to the letter. */
+    fun bare(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC).filterNot(Char::isWhitespace)
+
     private fun replaced(read: IntArray, other: IntArray): Set<Int> {
         val ops = opcodes(read, other)
         val out = mutableSetOf<Int>()
@@ -149,6 +169,8 @@ internal object ReadingVote {
     }
 
     const val MAX_INNER_GAP = 2
+    private val KATAKANA = 0x30A1..0x30F6
+    private const val KANA_SHIFT = 0x60
 
     private val IGNORED = "\t\n\u000B\u000C\r  　、。,.!?！？…・()（）「」:：ー〜~".codePoints().toArray().toSet()
 }
