@@ -286,6 +286,7 @@ class TranslationActionsTest {
         listOf(novels, manga),
         store,
         pausedFlag = MutableStateFlow(false),
+        runawayFlag = MutableStateFlow(false),
         saveScope = scope.backgroundScope,
         engines,
         payees = { null },

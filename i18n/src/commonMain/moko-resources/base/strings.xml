@@ -2262,6 +2262,7 @@
     <string name="migration_notes_characters">Notes, characters and translation</string>
     <string name="translation_queue_running">Translating chapters</string>
     <string name="translation_queue_cleared">Translation queue cleared</string>
+    <string name="translation_queue_ran_away">Paused: the engine's answers keep running past its length limit, and each is charged</string>
     <string name="translation_queue_not_saved">The queue could not be saved, trying again</string>
     <string name="pref_category_translation">Translation</string>
     <string name="pref_category_translation_automatic">Automatic</string>

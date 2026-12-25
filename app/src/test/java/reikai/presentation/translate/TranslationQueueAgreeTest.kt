@@ -76,6 +76,7 @@ class TranslationQueueAgreeTest {
             every { running } returns MutableStateFlow(emptySet())
             every { failed } returns MutableStateFlow(emptyList())
             every { paused } returns MutableStateFlow(false)
+            every { stoppedRunaway } returns MutableStateFlow(false)
             coEvery { enqueue(EntryId.Novel(1), listOf(11L to 3L), any(), any()) } answers {
                 enqueued += (thirdArg<Boolean>() to arg<Payees?>(3))
                 1

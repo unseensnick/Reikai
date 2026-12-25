@@ -106,10 +106,13 @@ object ReikaiBindings {
     ): TranslationQueue {
         val paused = MutableStateFlow(preferences.queuePaused().get())
         scope.launch { paused.drop(1).collect { preferences.queuePaused().set(it) } }
+        val ranAway = MutableStateFlow(preferences.queueRanAway().get())
+        scope.launch { ranAway.drop(1).collect { preferences.queueRanAway().set(it) } }
         val queue = TranslationQueue(
             subjects,
             store,
             paused,
+            ranAway,
             scope,
             engines,
             payees = { roles -> planning.global().payees(roles) },

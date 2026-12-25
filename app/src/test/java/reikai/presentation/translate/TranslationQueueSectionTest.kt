@@ -40,6 +40,7 @@ class TranslationQueueSectionTest {
             )
             every { paused } returns MutableStateFlow(false)
             every { notSaved } returns MutableStateFlow(false)
+            every { stoppedRunaway } returns MutableStateFlow(false)
         }
         val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
         val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
@@ -73,6 +74,7 @@ class TranslationQueueSectionTest {
             every { failed } returns MutableStateFlow(emptyList())
             every { paused } returns MutableStateFlow(false)
             every { notSaved } returns MutableStateFlow(false)
+            every { stoppedRunaway } returns MutableStateFlow(false)
         }
         val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
         val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
@@ -89,13 +91,14 @@ class TranslationQueueSectionTest {
 
     // A queue that could not be saved is lost at a restart, so it says so until a save lands
     @Test
-    fun `a queue that could not be saved says so`() {
+    fun `a queue that could not be saved, or paused by itself, says so`() {
         val queue = mockk<TranslationQueue>(relaxed = true) {
             every { queued } returns
                 MutableStateFlow(listOf(QueueEntry(1, seriesId = 1, chapterId = 11, sourceOrder = 0)))
             every { failed } returns MutableStateFlow(emptyList())
             every { paused } returns MutableStateFlow(false)
             every { notSaved } returns MutableStateFlow(true)
+            every { stoppedRunaway } returns MutableStateFlow(true)
         }
         val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
         val model = TranslationQueueModel(queue, preferences, CoroutineScope(Dispatchers.Unconfined))
@@ -107,5 +110,6 @@ class TranslationQueueSectionTest {
         }
 
         compose.onNodeWithText("The queue could not be saved, trying again").assertExists()
+        compose.onNodeWithText("Paused: the engine's answers keep", substring = true).assertExists()
     }
 }

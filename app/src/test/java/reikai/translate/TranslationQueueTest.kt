@@ -17,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -214,6 +215,7 @@ class TranslationQueueTest {
             listOf(specs.subject(StoredType.NOVELS), specs.subject(StoredType.MANGA)),
             saved,
             paused,
+            MutableStateFlow(false),
             scope,
             object : EngineSelection {
                 override fun selected() = engine
@@ -738,6 +740,117 @@ class TranslationQueueTest {
         engine.requests shouldBe emptyList()
         jobStarts shouldBe 0
         paused.value shouldBe true
+    }
+
+    // Pays the engine once for each of [answers], cut off or whole, whichever way its type asks: a novel through its
+    // job, a manga chapter as its pages do
+    private fun answering(vararg answers: Boolean): MutableList<Boolean> {
+        engine.charges = true
+        engine.failure = TranslationResult.ErrorCode.CUT_OFF
+        val left = answers.toMutableList()
+        engine.onRequest = { engine.fail = left.removeFirst() }
+        specs.pages = { caller ->
+            engine.requests += listOf("page")
+            val cutOff = left.removeFirst()
+            caller.consent.record.run { if (cutOff) cutOff(engine) else whole(engine) }
+            if (cutOff) ChapterOutcome.Failed(TranslationResult.ErrorCode.CUT_OFF) else ChapterOutcome.Done
+        }
+        return left
+    }
+
+    private suspend fun TranslationQueue.tapOn(type: StoredType, vararg chapters: Long) =
+        enqueue(EntryId.of(type, 1), chapters.map { it to it }, tap = true, agreed = agreedTo("Fake"))
+
+    // Each chapter has a tap of its own, so none of them reaches its own stop
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `an engine cut off in two chapters in a row pauses the queue, which says why until it is resumed`(
+        type: StoredType,
+    ) = runTest {
+        answering(true, true)
+        val queue = queue()
+        queue.tapOn(type, 10, 11, 12)
+
+        queue.run()
+
+        engine.requests.size shouldBe 2
+        queue.failed.value.map { it.chapterId } shouldBe listOf(10L, 11L)
+        queue.queued.value.map { it.chapterId } shouldBe listOf(12L)
+        queue.stoppedRunaway.first() shouldBe true
+
+        queue.resume()
+
+        paused.value shouldBe false
+        queue.stoppedRunaway.first() shouldBe false
+    }
+
+    // As the tap's own count goes: a whole answer between two is no runaway, and a resume starts the count again
+    @ParameterizedTest(name = "resumed between: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `an engine cut off now and then does not pause the queue`(resumed: Boolean) = runTest {
+        if (resumed) answering(true, true, true) else answering(true, false, true)
+        val queue = queue()
+        queue.tapOn(StoredType.MANGA, 10, 11, 12)
+
+        queue.run()
+        if (resumed) {
+            queue.resume()
+            queue.run()
+        }
+
+        engine.requests.size shouldBe 3
+        paused.value shouldBe false
+    }
+
+    // Its engine is asked nothing more for it, so its backup may finish it; another chapter would pay under its own tap
+    @Test
+    fun `the chapter an engine ran away on goes on to its end, and one beside it stops`() = runTest {
+        engine.charges = true
+        parallel = 2
+        val ranAway = CompletableDeferred<Unit>()
+        val wanted = mutableMapOf<String, Boolean>()
+        var chapters = 0
+        specs.pages = { caller ->
+            if (chapters++ == 0) {
+                repeat(2) { caller.consent.record.cutOff(engine) }
+                ranAway.complete(Unit)
+                wanted["ran away"] = caller.wanted()
+                ChapterOutcome.Done
+            } else {
+                ranAway.await()
+                wanted["beside"] = caller.wanted()
+                ChapterOutcome.Stopped
+            }
+        }
+        val queue = queue()
+        queue.tapOn(StoredType.MANGA, 10, 11)
+
+        queue.run()
+
+        wanted shouldBe mapOf("ran away" to true, "beside" to false)
+        queue.queued.value.map { it.chapterId } shouldBe listOf(11L)
+    }
+
+    // Paused by the user before the second cut-off lands, it was not the engine that paused it
+    @ParameterizedTest(name = "the user pauses first: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `the user's own pause stops the chapter an engine ran away on too`(first: Boolean) = runTest {
+        engine.charges = true
+        val wanted = mutableListOf<Boolean>()
+        val queue = queue()
+        specs.pages = { caller ->
+            if (first) queue.pause()
+            repeat(2) { caller.consent.record.cutOff(engine) }
+            if (!first) queue.pause()
+            wanted += caller.wanted()
+            ChapterOutcome.Stopped
+        }
+        queue.tapOn(StoredType.MANGA, 10)
+
+        queue.run()
+
+        wanted shouldBe listOf(false)
+        queue.stoppedRunaway.first() shouldBe !first
     }
 
     @Test

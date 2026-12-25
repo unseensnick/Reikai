@@ -1032,6 +1032,7 @@ class UnfinishedPageTest {
                 override suspend fun save(entries: List<QueueEntry>) = true
             },
             MutableStateFlow(false),
+            MutableStateFlow(false),
             this,
             object : EngineSelection {
                 override fun selected() = engine

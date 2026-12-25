@@ -110,6 +110,8 @@ data class TranslationQueueState(
     val hasFailed: Boolean = false,
     /** Where the page models stand while a manga chapter waits on them and no download is fetching them. */
     val models: ModelsState? = null,
+    /** An engine that charges ran past its length limit, which paused the queue. */
+    val ranAway: Boolean = false,
 )
 
 @Inject
@@ -144,6 +146,7 @@ class TranslationQueueScreenModel(
             val rows = rows(queued + failed, running)
             TranslationQueueState(rows, paused, failed.isNotEmpty(), modelsBanner(rows, models))
         }
+            .combine(queue.stoppedRunaway) { state, ranAway -> state.copy(ranAway = ranAway) }
             // A queue can hold a library's worth of chapters, named from one read per type, grouped off Main
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MILLIS), TranslationQueueState())
@@ -324,6 +327,7 @@ fun TranslationQueueContent(
                 }
             },
         )
+        if (state.ranAway) RunawayText(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         state.models?.let { PageModelsRow(failed = it == ModelsState.FAILED) }
         if (state.series.isEmpty()) {
             EmptyScreen(stringRes = MR.strings.translation_queue_nothing)

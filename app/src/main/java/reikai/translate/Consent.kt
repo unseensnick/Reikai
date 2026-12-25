@@ -15,11 +15,15 @@ value class Payees(val joined: String)
 /**
  * One tap, and what it paid for to no use, which only another tap asks again: each question, where it was asked, and
  * for the text answers an engine cuts off at its cap, its stop. One such answer costs a whole cap and ends only what
- * asked it, as one odd page must not keep the pages after it from being asked; [MOST] with no text answered whole
- * between them are a model that runs away on whatever it is sent. Never saved, so all of it is lost as the app is
- * killed. [onUnstored] is told once it is [unstored], whoever ran the chapter under it.
+ * asked it, as one odd page must not keep the pages after it from being asked; two with no text answered whole between
+ * them are a model that runs away on whatever it is sent ([CutOffs]). Never saved, so all of it is lost as the app is
+ * killed. [onUnstored] is told once it is [unstored], whoever ran the chapter under it, and [among] counts its cut-off
+ * answers with those of the taps beside it (the queue's), telling which tap gave the one that stopped an engine there.
  */
-class Tap(private val onUnstored: () -> Unit = {}) : TapRecord {
+class Tap(
+    private val among: CutOffs? = null,
+    private val onUnstored: () -> Unit = {},
+) : TapRecord {
     override val taps get() = setOf(this)
 
     /** The name jobs no engine answered, by their chapter's place and their keys, one that is free included. */
@@ -28,22 +32,23 @@ class Tap(private val onUnstored: () -> Unit = {}) : TapRecord {
     // The questions an engine that charges answered to no use, each by its place and key
     private val spent = ConcurrentHashMap<String, Unusable>()
 
-    // The text answers each engine cut off in a row, in the order they arrive, whichever run asked
-    private val inARow = ConcurrentHashMap<String, Int>()
+    // Whichever run asked
+    private val cutOffs = CutOffs()
 
     override fun refusal(engine: TranslationEngine, question: String?, text: Boolean) =
-        question?.let(spent::get) ?: STOPPED.takeIf { text && (inARow[engine.cacheKey] ?: 0) >= MOST }
+        question?.let(spent::get) ?: STOPPED.takeIf { text && cutOffs.isStopped(engine) }
 
     override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) =
         spent.putAll(questions)
 
     override fun cutOff(engine: TranslationEngine) {
-        inARow.merge(engine.cacheKey, 1, Int::plus)
+        cutOffs.cutOff(engine, this)
+        among?.cutOff(engine, this)
     }
 
-    // One already stopped stays so, whatever was still out
     override fun whole(engine: TranslationEngine) {
-        inARow.computeIfPresent(engine.cacheKey) { _, count -> count.takeIf { it >= MOST } }
+        cutOffs.whole(engine)
+        among?.whole(engine)
     }
 
     /**
@@ -59,10 +64,35 @@ class Tap(private val onUnstored: () -> Unit = {}) : TapRecord {
         }
 
     private companion object {
-        const val MOST = 2
         val STOPPED = Unusable(
             TranslationResult.Error(Stopped(cutOff = true).message.orEmpty(), TranslationResult.ErrorCode.CUT_OFF),
         )
+    }
+}
+
+/**
+ * The text answers each engine cut off in a row, in the order they arrive: the [MOST]th stops it, for the tap or the
+ * queue that counts them. [onStopped] is told the tap that gave it, and each cut-off after it.
+ */
+class CutOffs(private val onStopped: (Tap) -> Unit = {}) {
+    private val inARow = ConcurrentHashMap<String, Int>()
+
+    fun isStopped(engine: TranslationEngine) = (inARow[engine.cacheKey] ?: 0) >= MOST
+
+    fun cutOff(engine: TranslationEngine, tap: Tap) {
+        val count = inARow.merge(engine.cacheKey, 1, Int::plus) ?: 0
+        if (count >= MOST) onStopped(tap)
+    }
+
+    /** An answer of [engine]'s gave all it was asked for: the row ends, but one already stopped stays so. */
+    fun whole(engine: TranslationEngine) {
+        inARow.computeIfPresent(engine.cacheKey) { _, count -> count.takeIf { it >= MOST } }
+    }
+
+    fun clear() = inARow.clear()
+
+    private companion object {
+        const val MOST = 2
     }
 }
 

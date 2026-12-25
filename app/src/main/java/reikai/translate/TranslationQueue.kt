@@ -8,6 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -124,6 +125,8 @@ class TranslationQueue(
     subjects: List<QueueSubject>,
     private val store: TranslationQueueStore,
     private val pausedFlag: MutableStateFlow<Boolean>,
+    /** Whether what paused it is an engine that ran away, kept with [pausedFlag] and meaning nothing unless paused. */
+    private val runawayFlag: MutableStateFlow<Boolean>,
     /** Where the queue is saved from, behind the edits, so a burst of them writes the file once. */
     private val saveScope: CoroutineScope,
     private val engines: EngineSelection,
@@ -167,6 +170,12 @@ class TranslationQueue(
     // Held by each save from what it reads to its end, so none lands after a newer one
     private val saving = Mutex()
 
+    // Each chapter has a tap of its own, so an engine cutting off one answer in each of them is counted here
+    private val cutOffs = CutOffs(::ranAway)
+
+    // The tap whose answer paused the queue: its chapter goes on to its end, as its engine is asked nothing more for it
+    @Volatile private var ending: Tap? = null
+
     // Every chapter once, in queuing order; written only under [lock], and every list below is a view of it
     private val entries = MutableStateFlow<Map<ChapterKey, QueueEntry>>(emptyMap())
 
@@ -191,6 +200,9 @@ class TranslationQueue(
         entries.mapState { all -> all.values.filter { it.state is QueueState.Running }.mapTo(HashSet()) { it.key } }
 
     val paused: StateFlow<Boolean> get() = pausedFlag
+
+    /** Whether it is paused because an engine that charges ran past its length limit twice in a row. */
+    val stoppedRunaway: Flow<Boolean> = combine(pausedFlag, runawayFlag) { paused, ranAway -> paused && ranAway }
 
     /** Whether the last save of the queue failed, until one lands; it is tried again, less often each time. */
     val notSaved: StateFlow<Boolean>
@@ -324,10 +336,22 @@ class TranslationQueue(
     }
 
     fun pause() {
+        ending = null
+        pausedFlag.value = true
+    }
+
+    // Every later chapter's tap would pay for as many answers again before stopping it too
+    private fun ranAway(tap: Tap) {
+        if (pausedFlag.value) return
+        ending = tap
+        runawayFlag.value = true
         pausedFlag.value = true
     }
 
     suspend fun resume() {
+        cutOffs.clear()
+        ending = null
+        runawayFlag.value = false
         pausedFlag.value = false
         change { }
     }
@@ -437,7 +461,7 @@ class TranslationQueue(
                             }
                         }
                         val caller = TranslationCaller(agreed) {
-                            !pausedFlag.value && isWanted(entry) && settingsVersion(entry.series) == settings
+                            !isPausedFor(tap) && isWanted(entry) && settingsVersion(entry.series) == settings
                         }
                         plan.run(caller)
                     }
@@ -497,6 +521,8 @@ class TranslationQueue(
         }
         return plan
     }
+
+    private fun isPausedFor(tap: Tap) = pausedFlag.value && tap !== ending
 
     private fun isWanted(entry: QueueEntry) = entries.value[entry.key]?.state == entry.state
 
@@ -642,7 +668,7 @@ class TranslationQueue(
 
     // Under a tap of its own from now on, where it agreed to pay an engine. Spent by whoever runs the chapter, the queue
     // is saved without it
-    private fun QueueEntry.tapped() = copy(tap = asked?.let { Tap(::saveSpent) })
+    private fun QueueEntry.tapped() = copy(tap = asked?.let { Tap(cutOffs, ::saveSpent) })
 
     private fun saveSpent() {
         saveScope.launch { lock.withLock { if (loaded) saveSoon(saved(entries.value.values)) } }

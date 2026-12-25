@@ -100,6 +100,14 @@ class TranslationQueueScreenTest {
     }
 
     @Test
+    fun `a queue an engine ran away on says why it paused`() {
+        val waiting = WaitingChapter(ChapterKey(StoredType.NOVELS, 11), "One")
+        show(TranslationQueueState(listOf(WaitingSeries(EntryId.Novel(1), "A", listOf(waiting))), paused = true, ranAway = true))
+
+        compose.onNodeWithText("Paused: the engine's answers keep", substring = true).assertExists()
+    }
+
+    @Test
     fun `each chapter is removed by its own button, the one translating now included`() {
         val removed = mutableListOf<ChapterKey>()
         val one = ChapterKey(StoredType.MANGA, 11)

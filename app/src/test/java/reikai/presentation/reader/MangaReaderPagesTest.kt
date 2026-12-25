@@ -453,6 +453,7 @@ class MangaReaderPagesTest {
                 override suspend fun save(entries: List<QueueEntry>) = true
             },
             pausedFlag = MutableStateFlow(true),
+            runawayFlag = MutableStateFlow(false),
             saveScope = backgroundScope,
             engines = object : EngineSelection {
                 override fun selected() = engine

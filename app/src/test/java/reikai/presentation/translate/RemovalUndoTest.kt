@@ -122,6 +122,7 @@ class RemovalUndoTest(private val removal: Removal) {
                 every { queued } returns held
                 every { failed } returns MutableStateFlow(emptyList())
                 every { paused } returns MutableStateFlow(false)
+                every { stoppedRunaway } returns MutableStateFlow(false)
                 every { notSaved } returns MutableStateFlow(false)
                 coEvery { clear() } answers { held.value = emptyList() }
                 coEvery { undoClear() } answers { held.value = entries }

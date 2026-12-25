@@ -119,6 +119,7 @@ class PaidOncePerTapTest {
                 override suspend fun save(entries: List<QueueEntry>) = true
             },
             paused,
+            MutableStateFlow(false),
             scope,
             object : EngineSelection {
                 override fun selected() = engine

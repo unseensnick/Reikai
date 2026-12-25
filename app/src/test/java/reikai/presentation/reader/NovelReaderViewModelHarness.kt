@@ -184,6 +184,7 @@ class NovelReaderViewModelHarness private constructor(
             override suspend fun save(entries: List<QueueEntry>) = true
         },
         pausedFlag = MutableStateFlow(true),
+        runawayFlag = MutableStateFlow(false),
         saveScope = appScope,
         engines = object : EngineSelection {
             override fun selected() = null
