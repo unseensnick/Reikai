@@ -113,7 +113,7 @@ class ChapterTranslationServiceTest {
                 request.texts.map {
                     when {
                         it in blanks -> ""
-                        keepsTitlesWhileLearning && request.learnNames && it == "Chapter" -> it
+                        keepsTitlesWhileLearning && request.learnNames && it == "제목" -> it
                         else -> "EN $it"
                     }
                 },
@@ -191,6 +191,9 @@ class ChapterTranslationServiceTest {
         chapterNumber = 1.0, sourceOrder = 0L, dateFetch = Instant.fromEpochMilliseconds(0L), dateUpload = null,
         page = "", scanlator = null,
     )
+
+    // Named in the source's letters, since one that reads in English already is never asked for on its own
+    private val koreanNamed = chapter.copy(name = "제목")
 
     private val modelsChanged = MutableSharedFlow<Unit>()
 
@@ -281,6 +284,7 @@ class ChapterTranslationServiceTest {
             "<p>가</p><p>나</p>",
         ),
         consent: Consent = Consent.FREE,
+        chapter: NovelChapter = this@ChapterTranslationServiceTest.chapter,
     ) =
         service().translate(chapter, content, consent) { true }
 
@@ -1168,11 +1172,11 @@ class ChapterTranslationServiceTest {
     @Test
     fun `Translate chapter names separately asks again for a name a model kept beside its text`() = runTest {
         engine.keepsTitlesWhileLearning = true
-        val kept = translate().title
+        val kept = translate(chapter = koreanNamed).title
 
         preferences.translateChapterNames().set(true)
 
-        (kept to translate().title) shouldBe (null to "EN Chapter")
+        (kept to translate(chapter = koreanNamed).title) shouldBe (null to "EN 제목")
     }
 
     @Test
@@ -1229,10 +1233,10 @@ class ChapterTranslationServiceTest {
     ) = runTest {
         preferences.translateChapterNames().set(names.apart)
 
-        val title = translate().title
+        val title = translate(chapter = koreanNamed).title
 
         (engine.requests to engine.learning) shouldBe (names.requests to names.learning)
-        title shouldBe "EN Chapter"
+        title shouldBe "EN 제목"
     }
 
     // A name is sent as a line of the chapter is, so one with stray spaces is asked for and keyed as its line
@@ -1242,12 +1246,12 @@ class ChapterTranslationServiceTest {
         runTest {
             preferences.translateChapterNames().set(names.apart)
 
-            val title = service().translate(chapter.copy(name = " Chapter  "), html("<p>가</p><p>나</p>"), Consent.FREE) {
+            val title = service().translate(chapter.copy(name = " 제목  "), html("<p>가</p><p>나</p>"), Consent.FREE) {
                 true
             }.title
 
             engine.requests shouldBe names.requests
-            title shouldBe "EN Chapter"
+            title shouldBe "EN 제목"
         }
 
     class NameRequests(val apart: Boolean, val requests: List<List<String>>, val learning: List<Boolean>) {
@@ -1349,8 +1353,8 @@ class ChapterTranslationServiceTest {
 
         @JvmStatic
         fun nameRequests() = listOf(
-            NameRequests(false, listOf(listOf("가", "나", "Chapter")), listOf(true)),
-            NameRequests(true, listOf(listOf("가", "나"), listOf("Chapter")), listOf(true, false)),
+            NameRequests(false, listOf(listOf("가", "나", "제목")), listOf(true)),
+            NameRequests(true, listOf(listOf("가", "나"), listOf("제목")), listOf(true, false)),
         )
 
         private val all = setOf(Replan.All)

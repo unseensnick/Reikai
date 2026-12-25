@@ -15,6 +15,18 @@ object TargetScripts {
         return scriptsOf(text).keys.any { it != UnicodeScript.LATIN && it !in written }
     }
 
+    /**
+     * Whether [text], from a work in [from], reads in [to] as it is ("Chapter 1" of a Japanese series, into English): all
+     * its letters are of [to]'s scripts and [from] is written in none of them, so they are no words of its. Never told of an
+     * unknown [from], nor of two languages sharing a script.
+     */
+    fun readsAlready(text: String, from: String, to: String): Boolean {
+        val language = from.substringBefore('-').lowercase()
+        if (from == ChapterTranslationService.AUTO || language in ALSO_LATIN) return false
+        val target = writtenIn(to)
+        return writtenIn(from).none { it in target } && scriptsOf(text).keys.all { it in target }
+    }
+
     // Letters every script shares, the long vowel mark `ー` among them, say nothing of the language: a line of them
     // alone is right left as it was
     fun scriptsOf(text: String): Map<UnicodeScript, Int> = text.codePoints()
@@ -43,6 +55,9 @@ object TargetScripts {
 
     private fun writtenIn(to: String): Set<UnicodeScript> =
         NON_LATIN_TARGETS[to.substringBefore('-').lowercase()] ?: setOf(UnicodeScript.LATIN)
+
+    // Written in Latin letters too, whatever [writtenIn] says of them as targets
+    private val ALSO_LATIN = setOf("sr", "kk", "tt")
 
     // The targets the engines offer that are not written in Latin letters; every other one is
     private val NON_LATIN_TARGETS = mapOf(

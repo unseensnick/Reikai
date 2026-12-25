@@ -1626,4 +1626,26 @@ class TranslationRunTest {
 
         told shouldBe List(times) { chapter.key }
     }
+
+    // "Chapter 1" of a Korean series read in English has nothing of Korean to translate, though a paid engine would be asked
+    @ParameterizedTest(name = "{0} from {1}: asked {2}")
+    @CsvSource("Chapter 1, ko, 0", "제1장, ko, 1", "Chapter 1, auto, 1", "Chapitre 1, fr, 1")
+    fun `a name that reads in the target already is not asked for`(name: String, from: String, asked: Int) = runTest {
+        val subject = Subject(listOf("a"), chapter.copy(chapterName = name), namesApart = true, from = from)
+
+        val result = runs().run(subject, always)
+
+        engine.requests.count { it == listOf(name) } shouldBe asked
+        result.name shouldBe if (asked == 0) null else "EN $name"
+        (chapter.chapterId in folder.finished) shouldBe true
+    }
+
+    @Test
+    fun `a name kept before is read though none would be asked for now`() = runTest {
+        val spec = ChapterJobSpec(chapter, listOf("Chapter 1"), engine, engine.cacheKey, "ko", "en")
+        cache.put(mapOf(ChapterTranslator.unitKey(spec, "Chapter 1") to "Ch. One"))
+        val subject = Subject(listOf("a"), chapter.copy(chapterName = "Chapter 1"), namesApart = true)
+
+        runs().run(subject, always).name shouldBe "Ch. One"
+    }
 }
