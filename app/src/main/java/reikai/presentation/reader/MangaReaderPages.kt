@@ -54,6 +54,7 @@ import reikai.translate.page.DevicePages
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaPart
 import reikai.translate.page.Neighbour
+import reikai.translate.page.PageMarks
 import reikai.translate.page.PageMode
 import reikai.util.changedKeys
 import tachiyomi.core.common.util.system.logcat
@@ -141,6 +142,9 @@ class MangaReaderPages(
     private val answeredBy = MutableStateFlow<Map<Long, String>>(emptyMap())
     private val images = MutableStateFlow(emptyMap<PageId, Shown>())
 
+    // The spots of each page shown as its original because it holds nothing else, which has no image to count them on
+    private val spotsAlone = MutableStateFlow(emptyMap<PageId, Int>())
+
     // The plan each chapter's run is out for, of the runs that read more than what is kept
     private val running = ConcurrentHashMap<Long, MangaPageTranslator.Plan>()
     private val watching = HashMap<Long, Job>()
@@ -186,6 +190,7 @@ class MangaReaderPages(
         missing.clear()
         drawnAny.clear()
         short.value = emptyMap()
+        spotsAlone.value = emptyMap()
         images.update { all -> all.drawnAgain { true } }
     }
 
@@ -199,7 +204,7 @@ class MangaReaderPages(
         val source = shown.source ?: return null
         source.held?.let { return it }
         val file = source.file()
-        file.fold({ it }, { null }, { null })?.takeIf { it.isNotEmpty() }?.let { return it }
+        file.fold({ it }, { null }, { null })?.takeUnless(PageMarks::isAsItWas)?.let { return it }
         // Another image, or another file of this one, took the page while its file was read
         return if (drawnAsOriginal(id, shown, source, file)) null else image(page)
     }
@@ -261,10 +266,11 @@ class MangaReaderPages(
         images.map { all ->
             all.filter { (page, shown) -> page.chapterId == chapterId && shown.source != null }.values
         },
-    ) { status, shown ->
+        spotsAlone.map { all -> all.filterKeys { it.chapterId == chapterId }.values.sum() },
+    ) { status, shown, alone ->
         when (status) {
             is TranslationStatus.Original -> status.copy(partly = shown.isNotEmpty())
-            is TranslationStatus.Translated -> status.copy(spots = shown.sumOf { it.spots })
+            is TranslationStatus.Translated -> status.copy(spots = alone + shown.sumOf { it.spots })
             else -> status
         }
     }.distinctUntilChanged()
@@ -350,6 +356,7 @@ class MangaReaderPages(
         missing -= id
         drawnAny -= id
         short.update { it - id }
+        if (pages != Pages.KEEP) spotsAlone.update { all -> all.filterKeys { it.chapterId != id } }
         images.update { all ->
             when (pages) {
                 Pages.REDRAW -> all.drawnAgain { it.chapterId == id }
@@ -692,15 +699,24 @@ class MangaReaderPages(
         // Hashed before the lock, which the main thread takes too
         val mark = bytes.size to bytes.contentHashCode()
         synchronized(images) {
-            show(PageId(chapterId, index), mark, source, MangaPageTranslator.spotsOn(bytes))
+            show(
+                PageId(chapterId, index),
+                mark.takeUnless {
+                    PageMarks.isAsItWas(bytes)
+                },
+                source,
+                PageMarks.spotsOn(bytes),
+            )
             if (source.keptBy != null) drawn(chapterId, index)
         }
     }
 
-    private fun show(page: PageId, mark: Pair<Int, Int>, source: Source, spots: Int) {
+    // [mark] null for a page left as it was
+    private fun show(page: PageId, mark: Pair<Int, Int>?, source: Source, spots: Int) {
         // A page left as it was is its original: one drawn translated before, an old page held before Translate again, is
         // drawn as its original again
-        if (mark.first == 0) {
+        spotsAlone.update { if (mark == null && spots > 0) it + (page to spots) else it - page }
+        if (mark == null) {
             if (images.value[page]?.source != null) images.update { it + (page to Shown(null)) }
             return
         }

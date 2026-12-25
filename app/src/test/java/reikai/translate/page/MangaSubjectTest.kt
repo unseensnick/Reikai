@@ -295,6 +295,18 @@ class MangaSubjectTest {
         listOf(result, shown, before) shouldBe listOf(null, emptyList<List<Byte>>(), listOf(listOf<Byte>(1)))
     }
 
+    @Test
+    fun `a page held as it was before Translate again has nothing to show until it is drawn anew`() = runTest {
+        kept = KeptPage.of(PageMarks.spots(1))
+        val _ = storage.renew(listOf(chapter), "en") {}
+        var before = 0
+
+        val _ = subject("phone", shownBefore = { _, _ -> before++ })
+            .kept(MangaPart(0, "k", "r", 1000, 1400) { ByteArray(0) })
+
+        before shouldBe 0
+    }
+
     // A page the folder cannot say it keeps is not read again, since reading it would pay for it again
     @ParameterizedTest(name = "{0}: {1}")
     @CsvSource("kept, whole", "none, to make", "unknown, failed")

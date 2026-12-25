@@ -191,6 +191,8 @@ class PhoneModelLoadsTest {
         }
         coEvery { writeUnfinishedPage(any(), any(), any(), any(), any(), any(), any()) } returns PageWrite.NOT_STORED
         coEvery { previousPage(any(), any(), any(), any(), any(), any()) } returns KeptPage.None
+        coEvery { wholePage(any(), any(), any(), any(), any(), any()) } returns KeptPage.None
+        coEvery { heldRecord(any(), any(), any(), any(), any()) } returns KeptPage.None
         coEvery { writePage(any(), any(), any(), any(), any(), any(), any()) } answers {
             if (arg<String>(3) in refusedPages) return@answers PageWrite.NOT_STORED
             files[arg<Int>(2) to arg<String>(3)] = arg(6)
@@ -495,7 +497,51 @@ class PhoneModelLoadsTest {
         shortens.size shouldBe 3
         seamRecords.all { seam -> records.keys.any { it.second == seam } } shouldBe true
         // Each on the page above it
-        parts.map { MangaPageTranslator.spotsOn(files.getValue(it.index to it.key)) } shouldBe listOf(1, 1, 0)
+        parts.map { PageMarks.spotsOn(files.getValue(it.index to it.key)) } shouldBe listOf(1, 1, 0)
+    }
+
+    @Test
+    fun `an empty spot across a seam is counted on the page above though nothing on it is lettered`() = runTest {
+        countPipelineCalls()
+        emptyBands = true
+        val parts = strip()
+
+        val pages = translator().read(run, parts, session, gate) {}.mapIndexed { i, read ->
+            Answered(parts[i], (read as PartRead.Ok).read, PartResult.Whole(emptyMap(), "Engine"))
+        }
+        val _ = translator().draw(run, pages, session, gate, { _, _ -> }, { _, _ -> }) {}
+
+        draws shouldBe 0
+        parts.map { PageMarks.spotsOn(files.getValue(it.index to it.key)) } shouldBe listOf(1, 1, 0)
+    }
+
+    // Held from before Translate again, its English was paid for as a page's is
+    private suspend fun heldSeam(spot: Boolean, held: String): List<List<String>> {
+        countPipelineCalls()
+        emptyBands = spot
+        val parts = strip()
+        val across = PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.6f), WORD, held, null)
+        coEvery { session.heldRecord(any(), any(), any(), any(), any()) } answers {
+            val seam = parts.flatMap { it.seams }.firstOrNull { it.record == arg(3) }
+            if (seam == null) return@answers KeptPage.None
+            val height = MangaPageTranslator.bandOf(parts.first { seam in it.seams }, seam).second
+            KeptPage.of(PageRecord.encode(PageRead(listOf(across), BooleanArray(WIDTH * height)), WIDTH, height))
+        }
+
+        val read = translator().read(run, parts, session, gate) {}.map { (it as PartRead.Ok).read }
+
+        records.filterKeys { it.second in seamRecords }.size shouldBe 2
+        return read.map { page -> page.regions.map { it.lettering } }
+    }
+
+    @Test
+    fun `a seam held with English stays over a new reading of it as an empty spot`() = runTest {
+        heldSeam(spot = true, "Hello") shouldBe listOf(listOf("Hello"), listOf("Hello", "Hello"), listOf("Hello"))
+    }
+
+    @Test
+    fun `a seam held with English stays over a new reading that found no text on it`() = runTest {
+        heldSeam(spot = false, "Hello") shouldBe listOf(listOf("Hello"), listOf("Hello", "Hello"), listOf("Hello"))
     }
 
     // What each page read of its own is shown, its half of the text the cut went through too; the seam is asked again

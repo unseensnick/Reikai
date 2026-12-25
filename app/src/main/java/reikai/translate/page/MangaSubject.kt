@@ -158,7 +158,9 @@ internal class MangaSubject(
         // The page it held before Translate again, or one of a first reading alone, is shown until it is drawn anew, and
         // counts as no page kept
         if (kept == KeptPage.None) {
-            pages.previous(run, part, session()).fold({ if (it.isNotEmpty()) shownBefore(part.index, it) }, {}, {})
+            pages.previous(run, part, session()).fold({
+                if (!PageMarks.isAsItWas(it)) shownBefore(part.index, it)
+            }, {}, {})
         }
         return kept.fold(
             kept = { bytes ->

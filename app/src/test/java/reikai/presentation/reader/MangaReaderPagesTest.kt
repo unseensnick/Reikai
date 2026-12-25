@@ -90,6 +90,7 @@ import reikai.translate.page.DevicePages
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaPart
 import reikai.translate.page.Neighbour
+import reikai.translate.page.PageMarks
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 
@@ -1204,6 +1205,41 @@ class MangaReaderPagesTest {
         scope.cancel()
     }
 
+    @Test
+    fun `a page of nothing but spots shows its original and is counted, until its chapter is let go`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        kept = mapOf(0 to "reikai.spots:".toByteArray() + 2, 1 to byteArrayOf(5))
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 2)
+        val arrived = mutableListOf<PageId>()
+        scope.launch { translation.arrived.collect { arrived += it } }
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        drawn(translation, chapter) shouldBe listOf(null, listOf<Byte>(5))
+        arrived shouldBe listOf(PageId(7, 1))
+        translation.statusOf(7).first() shouldBe TranslationStatus.Translated("Engine", "ja", "en", spots = 2)
+
+        // Its page not there yet, each time the chapter comes back
+        val pages = kept
+        reads = CompletableDeferred()
+        for (letGo in listOf({ translation.reset() }, { translation.follow(emptyList()) { Manga.create() } })) {
+            kept = pages
+            translation.follow(listOf(chapter)) { Manga.create() }
+            advanceUntilIdle()
+            translation.statusOf(7).first() shouldBe TranslationStatus.Translated("Engine", "ja", "en", spots = 2)
+            letGo()
+            kept = pages - 0
+            translation.follow(listOf(chapter)) { Manga.create() }
+            advanceUntilIdle()
+            translation.statusOf(7).first() shouldBe TranslationStatus.Translated("Engine", "ja", "en")
+            translation.reset()
+        }
+        reads!!.complete(Unit)
+        advanceUntilIdle()
+        scope.cancel()
+    }
+
     // A burst larger than any fixed buffer, the viewer's collector unable to run until the burst is over
     @Test
     fun `a long chapter replanned to its originals draws every translated page again`() = runTest {
@@ -1694,6 +1730,22 @@ class MangaReaderPagesTest {
         models.value = ModelsState.READY
         changes.emit(Replan.Type(StoredType.MANGA))
         advanceUntilIdle()
+
+        drawn(translation, chapter) shouldBe listOf<List<Byte>?>(null)
+        scope.cancel()
+    }
+
+    @Test
+    fun `a page whose file is since one of spots alone shows its original`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        models.value = ModelsState.MISSING
+        kept = mapOf(0 to byteArrayOf(5))
+        val translation = pages(translator(), scope)
+        val chapter = chapter(pages = 1)
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+
+        kept = mapOf(0 to PageMarks.spots(1))
 
         drawn(translation, chapter) shouldBe listOf<List<Byte>?>(null)
         scope.cancel()

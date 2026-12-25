@@ -14,6 +14,7 @@ import reikai.domain.translate.RenewedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult
+import reikai.translate.page.PageMarks
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 import java.util.concurrent.ConcurrentHashMap
@@ -302,7 +303,7 @@ class TranslationStorage(
         ): KeptPage {
             val whole =
                 if (renewedAt(chapter, to) == null) KeptPage.None else wholePage(chapter, to, index, key, legacy, gone)
-            if (!whole.fold({ it.isEmpty() }, { true }, { false })) return whole
+            if (!whole.fold(PageMarks::isAsItWas, { true }, { false })) return whole
             // One left as it was gives way to a first reading that found text on it
             return files.readUnfinishedPage(chapter, to, index, key)
                 .orElse(gone) { files.readUnfinishedPage(chapter, to, index, it) }
@@ -319,6 +320,11 @@ class TranslationStorage(
             gone: List<String> = emptyList(),
         ) = files.readPage(chapter, to, index, key)
             .orElse(listOfNotNull(legacy) + gone) { files.readPage(chapter, to, index, it) }
+
+        /** Page [index]'s read record as [wholePage] finds its file. */
+        suspend fun heldRecord(chapter: TranslatedChapter, to: String, index: Int, key: String, legacy: String?) =
+            files.readRecord(chapter, to, index, key)
+                .orElse(listOfNotNull(legacy)) { files.readRecord(chapter, to, index, it) }
 
         /** Keeps page [index] lettered from a first reading alone, by [writePage]'s rules but never as a page kept. */
         suspend fun writeUnfinishedPage(
