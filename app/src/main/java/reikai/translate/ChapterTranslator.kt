@@ -856,7 +856,7 @@ class ChapterTranslator(
 
         private fun credit(names: Collection<String>) =
             (listOfNotNull(spec.engine.name, other?.engine?.name).filter { it in names } + names)
-                .filter(String::isNotBlank).distinct().joinToString(TranslationPlanning.BILLED_TOGETHER)
+                .distinct().joinToString(TranslationPlanning.BILLED_TOGETHER)
 
         /** A unit answered whole, or through its fallback with every piece there. */
         fun has(unit: String): Boolean {

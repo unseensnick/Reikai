@@ -376,6 +376,40 @@ class PaidOncePerTapTest {
         chapter.reachInReader() shouldBe true
     }
 
+    // The engine that reads a manga page is paid as well as the one its text goes to
+    @ParameterizedTest(name = "text {0}, backup {1}, page reader {2}: charges {3}")
+    @CsvSource(
+        "false, , , false",
+        "false, false, false, false",
+        "true, false, false, true",
+        "false, true, , true",
+        "false, , true, true",
+    )
+    fun `a run charges where any engine it asks does`(
+        text: Boolean,
+        backup: Boolean?,
+        reader: Boolean?,
+        charges: Boolean,
+    ) {
+        fun engine(charging: Boolean) = Engine(Answer.BLANK).apply { chargesPerUse = charging }
+        fun spec(charging: Boolean) = ChapterJobSpec(
+            TranslatedChapter(EntryId.Manga(1), 10, "src", "/m", "Chapter 1", "/c1"),
+            emptyList(),
+            engine(charging),
+            "9",
+            "ko",
+            "en",
+        )
+
+        RunPlan(
+            spec(text).copy(backup = backup?.let(::spec)),
+            inReadingLanguage = false,
+            namesApart = false,
+            key = "plan",
+            reader = reader?.let(::engine),
+        ).charges shouldBe charges
+    }
+
     // A tap made before what came to no use agreed to nothing after it
     @Test
     fun `a chapter still queued is not paid for again for what a reader's later tap paid for to no use`() = runTest {

@@ -608,11 +608,34 @@ class ChapterTranslationServiceTest {
         val other = Engine(name = "Other", cacheKey = "10", id = 10L)
         selected = other
         picked = other
-        val _ = translate(html("<p>가</p><p>다</p>"))
 
+        val whole = translate(html("<p>가</p><p>다</p>"))
         val partly = translate(html("<p>가</p><p>다</p><p>라</p>"), consent = Consent.KeptOnly)
 
-        partly.answeredBy shouldBe "Other + Engine"
+        (whole.answeredBy to partly.answeredBy) shouldBe ("Other + Engine" to "Other + Engine")
+    }
+
+    // The mark is no engine's answer
+    @Test
+    fun `lines the backup alone translated are credited to it in a chapter short of whole`() = runTest {
+        engine.fail = true
+        backup = Engine("Backup", cacheKey = "backup").apply { blanks = setOf("다") }
+
+        val partly = translate(html("<p>가</p><p>다</p><p>…!</p>"))
+
+        partly.isPartly shouldBe true
+        partly.answeredBy shouldBe "Backup"
+    }
+
+    @Test
+    fun `what the backup translated before Translate again is credited to it`() = runTest {
+        folder.reads = true
+        engine.fail = true
+        backup = Engine("Backup", cacheKey = "backup")
+        val _ = translate()
+        val _ = service().renew(listOf(translatedChapter(novel, chapter)))
+
+        translate(consent = Consent.KeptOnly).answeredBy shouldBe "Backup"
     }
 
     @Test
