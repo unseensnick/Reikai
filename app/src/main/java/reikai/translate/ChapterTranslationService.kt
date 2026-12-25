@@ -299,19 +299,8 @@ class ChapterTranslationService(
             }
             is Planned.Job -> planned
         }
-        val result = run(
-            plan,
-            TranslationCaller(
-                if (plan.unready !=
-                    null
-                ) {
-                    Consent.KeptOnly
-                } else {
-                    consent
-                },
-                wanted = wanted,
-            ),
-        )
+        val agreed = if (plan.unready != null) Consent.KeptOnly else consent
+        val result = run(plan, TranslationCaller(agreed, wanted = wanted))
         val ended = TranslationPlanning.statusOf(result, plan.spec.from, plan.spec.to, plan.rewrite)
         // Asked nothing, a chapter short of whole says what its engine waits on, not that nobody asked
         val unasked = (ended as? TranslationStatus.Original)?.reason == TranslationStatus.Reason.NOT_ASKED
