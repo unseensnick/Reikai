@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.novel.NovelChapterRepository
+import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.interactor.GetNovelTracks
 import reikai.domain.novel.interactor.UpsertNovelTrack
 import reikai.domain.novel.model.NovelChapter
@@ -32,6 +33,7 @@ class PushNovelUnread(
     @AppCoroutineScope private val scope: CoroutineScope,
     private val getNovelTracks: GetNovelTracks,
     private val novelChapterRepository: NovelChapterRepository,
+    private val novelRepository: NovelRepository,
     private val trackedChapterNumber: TrackedChapterNumber,
     private val trackerManager: TrackerManager,
     private val upsertNovelTrack: UpsertNovelTrack,
@@ -84,12 +86,22 @@ class PushNovelUnread(
         delayedTrackingStore.lowerTakenBack(
             track.toDbTrack(),
             unread = { trackedChapterNumber.ofNovels(reached) },
-            stillRead = {
-                val read = getNovelTracks.groupIds(track.novelId)
+            stillRead = { row ->
+                val read = (getNovelTracks.groupIds(track.novelId) + libraryReachOf(row)).distinct()
                     .flatMap { novelChapterRepository.getByNovelId(it) }.filter { it.read }
                 trackedChapterNumber.ofNovels(read)
             },
         )
+    }
+
+    /** What row [id] counts, unless its novel has left the library, as one a migration replaced has. */
+    private suspend fun libraryReachOf(id: Long): List<Long> {
+        val novelId = getNovelTracks.awaitOne(id)?.novelId ?: return emptyList()
+        return if (novelRepository.getByIds(listOf(novelId)).any { it.favorite }) {
+            getNovelTracks.groupIds(novelId)
+        } else {
+            emptyList()
+        }
     }
 
     /** Each track with the unread chapters it reaches: its group's, or only its own source's with sharing off. */

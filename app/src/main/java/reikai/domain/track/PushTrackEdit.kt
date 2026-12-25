@@ -40,7 +40,11 @@ suspend fun Tracker.pushTrackEdit(
                 queue.settled {
                     persist(row)
                     val id = row.id ?: return@settled
-                    if (replacesWaiting) queue.rowsWaitingFor(id, title).forEach { queue.keepSince(it, made) }
+                    if (replacesWaiting) {
+                        // The edit can have put the title's id right, on every copy's entry (Kitsu)
+                        setOf(title, row.titleKey).flatMap { queue.rowsWaitingFor(id, it) }
+                            .forEach { queue.keepSince(it, made) }
+                    }
                     queue.retitle(id, title, row.titleKey)
                 }
             }

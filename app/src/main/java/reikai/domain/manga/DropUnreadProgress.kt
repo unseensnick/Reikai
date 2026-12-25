@@ -16,6 +16,8 @@ import reikai.domain.track.takeBackUnreadSince
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.manga.interactor.GetManga
+import tachiyomi.domain.track.model.Track
 
 /**
  * Takes back the progress still waiting to reach a manga's trackers once the chapters it stands for are marked
@@ -27,6 +29,7 @@ import tachiyomi.domain.chapter.repository.ChapterRepository
 class DropUnreadProgress(
     @AppCoroutineScope private val scope: CoroutineScope,
     private val getTracks: GetTracksInGroup,
+    private val getManga: GetManga,
     // Not GetChaptersByMangaId, which answers a failed read with no chapters
     private val chapterRepository: ChapterRepository,
     private val trackedChapterNumber: TrackedChapterNumber,
@@ -53,20 +56,30 @@ class DropUnreadProgress(
 
     private suspend fun takeBack(unread: List<Chapter>) {
         unread.map { it.mangaId }.distinct().flatMap { getTracks.await(it) }.distinctBy { it.id }.forEach { track ->
-            // A server's chapter numbers belong to the source it serves, as in TrackChapter
-            val reach = if (trackerManager.get(track.trackerId) is EnhancedTracker) {
-                listOf(track.mangaId)
-            } else {
-                getTracks.groupIds(track.mangaId)
-            }
+            val reach = reachOf(track)
             delayedTrackingStore.lowerTakenBack(
                 track.toDbTrack(),
                 unread = { trackedChapterNumber.ofManga(unread.filter { it.mangaId in reach }) },
-                stillRead = {
-                    val read = reach.flatMap { chapterRepository.getChapterByMangaId(it) }.filter { it.read }
+                stillRead = { row ->
+                    val read = (reach + libraryReachOf(row)).distinct()
+                        .flatMap { chapterRepository.getChapterByMangaId(it) }.filter { it.read }
                     trackedChapterNumber.ofManga(read)
                 },
             )
         }
+    }
+
+    // A server's chapter numbers belong to the source it serves, as in TrackChapter
+    private suspend fun reachOf(track: Track): List<Long> =
+        if (trackerManager.get(track.trackerId) is EnhancedTracker) {
+            listOf(track.mangaId)
+        } else {
+            getTracks.groupIds(track.mangaId)
+        }
+
+    /** What row [id] counts, unless its manga has left the library, as one a migration replaced has. */
+    private suspend fun libraryReachOf(id: Long): List<Long> {
+        val track = getTracks.awaitOne(id) ?: return emptyList()
+        return if (getManga.awaitAll(listOf(track.mangaId)).any { it.favorite }) reachOf(track) else emptyList()
     }
 }

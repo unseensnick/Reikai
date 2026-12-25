@@ -43,6 +43,7 @@ import reikai.domain.novel.interactor.AddNovelTrack
 import reikai.domain.novel.interactor.GetNovelTracks
 import reikai.domain.novel.interactor.RefreshNovelTracks
 import reikai.domain.novel.interactor.UpsertNovelTrack
+import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelHistory
 import reikai.domain.novel.model.NovelTrack
@@ -1033,7 +1034,7 @@ class TrackWriteRaceConformanceTest {
         service.updates shouldBe listOf(12.0)
     }
 
-    /** As a migration leaves it, or two sources tracked apart and merged since. */
+    /** Two sources tracked apart and merged since keep a row each. */
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `an unread lowers what waits on another row of the same title`(type: Type) = racing(type) {
@@ -1045,6 +1046,56 @@ class TrackWriteRaceConformanceTest {
         settle()
 
         waiting(LOW) shouldBe 10f
+    }
+
+    /** A migration that replaces a series leaves it its row and its read chapters. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an unread lowers what waits on the series a migration replaced`(type: Type) = racing(type) {
+        merged = false
+        inLibrary -= LOW
+        put(LOW, progress = 8.0)
+        put(HIGH, progress = 8.0)
+        chapters(LOW, read = listOf(12.0), unread = emptyList())
+        wait(LOW, 12.0)
+
+        unread(HIGH, listOf(12.0), stillRead = listOf(10.0))
+        settle()
+
+        waiting(LOW) shouldBe 10f
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an unread keeps what waits on a separate copy that still has it read`(type: Type) = racing(type) {
+        merged = false
+        put(LOW, progress = 8.0)
+        put(HIGH, progress = 8.0)
+        chapters(LOW, read = listOf(20.0), unread = emptyList())
+        wait(LOW, 20.0)
+
+        unread(HIGH, listOf(5.0), stillRead = listOf(4.0))
+        settle()
+
+        waiting(LOW) shouldBe 20f
+    }
+
+    /** Kitsu puts every copy of a bad id right while the edit is out, what waits for them included. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter set by hand replaces what waits on a copy renumbered by it`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        put(HIGH, progress = 9.0)
+        wait(LOW, 12.0)
+        val landed = service.holdUpdate()
+        service.editMovesTo = 12L
+
+        start { editChapter(HIGH, 5) }
+        queue.retitle(rowId(LOW), titleKey(1L, 9L), titleKey(1L, 12L))
+        landed.complete(Unit)
+        settle()
+
+        waiting(LOW) shouldBe null
     }
 
     @ParameterizedTest
@@ -1204,6 +1255,11 @@ class TrackWriteRaceConformanceTest {
             if (onServer) ServerTracker(service, dependencies) else SlowTracker(service, dependencies)
         }
 
+        /** Whether the two entries are one merged series, and which are in the library. */
+        var merged = true
+        val inLibrary = mutableSetOf(LOW, HIGH)
+        protected fun addedAt(entry: Long) = Instant.fromEpochMilliseconds(1L).takeIf { entry in inLibrary }
+
         var chaptersReadable = true
         private var chaptersGate: CompletableDeferred<Unit>? = null
 
@@ -1331,7 +1387,7 @@ class TrackWriteRaceConformanceTest {
             getTracks = getTracks,
             mergeManager = mockk<MangaMergeManager> {
                 every { relatedIdsChanges() } returns flowOf(Unit)
-                coEvery { relatedIdsList(any()) } returns listOf(LOW, HIGH)
+                coEvery { relatedIdsList(any()) } answers { if (merged) listOf(LOW, HIGH) else listOf(firstArg()) }
             },
         )
         private val trackChapter by lazy { TrackChapter(inGroup, trackerManager, upsertTrack, queue, dropUnread) }
@@ -1343,6 +1399,11 @@ class TrackWriteRaceConformanceTest {
             DropUnreadProgress(
                 scope = scope,
                 getTracks = inGroup,
+                getManga = mockk {
+                    coEvery { awaitAll(any()) } answers {
+                        firstArg<Collection<Long>>().map { Manga.create().copy(id = it, favoriteAt = addedAt(it)) }
+                    }
+                },
                 chapterRepository = mockk {
                     coEvery { getChapterByMangaId(any(), any()) } coAnswers {
                         readChapters { chapters.filter { it.mangaId == firstArg<Long>() } }
@@ -1362,7 +1423,8 @@ class TrackWriteRaceConformanceTest {
         }
 
         override fun chapters(entry: Long, read: List<Double>, unread: List<Double>) {
-            chapters = unread.map { chapter(entry, it).copy(read = false) } + read.map { chapter(entry, it) }
+            chapters = chapters.filterNot { it.mangaId == entry } +
+                unread.map { chapter(entry, it).copy(read = false) } + read.map { chapter(entry, it) }
         }
 
         private fun chapter(entry: Long, number: Double) =
@@ -1427,7 +1489,7 @@ class TrackWriteRaceConformanceTest {
             repository = repository,
             mergeManager = mockk<NovelMergeManager> {
                 every { relatedIdsChanges() } returns flowOf(Unit)
-                coEvery { relatedIdsList(any()) } returns listOf(LOW, HIGH)
+                coEvery { relatedIdsList(any()) } answers { if (merged) listOf(LOW, HIGH) else listOf(firstArg()) }
             },
             preferences = preferences,
         )
@@ -1450,6 +1512,11 @@ class TrackWriteRaceConformanceTest {
                         readChapters { chapters.filter { it.novelId == firstArg<Long>() } }
                     }
                     coEvery { getByNovelIds(any()) } coAnswers { readChapters { chapters.groupBy { it.novelId } } }
+                },
+                novelRepository = mockk {
+                    coEvery { getByIds(any()) } answers {
+                        firstArg<List<Long>>().map { Novel.create().copy(id = it, favoriteAt = addedAt(it)) }
+                    }
                 },
                 trackedChapterNumber = pushedNumbers,
                 trackerManager = trackerManager,
@@ -1506,7 +1573,8 @@ class TrackWriteRaceConformanceTest {
         }
 
         override fun chapters(entry: Long, read: List<Double>, unread: List<Double>) {
-            chapters = unread.map { chapter(entry, it).copy(read = false) } + read.map { chapter(entry, it) }
+            chapters = chapters.filterNot { it.novelId == entry } +
+                unread.map { chapter(entry, it).copy(read = false) } + read.map { chapter(entry, it) }
         }
 
         private fun chapter(entry: Long, number: Double) = NovelChapter(

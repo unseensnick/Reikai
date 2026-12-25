@@ -50,6 +50,7 @@ class PushNovelUnreadTest {
             ),
         ),
         novelChapterRepository = mockk(),
+        novelRepository = mockk(),
         trackedChapterNumber = mockk(),
         trackerManager = mockk(),
         upsertNovelTrack = mockk(),

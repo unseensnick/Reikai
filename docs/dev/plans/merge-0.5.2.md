@@ -202,6 +202,16 @@ Today one lock per merge group covers the pushes and refreshes. It is taken on a
 
 **Ruled by the owner: an explicit edit or unread drops the waiting progress.** Done on `fix/drop-waiting-progress`. A chapter set by hand replaces whatever waits once the service took it. An unread takes the waiting chapter back only when it covers that reading, and lowers it to the highest chapter still read rather than losing the ones below, so unreading chapter 3 while 12 stays read keeps a waiting 12, the rule NovelUpdates already moved its site by. Two sources tracked apart on the same tracker and then merged keep a row each, and what waits for the title is cleared on both. The two older bugs beside it are fixed on `fix/tracker-retitle-unread-race`: progress waiting for a title went out to the title that replaced it on the same tracker, and an unread made while a mark-read was still updating the tracker did not stop it. Both came from the queue: it named only the row, and a push reached it only by failing.
 
+**Open lows of the waiting progress**, each found by the reviews of `fix/tracker-retitle-unread-race`, none fixed:
+
+1. A chapter marked read just before a hand edit can still go out after it. Mark 12 read in details, and while its trackers refresh set chapter 5 in the sheet: 12 is queued after the edit was made, so it counts as newer.
+2. Removing a tracker and adding the same title again can lose what waited. The retry drops an entry whose row is gone, and a new row id does not find it, unless SQLite gives the old id out again first.
+3. A chapter unread while its tracker is removed can still be sent. Let 12 wait, remove the tracker, unread 12, add the same title: if the row id is reused before a retry ran, 12 still matches the title.
+4. A chapter read on one source of a merged series, while another source's tracker is being switched to a new title, reaches the new title only with the next chapter read.
+5. After a migration that copies, unreading the waiting chapter on one series leaves it waiting on the other, which still has it read.
+6. An app killed in the middle of a push leaves the chapter waiting with no retry scheduled. It goes out with the next chapter read or the next failed push.
+7. An unread lowers what waits to the highest chapter still read, also when those chapters were never sent. With the tracker at 10, 11 to 30 read with updating off, finishing 31 offline and unreading it sends 30.
+
 Tests, on both content types: an edit during a slow refresh in both orders, a lower push keeping a higher waiting one, a retry after a push that already covered it, a caught-up waiting value cleared, sharing turned off during a refresh, the caller having the higher id of a group, a binding removed while waiting, an unread push during a refresh, and no lock left over.
 
 ## Stage 2 record, per finding
