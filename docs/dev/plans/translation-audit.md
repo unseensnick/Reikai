@@ -343,7 +343,7 @@ Questions 1 to 6 were ruled by the owner on 2026-12-22, each as recommended: (1)
 
 ### Design: what a tap pays for (questions 8, 9 and 10)
 
-Branch `wave/5-taprules`, cut from `15273d5c96`. Parts A, B and C are built one after the other, each for both types; D is built on them.
+Branch `wave/5-taprules`, cut from `15273d5c96`, merged in `7a5abf1d24`. Parts A, B and C are built one after the other, each for both types; D is built on them.
 
 **A. A runaway engine pauses the queue.** A tap counts an engine's cut-off answers in a row and stops it at the second (`Tap.cutOff`), but every queued chapter has a tap of its own, and a novel chapter's run ends at its first cut-off, so no novel chapter would ever reach two and a queue of them would pay one cap each. The queue therefore keeps one more count over all its taps (`CutOffs`, the tap's own counter taken out as a class), and pauses at the second in a row, whichever chapters gave them.
 
