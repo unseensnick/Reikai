@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import eu.kanade.presentation.more.settings.Preference
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -24,6 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.translate.TranslationPreferences
+import reikai.novel.font.NovelFont
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.engine.ReadsImages
@@ -48,7 +50,12 @@ class SettingsMangaPagesTest {
     private class Graphed(base: Context, models: PageModels) :
         ContextWrapper(base),
         GraphProvider<AppGraph> {
-        override val graph: AppGraph = mockk(relaxed = true) { every { pageModels } returns models }
+        override val graph: AppGraph = mockk(relaxed = true) {
+            every { pageModels } returns models
+            every { novelFontManager } returns mockk {
+                coEvery { installed() } returns listOf(NovelFont("Mine.ttf", "Mine"))
+            }
+        }
 
         override fun getApplicationContext(): Context = this
     }
@@ -81,6 +88,31 @@ class SettingsMangaPagesTest {
 
         (answered to preferences.translateMangaPages().get()) shouldBe (false to true)
         verify { models.download() }
+    }
+
+    // Its pages are drawn in the app's own font, so the row names that one
+    @Test
+    fun `a font row names the font chosen, and the app's own once that font is gone`() {
+        val preferences = TranslationPreferences(EmittingPreferenceStore())
+        var shown = emptyList<String?>()
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalContext provides Graphed(ApplicationProvider.getApplicationContext(), models),
+            ) {
+                ComposeTestHost {
+                    @Suppress("UNCHECKED_CAST")
+                    val rows = SettingsTranslationScreen.fontItems(preferences)
+                        as List<Preference.PreferenceItem.ListPreference<String>>
+                    shown = listOf(rows.first(), rows.last()).flatMap { row ->
+                        listOf("Mine.ttf", "Gone.ttf", "").map { row.subtitleProvider(it, row.entries) }
+                    }
+                }
+            }
+        }
+
+        compose.waitUntil { "Mine" in shown }
+        shown shouldBe
+            listOf("Mine", "Comic Neue", "Comic Neue", "Mine", "Kaushan Script", "Kaushan Script")
     }
 
     @Test
