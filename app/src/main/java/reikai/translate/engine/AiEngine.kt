@@ -191,7 +191,7 @@ class AiEngine(
         val body = chat(TEXT_MAX_TOKENS) {
             put("messages", engineJson.encodeToJsonElement(messages))
         }
-        return AiContract.answerOf(texts, cut = cutShort(body)) { textOf(body) }
+        return AiContract.answerOf(texts, request, cut = cutShort(body)) { textOf(body) }
     }
 
     // The server, model and effort refused, so later requests asking the same go without the field at once

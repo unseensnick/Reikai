@@ -50,13 +50,17 @@ class EchoedAnswers(private val language: ChapterLanguage) {
         // A rewrite keeps its language, so a line it leaves as it was is its answer
         if (answer.trim() != source.trim() || sameLanguage(from, to)) return false
         if (TargetScripts.foreignTo(source, to)) return true
-        // Too short to identify reliably: ML Kit reads "Mr. Kim" as Arabic in Latin letters
-        if (TargetScripts.scriptsOf(source).values.sum() < MIN_IDENTIFIED_LETTERS) return false
+        if (!mayEcho(source, to)) return false
         val identified = language.identify(answer) ?: return false
         return !sameLanguage(identified, to)
     }
 
-    private companion object {
-        const val MIN_IDENTIFIED_LETTERS = 20
+    companion object {
+        /** Whether [text] left as it was may be untranslated: letters [to] is not written in, or enough to identify. */
+        fun mayEcho(text: String, to: String): Boolean = TargetScripts.foreignTo(text, to) ||
+            TargetScripts.scriptsOf(text).values.sum() >= MIN_IDENTIFIED_LETTERS
+
+        // Fewer are too short to identify reliably: ML Kit reads "Mr. Kim" as Arabic in Latin letters
+        private const val MIN_IDENTIFIED_LETTERS = 20
     }
 }

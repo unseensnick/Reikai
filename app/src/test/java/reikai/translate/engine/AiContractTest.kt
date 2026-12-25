@@ -164,24 +164,25 @@ class AiContractTest {
         delimiter = '|',
         quoteCharacter = '~',
         value = [
-            "a curly quote closes a line | {'translations': {'1': '“A”', '2': '“B”, '3': 'C', '4': 'D'}, 'names': []} | “A”,-,C,D",
+            "a curly quote closes a line | {'translations': {'1': '“A”', '2': '“B”, '3': 'C', '4': 'D'}, 'names': []} | “A”,“B”,C,D",
             "a curly quote also opens the next id | {'translations': {'1': 'A', '2': '“B”, “3': 'C', '4': 'D'}} | A,-,-,D",
             "an unescaped quote inside a line | {'translations': {'1': 'A', '2': 'Say 'B' now', '3': 'C', '4': 'D'}} | A,-,C,D",
             "an unescaped quote before a comma | {'translations': {'1': 'A', '2': 'So 'B', he said', '3': 'C', '4': 'D'}} | A,-,C,D",
             "a line that starts whole but goes on | {'translations': {'1': 'A', '2': 'B', he said', '3': 'C', '4': 'D'}} | A,-,C,D",
             "an id opened by a curly quote | {'translations': {'1': 'A', '2': 'B', “3': 'C', '4': 'D'}} | A,B,-,D",
             "the object never closed before the names | {'translations': {'1': 'A', '2': 'B', '3': 'C', '4': 'D', 'names': []} | A,B,C,D",
-            "the last line never closed | {'translations': {'1': 'A', '2': 'B', '3': 'C', '4': 'D”}, 'names': []} | A,B,C,-",
+            "the last line never closed | {'translations': {'1': 'A', '2': 'B', '3': 'C', '4': 'D”}, 'names': []} | A,B,C,D",
             "ids given bare | {'1': 'A', '2': 'B”, '3': 'C', '4': 'D'} | A,-,C,D",
             "cut off inside a line | {'translations': {'1': 'A', '2': 'B', '3': 'C an | A,B,-,-",
             "an object inside a line | {'translations': {'1': 'A', '2': 'It read {'3': 'go'}, then | A,-,-,-",
             "ids inside a line | {'translations': {'1': 'A', '2': 'It read, '3': 'go', '4': 'on', then | A,-,-,-",
             "a line swallowed by the one before | {'1': 'A”, “2”: “B', '3': “C”, '4': 'D'} | -,-,-,D",
+            "a line swallowed, then curly for straight | {'translations': {'1': 'A”, “2”: “B', '3': “C”, '4': 'D'}} | -,-,C,D",
             "a line swallowed before a broken one | {'1': 'A”, “2”: “B', '3': 'C”, '4': 'D'} | -,-,-,D",
-            "a comma after the last line | {'translations': {'1': 'A', '2': 'B”, '3': 'C', '4': 'D', }} | A,-,C,D",
+            "a comma after the last line | {'translations': {'1': 'A', '2': 'B”, '3': 'C', '4': 'D', }} | A,B,C,D",
             "a code fence around it | ```json {'1': 'A', '2': 'B”, '3': 'C', '4': 'D'} ``` | A,-,C,D",
             "after a closed draft | <think>{'1': 'A?'}</think> {'1': 'A', '2': 'B”, '3': 'C', '4': 'D'} | A,-,C,D",
-            "an escaped id inside a line | {'translations': {'1': 'A', '2': 'B, \\'3\\': \\'X\\', on', '3': 'C”, '4': 'D'}} | A,B, '3': 'X', on,-,D",
+            "an escaped id inside a line | {'translations': {'1': 'A', '2': 'B, \\'3\\': \\'X\\', on', '3': 'C”, '4': 'D'}} | A,B, '3': 'X', on,C,D",
         ],
     )
     fun `an answer that is no JSON keeps each line it gives whole, under its own id`(
@@ -194,26 +195,74 @@ class AiContractTest {
         kept.joinToString(",") { it ?: "-" } shouldBe read.replace('\'', '"')
     }
 
+    // What Qwen3-VL 32B gave for speech, the English shortened: a curly quote where JSON needs its straight one. A line is
+    // what stands between its own id and the next, or the object's end, and - where that cannot be told
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        quoteCharacter = '~',
+        value = [
+            "the last line's quote left out | {'translations': {'1': '“A.”', '2': '“B?”', '3': 'C', '4': '“D.”}, 'names': []} | “A.”;“B?”;C;“D.”",
+            "the same with no names asked for | {'translations': {'1': '“A.”', '2': '“B?”', '3': 'C', '4': '“D.”}} | “A.”;“B?”;C;“D.”",
+            "curly for straight | {'translations': {'1': '“A.”', '2': “B, b?”, '3': “C.”, '4': “D.”}, 'names': []} | “A.”;B, b?;C.;D.",
+            "curly for straight on one word, which reads as unquoted | {'translations': {'1': '“A.”', '2': “B?”, '3': 'C', '4': 'D'}} | “A.”;B?;C;D",
+            "doubled | {'translations': {'1': '“A.”', '2': ““B, b?””, '3': ““C””, '4': 'D'}, 'names': []} | “A.”;“B, b?”;“C”;D",
+            "straight on one side only | {'translations': {'1': “A.', '2': 'B?”, '3': “C.”', '4': 'D'}, 'names': []} | A.;B?;“C.”;D",
+            "speech inside the line | {'translations': {'1': “A,” he said.”, '2': 'He said, “B.”, '3': “He said, “C.””, '4': 'D'}, 'names': []} | “A,” he said.;He said, “B.”;He said, “C.”;D",
+            "speech that goes on to the next line | {'translations': {'1': '“A “b”, '2': 'B', '3': 'C', '4': 'D'}, 'names': []} | “A “b”;B;C;D",
+            "an escape in it | {'translations': {'1': “A \\'a\\'\\u0021”, '2': 'B', '3': 'C', '4': 'D'}, 'names': []} | A 'a'!;B;C;D",
+            "a straight quote inside | {'translations': {'1': “Say 'A' now”, '2': 'B', '3': 'C', '4': 'D'}, 'names': []} | -;B;C;D",
+            "two lines under one id | {'translations': {'1': 'A', '2': “B?”, “C.”, '3': 'C', '4': 'D'}, 'names': []} | A;-;C;D",
+            "an id left out after it | {'translations': {'1': 'A', '2': “B? C.”, '4': 'D'}, 'names': []} | A;-;-;D",
+            "text with no quote opening it | {'translations': {'1': 'A', '2': B, b?”, '3': 'C', '4': 'D'}, 'names': []} | A;-;C;D",
+            "a brace inside the last line | {'translations': {'1': “A.”, '2': 'B', '3': 'C', '4': 'D {“d”}, then on.”}, 'names': []} | A.;B;C;D {“d”}, then on.",
+            "an id inside a line of an answer cut off | {'translations': {'1': 'A', '2': 'It read “b”, '3': 'on', then | A;-;-;-",
+            "cut off after a speech | {'translations': {'1': 'A', '2': “B.”, '3': 'C', '4': '“D.” | A;-;-;-",
+        ],
+    )
+    fun `speech whose curly quote stands where JSON needs a straight one is kept whole, or not at all`(
+        case: String,
+        answer: String,
+        read: String,
+    ) {
+        val kept = AiContract.contractAnswer(answer.replace('\'', '"'), listOf("a", "b", "c", "d"))
+
+        kept.texts.joinToString(";") { it ?: "-" } shouldBe read.replace('\'', '"')
+        kept.broken shouldBe TranslationResult.Broken.MISQUOTED
+    }
+
+    // With its marks 「うん」 is long enough to tell a merge, and the answer before it would be thrown away
+    @Test
+    fun `a line of speech is measured without its marks`() {
+        val texts = listOf("「はい」", "「うん」", "가나다라마바사아자차", "카타파하가나다라마바")
+        val answer = """{"translations": {"1": "Yes, of course I", "3": "${"c".repeat(
+            20,
+        )}", "4": "${"d".repeat(20)}"}}"""
+
+        AiContract.answerOf(texts, TranslationRequest(texts, "ja", "en"), cut = false) { answer }.texts shouldBe
+            listOf("“Yes, of course I”", null, "c".repeat(20), "d".repeat(20))
+    }
+
     // Ten units answered by raw JSON values, [read] the ids kept. Numbered on after a merge, every later answer is one
     // unit off, so a line given but unreadable must neither hide that nor be taken for an id left out
     enum class NumberedOn(val given: Map<Int, String>, val read: Set<Int>) {
-        BROKEN_AFTER_A_MERGE(MERGED + (6 to CURLY), setOf(1, 2)),
+        BROKEN_AFTER_A_MERGE(MERGED + (6 to UNREADABLE), setOf(1, 2)),
         NULL_AFTER_A_MERGE(MERGED + (6 to "null"), setOf(1, 2)),
-        THE_MERGED_LINE_BROKEN(MERGED + (3 to CURLY), setOf(1, 2)),
-        BROKEN_AND_EVERY_ID_GIVEN(OWN + (6 to CURLY), OWN.keys - 6),
-        BROKEN_TOO_AT_THE_LAST_ID(OWN + (6 to CURLY) + (10 to CURLY), setOf(1, 2, 3, 4, 5)),
-        BROKEN_AND_THE_LAST_BLANK(OWN + (6 to CURLY) + (10 to BLANK), OWN.keys - 6 - 10),
+        THE_MERGED_LINE_BROKEN(MERGED + (3 to UNREADABLE), setOf(1, 2)),
+        BROKEN_AND_EVERY_ID_GIVEN(OWN + (6 to UNREADABLE), OWN.keys - 6),
+        BROKEN_TOO_AT_THE_LAST_ID(OWN + (6 to UNREADABLE) + (10 to UNREADABLE), setOf(1, 2, 3, 4, 5)),
+        BROKEN_AND_THE_LAST_BLANK(OWN + (6 to UNREADABLE) + (10 to BLANK), OWN.keys - 6 - 10),
         MERGED_AND_THE_LAST_NULL(MERGED + (10 to "null"), setOf(1, 2)),
         MERGED_AND_THE_LAST_A_NUMBER(MERGED + (10 to "0"), setOf(1, 2)),
         MERGED_AND_THE_LAST_BLANK(MERGED + (10 to BLANK), setOf(1, 2)),
-        MERGED_AND_THE_LAST_BROKEN(MERGED + (10 to CURLY), setOf(1, 2)),
+        MERGED_AND_THE_LAST_BROKEN(MERGED + (10 to UNREADABLE), setOf(1, 2)),
         MERGED_AND_THE_LAST_TWO_PADDED(MERGED_TWICE + (9 to "null") + (10 to BLANK), setOf(1, 2)),
         ONLY_THE_LAST_NULL(OWN + (10 to "null"), OWN.keys - 10),
         ONLY_THE_LAST_A_NUMBER(OWN + (10 to "0"), OWN.keys - 10),
         ONLY_THE_LAST_BLANK(OWN + (10 to BLANK), OWN.keys - 10),
-        ONLY_THE_LAST_BROKEN(OWN + (10 to CURLY), OWN.keys - 10),
+        ONLY_THE_LAST_BROKEN(OWN + (10 to UNREADABLE), OWN.keys - 10),
         ONLY_THE_LAST_TWO_PADDED(OWN + (9 to "null") + (10 to BLANK), OWN.keys - 9 - 10),
-        BROKEN_AND_ONE_DROPPED_BETWEEN(OWN - 4 + (6 to CURLY), OWN.keys - 4 - 6),
+        BROKEN_AND_ONE_DROPPED_BETWEEN(OWN - 4 + (6 to UNREADABLE), OWN.keys - 4 - 6),
         NULL_AND_THE_LAST_DROPPED(OWN - 10 + (6 to "null"), OWN.keys - 6 - 10),
         ONE_DROPPED_THEN_A_MERGE(
             OWN - 3 - 10 + mapOf(5 to "\"Line 05 Line 06\"", 6 to line(7), 7 to line(8), 8 to line(9), 9 to line(10)),
@@ -277,6 +326,7 @@ class AiContractTest {
             "a draft inside the object | {'plan': 'Draft: {'translations': {'1': 'A?', '2': 'B?', '3': 'C",
             "an id written inside a line, then given | {'translations': {'1': 'So, '2': 'X', '3': 'on', '2': 'B', '3': 'C'}}",
             "a broken line past the last sent | {'translations': {'1': 'A', '2': 'B', '3': 'C', '4': 'D”, }}",
+            "a curly draft in thinking never closed | <think>{'translations': {'1': “A?”, '2': “B?”, '3': “C?”}, 'names': []}",
             "a draft in thinking never closed | <think>{'translations': {'1': 'A?', '2': 'B?', '3': 'C?'",
             "no line whole | {'translations': {'1': 'A”, '2”: 'B",
         ],
@@ -404,7 +454,7 @@ class AiContractTest {
     private companion object {
         fun line(id: Int) = "\"Line %02d\"".format(id)
         const val TAG_RULE = "<b1>...</b1> or <i2>...</i2> marks formatting"
-        const val CURLY = "\"“Broken”"
+        const val UNREADABLE = "\"Say \"it\" now\""
         const val BLANK = "\"\""
         val OWN = (1..10).associateWith(::line)
 
