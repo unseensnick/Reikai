@@ -244,6 +244,14 @@ forgetChapterSegments:
 DELETE FROM translation_segment
 WHERE content_type = :contentType AND entry_id = :entryId AND chapter_id IN :chapterIds;
 
+chapterSegments:
+SELECT key, translation FROM translation_segment
+WHERE content_type = :contentType AND entry_id = :entryId AND chapter_id = :chapterId AND key GLOB :prefix || '*';
+
+forgetChapterSegmentsWith:
+DELETE FROM translation_segment
+WHERE content_type = :contentType AND entry_id = :entryId AND chapter_id IN :chapterIds AND key GLOB :prefix || '*';
+
 evictOldest:
 DELETE FROM translation_segment WHERE key IN (
     SELECT key FROM translation_segment ORDER BY last_used LIMIT :count

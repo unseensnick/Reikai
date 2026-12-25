@@ -153,7 +153,7 @@ class SeriesTaps(private val store: SeriesTapStore) {
         val type = chapter.key.type
         val others = all().filterNot { it.tap.type == type && it.tap.series.any(series::contains) }
         val own = newlyHeld(SeriesTap(type, series, payees.joined, more).counting(chapter))
-        return if (save(others + own)) own.tapOn(chapter.chapterId) else null
+        return if (save(others + own)) own.tapOn(chapter.chapterId, onChapter = true) else null
     }
 
     private fun SeriesTap.counting(chapter: TranslatedChapter) =
@@ -177,10 +177,10 @@ class SeriesTaps(private val store: SeriesTapStore) {
             val counted = tap.copy(left = tap.left - 1).counting(chapter)
             if (!save(all().map { if (it === own) own.with(counted) else it })) return null
         }
-        return own.tapOn(chapter.chapterId)
+        return own.tapOn(chapter.chapterId, onChapter = false)
     }
 
-    private fun Held.tapOn(chapterId: Long) = Tap(cutOffs) { ending ->
+    private fun Held.tapOn(chapterId: Long, onChapter: Boolean) = Tap(cutOffs, onChapter) { ending ->
         when (ending) {
             Tap.Ending.CLOSED -> over(tap.type, setOf(chapterId))
             Tap.Ending.UNSTORED, Tap.Ending.KEY_REFUSED -> end(cutOffs)

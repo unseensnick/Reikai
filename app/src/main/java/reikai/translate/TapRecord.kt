@@ -11,8 +11,8 @@ import java.util.concurrent.ConcurrentHashMap
 data class Unusable(val error: TranslationResult.Error? = null, val reply: String? = null)
 
 /**
- * What an engine that charges was paid for to no use, read before each paid request. A [Tap] remembers it, so nothing
- * is paid for again under that tap, whichever run or screen asks: only another tap asks again. Work shared by several
+ * What an engine that charges was paid for to no use, read before each paid request. A [Tap] remembers it, and its
+ * chapter past the tap ([SpentAnswers]), so nothing is paid for again whichever run or screen asks, until a later tap. Work shared by several
  * callers asks while one of them agreed to the engine under a tap that still allows it, and what it comes to counts for
  * every tap the work was done for ([SharedRecord]). A consent with no tap pays no engine that charges, so it remembers
  * nothing ([None]).
@@ -29,7 +29,7 @@ interface TapRecord {
     fun refusal(engine: TranslationEngine, question: String? = null, text: Boolean = true): Unusable?
 
     /** [engine] was paid for [questions], each to no use; [text] false for questions about images, as in [refusal]. */
-    fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean = true)
+    suspend fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean = true)
 
     /** A text answer of [engine]'s was cut off before its last line, which counts towards its stop. */
     fun cutOff(engine: TranslationEngine)
@@ -40,7 +40,7 @@ interface TapRecord {
     data object None : TapRecord {
         override val taps = emptySet<Tap>()
         override fun refusal(engine: TranslationEngine, question: String?, text: Boolean) = null
-        override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) = Unit
+        override suspend fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) = Unit
         override fun cutOff(engine: TranslationEngine) = Unit
         override fun whole(engine: TranslationEngine) = Unit
     }
@@ -58,7 +58,7 @@ fun TapRecord.ofImages(): TapRecord = object : TapRecord by this {
     override fun refusal(engine: TranslationEngine, question: String?, text: Boolean) =
         this@ofImages.refusal(engine, question, text = false)
 
-    override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) =
+    override suspend fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) =
         this@ofImages.unusable(engine, questions, text = false)
 }
 
@@ -67,7 +67,7 @@ fun TapRecord.at(place: String): TapRecord = object : TapRecord by this {
     override fun refusal(engine: TranslationEngine, question: String?, text: Boolean) =
         this@at.refusal(engine, question?.let(::placed), text)
 
-    override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) =
+    override suspend fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) =
         this@at.unusable(engine, questions.mapKeys { placed(it.key) }, text)
 
     private fun placed(question: String) = "$place$PLACE_END$question"
@@ -101,7 +101,7 @@ class SharedRecord(
     }
 
     // Through every record between it and the taps, so each knows what its work went without
-    override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) {
+    override suspend fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) {
         without += questions.keys.map { Question(engine, it, text) }
         consents().forEach { it.record.unusable(engine, questions, text) }
     }

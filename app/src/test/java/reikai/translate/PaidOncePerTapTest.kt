@@ -11,8 +11,10 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
@@ -57,6 +59,17 @@ class PaidOncePerTapTest {
     // an engine that cuts them off
     enum class Before(val pages: List<String>) { NONE(listOf("q", "w")), ONE(listOf("q")), TWO(listOf("q", "p")) }
 
+    // What outlives the app: the database, the queue's file and the taps for chapters to come
+    private class Phone {
+        val rows = MemoryTranslationCache()
+        var queue = emptyList<QueueEntry>()
+        val taps = object : SeriesTapStore {
+            var saved = emptyList<SeriesTap>()
+            override fun load() = saved
+            override fun save(taps: List<SeriesTap>) = true.also { saved = taps }
+        }
+    }
+
     private class Engine(private val answer: Answer) : TranslationEngine {
         override val id = 9L
         override val name = "Engine"
@@ -70,16 +83,22 @@ class PaidOncePerTapTest {
         override suspend fun translate(request: TranslationRequest): TranslationResult {
             requests += request.texts
             onRequest()
-            val whole = request.texts.any { it.startsWith("w") }
-            return if (whole) {
-                TranslationResult.Success(request.texts.map { "EN $it" })
-            } else {
-                answer.result(request.texts)
+            return when {
+                request.texts.any { it.startsWith("w") } -> TranslationResult.Success(request.texts.map { "EN $it" })
+                request.texts.any { it == OFFLINE } ->
+                    TranslationResult.Error("offline", TranslationResult.ErrorCode.NETWORK_ERROR)
+                else -> answer.result(request.texts)
             }
         }
     }
 
-    private class Chapter(private val scope: TestScope, private val lines: Set<String>, answer: Answer) {
+    // One made again over the same [phone] is the app started anew
+    private class Chapter(
+        private val scope: TestScope,
+        private val lines: Set<String>,
+        answer: Answer,
+        phone: Phone = Phone(),
+    ) {
         val engine = Engine(answer)
         private val payees = Payees(Spending.payee(engine))
         private val chapter = TranslatedChapter(EntryId.Manga(1), 10, "src", "/m", "Chapter 1", "/c1")
@@ -88,7 +107,12 @@ class PaidOncePerTapTest {
             override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
             override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) = true
         }
-        private val storage = TranslationStorage(MemoryTranslationCache(), files, NoPendingCarries)
+        private val storage = TranslationStorage(
+            phone.rows,
+            files,
+            NoPendingCarries,
+            TranslationTaps(SeriesTaps(phone.taps)),
+        )
         private val paid = PaidRequests()
         private val runs = TranslationRun(
             scope,
@@ -115,8 +139,8 @@ class PaidOncePerTapTest {
         private val queue = TranslationQueue(
             listOf(subject),
             object : TranslationQueueStore {
-                override suspend fun load() = emptyList<QueueEntry>()
-                override suspend fun save(entries: List<QueueEntry>) = true
+                override suspend fun load() = phone.queue
+                override suspend fun save(entries: List<QueueEntry>) = true.also { phone.queue = entries }
             },
             paused,
             MutableStateFlow(false),
@@ -129,6 +153,7 @@ class PaidOncePerTapTest {
             settingsVersion = { version },
             parallel = { 1 },
             storage.taps,
+            storage::forgetSpent,
         ) {}
         private val asked = AskedChapters(StoredType.MANGA, queue.asked, { payees }, storage.taps)
 
@@ -138,6 +163,25 @@ class PaidOncePerTapTest {
             queue.enqueue(chapter.series, listOf(chapter.chapterId to 1L), tap = true, agreed = payees)
 
         fun tapReader() = asked.ask(chapter.chapterId)
+
+        // Resumed, its count of answers cut off in a row begins again
+        suspend fun tapAndResumeQueue() {
+            val _ = tapQueue()
+            queue.resume()
+        }
+
+        suspend fun retryInQueue() = queue.retry()
+
+        // One tap on the chapter before this one that counts for it too
+        fun tapForMore() {
+            val before = chapter.copy(chapterId = 9, chapterUrl = "/c0")
+            asked.askAhead(before, setOf(chapter.owner.address), payees, more = 5)
+        }
+
+        suspend fun reachInReader() =
+            asked.reached(chapter) { storage.isSettled(chapter, "en") }
+
+        suspend fun delete() = storage.forget(listOf(chapter)) {}
 
         suspend fun runQueue() {
             queue.resume()
@@ -228,6 +272,109 @@ class PaidOncePerTapTest {
             chapter.engine.requests.count { it == "q" } shouldBe 2
         }
 
+    // Its page with no answer yet carries on by itself, the one answered to no use waits for Retry
+    @ParameterizedTest
+    @EnumSource(Answer::class)
+    fun `a chapter reached under a tap for more is not paid for again as the app is killed`(answer: Answer) = runTest {
+        val phone = Phone()
+        fun opened() = Chapter(this, emptySet(), answer, phone).also { it.pages = listOf("q", OFFLINE) }
+        val first = opened()
+        first.tapForMore()
+        first.reachInReader() shouldBe true
+        first.openReader()
+
+        val later = List(3) {
+            val chapter = opened()
+            chapter.reachInReader()
+            chapter.openReader()
+            chapter.engine.requests.toList()
+        }
+
+        first.engine.requests shouldBe listOf("q", OFFLINE)
+        later shouldBe List(3) { listOf(OFFLINE) }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Answer::class)
+    fun `a queued chapter is not paid for again for what came to no use before the app was killed`(answer: Answer) =
+        runTest {
+            val phone = Phone()
+            val first = Chapter(this, emptySet(), answer, phone).also { it.pages = listOf("q", "w") }
+            first.engine.onRequest = { if (first.engine.requests.size == 1) first.paused.value = true }
+            val _ = first.tapQueue()
+            first.runQueue()
+
+            val after = Chapter(this, emptySet(), answer, phone).also { it.pages = listOf("q", "w") }
+            after.runQueue()
+
+            first.engine.requests shouldBe listOf("q")
+            after.engine.requests shouldBe listOf("w")
+        }
+
+    enum class Again { TRANSLATE, QUEUED, RETRY, RETRY_THEN_KILLED }
+
+    @ParameterizedTest
+    @EnumSource(Again::class)
+    fun `only a tap on the chapter asks again for what came to no use before the app was killed`(ask: Again) = runTest {
+        val phone = Phone()
+        fun started() = Chapter(this, emptySet(), Answer.DECLINED, phone).also { it.pages = listOf("q") }
+        val first = started()
+        val _ = first.tapQueue()
+        first.runQueue()
+
+        var chapter = started()
+        chapter.runQueue()
+        chapter.openReader()
+        val untapped = chapter.engine.requests.toList()
+        when (ask) {
+            Again.TRANSLATE -> chapter.tapReader()
+            Again.QUEUED -> chapter.tapQueue()
+            Again.RETRY, Again.RETRY_THEN_KILLED -> chapter.retryInQueue()
+        }
+        // Once the queue's save landed
+        runCurrent()
+        if (ask == Again.RETRY_THEN_KILLED) chapter = started()
+        repeat(2) { if (ask == Again.TRANSLATE) chapter.openReader() else chapter.runQueue() }
+
+        untapped shouldBe emptyList()
+        chapter.engine.requests shouldBe listOf("q")
+    }
+
+    // Neither counted nor paid for: the agreement is for chapters nobody paid for yet
+    @ParameterizedTest(name = "killed since: {0}, its translation deleted: {1}")
+    @CsvSource("false, false", "true, false", "false, true")
+    fun `a tap for more leaves a chapter the queue paid for to no use to Retry`(killed: Boolean, deleted: Boolean) =
+        runTest {
+            val phone = Phone()
+            fun started() = Chapter(this, emptySet(), Answer.CUT_OFF, phone).also { it.pages = listOf("q", "w") }
+            var chapter = started()
+            val _ = chapter.tapQueue()
+            chapter.runQueue()
+            if (killed) chapter = started()
+            if (deleted) chapter.delete()
+            val before = chapter.engine.requests.size
+
+            chapter.tapForMore()
+            val counted = chapter.reachInReader()
+            chapter.openReader()
+
+            counted shouldBe deleted
+            chapter.engine.requests.drop(before) shouldBe if (deleted) listOf("q", "w") else emptyList()
+        }
+
+    // A tap made before what came to no use agreed to nothing after it
+    @Test
+    fun `a chapter still queued is not paid for again for what a reader's later tap paid for to no use`() = runTest {
+        val chapter = Chapter(this, emptySet(), Answer.DECLINED).also { it.pages = listOf("q") }
+        val _ = chapter.tapQueue()
+        chapter.tapReader()
+        chapter.openReader()
+
+        chapter.runQueue()
+
+        chapter.engine.requests shouldBe listOf("q")
+    }
+
     private data class Case(val answer: Answer, val form: Form, val who: Who, val since: Since)
 
     // Under the same tap nothing answered to no use is paid for again; another tap pays for each once more, up to two
@@ -282,7 +429,7 @@ class PaidOncePerTapTest {
             if (question == "other") chapter.pages += "x"
             if (question == "elsewhere") chapter.pages += "x=q"
             if (since == Since.SETTINGS) chapter.version++
-            if (tap == "new") if (who == Who.READER) chapter.tapReader() else chapter.tapQueue()
+            if (tap == "new") if (who == Who.READER) chapter.tapReader() else chapter.tapAndResumeQueue()
             if (since == Since.REOPENED) chapter.openReader()
             when (who) {
                 Who.QUEUE -> chapter.runQueue()
@@ -293,5 +440,9 @@ class PaidOncePerTapTest {
         }
 
         counts shouldBe cases.associateWith { if (it.answer == Answer.CUT_OFF) cutOff else otherwise }
+    }
+
+    private companion object {
+        const val OFFLINE = "offline"
     }
 }

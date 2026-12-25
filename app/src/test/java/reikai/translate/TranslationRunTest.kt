@@ -410,8 +410,9 @@ class TranslationRunTest {
         val runs = runs()
         val tap = Tap()
 
-        listOf(tap, if (tappedAgain) Tap() else tap).forEach {
-            val caller = TranslationCaller(Consent.Agreed(it) { agreed }) { true }
+        // Tapped again only once the first run came to its end
+        listOf({ tap }, { if (tappedAgain) Tap() else tap }).forEach {
+            val caller = TranslationCaller(Consent.Agreed(it()) { agreed }) { true }
             val _ = runs.run(Subject(listOf("a"), namesApart = true), caller)
         }
 

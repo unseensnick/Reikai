@@ -2,6 +2,7 @@ package reikai.translate
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -19,7 +20,9 @@ import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.RenewedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
+import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationFailure
+import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.TranslationResult.ErrorCode
 
 class TranslationStorageTest {
@@ -128,6 +131,103 @@ class TranslationStorageTest {
     }
 
     // A read takes no lock, so a page or a units file is read while another chapter's write is out on the folder
+    private val engine = mockk<TranslationEngine>(relaxed = true)
+
+    // As a run of the chapter under a tap that is not on it, or on it, asks its one question
+    private suspend fun TranslationStorage.refusal(onChapter: Boolean = false): Unusable? {
+        val tap = Tap(onChapter = onChapter)
+        return session().spent(chapter, "en", tap).over(tap).refusal(engine, question())
+    }
+
+    private fun TranslationStorage.question() = "${session().placeOf(chapter)}|1\u0000key"
+
+    private val declined = Unusable(TranslationResult.Error("no", ErrorCode.DECLINED), reply = "said")
+
+    private suspend fun TranslationStorage.paidToNoUse(tap: Tap = Tap(), whole: Boolean = false) {
+        val spent = session().spent(chapter, "en", tap)
+        if (whole) spent.close(tap, ErrorCode.DECLINED)
+        spent.over(tap).unusable(engine, mapOf(question() to declined))
+    }
+
+    @ParameterizedTest(name = "{0}: {1}")
+    @CsvSource(
+        "nothing, true",
+        "a restart, true",
+        "a tap on the chapter, false",
+        "Delete translation, false",
+        "Clear translations, false",
+        "Translate again, false",
+    )
+    fun `what a chapter was paid for to no use is refused until it is asked for anew`(since: String, refused: Boolean) =
+        runTest {
+            val rows = MemoryTranslationCache()
+            var storage = TranslationStorage(rows, files, NoPendingCarries)
+            storage.paidToNoUse(whole = true)
+
+            when (since) {
+                "a restart" -> storage = TranslationStorage(rows, files, NoPendingCarries)
+                "Delete translation" -> storage.forget(listOf(chapter)) {} shouldBe true
+                "Clear translations" -> storage.clear() shouldBe true
+                "Translate again" -> storage.renew(listOf(chapter), "en") {}
+            }
+
+            storage.refusal(onChapter = since == "a tap on the chapter") shouldBe declined.takeIf { refused }
+            storage.isSettled(chapter, "en") shouldBe refused
+            storage.isSettled(chapter, "de") shouldBe false
+        }
+
+    // Its end stands for every part of it, one nothing asked yet too, and for no other chapter of one export
+    @ParameterizedTest(name = "came to its end {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a chapter that came to its end short refuses all of itself and nothing of another`(whole: Boolean) = runTest {
+        val storage = TranslationStorage(MemoryTranslationCache(), files, NoPendingCarries)
+        storage.paidToNoUse(whole = whole)
+        val tap = Tap(onChapter = false)
+        val record = storage.session().spent(chapter, "en", tap).over(tap)
+        val another = "${storage.session().placeOf(chapter.copy(chapterId = 11))}|1\u0000key"
+
+        (record.refusal(engine, storage.question() + " unasked") != null) shouldBe whole
+        record.refusal(engine, another) shouldBe null
+    }
+
+    // Asked again after a restart, it would be paid for again
+    @ParameterizedTest(name = "the phone full: {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a tap whose answer of no use cannot be kept pays for no more`(full: Boolean) = runTest {
+        val rows = MemoryTranslationCache()
+        val storage = TranslationStorage(rows, files, NoPendingCarries)
+        val tap = Tap()
+        rows.full = full
+
+        storage.paidToNoUse(tap)
+
+        tap.unstored shouldBe full
+    }
+
+    // As a later build may write one this build cannot read
+    @Test
+    fun `an answer of no use that cannot be read is still not paid for again`() = runTest {
+        val rows = MemoryTranslationCache()
+        TranslationStorage(rows, files, NoPendingCarries).paidToNoUse()
+        rows.rows.keys.toList().forEach { rows.rows[it] = "?" }
+
+        TranslationStorage(rows, files, NoPendingCarries).refusal() shouldBe Unusable()
+    }
+
+    // An answer that came back after the chapter was given Translate again is of the translation before it
+    @Test
+    fun `an answer of no use kept as Translate again came is not refused after it`() = runTest {
+        val storage = TranslationStorage(MemoryTranslationCache(), files, NoPendingCarries)
+        val tap = Tap()
+        val question = storage.question()
+        val spent = storage.session().spent(chapter, "en", tap)
+        storage.renew(listOf(chapter), "en") {}
+
+        spent.over(tap).unusable(engine, mapOf(question to declined))
+
+        storage.refusal() shouldBe null
+    }
+
     @Test
     fun `a read does not wait for a write under way`() = runTest {
         launch { storage.session().write(chapter, "en", mapOf("k" to "v"), Long.MAX_VALUE) }

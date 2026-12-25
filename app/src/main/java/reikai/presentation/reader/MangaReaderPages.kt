@@ -116,7 +116,7 @@ class MangaReaderPages(
     /** Which chapters may be paid for: this reader's own taps, and those a tap queued ([AskedChapters]). */
     private val asked: AskedChapters,
     /** Whether a chapter is recorded translated whole, which no tap made for chapters to come is counted down for. */
-    private val isFinished: suspend (TranslatedChapter) -> Boolean,
+    private val isSettled: suspend (TranslatedChapter) -> Boolean,
     /** A chapter's pages on the device, read again from a loader of the run's own. */
     private val devicePages: DevicePages,
     /** Whether the high quality renderer draws the pages, the only one that shows a translated page. */
@@ -202,7 +202,7 @@ class MangaReaderPages(
         val onDevice = followed[id]?.first?.pageLoader?.isLocal == true
         if (id != open && (id != next || !onDevice)) return
         scope.launch {
-            val counted = withContext(io) { asked.reached(chapter) { isFinished(chapter) } }
+            val counted = withContext(io) { asked.reached(chapter) { isSettled(chapter) } }
             val (held, manga) = followed[id] ?: return@launch
             if (counted) rerun(id, held, manga, Pages.KEEP)
         }

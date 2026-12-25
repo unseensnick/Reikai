@@ -122,6 +122,22 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
         }
     }
 
+    override suspend fun ofChapter(chapter: CachedChapter, prefix: String): Map<String, String> {
+        val found = queries
+            .chapterSegments(chapter.type.toDbValue(), chapter.entryId, chapter.chapterId, prefix)
+            .awaitAsList()
+        if (found.isNotEmpty()) queries.touch(System.currentTimeMillis(), found.map { it.key })
+        return found.associate { it.key to it.translation }
+    }
+
+    override suspend fun forgetRows(chapters: Collection<CachedChapter>, prefix: String) = database.transaction {
+        chapters.groupBy { it.type to it.entryId }.forEach { (owner, own) ->
+            own.map { it.chapterId }.chunked(MAX_VARIABLES).forEach {
+                queries.forgetChapterSegmentsWith(owner.first.toDbValue(), owner.second, it, prefix)
+            }
+        }
+    }
+
     override suspend fun clear() = database.transaction {
         queries.clearSegments()
         queries.clearRenewals().await()

@@ -347,9 +347,9 @@ class UnfinishedPageTest {
         tap: Tap = Tap(),
         wanted: () -> Boolean = { true },
         asked: AskedChapters? = null,
-        // As the reader joins: once this crop is out, under this tap, after this
+        // As the reader joins: once this crop is out, under a tap made then where it retries, after this
         joinsAt: String = "again 1",
-        joinedBy: Tap = tap,
+        retries: Boolean = false,
         joining: () -> Unit = {},
     ): PartResult {
         listOf(this@UnfinishedPageTest.asked, shown, shownUnfinished, failures, lettered).forEach { it.clear() }
@@ -378,12 +378,11 @@ class UnfinishedPageTest {
         }
         val caller = TranslationCaller(consent, wanted)
         if (joined != null) {
-            val second =
-                if (joinedBy === tap) caller else TranslationCaller(Consent.Agreed(joinedBy) { payees }, wanted)
             onAsk = {
                 if (this@UnfinishedPageTest.asked.last() == joinsAt) {
                     onAsk = {}
                     joining()
+                    val second = if (retries) TranslationCaller(Consent.Agreed(Tap()) { payees }, wanted) else caller
                     launch { val _ = runs.run(subject(joined, joined), second) }
                     // Virtual time moves on only once the second run waits on the first one's page
                     delay(1)
@@ -505,7 +504,7 @@ class UnfinishedPageTest {
         cutAnswer = "{"
         val joined = mutableListOf<List<Byte>>()
 
-        val _ = run(joined = joined, joinsAt = "again 2", joinedBy = Tap(), joining = { online = true })
+        val _ = run(joined = joined, joinsAt = "again 2", retries = true, joining = { online = true })
 
         asked shouldBe listOf("page", "again 1", "again 2", "again 1")
         lettered.last() shouldBe listOf("Better", "Better")
@@ -1137,6 +1136,7 @@ class UnfinishedPageTest {
             settingsVersion = { 0L },
             parallel = { 1 },
             storage.taps,
+            storage::forgetSpent,
         ) {}
     }
 

@@ -22,6 +22,12 @@ interface TranslationCacheRepository {
     /** Removes [keys] and every row last stored for one of [chapters]. */
     suspend fun forget(keys: Collection<String>, chapters: Collection<CachedChapter>)
 
+    /** The rows last stored for [chapter] whose keys start [prefix], which holds no wildcard; none in a cache that keeps no chapters. */
+    suspend fun ofChapter(chapter: CachedChapter, prefix: String): Map<String, String> = emptyMap()
+
+    /** Removes the rows [ofChapter] gives for each of [chapters]. */
+    suspend fun forgetRows(chapters: Collection<CachedChapter>, prefix: String) = Unit
+
     /** Clears every row, and every chapter given Translate again ([renew]). */
     suspend fun clear()
 

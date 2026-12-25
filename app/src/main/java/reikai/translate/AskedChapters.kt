@@ -38,12 +38,12 @@ class AskedChapters(
 
     /**
      * Whether a tap made before on its series counts for [chapter], which a reader came to and found waiting for
-     * Translate: it is then asked for as by a tap of its own. One recorded translated whole ([isFinished]) is never
-     * counted, whatever it lacks now.
+     * Translate: it is then asked for as by a tap of its own. One recorded translated whole, whatever it lacks now, or
+     * paid for before to no use ([isSettled]) is never counted.
      */
-    suspend fun reached(chapter: TranslatedChapter, isFinished: suspend () -> Boolean): Boolean {
+    suspend fun reached(chapter: TranslatedChapter, isSettled: suspend () -> Boolean): Boolean {
         restore()
-        return mayReach(chapter.chapterId) && !isFinished() && taps.count(chapter, payees())
+        return mayReach(chapter.chapterId) && !isSettled() && taps.count(chapter, payees())
     }
 
     /** Reads the taps saved for chapters to come, and ends those on engines other than the ones that charge now. */

@@ -230,6 +230,7 @@ class TranslationQueueTest {
             settingsVersion = { specs.version },
             parallel = { parallel },
             counted.storage.taps,
+            counted.storage::forgetSpent,
         ) {
             jobStarts++
         }

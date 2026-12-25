@@ -4,6 +4,7 @@ import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationResult
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * The engines a tap agreed to pay, each as [Spending.payee] names it and joined as [TranslationPlanning.Global.billing]
@@ -16,12 +17,17 @@ value class Payees(val joined: String)
  * One tap, and what it paid for to no use, which only another tap asks again: each question, where it was asked, and
  * for the text answers an engine cuts off at its cap, its stop. One such answer costs a whole cap and ends only what
  * asked it, as one odd page must not keep the pages after it from being asked; two with no text answered whole between
- * them are a model that runs away on whatever it is sent ([CutOffs]). Never saved, so all of it is lost as the app is
- * killed. [onEnding] is told once each way it ends, and [among] counts its cut-off answers with those of the taps
- * beside it (the queue's, a [SeriesTap]'s), whose stop is its own too.
+ * them are a model that runs away on whatever it is sent ([CutOffs]). Lost as the app is killed, but for what the
+ * chapter keeps itself ([SpentAnswers]). [onEnding] is told once each way it ends, and [among] counts its cut-off
+ * answers with those of the taps beside it (the queue's, a [SeriesTap]'s), whose stop is its own too.
  */
 class Tap(
     private val among: CutOffs? = null,
+    /**
+     * Whether the user tapped the chapter itself just now, which asks again for what any tap before paid for to no use;
+     * not one an agreement for more chapters gives it, or one read back after a restart.
+     */
+    onChapter: Boolean = true,
     private val onEnding: (Ending) -> Unit = {},
 ) : TapRecord {
     /** Why a tap pays for no more. */
@@ -37,6 +43,9 @@ class Tap(
     }
 
     override val taps get() = setOf(this)
+
+    /** When the user tapped the chapter itself, by [tick]; null where they did not. */
+    val tappedAt: Long? = if (onChapter) tick() else null
 
     /** The name jobs no engine answered, by their chapter's place and their keys, one that is free included. */
     val unanswered: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -55,7 +64,7 @@ class Tap(
         question?.let { spent[it] ?: closed[placeOf(it)] }
             ?: STOPPED.takeIf { (text && cutOffs.isStopped(engine)) || among?.isStopped(engine) == true }
 
-    override fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) =
+    override suspend fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>, text: Boolean) =
         spent.putAll(questions)
 
     override fun cutOff(engine: TranslationEngine) {
@@ -73,7 +82,7 @@ class Tap(
      * nothing more of it is asked, what no run reached included, so opened again it says so and waits for Retry.
      */
     fun close(place: String, error: TranslationResult.ErrorCode?) {
-        closed[place] = Unusable(error?.let { TranslationResult.Error("Answered to no use before", it) })
+        closed[place] = closedBy(error)
         onEnding(Ending.CLOSED)
     }
 
@@ -92,8 +101,13 @@ class Tap(
             if (first) onEnding(Ending.UNSTORED)
         }
 
-    private companion object {
-        val STOPPED = Unusable(
+    companion object {
+        private val clock = AtomicLong()
+
+        /** The next moment of a clock that only goes forward, while the app runs, for taps and what they pay for. */
+        fun tick() = clock.incrementAndGet()
+
+        private val STOPPED = Unusable(
             TranslationResult.Error(Stopped(cutOff = true).message.orEmpty(), TranslationResult.ErrorCode.CUT_OFF),
         )
     }
@@ -137,19 +151,27 @@ sealed interface Consent {
     /** Shows what is kept and asks no engine. */
     data object KeptOnly : Consent
 
-    /** May ask a free engine, and a charging one only if [engines] holds it and [tap], which remembers it, is there. */
-    class Agreed(val tap: Tap? = null, val engines: () -> Payees?) : Consent
+    /**
+     * May ask a free engine, and a charging one only if [engines] holds it and [tap], which remembers it, is there; a
+     * run adds what its chapter was paid for to no use before ([spent]).
+     */
+    class Agreed(
+        val tap: Tap? = null,
+        private val spent: SpentAnswers? = null,
+        val engines: () -> Payees?,
+    ) : Consent {
+        override val record = tap?.let { spent?.over(it) ?: it } ?: TapRecord.None
+
+        fun with(spent: SpentAnswers) = Agreed(tap, spent, engines)
+    }
 
     /** The consent of every caller of a part shared between runs, as [gate] reads and tells them. */
-    class Shared(val gate: SpendGate) : Consent
+    class Shared(val gate: SpendGate) : Consent {
+        override val record get() = gate.record
+    }
 
     /** What this may not be asked again, being paid for to no use. */
-    val record: TapRecord
-        get() = when (this) {
-            KeptOnly -> TapRecord.None
-            is Agreed -> tap ?: TapRecord.None
-            is Shared -> gate.record
-        }
+    val record: TapRecord get() = TapRecord.None
 
     /** An answer paid for under this could be kept nowhere, so its taps pay for no other run ([Tap.unstored]). */
     fun unstored() = when (this) {
@@ -177,7 +199,7 @@ sealed interface Consent {
          */
         fun ofExport(ask: TapAsk?, now: Payees?): Consent {
             val agreed = { ask?.payees.takeUnless { ask?.tap?.unstored == true } }
-            return if (TranslationPlanning.covers(agreed(), now)) Agreed(ask?.tap, agreed) else KeptOnly
+            return if (TranslationPlanning.covers(agreed(), now)) Agreed(ask?.tap, engines = agreed) else KeptOnly
         }
     }
 }

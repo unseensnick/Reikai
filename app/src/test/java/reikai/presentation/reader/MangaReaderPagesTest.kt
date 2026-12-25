@@ -472,6 +472,7 @@ class MangaReaderPagesTest {
             settingsVersion = { 0L },
             parallel = { 1 },
             taps = storage.taps,
+            forgetSpent = storage::forgetSpent,
             startJob = {},
         )
         val tapped = suspend { queue.enqueue(EntryId.Manga(1), listOf(7L to 1L), tap = true, agreed = chargingPayees) }

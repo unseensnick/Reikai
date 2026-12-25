@@ -285,6 +285,16 @@ Branch `wave/5-taprules`, cut from `15273d5c96`. Parts A, B and C are built one 
 | Short, with any part left by a network fault, a limit, a refused key or full storage | stands, so the chapter carries on by itself, and what was answered to no use is still not sent again |
 | Left halfway, paused, or planned again under changed settings | stands |
 
+What was answered to no use is kept with the chapter, not only on its tap, or the next tap to reach the chapter (an agreement for chapters to come, a queue loaded after a kill) would pay for the same question again. It is kept per question, as rows of the translation cache tagged with the chapter, so a part that met only a network fault carries on; the schema does not change.
+
+| | The chapter's rows |
+|---|---|
+| Translate, Retry, queued by hand, a translated export | forgotten: the user asked for this chapter |
+| Translate again, Delete translation, Clear translations | forgotten |
+| Reached under an agreement for more chapters, or loaded with the queue after a restart | stand |
+| A row that cannot be read | counts as answered to no use |
+| A row that cannot be written | the tap pays for no more |
+
 A tap counts for a chapter's place (`placeOf`), so Translate again opens a closed one. An export's one tap closes a chapter at a time.
 
 **C. A finished chapter after a change of engine.** A key is a hash of everything sent, so an old engine's answers cannot be found from the new settings. Each answer's key is therefore noted by its text as it is kept, in the units file the answer is in (`KeptNote`), with the engine and what it was asked under; a manga chapter notes the decision its pages were kept under. No key, prompt or version changes, and an older build reads the file as before.

@@ -399,7 +399,7 @@ class PaidRequestsTest {
 
     // Two cut-off texts stop an engine for its texts alone
     @Test
-    fun `a stopped engine still leaves an image question to ask, and no text`() {
+    fun `a stopped engine still leaves an image question to ask, and no text`() = runTest {
         val engine = Engine(chargesPerUse = true)
         fun consent(tap: Tap) = Consent.Agreed(tap) { Payees(Spending.payee(engine)) }
         fun shared() = SharedRecord({ emptyList() }, { listOf(consent(Tap())) })

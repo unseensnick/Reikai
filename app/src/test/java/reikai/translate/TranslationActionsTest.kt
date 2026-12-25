@@ -306,6 +306,7 @@ class TranslationActionsTest {
         settingsVersion = { 0L },
         parallel = { 1 },
         taps = storage.taps,
+        forgetSpent = storage::forgetSpent,
         startJob = {},
     )
 

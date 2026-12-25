@@ -10,6 +10,7 @@ import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
 import reikai.domain.local.PendingCarries
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.RenewedChapter
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.engine.TranslationFailure
@@ -51,6 +52,10 @@ class TranslationStorage(
     // The stamp of each chapter's last forget or Translate again, by its ChapterKey, and of each local move away from an
     // address, by its owner and chapter address
     private val forgotten = ConcurrentHashMap<Any, Long>()
+
+    // When each answer of no use this process kept was, by [Tap.tick], for a tap made since to end; one kept before the
+    // app started is older than any
+    private val spentAt = ConcurrentHashMap<String, Long>()
 
     fun session() = current
 
@@ -131,6 +136,7 @@ class TranslationStorage(
             cutShort(told)
             throw e
         }
+        val _ = written { cache.forgetRows(chapters.map { it.cached }, SpentAnswers.ROWS) }
         stop()
     }
 
@@ -230,6 +236,20 @@ class TranslationStorage(
         return chapters.filter { it.chapterId !in finished || it.chapterUrl in renewed.getValue(it.series) }
     }
 
+    /**
+     * Whether [chapter] has nothing left to translate into [to] without a tap on it: translated whole, or at its end
+     * short of what was answered to no use, which waits for Retry ([Tap.close]).
+     */
+    suspend fun isSettled(chapter: TranslatedChapter, to: String) = unfinished(listOf(chapter), to).isEmpty() ||
+        cache.ofChapter(chapter.cached, SpentAnswers.ROWS).keys.any {
+            SpentAnswers.questionOf(it) == SpentAnswers.endOf(to)
+        }
+
+    /** Forgets what [chapters] were paid for to no use, as a tap on each asks for it again. */
+    suspend fun forgetSpent(chapters: Collection<CachedChapter>) = writing.withLock {
+        val _ = written { cache.forgetRows(chapters, SpentAnswers.ROWS) }
+    }
+
     /** Whether [text]'s chapter is translated whole, as [unfinished] tells it. */
     suspend fun isFinished(text: ChapterJobSpec) = unfinished(listOf(text.chapter), text.to).isEmpty()
 
@@ -252,6 +272,34 @@ class TranslationStorage(
          * deleted, as each of its questions may then be asked anew, under the tap it is queued with too.
          */
         fun placeOf(chapter: TranslatedChapter) = "${chapter.key}@${endedAt(chapter)}"
+
+        /**
+         * What [chapter] was paid for to no use, as a run of it into [to] under [tap] may not ask again: all of it, or
+         * what came since where the user tapped the chapter itself, which forgets the rest.
+         */
+        suspend fun spent(chapter: TranslatedChapter, to: String, tap: Tap): SpentAnswers = writing.withLock {
+            val rows = cache.ofChapter(chapter.cached, SpentAnswers.ROWS)
+            val before = tap.tappedAt?.let { at -> rows.keys.filter { (spentAt[it] ?: 0) < at } }.orEmpty()
+            if (before.isNotEmpty()) written { cache.forget(before, emptyList()) }
+            val place = placeOf(chapter)
+            val kept = (rows - before.toSet()).entries
+                .associate { (key, row) -> SpentAnswers.questionOf(key) to SpentAnswers.answerOf(row) }
+            SpentAnswers(place, to, kept) { answers -> keepSpent(chapter, place, answers) }
+        }
+
+        // Dropped, as if kept, where Translate again or a delete came since: its questions are asked anew then anyway
+        private suspend fun keepSpent(chapter: TranslatedChapter, place: String, answers: Map<String, Unusable>) =
+            writing.withLock {
+                if (generation != since || placeOf(chapter) != place) return@withLock true
+                val rows = answers.entries
+                    .associate { (question, answer) ->
+                        SpentAnswers.rowKey(chapter.key, question) to SpentAnswers.rowOf(answer)
+                    }
+                written { cache.put(rows, chapter.cached) }.also {
+                    val at = Tap.tick()
+                    rows.keys.forEach { spentAt[it] = at }
+                }
+            }
 
         /**
          * [keys] as the cache holds them. Reads take no lock, so none waits on a write's folder I/O: what a read finds is

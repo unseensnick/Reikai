@@ -252,6 +252,14 @@ class MemoryTranslationCache : TranslationCacheRepository {
         paid -= gone
     }
 
+    override suspend fun ofChapter(chapter: CachedChapter, prefix: String) =
+        rows.filterKeys { it.startsWith(prefix) && owners[it] == chapter }
+
+    override suspend fun forgetRows(chapters: Collection<CachedChapter>, prefix: String) {
+        checkRoom()
+        forget(chapters.flatMap { ofChapter(it, prefix).keys }, emptyList())
+    }
+
     override suspend fun clear() {
         rows.clear()
         owners.clear()

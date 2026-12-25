@@ -24,6 +24,7 @@ import logcat.LogPriority
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.TranslationFailure
@@ -140,6 +141,8 @@ class TranslationQueue(
     private val parallel: () -> Int,
     /** What was deleted and when, which ends what a running chapter's tap agreed to. */
     private val taps: TranslationTaps,
+    /** Forgets what chapters were paid for to no use, saved as they are tapped, so a kill before they run keeps it. */
+    private val forgetSpent: suspend (Collection<CachedChapter>) -> Unit,
     /** Starts the foreground job, which calls [run]. */
     private val startJob: () -> Unit,
 ) {
@@ -269,6 +272,7 @@ class TranslationQueue(
     ): Int = change { all ->
         val asked = agreed?.joined.takeIf { tap }
         if (tap) engines.retryModels()
+        if (asked != null) forgetSpent(chapters.map { CachedChapter(series.storedType, series.rawId, it.first) })
         chapters.count { (chapterId, sourceOrder) ->
             val key = ChapterKey(series.storedType, chapterId)
             val held = all[key]
@@ -337,10 +341,11 @@ class TranslationQueue(
      */
     suspend fun retry(chapters: Collection<ChapterKey>? = null) = change { all ->
         engines.retryModels()
-        all.replaceAll { key, entry ->
-            val again = entry.state is QueueState.Failed && (chapters == null || key in chapters)
-            if (again) entry.copy(state = QueueState.Queued).tapped() else entry
+        val again = all.filter { (key, entry) ->
+            entry.state is QueueState.Failed && (chapters == null || key in chapters)
         }
+        forgetSpent(again.values.filter { it.asked != null }.map { CachedChapter(it.type, it.seriesId, it.chapterId) })
+        again.forEach { (key, entry) -> all[key] = entry.copy(state = QueueState.Queued).tapped() }
     }
 
     fun pause() {
@@ -591,7 +596,7 @@ class TranslationQueue(
     }
 
     /** [edit], then a job started for what it left runnable when none is. */
-    private suspend fun <T> change(block: (MutableMap<ChapterKey, QueueEntry>) -> T): T {
+    private suspend fun <T> change(block: suspend (MutableMap<ChapterKey, QueueEntry>) -> T): T {
         var start = false
         val result = edit { all ->
             block(all).also {
@@ -604,7 +609,7 @@ class TranslationQueue(
         return result
     }
 
-    private suspend fun <T> edit(block: (MutableMap<ChapterKey, QueueEntry>) -> T): T = lock.withLock {
+    private suspend fun <T> edit(block: suspend (MutableMap<ChapterKey, QueueEntry>) -> T): T = lock.withLock {
         load()
         val all = LinkedHashMap(entries.value)
         block(all).also {
@@ -665,7 +670,7 @@ class TranslationQueue(
             return
         }
         val meanwhile = entries.value
-        entries.value = saved(read).map { it.tapped() }.associateBy { it.key } + meanwhile
+        entries.value = saved(read).map { it.tapped(onChapter = false) }.associateBy { it.key } + meanwhile
         nextId = maxOf(nextId, entries.value.values.maxOfOrNull { it.id } ?: 0L)
         loaded = true
         if (meanwhile.isNotEmpty()) {
@@ -677,9 +682,9 @@ class TranslationQueue(
 
     // Under a tap of its own from now on, where it agreed to pay an engine. Spent by whoever runs the chapter, the queue
     // is saved without it
-    private fun QueueEntry.tapped() = copy(
+    private fun QueueEntry.tapped(onChapter: Boolean = true) = copy(
         tap = asked?.let {
-            Tap(cutOffs) {
+            Tap(cutOffs, onChapter) {
                 if (it ==
                     Tap.Ending.UNSTORED
                 ) {

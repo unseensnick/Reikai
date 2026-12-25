@@ -71,7 +71,7 @@ internal class GatedImages(
         }
     }
 
-    private fun unusable(key: String, came: Unusable) {
+    private suspend fun unusable(key: String, came: Unusable) {
         charging?.let { gate.unusable(it, mapOf(key to came)) }
     }
 

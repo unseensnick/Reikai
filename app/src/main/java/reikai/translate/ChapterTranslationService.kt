@@ -20,6 +20,7 @@ import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryUses
@@ -340,13 +341,19 @@ class ChapterTranslationService(
         }
     }
 
+    /** Whether [chapter] waits for no translation but one the user taps it for ([TranslationStorage.isSettled]). */
+    suspend fun isSettled(chapter: TranslatedChapter) = storage.isSettled(chapter, targetLanguage())
+
+    /** Forgets what [chapters] were paid for to no use ([TranslationStorage.forgetSpent]). */
+    suspend fun forgetSpent(chapters: Collection<CachedChapter>) = storage.forgetSpent(chapters)
+
     /** Those of [chapters] not translated whole into the reading language ([TranslationStorage.unfinished]). */
     suspend fun unfinished(chapters: List<TranslatedChapter>) = storage.unfinished(chapters, targetLanguage())
 
     override suspend fun reached(asked: AskedChapters, chapter: NovelChapter, status: TranslationStatus): Boolean {
         if (!status.waitsForTranslate) return false
         val located = translatedChapter(novels.getById(chapter.novelId) ?: return false, chapter)
-        return asked.reached(located) { unfinished(listOf(located)).isEmpty() }
+        return asked.reached(located) { isSettled(located) }
     }
 
     /** Whether [plan]'s chapter is recorded translated whole. */

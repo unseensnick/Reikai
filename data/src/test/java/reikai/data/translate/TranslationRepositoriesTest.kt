@@ -518,6 +518,23 @@ class TranslationRepositoriesTest {
     }
 
     @Test
+    fun `a chapter's rows of one kind are read and forgotten apart from its others and another chapter's`() = runTest {
+        val cache = TranslationCacheRepositoryImpl(database)
+        val one = CachedChapter(StoredType.MANGA, 1, 10)
+        val two = CachedChapter(StoredType.MANGA, 1, 11)
+        val novel = CachedChapter(StoredType.NOVELS, 1, 10)
+        cache.put(mapOf("spent|a\u0000b" to "A", "answer" to "1"), one)
+        cache.put(mapOf("spent|b" to "B"), two)
+        cache.put(mapOf("spent|c" to "C"), novel)
+
+        val read = cache.ofChapter(one, "spent|")
+        cache.forgetRows(listOf(one, novel), "spent|")
+
+        read shouldBe mapOf("spent|a\u0000b" to "A")
+        cache.get(listOf("spent|a\u0000b", "answer", "spent|b", "spent|c")).keys shouldBe setOf("answer", "spent|b")
+    }
+
+    @Test
     fun `the cache evicts the least recently used past its cap`() = runTest {
         val cache = TranslationCacheRepositoryImpl(database)
         // A 64 MB cap holds 256 of these; 261 pass it, and one eviction batch (200) takes the 200 stalest exactly

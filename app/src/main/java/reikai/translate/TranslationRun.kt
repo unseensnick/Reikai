@@ -232,7 +232,7 @@ class SpendGate(
         if (engine.chargesPerUse) record.refusal(engine, question) else null
 
     /** [engine] answered [questions] to no use, which is remembered where it charges. */
-    fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>) {
+    suspend fun unusable(engine: TranslationEngine, questions: Map<String, Unusable>) {
         if (engine.chargesPerUse && questions.isNotEmpty()) record.unusable(engine, questions)
     }
 
@@ -358,7 +358,7 @@ class TranslationRun(
             }
         }.distinctUntilChanged()
 
-    suspend fun <P, R> run(subject: TranslationSubject<P, R>, caller: TranslationCaller): RunResult {
+    suspend fun <P, R> run(subject: TranslationSubject<P, R>, by: TranslationCaller): RunResult {
         val plan = subject.plan
         val chapter = plan.text.chapter
         // Taken before the work, so a Clear translations during it drops the record with the rest
@@ -371,6 +371,9 @@ class TranslationRun(
         // Each part's id as it comes, as [results] keeps no order; read once the run's work has ended
         val order = mutableListOf<String>()
         val previous = AtomicReference<Pair<P, List<ContextUnit>>?>()
+        val agreed = by.consent as? Consent.Agreed
+        val spent = agreed?.tap?.let { session.spent(chapter, plan.text.to, it) }
+        val caller = if (spent == null) by else TranslationCaller(agreed.with(spent), by.wanted)
         fun report() = tallies.update { all ->
             all.withOwn(chapter.key, owner) { Tally(owner, results.size, it.parts) }
         }
@@ -464,7 +467,10 @@ class TranslationRun(
             if (!whole && answered && caller.wanted()) {
                 val short = chapterResultOf(ended.values, subject.partCount, charges = true)
                 val error = (short as? ChapterTranslationResult.Original)?.error
-                caller.consent.record.taps.forEach { it.close(place, error) }
+                agreed?.tap?.let {
+                    it.close(place, error)
+                    spent?.close(it, error)
+                }
             }
             return RunResult(ended, name = null)
         }

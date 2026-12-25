@@ -267,7 +267,7 @@ class ReaderViewModel(
         translationRun,
         chapterTranslation.replans,
         askedChapters,
-        { chapter -> chapterTranslation.unfinished(listOf(chapter)).isEmpty() },
+        chapterTranslation::isSettled,
         devicePages,
         { basePreferences.highQualityRenderer.get() },
     )
