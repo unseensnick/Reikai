@@ -142,6 +142,9 @@ Work list, one group a commit, in this order:
   | marks with marks kept or handed back (`ッ` for `っ`) | en | its punctuation | reads as no answer today |
   | marks in a page whose English is polished | en | its punctuation | not sent to be polished either |
   | after Translate again, short of whole, earlier `Ngh!` held | en | `Ngh!` until whole | a paid line stays until its replacement |
+  | marks beside at least one line answered or held from before | en | its punctuation | shown with the rest |
+  | marks, with nothing else answered or held | en | none, the chapter or page stays its original | punctuation alone is no translation |
+  | `っ` with a zero-width space or BOM | en | `…`, the character kept | it shows nothing |
 
   Novel lines, titles, names and manga text go through the same `EchoedAnswers` and `Stored`. A manga page whose engine reads and translates at once is judged by `RegionAnswer`; only how the *page ends* takes the rule (`MissedText.isLeftOut`), since `PageReader` uses the old answer to tell a stroke of the art from text.
 
@@ -153,6 +156,7 @@ Work list, one group a commit, in this order:
   | queued, held | kept; its own run finds everything stored |
   | running, which then ends as failed though the chapter was whole meanwhile | dropped, not listed |
   | failed, and the run that ended whole was stopped by Clear, Delete or Translate again | kept |
+  | failed, and the run that ended whole was into another language than the one read now (an export pinned to it) | kept |
 
   *Cut-off beside a network fault.*
 
@@ -163,22 +167,25 @@ Work list, one group a commit, in this order:
   | any | storage, or a refusal every page would meet, beside either | as now, that first |
   | main charges and is cut off, backup fails on the network | both on one part | cut off |
 
-  *Names that read already.* A manga chapter's name always goes in a request of its own, a novel's with Translate chapter names separately on, so `Chapter 1` of a Japanese series cost a request on an engine that charges and came back as it was. Such a name asks for nothing: it runs as one nobody agreed to pay for, so one kept earlier still reads as it was answered, under the same key.
+  *Names with nothing to translate.* A manga chapter's name always goes in a request of its own, a novel's with Translate chapter names separately on, so `Chapter 1` of a Japanese series cost a request on an engine that charges and came back as it was. Such a name asks for nothing: it runs as one nobody agreed to pay for, so one kept earlier still reads as it was answered, under the same key. Letters tell the script and not the language (`Dai 1-wa: Deai` is no English), so only what is certain is left: a name with no letters, and into English a bare English label with its number.
 
-  | Name | From, into | Asked |
+  | Name | Into | Asked |
   |---|---|---|
-  | `Chapter 1`, `12` | ja, ko or zh into en | no |
-  | the same, with an answer kept earlier | ja into en | no, and the kept answer shows |
-  | `第1話`, `Chapter 1 出会い` | ja into en | yes, it holds the source's letters |
-  | `Chapitre 1` | fr into en | yes, one script for both |
-  | `第1話` | ja into zh | yes, both write Han |
-  | `Chapter 1` | auto into en | yes, it may be the name's own language |
-  | `Chapter 1` | ja into ru | yes, no letters of the target's |
-  | `Poglavlje 1` | sr, kk or tt into en | yes, those are written in Latin letters too |
+  | `12`, `#3` | any | no |
+  | `Chapter 1`, `Ch. 12.5`, `Vol. 2 Chapter 7`, `Episode 3`, `Ep 3`, `Part 2`, `Volume 1` | en | no |
+  | the same, with an answer kept earlier | en | no, and the kept answer shows |
+  | the same | es, fr, vi, uk | yes, each has its own word |
+  | `Chapter 5: The Encounter` | en, es | yes, it holds more than its label |
+  | `Dai 1-wa: Deai`, `Chapitre 1`, `Tập 3` | en | yes, not an English label |
+  | `第1話`, `Chapter 1 出会い` | any | yes |
 
   A novel's name sent beside its text costs no request of its own, and a title is asked of an engine that never charges (`TitleTranslator`), so both stay as they are.
 
   *Export dialog.* Its two chip rows wrap (`FlowRow`), so a chip keeps its words on one line.
+
+  *Open lows.*
+  - [ ] A failed row whose chapter is run as another merged copy keeps its row: the run is told under the copy's id, the row holds its own.
+  - [ ] A run that ends whole before the queue is created is missed (`changedKeys` names nothing of the first map it sees), so a failed row it finished stays until the chapter is next opened or tried again.
 - **Accepted from the same reviews:** a strip can show a cut bubble's text twice until Retry; an answer that repeats an id or names an unknown one is discarded whole, since its lines cannot be placed; deleting the queue file before Clear or Delete can lose the list of queued chapters if the app is killed before the next save, never a translation.
 - **Paid lines thrown away for tags the model invented (found on the A22, 2026-12-24; fixed in `8ab08f236e`, `4f2315d0e6`, `ffb6d3687f` and `183752268f`, the rule and its costs in `subsystems/translation.md`; on the A22, build of `65f72cd422`: chapter 250 finished with one request of its 19 missing lines, and chapter 248, never translated before, took 17 requests for 321 lines, none twice, and lost one line, the gasp below; still owed: a manga chapter):** the contract every AI request ends with describes formatting tags (`<b1>...</b1>`, `AiContract.TAGS`) though most requests hold none, and the model copies the example onto plain lines, mostly dialogue. `TranslationSegments.accepts` refuses an answer with a tag its line does not have, so a right translation is paid for, dropped and left in the original. Measured on the recorded requests of Mushoku Tensei chapter 250 (no line has a tag), local model, two runs each: 22 of 180 lines came back with invented tags, and 0 of 160 with the rule left out; on the phone the chapter ended with 35 of 551 lines missing, and still some after Retry. Manga lines go through the same contract. Fix, both halves: (1) send the tag rule only where a line of the request holds a tag; (2) take tags a line does not have off its answer before `accepts`, keeping the words, while a line's own tags stay checked as now. The contract must not enter or change a stored key, so nothing paid for is asked again. Check: the recorded requests replayed, and that chapter on the A22.
 - **Dialogue handed back untranslated (found on the A22, 2026-12-24):** an AI engine returned every line of a dialogue-only request in Japanese, and Retry sent the same request, so a charging engine would be paid each time for no answer. Replayed on the local model, as sent today 100 of 100 lines came back unchanged; with the request's last message led by an instruction to translate, 0 of 195 did. A reply with one missing quote mark also lost its whole batch. Fix: the lead on every contract request, and a broken reply salvaged per id. **Merged** (`2e148fc9d0`, `6a7de65706`, `08b5d49dc0`), after two reviews that found lines stored one off and drafts stored as answers, both fixed; still to check on the A22 (Retry on the chapter with 25 Japanese lines). Accepted, since a missing line can be asked again and a misplaced one never is: an answer ending on a blank, or with a gap in the middle and short at the end, keeps about 1% fewer right lines (up to 4% with uneven lengths); lines after a misquoted one are dropped when the last ids are missing too; a merge the lengths cannot show is missed as before; a cut answer with words before its object gives nothing. For the third batch: after a cut-off answer from a charging engine the lines it kept are stored but a novel opens in the original (`TranslationPlanning.shows` takes only `NOT_ASKED` and `INCOMPLETE`); a Claude image answer cut off as a bare list can read as a page with no text (`regionsIn`).
