@@ -66,6 +66,9 @@ object SpeechMarks {
             close.takeIf { sent.close.isNotEmpty() }.orEmpty() + said.trail
     }
 
+    /** [text], speech with no word in it (「……」), as it reads in [to]: no engine is asked for it, so nothing else marks it. */
+    fun wordless(text: String, from: String, to: String): String = onto(bare(text), text, from, to)
+
     // Android 8 keeps its locale data to itself, so there every language takes the curly pair
     private fun marksOf(language: String): Pair<String, String> =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
