@@ -25,6 +25,7 @@ import reikai.domain.merge.MergedChapterUnitRepository
 import reikai.domain.merge.NewChapterDownloads
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.merge.collapseNewChapters
+import reikai.domain.merge.countedCopiesOf
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.source.SourceKey
 import tachiyomi.core.common.preference.getAndSet
@@ -64,7 +65,7 @@ class LibraryUpdateRun(
                 entryId = entryId,
                 chapterId = chapterId,
                 memberships = { mergeManager.memberships() },
-                stitchOf = { mergedChapterUnitRepository.getStitch(type.contentType, it) },
+                copiesOf = { mergedChapterUnitRepository.countedCopiesOf(type.contentType, it) },
                 announce = announce,
                 hidden = { hiddenEntries.subscribe(type).first() },
                 countArrivals = libraryPreferences::addNewUpdates,
@@ -202,7 +203,7 @@ suspend fun <E, C> runLibraryUpdate(
     entryId: (E) -> Long,
     chapterId: (C) -> Long,
     memberships: suspend () -> Map<Long, Long>,
-    stitchOf: suspend (groupId: Long) -> List<ChapterUnit>,
+    copiesOf: suspend (chapterIds: List<Long>) -> List<ChapterUnit>,
     announce: suspend (List<Pair<E, List<C>>>) -> Unit,
     hidden: suspend () -> Set<Long>,
     countArrivals: (Int) -> Unit,
@@ -218,7 +219,7 @@ suspend fun <E, C> runLibraryUpdate(
             val arrivals = collapseNewChapters(
                 ledger.arrivals.associate { (entry, chapters) -> entryId(entry) to chapters },
                 memberships(),
-                stitchOf,
+                copiesOf,
                 chapterId,
             )
             val announced = ledger.arrivals.mapNotNull { (entry, chapters) ->

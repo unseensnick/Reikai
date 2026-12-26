@@ -12,6 +12,8 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.chapter.ChapterTombstoneRepositoryImpl
 import reikai.domain.library.StoredType
+import reikai.domain.local.MovedChapter
+import reikai.domain.local.MovedChapterFiles
 import reikai.domain.local.SeriesRename
 import reikai.domain.local.VolumeOwner
 import reikai.domain.local.VolumeRowMove
@@ -63,6 +65,26 @@ class LocalChapterMoveRepositoryTest {
         regroup(type.storedType)
 
         listOf(one(type.chapterQuery), one(type.overrideQuery)) shouldBe listOf("1|B/c1|1", "1|B/c1")
+    }
+
+    /** Told again with each replay, it would move the mark of whatever chapter has taken the old address since. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a move whose files wait to be carried is told as landed once`(type: Type) = runTest {
+        type.seed.forEach { val _ = exec(it) }
+        val landed = mutableListOf<String>()
+        val files = object : MovedChapterFiles {
+            override suspend fun carry(type: StoredType, moved: List<MovedChapter>) = false
+            override suspend fun landed(type: StoredType, moved: List<MovedChapter>) {
+                landed += moved.map { it.toUrl }
+            }
+        }
+        val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database), files)
+
+        moves.regroup(type.storedType, SERIES, emptyList(), listOf(B_IN_A), emptyList(), ::localChapterUnit)
+        moves.replayCarries()
+
+        landed shouldBe listOf("B/c1")
     }
 
     @ParameterizedTest

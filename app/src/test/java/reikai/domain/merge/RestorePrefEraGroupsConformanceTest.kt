@@ -3,6 +3,7 @@ package reikai.domain.merge
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -37,7 +38,13 @@ class RestorePrefEraGroupsConformanceTest {
             driver.execute(null, "PRAGMA foreign_keys=ON", 0).await()
             val database = DatabaseBindings.providesDatabase(driver)
             repository = MergeGroupRepositoryImpl(database)
-            restore = RestoreMergeGroups(repository, SqlDelightTransactions(database))
+            restore =
+                RestoreMergeGroups(
+                    repository,
+                    SqlDelightTransactions(database),
+                    mockk(relaxed = true),
+                    mockk(relaxed = true),
+                )
         }
     }
 

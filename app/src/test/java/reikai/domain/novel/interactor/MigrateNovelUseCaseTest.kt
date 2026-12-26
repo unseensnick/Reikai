@@ -52,7 +52,7 @@ class MigrateNovelUseCaseTest {
         novelChapterRepository = novelChapterRepository,
         getNovelCategories = mockk(relaxed = true),
         novelMergeManager = mockk<NovelMergeManager>(relaxed = true) {
-            coEvery { computeRelatedIds(any()) } returns longArrayOf()
+            coEvery { computeRelatedIds(any()) } returns longArrayOf(1L)
         },
         novelDownloadManagerProvider = { novelDownloadManager },
         updateNovel = mockk(relaxed = true),

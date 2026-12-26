@@ -78,6 +78,7 @@ import reikai.domain.chapter.EditChapterNumber
 import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.chapter.ReadingOrder
 import reikai.domain.chapter.hiddenChapterKey
+import reikai.domain.chapter.launchChangeHidden
 import reikai.domain.download.SourceContacts
 import reikai.domain.download.downloadStateOf
 import reikai.domain.download.rowDownloadChapters
@@ -1446,13 +1447,19 @@ class NovelDetailsViewModel(
         }
     }
 
-    fun hideSelected() = withSelection { chapters ->
-        hiddenChaptersPref.set(hiddenChaptersPref.get() + chapters.map { hiddenKey(it) })
-    }
+    fun hideSelected() = changeHidden { hidden, keys -> hidden + keys }
 
-    fun unhideSelected() = withSelection { chapters ->
-        val keys = chapters.mapTo(HashSet()) { hiddenKey(it) }
-        hiddenChaptersPref.set(hiddenChaptersPref.get().filterNotTo(HashSet()) { it in keys })
+    fun unhideSelected() = changeHidden { hidden, keys -> hidden - keys }
+
+    // Every copy the view's scope reaches, as a delete does, so a chapter hidden under All stays hidden when
+    // another source comes to lead. On the app scope, so closing the page right after cannot drop it.
+    private fun changeHidden(change: (hidden: Set<String>, keys: Set<String>) -> Set<String>) {
+        val rows = (state.value as? NovelDetailsState.Loaded)?.selectedRows().orEmpty()
+        clearSelection()
+        if (rows.isEmpty()) return
+        val _ = appScope.launchChangeHidden(hiddenChaptersPref) { hidden ->
+            change(hidden, expandForDelete(rows).mapTo(HashSet()) { hiddenKey(it) })
+        }
     }
 
     fun toggleShowHidden() {

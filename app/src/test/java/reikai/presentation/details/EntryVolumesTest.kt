@@ -247,6 +247,12 @@ class EntryVolumesTest {
     }
 
     @Test
+    fun `a picked volume the chapter filter empties stays picked`() {
+        listOf(row(1, v1)).inVolumes(picked = "Vol 02", saved = emptyMap(), every = listOf(v1, v2))!!
+            .let { it.picked to it.items } shouldBe ("Vol 02" to emptyList<EntryChapterListItem>())
+    }
+
+    @Test
     fun `a series with one volume has no chips`() {
         listOf(row(1, v1)).inVolumes(picked = null, saved = emptyMap(), every = listOf(v1)) shouldBe null
     }

@@ -89,6 +89,16 @@ class ReconcileMergedChapters(
         return repository.getStitch(contentType, groupId)
     }
 
+    /** The copies [countedCopiesOf] finds in [groupId], its stitch rebuilt first as [currentStitch] does. */
+    suspend fun currentCopies(
+        contentType: ContentType,
+        groupId: Long,
+        chapterIds: Collection<Long>,
+    ): List<ChapterUnit> {
+        val _ = currentStitch(contentType, groupId)
+        return repository.countedCopiesOf(contentType, chapterIds)
+    }
+
     /**
      * Checked and rebuilt under one lock, so each rebuild starts after the last one committed and
      * re-checks what it left. Unlocked, a rebuild that read its chapters before a new one arrived could

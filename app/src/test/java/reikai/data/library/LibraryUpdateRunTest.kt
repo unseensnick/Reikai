@@ -3,6 +3,7 @@ package reikai.data.library
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -24,9 +25,11 @@ import reikai.data.task.BannerShown
 import reikai.data.task.BannerTask
 import reikai.data.task.bannerTask
 import reikai.domain.download.SourceContacts
+import reikai.domain.library.ContentType
 import reikai.domain.library.LibraryHiddenRepository
 import reikai.domain.library.StoredType
 import reikai.domain.library.contentType
+import reikai.domain.merge.ChapterCopyRow
 import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.MergedChapterUnitRepository
 import reikai.domain.merge.NewChapterDownloads
@@ -147,7 +150,7 @@ class LibraryUpdateRunTest {
         entryId = { it.id },
         chapterId = { it.id },
         memberships = { mapOf(1L to 7L, 2L to 7L) },
-        stitchOf = {
+        copiesOf = {
             events += "stitch read"
             stitch
         },
@@ -275,18 +278,27 @@ class LibraryUpdateRunTest {
         announced shouldBe emptyList()
     }
 
-    /** Each content type reads its own memberships and stitch, or a group would not collapse. */
-    @ParameterizedTest
-    @EnumSource(StoredType::class)
-    fun `with series merging on a copy of a chapter the group had is not announced`(type: StoredType) = runTest {
+    /**
+     * Each content type reads its own memberships and copies, or a group would not collapse. A copy the user cannot
+     * see, an excluded scanlator's, is no reason to keep quiet.
+     */
+    @ParameterizedTest(name = "{0}, other copy shown {1}")
+    @MethodSource("otherCopyCases")
+    fun `with series merging on a copy of a chapter the group shows is not announced`(
+        type: StoredType,
+        otherCopyShown: Boolean,
+        expected: List<Long>,
+    ) = runTest {
         val managers = TestMergeManagers(mapOf(type.contentType to mapOf(1L to 7L, 2L to 7L)), mergingOn = true)
         val run = LibraryUpdateRun(
             ReconcileMergedChapters(mockk(), stitchers = emptySet()),
             managers.manga,
             managers.novel,
             mockk<MergedChapterUnitRepository> {
-                coEvery { getStitch(any(), any()) } returns emptyList()
-                coEvery { getStitch(type.contentType, any()) } returns stitch
+                coEvery { getStitch(any(), any()) } returns stitch
+                every { getCopiesAsFlow(any(), any()) } returns flowOf(emptyMap())
+                every { getCopiesAsFlow(type.contentType, listOf(20L)) } returns
+                    flowOf(mapOf(20L to stitch.filter { it.chapterId == 20L || otherCopyShown }.map(::copyRow)))
             },
             LibraryPreferences(InMemoryPreferenceStore()),
             AppTaskProgress(),
@@ -302,8 +314,10 @@ class LibraryUpdateRunTest {
             queueDownloads = {},
         ) { it.arrived(second, listOf(Row(20)), emptyList()) }
 
-        announced shouldBe emptyList()
+        announced.flatten().flatMap { (_, rows) -> rows.map { it.id } } shouldBe expected
     }
+
+    private fun copyRow(unit: ChapterUnit) = ChapterCopyRow(20L, unit, "", "", "", null, "")
 
     /** Both jobs run through [LibraryUpdateRun], so each shows as the one library update banner. */
     @ParameterizedTest
@@ -429,7 +443,7 @@ class LibraryUpdateRunTest {
             ReconcileMergedChapters(mockk(), stitchers = emptySet()),
             managers.manga,
             managers.novel,
-            mockk<MergedChapterUnitRepository> { coEvery { getStitch(any(), any()) } returns emptyList() },
+            mockk<MergedChapterUnitRepository> { every { getCopiesAsFlow(any(), any()) } returns flowOf(emptyMap()) },
             preferences,
             tasks,
             hidden,
@@ -495,7 +509,7 @@ class LibraryUpdateRunTest {
             ReconcileMergedChapters(mockk(), stitchers = emptySet()),
             managers.manga,
             managers.novel,
-            mockk<MergedChapterUnitRepository> { coEvery { getStitch(any(), any()) } returns stitch },
+            mockk(),
             LibraryPreferences(InMemoryPreferenceStore()),
             AppTaskProgress(),
             NoHiddenEntries,
@@ -514,6 +528,11 @@ class LibraryUpdateRunTest {
     }
 
     companion object {
+        @JvmStatic
+        fun otherCopyCases() = StoredType.entries.flatMap {
+            listOf(Arguments.of(it, true, emptyList<Long>()), Arguments.of(it, false, listOf(20L)))
+        }
+
         @JvmStatic
         fun mergedHideBadgeCases() = listOf(StoredType.MANGA, StoredType.NOVELS).flatMap {
             listOf(Arguments.of(it, true, 0), Arguments.of(it, false, 1))

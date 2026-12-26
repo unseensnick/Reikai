@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.job
 import mihon.data.cache.ChapterCache
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
@@ -79,13 +80,31 @@ class MergedChapterLoader(
 
     private fun fetchAsync(chapter: ReaderChapter, fromSource: Boolean): Deferred<Unit> = scope.async(Dispatchers.IO) {
         try {
-            loaderFor(chapter.chapter.mangaId).loadChapter(chapter, fromSource)
+            // The reader may let go of the chapter mid-fetch, which recycles its loader: its pages can then never
+            // load, so whoever still waits gets it loaded again, and nobody finds it marked loaded.
+            do {
+                loaderFor(chapter.chapter.mangaId).loadChapter(chapter, fromSource)
+            } while (wasLetGo(chapter) && !endUnloaded(chapter))
         } finally {
+            // Only its own entry: a fetch that ended unloaded is out already, and another may have started since
             val orphaned = synchronized(inFlight) {
-                inFlight.remove(chapter.chapter.id)?.waiters == 0
+                val id = chapter.chapter.id
+                inFlight[id]?.result === coroutineContext.job && inFlight.remove(id)?.waiters == 0
             }
             if (orphaned && chapter.state is ReaderChapter.State.Loaded) onOrphaned(chapter)
         }
+    }
+
+    // A release recycles the page loader and resets the state, which the fetch it could not stop then marks loaded
+    private fun wasLetGo(chapter: ReaderChapter) =
+        chapter.state is ReaderChapter.State.Loaded && chapter.pageLoader == null
+
+    /** Ends [chapter]'s fetch with nothing loaded, unless a caller waits; at once, so none can join it in between. */
+    private fun endUnloaded(chapter: ReaderChapter): Boolean = synchronized(inFlight) {
+        if ((inFlight[chapter.chapter.id]?.waiters ?: 0) > 0) return false
+        chapter.state = ReaderChapter.State.Wait
+        inFlight.remove(chapter.chapter.id)
+        true
     }
 
     private suspend fun loaderFor(mangaId: Long): ChapterLoader = loaders.getOrPut(mangaId) {

@@ -109,6 +109,7 @@ import reikai.domain.chapter.DownloadCandidates
 import reikai.domain.chapter.EditChapterNumber
 import reikai.domain.chapter.ReadingOrder
 import reikai.domain.chapter.hiddenKey
+import reikai.domain.chapter.launchChangeHidden
 import reikai.domain.download.SourceContacts
 import reikai.domain.download.downloadStateOf
 import reikai.domain.download.rowDownloadChapters
@@ -1367,23 +1368,23 @@ class MangaViewModel(
         )
     }
 
-    fun hideSelected() {
-        val state = successState ?: return
-        val keys = state.selectedRows()
-            .map { it.chapter.hiddenKey(state.mergedMangaById[it.chapter.mangaId] ?: state.manga) }
-        if (keys.isEmpty()) return
-        hiddenChaptersPref.set(hiddenChaptersPref.get() + keys)
-        toggleAllSelection(false)
-    }
+    fun hideSelected() = changeHidden { hidden, keys -> hidden + keys }
 
     /** Only reachable while hidden chapters are being shown. */
-    fun unhideSelected() {
+    fun unhideSelected() = changeHidden { hidden, keys -> hidden - keys }
+
+    // Every copy the view's scope reaches, as a delete does, so a chapter hidden under All stays hidden when
+    // another source comes to lead. On the app scope, so closing the page right after cannot drop it.
+    private fun changeHidden(change: (hidden: Set<String>, keys: Set<String>) -> Set<String>) {
         val state = successState ?: return
-        val keys = state.selectedRows()
-            .mapTo(HashSet()) { it.chapter.hiddenKey(state.mergedMangaById[it.chapter.mangaId] ?: state.manga) }
-        if (keys.isEmpty()) return
-        hiddenChaptersPref.set(hiddenChaptersPref.get().filterNotTo(HashSet()) { it in keys })
+        val rows = state.selectedRows().map { it.chapter }
+        if (rows.isEmpty()) return
         toggleAllSelection(false)
+        val _ = appScope.launchChangeHidden(hiddenChaptersPref) { hidden ->
+            val keys = expandForDelete(rows)
+                .mapTo(HashSet()) { it.hiddenKey(state.mergedMangaById[it.mangaId] ?: state.manga) }
+            change(hidden, keys)
+        }
     }
 
     fun toggleShowHidden() {

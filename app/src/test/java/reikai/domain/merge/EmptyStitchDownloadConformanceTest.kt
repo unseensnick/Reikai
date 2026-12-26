@@ -113,7 +113,7 @@ class EmptyStitchDownloadConformanceTest {
                 scope = MergeScope.Group,
                 id = { it.id },
                 ownerOf = { it.novelId },
-                stitchOf = { emptyList() },
+                copiesOf = { _, _ -> emptyList() },
                 chaptersOf = { emptyList() },
                 installedAmong = { rows -> if (ownInstalled) rows.mapTo(HashSet()) { it.id } else emptySet() },
             ).map { it.id }

@@ -34,6 +34,7 @@ class MergedChapterLoaderTest {
         mockkConstructor(ChapterLoader::class)
         coEvery { anyConstructed<ChapterLoader>().loadChapter(any(), any()) } coAnswers {
             fetches.incrementAndGet()
+            firstArg<ReaderChapter>().pageLoader = mockk(relaxed = true)
             gate.await()
             firstArg<ReaderChapter>().state = ReaderChapter.State.Loaded(emptyList())
         }
@@ -103,5 +104,34 @@ class MergedChapterLoaderTest {
         advanceUntilIdle()
 
         orphaned shouldBe listOf(5L)
+    }
+
+    @Test
+    fun `a chapter let go of while its fetch ran is not left marked loaded`() = runTest {
+        val loader = loader(this)
+        chapter.ref()
+        val preload = launch { loader.loadChapter(chapter) }
+        advanceUntilIdle()
+
+        preload.cancel()
+        chapter.unref()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        chapter.state shouldBe ReaderChapter.State.Wait
+    }
+
+    @Test
+    fun `a chapter let go of while its fetch ran is loaded again for whoever waits`() = runTest {
+        val loader = loader(this)
+        chapter.ref()
+        launch { loader.loadChapter(chapter) }
+        advanceUntilIdle()
+
+        chapter.unref()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        (chapter.pageLoader != null && chapter.state is ReaderChapter.State.Loaded) shouldBe true
     }
 }

@@ -16,12 +16,11 @@ import reikai.domain.translate.TranslationSwitch
 import tachiyomi.core.common.util.system.logcat
 
 /**
- * What both migrate engines do around their favourite swap ([swapping]) and, once it has committed,
- * outside its transaction so none of it can roll the swap back ([afterSwap]): file the target's categories, move both entries' cover colours
- * to their new library state (a colour moves store only on a cover load otherwise, and a replaced
- * entry may never load again), tell the source's own tracker, and remove the old downloads if asked.
- * The swap already happened, so a Stop does not cut these short and a failed step is logged rather
- * than failing the row, whose Retry would migrate the entry again.
+ * What both migrate engines do around their favourite swap ([swapping]) and, once it has committed, outside its
+ * transaction so none of it can roll the swap back ([afterSwap]). Both entries' cover colours move store there, as
+ * a colour otherwise moves only on a cover load, and a replaced entry may never load again. The swap already
+ * happened, so a Stop does not cut these short and a failed step is logged rather than failing the row, whose
+ * Retry would migrate the entry again.
  */
 @Inject
 class MigrationSwapEffects(
@@ -43,12 +42,16 @@ class MigrationSwapEffects(
         }
     }
 
-    /** [categoryIds] is what the category option carried, or null without it. */
+    /**
+     * [categoryIds] is what the category option carried, or null without it; [settingsOwner] the first member of the
+     * group [from] was read in, itself when ungrouped, whose settings that series showed.
+     */
     suspend fun afterSwap(
         from: EntryId,
         to: EntryId,
         replace: Boolean,
         categoryIds: List<Long>?,
+        settingsOwner: Long,
         carriedChapters: Boolean,
         removeDownloads: suspend () -> Unit = {},
     ) = withContext(NonCancellable) {
@@ -56,6 +59,14 @@ class MigrationSwapEffects(
             when (to) {
                 is EntryId.Manga -> mangaCategories.fileMigrationTarget(to.rawId, categoryIds, mangaMerge)
                 is EntryId.Novel -> novelCategories.fileMigrationTarget(to.rawId, categoryIds, novelMerge)
+            }
+        }
+        // The swap gave the target alone the old entry's own flags, which its old group may not have shown and the
+        // group it was already in does not have
+        step("group settings") {
+            when (to) {
+                is EntryId.Manga -> mangaMerge.alignGroup(to.rawId, settingsOwner)
+                is EntryId.Novel -> novelMerge.alignGroup(to.rawId, settingsOwner)
             }
         }
         step("library state") {

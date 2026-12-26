@@ -403,6 +403,34 @@ class MigrateEngineConformanceTest {
             .map { it.id } shouldBe listOf(10L, 11L)
     }
 
+    // A source's own number is a widened float, one read from a name a double: both are 10.1
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a fractional number matches whichever way each source gave it`(engine: MigrateEngine) = runTest {
+        val widened = 10.1f.toDouble()
+        val setup = Setup(
+            sourceChapters = listOf(Ch(1, 10.1, read = true, bookmark = true, dateFetch = 1234)),
+            targetChapters = listOf(Ch(10, widened)),
+        )
+
+        engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER)).targetChapters.single() shouldBe
+            Ch(10, widened, read = true, bookmark = true, dateFetch = 1234)
+    }
+
+    // The source lists the number twice, its first row unread, so only the read up to it can say it was read
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `the last chapter read counts as read whichever way each source gave its number`(engine: MigrateEngine) =
+        runTest {
+            val setup = Setup(
+                sourceChapters = listOf(Ch(1, 10.1), Ch(2, 10.1, read = true)),
+                targetChapters = listOf(Ch(10, 10.1f.toDouble())),
+            )
+
+            engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+                .targetChapters.single().read shouldBe true
+        }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
     fun `with nothing read in the source nothing is swept to read`(engine: MigrateEngine) = runTest {
@@ -791,7 +819,14 @@ fun Setup.libraryMembersAfter(id: Long): List<Long> = when {
 
 /** [id]'s related ids: the source's group as stored, the target's as it stands once the migration has run. */
 fun Setup.relatedIdsOf(id: Long): LongArray =
-    if (id == MigrateEngineConformanceTest.TARGET) libraryMembersAfter(id).toLongArray() else group
+    if (id ==
+        MigrateEngineConformanceTest.TARGET
+    ) {
+        libraryMembersAfter(id).toLongArray()
+    } else {
+        group.takeIf { it.isNotEmpty() }
+            ?: longArrayOf(id)
+    }
 
 private fun category(id: Long) = Category(id = id, name = "c$id", order = 0L, flags = 0L)
 

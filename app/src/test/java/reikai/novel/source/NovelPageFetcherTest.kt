@@ -241,6 +241,7 @@ class NovelPageFetcherTest {
         "3 4, 2 3, 2 3 4",
         "1 2 4, 2 3, 1 2 3 4",
         "1 2, 3 4, 1 2 3 4",
+        "3 1, 2 1, 3 2 1",
     )
     fun `a chapter list page keeps the stored chapters it does not list and goes beside them`(
         stored: String,

@@ -146,17 +146,27 @@ class EntryMergeActionHost(
             val contentType = removal.storedType
             // Dissolving, combining and merging again after a failed combine run as one step on the app scope,
             // so leaving the screen part way never leaves the merge dissolved with nothing combined.
-            val combined = lasting {
+            val combining = appScope.async {
                 val series = volumes.series(contentType, related.toList())
-                val kept = series.firstOrNull { it.id == anchor } ?: return@lasting null
+                val kept = series.firstOrNull { it.id == anchor } ?: return@async null
                 val snapshot = mergeManager.captureGroup(anchor)
                 mergeManager.removeFromGroup(related.toList())
                 val move = volumes.combine(contentType, kept, series - kept)
                 if (move.result is LocalMoveResult.Failed) mergeManager.restoreGroup(snapshot)
                 Triple(kept, snapshot, move)
-            } ?: return@launch
-            val (kept, snapshot, move) = combined
-            withIOContext { group.refresh(anchor) }
+            }
+            var reporting = false
+            val (kept, snapshot, move) = try {
+                val combined = combining.await() ?: return@launch
+                withIOContext { group.refresh(anchor) }
+                reporting = true
+                combined
+            } finally {
+                // Closed before its Undo could show, the screen reports nothing, so the move's tidy runs from here.
+                if (!reporting) {
+                    val _ = appScope.launch { runCatching { combining.await() }.onSuccess { it?.third?.finish() } }
+                }
+            }
             val message = context.stringResource(MR.strings.local_volumes_combined, kept.title)
             if (!snackbarHostState.reportVolumeMove(context, move, message) && move.result is LocalMoveResult.Moved) {
                 lasting { mergeManager.restoreGroup(snapshot) }

@@ -166,6 +166,12 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Local series in a merge are now named by their titles instead of all reading Local source.** It shows on the source chips, in Manage sources and on each chapter, in the details screen and the reader.
 - **Cancelling a merged manga chapter's download from its details page now cancels every queued copy of it, as it does for novels.**
 - **A merged novel opened through a second source now shows a new sort or filter right away.**
+- **Hiding a chapter under All in a merged series now hides every source's copy, so it stays hidden when another source takes the lead.** Unhiding it there brings every copy back.
+- **Adding a tracker to a merged series now sends the chapter number the series shows, not the opened source's own.** For manga and novels alike.
+- **An update now announces a merged manga's new chapter when the only other copy is from a scan group you excluded.** Downloading from History or Updates no longer picks such a copy either.
+- **Migrating onto a series that is already merged now gives the whole merged series one set of chapter and reader settings.** They come from the entry you migrated.
+- **Restoring a backup that splits a merged series no longer leaves some of its sources without their tracker.**
+- **Migrating now carries read marks and bookmarks for chapters with decimal numbers, such as 10.1, that some sources store less precisely.**
 - **Manage sources now opens on the real primary source when you hide a scan group.**
 - **Dragging a source in Manage sources and back to where it was no longer saves a manual order.**
 

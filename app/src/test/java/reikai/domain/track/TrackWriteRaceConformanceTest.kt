@@ -1469,6 +1469,7 @@ class TrackWriteRaceConformanceTest {
                 },
                 autoBindTrackers = mockk(),
                 getTracks = getTracks,
+                trackedNumber = ownChapterNumbers(),
             ).bind(tracker, item, entry)
         }
     }
@@ -1564,6 +1565,7 @@ class TrackWriteRaceConformanceTest {
                     coEvery { getHistoryByNovelId(entry) } returns
                         listOf(NovelHistory(1L, Instant.fromEpochMilliseconds(FIRST_READ_AT), 0L))
                 },
+                trackedNumber = ownChapterNumbers(),
             ).bind(tracker, item, entry)
         }
 

@@ -325,7 +325,7 @@ fun List<EntryChapterListItem>.inVolumes(
     // Numbered in chip order.
     val duplicates = chips.duplicateIndexByKey()
     fun EntryChapterListItem.Volume.numbered() = copy(duplicate = duplicates.getValue(key))
-    val shown = picked?.takeIf { key -> headers.any { it.key == key } }
+    val shown = picked?.takeIf { key -> chips.any { it.key == key } }
     val items = when {
         runs != null -> runs.zip(headers).filter { (_, header) -> shown == null || header.key == shown }
             .flatMap { (run, header) ->

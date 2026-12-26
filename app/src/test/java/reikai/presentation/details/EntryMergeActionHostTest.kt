@@ -52,6 +52,7 @@ class EntryMergeActionHostTest {
     private val undoStarted = CompletableDeferred<Unit>()
     private val undoGate = CompletableDeferred<Unit>().apply { complete(Unit) }
     private val writeStarted = CompletableDeferred<Unit>()
+    private val combineTidied = CompletableDeferred<Unit>()
 
     private val host = host(scope)
 
@@ -106,7 +107,7 @@ class EntryMergeActionHostTest {
                     undoGate.await()
                     MOVED
                 },
-                {},
+                { combineTidied.complete(Unit) },
                 scope,
             )
         },
@@ -215,6 +216,21 @@ class EntryMergeActionHostTest {
         gate.complete(Unit)
 
         restoredGroup.await() shouldBe GROUP
+    }
+
+    @Test
+    fun `a combine its screen closes on part way still tidies up`() = runTest {
+        val screen = CoroutineScope(SupervisorJob())
+        val gate = CompletableDeferred<Unit>()
+        val closing = host(screen, splitGate = gate)
+        restubDefaultDispatcher()
+        closing.combineAsVolumes()
+        writeStarted.await()
+        screen.coroutineContext.job.cancel()
+        gate.complete(Unit)
+        testScheduler.advanceUntilIdle()
+
+        combineTidied.isCompleted shouldBe true
     }
 
     @Test

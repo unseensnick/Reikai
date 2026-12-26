@@ -257,16 +257,18 @@ fun <T> collapseNewChapters(
     return CollapsedArrivals(announced, keyOf)
 }
 
-/** [collapseNewChapters] reading the stitch of only the groups that gained chapters, so a library with
- *  no merged entry among them reads none. [memberships] is entry id to group id. */
+/** [collapseNewChapters] reading only the groups that gained chapters, so a library with no merged entry among
+ *  them reads none. [memberships] is entry id to group id; [copiesOf] is [countedCopiesOf], since a copy under
+ *  an excluded scanlator is one the user never had. */
 suspend fun <T> collapseNewChapters(
     newByEntry: Map<Long, List<T>>,
     memberships: Map<Long, Long>,
-    stitchOf: suspend (groupId: Long) -> List<ChapterUnit>,
+    copiesOf: suspend (chapterIds: List<Long>) -> List<ChapterUnit>,
     id: (T) -> Long,
 ): CollapsedArrivals {
     val groupOf = memberships.filterKeys { it in newByEntry }
-    val stitches = groupOf.values.distinct().associateWith { stitchOf(it) }
+    val stitches = groupOf.entries.groupBy({ it.value }) { newByEntry.getValue(it.key).map(id) }
+        .mapValues { (_, arrived) -> copiesOf(arrived.flatten()) }
     return collapseNewChapters(newByEntry, groupOf, stitches, id)
 }
 
