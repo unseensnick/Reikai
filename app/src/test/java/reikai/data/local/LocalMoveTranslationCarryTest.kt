@@ -34,6 +34,7 @@ import reikai.source.local.localChapterUnit
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslator
 import reikai.translate.KeptPage
+import reikai.translate.NameAnswer
 import reikai.translate.PageWrite
 import reikai.translate.SeriesEpochs
 import reikai.translate.SeriesTranslationSettings
@@ -152,6 +153,36 @@ class LocalMoveTranslationCarryTest {
 
         val after = verb.landed(type.storedType)
         folder.read(after, TO).orEmpty()[ChapterTranslator.unitKey(spec(after), TEXT)] shouldBe "Translated"
+    }
+
+    // One names file holds names of several chapters, so a move takes this one's out of it and no other's
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource(
+        "MANGA, REGROUPED",
+        "MANGA, RENAMED",
+        "MANGA, ORGANIZED",
+        "MANGA, MEMBER_RELINKED",
+        "NOVEL, REGROUPED",
+        "NOVEL, RENAMED",
+        "NOVEL, ORGANIZED",
+        "NOVEL, MEMBER_RELINKED",
+    )
+    fun `a moved chapter's name bought from the list is found where it lands`(type: Type, verb: Verb) = runTest {
+        type.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+        val before = chapterAt(type.storedType, 2, "B", "B/c1")
+        val stays = chapterAt(type.storedType, 2, "B", "B/stays").copy(chapterId = 99)
+        fun name(asked: String) = listOf(NameAnswer(asked, "Name", "key", 1, apart = true))
+        folder.writeNames(mapOf(before to name("k"), stays to name("s")), TO) shouldBe true
+
+        verb.run(repository(), type.storedType)
+
+        val after = verb.landed(type.storedType)
+        val landed = folder.readNames(listOf(after), TO, afresh = false)
+        (landed?.known to landed?.byAsked?.get("k")?.answer) shouldBe (setOf(10L) to "Name")
+        // Where its series is now, whose folder a rename of it whole takes along
+        val left = listOf(stays, stays.copy(series = after.series, seriesUrl = after.seriesUrl))
+        left.flatMap { folder.readNames(listOf(it), TO, afresh = false)?.known.orEmpty() }.toSet() shouldBe setOf(99L)
+        database.local_moveQueries.pendingCarries().awaitAsList() shouldBe emptyList()
     }
 
     /**

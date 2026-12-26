@@ -99,6 +99,18 @@ interface TranslationFiles {
     /** Merges [entries] into [chapter]'s file in [to]; true once the file holds them, false when it could not take them. */
     suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>): Boolean
 
+    /**
+     * Keeps [names], what chapters of one series were answered for theirs, in a file of its own, so no write of names
+     * touches another's; false when it could not be written.
+     */
+    suspend fun writeNames(names: Map<TranslatedChapter, Collection<NameAnswer>>, to: String): Boolean
+
+    /**
+     * The names kept in [to] for the series of [chapters], by a listing taken now where [afresh]; null when the folder
+     * cannot be read, so what it holds is unknown.
+     */
+    suspend fun readNames(chapters: List<TranslatedChapter>, to: String, afresh: Boolean): KeptNames?
+
     /** A manga chapter's processed page [index] whose pixels [key] decided, in [to]. */
     suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage
 

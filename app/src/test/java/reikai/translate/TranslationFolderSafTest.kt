@@ -53,6 +53,30 @@ class TranslationFolderSafTest {
         folder().read(chapter, "en")?.get("a") shouldBe "A"
     }
 
+    // Read as empty, the names kept there would be paid for again
+    @Test
+    fun `names of a folder still loading are unreadable, and a file it does not list is not replaced`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val other = chapter.copy(chapterId = 11, chapterUrl = "/d")
+        fun name(asked: String, at: Long) = listOf(NameAnswer(asked, asked, "k", at, apart = true))
+        folder().writeNames(mapOf(chapter to name("a", 1)), "en") shouldBe true
+        val name = tmp.root.walk().first { it.name.startsWith("names.en.") }.name
+        fun fault(fault: ChildListingFault) {
+            FakeSafProvider.listingFault = { parent ->
+                fault.takeIf { parent.listFiles().orEmpty().any { it.name == name } }
+            }
+        }
+
+        fault(ChildListingFault.Loading)
+        val loading = folder().readNames(listOf(chapter), "en", afresh = false)
+        fault(ChildListingFault.Without(name))
+        val written = folder().writeNames(mapOf(other to name("b", 2)), "en")
+        FakeSafProvider.listingFault = null
+
+        (loading to written) shouldBe (null to true)
+        folder().readNames(listOf(chapter, other), "en", afresh = false)?.byAsked?.keys shouldBe setOf("a", "b")
+    }
+
     @Test
     fun `a series' old epochs whose folder is still loading read as unreadable`() = runTest {
         FakeSafProvider.install(context, tmp.root)

@@ -65,6 +65,9 @@ class TranslationStorage(
     // may let it go, and the chapter is not finished until it does
     private val owed = ConcurrentHashMap<Pair<ChapterKey, String>, Map<String, String>>()
 
+    // The names the folder refused, or whose chapter's address is another's until a carry, by the same rule
+    private val owedNames = ConcurrentHashMap<Pair<ChapterKey, String>, Set<NameAnswer>>()
+
     fun session() = current
 
     /**
@@ -112,6 +115,7 @@ class TranslationStorage(
         cache.clear()
         val whole = files.clearAll()
         owed.clear()
+        owedNames.clear()
         // Nothing is left to carry, and an address they leave would take nothing until they were
         if (whole) pending.drop(pending.all())
         generation += 1
@@ -172,7 +176,7 @@ class TranslationStorage(
         stop,
     ) {
         endRenewals(chapters)
-        owed.keys.removeAll { (key, _) -> chapters.any { it.key == key } }
+        listOf(owed, owedNames).forEach { it.keys.removeAll { (key, _) -> chapters.any { own -> own.key == key } } }
         val carries = pending.all()
         val own = chapters.mapNotNull { it.address()?.let(carries::keptBy) }
         val kept = withOwnFiles(chapters, carries) + own.flatMap { it.at }.map { (type, series, url) ->
@@ -220,6 +224,15 @@ class TranslationStorage(
         val filed = all.isEmpty() || (!isBeingLeft(chapter) && files.write(chapter, to, all))
         if (filed) owed -= place else owed[place] = all
         return filed
+    }
+
+    // Files what [chapters], of one series, are owed in one write; false while a name stays owed
+    private suspend fun fileNames(chapters: Collection<TranslatedChapter>, to: String): Boolean {
+        val due = chapters.mapNotNull { chapter -> owedNames[chapter.key to to]?.let { chapter to it } }.toMap()
+        val ready = due.filterKeys { !isBeingLeft(it) }
+        if (!files.writeNames(ready, to)) return false
+        ready.keys.forEach { owedNames -= it.key to to }
+        return ready.size == due.size
     }
 
     // When [chapter] was given Translate again in [to], read from the database each time, so none read before a mark is
@@ -391,6 +404,46 @@ class TranslationStorage(
             }
         }
 
+        /** [keys] of each of its chapters, all of one series and none given Translate again, in as few reads as it can. */
+        suspend fun plain(keys: Map<TranslatedChapter, String>): Map<TranslatedChapter, String> {
+            val rows = cache.get(keys.values.distinct())
+            return keys.mapNotNull { (chapter, key) -> rows[key]?.let { chapter to it } }.toMap()
+        }
+
+        /**
+         * The names kept for [chapters], all of one series, those not filed yet included ([TranslationFiles.readNames]);
+         * null while the folder cannot be read.
+         */
+        suspend fun names(chapters: List<TranslatedChapter>, to: String, afresh: Boolean = false): KeptNames? {
+            val series = chapters.firstOrNull()?.series ?: return KeptNames()
+            val kept = files.readNames(chapters, to, afresh) ?: return null
+            val again = cache.renewedUrls(series.storedType, series.rawId, to)
+            val due = chapters.associateWith { owedNames[it.key to to].orEmpty() }.filterValues { it.isNotEmpty() }
+            return (kept + due.values.flatten()).copy(
+                known = kept.known + due.keys.map { it.chapterId },
+                since = chapters.filter { it.chapterUrl in again }
+                    .mapNotNull { chapter -> renewedAt(chapter, to)?.let { chapter.chapterId to it } }.toMap(),
+            )
+        }
+
+        /**
+         * Keeps [names], what a run planned at [stamp] was answered for chapters of one series, in the names files; one
+         * the folder refuses, or whose chapter a local move carried away meanwhile, waits in memory for the next write.
+         * Nothing of a chapter deleted or given Translate again since. What waits for [alsoDue] goes in too.
+         */
+        suspend fun writeNames(
+            names: Map<TranslatedChapter, NameAnswer>,
+            to: String,
+            stamp: Long,
+            alsoDue: Collection<TranslatedChapter> = emptyList(),
+        ) =
+            writing.withLock {
+                if (generation != since) return@withLock
+                val mine = names.filterKeys { stamp > endedAt(it) }
+                mine.forEach { (chapter, name) -> owedNames.merge(chapter.key to to, setOf(name)) { a, b -> a + b } }
+                val _ = fileNames((mine.keys + alsoDue).filter { isCurrent(it, stamp) }, to)
+            }
+
         /** Every [KeptNote] [chapter]'s file in [to] holds, by where it is kept; null while the file cannot be read. */
         suspend fun notes(chapter: TranslatedChapter, to: String): Map<String, String>? =
             files.read(chapter, to)?.filterKeys(KeptNote::isNote)
@@ -519,11 +572,13 @@ class TranslationStorage(
         /**
          * True when the record changed or a Translate again mark in [to] ended, either being news to a reader showing the
          * chapter short; false when its run is no longer [isCurrent], so Delete translation or Translate again during the
-         * name's request is not undone by the run they stopped, and while its units file still refuses what it is [owed].
+         * name's request is not undone by the run they stopped, and while the folder still refuses a line or a name it is [owed].
          */
         suspend fun finish(chapter: TranslatedChapter, to: String, name: String?, stamp: Long): Boolean =
             writing.withLock {
-                if (!isCurrent(chapter, stamp) || !file(chapter, to, emptyMap())) return@withLock false
+                if (!isCurrent(chapter, stamp)) return@withLock false
+                val filed = listOf(file(chapter, to, emptyMap()), fileNames(listOf(chapter), to))
+                if (false in filed) return@withLock false
                 val changed = !isBeingLeft(chapter) && files.finish(chapter, to, name)
                 endRenewal(chapter, to) || changed
             }
