@@ -23,6 +23,7 @@ class TranslationSegments private constructor(
     val texts: List<String>,
     private val runs: List<Run>,
     private val body: Element,
+    private val source: Locale,
 ) {
     /**
      * The chapter with every stretch whose units [translations] answers translated; one gap keeps a stretch whole. A
@@ -33,6 +34,7 @@ class TranslationSegments private constructor(
         val spaced = isSpaced(targetLanguage)
         val originals = mutableListOf<String>()
         var untranslated = 0
+        var hasTranslation = false
         runs.forEach { run ->
             val built = run.pieces.mapNotNull { built(it, run.tags, translations, spaced) }
             if (built.size < run.pieces.size) {
@@ -42,6 +44,9 @@ class TranslationSegments private constructor(
             // By piece, since pieces are joined by the reading language's rule and not as the original had them
             val sameWords = run.pieces.zip(built).all { (piece, nodes) -> wordsOf(plainOf(piece)) == wordsOf(nodes) }
             if (sameWords) return@forEach
+            hasTranslation = hasTranslation || !run.pieces.zip(built).all { (piece, nodes) ->
+                SoundMarks.answerTo(piece, targetLanguage)?.let { wordsOf(plainOf(it)) } == wordsOf(nodes)
+            }
             val joined = built.flatMapIndexed { i, nodes ->
                 if (i == 0) nodes else listOf(TextNode(if (spaced) " " else "")) + nodes
             }
@@ -51,14 +56,26 @@ class TranslationSegments private constructor(
             run.replace(mark)
         }
         val length = runs.filter { it.pieces.isNotEmpty() }.sumOf { it.text.length }
-        return Rebuilt(body.html(), originals, isMostlyTranslated = untranslated * 2 < length)
+        val isMostlyTranslated = hasTranslation && untranslated * 2 < length
+        // Speech of dots alone, which is never sent, reads as the lines around it do
+        if (isMostlyTranslated) {
+            runs.filter { it.pieces.isEmpty() }
+                .forEach { run -> run.respell { SpeechMarks.wordless(it, source.toLanguageTag(), targetLanguage) } }
+        }
+        return Rebuilt(body.html(), originals, isMostlyTranslated, hasTranslation)
     }
 
     /**
      * [html] with each translated stretch marked; `data-rk-src="N"` names [originals]`[N]`, its markup before.
-     * [isMostlyTranslated] while the stretches left unanswered are under half its text.
+     * [hasTranslation] where any reads in other words than its own, [SoundMarks] read as their punctuation aside, and
+     * [isMostlyTranslated] while the stretches left unanswered are under half its text too.
      */
-    data class Rebuilt(val html: String, val originals: List<String>, val isMostlyTranslated: Boolean)
+    data class Rebuilt(
+        val html: String,
+        val originals: List<String>,
+        val isMostlyTranslated: Boolean,
+        val hasTranslation: Boolean,
+    )
 
     companion object {
         /**
@@ -111,7 +128,7 @@ class TranslationSegments private constructor(
             runs.forEach { run ->
                 run.pieces = if (letter.containsMatchIn(plainOf(run.text))) piecesOf(run.text, source) else emptyList()
             }
-            return TranslationSegments(runs.flatMap(Run::pieces).distinct(), runs, doc.body())
+            return TranslationSegments(runs.flatMap(Run::pieces).distinct(), runs, doc.body(), source)
         }
 
         /** [text] as a segment's text is written: each run of whitespace one space, the ends trimmed. */
@@ -412,6 +429,16 @@ class TranslationSegments private constructor(
                 if (trail.isNotEmpty()) first.before(TextNode(trail))
                 prose.forEach(Node::remove)
             }
+
+            /** Its one text changed by [change] where it stands; as it was where it has several, round a footnote or a tag. */
+            fun respell(change: (String) -> String) {
+                val text = nodes.flatMap { it.texts() }.filterNot { it.wholeText.isBlank() }.singleOrNull() ?: return
+                val line = text.wholeText.trim()
+                text.text(text.wholeText.replace(line, change(line)))
+            }
+
+            private fun Node.texts(): List<TextNode> =
+                if (this is TextNode) listOf(this) else childNodes().flatMap { it.texts() }
 
             private fun Node.leadingSpace() = (this as? TextNode)?.wholeText?.takeWhile(Char::isWhitespace).orEmpty()
 

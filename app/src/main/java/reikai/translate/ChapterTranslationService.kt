@@ -330,7 +330,11 @@ class ChapterTranslationService(
         val mostlyIn = plan.spec.to.takeIf { rebuilt.isMostlyTranslated && !plan.rewrite }
         return Translation(
             NovelChapterContent(html, isPlainText = false),
-            if (status is TranslationStatus.Original) status.copy(mostlyIn = mostlyIn, partly = true) else status,
+            if (status is TranslationStatus.Original) {
+                status.copy(mostlyIn = mostlyIn, partly = rebuilt.hasTranslation)
+            } else {
+                status
+            },
             rebuilt.originals,
             title,
             answeredBy = result.engine?.ifEmpty { null },

@@ -63,6 +63,18 @@ class TranslatedExportTest {
         result.withOriginals() shouldBe result
     }
 
+    // Its name was kept from its list, and no line of it reads translated
+    @Test
+    fun `a chapter with only its name translated keeps it, its engine credited`() {
+        val export = TranslatedExport(withOriginals = false)
+        val result = result(TranslationStatus.Original(TranslationStatus.Reason.INCOMPLETE), "Chapter One")
+
+        val text = export.text("第一話", "<p>stored</p>", result.copy(answeredBy = "Engine"), "en")
+
+        (text.html to text.title) shouldBe ("<p>stored</p>" to "Chapter One")
+        (export.credits.translators to export.untranslated) shouldBe (listOf("Engine") to 1)
+    }
+
     // Translation switched off after the export was asked for is a chapter left in its original, which the notice
     // counts ([reikai.translate.ExportedAsTest] holds the rule)
     @Test

@@ -61,6 +61,18 @@ object SpeechMarks {
         }
         if (said.words.isBlank()) return said.bare
         if (said.bare == sent.bare && EchoedAnswers.mayEcho(said.bare, to)) return source
+        return marked(said, sent, from, to)
+    }
+
+    /**
+     * [text], speech with no word in it (「……」), as it reads in [to], marks inside its own kept: no engine is asked for it,
+     * so nothing else marks it.
+     */
+    fun wordless(text: String, from: String, to: String): String =
+        spoken(text)?.takeUnless { it.words.all(QUOTES::contains) }?.let { marked(it, it, from, to) } ?: text
+
+    // [said] with [to]'s marks at the ends [sent] has its own, a rewrite keeping those
+    private fun marked(said: Line, sent: Line, from: String, to: String): String {
         val (open, close) = if (sameLanguage(from, to)) sent.open to sent.close else marksOf(to)
         return said.lead + open.takeIf { sent.open.isNotEmpty() }.orEmpty() + said.words +
             close.takeIf { sent.close.isNotEmpty() }.orEmpty() + said.trail
