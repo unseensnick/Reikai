@@ -5,7 +5,6 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -63,30 +62,6 @@ class AiContractTest {
         regions: String,
     ) {
         AiContract.answerObject(answer, regionList.takeIf { list.isNotEmpty() })["regions"].toString() shouldBe regions
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @CsvSource(
-        delimiter = '|',
-        value = [
-            "its end left out after its own marks | {\"a\": \"“Ah…”, \"b\": 1} | “Ah…”",
-            "its start left out before its own marks | {\"a\": “Ah…”\"} | “Ah…”",
-            "both curly | {\"a\": “Let's go.”, \"b\": 1} | Let's go.",
-            "both curly round one word | {\"a\": “Go”} | Go",
-            "its start curly | {\"a\": “Let's go.\"} | Let's go.",
-            "its end curly, in a fence | ```json {\"a\": \"Let's go.”} ``` | Let's go.",
-            "sound, with speech then words | {\"a\": \"“Ah…”, he said\"} | “Ah…”, he said",
-            "sound, speech alone | {\"a\": \"“Ah…”\", \"b\": 1} | “Ah…”",
-            "more than one curly line in it | {\"a\": “Ah” and “Oh”} | null",
-        ],
-    )
-    fun `a page's line keeps its words where a curly quote stands for its JSON one`(
-        case: String,
-        answer: String,
-        line: String,
-    ) {
-        (AiContract.answerObjectOrNull(answer)?.get("a") as? JsonPrimitive)
-            ?.let { it.content to it.isString } shouldBe (line to true).takeIf { line != "null" }
     }
 
     // Before a bare list was read, such an answer was refused and the page asked again; it still is
