@@ -9,7 +9,10 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -195,6 +198,62 @@ class NamesFileTest {
             setOf(1L, 9L)
         kept(1, 2) shouldBe (setOf("a2") to setOf(2L))
         folder().readNames(listOf(chapter(2)), "de", afresh = false) shouldBe KeptNames()
+    }
+
+    // Fix names on disk can land a series' folder in one it had before
+    @Test
+    fun `a series renamed into a folder already there takes its own texts along, and a chapter's move leaves them`() =
+        runTest {
+            val series = TranslatedSeries.manga(1, 5, "/s")
+            val renamed = TranslatedSeries.manga(1, 5, "/renamed")
+            folder().writeNames(mapOf(series.ownTexts to listOf(nameOf(7))), "en") shouldBe true
+            folder().name(1) shouldBe true
+            val there = renamed.chapter(9, "C9", "/c/9")
+            folder().writeNames(mapOf(there to listOf(nameOf(9))), "en") shouldBe true
+
+            folder().move(listOf(chapter(1) to chapter(2))) shouldBe true
+            val left = folder().readNames(listOf(series.ownTexts), "en", afresh = false)?.own?.values?.flatten()
+            folder().move(listOf(chapter(2) to renamed.chapter(2, "C2", "/c/2"))) shouldBe true
+
+            left shouldBe listOf("a7")
+            folder().readNames(listOf(renamed.ownTexts), "en", afresh = false)?.own?.values?.flatten() shouldBe
+                listOf("a7")
+        }
+
+    @Test
+    fun `a chapter carried into another series leaves its old series' own texts there`() = runTest {
+        val series = TranslatedSeries.manga(1, 5, "/s")
+        val other = TranslatedSeries.manga(2, 6, "/t")
+        folder().writeNames(mapOf(series.ownTexts to listOf(nameOf(7))), "en") shouldBe true
+        folder().name(1) shouldBe true
+
+        folder().move(listOf(chapter(1) to other.chapter(1, "C1", "/c/1"))) shouldBe true
+
+        folder().readNames(listOf(series.ownTexts), "en", afresh = false)?.own?.values?.flatten() shouldBe listOf("a7")
+        folder().readNames(listOf(other.ownTexts), "en", afresh = false)?.own shouldBe emptyMap()
+    }
+
+    // The build before kept no engine with an answer
+    @Test
+    fun `an answer keeps who gave it, and one kept without that still reads`() = runTest {
+        folder().writeNames(mapOf(chapter(1) to listOf(nameOf(1).copy(engine = "Example AI"))), "en") shouldBe true
+        suspend fun engine() = folder().readNames(listOf(chapter(1)), "en", afresh = false)!!.byAsked["a1"]?.single()
+        val kept = engine()?.engine
+        fileOf(1).run { writeText(readText().replace(",\"engine\":\"Example AI\"", "")) }
+
+        kept shouldBe "Example AI"
+        engine() shouldBe nameOf(1).copy(at = at - 1)
+    }
+
+    @Test
+    fun `a delete tells a list that shows only names`() = runTest {
+        val folder = folder()
+        folder.name(1) shouldBe true
+        val told = async(start = CoroutineStart.UNDISPATCHED) { folder.finishedChanges.first() }
+
+        folder.delete(listOf(chapter(1))) shouldBe true
+
+        told.await() shouldBe Unit
     }
 
     @Test

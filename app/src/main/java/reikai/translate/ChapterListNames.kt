@@ -15,6 +15,7 @@ import reikai.domain.entry.EntryId
 import reikai.translate.ChapterTranslationService.Companion.AUTO
 import reikai.translate.ChapterTranslationService.Companion.sameLanguage
 import reikai.translate.engine.Spending
+import reikai.translate.engine.TranslationHttp
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.withIOContext
@@ -42,7 +43,7 @@ class ChapterListNames(
      * [names] translated, by chapter id. [missing] is how many a tap would ask for, two chapters of one name in a series
      * being one. [unread] are the chapters whose name may be kept where it cannot be read now, and [unknown] the series
      * no language can be told for, and [unready] those the engine cannot translate now and why, whose names are not
-     * asked for.
+     * asked for. [requests] is about how many the missing would take, and [engines] who gave the names, where kept.
      */
     data class Look(
         val names: Map<Long, String> = emptyMap(),
@@ -50,6 +51,8 @@ class ChapterListNames(
         val unread: Set<Long> = emptySet(),
         val unknown: Set<EntryId> = emptySet(),
         val unready: Map<EntryId, TranslationStatus> = emptyMap(),
+        val requests: Int = 0,
+        val engines: Set<String> = emptySet(),
     )
 
     /** How a tap came to its end. */
@@ -141,22 +144,12 @@ class ChapterListNames(
         unread = flatMapTo(HashSet()) { it.look.unread },
         unknown = flatMapTo(HashSet()) { it.look.unknown },
         unready = flatMap { it.look.unready.entries }.associate { it.toPair() },
+        requests = sumOf { it.look.requests },
+        engines = flatMapTo(LinkedHashSet()) { it.look.engines },
     )
 
-    /** What a series' names are asked from; [isMixed] where only those in letters the reading language lacks are. */
-    private class Source(val from: String, val isMixed: Boolean)
-
-    private suspend fun sourceOf(chapters: List<TranslatedChapter>, to: String): Source {
-        val series = chapters.first().series
-        // By the names alone where nothing names it: a source writes its descriptions in the reader's language too
-        val from = languages.of(series, chapters.joinToString("\n") { it.nameLine })
-        val foreign = chapters.map { it.nameLine }.filter { TargetScripts.foreignTo(it, to) }
-        if (!sameLanguage(from, to) || foreign.isEmpty()) return Source(from, isMixed = false)
-        return Source(
-            languages.of(series, foreign.joinToString("\n")).takeUnless { sameLanguage(it, to) } ?: AUTO,
-            isMixed = true,
-        )
-    }
+    private suspend fun sourceOf(chapters: List<TranslatedChapter>, to: String): TextSource =
+        languages.sourceOf(chapters.first().series, chapters.map { it.nameLine }, to)
 
     private suspend fun read(
         session: TranslationStorage.Session,
@@ -194,23 +187,35 @@ class ChapterListNames(
         }
         val unready = if (lacked.isEmpty()) null else unready(from, to, isTap)
         val missing = if (unready == null) lacked else emptyList()
+        val shown = found.mapNotNull { (chapter, answer) ->
+            ChapterNameTranslation.shown(chapter.nameLine, answer)?.let { chapter.chapterId to it }
+        }.toMap()
         val look = Look(
-            names = found.mapNotNull { (chapter, answer) ->
-                ChapterNameTranslation.shown(chapter.nameLine, answer)?.let { chapter.chapterId to it }
-            }.toMap(),
+            names = shown,
             missing = missing.size,
             unread = if (kept.isWhole) emptySet() else left.mapTo(HashSet()) { it.chapter.chapterId },
             unknown = if (isUnknown) setOf(series) else emptySet(),
             unready = unready?.let { mapOf(series to it) }.orEmpty(),
+            requests = missing.requests(),
+            engines = held.filterKeys { it.chapterId in shown }.values.mapNotNullTo(LinkedHashSet()) { it.engine } +
+                specs.first().engine.name.takeIf { cached.isNotEmpty() }.let(::listOfNotNull),
         )
         val unfiled = rows.filterKeys { it.chapter in cached }.entries.associate { (spec, key) ->
-            spec.chapter to NameAnswer(askedOf(spec), cached.getValue(spec.chapter), key, at = 0, apart = true)
+            spec.chapter to
+                NameAnswer(askedOf(spec), cached.getValue(spec.chapter), key, at = 0, apart = true, spec.engine.name)
         }
         // Not for a chapter deleted since the app started: filed again by each look, the name would outlive every delete
         val served = held.filter { (chapter, name) ->
             name.asked !in kept.own[chapter.chapterId].orEmpty() && !storage.wasEnded(chapter)
         }
         return Series(look, missing, unfiled, served, specs, termsOf(specs.first()))
+    }
+
+    // As [ask] sends them: a chunk at a time, each in as many as the engine's limits make of it
+    private fun List<List<ChapterJobSpec>>.requests(): Int {
+        val spec = firstOrNull()?.first() ?: return 0
+        return map { it.first().chapter.nameLine }.chunked(spec.chunkSize)
+            .sumOf { TranslationHttp.batches(it, spec.engine.batchCount, spec.engine.batchChars).size }
     }
 
     // Asked whether it is ready only by a tap, as that starts fetching a language model
@@ -402,7 +407,7 @@ class ChapterListNames(
             val names = answers.flatMap { (ask, answer) -> byKey.getValue(ask.key).map { it to answer } }
                 .associate { (spec, answer) ->
                     val key = ChapterTranslator.unitKey(spec, spec.chapter.nameLine)
-                    spec to NameAnswer(askedOf(spec), answer, key, at, apart = true)
+                    spec to NameAnswer(askedOf(spec), answer, key, at, apart = true, spec.engine.name)
                 }
             val put = runCatchingCancellable {
                 names.map { (spec, name) ->

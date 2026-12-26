@@ -93,13 +93,10 @@ class ChapterNameTranslation(
         val read = mutableMapOf<String, Boolean>()
         return specs.filter { spec ->
             val name = spec.chapter.nameLine
-            !nothingToTranslate(name, spec.to) && !read.getOrPut(name.filterNot(Char::isDigit)) { isRead(name, spec) }
+            !nothingToTranslate(name, spec.to) &&
+                !read.getOrPut(name.filterNot(Char::isDigit)) { language.reads(name, spec.from, spec.to) }
         }
     }
-
-    private suspend fun isRead(name: String, spec: ChapterJobSpec) = !TargetScripts.foreignTo(name, spec.to) &&
-        !TargetScripts.isWrittenIn(name, spec.from) &&
-        language.identify(name)?.let(::engineLanguage)?.let { sameLanguage(it, spec.to) } == true
 
     /** What is kept of a name outside the names files. */
     sealed interface Kept {
@@ -172,3 +169,9 @@ class ChapterNameTranslation(
         private val ENGLISH_LABEL = Regex("$LABEL(?:,?\\s*$LABEL)*", RegexOption.IGNORE_CASE)
     }
 }
+
+/** Whether [text] of a series in [from] is already in [to], by its script and by what its words are identified as. */
+internal suspend fun ChapterLanguage.reads(text: String, from: String, to: String): Boolean =
+    !TargetScripts.foreignTo(text, to) &&
+        !TargetScripts.isWrittenIn(text, from) &&
+        identify(text)?.let(::engineLanguage)?.let { sameLanguage(it, to) } == true

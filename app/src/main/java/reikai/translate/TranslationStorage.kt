@@ -441,12 +441,22 @@ class TranslationStorage(
             to: String,
             stamp: Long,
             alsoDue: Collection<TranslatedChapter> = emptyList(),
-        ) =
+        ) = writeAnswers(
+            alsoDue.associateWith {
+                emptySet<NameAnswer>()
+            } + names.mapValues { setOf(it.value) },
+            to,
+            stamp,
+        )
+
+        /** As [writeNames], several answers for each entry, as a series' own texts are kept; an empty set files its due. */
+        suspend fun writeAnswers(answers: Map<TranslatedChapter, Set<NameAnswer>>, to: String, stamp: Long) =
             writing.withLock {
                 if (generation != since) return@withLock
-                val mine = names.filterKeys { stamp > endedAt(it) }
-                mine.forEach { (chapter, name) -> owedNames.merge(chapter.key to to, setOf(name)) { a, b -> a + b } }
-                val _ = fileNames((mine.keys + alsoDue).filter { isCurrent(it, stamp) }, to)
+                val mine = answers.filterKeys { stamp > endedAt(it) }
+                mine.filterValues { it.isNotEmpty() }
+                    .forEach { (chapter, own) -> owedNames.merge(chapter.key to to, own) { a, b -> a + b } }
+                val _ = fileNames(mine.keys.filter { isCurrent(it, stamp) }, to)
             }
 
         /** Every [KeptNote] [chapter]'s file in [to] holds, by where it is kept; null while the file cannot be read. */

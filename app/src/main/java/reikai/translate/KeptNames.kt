@@ -3,9 +3,17 @@ package reikai.translate
 /**
  * What a chapter's name was [answer]ed, as the series' names files keep it: by what was [asked]
  * ([ChapterNameTranslation.askedOf]), so it is found whatever chapter, engine or setting it was bought under. [key] is its
- * cache row's, for a delete, and [apart] false where it was asked beside the chapter's text.
+ * cache row's, for a delete, [apart] false where it was asked beside the chapter's text, and [engine] who gave it, by
+ * name for the credit, null where that was not kept.
  */
-data class NameAnswer(val asked: String, val answer: String, val key: String, val at: Long, val apart: Boolean)
+data class NameAnswer(
+    val asked: String,
+    val answer: String,
+    val key: String,
+    val at: Long,
+    val apart: Boolean,
+    val engine: String? = null,
+)
 
 /**
  * What a series' names files hold, each name's newest answer asked apart and newest asked beside text. [own] is what was

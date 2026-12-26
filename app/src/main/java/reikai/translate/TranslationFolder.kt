@@ -86,6 +86,7 @@ class TranslationFolder(
         val at: Long,
         val apart: Boolean,
         val of: Set<String>,
+        val engine: String? = null,
     )
 
     override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) = locked(chapter.owner) {
@@ -231,7 +232,7 @@ class TranslationFolder(
             val dir = seriesDir(owner, make = true).dir ?: return@locked false
             val kept = names.flatMap { (chapter, own) -> own.map { it to fileBase(chapter) } }
                 .groupBy({ it.first }) { it.second }
-                .map { (name, of) -> name.run { KeptName(asked, answer, key, at, apart, of.toSet()) } }
+                .map { (name, of) -> name.run { KeptName(asked, answer, key, at, apart, of.toSet(), engine) } }
             writeNamesFile(dir, newNamesFile(to), NamesFile(kept)).also { if (it) gatherNames(dir, to) }
         }
     }
@@ -280,7 +281,7 @@ class TranslationFolder(
                     asked[fileBase(chapter)]?.let { chapter.chapterId to it }
                 }.toMap(),
                 isWhole = null !in read,
-            ) + names.map { NameAnswer(it.asked, it.answer, it.key, it.at, it.apart) }
+            ) + names.map { NameAnswer(it.asked, it.answer, it.key, it.at, it.apart, it.engine) }
         }
     }
 
@@ -393,7 +394,7 @@ class TranslationFolder(
         whole
     }
 
-    /** By the chapters' own file names, and their marks go from every record. */
+    /** By the chapters' own file names, and their marks go from every record; a list showing only names is told too. */
     override suspend fun delete(chapters: List<TranslatedChapter>): Boolean =
         perSeries(chapters, missing = true, unknown = false) { dir, own ->
             val bases = own.mapTo(mutableSetOf(), ::fileBase)
@@ -409,7 +410,7 @@ class TranslationFolder(
             forgetListing(dir)
             val unnamed = changeNames(dir, corrupt = { setAside(dir, it) }) { it - bases }
             unfinish(dir, bases) && unnamed && whole
-        }.all { it }
+        }.all { it }.also { finishedChanges.tryEmit(Unit) }
 
     // A units file after what a write left beside it, and only once all of that went: one deleted with its `.old` left
     // behind would come back as the next listing recovers it, and with it the answers Delete translation ended
@@ -487,7 +488,9 @@ class TranslationFolder(
                 val files = places.moveFiles(bases)
                 val finished = places.moveFinished(bases)
                 val epochs = places.moveChapterEpochs(pairs)
-                val names = places.moveNames(bases)
+                // A series renamed into a folder already there takes what is kept of its own texts along
+                val own = if (from.series == to.series) fileBase(from.ownTexts) to fileBase(to.ownTexts) else null
+                val names = places.moveNames(bases + listOfNotNull(own))
                 finishedChanges.tryEmit(Unit)
                 files && finished && epochs && names && (!renaming || renameEnded(places.to))
             }

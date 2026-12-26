@@ -78,8 +78,16 @@ data class TranslatedSeries(val series: EntryId, val source: String, val seriesU
     fun chapter(chapterId: Long, name: String, url: String) =
         TranslatedChapter(series, chapterId, source, seriesUrl, name, url)
 
+    /**
+     * The series itself among the names its folder keeps, for its title, description and tags ([DetailsTexts]): at an
+     * address no chapter has, so what deletes or moves chapters passes it over, an older build included.
+     */
+    val ownTexts: TranslatedChapter get() = chapter(-series.rawId, "", OWN_TEXTS)
+
     // The one place a source id becomes the folder's path segment and lock key, so no two sites can spell it apart
     companion object {
+        private const val OWN_TEXTS = "\u0000details"
+
         fun manga(id: Long, source: Long, url: String) = TranslatedSeries(EntryId.Manga(id), source.toString(), url)
 
         fun novel(id: Long, source: String, url: String) = TranslatedSeries(EntryId.Novel(id), source, url)
@@ -1148,7 +1156,8 @@ class ChapterTranslator(
             val (ask, answer) = landed.entries.firstOrNull { (ask, answer) ->
                 ask.text == spec.chapter.nameLine && answer != FALLBACK
             } ?: return
-            val name = NameAnswer(asked, answer, ask.key, System.currentTimeMillis(), apart = spec.isName)
+            val at = System.currentTimeMillis()
+            val name = NameAnswer(asked, answer, ask.key, at, apart = spec.isName, spec.engine.name)
             session.writeNames(mapOf(spec.chapter to name), spec.to, spec.stamp)
         }
     }

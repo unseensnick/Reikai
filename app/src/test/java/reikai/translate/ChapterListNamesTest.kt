@@ -781,7 +781,7 @@ class ChapterListNamesTest {
         App(this).folder.finish(MANGA, "en", "Old") shouldBe true
         glossary.put(StoredType.MANGA, 1L, GlossaryTerm("서윤", "Seo-yun"))
 
-        App(this).list.look(listOf(MANGA), "en") shouldBe ChapterListNames.Look(missing = 1)
+        App(this).list.look(listOf(MANGA), "en") shouldBe ChapterListNames.Look(missing = 1, requests = 1)
     }
 
     @Test
@@ -1047,7 +1047,12 @@ class ChapterListNamesTest {
             "en",
         )
 
-        look shouldBe ChapterListNames.Look(names = mapOf(10L to "First $NAME"), missing = 2)
+        look shouldBe ChapterListNames.Look(
+            names = mapOf(10L to "First $NAME"),
+            missing = 2,
+            requests = 2,
+            engines = setOf("First"),
+        )
     }
 
     @ParameterizedTest(name = "{0} chapters")
