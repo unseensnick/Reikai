@@ -26,6 +26,21 @@ class TranslationSegmentsTest {
         return body.html()
     }
 
+    @ParameterizedTest(name = "answered {0}: {1}")
+    @CsvSource(
+        "行く=Go, true",
+        "行く=行く, false",
+        "「っ！」=「！」, false",
+        "「っ！」=“Gah!”, true",
+        "other=Other, false",
+    )
+    fun `a chapter has a translation only where a line reads in other words`(answer: String, has: Boolean) {
+        val (line, words) = answer.split('=')
+
+        TranslationSegments.ofHtml("<p>行く</p><p>「っ！」</p><p>帰る</p>", Locale.JAPANESE)
+            .rebuild(mapOf(line to words), "en").hasTranslation shouldBe has
+    }
+
     @Test
     fun `each paragraph is one segment, put back in its place`() {
         html("<p>가</p><p>나</p>", "가" to "A", "나" to "B") shouldBe "<p>A</p><p>B</p>"

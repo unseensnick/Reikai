@@ -84,6 +84,9 @@ interface TranslationSubject<P, R> {
     /** Takes [part] as [by], the run that made it, has it where nothing could store it; false where it has none. */
     fun handed(part: P, by: TranslationSubject<*, *>): Boolean = false
 
+    /** Told what [part] came to, once it is asked for or found to need asking; never of one [kept]. */
+    fun ended(part: P, result: PartResult) = Unit
+
     /** One read per part, in order; a read that costs checks [gate] first. */
     suspend fun read(parts: List<P>, gate: SpendGate): List<PartRead<R>>
 
@@ -452,7 +455,10 @@ class TranslationRun(
                             val answered = translate(subject, runningAs, group, caller, previous, { before?.join() }) {
                                 read.complete(it)
                             }
-                            group.zip(answered).forEach { (part, result) -> results[subject.partId(part)] = result }
+                            group.zip(answered).forEach { (part, result) ->
+                                results[subject.partId(part)] = result
+                                subject.ended(part, result)
+                            }
                             answered.firstNotNullOfOrNull { fatalOf(it, plan, caller) }
                                 ?.let { fatal.compareAndSet(null, it) }
                             report()

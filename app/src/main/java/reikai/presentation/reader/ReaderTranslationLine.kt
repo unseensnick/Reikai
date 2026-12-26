@@ -123,6 +123,7 @@ fun ReaderTranslationLine(
                 (MR.strings.translation_change_language to { picking = true })
             // Change language picks the one translated into, which would not help here
             Reason.UNREADABLE_LANGUAGE -> stringResource(MR.strings.translation_page_language_unsupported) to null
+            Reason.CHECKING -> return
             Reason.NOT_ASKED, Reason.STOPPED -> stringResource(
                 if (status.partly) MR.strings.translation_partly else MR.strings.translation_untranslated,
             ) to (MR.strings.translation_translate to onAsk)

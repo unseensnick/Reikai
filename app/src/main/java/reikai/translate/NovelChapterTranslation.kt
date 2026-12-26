@@ -36,8 +36,8 @@ sealed interface TranslationStatus {
 
     /** Shown as its original, for [reason]; never final, so a Retry or a settings change asks again. [error] is why
      *  the engine failed, for [Reason.ENGINE_FAILED], null where it did not say. [mostlyIn] is the language most of its
-     *  text is shown translated into, null while most of it is the original, and [partly] whether any of it is shown
-     *  translated. */
+     *  text is shown translated into, null while most of it is the original, and [partly] whether any of its words are
+     *  shown translated. */
     data class Original(
         val reason: Reason,
         val error: TranslationResult.ErrorCode? = null,
@@ -54,6 +54,9 @@ sealed interface TranslationStatus {
 
         /** The caller may not pay for engine calls (a capped read-ahead), so only what is stored is shown. */
         NOT_ASKED,
+
+        /** [NOT_ASKED], while a manga's kept pages are looked up: none is known to be missing, so nothing is said yet. */
+        CHECKING,
 
         /** Translation is on but no engine is set up. */
         NO_ENGINE,

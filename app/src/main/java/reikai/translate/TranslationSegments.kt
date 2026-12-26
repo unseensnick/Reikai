@@ -33,6 +33,7 @@ class TranslationSegments private constructor(
         val spaced = isSpaced(targetLanguage)
         val originals = mutableListOf<String>()
         var untranslated = 0
+        var hasTranslation = false
         runs.forEach { run ->
             val built = run.pieces.mapNotNull { built(it, run.tags, translations, spaced) }
             if (built.size < run.pieces.size) {
@@ -42,6 +43,9 @@ class TranslationSegments private constructor(
             // By piece, since pieces are joined by the reading language's rule and not as the original had them
             val sameWords = run.pieces.zip(built).all { (piece, nodes) -> wordsOf(plainOf(piece)) == wordsOf(nodes) }
             if (sameWords) return@forEach
+            hasTranslation = hasTranslation || !run.pieces.zip(built).all { (piece, nodes) ->
+                SoundMarks.answerTo(piece, targetLanguage)?.let { wordsOf(plainOf(it)) } == wordsOf(nodes)
+            }
             val joined = built.flatMapIndexed { i, nodes ->
                 if (i == 0) nodes else listOf(TextNode(if (spaced) " " else "")) + nodes
             }
@@ -51,14 +55,21 @@ class TranslationSegments private constructor(
             run.replace(mark)
         }
         val length = runs.filter { it.pieces.isNotEmpty() }.sumOf { it.text.length }
-        return Rebuilt(body.html(), originals, isMostlyTranslated = untranslated * 2 < length)
+        val isMostlyTranslated = hasTranslation && untranslated * 2 < length
+        return Rebuilt(body.html(), originals, isMostlyTranslated, hasTranslation)
     }
 
     /**
      * [html] with each translated stretch marked; `data-rk-src="N"` names [originals]`[N]`, its markup before.
-     * [isMostlyTranslated] while the stretches left unanswered are under half its text.
+     * [hasTranslation] where any reads in other words than its own, [SoundMarks] read as their punctuation aside, and
+     * [isMostlyTranslated] while the stretches left unanswered are under half its text too.
      */
-    data class Rebuilt(val html: String, val originals: List<String>, val isMostlyTranslated: Boolean)
+    data class Rebuilt(
+        val html: String,
+        val originals: List<String>,
+        val isMostlyTranslated: Boolean,
+        val hasTranslation: Boolean,
+    )
 
     companion object {
         /**

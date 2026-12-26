@@ -191,6 +191,9 @@ class MangaReaderPagesTest {
     // Holds each read of a kept file until it completes
     private var keptReads: CompletableDeferred<Unit>? = null
 
+    // Holds the run's look-up of every page but the first until it completes
+    private var keptLookUps: CompletableDeferred<Unit>? = null
+
     // Whether nothing can store a page's answer, as the phone is full
     private var full = false
 
@@ -293,6 +296,7 @@ class MangaReaderPagesTest {
         override fun hold() = source.take()
 
         override suspend fun kept(part: MangaPart): PartResult? {
+            if (part.index > 0) keptLookUps?.await()
             if (part.index in keptUnreadable) return PartResult.Failed(ErrorCode.STORAGE_FAILED)
             redrawFails?.let { code ->
                 failed(code)
@@ -1879,6 +1883,135 @@ class MangaReaderPagesTest {
         chapter.pages!!.map { translation.image(it) != null } shouldBe listOf(true, true)
         scope.cancel()
     }
+
+    // A page looked up slowly is neither kept nor missing yet, so a chapter translated whole is never called unfinished
+    @ParameterizedTest(name = "pages kept {0} of 2: then {1}")
+    @CsvSource("2, TRANSLATED", "1, NOT_ASKED partly")
+    fun `a chapter nobody asked for says nothing of its pages while they are looked up`(keeps: Int, then: String) =
+        runTest {
+            val scope = CoroutineScope(coroutineContext + Job())
+            kept = (0 until keeps).associateWith { byteArrayOf(5) }
+            keptLookUps = CompletableDeferred()
+            onDevice = OwnLoader(image = 0, count = 2)
+            val translation = pages(translator(run.copy(payees = chargingPayees)), scope)
+            val chapter = chapter(pages = 2).apply { pageLoader = OwnLoader(image = 0) }
+
+            translation.follow(listOf(chapter)) { Manga.create() }
+            advanceUntilIdle()
+            val before = said(translation)
+            keptLookUps!!.complete(Unit)
+            advanceUntilIdle()
+
+            before shouldBe "CHECKING partly"
+            said(translation) shouldBe then
+            scope.cancel()
+        }
+
+    // Its other page is looked up only once the reader turns to it, and until then nothing is known to be missing
+    @Test
+    fun `an online chapter says it is not finished once a page turned to is not kept`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        kept = mapOf(0 to byteArrayOf(5), 2 to byteArrayOf(6))
+        val translation = pages(translator(run.copy(payees = chargingPayees)), scope)
+        // Its last page never loads, so its run does not end
+        val chapter = chapter(pages = 4).apply { pages!!.drop(1).forEach { it.status = Page.State.Queue } }
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        val before = said(translation)
+        chapter.pages!![1].status = Page.State.Ready
+        advanceUntilIdle()
+        val short = said(translation)
+        chapter.pages!![2].status = Page.State.Ready
+        advanceUntilIdle()
+
+        listOf(before, short, said(translation)) shouldBe
+            listOf("CHECKING partly", "NOT_ASKED partly", "NOT_ASKED partly")
+        scope.cancel()
+    }
+
+    @Test
+    fun `a chapter found short says nothing again while a change has its pages looked up anew`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        kept = mapOf(0 to byteArrayOf(5))
+        onDevice = OwnLoader(image = 0, count = 2)
+        val paid = run.copy(payees = chargingPayees)
+        val translator = translator(paid)
+        val translation = pages(translator, scope)
+        val chapter = chapter(pages = 2).apply { pageLoader = OwnLoader(image = 0) }
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        val before = said(translation)
+
+        keptLookUps = CompletableDeferred()
+        coEvery { translator.plan(any(), any()) } coAnswers { stamped(paid.copy(engine = "Renamed")) }
+        changes.emit(Replan.All)
+        advanceUntilIdle()
+        val anew = said(translation)
+        keptLookUps!!.complete(Unit)
+        advanceUntilIdle()
+
+        listOf(before, anew) shouldBe listOf("NOT_ASKED partly", "CHECKING partly")
+        scope.cancel()
+    }
+
+    @Test
+    fun `a chapter with a page that cannot be looked up is said not to be finished`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        kept = mapOf(0 to byteArrayOf(5))
+        val translation = pages(translator(run.copy(payees = chargingPayees)), scope)
+
+        translation.follow(listOf(chapter(pages = 2, unreadable = 1))) { Manga.create() }
+        advanceUntilIdle()
+
+        said(translation) shouldBe "NOT_ASKED partly"
+        scope.cancel()
+    }
+
+    // An online chapter with a page still to load, whose kept page is gone as it is drawn
+    @Test
+    fun `a kept page found gone ends the wait to say its chapter is untranslated`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        kept = mapOf(0 to byteArrayOf(5))
+        val translation = pages(translator(run.copy(payees = chargingPayees)), scope)
+        val chapter = chapter(pages = 2).apply { pages!![1].status = Page.State.Queue }
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        kept = emptyMap()
+
+        val _ = translation.image(chapter.pages!![0])
+
+        said(translation) shouldBe "NOT_ASKED"
+        scope.cancel()
+    }
+
+    // Its saved copy is opened before any page of it can be looked up
+    @Test
+    fun `a chapter on the device says nothing while its saved copy is opened`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val opened = CompletableDeferred<Unit>()
+        coEvery { devicePages.open(any(), any()) } coAnswers {
+            opened.await()
+            OwnLoader(image = 0)
+        }
+        val translation = pages(translator(run.copy(payees = chargingPayees)), scope)
+        val chapter = chapter(pages = 1).apply { pageLoader = OwnLoader(image = 0) }
+
+        translation.follow(listOf(chapter)) { Manga.create() }
+        advanceUntilIdle()
+        val before = said(translation)
+        opened.complete(Unit)
+        advanceUntilIdle()
+
+        listOf(before, said(translation)) shouldBe listOf("CHECKING", "NOT_ASKED")
+        scope.cancel()
+    }
+
+    private suspend fun said(translation: MangaReaderPages) =
+        when (val status = translation.statusOf(7).first()) {
+            is TranslationStatus.Original -> status.reason.name + if (status.partly) " partly" else ""
+            else -> "TRANSLATED"
+        }
 
     @Test
     fun `an engine that starts charging after the plan stops the chapter, which draws its kept pages and asks`() =
