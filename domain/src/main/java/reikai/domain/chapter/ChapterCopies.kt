@@ -39,6 +39,34 @@ fun <T> List<T>.chapterCopySets(
     return indices.groupBy(copies::find).values.map { members -> members.map { this[it] } }
 }
 
+// Prologue and epilogue are left out: sources title real chapters with them.
+private val extraWord = Regex(
+    """\b(?:extra|bonus|omake|special|side ?story|notice|announcement|interlude|afterword|hiatus)\b|番外|外传|외전""",
+)
+private val nonWord = Regex("""[^\p{L}0-9]+""")
+private val markers = setOf("c", "ch", "chap", "chapter", "ep", "episode")
+
+/** [number] as a name writes it, decimals and a sub-chapter letter included. */
+private fun writtenAs(number: Double): Regex {
+    val whole = floor(number).toLong()
+    return Regex("""(?<![0-9])0*$whole(?:[.,][0-9]+)?(?:\.?[a-z](?![\p{L}]))?(?![0-9])""")
+}
+
+/**
+ * What [name] counts [number] in when that is not its chapters: "side story" for "Side Story 3", null for
+ * "Chapter 3" and for "Ch.70 - Side Story 1", whose 70 is a chapter's. Such a number may be the chapter's all the
+ * same ("Extra.68.5" is how some sources write 68.5), so a caller needs more than the label to tell them apart.
+ */
+fun extraLabel(name: String, number: Double): String? {
+    val lower = name.lowercase()
+    if (!extraWord.containsMatchIn(lower)) return null
+    val text = ChapterRecognition.volume.replace(lower, " ")
+    val at = writtenAs(number).find(text) ?: return null
+    val counted = text.substring(0, at.range.first).takeLastWhile { !it.isDigit() }
+    if (!extraWord.containsMatchIn(counted)) return null
+    return counted.split(nonWord).filter { it.isNotEmpty() && it !in markers }.joinToString(" ")
+}
+
 /** What a chapter's name says about the number it is stored under, read once per same-numbered set. */
 private class WrittenChapter(name: String, number: Double, origin: String?) {
     private val origin = origin.orEmpty().trim()
@@ -52,8 +80,7 @@ private class WrittenChapter(name: String, number: Double, origin: String?) {
         volume = volumeNumberIn(lower) ?: leadingVolume(lower)
         val text = ChapterRecognition.volume.replace(lower, " ")
         val whole = floor(number).toLong()
-        // The stored number as the name writes it, decimals and a sub-chapter letter included.
-        val written = Regex("""(?<![0-9])0*$whole(?:[.,][0-9]+)?(?:\.?[a-z](?![\p{L}]))?(?![0-9])""")
+        val written = writtenAs(number)
         val at = written.find(text)
         numbered = at != null && !isRange(text, at, whole) && isChapterPosition(text.substring(0, at.range.first))
         words = written.replace(text, " ").split(nonWord)
@@ -79,18 +106,11 @@ private class WrittenChapter(name: String, number: Double, origin: String?) {
     }
 
     private companion object {
-        val nonWord = Regex("""[^\p{L}0-9]+""")
-        val markers = setOf("c", "ch", "chap", "chapter", "ep", "episode")
         val stopWords = setOf("the", "a", "an", "of")
         val lastWord = Regex("""(\p{L}+)[\s.]*$""")
         val rangeEnd = Regex("""^-([0-9]+)""")
         val foreignWord = Regex(
             """(?:第|(?<!\p{L})(?:глава|гл\.?|capítulo|capitulo|cap\.?|chapitre|kapitel|bölüm|chương|bab|rozdział|capitolo|hoofdstuk|episódio|episodio|эпизод)|화|話|话|章)\s*$""",
-        )
-
-        // Prologue and epilogue are left out: sources title real chapters with them.
-        val extraWord = Regex(
-            """\b(?:extra|bonus|omake|special|side ?story|notice|announcement|interlude|afterword|hiatus)\b|番外|外传|외전""",
         )
 
         // A bare number leading a name whose chapter number comes after it, as a local volume folder "01" leads

@@ -64,6 +64,13 @@ class MergedCopyToOpenConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
+    fun `a hidden chapter is stepped over though its copy on disk is another source's`(probe: MergedCopyProbe) =
+        runTest {
+            probe.hiddenNextIsSteppedOver(this) shouldBe true
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
     fun `in source scope the sheet does not count another source's copy as downloaded`(probe: MergedCopyProbe) =
         runTest {
             probe.sheetShowsDownloaded(this, sourceScoped = true) shouldBe false
@@ -127,6 +134,10 @@ interface MergedCopyProbe {
      *  leading copy of chapter 6 lands on it. */
     suspend fun nextIsTheCopyOnDisk(scope: TestScope, downloadedOnly: Boolean): Boolean
 
+    /** The user hid chapter 7, whose only copy on disk is the second source's: whether the step from
+     *  chapter 6 lands on chapter 8. */
+    suspend fun hiddenNextIsSteppedOver(scope: TestScope): Boolean
+
     /** Chapter 6 has only the second source's copy on disk: whether the chapter sheet, opened on the
      *  leading copy in [sourceScoped], shows that row as downloaded. */
     suspend fun sheetShowsDownloaded(scope: TestScope, sourceScoped: Boolean): Boolean
@@ -153,6 +164,11 @@ class MangaCopyProbe : MergedCopyProbe {
         val state = open(onDisk = setOf(23L), downloadedOnly = downloadedOnly)
         return state.viewerChapters?.nextChapter?.chapter?.id == 23L
     }
+
+    override suspend fun hiddenNextIsSteppedOver(scope: TestScope): Boolean =
+        open(onDisk = setOf(23L), downloadedOnly = false, hidden = setOf("100|/13")) { _, state, _ ->
+            state.viewerChapters?.nextChapter?.chapter?.id == 14L
+        }
 
     override suspend fun sheetShowsDownloaded(scope: TestScope, sourceScoped: Boolean): Boolean =
         open(onDisk = setOf(22L), downloadedOnly = false, sourceScoped = sourceScoped) { model, _, _ ->
@@ -255,8 +271,9 @@ class MangaCopyProbe : MergedCopyProbe {
     private suspend fun <T> open(
         onDisk: Set<Long>,
         downloadedOnly: Boolean,
-        sourceScoped: Boolean,
+        sourceScoped: Boolean = false,
         downloadAhead: Int = 0,
+        hidden: Set<String> = emptySet(),
         onDownload: (List<Chapter>) -> Unit = {},
         onDelete: (List<Chapter>) -> Unit = {},
         probe: suspend MangaReaderViewModelHarness.(
@@ -291,7 +308,7 @@ class MangaCopyProbe : MergedCopyProbe {
             leading,
             chapterId = 12L,
             group = group,
-            preferences = mapOf("auto_download_while_reading" to downloadAhead),
+            preferences = mapOf("auto_download_while_reading" to downloadAhead, "manga_hidden_chapters" to hidden),
             onDisk = onDisk,
             downloadedOnly = downloadedOnly,
             sourceScoped = sourceScoped,
@@ -338,6 +355,22 @@ class NovelCopyProbe : MergedCopyProbe {
             scope.advanceUntilIdle()
 
             model.chapterNeighbours.value.next == onDisk.id
+        }
+
+    override suspend fun hiddenNextIsSteppedOver(scope: TestScope): Boolean =
+        NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->
+            val leading = harness.novel(harness.source("alpha"))
+            val other = harness.novel(harness.source("beta"))
+            val opened = harness.chapter(leading, 6.0)
+            val hidden = harness.chapter(leading, 7.0)
+            val after = harness.chapter(leading, 8.0)
+            harness.download(harness.chapter(other, 7.0), "<p>Seven on disk</p>")
+            harness.merge(leading, other)
+            harness.novelPreferences.hiddenChapters().set(setOf("alpha|${hidden.url}"))
+            val model = harness.open(leading, opened.id)
+            scope.advanceUntilIdle()
+
+            model.chapterNeighbours.value.next == after.id
         }
 
     override suspend fun sheetShowsDownloaded(scope: TestScope, sourceScoped: Boolean): Boolean =

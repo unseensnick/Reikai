@@ -29,8 +29,10 @@ import reikai.domain.library.StoredType
 import reikai.domain.library.contentType
 import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.MergedChapterUnitRepository
+import reikai.domain.merge.NewChapterDownloads
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.merge.TestMergeManagers
+import reikai.domain.merge.testNewChapterDownloads
 import reikai.domain.source.SourceKey
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -188,13 +190,6 @@ class LibraryUpdateRunTest {
     }
 
     @Test
-    fun `a finished run queues one download per merged chapter`() = runTest {
-        update { it.bothSourcesGainChapterTen() }
-
-        queued.size shouldBe 1
-    }
-
-    @Test
     fun `the copy downloaded is one the run found eligible, not the one announced`() = runTest {
         update { it.bothSourcesGainChapterTen(eligible = false) }
 
@@ -226,7 +221,7 @@ class LibraryUpdateRunTest {
 
         update { it.bothSourcesGainChapterTen() }
 
-        (queued.size to badge) shouldBe (1 to 1)
+        (queued to badge) shouldBe (listOf(10L, 20L) to 1)
     }
 
     @Test
@@ -296,6 +291,7 @@ class LibraryUpdateRunTest {
             LibraryPreferences(InMemoryPreferenceStore()),
             AppTaskProgress(),
             NoHiddenEntries,
+            testNewChapterDownloads(),
         )
 
         run<Entry, Row>(
@@ -426,6 +422,7 @@ class LibraryUpdateRunTest {
         hidden: LibraryHiddenRepository = NoHiddenEntries,
         memberships: Map<Long, Long> = emptyMap(),
         mergingOn: Boolean = true,
+        newChapterDownloads: NewChapterDownloads = testNewChapterDownloads(),
     ): LibraryUpdateRun {
         val managers = TestMergeManagers(mapOf(type.contentType to memberships), mergingOn = mergingOn)
         return LibraryUpdateRun(
@@ -436,7 +433,42 @@ class LibraryUpdateRunTest {
             preferences,
             tasks,
             hidden,
+            newChapterDownloads,
         )
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a run queues only the new chapters no other source holds`(type: StoredType) = runTest {
+        val asked = mutableListOf<Pair<Entry, List<Row>>>()
+
+        bannerRun(type, AppTaskProgress(), newChapterDownloads = testNewChapterDownloads { it != 20L })<Entry, Row>(
+            type,
+            entryId = { it.id },
+            chapterId = { it.id },
+            announce = {},
+            queueDownloads = { asked += it },
+        ) { it.arrived(second, listOf(Row(20), Row(21)), listOf(Row(20), Row(21))) }
+
+        asked shouldBe listOf(second to listOf(Row(21)))
+    }
+
+    /** These chapters are never new again, so losing them to a failed read would lose them for good. */
+    @Test
+    fun `a run queues every new chapter when what is held cannot be read`() = runTest {
+        val asked = mutableListOf<Pair<Entry, List<Row>>>()
+
+        val unreadable = testNewChapterDownloads { error("no database") }
+
+        bannerRun(StoredType.MANGA, AppTaskProgress(), newChapterDownloads = unreadable)<Entry, Row>(
+            StoredType.MANGA,
+            entryId = { it.id },
+            chapterId = { it.id },
+            announce = {},
+            queueDownloads = { asked += it },
+        ) { it.arrived(second, listOf(Row(20)), listOf(Row(20))) }
+
+        asked shouldBe listOf(second to listOf(Row(20)))
     }
 
     @Test
@@ -467,6 +499,7 @@ class LibraryUpdateRunTest {
             LibraryPreferences(InMemoryPreferenceStore()),
             AppTaskProgress(),
             NoHiddenEntries,
+            testNewChapterDownloads(),
         )
 
         run<Entry, Row>(

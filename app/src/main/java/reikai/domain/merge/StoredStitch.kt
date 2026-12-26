@@ -124,6 +124,25 @@ class CopyToOpen<T>(
 }
 
 /**
+ * [isHidden] asked of the row the merged list shows for a chapter, since that is the row the user hid. A
+ * reader's rows are swapped for the copies they open ([CopyToOpen.inPlaceOf]), and asked directly such a
+ * copy says it was never hidden. [chapters] is every member's; outside the scope a chapter answers for itself.
+ */
+fun <T> MergeScope.hiddenAsShown(
+    chapters: List<T>,
+    stitch: List<ChapterUnit>,
+    id: (T) -> Long,
+    isHidden: (T) -> Boolean,
+): (T) -> Boolean {
+    val copies = copiesIn(stitch)
+    if (copies.isEmpty()) return isHidden
+    val byId = chapters.associateBy(id)
+    val unitOf = copies.associate { it.chapterId to it.unit }
+    val shown = copies.asSequence().filter { it.chapterId in byId }.bestCopyByUnit()
+    return { chapter -> isHidden(unitOf[id(chapter)]?.let(shown::get)?.let(byId::get) ?: chapter) }
+}
+
+/**
  * The copy a download of each row fetches, as plain ids so a screen state can carry it: the row's own
  * while its source is installed, else the highest-ranked copy of it on an installed source that the
  * scope reaches, else none. An empty stitch reaches no other copy, so each row fetches its own or nothing.
@@ -252,8 +271,7 @@ suspend fun <T> collapseNewChapters(
 }
 
 /**
- * [this], chapters one refresh of group [groupId] fetched, with one copy per merged chapter, deduplicated by
- * [CollapsedArrivals.dedupeKey] as an update run deduplicates its downloads. [stitch] must be current, so read
+ * [this], new chapters of group [groupId], with one copy per merged chapter. [stitch] must be current, so read
  * it through the reconciliation; which copy stays is not decided, since eligibility is per entry.
  */
 fun <T> List<T>.onePerMergedChapter(

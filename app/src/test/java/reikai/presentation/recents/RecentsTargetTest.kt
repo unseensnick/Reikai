@@ -212,6 +212,14 @@ class RecentsTargetTest {
     }
 
     @Test
+    fun `a finished recorded copy moves on to a chapter only another source has`() = runTest {
+        val group = listOf(chapter(1, read = true), chapter(2), chapter(3))
+        val ownSource = listOf(chapter(11, read = true), chapter(13))
+
+        resumeTarget(group, recordedId = 11) { ownSource } shouldBe 2L
+    }
+
+    @Test
     fun `a recorded chapter neither list holds still opens the oldest unread`() = runTest {
         val group = listOf(chapter(1, read = true), chapter(2))
 

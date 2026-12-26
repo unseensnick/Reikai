@@ -22,6 +22,7 @@ import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
 import reikai.domain.entry.EntryId
+import reikai.domain.merge.testNewChapterDownloads
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
@@ -66,6 +67,7 @@ class NovelPageFetcherTest {
             saver = mockk(),
             novelDownloadManager = { mockk(relaxed = true) },
             filterChaptersForDownload = mockk(),
+            newChapterDownloads = testNewChapterDownloads(),
             savedAsDownload = { _, _, _ -> },
         ).useForDetails(1L, "https://src.example/1", "<html/>")
     }
@@ -89,6 +91,15 @@ class NovelPageFetcherTest {
     /** A refresh queues these too, so a chapter list loaded from a page must not leave them out. */
     @Test
     fun `a chapter list page queues the new chapters the download setting takes`() = runTest {
+        queuedFromPage { true } shouldBe listOf("/1/1")
+    }
+
+    @Test
+    fun `a chapter list page leaves out a chapter another source of the series holds`() = runTest {
+        queuedFromPage { false } shouldBe emptyList()
+    }
+
+    private suspend fun queuedFromPage(wants: (Long) -> Boolean): List<String> {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         Database.Schema.create(driver).await()
         val database = DatabaseBindings.providesDatabase(driver)
@@ -118,11 +129,11 @@ class NovelPageFetcherTest {
             saver = mockk(),
             novelDownloadManager = { downloads },
             filterChaptersForDownload = mockk { coEvery { await(any(), any()) } answers { secondArg() } },
+            newChapterDownloads = testNewChapterDownloads(wants),
             savedAsDownload = { _, _, _ -> },
         ).useForChapters(stored.id, "https://src.example/1", "<html/>")
         driver.close()
-
-        queued shouldBe listOf("/1/1")
+        return queued
     }
 
     private val chapter = NovelChapter(
@@ -149,6 +160,7 @@ class NovelPageFetcherTest {
             saver = mockk { coEvery { save(any(), any(), any(), any()) } returns saved },
             novelDownloadManager = { mockk(relaxed = true) },
             filterChaptersForDownload = mockk(),
+            newChapterDownloads = testNewChapterDownloads(),
             savedAsDownload = { series, chapterId, order -> savedAsDownload += Triple(series, chapterId, order) },
         )
     }

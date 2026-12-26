@@ -114,6 +114,7 @@ import reikai.domain.merge.GroupViewerFlags
 import reikai.domain.merge.MergeScope
 import reikai.domain.merge.expandToUnits
 import reikai.domain.merge.gapPresent
+import reikai.domain.merge.hiddenAsShown
 import reikai.domain.merge.withOpenedChapter
 import reikai.domain.reader.ChapterIncognito // RK
 import reikai.domain.reader.ChapterProgress
@@ -533,9 +534,18 @@ class ReaderViewModel(
         isForwardEligible: (Chapter) -> Boolean,
     ): List<Chapter> {
         val hidden = mangaPreferences.hiddenChapters().get()
+        val isHidden: (Chapter) -> Boolean = if (hidden.isEmpty()) {
+            { false }
+        } else {
+            mergeScope.hiddenAsShown(
+                mergedGroup?.pooledChapters.orEmpty(),
+                mergedGroup?.stitch.orEmpty(),
+                { it.id },
+            ) { it.hiddenKey(mangaForChapterId(it.mangaId)) in hidden }
+        }
         return chapters.navigableChapters(
             current,
-            isHidden = { hidden.isNotEmpty() && it.hiddenKey(mangaForChapterId(it.mangaId)) in hidden },
+            isHidden = isHidden,
             isForwardEligible = isForwardEligible,
             downloadedOnlyIds = { if (basePreferences.downloadedOnly.get()) onDiskIds(chapters) else null },
             skipDuplicates = readerPreferences.skipDupe.get(),

@@ -94,9 +94,9 @@ import reikai.domain.merge.DetailsRemoval
 import reikai.domain.merge.DownloadTargets
 import reikai.domain.merge.GroupChapterFlags
 import reikai.domain.merge.GroupMarks
+import reikai.domain.merge.NewChapterDownloads
 import reikai.domain.merge.RemovalPrompt
 import reikai.domain.merge.mergeMemberName
-import reikai.domain.merge.onePerMergedChapter
 import reikai.domain.merge.refreshMergeGroup
 import reikai.domain.novel.NovelChapterListEntry
 import reikai.domain.novel.NovelChapterRepository
@@ -244,6 +244,7 @@ class NovelDetailsViewModel(
     private val uiPreferences: UiPreferences,
     private val mergeManager: NovelMergeManager,
     private val mergedChapterProvider: NovelMergedChapterProvider,
+    private val newChapterDownloads: NewChapterDownloads,
     private val libraryPreferences: LibraryPreferences,
     private val syncRules: NovelChapterSyncRules,
     private val localSeriesRelink: LocalSeriesRelink,
@@ -945,8 +946,7 @@ class NovelDetailsViewModel(
                         pageOpened = (pageKey.toLongOrNull() ?: 0L) > novel.totalPages,
                         novelDownloadManager = downloadManager,
                     )
-                    val toDownload = filterChaptersForDownload.await(novel, synced.newChapters)
-                    if (toDownload.isNotEmpty()) downloadManager.downloadChapters(toDownload)
+                    queueNewChapters(filterChaptersForDownload.await(novel, synced.newChapters))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1099,12 +1099,7 @@ class NovelDetailsViewModel(
                     sourceOf = { siblingSources.value[it.id] },
                     refresh = { novel, src -> runCatchingCancellable { refreshNovel(src, novel, toDownload) } },
                 )
-                // Once per merged chapter, as a library update queues them.
-                val queued = mergeManager.groupIdOf(loaded.novel.id)?.let { groupId ->
-                    val stitch = mergedChapterProvider.stitchOf(loaded.novel.id)
-                    toDownload.onePerMergedChapter(groupId, stitch, { it.novelId }, { it.id })
-                } ?: toDownload
-                if (queued.isNotEmpty()) downloadManager.downloadChapters(queued)
+                queueNewChapters(toDownload)
                 firstError?.let { e ->
                     // A local series whose folder is gone may have been renamed outside the app, so the folders
                     // holding its files are offered in place of the failure, as the manga details do; a failure
@@ -1126,6 +1121,11 @@ class NovelDetailsViewModel(
                 isRefreshing.value = false
             }
         }
+    }
+
+    private suspend fun queueNewChapters(eligible: List<NovelChapter>) {
+        val wanted = newChapterDownloads.among(StoredType.NOVELS, eligible, { it.novelId }, { it.id })
+        if (wanted.isNotEmpty()) downloadManager.downloadChapters(wanted)
     }
 
     /** Shared favorite-refresh: parseNovel + merge + sync page 1 + walk newly-opened pages. Bounded,

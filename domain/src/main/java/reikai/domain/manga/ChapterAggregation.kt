@@ -1,6 +1,7 @@
 package reikai.domain.manga
 
 import reikai.domain.chapter.chapterNumberKey
+import reikai.domain.chapter.extraLabel
 import reikai.domain.merge.GroupRanking
 import reikai.domain.merge.MergedChapterOrder
 import reikai.domain.merge.MergedChapters
@@ -11,10 +12,10 @@ import tachiyomi.domain.chapter.model.Chapter
 /**
  * Pure cross-source chapter stitcher for merged manga groups. Trunk = the source with the most DISTINCT recognized
  * chapter numbers, not the most rows, so a source listing one chapter under many scanlators cannot win on row count;
- * every number the trunk lacks is gap-filled from the next source in rank order. One row per recognized number,
- * keeping the trunk's unrecognized chapters and dropping siblings'. The dedup key is the number narrowed to [Float]:
- * a source-reported number is a 32-bit float where a parsed one is a double, so an exact double key duplicates a
- * chapter across sources, while float spacing still keeps real sub-chapters distinct.
+ * the next sources in rank order fill its gaps, and only the trunk keeps unrecognized chapters. The key is the number
+ * narrowed to [Float]: a source reports a 32-bit float where a parsed number is a double, so an exact double key
+ * duplicates a chapter across sources. An extra counted beside the chapters ("Side Story 3" next to "Episode 3") is
+ * keyed on what it counts too ([extrasCountedApart]).
  */
 object ChapterAggregation {
 
@@ -46,11 +47,12 @@ object ChapterAggregation {
 
         val ranked = ranking.walkOrder(chaptersBySource, sourceIdByManga, preferredSourceIds, memberRanking)
 
+        val extras = extrasCountedApart(chaptersBySource)
         val order = MergedChapterOrder<Chapter> { chapter ->
             // Null where nothing was recognized, which matches nothing, and for a gallery chapter, whose
             // number identifies nothing: a later source's chapter 1 would otherwise be taken for a copy
             // of the gallery's work.
-            chapterNumberKey(chapter.chapterNumber)
+            (extras[chapter.id] ?: chapterNumberKey(chapter.chapterNumber))
                 .takeIf { chapter.isRecognizedNumber && chapter.mangaId !in gallerySourceMangaIds }
         }
         ranked.forEachIndexed { index, source ->
@@ -84,6 +86,30 @@ object ChapterAggregation {
         val stitched = order.result()
         val merged = stampedReadingOrder(stitched.merged) { chapter, position -> chapter.copy(sourceOrder = position) }
         return MergedChapters(merged, stitched.units { it.id })
+    }
+
+    /** An extra's identity where its number is not a chapter's: what the name counts, and the number. */
+    private data class Extra(val label: String, val number: Float)
+
+    /**
+     * The extras, by chapter id, whose number some source of the group also gives a chapter. That source shows the
+     * two are counted apart; with no such source an extra keeps its plain number, which is how some sources write a
+     * chapter others list plainly ("Extra.68.5" for 68.5).
+     */
+    private fun extrasCountedApart(chaptersBySource: Map<Long, List<Chapter>>): Map<Long, Extra> {
+        val extras = HashMap<Long, Extra>()
+        val countedApart = HashSet<Extra>()
+        for (chapters in chaptersBySource.values) {
+            val (labelled, plain) = chapters.filter { it.isRecognizedNumber }.partition { chapter ->
+                val label = extraLabel(chapter.name, chapter.chapterNumber) ?: return@partition false
+                extras[chapter.id] = Extra(label, chapterNumberKey(chapter.chapterNumber))
+                true
+            }
+            if (labelled.isEmpty()) continue
+            val plainNumbers = plain.mapTo(HashSet()) { chapterNumberKey(it.chapterNumber) }
+            labelled.mapNotNullTo(countedApart) { extras[it.id]?.takeIf { extra -> extra.number in plainNumbers } }
+        }
+        return extras.filterValues { it in countedApart }
     }
 
     /** The stitch's ranking, counting distinct recognized numbers. */

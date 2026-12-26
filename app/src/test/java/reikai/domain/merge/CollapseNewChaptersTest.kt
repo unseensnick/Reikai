@@ -117,7 +117,9 @@ class CollapseNewChaptersTest {
     }
 
     @Test
-    @DisplayName("a details refresh queues one copy per merged chapter and keeps a chapter the stitch has not placed")
+    @DisplayName(
+        "new chapters are fetched as one copy per merged chapter and keeps a chapter the stitch has not placed",
+    )
     fun refreshQueuesOneCopy() {
         val fetched = listOf(1L to Row(10), 2L to Row(20), 2L to Row(11), 2L to Row(99))
 

@@ -22,6 +22,7 @@ import reikai.domain.library.contentType
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.MergedChapterUnitRepository
+import reikai.domain.merge.NewChapterDownloads
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.merge.collapseNewChapters
 import reikai.domain.novel.NovelMergeManager
@@ -45,6 +46,7 @@ class LibraryUpdateRun(
     private val libraryPreferences: LibraryPreferences,
     private val appTaskProgress: AppTaskProgress,
     private val hiddenEntries: LibraryHiddenRepository,
+    private val newChapterDownloads: NewChapterDownloads,
 ) {
     suspend operator fun <E, C> invoke(
         type: StoredType,
@@ -66,7 +68,16 @@ class LibraryUpdateRun(
                 announce = announce,
                 hidden = { hiddenEntries.subscribe(type).first() },
                 countArrivals = libraryPreferences::addNewUpdates,
-                queueDownloads = queueDownloads,
+                queueDownloads = { downloads ->
+                    val chapters = downloads.flatMap { (entry, chapters) -> chapters.map { entry to it } }
+                    // These chapters are never new again, so a failed read queues them all.
+                    val wanted = runCatching {
+                        newChapterDownloads.among(type, chapters, { entryId(it.first) }, { chapterId(it.second) })
+                    }
+                        .onFailure { logcat(LogPriority.ERROR, it) { "Reading held chapters failed" } }
+                        .getOrDefault(chapters)
+                    if (wanted.isNotEmpty()) queueDownloads(wanted.groupBy({ it.first }, { it.second }).toList())
+                },
                 report = { done, total -> appTaskProgress.report(task, done, total) },
                 run = run,
             )
@@ -181,7 +192,7 @@ class UpdateProgressList<E>(private val total: Int, private val show: suspend (L
 
 /**
  * One library update run, for either content type: [run] fills the ledger, the merged stitch is
- * reconciled, and the arrivals are announced, counted and downloaded one copy per merged chapter. A [hidden]
+ * reconciled, and the arrivals are announced and counted one copy per merged chapter. A [hidden]
  * entry's arrivals are not counted on the Updates badge, since Updates leaves them out.
  * A run that ends early has written its chapters already, and they are never new again, so it
  * still counts and queues everything it fetched, uncollapsed.
@@ -201,7 +212,6 @@ suspend fun <E, C> runLibraryUpdate(
 ) {
     val ledger = UpdateRunLedger<E, C>(report)
     var counted: List<Pair<E, List<C>>>? = null
-    var downloads: List<Pair<E, List<C>>> = ledger.downloads
     try {
         afterPass { run(ledger) }
         if (ledger.arrivals.isNotEmpty()) {
@@ -214,19 +224,14 @@ suspend fun <E, C> runLibraryUpdate(
             val announced = ledger.arrivals.mapNotNull { (entry, chapters) ->
                 chapters.filter { chapterId(it) in arrivals.announced }.takeIf { it.isNotEmpty() }?.let { entry to it }
             }
-            // Among the copies the run found eligible, not the announced ones: eligibility is per entry,
-            // so the copy that may be downloaded is often not the one the stitch ranks first.
-            downloads = ledger.downloads
-                .flatMap { (entry, chapters) -> chapters.map { entry to it } }
-                .distinctBy { (_, chapter) -> arrivals.dedupeKey(chapterId(chapter)) }
-                .groupBy({ it.first }, { it.second })
-                .toList()
             counted = announced
             if (announced.isNotEmpty()) announce(announced)
         }
     } finally {
         withContext(NonCancellable) {
-            if (downloads.isNotEmpty()) queueDownloads(downloads)
+            // The copies the run found eligible, not the announced ones: eligibility is per entry, so the copy
+            // that may be downloaded is often not the one the stitch ranks first. NewChapterDownloads dedupes them.
+            if (ledger.downloads.isNotEmpty()) queueDownloads(ledger.downloads)
             val count =
                 visibleArrivalCount(
                     (counted ?: ledger.arrivals).map { entryId(it.first) to it.second.size },

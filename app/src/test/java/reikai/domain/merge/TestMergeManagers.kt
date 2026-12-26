@@ -46,3 +46,11 @@ class TestMergeManagers(memberships: Map<ContentType, Map<Long, Long>>, mergingO
     @IgnorableReturnValue
     fun of(type: ContentType): EntryMergeManager = if (type == ContentType.MANGA) manga else novel
 }
+
+/** A [NewChapterDownloads] that fetches only the chapters [wants] takes, by id; every one by default. */
+fun testNewChapterDownloads(wants: (Long) -> Boolean = { true }): NewChapterDownloads = mockk {
+    coEvery { among<Any>(any(), any(), any(), any()) } answers {
+        val id = arg<(Any) -> Long>(3)
+        secondArg<List<Any>>().filter { wants(id(it)) }
+    }
+}

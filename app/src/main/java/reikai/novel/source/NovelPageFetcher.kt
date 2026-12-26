@@ -19,6 +19,8 @@ import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.download.ChapterSaved
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
+import reikai.domain.merge.NewChapterDownloads
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.interactor.FilterNovelChaptersForDownload
@@ -47,6 +49,7 @@ class NovelPageFetcher(
     private val saver: NovelChapterSaver,
     private val novelDownloadManager: () -> NovelDownloadManager,
     private val filterChaptersForDownload: FilterNovelChaptersForDownload,
+    private val newChapterDownloads: NewChapterDownloads,
     private val savedAsDownload: ChapterSaved,
 ) {
 
@@ -96,7 +99,8 @@ class NovelPageFetcher(
             novelRepo,
         )
         // As a refresh does, so the download-new-chapters setting covers chapters a page brought in too.
-        val toDownload = filterChaptersForDownload.await(novel, synced.newChapters)
+        val eligible = filterChaptersForDownload.await(novel, synced.newChapters)
+        val toDownload = newChapterDownloads.among(StoredType.NOVELS, eligible, { it.novelId }, { it.id })
         if (toDownload.isNotEmpty()) novelDownloadManager().downloadChapters(toDownload)
         chapters.size
     }

@@ -65,6 +65,7 @@ import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.library.StoredType
 import reikai.domain.merge.ReconcileMergedChapters
+import reikai.domain.merge.testNewChapterDownloads
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelChapterSettings
 import reikai.domain.novel.NovelCompletionLatch
@@ -296,6 +297,9 @@ class NovelReaderViewModelHarness private constructor(
 
     /** What a details refresh asks of the new chapters it would download. */
     var filterChaptersForDownload = mockk<FilterNovelChaptersForDownload>(relaxed = true)
+
+    /** Which of those chapters it then queues. */
+    var newChapterDownloads = testNewChapterDownloads()
 
     /** When each source was last reached, as a details model opened after setting it sees it. */
     var sourceContacts = SourceContacts { 0L }
@@ -840,6 +844,7 @@ class NovelReaderViewModelHarness private constructor(
             sourceManager = sourceManager,
             installer = installer,
             filterChaptersForDownload = filterChaptersForDownload,
+            newChapterDownloads = newChapterDownloads,
             novelLibraryAdder = mockk(relaxed = true),
             setNovelReadStatus = setNovelReadStatus(),
             novelPreferences = novelPreferences,

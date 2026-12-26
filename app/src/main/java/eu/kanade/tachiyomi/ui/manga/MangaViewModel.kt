@@ -131,10 +131,10 @@ import reikai.domain.merge.DetailsRemoval
 import reikai.domain.merge.DownloadTargets
 import reikai.domain.merge.GroupChapterFlags
 import reikai.domain.merge.MergeScope
+import reikai.domain.merge.NewChapterDownloads
 import reikai.domain.merge.RemovalPrompt
 import reikai.domain.merge.gapPresent
 import reikai.domain.merge.mergeMemberName
-import reikai.domain.merge.onePerMergedChapter
 import reikai.domain.merge.refreshMergeGroup
 import reikai.domain.merge.toGapNeighbour
 import reikai.domain.recommendation.PrepareRecommendationAssembly
@@ -274,6 +274,7 @@ class MangaViewModel(
     private val removeMangaFromLibrary: RemoveMangaFromLibrary,
     private val combineLocalVolumes: CombineLocalVolumes,
     private val mergedChapterProvider: MergedChapterProvider,
+    private val newChapterDownloads: NewChapterDownloads,
     private val mangaPreferences: MangaPreferences,
     private val relatedMangasLoader: RelatedMangasLoader,
     private val recommendationPreferences: ReikaiRecommendationPreferences,
@@ -1668,15 +1669,12 @@ class MangaViewModel(
         appScope.launch {
             // RK --> a merged group's new chapters are judged against their own member, as novels' are
             val state = successState ?: return@launch
-            // and queued once per merged chapter, as a library update queues them
+            // and queued once per merged chapter, if no other source's copy is held, as a library update does
             val eligible = chapters.groupBy { it.mangaId }.flatMap { (mangaId, owned) ->
                 filterChaptersForDownload.await(ownerOf(mangaId, state), owned)
             }
-            val chaptersToDownload = mergeManager.groupIdOf(mangaId)?.let { groupId ->
-                eligible.onePerMergedChapter(groupId, mergedChapterProvider.stitchOf(mangaId), {
-                    it.mangaId
-                }, { it.id })
-            } ?: eligible
+            val chaptersToDownload =
+                newChapterDownloads.among(StoredType.MANGA, eligible, { it.mangaId }, { it.id })
             // RK <--
 
             if (chaptersToDownload.isNotEmpty()) {

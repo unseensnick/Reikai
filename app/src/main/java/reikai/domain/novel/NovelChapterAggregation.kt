@@ -1,6 +1,7 @@
 package reikai.domain.novel
 
 import reikai.domain.chapter.isRecognizedChapterNumber
+import reikai.domain.merge.ChapterLabel
 import reikai.domain.merge.GroupRanking
 import reikai.domain.merge.MergedChapterOrder
 import reikai.domain.merge.MergedChapters
@@ -53,6 +54,8 @@ object NovelChapterAggregation {
             isTitle = { (it as String).startsWith(TITLE_KEY_PREFIX) },
             boundsBackwardMatch = true,
             boundsForwardMatch = true,
+            numberOf = { ChapterLabel.chapterNumber(it.name) },
+            volumeOf = { ChapterLabel.volume(it.name) },
             keyOf = ::matchKey,
         )
         ranked.forEachIndexed { index, source ->
@@ -73,8 +76,8 @@ object NovelChapterAggregation {
                 }
                 // Unkeyable siblings drop: nothing identifies them and nothing places them. A new
                 // title may be a chapter this source alone has, or one the trunk names by number
-                // only ("685 Chapter 685"), and a number is counted differently per source, so
-                // position decides both: a run matching the one already there is the same chapters.
+                // only ("685 Chapter 685"), so the run it sits in decides: by position when it matches
+                // the run already there, else by the chapter number both names show.
                 if (matchKey(chapter) != null) order.defer(chapter)
             }
         }
@@ -119,7 +122,8 @@ object NovelChapterAggregation {
     // "court s" lost its "s" as a label word. Some sites put a double quote or a replacement character
     // where the apostrophe goes, or zero-width characters inside a word. Removed before the accent
     // fold, which would turn the acute accent sign into a space and a mark.
-    private val elided = Regex("""['`\u00B4\u2018\u2019\u201C\u201D\uFFFD\p{Cf}]""")
+    // "[IMG]" is a plugin's mark on a chapter that is pictures, which read as a title every such chapter shares.
+    private val elided = Regex("""['`\u00B4\u2018\u2019\u201C\u201D\uFFFD\p{Cf}]|\[IMG]""")
 
     // Drops label words anywhere and only the LEADING chapter-number tokens; a number that follows a
     // title word is kept, so "Pleasureful Repeats 2" stays distinct from "Pleasureful Repeats" (else a

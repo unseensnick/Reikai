@@ -251,7 +251,15 @@ class MergedChapterUnitRepositoryImpl(
                         it.sourceOrder,
                     )
                 } else {
-                    queries.insert(it.chapterId, groupId, unit, copyOrder, it.chapterNumber, it.sourceOrder)
+                    queries.insert(
+                        it.chapterId,
+                        groupId,
+                        unit,
+                        copyOrder,
+                        it.chapterName,
+                        it.chapterNumber,
+                        it.sourceOrder,
+                    )
                 }
             }
             when {

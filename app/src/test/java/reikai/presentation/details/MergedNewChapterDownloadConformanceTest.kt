@@ -6,6 +6,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.domain.manga.model.downloadedFilter
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.ui.manga.MangaViewModel
+import eu.kanade.tachiyomi.ui.manga.detailsDownloadManager
 import eu.kanade.tachiyomi.ui.manga.mangaDetailsModel
 import eu.kanade.tachiyomi.ui.manga.seedManga
 import exh.debug.DebugToggles
@@ -33,6 +34,8 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.download.SourceContacts
 import reikai.domain.library.ContentType
+import reikai.domain.merge.NewChapterDownloads
+import reikai.domain.merge.testNewChapterDownloads
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.source.SourceKey
@@ -51,6 +54,7 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Which entry a merged series' pull-to-refresh judges each new chapter against for Download new chapters,
@@ -98,6 +102,26 @@ class MergedNewChapterDownloadConformanceTest {
         sources.map { contacts.waitBefore(it, floorMs = 1_000L) } shouldBe listOf(1_000L, 1_000L)
     }
 
+    @ParameterizedTest
+    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a refresh queues only the new chapters no other source holds`(type: ContentType) = runTest {
+        val asked = CopyOnWriteArrayList<Int>()
+        val downloads = mockk<NewChapterDownloads> {
+            coEvery { among<Any>(any(), any(), any(), any()) } answers {
+                asked += secondArg<List<Any>>().size
+                secondArg<List<Any>>().take(1)
+            }
+        }
+        val queued = CopyOnWriteArrayList<Any>()
+
+        when (type) {
+            ContentType.MANGA -> mangaJudged(downloads = downloads, queued = queued)
+            else -> novelJudged(downloads = downloads, queued = queued)
+        }
+
+        (asked.sum() to queued.size) shouldBe (2 to asked.size)
+    }
+
     private enum class Member { ANCHOR, SIBLING }
 
     /** Entry the filter was asked about, to the entries owning the chapters it was handed, once all has run. */
@@ -108,6 +132,8 @@ class MergedNewChapterDownloadConformanceTest {
 
     private suspend fun TestScope.mangaJudged(
         contacts: SourceContacts = SourceContacts { 0L },
+        downloads: NewChapterDownloads = testNewChapterDownloads(),
+        queued: MutableList<Any> = mutableListOf(),
     ): Map<Member, Set<Member>> {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         Database.Schema.create(driver).await()
@@ -135,7 +161,7 @@ class MergedNewChapterDownloadConformanceTest {
         val filter = mockk<FilterChaptersForDownload> {
             coEvery { await(any(), any()) } answers {
                 calls[firstArg<Manga>().id] = secondArg<List<Chapter>>().mapTo(HashSet()) { it.mangaId }
-                emptyList()
+                secondArg()
             }
         }
         val store = ViewModelStore()
@@ -148,6 +174,12 @@ class MergedNewChapterDownloadConformanceTest {
             filterChaptersForDownload = filter,
             updateMangaFromRemote = update,
             sourceContacts = contacts,
+            newChapterDownloads = downloads,
+            downloadManager = detailsDownloadManager().also {
+                coEvery { it.downloadChapters(any(), any(), any()) } answers {
+                    val _ = queued.addAll(secondArg<List<Chapter>>())
+                }
+            },
         ).also { store.put("manga", it) }
         try {
             withTimeout(30_000) {
@@ -166,9 +198,12 @@ class MergedNewChapterDownloadConformanceTest {
 
     private suspend fun TestScope.novelJudged(
         contacts: SourceContacts = SourceContacts { 0L },
+        downloads: NewChapterDownloads = testNewChapterDownloads(),
+        queued: MutableList<Any> = mutableListOf(),
     ): Map<Member, Set<Member>> =
         NovelReaderViewModelHarness.create(testScheduler).use { harness ->
             harness.sourceContacts = contacts
+            harness.newChapterDownloads = downloads
             val alpha = harness.source("alpha")
             val beta = harness.source("beta")
             val anchor = harness.novel(alpha)
@@ -182,7 +217,7 @@ class MergedNewChapterDownloadConformanceTest {
             harness.filterChaptersForDownload = mockk {
                 coEvery { await(any(), any()) } answers {
                     calls[firstArg<Novel>().id] = secondArg<List<NovelChapter>>().mapTo(HashSet()) { it.novelId }
-                    emptyList()
+                    secondArg()
                 }
             }
             val model = harness.openDetails(anchor)
@@ -191,7 +226,9 @@ class MergedNewChapterDownloadConformanceTest {
                     .first { it.mergeSources.size == 2 && it.sourceName == "alpha" }
             }
             model.refresh()
-            judgedOnce(calls) { if (it == anchor) Member.ANCHOR else Member.SIBLING }
+            judgedOnce(calls) { if (it == anchor) Member.ANCHOR else Member.SIBLING }.also {
+                val _ = queued.addAll(harness.queued)
+            }
         }
 
     /** [novelId]'s stored first chapter plus one new one, as [sourceId] lists it. */

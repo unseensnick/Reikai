@@ -3,6 +3,7 @@ package reikai.domain.manga
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import reikai.domain.merge.MergedChapters
 import tachiyomi.domain.chapter.model.Chapter
 
 class ChapterAggregationTest {
@@ -228,6 +229,64 @@ class ChapterAggregationTest {
 
         unified.map { it.chapterNumber } shouldBe listOf(1.0, 2.0, 3.0)
         unified.map { it.sourceOrder } shouldBe listOf(0L, 1L, 2L)
+    }
+
+    private fun named(mangaId: Long, number: Double, name: String) = chapter(mangaId, number).copy(name = name)
+
+    private fun merged(vararg sources: List<Chapter>) = ChapterAggregation.merge(
+        sources.associateBy { it.first().mangaId },
+        memberRanking = sources.map { it.first().mangaId },
+    )
+
+    /** The names that share each row, in list order. */
+    private fun MergedChapters<Chapter>.rows(vararg sources: List<Chapter>): List<List<String>> {
+        val names = sources.flatMap { it }.associate { it.id to it.name }
+        return units.groupBy { it.unit }.toSortedMap().values
+            .map { copies -> copies.sortedBy { it.copyOrder }.map { names.getValue(it.chapterId) } }
+    }
+
+    @Test
+    fun `a side story counted beside the chapters has its own row`() {
+        val trunk = listOf(chapter(1L, 1.0), chapter(1L, 2.0))
+        val other = listOf(chapter(2L, 1.0), chapter(2L, 2.0), named(2L, 1.0, "Side Story 1"))
+
+        merged(trunk, other).chapters.map { it.name } shouldBe listOf("Chapter 1.0", "Chapter 2.0", "Side Story 1")
+    }
+
+    @Test
+    fun `the same side story in two sources is one row`() {
+        val first = listOf(chapter(1L, 1.0), named(1L, 1.0, "Side Story 1"))
+        val second = listOf(chapter(2L, 1.0), named(2L, 1.0, "[Side Story] Episode 1"))
+
+        merged(first, second).rows(first, second) shouldBe
+            listOf(listOf("Chapter 1.0", "Chapter 1.0"), listOf("Side Story 1", "[Side Story] Episode 1"))
+    }
+
+    /** One source proves the count is separate, so another listing only the side story is not chapter 1. */
+    @Test
+    fun `a source listing only the side story does not take the chapter's row`() {
+        val first = listOf(chapter(1L, 1.0), named(1L, 1.0, "Side Story 1"))
+        val second = listOf(named(2L, 1.0, "Side Story 1"), chapter(2L, 2.0))
+
+        merged(first, second).chapters.map { it.name } shouldBe listOf("Chapter 1.0", "Side Story 1", "Chapter 2.0")
+    }
+
+    /** Some sources label a chapter others list plainly, so the label alone tells nothing apart. */
+    @Test
+    fun `an extra no source counts beside a chapter keeps its plain number`() {
+        val trunk = listOf(chapter(1L, 68.0), chapter(1L, 68.5))
+        val other = listOf(chapter(2L, 68.0), named(2L, 68.5, "Extra.68.5"))
+
+        merged(trunk, other).rows(trunk, other) shouldBe
+            listOf(listOf("Chapter 68.0", "Chapter 68.0"), listOf("Chapter 68.5", "Extra.68.5"))
+    }
+
+    @Test
+    fun `a chapter whose title mentions a side story is still that chapter`() {
+        val trunk = listOf(chapter(1L, 69.0), chapter(1L, 70.0))
+        val other = listOf(chapter(2L, 70.0), named(2L, 70.0, "Ch.70 - Side Story 1"))
+
+        merged(trunk, other).chapters.size shouldBe 2
     }
 
     /** The library counts from SQL, where a source's float 1.1 and a parsed 1.1 are two REAL values. */

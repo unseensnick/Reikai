@@ -31,7 +31,9 @@ import reikai.domain.manga.MangaPreferences
 import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.manga.RemoveMangaFromLibrary
 import reikai.domain.merge.ChapterUnit
+import reikai.domain.merge.NewChapterDownloads
 import reikai.domain.merge.renderStoredStitch
+import reikai.domain.merge.testNewChapterDownloads
 import reikai.domain.recommendation.PrepareRecommendationAssembly
 import reikai.domain.recommendation.ReikaiRecommendationPreferences
 import reikai.domain.recommendation.RelatedLibraryKeys
@@ -78,14 +80,13 @@ internal fun mangaDetailsModel(
     sourceContacts: SourceContacts = SourceContacts { 0L },
     localSeriesRelink: LocalSeriesRelink = mockk(),
     customInfo: Map<Long, CustomMangaInfo> = emptyMap(),
+    newChapterDownloads: NewChapterDownloads = testNewChapterDownloads(),
     beforeModel: () -> Unit = ::restubDefaultDispatcher,
 ): MangaViewModel {
     // Built ahead of the hook: recording a coEvery reads Dispatchers.Default, which undoes a static stub of it
     val mergeManager = mockk<MangaMergeManager> {
         coEvery { computeRelatedIds(any()) } returns group
         every { relatedIdsChanges() } returns flowOf(Unit)
-        // Any id: only a details refresh reads it, to queue one copy per merged chapter of the stitch
-        coEvery { groupIdOf(any()) } returns 1L.takeIf { group.size > 1 }
     }
     val mergedChapterProvider = mockk<MergedChapterProvider> {
         coEvery { stitchOf(any()) } returns stitch
@@ -137,6 +138,7 @@ internal fun mangaDetailsModel(
         removeMangaFromLibrary = removeMangaFromLibrary,
         combineLocalVolumes = mockk(relaxed = true),
         mergedChapterProvider = mergedChapterProvider,
+        newChapterDownloads = newChapterDownloads,
         mangaPreferences = MangaPreferences(prefs),
         relatedMangasLoader = mockk(relaxed = true),
         recommendationPreferences = ReikaiRecommendationPreferences(prefs),
