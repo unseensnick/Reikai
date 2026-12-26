@@ -15,6 +15,9 @@ object TargetScripts {
         return scriptsOf(text).keys.any { it != UnicodeScript.LATIN && it !in written }
     }
 
+    /** Whether [text] holds a letter of a script [language] is written in. */
+    fun isWrittenIn(text: String, language: String) = scriptsOf(text).keys.any { it in writtenIn(language) }
+
     // Letters every script shares, the long vowel mark `ー` among them, say nothing of the language: a line of them
     // alone is right left as it was
     fun scriptsOf(text: String): Map<UnicodeScript, Int> = text.codePoints()

@@ -3,13 +3,18 @@ package reikai.translate
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.util.lang.Hash
+import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPreferences
+import reikai.translate.ChapterTranslationService.Companion.engineLanguage
+import reikai.translate.ChapterTranslationService.Companion.sameLanguage
 import reikai.translate.engine.TranslationResult
 
 /**
  * A chapter's name translated in a request of its own, as a manga chapter's always is and a novel chapter's with
  * Translate chapter names separately on. With that on, no names are asked for, since with them some models keep a
  * title that is also the chapter's heading as it was, and the name is keyed apart, so one kept so is asked again.
+ * What a name is asked under, and which names are asked for at all, is the same for a chapter list ([ChapterListNames]).
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -19,6 +24,7 @@ class ChapterNameTranslation(
     private val seriesSettings: SeriesTranslationSettings,
     private val translator: ChapterTranslator,
     private val storage: TranslationStorage,
+    private val language: ChapterLanguage,
 ) {
     val isOn: Boolean get() = preferences.translateChapterNames().get()
 
@@ -29,37 +35,98 @@ class ChapterNameTranslation(
         to: String,
         caller: TranslationCaller,
     ): String? {
-        val global = planning.global()
-        val selected = global.engine ?: return null
+        val engine = planning.global().engine?.engine ?: return null
         val name = chapter.nameLine
-        if (!global.isOn || name.isBlank() || ChapterTranslationService.sameLanguage(from, to)) return null
-        if (TranslationPlanning.notReady(selected.engine, from, to) != null) return null
-        // A folder whose old epochs cannot be read may hold the name under them, so it is not paid for now
-        val matched =
-            seriesSettings.matched(chapter.owner, storage::planStamp) as? SeriesTranslationSettings.Matched.Read
-                ?: return null
-        val own = matched.settings
-        val prompt = TranslationPlanning.prompt(global, own?.promptId)
-        val spec = planning.spec(
-            global, selected, chapter,
-            listOf(
-                name,
-            ),
-            from, to, own, prompt, false,
-            legacy = matched.legacy,
-        ).stamped(matched.stamp)
-            .let { if (isOn) apart(it) else it }
+        if (name.isBlank() || sameLanguage(from, to)) return null
+        if (TranslationPlanning.notReady(engine, from, to) != null) return null
+        val spec = specs(listOf(chapter), from, to)?.single() ?: return null
         val tap = (caller.consent as? Consent.Agreed)?.tap
         // A reader runs a chapter many times under one tap, and a name no engine answered is stored nowhere
         val asked = "${storage.session().placeOf(chapter)}|${spec.jobKey}"
         // One with nothing to translate is asked of no engine, but one kept before still reads as it was answered
-        val settled = nothingToTranslate(name, to) || (tap != null && asked in tap.unanswered)
+        val settled = toTranslate(listOf(spec)).isEmpty() || (tap != null && asked in tap.unanswered)
         val result = translator.translate(spec, if (settled) caller.with(Consent.KeptOnly) else caller)
         if (result is ChapterTranslationResult.Original && (result.wasAsked || name in result.translations)) {
             tap?.unanswered?.add(asked)
         }
         return shown(name, result.translations[name])
     }
+
+    /**
+     * What each of [chapters], all of one series, asks its name under; null while translation is off, or while the
+     * folder's old epochs, which a name may be kept under, cannot be read.
+     */
+    suspend fun specs(chapters: List<TranslatedChapter>, from: String, to: String): List<ChapterJobSpec>? {
+        val first = chapters.firstOrNull() ?: return emptyList()
+        val global = planning.global()
+        if (!global.isOn) return null
+        val matched = seriesSettings.matched(first.owner, storage::planStamp) as? SeriesTranslationSettings.Matched.Read
+            ?: return null
+        val own = matched.settings
+        val prompt = TranslationPlanning.prompt(global, own?.promptId)
+        // The glossary read once for all of them; what is a chapter's own is where its answers were keyed
+        val spec = planning.spec(
+            global, global.readsAs, first, listOf(first.nameLine),
+            from, to, own, prompt, false,
+            legacy = matched.legacy,
+        ).stamped(matched.stamp)
+        return chapters.map { chapter -> spec.of(chapter, matched.legacy).let { if (isOn) apart(it) else it } }
+    }
+
+    private fun ChapterJobSpec.of(chapter: TranslatedChapter, legacy: SeriesEpochs): ChapterJobSpec = copy(
+        chapter = chapter,
+        units = listOf(chapter.nameLine),
+        isName = true,
+        legacyEpoch = SeriesTranslationSettings.legacyEpochOf(legacy, chapter.chapterUrl),
+        keyedAs = legacy.keyedAs[chapter.chapterUrl],
+        backup = backup?.of(chapter, legacy),
+    )
+
+    /**
+     * Those of [specs] whose name an engine is to be asked for: all but one already in the reading language, by its
+     * script and by what its words are identified as. One with a letter of its source's own script is taken for the
+     * source's, as identifying a name costs about 6 ms on a low-end phone; so each wording is identified once, whatever
+     * its numbers.
+     */
+    suspend fun toTranslate(specs: List<ChapterJobSpec>): List<ChapterJobSpec> {
+        val read = mutableMapOf<String, Boolean>()
+        return specs.filter { spec ->
+            val name = spec.chapter.nameLine
+            !nothingToTranslate(name, spec.to) && !read.getOrPut(name.filterNot(Char::isDigit)) { isRead(name, spec) }
+        }
+    }
+
+    private suspend fun isRead(name: String, spec: ChapterJobSpec) = !TargetScripts.foreignTo(name, spec.to) &&
+        !TargetScripts.isWrittenIn(name, spec.from) &&
+        language.identify(name)?.let(::engineLanguage)?.let { sameLanguage(it, spec.to) } == true
+
+    /** What is kept of a name outside the names files. */
+    sealed interface Kept {
+        data class Held(val answer: String) : Kept
+
+        data object None : Kept
+
+        /** Its chapter's file cannot be read. */
+        data object Unknown : Kept
+    }
+
+    /**
+     * What [spec]'s chapter keeps of its name wherever it was kept before: its own file and the cache, asked for with
+     * Translate chapter names separately as it is now or as it is not.
+     */
+    suspend fun keptApart(spec: ChapterJobSpec): Kept {
+        val name = spec.chapter.nameLine
+        storage.session().read(spec.chapter, spec.to) ?: return Kept.Unknown
+        listOf(spec, otherWay(spec)).forEach { way ->
+            val answer = translator.translate(way, TranslationCaller(Consent.KeptOnly) { false }).translations[name]
+            if (answer != null && (answer != name || way === spec)) return Kept.Held(answer)
+        }
+        return Kept.None
+    }
+
+    // Its old keys held the setting too, so those are looked up the one way
+    private fun otherWay(spec: ChapterJobSpec): ChapterJobSpec =
+        spec.copy(alone = !spec.alone, legacyEpoch = null, backup = spec.backup?.let(::otherWay))
 
     // Asked, and by the backup too where there is one: a run stopped or not agreed to, or a folder that cannot be read,
     // may have sent nothing. One answered but kept nowhere, as the phone is full, was asked too
@@ -81,13 +148,22 @@ class ChapterNameTranslation(
         // In the old keys' epoch, which keyed a name answered alone apart from one answered beside its text
         private const val NAME_EPOCH = ":name"
 
+        /**
+         * What a [name] is asked, whoever asks it of whatever engine ([NameAnswer.asked]): its text and the user's own
+         * [terms] in it, which have to reach its answer. A learned one is left out, as it is of the keys.
+         */
+        fun askedOf(name: String, terms: List<GlossaryTerm>): String {
+            val own = GlossarySwap.listed(listOf(name), terms.filter { it.isUsers }).sortedBy { it.first }
+            return Hash.sha256(name + own.joinToString("") { (source, target) -> "\u0000$source\u0001$target" })
+        }
+
         /** [answer] to a chapter's [name] as it is shown, null where it translates nothing: blank, or the name again. */
         fun shown(name: String, answer: String?): String? = answer?.takeIf { it.isNotBlank() && it != name }
 
         /** Whether [name] is left as it is in [to]: no letters to translate, or into English no more than its own label. */
         fun nothingToTranslate(name: String, to: String): Boolean =
             name.codePoints().noneMatch(Character::isLetter) ||
-                (ChapterTranslationService.sameLanguage(to, "en") && ENGLISH_LABEL.matches(name))
+                (sameLanguage(to, "en") && ENGLISH_LABEL.matches(name))
 
         private const val LABEL = """(?:chapter|ch|volume|vol|episode|ep|part)\.?\s*\d+(?:\.\d+)?"""
         private val ENGLISH_LABEL = Regex("$LABEL(?:,?\\s*$LABEL)*", RegexOption.IGNORE_CASE)

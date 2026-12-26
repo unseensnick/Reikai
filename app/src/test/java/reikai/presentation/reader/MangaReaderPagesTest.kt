@@ -409,6 +409,7 @@ class MangaReaderPagesTest {
             SeriesTranslationSettings(FakeEntryTranslationSettings(), FakeEpochFiles(), PassThroughTransactions),
             translatorOfUnits,
             storage,
+            { null },
         )
         runs = TranslationRun(this, translatorOfUnits, storage, names)
         val asked = AskedChapters(StoredType.MANGA, queued, { pickedPayees }, storage.taps)

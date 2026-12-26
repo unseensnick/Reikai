@@ -145,6 +145,16 @@ class ChapterTranslationServiceTest {
         override suspend fun read(chapter: TranslatedChapter, to: String) =
             if (reads) written.fold(emptyMap(), Map<String, String>::plus) else emptyMap()
         val written = mutableListOf<Map<String, String>>()
+        private var names = KeptNames()
+        override suspend fun readNames(chapters: List<TranslatedChapter>, to: String, afresh: Boolean) =
+            if (reads) names else KeptNames()
+        override suspend fun writeNames(
+            names: Map<TranslatedChapter, Collection<NameAnswer>>,
+            to: String,
+        ): Boolean {
+            this.names += names.values.flatten()
+            return true
+        }
         private val filed = mutableMapOf<Long, Set<String>>()
 
         // A folder gone since (the storage location changed, or deleted in a file manager): it reads as empty, keeps
@@ -264,6 +274,7 @@ class ChapterTranslationServiceTest {
             SeriesTranslationSettings(settings, epochs, PassThroughTransactions),
             translator,
             storage,
+            { null },
         )
         val novels = mockk<NovelRepository> {
             coEvery { getById(any()) } answers { novel.takeIf { it.id == firstArg<Long>() } }
