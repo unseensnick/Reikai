@@ -294,4 +294,12 @@ class ChapterAggregationTest {
     fun `a float and a double of one chapter number count once`() {
         ChapterAggregation.distinctChapterNumberCount(listOf(1.1f.toDouble(), 1.1, 2.0)) shouldBe 2
     }
+
+    /** Real sources list one scanlator's whole run after another's, so a repeat starts the walk over there. */
+    @Test
+    fun `a chapter only a second scanlator's run has lands between its neighbours`() {
+        val trunk = listOf(4.0, 3.0, 1.0, 4.0, 3.0, 2.0, 1.0).map { chapter(1L, it) }
+
+        merged(trunk, listOf(chapter(2L, 4.0))).chapters.map { it.chapterNumber } shouldBe listOf(4.0, 3.0, 2.0, 1.0)
+    }
 }

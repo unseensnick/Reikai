@@ -569,6 +569,21 @@ AND (
     OR EXISTS (SELECT 1 FROM mergedCountedUnitView V WHERE V.chapterId = U2.chapter_id)
 );
 
+-- Which of the given chapters are read as merged chapters: a counted copy of theirs is, their own included.
+readAsMerged:
+SELECT U.chapter_id FROM merged_chapter_unit U
+WHERE U.chapter_id IN :chapterIds
+AND EXISTS (
+    SELECT 1 FROM mergedCountedUnitView V WHERE V.groupId = U.group_id AND V.unit = U.unit AND V.read = 1
+);
+
+readAsMergedNovel:
+SELECT U.chapter_id FROM merged_novel_chapter_unit U
+WHERE U.chapter_id IN :chapterIds
+AND EXISTS (
+    SELECT 1 FROM mergedNovelCountedUnitView V WHERE V.groupId = U.group_id AND V.unit = U.unit AND V.read = 1
+);
+
 -- Novel twin.
 copiesOfNovelChapters:
 SELECT U1.chapter_id AS namedId, U2.chapter_id AS copyId, U2.unit AS unit, U2.copy_order AS copyOrder,

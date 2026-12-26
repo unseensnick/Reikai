@@ -80,7 +80,8 @@ class NovelPageFetcher(
         val fetch = sourceManager.get(novel.source)?.pageFetch ?: return@attempt null
         val chapters = fetch.chapters(novel.url, url, html)
         if (chapters.isEmpty()) return@attempt 0
-        // A whole-novel sync, as a refresh is: a re-titled chapter's download follows it, and the next check is worked out again.
+        // As a refresh does, a re-titled chapter's download follows it and the next check is worked out again. Unlike
+        // one, it removes nothing: a site may spread its list over several pages, and this is one of them.
         val synced = syncChaptersWithNovelSource(
             chapters,
             novel,
@@ -89,6 +90,7 @@ class NovelPageFetcher(
             libraryPreferences,
             syncRules,
             novelDownloadManager = novelDownloadManager(),
+            keepUnlisted = true,
         )
         predictNovelFetchInterval(
             novel,

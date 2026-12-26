@@ -29,7 +29,8 @@ fun <T> stampedReadingOrder(merged: List<T>, restamp: (T, Long) -> T): List<T> =
  *   repeats that title further down its list, nearer to the match. Needs [startSource]'s chapters.
  * @property numberOf the chapter number a chapter's own name shows, or null. It pairs a run that does
  *   not correspond by position, for as long as nothing says the two sources count differently.
- * @property volumeOf the volume a chapter's own name shows, or null. Two different ones never pair.
+ * @property volumeOf the volume a chapter's own name shows, or null. Two different ones never pair, by
+ *   identity or in a run.
  */
 class MergedChapterOrder<T>(
     private val isTitle: (key: Any) -> Boolean = { false },
@@ -43,14 +44,15 @@ class MergedChapterOrder<T>(
     /** A chapter with the identity it was placed under. Held rather than recomputed: [keyOf]
      *  normalizes a chapter title, and the search below would otherwise redo that for every placed
      *  chapter on every lookup, which is quadratic in the group's size. [number] is null when the
-     *  source that placed it counts differently from the sources before it, [extra] and [byPosition]
-     *  are that source's [extras] and [numbersByPosition]. */
+     *  source that placed it counts differently from the sources before it, [extra], [byPosition] and
+     *  [ownCount] are that source's [extras], [numbersByPosition] and [countedInVolume]. */
     private class Placed<T>(
         val key: Any?,
         val item: T,
         val number: Double?,
         val extra: Boolean,
         val byPosition: Boolean,
+        val ownCount: Boolean,
     ) {
         /** The title of a chapter folded into this untitled one by its number, so a later source's copy
          *  finds it by that title rather than by a number that source may count differently. */
@@ -99,6 +101,10 @@ class MergedChapterOrder<T>(
     /** This source's chapters that take a place in its list but no whole number of their own. */
     private val extras: MutableSet<T> = Collections.newSetFromMap(IdentityHashMap())
 
+    /** This source's chapters past volume 1, where it starts counting again in each volume: one of them is a
+     *  chapter 1, or shows a number another volume, or a chapter showing none, has too. */
+    private val countedInVolume: MutableSet<T> = Collections.newSetFromMap(IdentityHashMap())
+
     /** Whether the walk has passed an extra chapter in the order, or in this source's own list, since
      *  a shared title last showed the two agreeing. */
     private var passedPlacedExtra = false
@@ -144,6 +150,15 @@ class MergedChapterOrder<T>(
             val number = numbers[index]
             if (number == null || number < 1 || number % 1 != 0.0 || !seen.add(number)) extras += chapter
         }
+        countedInVolume.clear()
+        val volumes = chapters.map(volumeOf)
+        val shownIn = chapters.indices.groupBy({ numbers[it] }, { volumes[it] })
+        val laterVolumes = chapters.indices.filter { (volumes[it] ?: 1.0) > 1 }
+        val startsOver = laterVolumes.any { index ->
+            val number = numbers[index] ?: return@any false
+            number <= 1 || shownIn.getValue(number).any { it != volumes[index] }
+        }
+        if (startsOver) laterVolumes.mapTo(countedInVolume) { chapters[it] }
     }
 
     /**
@@ -156,9 +171,12 @@ class MergedChapterOrder<T>(
     fun positionOf(item: T): Int {
         val key = identityOf(item) ?: return -1
         if (key !in placedKeys) return -1
-        val ahead = (cursor + 1 until order.size).firstOrNull { order[it].isNamed(key) }
+        val ahead = (cursor + 1 until order.size).firstOrNull {
+            order[it].isNamed(key) && mayName(key, item, order[it])
+        }
         if (ahead != null && !laterNamesakeTakes(item, ahead)) return ahead
-        val behind = (cursor downTo 0).firstOrNull { order[it].isNamed(key) } ?: return -1
+        val behind =
+            (cursor downTo 0).firstOrNull { order[it].isNamed(key) && mayName(key, item, order[it]) } ?: return -1
         return if (boundsBackwardMatch && titled(key) && order[behind] in supplied) -1 else behind
     }
 
@@ -184,9 +202,9 @@ class MergedChapterOrder<T>(
      * the chapters showing the same number pair ([placeDeferred]).
      */
     fun followTo(index: Int, item: T) {
+        val match = order[index]
         // A match inside this source's own head run is a repeated identity of its own, no anchor.
         if (index >= placedBySource) anchored = true
-        val match = order[index]
         val number = numberOf(item)
         val offset = offsetOf(number, match.number)?.takeIf { it % 1 == 0.0 }
         val apartBefore = countsApart
@@ -239,7 +257,14 @@ class MergedChapterOrder<T>(
     private fun placeAt(index: Int, item: T) {
         placedBySource += 1
         val key = identityOf(item)
-        val placed = Placed(key, item, numberOf(item).takeUnless { countsApart }, item in extras, numbersByPosition)
+        val placed = Placed(
+            key,
+            item,
+            numberOf(item).takeUnless { countsApart },
+            item in extras,
+            numbersByPosition,
+            item in countedInVolume,
+        )
         order.add(index, placed)
         supplied += placed
         if (key != null) placedKeys.add(key)
@@ -264,9 +289,22 @@ class MergedChapterOrder<T>(
     /** Whether nothing in the two names says they are different chapters: two titles, or two volumes. */
     private fun mayPair(held: T, row: Placed<T>): Boolean {
         if (titled(keyOf(held)) && (titled(row.key) || row.foldedTitle != null)) return false
-        val volume = volumeOf(held) ?: return true
+        return sameVolume(held, row)
+    }
+
+    /** Whether the volumes the two names show, if both do, are one. */
+    private fun sameVolume(item: T, row: Placed<T>): Boolean {
+        val volume = volumeOf(item) ?: return true
         return (volumeOf(row.item) ?: volume) == volume
     }
+
+    private fun mayName(key: Any, item: T, row: Placed<T>): Boolean =
+        sameVolume(item, row) && (titled(key) || sameCount(item, row))
+
+    /** Whether one number can mean one chapter in both names. "Vol. 2 Chapter 5" of a source that starts over in
+     *  each volume is not the "Chapter 5" of one that shows no volume, and may be its chapter 40. */
+    private fun sameCount(item: T, row: Placed<T>): Boolean =
+        !((item in countedInVolume && volumeOf(row.item) == null) || (row.ownCount && volumeOf(item) == null))
 
     private fun offsetOf(number: Double?, placed: Double?): Double? =
         if (number == null || placed == null) null else number - placed
@@ -353,7 +391,7 @@ class MergedChapterOrder<T>(
             val held = deferred[at]
             val onlyPlaces = (numbersByPosition && row > extraRow) || (rows[row].byPosition && at > extraHeld)
             if (onlyPlaces && !proven) continue
-            if (rows[row] in supplied || !mayPair(held, rows[row])) continue
+            if (rows[row] in supplied || !mayPair(held, rows[row]) || !sameCount(held, rows[row])) continue
             pairs[held] = row
         }
         return pairs

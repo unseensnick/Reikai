@@ -38,6 +38,7 @@ class MergedUnitSetConformanceTest {
         val entriesWithUnread: Set<Long>,
         val downloadOwners: Set<Long>,
         val copiesOfChapter10: Set<Long>,
+        val readAsMerged: Set<Long> = emptySet(),
     )
 
     @BeforeEach
@@ -75,6 +76,14 @@ class MergedUnitSetConformanceTest {
         driver.execute(null, "INSERT INTO excluded_scanlator(manga_id, scanlator) VALUES (2, 'hidden')", 0).await()
 
         answers(type, group) shouldBe Answers(1, setOf(1L, 2L), setOf(1L), setOf(10L))
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = ["MANGA", "NOVELS"])
+    fun `a chapter read on another library source is read by every reader`(type: ContentType) = runTest {
+        val group = stitchedGroup(type, otherCopy = 20L, otherOwner = 2L)
+
+        answers(type, group) shouldBe Answers(0, emptySet(), setOf(1L, 2L), setOf(10L, 20L), setOf(10L))
     }
 
     // The download read picks one of two queries by cost, so both must leave out the same copies, each
@@ -125,6 +134,7 @@ class MergedUnitSetConformanceTest {
             },
             copiesOfChapter10 = units.getCopiesAsFlow(type, listOf(10L)).first()[10L].orEmpty()
                 .mapTo(HashSet()) { it.copy.chapterId },
+            readAsMerged = units.getReadAsMerged(type, listOf(10L)),
         )
     }
 

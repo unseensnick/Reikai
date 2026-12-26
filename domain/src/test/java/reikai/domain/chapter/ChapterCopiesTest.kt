@@ -64,6 +64,17 @@ class ChapterCopiesTest {
         chapters.chapterCopySets({ it.number }, { it.name }, { it.origin }, { 1L }, { null }).size shouldBe 1
     }
 
+    /** "Chapter 5" could be either part, so it must not make copies of two parts that are not. */
+    @Test
+    fun `a chapter showing no part does not join two parts into one set`() {
+        val chapters =
+            listOf(Ch(1, "Chapter 5", null, 5.0), Ch(2, "Chapter 5 (1)", null, 5.0), Ch(3, "Chapter 5 (2)", null, 5.0))
+
+        val sets = chapters.duplicateCopies({ it.number }, { it.name }, { it.origin }, { 1L }, { it.id }, { null })
+
+        sets[2L].orEmpty().contains(3L) shouldBe false
+    }
+
     @Test
     fun `each copy reports its set, and a chapter with none is absent`() {
         val chapters = listOf(Ch(1, "Chapter 1", "A", 1.0), Ch(2, "Chapter 1", "B", 1.0), Ch(3, "Chapter 2", "A", 2.0))

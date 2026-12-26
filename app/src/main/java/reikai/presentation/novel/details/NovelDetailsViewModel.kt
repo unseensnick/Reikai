@@ -1082,24 +1082,29 @@ class NovelDetailsViewModel(
                 // Only the anchor's own list has pages; the unified view has none.
                 val viewedPage = loaded.pages.getOrNull(loaded.pageIndex)?.toLongOrNull()
                     ?.takeIf { loaded.selectedSourceNovelId == null || loaded.selectedSourceNovelId == loaded.novel.id }
-                val firstError = refreshMergeGroup(
-                    anchor = {
-                        runCatchingCancellable {
-                            // A plugin that threw while loading is loaded again, as a reader Retry does.
-                            val src = resolvedSource
-                                ?: RunSources(installer, sourceManager).get(loaded.novel.source)
-                                    ?.also { anchorSource.value = SourceLookup.Resolved(it) }
-                                ?: throw installer.failures.value.unreachable(loaded.novel.source, context)
-                            refreshNovel(src, loaded.novel, toDownload, viewedPage)
-                        }
-                    },
-                    siblings = mergeGroup.relatedIds
-                        .filter { it != loaded.novel.id }
-                        .mapNotNull { novelRepo.getById(it) },
-                    sourceOf = { siblingSources.value[it.id] },
-                    refresh = { novel, src -> runCatchingCancellable { refreshNovel(src, novel, toDownload) } },
-                )
-                queueNewChapters(toDownload)
+                val firstError = try {
+                    refreshMergeGroup(
+                        anchor = {
+                            runCatchingCancellable {
+                                // A plugin that threw while loading is loaded again, as a reader Retry does.
+                                val src = resolvedSource
+                                    ?: RunSources(installer, sourceManager).get(loaded.novel.source)
+                                        ?.also { anchorSource.value = SourceLookup.Resolved(it) }
+                                    ?: throw installer.failures.value.unreachable(loaded.novel.source, context)
+                                refreshNovel(src, loaded.novel, toDownload, viewedPage)
+                            }
+                        },
+                        siblings = mergeGroup.relatedIds
+                            .filter { it != loaded.novel.id }
+                            .mapNotNull { novelRepo.getById(it) },
+                        sourceOf = { siblingSources.value[it.id] },
+                        refresh = { novel, src -> runCatchingCancellable { refreshNovel(src, novel, toDownload) } },
+                    )
+                } finally {
+                    // Also when the page closes while a slow source loads: what the others stored is never new again.
+                    val stored = toDownload.toList()
+                    appScope.launchIO { queueNewChapters(stored) }
+                }
                 firstError?.let { e ->
                     // A local series whose folder is gone may have been renamed outside the app, so the folders
                     // holding its files are offered in place of the failure, as the manga details do; a failure

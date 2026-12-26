@@ -782,4 +782,146 @@ class NovelChapterAggregationTest {
         listed(listOf("Alpha", "Bravo", "Charlie"), places, listOf("Interlude", "Chapter 2: Charlie", "Chapter 5"))
             .size shouldBe 7
     }
+
+    /** The number restarts in each volume, so the number alone names a chapter of the wrong one. */
+    @Test
+    fun `a number names a chapter only within the volume the name shows`() {
+        val trunk = listOf("Volume 1 Chapter 1", "Volume 1 Chapter 2", "Volume 2 Chapter 1", "Volume 2 Chapter 2")
+        val other = listOf("Volume 2 Chapter 1", "Volume 2 Chapter 2", "Volume 2 Chapter 3")
+
+        listed(trunk, other) shouldBe trunk + "Volume 2 Chapter 3"
+        foldedInto(trunk, other).all { (held, shown) -> held == shown } shouldBe true
+    }
+
+    @Test
+    fun `a number that starts over in each volume does not name one counted straight through`() {
+        val perVolume = (1..3).map { "Vol. 1 Chapter $it" } + (1..4).map { "Vol. 2 Chapter $it" }
+        val straight = plain(1..9)
+
+        foldedInto(straight, perVolume).none { (held, shown) ->
+            held.startsWith("Vol. 2") && held.endsWith(shown)
+        } shouldBe
+            true
+        foldedInto(perVolume, straight).none { (held, shown) ->
+            shown.startsWith("Vol. 2") && shown.endsWith(held)
+        } shouldBe
+            true
+    }
+
+    /** Each list shows by itself that its later volume or season starts over, by its first chapter if nothing else. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["1-4|S2:1-3", "1-4|Vol. 2:1-1", "|Vol. 2:1-3", "1-4|Vol. 2:3-4"])
+    fun `a later volume that starts over is never folded into chapters showing no volume`(list: String) {
+        fun range(text: String) = text.split('-').let { (from, to) -> from.toInt()..to.toInt() }
+        val (first, later) = list.split('|')
+        val (volume, numbers) = later.split(':')
+        val inVolume = range(numbers).map { "$volume Chapter $it" }
+        val source = (if (first.isEmpty()) emptyList() else plain(range(first))) + inVolume
+
+        foldedInto(plain(1..5), source).keys.intersect(inVolume.toSet()) shouldBe emptySet()
+        foldedInto(titles(1..5), source).keys.intersect(inVolume.toSet()) shouldBe emptySet()
+    }
+
+    /** Both parts are stored by list position, where "(2)" sits at the next chapter's number. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Chapter 3 (2)", "Chapter 3 Part 2", "Book 2 Chapter 4", "Volume 4"])
+    fun `a name stating no single chapter number is never folded into a numbered chapter`(name: String) {
+        val held = chapter(2L, 4.0, name)
+        val trunk = chapters(1L, plain(1..5))
+
+        val merged = NovelChapterAggregation.merge(
+            mapOf(1L to trunk, 2L to listOf(held)),
+            memberRanking = listOf(1L, 2L),
+        )
+
+        merged.chapters.map { it.name } shouldBe trunk.map { it.name } + name
+    }
+
+    @Test
+    fun `parts of one chapter are told apart, and matched to the same part`() {
+        foldedInto(
+            listOf("Chapter 1", "Chapter 45 (1)"),
+            listOf("Chapter 1", "Chapter 45 Part 1", "Chapter 45 (2)"),
+        ) shouldBe
+            mapOf("Chapter 1" to "Chapter 1", "Chapter 45 Part 1" to "Chapter 45 (1)")
+    }
+
+    @Test
+    fun `titles a mark tells apart in another script are different`() {
+        listed(listOf("第1話 かき"), listOf("第2話 がき")).size shouldBe 2
+    }
+
+    /** A shared title closes the run before the list starts over, so the run alone does not show it. */
+    @Test
+    fun `a number that starts over in each volume does not name a titled chapter counted straight through`() {
+        val shared = titles(listOf(7)).single()
+        val perVolume = listOf("Vol. 2 Chapter 4", "Vol. 2 Chapter 5", shared) + (1..5).map { "Vol. 3 Chapter $it" }
+
+        foldedInto(titles(1..9), perVolume) shouldBe mapOf(shared to shared)
+    }
+
+    @Test
+    fun `volume 1 of a source that starts over in each volume is counted as one showing no volume`() {
+        val perVolume = listOf(1, 3, 4).map { "Vol. 1 Chapter $it" } + (1..4).map { "Vol. 2 Chapter $it" }
+
+        foldedInto(plain(1..9), perVolume).filterKeys { it.startsWith("Vol. 1") } shouldBe
+            listOf(1, 3, 4).associate { "Vol. 1 Chapter $it" to "Chapter $it" }
+    }
+
+    @Test
+    fun `a number counted on across the volumes names the same chapter as one showing no volume`() {
+        val counted = (1..3).map { "Vol. 1 Chapter $it" } + (4..6).map { "Vol. 2 Chapter $it" }
+
+        foldedInto(plain(1..6), counted) shouldBe counted.zip(plain(1..6)).toMap()
+    }
+
+    @Test
+    fun `a chapter of an earlier volume listed late is matched to that volume`() {
+        val trunk = listOf("Volume 1 Chapter 1", "Volume 1 Chapter 2", "Volume 2 Chapter 1", "Volume 2 Chapter 2")
+        val late = listOf("Volume 2 Chapter 2", "Volume 1 Chapter 1")
+
+        foldedInto(trunk, late) shouldBe late.associateWith { it }
+    }
+
+    /** The stored number is a list position on some sites, so it must not stand in for the one shown. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["Глава 12", "Capítulo 12", "第12章", "S2 Chapter 12", "v2 Chapter 12", "Vol2 Chapter 12"])
+    fun `a name of label words and a chapter number is keyed on that number`(name: String) {
+        NovelChapterAggregation.matchKey(chapter(1L, 40.0, name)) shouldBe "n:12.0"
+    }
+
+    @Test
+    fun `a season or a short volume tag is read as the volume`() {
+        val trunk = listOf("Season 1 Chapter 1", "Season 1 Chapter 2")
+
+        listed(trunk, listOf("S2 Chapter 1", "S2 Chapter 2")).size shouldBe 4
+        listed(listOf("v1 Chapter 1"), listOf("Vol2 Chapter 1")).size shouldBe 2
+    }
+
+    @Test
+    fun `a title in another script names its chapter`() {
+        val trunk = listOf("第1章 归来", "第2章 风起", "第3章 云涌")
+
+        foldedInto(trunk, listOf("第11章 归来", "第12章 风起")) shouldBe
+            mapOf("第11章 归来" to trunk[0], "第12章 风起" to trunk[1])
+    }
+
+    @Test
+    fun `an extra named in another script is neither dropped nor folded into a chapter`() {
+        listed(listOf("第1章", "第2章"), listOf("第1章", "番外1", "第2章", "后记")) shouldBe listOf("第1章", "番外1", "第2章", "后记")
+        listed(listOf("Глава 1", "Глава 2"), listOf("Пролог", "Глава 1", "Глава 2")) shouldBe
+            listOf("Пролог", "Глава 1", "Глава 2")
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["第12章", "12화", "第12話", "Глава 12", "Гл. 12", "Capítulo 12", "Chapitre 12", "Kapitel 12"])
+    fun `a chapter labelled in another language is matched by its number`(name: String) {
+        foldedInto(listOf("Chapter 11", "Chapter 12"), listOf(name)) shouldBe mapOf(name to "Chapter 12")
+    }
+
+    /** "cap" is a label word in Spanish and a word in English. */
+    @Test
+    fun `a label word inside a title stays part of it`() {
+        listed(listOf("Chapter 1: Red Cap"), listOf("Chapter 7: Red")).size shouldBe 2
+    }
 }

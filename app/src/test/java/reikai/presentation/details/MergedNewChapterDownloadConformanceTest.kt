@@ -1,5 +1,6 @@
 package reikai.presentation.details
 
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
@@ -17,6 +18,8 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
@@ -122,7 +125,26 @@ class MergedNewChapterDownloadConformanceTest {
         (asked.sum() to queued.size) shouldBe (2 to asked.size)
     }
 
+    /** What the finished source stored is never new again, so no later refresh would queue it. */
+    @ParameterizedTest
+    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `leaving while one source still loads queues what the others found`(type: ContentType) = runTest {
+        val queued = CopyOnWriteArrayList<Any>()
+
+        when (type) {
+            ContentType.MANGA -> mangaJudged(queued = queued, leaveWhileSiblingLoads = true)
+            else -> novelJudged(queued = queued, leaveWhileSiblingLoads = true)
+        }
+
+        queued.size shouldBe 1
+    }
+
     private enum class Member { ANCHOR, SIBLING }
+
+    private fun TestScope.leave(model: ViewModel) {
+        advanceUntilIdle()
+        model.viewModelScope.cancel()
+    }
 
     /** Entry the filter was asked about, to the entries owning the chapters it was handed, once all has run. */
     private fun TestScope.judgedOnce(calls: Map<Long, Set<Long>>, roleOf: (Long) -> Member): Map<Member, Set<Member>> {
@@ -134,6 +156,7 @@ class MergedNewChapterDownloadConformanceTest {
         contacts: SourceContacts = SourceContacts { 0L },
         downloads: NewChapterDownloads = testNewChapterDownloads(),
         queued: MutableList<Any> = mutableListOf(),
+        leaveWhileSiblingLoads: Boolean = false,
     ): Map<Member, Set<Member>> {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         Database.Schema.create(driver).await()
@@ -151,8 +174,9 @@ class MergedNewChapterDownloadConformanceTest {
         coEvery { sourceManager.getOrStub(any()) } answers { sources[firstArg()] ?: mockk(relaxed = true) }
         val calls = ConcurrentHashMap<Long, Set<Long>>()
         val update = mockk<UpdateMangaFromRemote> {
-            coEvery { this@mockk.invoke(any<Source>(), any(), any(), any(), any(), any()) } answers {
+            coEvery { this@mockk.invoke(any<Source>(), any(), any(), any(), any(), any()) } coAnswers {
                 val manga = secondArg<Manga>()
+                if (leaveWhileSiblingLoads && manga.id == SIBLING) awaitCancellation()
                 Result.success(
                     RemoteMangaUpdate(manga, listOf(Chapter.create().copy(id = 900L + manga.id, mangaId = manga.id))),
                 )
@@ -186,6 +210,7 @@ class MergedNewChapterDownloadConformanceTest {
                 model.state.filterIsInstance<MangaViewModel.State.Success>().first { it.mergeSources.size == 2 }
             }
             model.fetchAllFromSource(manualFetch = true)
+            if (leaveWhileSiblingLoads) leave(model)
             return judgedOnce(calls) { if (it == ANCHOR) Member.ANCHOR else Member.SIBLING }
         } finally {
             // The model stops reading before the database closes.
@@ -200,6 +225,7 @@ class MergedNewChapterDownloadConformanceTest {
         contacts: SourceContacts = SourceContacts { 0L },
         downloads: NewChapterDownloads = testNewChapterDownloads(),
         queued: MutableList<Any> = mutableListOf(),
+        leaveWhileSiblingLoads: Boolean = false,
     ): Map<Member, Set<Member>> =
         NovelReaderViewModelHarness.create(testScheduler).use { harness ->
             harness.sourceContacts = contacts
@@ -212,7 +238,7 @@ class MergedNewChapterDownloadConformanceTest {
             harness.chapter(sibling, 1.0)
             harness.merge(anchor, sibling)
             alpha.details = { listingOf("alpha", anchor) }
-            beta.details = { listingOf("beta", sibling) }
+            beta.details = { if (leaveWhileSiblingLoads) awaitCancellation() else listingOf("beta", sibling) }
             val calls = ConcurrentHashMap<Long, Set<Long>>()
             harness.filterChaptersForDownload = mockk {
                 coEvery { await(any(), any()) } answers {
@@ -226,6 +252,7 @@ class MergedNewChapterDownloadConformanceTest {
                     .first { it.mergeSources.size == 2 && it.sourceName == "alpha" }
             }
             model.refresh()
+            if (leaveWhileSiblingLoads) leave(model)
             judgedOnce(calls) { if (it == anchor) Member.ANCHOR else Member.SIBLING }.also {
                 val _ = queued.addAll(harness.queued)
             }

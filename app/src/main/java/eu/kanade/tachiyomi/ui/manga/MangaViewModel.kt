@@ -777,15 +777,16 @@ class MangaViewModel(
                     manualFetch = manualFetch,
                 )
             }.onSuccess { newChapters += it.newChapters }
-            val firstError = refreshMergeGroup(
-                anchor = { fetch(sourceManager.getOrStub(manga.source), manga) },
-                siblings = groupIds.filter { it != manga.id }.map { getMangaAndChapters.awaitManga(it) },
-                sourceOf = { sourceManager.get(it.source) },
-                refresh = { manga, source -> fetch(source, manga) },
-            )
-
-            if (manualFetch) {
-                downloadNewChapters(newChapters)
+            val firstError = try {
+                refreshMergeGroup(
+                    anchor = { fetch(sourceManager.getOrStub(manga.source), manga) },
+                    siblings = groupIds.filter { it != manga.id }.map { getMangaAndChapters.awaitManga(it) },
+                    sourceOf = { sourceManager.get(it.source) },
+                    refresh = { manga, source -> fetch(source, manga) },
+                )
+            } finally {
+                // Also when the page closes while a slow source loads: what the others stored is never new again.
+                if (manualFetch) downloadNewChapters(newChapters.toList())
             }
             firstError?.let { throw it }
             // RK <--

@@ -284,8 +284,10 @@ class MergeGroupRepositoryImpl(
             // has since moved elsewhere (a manage-sources dialog left open while a background
             // migration re-homed one of its rows) would otherwise be re-ranked inside its new group
             // while this group's flag was the one flipped, leaving two groups inconsistent.
-            val members = getMembers(contentType, groupId).toHashSet()
-            writeOrder(contentType, orderedMemberIds.filter { it in members })
+            val members = getMembers(contentType, groupId)
+            // A member off the library is not in the dialog, and keeping its old priority would rank it among, or
+            // above, the ones the user just ordered once it is added again. It goes last.
+            writeOrder(contentType, orderedMemberIds.filter { it in members } + (members - orderedMemberIds.toSet()))
             queries.setOverrideSourceRanking(override = 1L, groupId = groupId)
         }
     }

@@ -26,9 +26,15 @@ fun <T> List<T>.chapterCopySets(
             val number = numberOf(this[sameNumber.first()])
             if (sameNumber.size == 1 || !isRecognizedChapterNumber(number)) return@forEach
             val written = sameNumber.map { WrittenChapter(nameOf(this[it]), number, originOf(this[it])) }
-            for (a in sameNumber.indices) {
-                for (b in a + 1 until sameNumber.size) {
-                    if (written[a].isCopyOf(written[b])) copies.union(sameNumber[a], sameNumber[b])
+            // A chapter joins a set only as a copy of every member, or a bare "Chapter 5" would make one of two parts.
+            val sets = mutableListOf<MutableList<Int>>()
+            for (at in sameNumber.indices) {
+                val set = sets.find { set -> set.all { written[at].isCopyOf(written[it]) } }
+                if (set == null) {
+                    sets += mutableListOf(at)
+                } else {
+                    copies.union(sameNumber[set.first()], sameNumber[at])
+                    set += at
                 }
             }
         }
@@ -45,6 +51,15 @@ private val extraWord = Regex(
 )
 private val nonWord = Regex("""[^\p{L}0-9]+""")
 private val markers = setOf("c", "ch", "chap", "chapter", "ep", "episode")
+
+/** "Chapter" as sources in other languages write it before the number. */
+val foreignChapterWords = setOf(
+    "глава", "гл", "розділ", "эпизод", "capítulo", "capitulo", "cap", "chapitre", "kapitel", "bölüm", "chương", "bab",
+    "rozdział", "capitolo", "hoofdstuk", "episódio", "episodio",
+)
+
+/** A chapter number written the East Asian way, the number as its group: "第12章", "12화". */
+val eastAsianChapter = Regex("""[第제]?\s*([0-9]+(?:\.[0-9]+)?)\s*[章話话回화장]""")
 
 /** [number] as a name writes it, decimals and a sub-chapter letter included. */
 private fun writtenAs(number: Double): Regex {
@@ -109,9 +124,8 @@ private class WrittenChapter(name: String, number: Double, origin: String?) {
         val stopWords = setOf("the", "a", "an", "of")
         val lastWord = Regex("""(\p{L}+)[\s.]*$""")
         val rangeEnd = Regex("""^-([0-9]+)""")
-        val foreignWord = Regex(
-            """(?:第|(?<!\p{L})(?:глава|гл\.?|capítulo|capitulo|cap\.?|chapitre|kapitel|bölüm|chương|bab|rozdział|capitolo|hoofdstuk|episódio|episodio|эпизод)|화|話|话|章)\s*$""",
-        )
+        val foreignWord =
+            Regex("""(?:第|(?<!\p{L})(?:${foreignChapterWords.joinToString("|")})\.?|화|話|话|章)\s*$""")
 
         // A bare number leading a name whose chapter number comes after it, as a local volume folder "01" leads
         // "01 - Ch 001" or "01 - 001": that number is the volume, so chapters numbered again in each volume stay

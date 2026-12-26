@@ -1,10 +1,13 @@
 package reikai.domain.merge
 
+import reikai.domain.chapter.eastAsianChapter
+import reikai.domain.chapter.foreignChapterWords
+import reikai.domain.chapter.volumeNumberIn
+
 /** Reads the label a chapter name opens with: "Chapter 12: Title", "Vol.1 Ch.14", "685 Chapter 685". */
 internal object ChapterLabel {
 
     val labelWords = setOf("chapter", "ch", "chap", "episode", "ep")
-    val volumeWords = setOf("volume", "vol")
     val plainNumber = Regex("""^[0-9]+(\.[0-9]+)?$""")
 
     private val partWords = setOf("part", "pt")
@@ -19,14 +22,26 @@ internal object ChapterLabel {
 
     fun tokens(name: String): List<String> = token.findAll(name.lowercase()).map { it.value }.toList()
 
-    /** Where the label starts, past a leading volume: "Vol.1 Ch.14" is labelled from its third token. */
-    fun startOf(tokens: List<String>): Int = if (volumeNumber(tokens) != null) 2 else 0
+    /** Where the label starts, past a leading volume: "Vol.1 Ch.14" from its third token, "S2 Ch.14" its second. */
+    fun startOf(tokens: List<String>): Int = when {
+        tokens.isEmpty() -> 0
+        volumeNumberIn(tokens[0]) != null -> 1
+        tokens.size > 1 && plainNumber.matches(tokens[1]) && volumeNumberIn("${tokens[0]} ${tokens[1]}") != null -> 2
+        else -> 0
+    }
 
-    /** The volume [name] opens with, or null: 1 for "Vol.1 Ch.14". */
-    fun volume(name: String): Double? = volumeNumber(tokens(name))
+    private val foreignLabel =
+        Regex("""(?<!\p{L})(?:${foreignChapterWords.joinToString("|")})\.?(?=\s*[0-9])|${eastAsianChapter.pattern}""")
+    private val foreignLetter = Regex("""[\p{L}&&[^a-z]]""")
 
-    private fun volumeNumber(tokens: List<String>): Double? =
-        tokens.getOrNull(1)?.takeIf { tokens[0] in volumeWords && plainNumber.matches(it) }?.toDouble()
+    /** [name] with a foreign chapter label in English, or null when it opens with other foreign words, as "番外 第1章"
+     *  does: [tokens] would drop them and read what follows as the label. */
+    private fun inEnglish(name: String): String? {
+        val lower = name.lowercase()
+        val label = foreignLabel.find(lower) ?: return name
+        if (foreignLetter.containsMatchIn(lower.substring(0, label.range.first))) return null
+        return lower.replaceRange(label.range, " chapter ${label.groupValues[1]} ")
+    }
 
     /**
      * The chapter number [name] says it is, or null when it does not say one plainly: no chapter word
@@ -34,7 +49,7 @@ internal object ChapterLabel {
      * ("Chapter 45 Part 2", "Chapter 2 (2)").
      */
     fun chapterNumber(name: String): Double? {
-        val tokens = tokens(name)
+        val tokens = tokens(inEnglish(name) ?: return null)
         val rest = tokens.drop(startOf(tokens))
         val label = rest.takeWhile { it in labelWords || plainNumber.matches(it) }
         if (label.none { it in labelWords } || rest.getOrNull(label.size) in partWords) return null
