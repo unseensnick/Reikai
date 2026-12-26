@@ -35,6 +35,8 @@ class TranslationSegmentsTest {
             "<p>「行く」</p><p>　<i>『！？』</i> </p> | “Go” | en | <p>“Go”</p><p>　<i>“！？”</i> </p>",
             "<p>「行く」</p><p>「……<br>……」</p> | “Go” | en | <p>“Go”</p><p>“……<br>……”</p>",
             "<p>「行く」</p><p>……</p><p>***</p> | “Go” | en | <p>“Go”</p><p>……</p><p>***</p>",
+            // Only its own marks change, and one holding nothing else stays
+            "<p>「行く」</p><p>「『……』」</p><p>「『』」</p> | “Go” | en | <p>“Go”</p><p>“『……』”</p><p>「『』」</p>",
             // Its marks round a footnote or a tag's edge are in no one text
             "<p>「行く」</p><p>「……<i>！</i>」</p> | “Go” | en | <p>“Go”</p><p>「……<i>！</i>」</p>",
             "<p>「行く」</p><p>「……」</p> | 「行こう」 | ja | <p>「行こう」</p><p>「……」</p>",
