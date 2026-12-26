@@ -24,6 +24,7 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.presentation.details.DetailsTranslationLine.Failed
 import reikai.presentation.details.DetailsTranslationLine.Original
@@ -75,7 +76,7 @@ class DetailsPageTranslationTest {
         chapters: Int = 2,
         isLoading: Boolean = false,
     ) {
-        private val series = DetailsTranslationApp.seriesOf(type)
+        private var series = DetailsTranslationApp.seriesOf(type)
         private val model = CoroutineScope(Job() + Dispatchers.Default)
         private val rows = MutableStateFlow(rowsOf(chapters))
         private val translation = app.pages.of(model, rows)
@@ -93,12 +94,19 @@ class DetailsPageTranslationTest {
         private fun rowsOf(count: Int): List<Pair<Long, TranslatedChapter>> =
             (1L..count).map { it to series.chapter(it, "제${it}장 서윤", "/c/$it") }
 
-        fun page(chapters: Int, isLoading: Boolean = false) {
+        fun page(chapters: Int, isLoading: Boolean = false, isNewestFirst: Boolean = false) {
             rows.value = rowsOf(chapters)
+            val shownRows = (1L..chapters).toList().let { if (isNewestFirst) it.reversed() else it }
             translation.show(
-                DetailsPage(PageTexts(series, TITLE, null, emptyList()), (1L..chapters).toList(), isLoading),
+                DetailsPage(PageTexts(series, TITLE, null, emptyList()), shownRows, isLoading),
             )
             test.advanceUntilIdle()
+        }
+
+        /** A source chip picked: another member's page, with its own chapters. */
+        fun switchSource() {
+            series = series.copy(series = EntryId.Manga(2), seriesUrl = "/other")
+            page(chapters = 2)
         }
 
         fun show() {
@@ -260,6 +268,123 @@ class DetailsPageTranslationTest {
         opened shouldBe listOf(TITLE, "제1장 서윤", "제2장 서윤")
         visit.sent.last() shouldBe listOf("제3장 서윤")
         visit.leave()
+    }
+
+    @Test
+    fun `after Stop nothing is sent by itself for the rest of the visit`() = runTest {
+        val app = app(charges = false)
+        app.preferences.translateDetailsPages().set(true)
+        val gate = CompletableDeferred<Unit>().also { app.engine.gate = it }
+        val visit = Visit(this, app)
+
+        visit.tap { stop() }
+        gate.complete(Unit)
+        testScheduler.advanceUntilIdle()
+        visit.page(chapters = 3)
+
+        visit.sent shouldBe listOf(listOf(TITLE))
+        visit.leave()
+    }
+
+    @Test
+    fun `a new chapter after a clear is sent alone`() = runTest {
+        val app = app(charges = false)
+        app.preferences.translateDetailsPages().set(true)
+        val visit = Visit(this, app)
+        val _ = app.storage.clear()
+        testScheduler.advanceUntilIdle()
+        val sent = visit.sent.size
+
+        visit.page(chapters = 3)
+
+        visit.sent.drop(sent) shouldBe listOf(listOf("제3장 서윤"))
+        visit.leave()
+    }
+
+    @Test
+    fun `a new chapter after a refusal does not send again what was refused`() = runTest {
+        val app = app(charges = false)
+        app.preferences.translateDetailsPages().set(true)
+        app.engine.error = ErrorCode.QUOTA_EXCEEDED
+        val visit = Visit(this, app)
+        val refused = visit.sent.size
+        app.engine.error = null
+
+        visit.page(chapters = 3)
+
+        visit.sent.drop(refused) shouldBe listOf(listOf("제3장 서윤"))
+        visit.leave()
+    }
+
+    @Test
+    fun `a yes buys only what its ask said, though more chapters came meanwhile`() = runTest {
+        val visit = Visit(this, app())
+        visit.tap { translate() }
+
+        visit.page(chapters = 4, isNewestFirst = true)
+        visit.tap { agree(texts = true, names = true) }
+
+        visit.sent.flatten() shouldBe listOf(TITLE, "제1장 서윤", "제2장 서윤")
+        visit.leave()
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Moved::class)
+    fun `an ask goes once the page is about something else, so a yes to it buys nothing`(moved: Moved) = runTest {
+        val app = app()
+        val visit = Visit(this, app)
+        visit.tap { translate() }
+
+        visit.move(moved)
+        val ask = visit.shown.ask
+        visit.tap { agree(texts = true, names = true) }
+
+        ask shouldBe null
+        visit.sent shouldBe emptyList()
+        visit.leave()
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Moved::class)
+    fun `a failure goes once the page is about something else`(moved: Moved) = runTest {
+        val app = app()
+        app.engine.error = ErrorCode.QUOTA_EXCEEDED
+        val visit = Visit(this, app)
+        visit.translateAll()
+
+        visit.move(moved)
+
+        visit.line shouldBe Untranslated("ko")
+        visit.leave()
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Moved::class)
+    fun `a run that fails once the page is about something else says nothing there`(moved: Moved) = runTest {
+        val app = app()
+        app.engine.error = ErrorCode.QUOTA_EXCEEDED
+        val gate = CompletableDeferred<Unit>().also { app.engine.gate = it }
+        val visit = Visit(this, app)
+        visit.translateAll()
+
+        visit.move(moved)
+        gate.complete(Unit)
+        testScheduler.advanceUntilIdle()
+
+        visit.line shouldBe Untranslated("ko")
+        visit.leave()
+    }
+
+    private fun Visit.move(moved: Moved) {
+        when (moved) {
+            Moved.SERIES -> switchSource()
+            Moved.LANGUAGE -> app.preferences.targetLanguage().set("fr")
+            Moved.ENGINE -> {
+                app.picked = CountingEngine("Other AI")
+                app.preferences.engineId().set(5L)
+            }
+        }
+        tap { }
     }
 
     @Test
@@ -436,6 +561,43 @@ class DetailsPageTranslationTest {
     }
 
     @Test
+    fun `a language model that lands leaves a page put back in the original as it is`() = runTest {
+        val app = app(charges = false)
+        val visit = Visit(this, app)
+        visit.tap { translate() }
+        app.engine.readiness = Readiness.DOWNLOADING
+        visit.page(chapters = 3)
+        visit.tap { translate() }
+        visit.tap { showOriginal(true) }
+        val sent = visit.sent.size
+
+        app.engine.readiness = Readiness.READY
+        app.modelsChanged.emit(Unit)
+        testScheduler.advanceUntilIdle()
+
+        visit.line shouldBe Original
+        visit.sent.size shouldBe sent
+        visit.leave()
+    }
+
+    @Test
+    fun `a language model that lands opens no ask on an engine that charges, and leaves Translate`() = runTest {
+        val app = app()
+        app.engine.readiness = Readiness.DOWNLOADING
+        val visit = Visit(this, app)
+        visit.translateAll()
+        val waiting = visit.line
+
+        app.engine.readiness = Readiness.READY
+        app.modelsChanged.emit(Unit)
+        testScheduler.advanceUntilIdle()
+
+        waiting shouldBe Failed(TranslationStatus.Original(Reason.DOWNLOADING))
+        (visit.line to visit.shown.ask) shouldBe (Untranslated("ko") to null)
+        visit.leave()
+    }
+
+    @Test
     fun `with translation off a page has no line`() = runTest {
         val app = app()
         app.preferences.enabled().set(false)
@@ -466,6 +628,9 @@ class DetailsPageTranslationTest {
         visit.line shouldBe Translated(setOf("Example AI"))
         visit.leave()
     }
+
+    /** What a page can come to be about in place of what its ask, failure or run was made for. */
+    enum class Moved { SERIES, LANGUAGE, ENGINE }
 
     private companion object {
         const val TITLE = "서윤의 이야기"

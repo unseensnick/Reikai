@@ -17,7 +17,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import reikai.domain.library.LabelledTag
 import reikai.domain.library.tagKey
+import reikai.domain.reader.ChapterTitleFormat
 import reikai.domain.translate.TranslationPreferences
+import reikai.presentation.reader.chapterRowFormat
 import reikai.translate.Billing
 import reikai.translate.ChapterListNames
 import reikai.translate.ChapterListNames.End
@@ -144,15 +146,19 @@ class DetailsPageTranslation internal constructor(
     private val scope: CoroutineScope,
     private val chapters: Flow<List<Pair<Long, TranslatedChapter>>>,
 ) {
+    /** What an ask, a run or a failure is about: once the page shows another, the ask and the failure go. */
+    private data class Subject(val series: TranslatedSeries?, val to: String, val engine: Pair<Long, String>?)
+
     /** One look at a page, with what a tap would cost as it was taken. */
     private data class Looked(
         val page: DetailsPage,
+        val of: Subject,
         val rows: List<Pair<Long, TranslatedChapter>>,
-        val to: String,
         val texts: DetailsTexts.Look,
         val names: ChapterListNames.Look,
         val billing: Billing?,
     ) {
+        val to get() = of.to
         val hasMissing get() = texts.missing.isNotEmpty() || names.missing > 0
 
         // A list the reader reads as it is misses nothing by its names not being readable
@@ -181,6 +187,7 @@ class DetailsPageTranslation internal constructor(
 
     private data class Running(
         val run: Run,
+        val of: Subject,
         val line: DetailsTranslationLine.Translating,
         val texts: Map<String, String> = emptyMap(),
         val names: Map<Long, String> = emptyMap(),
@@ -203,6 +210,9 @@ class DetailsPageTranslation internal constructor(
     // What was asked for by itself, or found with nothing to ask, so a deleted translation is not made again unasked,
     // nor what an engine refuses asked in a loop
     private val seen = mutableSetOf<Pair<String, Any>>()
+
+    // Stop was tapped, so nothing is asked for by itself for the rest of the visit
+    @Volatile private var isStopped = false
 
     /** Followed while the page shows; nothing is looked at, or asked for by itself, while it does not. */
     val state: Flow<DetailsPageShown> = channelFlow {
@@ -228,8 +238,6 @@ class DetailsPageTranslation internal constructor(
     ) { page, chapters, _, _ -> page to chapters }
         .mapLatest { (page, chapters) -> look(page, chapters) }
         .collect {
-            if (looked.value?.page?.texts?.series != it.page.texts?.series) failure.value = null
-            looked.value = it
             onLooked(it)
         }
 
@@ -238,13 +246,14 @@ class DetailsPageTranslation internal constructor(
         // Only the rows the list shows, in its order, as those are what the ask counts
         val rows = page.rows.mapNotNull { row -> byRow[row]?.let { row to it } }
         val to = from.planning.target()
+        val global = from.planning.global()
         return Looked(
             page = page,
+            of = Subject(page.texts?.series, to, global.engine?.let { it.engine.id to it.key }),
             rows = rows,
-            to = to,
             texts = page.texts?.let { from.texts.look(it, to) } ?: DetailsTexts.Look(),
             names = from.names.look(rows.map { it.second }, to),
-            billing = from.planning.global().billed(setOf(EngineRole.TEXT)),
+            billing = global.billed(setOf(EngineRole.TEXT)),
         )
     }
 
@@ -285,19 +294,29 @@ class DetailsPageTranslation internal constructor(
 
     @Synchronized
     private fun onLooked(now: Looked) {
+        if (looked.value?.of != now.of) {
+            failure.value = null
+            asking.value = null
+        }
+        looked.value = now
         if (asking.value == Asking.Waiting && !now.page.isLoading) ask(now)
         translateByItself(now)
     }
 
-    // Never on an engine that charges, nor over a page the user put back in the original
+    // Never on an engine that charges, nor over a page the user put back in the original, and only what is new
     private fun translateByItself(now: Looked) {
-        if (now.billing != null || isOriginal.value || running.value != null) return
+        if (now.billing != null || isOriginal.value || isStopped || running.value != null) return
         if (!from.preferences.translateDetailsPages().get()) return
         val cannot = now.isUnread || now.texts.unready != null || now.names.unready.isNotEmpty()
         if (cannot && !now.hasMissing) return
-        val all = now.page.texts?.all.orEmpty() + now.rows.map { (_, chapter) -> chapter.key to chapter.chapterName }
-        val isNew = seen.addAll(all.map { now.to to it })
-        if (isNew && now.hasMissing) start(now, now.texts.missing, now.names.missing, Consent.FREE)
+        val texts = now.page.texts?.all.orEmpty().filter { seen.add(now.to to it) }
+        val rows = now.rows.filter { (_, chapter) -> seen.add(now.to to (chapter.key to chapter.chapterName)) }
+        start(
+            now.copy(rows = rows),
+            now.texts.missing.filter { it in texts },
+            minOf(now.names.missing, rows.size),
+            Consent.FREE,
+        )
     }
 
     /** The line's Translate and Retry: at once on an engine that costs nothing, else through the ask. */
@@ -343,6 +362,7 @@ class DetailsPageTranslation internal constructor(
 
     /** The line's Stop: nothing more is sent, and what is on its way is still kept as it lands. */
     fun stop() {
+        isStopped = true
         val run = running.value?.run ?: return
         run.stop()
         val _ = scope.launch {
@@ -360,7 +380,7 @@ class DetailsPageTranslation internal constructor(
     private fun start(now: Looked, texts: List<String>, limit: Int, consent: Consent) {
         if (texts.isEmpty() && limit == 0) return
         val run = Run()
-        running.value = Running(run, DetailsTranslationLine.Translating(0, limit))
+        running.value = Running(run, now.of, DetailsTranslationLine.Translating(0, limit))
         val _ = scope.launch(Dispatchers.Default) {
             try {
                 val failed = translate(run, now, texts, limit, consent)
@@ -425,11 +445,12 @@ class DetailsPageTranslation internal constructor(
     // One stopped, or followed by another tap's, says nothing more on the line
     @Synchronized
     private fun ended(run: Run, failed: TranslationStatus.Original?) {
-        if (running.value?.run === run) {
-            failure.value = failed
+        val now = looked.value ?: return
+        running.value?.takeIf { it.run === run }?.let {
+            failure.value = failed.takeIf { _ -> it.of == now.of }
             running.value = null
         }
-        looked.value?.let(::translateByItself)
+        translateByItself(now)
     }
 
     // Over what is kept now, unless the page moved on meanwhile, which looks for itself
@@ -439,8 +460,12 @@ class DetailsPageTranslation internal constructor(
         val _ = looked.compareAndSet(before, after)
     }
 
+    // Goes on with the tap that waited for the model, but not over the original nor to an ask no one tapped for
+    @Synchronized
     private fun retryDownloaded() {
-        if (failure.value?.reason == Reason.DOWNLOADING) translate()
+        if (failure.value?.reason != Reason.DOWNLOADING) return
+        failure.value = null
+        if (looked.value?.billing == null && !isOriginal.value) translate()
     }
 }
 
@@ -498,10 +523,11 @@ internal fun EntryDetailsScreenState.withTranslation(shown: DetailsPageShown): E
     )
 }
 
-/** What this page has to translate, its rows as it shows them, a picked volume's first. */
+/** What this page has to translate, its rows as it shows them, a picked volume's first, but those shown by number. */
 internal fun EntryDetailsScreenState.Loaded.toTranslate() = DetailsPage(
     texts = pageTexts,
     rows = (volumeViews.items.orEmpty() + chapters.items).filterIsInstance<EntryChapterListItem.Chapter>()
+        .filter { chapterRowFormat(it.chapterNumber, showChapterNumberOnly) == ChapterTitleFormat.NAME }
         .map { it.id }.distinct(),
     isLoading = isRefreshing || capabilities.novelPageSelector?.isPageLoading == true,
 )

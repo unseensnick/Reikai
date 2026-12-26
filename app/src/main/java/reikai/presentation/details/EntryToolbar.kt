@@ -51,7 +51,7 @@ fun EntryToolbar(
     onClickCharacters: () -> Unit,
     // The Translation page, non-null only while translation is on with an engine.
     onClickGlossary: (() -> Unit)? = null,
-    // The title and description translated, non-null only while an engine is set up.
+    // Puts a translated page back in the original, non-null only while the page's own line offers another button.
     onClickShowOriginal: (() -> Unit)? = null,
     // Translate downloaded, and in action mode the selected chapters' translation.
     chapterTranslation: DetailsChapterTranslation? = null,
