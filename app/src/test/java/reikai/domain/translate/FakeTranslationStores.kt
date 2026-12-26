@@ -6,8 +6,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import reikai.data.backup.TranslationBackup
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.StoredType
-import reikai.domain.local.MovedChapter
 import reikai.domain.local.PendingCarries
+import reikai.domain.local.PendingCarry
 import reikai.domain.translate.CachedChapter
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.KeptPage
@@ -351,8 +351,7 @@ abstract class TranslationFilesStub : TranslationFiles {
 
 /** No local move carries pending, for a storage whose test moves nothing. */
 object NoPendingCarries : PendingCarries {
-    override suspend fun dropLeadingTo(type: StoredType, owner: Long, urls: Collection<String>?) =
-        emptyList<MovedChapter>()
+    override suspend fun all() = emptyList<PendingCarry>()
 
-    override suspend fun leaving(type: StoredType, owner: Long, urls: Collection<String>) = emptySet<String>()
+    override suspend fun drop(carries: List<PendingCarry>) = Unit
 }

@@ -225,6 +225,7 @@ class TranslationActionsTest {
             planning(),
             names,
             TranslationRun(scope, translator, storage, names).also { runs = it },
+            mockk(relaxed = true),
             scope.backgroundScope,
         )
     } finally {

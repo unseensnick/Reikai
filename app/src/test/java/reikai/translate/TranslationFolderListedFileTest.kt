@@ -21,7 +21,8 @@ import tachiyomi.domain.storage.service.StorageManager
 /**
  * A file the storage folder's kept listing names, merged with by a second write over a picked SAF folder: found, it
  * takes the new data beside the old; missing from the first listing, or from
- * one of its two queries, as a failing provider answers, it is left whole rather than replaced by the new data alone.
+ * one of its two queries, as a failing provider answers, it is left whole rather than replaced by the new data alone;
+ * the units are merged once more by a fresh listing, a finished mark waits for the next run.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 class TranslationFolderListedFileTest(
@@ -111,8 +112,8 @@ class TranslationFolderListedFileTest(
         @Parameters(name = "{0}, hidden from queries {1}: {2}")
         fun cases() = listOf(
             arrayOf<Any>(Kind.UNITS, NONE, "a, b"),
-            arrayOf<Any>(Kind.UNITS, COUNT, "a"),
-            arrayOf<Any>(Kind.UNITS, LISTING, "a"),
+            arrayOf<Any>(Kind.UNITS, COUNT, "a, b"),
+            arrayOf<Any>(Kind.UNITS, LISTING, "a, b"),
             arrayOf<Any>(Kind.FINISHED, NONE, "One, Two"),
             arrayOf<Any>(Kind.FINISHED, COUNT, "One"),
             arrayOf<Any>(Kind.FINISHED, LISTING, "One"),

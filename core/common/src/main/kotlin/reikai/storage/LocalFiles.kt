@@ -136,8 +136,8 @@ internal inline fun UniFile.writeNew(
  * once whole: the write lands in a fresh, empty in-flight sibling, which then takes the name by [replaceFile], so
  * a failed write or a refused rename keeps the earlier file, and nothing is ever written over in place. An
  * in-flight sibling an earlier killed write left is deleted first. [expectedLength] checks the write as for
- * [writeNew]. An earlier file the caller did not know of is refused ([FileExistsException]) unless [mayReplace].
- * Returns the file under [name].
+ * [writeNew]. An earlier file the caller did not know of, one set aside by a killed write included, is refused
+ * ([FileExistsException]) unless [mayReplace]. Returns the file under [name].
  */
 inline fun UniFile.replace(
     context: Context,
@@ -158,7 +158,9 @@ internal inline fun UniFile.replace(
 ): UniFile {
     val earlier =
         listed.firstOrNull { it.name == name } ?: listed.firstOrNull { it.name.equals(name, ignoreCase = true) }
-    if (earlier != null && !mayReplace) throw FileExistsException("$name is already in ${this.name}")
+    if (!mayReplace && (earlier != null || listed.setAsideFrom(name).isNotEmpty())) {
+        throw FileExistsException("$name is already in ${this.name}")
+    }
     // A folder of that name is not an earlier file: stepped aside it would stay renamed, since only a file is deleted
     if (earlier?.isDirectory == true) throw FileExistsException("$name is a folder in ${this.name}")
     val names = listed.mapNotNullTo(HashSet()) { it.name }

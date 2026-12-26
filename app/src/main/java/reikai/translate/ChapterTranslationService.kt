@@ -17,6 +17,7 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
+import reikai.domain.local.LocalChapterMoveRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
@@ -66,6 +67,7 @@ class ChapterTranslationService(
     private val planning: TranslationPlanning,
     private val names: ChapterNameTranslation,
     private val runs: TranslationRun,
+    private val moves: LocalChapterMoveRepository,
     @AppCoroutineScope appScope: CoroutineScope,
 ) : NovelChapterTranslation {
 
@@ -149,7 +151,7 @@ class ChapterTranslationService(
     }
 
     /** Deletes every stored translation; false when a file could not be deleted. */
-    suspend fun clearTranslated(): Boolean = storage.clear()
+    suspend fun clearTranslated(): Boolean = storage.clear().also { moves.replayCarries() }
 
     /** Deletes [chapters]' stored translations ([invalidate]); false when a file could not be deleted. */
     suspend fun forgetTranslated(chapters: List<TranslatedChapter>): Boolean {
@@ -182,6 +184,9 @@ class ChapterTranslationService(
                 },
                 stop,
             )
+        }.also {
+            // What was deleted may be what kept a local move's carry from holding, and others wait for it
+            moves.replayCarries()
         }
     }
 

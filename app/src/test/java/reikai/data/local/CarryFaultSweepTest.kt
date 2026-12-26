@@ -262,32 +262,39 @@ class CarryFaultSweepTest(private val move: Move, private val fault: FaultKind) 
         val starts: Map<Place, String>,
         val lands: Map<Place, Kept>,
     ) {
+        // Every move after the first waits for one before it, starting or landing where that one started or landed
         SHIFTED(
-            { rename("B", "1" to "2", "2" to "3") },
+            {
+                rename("B", "2" to "3")
+                rename("B", "1" to "2")
+            },
             mapOf(at("1") to "one", at("2") to "two"),
             mapOf(at("2") to whole("one"), at("3") to whole("two")),
         ),
         SWAPPED(
-            { rename("B", "1" to "2", "2" to "1") },
+            {
+                rename("B", "1" to "9")
+                rename("B", "2" to "1")
+                rename("B", "9" to "2")
+            },
             mapOf(at("1") to "one", at("2") to "two"),
             mapOf(at("2") to whole("one"), at("1") to whole("two")),
         ),
-
-        // Neither carried when the second is made, which starts where the first ends and lands where it started
         MOVED_TWICE(
             {
                 rename("B", "1" to "2")
-                rename("B", "2" to "3", "5" to "1")
+                rename("B", "2" to "3")
+                rename("B", "5" to "1")
             },
             mapOf(at("1") to "one", at("5") to "five"),
             mapOf(at("3") to whole("one"), at("1") to whole("five")),
         ),
         SERIES_RENAMED(
-            { rename("Bee", "1" to "2", "2" to "3") },
+            { rename("Bee", "1" to "7", "2" to "8") },
             mapOf(at("1") to "one", at("2") to "two", at("4") to "four"),
             mapOf(
-                Place("Bee", "2") to whole("one", "B"),
-                Place("Bee", "3") to whole("two", "B"),
+                Place("Bee", "7") to whole("one", "B"),
+                Place("Bee", "8") to whole("two", "B"),
                 Place("Bee", "4") to whole("four", "B"),
             ),
         ),

@@ -41,22 +41,39 @@ fun interface MovedChapterFiles {
     suspend fun keyedEpochs(type: StoredType, owner: Long, address: String): ((String) -> String)? = null
 }
 
-/**
- * The carries local moves recorded and have not made yet. A chapter's translation deleted at its new address must
- * not arrive there later from an old one, so the delete drops the carries leading to it.
- */
-interface PendingCarries {
-    /**
-     * Drops every pending carry leading to [type]'s chapters at [urls] of series row [owner] (every chapter of it where
-     * [urls] is null), directly or through an earlier one, and answers them, so their old files can go too.
-     */
-    suspend fun dropLeadingTo(type: StoredType, owner: Long, urls: Collection<String>?): List<MovedChapter>
+/** A carry a local move recorded and has not made yet; a later one has a higher [id]. */
+data class PendingCarry(val id: Long, val type: StoredType, val moved: MovedChapter) {
+    val from get() = ChapterAddress(type, moved.fromSeries, moved.fromUrl)
+    val to get() = ChapterAddress(type, moved.toSeries, moved.toUrl)
+}
 
-    /**
-     * Those of [urls] of series row [owner] a pending carry still leaves for another address: until it is made, what
-     * they keep is the chapter's that left, never one's that took the address since.
-     */
-    suspend fun leaving(type: StoredType, owner: Long, urls: Collection<String>): Set<String>
+/** A local chapter as what is kept for it is found: by its series' address and its own, whatever row holds either. */
+data class ChapterAddress(val type: StoredType, val series: String, val url: String)
+
+/** The carries local moves recorded and have not made yet. */
+interface PendingCarries {
+    /** Every one, in the order written. */
+    suspend fun all(): List<PendingCarry>
+
+    suspend fun drop(carries: List<PendingCarry>)
+}
+
+/** Where what is kept for one chapter is now: [at] these addresses, with [carries] still to bring it from there. */
+class KeptAt(val at: List<ChapterAddress>, val carries: List<PendingCarry>)
+
+/**
+ * Where what is kept for the chapter now at [address] is, as these pending carries tell it. What an address holds is the
+ * chapter's the first carry leaving it takes, so it is this chapter's only where none leaves; and only what landed after
+ * the last that left came with it, each followed back the same way from where it started, by the carries [before] it.
+ */
+fun List<PendingCarry>.keptBy(address: ChapterAddress, before: Long = Long.MAX_VALUE): KeptAt {
+    val left = lastOrNull { it.id < before && it.from == address }
+    val landed = filter { it.id < before && it.to == address && (left == null || it.id > left.id) }
+    val earlier = landed.map { keptBy(it.from, it.id) }
+    return KeptAt(
+        at = listOfNotNull(address.takeIf { left == null }) + earlier.flatMap { it.at },
+        carries = landed + earlier.flatMap { it.carries },
+    )
 }
 
 interface LocalChapterMoveRepository {

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -24,6 +25,7 @@ import reikai.data.translate.EntryTranslationSettingsRepositoryImpl
 import reikai.data.translate.TranslationCacheRepositoryImpl
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.StoredType
+import reikai.domain.local.MovedChapter
 import reikai.domain.local.SeriesRename
 import reikai.domain.local.VolumeOwner
 import reikai.domain.translate.CachedChapter
@@ -229,56 +231,160 @@ class LocalMoveTranslationCarryTest {
         folder.readPage(before, TO, 0, PAGE_KEY) shouldBe KeptPage.None
     }
 
-    // Until its carry holds, what an address keeps is the chapter's that left it, whichever chapter took it since
-    @ParameterizedTest(name = "{0}: at 2 {1}, at 3 {2}")
+    /** Chapters kept at B under their own number, moved one after another while no move [carries]. */
+    private inner class Pending(vararg val chapters: Int) {
+        var carries: (List<MovedChapter>) -> Boolean = { false }
+        private val carry =
+            TranslationMoveCarry(storage, translationSettings, mockk(relaxed = true), mockk(relaxed = true))
+        val repository =
+            LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { kind, moved ->
+                carries(moved) && carry.carry(kind, moved)
+            }
+
+        fun at(number: Int, owner: Long = 2, series: String = "B") =
+            chapterAt(StoredType.MANGA, owner, series, "$series/c$number")
+
+        suspend fun start() {
+            Type.MANGA.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+            chapters.filter { it != 1 }.forEach {
+                val _ = driver.execute(null, Type.MANGA.unreadChapter(10L + it, 2, "B/c$it"), 0).await()
+            }
+            chapters.forEach { keep(at(it), "$it") }
+        }
+
+        private suspend fun keep(chapter: TranslatedChapter, text: String) {
+            folder.write(chapter, TO, mapOf(text to text))
+            val _ = folder.writePage(chapter, TO, 0, text, PAGE) { true }
+            folder.finish(chapter, TO, text)
+        }
+
+        /** Each of [moves], "1>2" for chapter 1's address changed to 2, as a move of its own. */
+        suspend fun move(moves: String) = moves.split(' ').forEach { move ->
+            val (from, to) = move.split('>').map { "B/c$it" }
+            repository.rename(StoredType.MANGA, SeriesRename(2, "B", "B", emptyMap())) { if (it == from) to else it }
+        }
+
+        suspend fun replay() {
+            carries = { true }
+            repository.replayCarries()
+        }
+
+        /** What [chapter]'s address keeps, by the text everything of a chapter reads; units, pages and name agree. */
+        suspend fun kept(chapter: TranslatedChapter): String {
+            val texts = chapters.map { "$it" } + "new"
+            return listOf(
+                folder.read(chapter, TO)!!.keys.sorted().joinToString(),
+                texts.filter { folder.readPage(chapter, TO, 0, it).keptBytes() != null }.joinToString(),
+                folder.finished(listOf(chapter), TO)!!.values.joinToString(),
+            ).distinct().joinToString(" / ")
+        }
+
+        /** Every address of B that keeps something, "3=1" for chapter 1's translation at 3. */
+        suspend fun allKept() =
+            (1..9).map { it to kept(at(it)) }.filter { it.second.isNotEmpty() }.joinToString(" ") { (a, b) -> "$a=$b" }
+    }
+
+    // The chapter now at an address took it after one still on its way through left, which the delete is not of
+    @ParameterizedTest(name = "{0} and {1} kept, {2}, then {3} deleted: {4}")
     @CsvSource(
-        "page kept, One, Two",
-        "finished, One, Two",
-        "units filed, One, Two",
-        "the chapter at 2 deleted, '', Two",
-        "the chapter at 3 deleted, One, ''",
+        "1, 9, 1>2, 2, 9=9",
+        "1, 9, 1>2 2>3, 3, 9=9",
+        "1, 2, 2>3 1>2, 2, 3=2",
+        "1, 2, 2>3 1>2, 3, 2=1",
+        "1, 5, 1>2 2>3 5>2, 2, 3=1",
+        "1, 5, 1>2 2>3 5>2, 3, 2=5",
+        "1, 5, 1>2 2>3 5>2 2>7, 7, 3=1",
     )
-    fun `a chapter whose address another took keeps its translation until its carry replays`(
-        verb: String,
-        atTwo: String,
-        atThree: String,
+    fun `a delete while moves wait for their carry takes the chapter's own translation alone`(
+        first: Int,
+        second: Int,
+        moves: String,
+        deleted: Int,
+        kept: String,
     ) = runTest {
-        val type = Type.MANGA
-        (type.seed + type.unreadChapter(11, 2, "B/c2")).forEach { val _ = driver.execute(null, it, 0).await() }
-        val (one, two, three) = listOf("B/c1", "B/c2", "B/c3").map { chapterAt(type.storedType, 2, "B", it) }
-        mapOf(one to "One", two to "Two").forEach { (chapter, name) ->
-            folder.write(chapter, TO, mapOf(name to name))
-            val _ = folder.writePage(chapter, TO, 0, name, PAGE) { true }
-            folder.finish(chapter, TO, name)
-        }
-        var cutOff = true
-        val carry = TranslationMoveCarry(storage, translationSettings, mockk(relaxed = true), mockk(relaxed = true))
-        val moves = LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { kind, moved ->
-            !cutOff && carry.carry(kind, moved)
-        }
-        val next = mapOf("B/c1" to "B/c2", "B/c2" to "B/c3")
-        moves.rename(type.storedType, SeriesRename(2, "B", "B", emptyMap())) { next.getValue(it) }
+        val pending = Pending(first, second).also { it.start() }
+        pending.move(moves)
+
+        val _ = storage.forget(listOf(pending.at(deleted))) {}
+        pending.replay()
+
+        pending.allKept() shouldBe kept
+    }
+
+    // Until its carry holds, what an address keeps is the chapter's that left it, whichever chapter took it since
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("page kept", "finished", "units filed")
+    fun `a chapter whose address another took keeps its translation until its carry replays`(verb: String) = runTest {
+        val pending = Pending(1, 2).also { it.start() }
+        pending.move("2>3 1>2")
+        val two = pending.at(2)
         val stamp = storage.planStamp()
 
         when (verb) {
             "page kept" -> storage.session().writePage(two, TO, 0, "new", stamp, "d", PAGE) shouldBe
                 PageWrite.NOT_STORED
             "finished" -> storage.session().finish(two, TO, "New", stamp) shouldBe false
-            "the chapter at 2 deleted" -> storage.forget(listOf(two)) {} shouldBe true
-            "the chapter at 3 deleted" -> storage.forget(listOf(three)) {} shouldBe true
             else -> storage.session().write(two, TO, mapOf("new" to "New"), stamp)
         }
-        cutOff = false
-        moves.replayCarries()
+        pending.replay()
 
-        // The one text all of a chapter's kept things read, or none of them
-        suspend fun kept(chapter: TranslatedChapter) = listOf(
-            folder.read(chapter, TO)!!.keys.joinToString(),
-            listOf("One", "Two").filter { folder.readPage(chapter, TO, 0, it).keptBytes() != null }.joinToString(),
-            folder.finished(listOf(chapter), TO)!!.values.joinToString(),
-        ).distinct()
-        kept(two) shouldBe listOf(atTwo)
-        kept(three) shouldBe listOf(atThree)
+        pending.allKept() shouldBe "2=1 3=2"
+    }
+
+    // A chapter's files are found by its series' address, so a new series there meets them whatever its row
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("page kept", "units filed", "deleted")
+    fun `another series at an address left neither replaces nor deletes what is still to go`(verb: String) = runTest {
+        val pending = Pending(1).also { it.start() }
+        pending.repository.rename(StoredType.MANGA, TO_BEE, ::toBee)
+        val new = pending.at(1, owner = 9)
+        val stamp = storage.planStamp()
+
+        when (verb) {
+            "page kept" -> storage.session().writePage(new, TO, 0, "new", stamp, "d", PAGE) shouldBe
+                PageWrite.NOT_STORED
+            "deleted" -> storage.forget(listOf(new)) {} shouldBe true
+            else -> storage.session().write(new, TO, mapOf("new" to "New"), stamp)
+        }
+        pending.replay()
+
+        pending.kept(pending.at(1, series = "Bee")) shouldBe "1"
+    }
+
+    @Test
+    fun `a chapter at an address being left is not told finished by the other's mark`() = runTest {
+        val pending = Pending(2).also { it.start() }
+        pending.move("2>3")
+
+        storage.finished(listOf(pending.at(2)), TO) shouldBe emptyMap()
+    }
+
+    @Test
+    fun `an address left is free again once everything was cleared`() = runTest {
+        val pending = Pending(2).also { it.start() }
+        pending.move("2>3")
+        storage.clear() shouldBe true
+
+        storage.session().writePage(pending.at(2), TO, 0, "new", storage.planStamp(), "d", PAGE) shouldBe
+            PageWrite.KEPT
+    }
+
+    // The carry of A's own chapter never holds; one of A's made after it waits, as it may start where that one ends
+    @Test
+    fun `one series' failing carry holds back that series' alone`() = runTest {
+        val pending = Pending(1).also { it.start() }
+        val _ = driver.execute(null, Type.MANGA.unreadChapter(30, 1, "A/c1"), 0).await()
+        pending.carries = { moved -> moved.none { it.toUrl == "A/c2" } }
+        listOf("A/c1" to "A/c2", "A/c2" to "A/c3").forEach { (from, to) ->
+            pending.repository.rename(StoredType.MANGA, SeriesRename(1, "A", "A", emptyMap())) {
+                if (it == from) to else it
+            }
+        }
+
+        pending.move("1>2")
+
+        pending.allKept() shouldBe "2=1"
+        database.local_moveQueries.pendingCarries().awaitAsList().map { it.to_url } shouldBe listOf("A/c2", "A/c3")
     }
 
     // A row stored for the chapter names it by its series' row and its own, so the move renames it with the chapter

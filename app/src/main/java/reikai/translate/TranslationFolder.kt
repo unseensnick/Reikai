@@ -33,6 +33,7 @@ import reikai.storage.retireMoved
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.storage.service.StorageManager
+import java.util.TreeSet
 
 /**
  * Translated chapters in the storage folder's `translations`, under the content type, the source and the series'
@@ -51,7 +52,9 @@ class TranslationFolder(
 ) : TranslationFiles {
 
     private val locks = mutableMapOf<String, Mutex>()
-    private val names = mutableMapOf<String, MutableSet<String>>()
+
+    // In any letter case, as a write finds the file it replaces
+    private val names = mutableMapOf<String, TreeSet<String>>()
 
     // Each folder's record of finished chapters by language, read once and kept
     private val finishedRecords = mutableMapOf<String, Map<String, String>>()
@@ -93,14 +96,18 @@ class TranslationFolder(
         chapter.owner,
     ) {
         val dir = seriesDir(chapter.owner, make = true).dir ?: return@locked false
-        val name = fileName(chapter, to)
+        // A second time by a fresh listing, as a refusal forgets the one that missed what is there
+        merge(dir, fileName(chapter, to), entries) || merge(dir, fileName(chapter, to), entries)
+    }
+
+    private fun merge(dir: UniFile, name: String, entries: Map<String, String>): Boolean {
         // A file there but unreadable is left whole: merged into nothing, it would replace every unit paid for
-        val earlier = readFile(dir, name) ?: return@locked false
+        val earlier = readFile(dir, name) ?: return false
         val merged = earlier + entries
-        if (merged == earlier) return@locked true
+        if (merged == earlier) return true
         // A failure leaves the cache holding the units; only the durable copy is missing
         val bytes = json.encodeToString(ChapterFile.serializer(), ChapterFile(merged)).toByteArray()
-        replaceListed(dir, name, bytes, "A chapter's translation")
+        return replaceListed(dir, name, bytes, "A chapter's translation")
     }
 
     override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
@@ -666,8 +673,8 @@ class TranslationFolder(
     // [name] in [dir] by its kept listing; listed but not found now is unknown, and listed afresh next time
     private fun listedChild(dir: UniFile, name: String): Lookup {
         val listed = namesIn(dir) ?: return Lookup.Unknown
-        if (name !in listed) return Lookup.Missing
-        return dir.findFile(name)?.let { Lookup.Found(it) } ?: run {
+        val spelled = listed.firstOrNull { it.equals(name, ignoreCase = true) } ?: return Lookup.Missing
+        return dir.findFile(spelled)?.let { Lookup.Found(it) } ?: run {
             forgetListing(dir)
             Lookup.Unknown
         }
@@ -732,7 +739,7 @@ class TranslationFolder(
     // A file a write killed between its two renames left set aside is recovered as the folder is first listed
     private fun namesIn(dir: UniFile): MutableSet<String>? = synchronized(names) {
         names[dir.uri.toString()]
-            ?: dir.listOrNull(context)?.let(::recoverSetAside)?.mapNotNullTo(mutableSetOf()) {
+            ?: dir.listOrNull(context)?.let(::recoverSetAside)?.mapNotNullTo(TreeSet(String.CASE_INSENSITIVE_ORDER)) {
                 it.name
             }?.also { names[dir.uri.toString()] = it }
     }

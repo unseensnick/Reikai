@@ -97,6 +97,32 @@ class TranslationStorageTest {
         calls shouldBe listOf("move started", "move ended", "delete")
     }
 
+    // The cache may have let them go by the next run, and a manga chapter's kept pages never ask for them again
+    @Test
+    fun `answers the folder refused reach it before the chapter is recorded finished`() = runTest {
+        var refusing = true
+        val held = mutableMapOf<String, String>()
+        val refusals = object : TranslationFilesStub() {
+            override suspend fun read(chapter: TranslatedChapter, to: String) = held.toMap()
+
+            override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) =
+                (!refusing).also { if (it) held += entries }
+
+            override suspend fun finish(chapter: TranslatedChapter, to: String, name: String?) = true
+        }
+        val storage = TranslationStorage(MemoryTranslationCache(), refusals, NoPendingCarries)
+        val session = storage.session()
+        val stamp = storage.planStamp()
+        session.write(chapter, "en", mapOf("a" to "A"), stamp)
+
+        val whileRefused = session.finish(chapter, "en", "N", stamp)
+        refusing = false
+        val after = session.finish(chapter, "en", "N", stamp)
+
+        (whileRefused to after) shouldBe (false to true)
+        held shouldBe mapOf("a" to "A")
+    }
+
     // A run stopped before it kept a file may have left old answers in the cache alone, so every chapter the delete
     // reaches has its old lookup retired, one the folder keeps nothing of included
     @Test

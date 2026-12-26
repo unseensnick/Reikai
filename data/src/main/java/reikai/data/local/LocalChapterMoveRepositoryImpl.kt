@@ -123,23 +123,11 @@ class LocalChapterMoveRepositoryImpl(
         val moved = Moving(sources.mapValues { (id, address) -> movedFiles.keyedEpochs(type, id, address) })
         database.transaction {
             block(moved)
-            carriesOf(moved.chapters).forEach { (fromOwner, fromSeries, fromUrl, toOwner, toSeries, toUrl) ->
+            moved.chapters.forEach { (fromOwner, fromSeries, fromUrl, toOwner, toSeries, toUrl) ->
                 queries.addPendingCarry(type.toDbValue(), fromOwner, fromSeries, fromUrl, toOwner, toSeries, toUrl)
             }
         }
         if (moved.chapters.isNotEmpty()) replayCarries()
-    }
-
-    // One move's chapters all start from before it began, so one landing where another starts first goes to an address of
-    // its own, and on from there once every other has left: carried straight, a replay could not tell the two apart there
-    private fun carriesOf(moved: List<MovedChapter>): List<MovedChapter> {
-        val starts = moved.mapTo(HashSet()) { it.fromOwner to it.fromUrl }
-        val (waiting, straight) = moved.partition {
-            it.fromUrl != it.toUrl && (it.toOwner to it.toUrl) in starts
-        }
-        fun MovedChapter.waitingUrl() = WAITING + fromUrl
-        return straight + waiting.map { it.copy(toUrl = it.waitingUrl()) } +
-            waiting.map { it.copy(fromOwner = it.toOwner, fromSeries = it.toSeries, fromUrl = it.waitingUrl()) }
     }
 
     // What a move carried, and where each source series' chapters were keyed, null where that could not be read
@@ -153,8 +141,8 @@ class LocalChapterMoveRepositoryImpl(
     override suspend fun replayCarries() = replaying.withLock {
         val pending = queries.pendingCarries().awaitAsList()
         // In the order written, a run of one pair of folders at a time, since a later move may start where an earlier one
-        // ends; a row goes only once its carry held, and the first that fails stops the rest, which wait for it. No run
-        // lands where it starts, so one carried twice, a kill having cut off its rows' delete, finds nothing left to move
+        // ends; a row goes only once its carry held. No run lands where it starts, so one carried twice, a kill having
+        // cut off its rows' delete, finds nothing left to move
         val runs = mutableListOf<MutableList<Local_move_pending>>()
         val starts = HashSet<String>()
         val landings = HashSet<String>()
@@ -169,8 +157,16 @@ class LocalChapterMoveRepositoryImpl(
             starts += row.from_url
             landings += row.to_url
         }
+        // The series addresses a run that failed leaves or lands in, whose later ones wait for it, as they may go on
+        // from where it lands
+        val waiting = HashSet<Pair<Long, String>>()
         for (rows in runs) {
             val dbType = rows.first().content_type
+            val places = rows.first().let { listOf(dbType to it.from_series, dbType to it.to_series) }
+            if (places.any(waiting::contains)) {
+                waiting += places
+                continue
+            }
             val type = StoredType.entries.first { it.toDbValue() == dbType }
             val moves = rows.map { it.toMoved() }
             val carried = try {
@@ -181,8 +177,7 @@ class LocalChapterMoveRepositoryImpl(
                 logcat(LogPriority.ERROR, e) { "A local move's stored translations could not be carried" }
                 false
             }
-            if (!carried) break
-            queries.forgetPendingCarries(rows.map { it._id })
+            if (carried) queries.forgetPendingCarries(rows.map { it._id }) else waiting += places
         }
     }
 
@@ -344,11 +339,6 @@ class LocalChapterMoveRepositoryImpl(
             StoredType.NOVELS -> queries.deleteNovelChapter(id)
             StoredType.MANGA -> queries.deleteMangaChapter(id)
         }
-    }
-
-    private companion object {
-        // Before an address a chapter waits at between the two legs of its carry: no local address starts so
-        const val WAITING = "//moving/"
     }
 }
 
