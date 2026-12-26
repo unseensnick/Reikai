@@ -575,15 +575,6 @@ class TranslationStorage(
             }
 
         /**
-         * Ends what [chapter]'s name, as it was [asked], was answered before Translate again, where nothing answered it
-         * since: once the mark ends too ([finish]), the old answer would count again.
-         */
-        suspend fun endName(chapter: TranslatedChapter, to: String, asked: String, stamp: Long) {
-            val at = renewedAt(chapter, to) ?: return
-            writeNames(mapOf(chapter to NameAnswer(asked, answer = "", key = "", at, apart = false)), to, stamp)
-        }
-
-        /**
          * True when the record changed or a Translate again mark in [to] ended, either being news to a reader showing the
          * chapter short; false when its run is no longer [isCurrent], so Delete translation or Translate again during the
          * name's request is not undone by the run they stopped, and while the folder still refuses a line or a name it is [owed].

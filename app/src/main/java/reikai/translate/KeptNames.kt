@@ -3,8 +3,7 @@ package reikai.translate
 /**
  * What a chapter's name was [answer]ed, as the series' names files keep it: by what was [asked]
  * ([ChapterNameTranslation.askedOf]), so it is found whatever chapter, engine or setting it was bought under. [key] is its
- * cache row's, for a delete, and [apart] false where it was asked beside the chapter's text. A blank one answers nothing,
- * and only ends the chapter's older ones ([TranslationStorage.Session.endName]).
+ * cache row's, for a delete, and [apart] false where it was asked beside the chapter's text.
  */
 data class NameAnswer(val asked: String, val answer: String, val key: String, val at: Long, val apart: Boolean)
 
@@ -28,7 +27,7 @@ data class KeptNames(
         val from = maxOf(since[chapter.chapterId] ?: 0, own[chapter.chapterId]?.get(asked) ?: 0)
         fun NameAnswer.translates() = ChapterNameTranslation.shown(chapter.nameLine, answer) != null
         return byAsked[asked].orEmpty()
-            .filter { it.at >= from && it.answer.isNotEmpty() && (!apart || it.apart || it.translates()) }
+            .filter { it.at >= from && (!apart || it.apart || it.translates()) }
             .maxWithOrNull(compareBy({ it.translates() }, { it.at }))
     }
 

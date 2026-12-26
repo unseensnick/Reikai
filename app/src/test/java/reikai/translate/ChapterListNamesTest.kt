@@ -1384,51 +1384,78 @@ class ChapterListNamesTest {
         run.progress.first { it.end != null }.end shouldBe ChapterListNames.End.Stopped
     }
 
-    // The setting that asks names apart is what a tap mends an unchanged one by
+    // Its own newer answer, but beside the text, which a name asked by itself is there to mend
     @ParameterizedTest(name = "from the list {0}")
     @ValueSource(booleans = [true, false])
-    fun `a name Translate again left as it was is asked by itself at the next tap`(listed: Boolean) = runTest {
+    fun `a name rightly left as it was is asked by itself, not shown as before Translate again`(listed: Boolean) =
+        runTest {
+            val ch = leftAsItWas()
+            preferences.translateChapterNames().set(true)
+            val again = App(this)
+            val shown = if (listed) again.fromList(ch).look.names else mapOf(21L to again.name(ch, from = "es"))
+
+            (first.requests.flatten() to shown) shouldBe (listOf("Madrid") to mapOf(21L to "First Madrid"))
+            App(this).kept(ch) shouldBe shown
+        }
+
+    // Bought by itself, then answered as it is beside the text after Translate again
+    private suspend fun TestScope.leftAsItWas(): TranslatedChapter {
+        sourceLanguage = "es"
         val app = App(this)
-        val a = novelRow(21)
-        val ch = translatedChapter(NOVEL, a)
-        preferences.translateChapterNames().set(!listed)
-        app.fromList(ch)
+        val row = novelRow(21, "Madrid")
+        val chapter = translatedChapter(NOVEL, row)
+        preferences.translateChapterNames().set(true)
+        app.fromList(chapter)
         preferences.translateChapterNames().set(false)
-        val _ = app.readRow(a, TEXT)
+        val _ = app.readRow(row, TEXT)
         nextMilli()
-        app.storage.renew(listOf(ch), "en") {}
-        first.asItWas = setOf(NAME)
-        val _ = app.readRow(a, TEXT)
+        app.storage.renew(listOf(chapter), "en") {}
+        first.asItWas = setOf("Madrid")
+        val _ = app.readRow(row, TEXT)
         first.requests.clear()
         nextMilli()
-        preferences.translateChapterNames().set(!listed)
-        val again = App(this)
-        val shown = if (listed) again.fromList(ch).look.names else mapOf(21L to again.name(ch))
-
-        (first.requests.flatten() to shown) shouldBe (listOf(NAME) to mapOf(21L to "First $NAME"))
-        App(this).kept(ch) shouldBe shown
+        return chapter
     }
+
+    // Paid for, it stays until an answer that counts replaces it
+    @ParameterizedTest(name = "asked by itself {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a name no engine answers after Translate again keeps its old one, and is not asked for again`(apart: Boolean) =
+        runTest {
+            val app = App(this)
+            val row = novelRow(21)
+            val chapter = translatedChapter(NOVEL, row)
+            preferences.translateChapterNames().set(apart)
+            app.fromList(chapter)
+            val _ = app.readRow(row, TEXT)
+            nextMilli()
+            app.storage.renew(listOf(chapter), "en") {}
+            first.asItWas = setOf(NAME)
+            first.blanks = setOf(NAME)
+            first.requests.clear()
+            val _ = app.readRow(row, TEXT)
+            timesSent shouldBe 1
+            first.requests.clear()
+
+            App(this).list.look(listOf(chapter), "en") shouldBe
+                ChapterListNames.Look(names = mapOf(21L to "First $NAME"))
+            App(this).fromList(chapter)
+            App(this).readRow(row, TEXT).title shouldBe "First $NAME"
+            first.requests shouldBe emptyList()
+        }
 
     // The database alone holds the new one, as the folder refused it and the app was killed
     @Test
     fun `a name bought after one left as it was is filed as the newer`() = runTest {
-        val app = App(this)
-        val a = novelRow(21)
-        val ch = translatedChapter(NOVEL, a)
-        app.fromList(ch)
-        val _ = app.readRow(a, TEXT)
-        nextMilli()
-        app.storage.renew(listOf(ch), "en") {}
-        first.asItWas = setOf(NAME)
-        val _ = app.readRow(a, TEXT)
-        nextMilli()
+        val chapter = leftAsItWas()
+        preferences.translateChapterNames().set(true)
         val refused = App(this)
         refused.files.refuses = true
-        refused.fromList(ch)
+        refused.fromList(chapter)
         first.requests.clear()
-        App(this).fromList(ch)
+        App(this).fromList(chapter)
 
-        App(this).kept(ch) shouldBe mapOf(21L to "First $NAME")
+        App(this).kept(chapter) shouldBe mapOf(21L to "First Madrid")
         first.requests shouldBe emptyList()
     }
 
@@ -1474,21 +1501,11 @@ class ChapterListNamesTest {
         look.names shouldBe mapOf(21L to "First Madrid")
     }
 
-    @ParameterizedTest(name = "{1} from {0}")
-    @CsvSource("es, Madrid", "ko, $NAME")
-    fun `Translate again that leaves the name does not bring the old one back`(from: String, name: String) = runTest {
-        sourceLanguage = from
-        val app = App(this)
-        val a = novelRow(21, name)
-        val ch = translatedChapter(NOVEL, a)
-        app.fromList(ch)
-        val _ = app.readRow(a, TEXT)
-        nextMilli()
-        app.storage.renew(listOf(ch), "en") {}
-        first.asItWas = setOf(name)
-        val _ = app.readRow(a, TEXT)
+    @Test
+    fun `a name rightly left as it was does not turn back into its old one`() = runTest {
+        val chapter = leftAsItWas()
 
-        App(this).kept(ch) shouldBe emptyMap()
+        App(this).kept(chapter) shouldBe emptyMap()
     }
 
     private fun namesFile() = root.walk().first { it.name.startsWith("names.en.") }

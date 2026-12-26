@@ -233,10 +233,6 @@ class NamesFileTest {
         "1a 2b=, 1a, 0, false, 2b=",
         "1a 2b=, 1a, 0, true, ''",
         "1b=, 2a, 0, false, 2a",
-        // Left out since (~), which is no answer
-        "1a 2b~, 1a, 0, true, ''",
-        "1a 2b~, 1a, 0, false, ''",
-        "1a 2b~ 2b=, 1a, 0, false, 2b=",
         // None at all but unchanged ones
         "'', 1b=, 0, false, 1b=",
         "'', 1a=, 0, true, 1a=",
@@ -253,11 +249,7 @@ class NamesFileTest {
         chosen: String,
     ) {
         fun entries(of: String) = of.split(" ").filter { it.isNotEmpty() }.map {
-            val answer = when (it.last()) {
-                '=' -> chapter(1).nameLine
-                '~' -> ""
-                else -> "N$it"
-            }
+            val answer = if (it.endsWith("=")) chapter(1).nameLine else "N$it"
             NameAnswer("a", answer, it, it.take(1).toLong(), apart = it[1] == 'a')
         }
         val kept = KeptNames(
