@@ -1,28 +1,28 @@
 package reikai.domain.translate
 
 /**
- * How one member of a merged series shows the names other members spell another way ([groupSpellings]). [replaced] are
- * the spellings its texts hold, each to the one preferred; [kept] the names holding one of those that stay whole;
- * [listed] the spelling a request lists for each name it learned otherwise, by original term. Only ever applied to what
- * is shown or listed, never stored.
+ * How one member of a merged series shows the names other members spell another way ([groupSpellings]): the group's
+ * [names], none where nothing is to be respelled, and [listed], the spelling a request lists for each name this member
+ * learned otherwise, by original term. Only ever applied to what is shown or listed, never stored.
  */
 data class NameSpellings(
-    val replaced: Map<String, String> = emptyMap(),
-    val kept: Set<String> = emptySet(),
+    val names: List<SpelledName> = emptyList(),
     val listed: Map<String, String> = emptyMap(),
 ) {
+    val isEmpty: Boolean get() = names.isEmpty()
+
     /**
-     * [replaced] as the entries a swap applies to [text] in one pass, the [kept] names as themselves, so neither a longer
-     * name nor a spelling just put in is changed. A one-word name [text] also holds in lower case ("rose") is left alone,
-     * as its capital may only begin a sentence.
+     * What to put for each spelling in a translation whose original [holds] some of the terms, empty where nothing
+     * changes. Only a name the original holds is respelled, as its spelling may be a word or another name anywhere else.
+     * One that stays is given as itself, so a shorter name is not changed inside it.
      */
-    fun termsFor(text: String): List<GlossaryTerm> {
-        val met = replaced.filter { (spelling, _) -> spelling in text && !isWordOf(spelling, text) }
-        val swapped = withoutClashes(met) { it in replaced }
-        if (swapped.isEmpty()) return emptyList()
-        val whole = kept.filter { name -> name in text && swapped.keys.any { it in name } }
-        return swapped.map { (spelling, preferred) -> GlossaryTerm(spelling, preferred) } +
-            whole.map { GlossaryTerm(it, it) }
+    fun swapsFor(holds: (term: String) -> Boolean): Map<String, String> {
+        val held = names.filter { holds(it.source) }
+        val meant = held.flatMap { it.spellings }.distinct().associateWith { held.meantBy(it) }
+        val swaps = meant.mapValues { (spelling, preferred) -> preferred.singleOrNull() ?: spelling }
+        val changes = swaps.filter { (spelling, preferred) -> spelling != preferred }.values
+        // One left standing for two names would read as a third respelled as it
+        return swaps.takeIf { changes.isNotEmpty() && changes.none { meant.getValue(it).size > 1 } }.orEmpty()
     }
 
     /** [term] as a request lists it: a learned name in the preferred spelling, the user's own as it is. */
@@ -31,95 +31,68 @@ data class NameSpellings(
 }
 
 /**
+ * The name of one original term, [source], in a merged series: every spelling its members give it, the [preferred] one
+ * among them, null where each stays as it is, and this member's [own], null where it does not know the name.
+ */
+data class SpelledName(val source: String, val spellings: Set<String>, val preferred: String?, val own: String?)
+
+// The preferred spellings [spelling] may stand for among the names an original holds, itself where it is the preferred
+// one with a word more or less ("Mr. Tanaka"), which would double one beside it. This member's own word for one of them
+// is not its word for another it spells otherwise
+private fun List<SpelledName>.meantBy(spelling: String): Set<String> {
+    val spelled = filter { spelling in it.spellings }
+    return spelled.filter { it.own == null || it.own == spelling }.ifEmpty { spelled }
+        .mapTo(HashSet()) { name ->
+            name.preferred?.takeUnless { it.isPartOf(spelling) || spelling.isPartOf(it) }
+                ?: spelling
+        }
+}
+
+private fun String.isPartOf(other: String) = " $other ".contains(" $this ", ignoreCase = true)
+
+// Less its article, which the text round it has already where it needs one
+private fun String.asShown() = trim().let { if (it.startsWith("the ", ignoreCase = true)) it.drop(4) else it }
+
+/**
  * The names of a merged series' [members], best ranked first (`trunkOrder`), by member. Entries of one original term are
- * one name, spelled as the first member's own entry of the user's has it, else as the first member's that knows it. A
- * member's spelling is left alone where it cannot be told what it means or what replacing it would make: it stands for
- * two names there, it is short or an ordinary word, or the preferred one already reads as another name there.
+ * one name, spelled as the first member's own entry of the user's has it, else as the first member's that knows it. Two
+ * names a member tells apart are left alone where both would take one spelling, unless some member gives it to both.
  */
 fun <K> groupSpellings(members: List<Pair<K, List<GlossaryTerm>>>): Map<K, NameSpellings> {
-    val glossaries = members.map { (_, terms) ->
-        terms.filter { it.target.isNotBlank() }.associate { it.source to it.target.trim() }
+    val known = members.map { (_, terms) ->
+        // As a request takes them: not a name the user keeps out of translations
+        terms.filter {
+            it.source.length >= GlossaryTerm.MIN_SOURCE && it.target.isNotBlank() && it.appliesTo(GlossaryUses.SWAP)
+        }
     }
-    val preferred = members.flatMap { it.second }.filter { it.target.isNotBlank() }.groupBy { it.source }
+    val glossaries = known.map { terms -> terms.associate { it.source to it.target.trim() } }
+    val preferred = known.flatten().groupBy { it.source }
         .mapValues { (_, own) -> (own.firstOrNull { it.isUsers } ?: own.first()).target.trim() }
-    val spellings = glossaries.flatMap { it.entries }.groupBy({ it.key }) { it.value }.mapValues { it.value.toSet() }
+
+    fun isShared(source: String, target: String) = preferred.any { (other, its) ->
+        its == target && glossaries.any { it.tellsApart(source, other) } &&
+            glossaries.none { it[source] == target && it[other] == target }
+    }
+    val settled = preferred.filterNot { (source, target) -> isShared(source, target) }
+    val spellings = preferred.mapValues { (source, _) ->
+        glossaries.mapNotNullTo(LinkedHashSet()) { it[source]?.asShown() }
+    }
+    val respells = settled.keys.any { spellings.getValue(it).size > 1 }
     return members.mapIndexed { i, (member, _) ->
-        member to MemberNames(glossaries[i], glossaries, preferred, spellings).resolved()
+        val own = glossaries[i]
+        val names = spellings.map { (source, its) ->
+            SpelledName(source, its, settled[source]?.asShown(), own[source]?.asShown())
+        }
+        member to NameSpellings(
+            names.takeIf { respells }.orEmpty(),
+            // Not in a spelling this member gives another name, or nothing would tell its later answers from its earlier
+            settled.filter { (source, target) ->
+                own[source].let { it != null && it != target } &&
+                    own.none { (other, spelling) -> spelling == target && preferred[other] != target }
+            },
+        )
     }.toMap()
 }
 
-/** [own], one member's spellings by original term, against its group's. */
-private class MemberNames(
-    private val own: Map<String, String>,
-    private val group: List<Map<String, String>>,
-    private val preferred: Map<String, String>,
-    private val spellings: Map<String, Set<String>>,
-) {
-    private val sourcesOf = own.keys.groupBy(own::getValue)
-
-    fun resolved(): NameSpellings {
-        // The group's other spellings of a name too: a chapter answered while another member led holds that one's
-        val met = own.keys.filterNot(::isShared).flatMap { source ->
-            val target = preferred.getValue(source)
-            spellings.getValue(source).filter { it != target && isTold(it, source, target) }.map { it to target }
-        }.groupBy({ it.first }) { it.second }.filterValues { it.distinct().size == 1 }.mapValues { it.value.first() }
-        val replaced = withoutClashes(met, ::isOtherName)
-        val names = own.values + own.keys.map(preferred::getValue)
-        return NameSpellings(
-            replaced,
-            names.filterTo(LinkedHashSet()) { name ->
-                name !in replaced && replaced.keys.any { it in name }
-            },
-            own.filter { (source, spelling) ->
-                val target = preferred.getValue(source)
-                target != spelling && !isShared(source) && !isOtherName(target)
-            }.mapValues { preferred.getValue(it.key) },
-        )
-    }
-
-    // Whether [spelling] can only mean [source] here, and is told apart from an ordinary word
-    private fun isTold(spelling: String, source: String, target: String): Boolean {
-        if (spelling.length < GlossaryTerm.MIN_SOURCE || isOrdinary(spelling) || isOrdinary(target)) return false
-        val named = sourcesOf[spelling] ?: return own.keys.none { it != source && preferred[it] == spelling }
-        return named.all { preferred[it] == target }
-    }
-
-    // Whether [spelling] is this member's for a name the group spells otherwise
-    private fun isOtherName(spelling: String) = sourcesOf[spelling].orEmpty().any { preferred[it] != spelling }
-
-    // Whether [source] and another name this member tells apart would both take one spelling, which no member gives both
-    private fun isShared(source: String): Boolean {
-        val target = preferred.getValue(source)
-        return own.any { (other, spelling) ->
-            spelling != own[source] && preferred[other] == target &&
-                group.none { it[source] == target && it[other] == target }
-        }
-    }
-}
-
-// [swaps] less each into a spelling that [isOtherName] and is not itself swapped, or two names would read as one
-private fun withoutClashes(swaps: Map<String, String>, isOtherName: (String) -> Boolean): Map<String, String> {
-    var left = swaps
-    while (true) {
-        val next = left.filterValues { it in left || !isOtherName(it) }
-        if (next.size == left.size) return next
-        left = next
-    }
-}
-
-private fun isWordOf(name: String, text: String): Boolean {
-    val word = name.lowercase()
-    if (word == name || name.any(Char::isWhitespace) || word !in text) return false
-    return Regex("(?<![\\p{L}\\p{N}])${Regex.escape(word)}(?![\\p{L}\\p{N}])").containsMatchIn(text)
-}
-
-// Lower case in a script that has it, or a word that opens a sentence as often as it names someone: a balloon is judged
-// alone, with no other text to tell "So what?" from a name
-private fun isOrdinary(spelling: String) =
-    (spelling == spelling.lowercase() && spelling != spelling.uppercase()) || spelling in OPENERS
-
-private val OPENERS = (
-    "Will May Mark Grant Hope An As At If In Is It Me My No Of On Or So To Up Us We Be By Do Go He Hi Ha Ah Eh Oh Uh " +
-        "The And But For Not Now One Who Why How Yes You Her His Him She All Any Are Can Did Get Had Has Let New Old " +
-        "Our Out See Was Way"
-    ).split(" ").toSet()
+private fun Map<String, String>.tellsApart(one: String, other: String) =
+    one in this && other in this && getValue(one) != getValue(other)

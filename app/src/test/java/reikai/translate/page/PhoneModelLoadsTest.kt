@@ -30,6 +30,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import reikai.domain.entry.EntryId
 import reikai.domain.translate.NameSpellings
+import reikai.domain.translate.SpelledName
 import reikai.translate.Answered
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslationResult.Reason
@@ -440,7 +441,12 @@ class PhoneModelLoadsTest {
             val own = files.keys.toSet()
             shortens.clear()
 
-            val results = drawStrip(run.copy(spellings = NameSpellings(mapOf("Hello" to "Hullo"))))
+            val results =
+                drawStrip(
+                    run.copy(
+                        spellings = NameSpellings(listOf(SpelledName(WORD, setOf("Hello", "Hullo"), "Hullo", "Hello"))),
+                    ),
+                )
 
             results.all { it is PartResult.Whole } shouldBe true
             assertSoftly {

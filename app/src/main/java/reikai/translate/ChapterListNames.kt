@@ -198,10 +198,9 @@ class ChapterListNames(
         // One bought may be in the file that cannot be read
         val numbered = labelled.takeIf { kept.isWhole }.orEmpty()
         val spellings = planning.spellings.of(series)
-        val spaced = TranslationSegments.isSpaced(to)
         val shown = found.mapNotNull { (chapter, answer) ->
             ChapterNameTranslation.shown(chapter.nameLine, answer)
-                ?.let { chapter.chapterId to spellings.respell(it, spaced) }
+                ?.let { chapter.chapterId to spellings.respell(it, chapter.nameLine, to) }
         }.toMap()
         val look = Look(
             names = shown,
@@ -425,7 +424,7 @@ class ChapterListNames(
         private fun show(own: List<ChapterJobSpec>, answer: String) {
             val spec = own.first()
             val name = ChapterNameTranslation.shown(spec.chapter.nameLine, answer)
-                ?.let { series.spellings.respell(it, TranslationSegments.isSpaced(spec.to)) } ?: return
+                ?.let { series.spellings.respell(it, spec.chapter.nameLine, spec.to) } ?: return
             val shown = idsOf(own.filter(::isOpen)).associateWith { name }
             run.update { it.copy(look = it.look.copy(names = it.look.names + shown)) }
         }

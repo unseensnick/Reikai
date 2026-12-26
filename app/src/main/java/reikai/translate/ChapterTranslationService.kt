@@ -26,6 +26,7 @@ import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.ImproveEnglish
+import reikai.domain.translate.NameSpellings
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationSwitch
 import reikai.domain.translate.appliesTo
@@ -323,16 +324,18 @@ class ChapterTranslationService(
                 Translation(prepared, status)
             }
         }
-        val rebuilt = plan.segments.rebuild(result.shown + plan.asWritten.associateWith { it }, plan.spec.to)
-        val spaced = TranslationSegments.isSpaced(to)
-        val spellings = planning.spellings.of(EntryId.Novel(chapter.novelId))
-        val title = ChapterNameTranslation.shown(name, result.translations[name])?.let { spellings.respell(it, spaced) }
+        // By each unit's own original, which a rewrite's units, already in the reading language, are not
+        val spellings = if (plan.rewrite) NameSpellings() else planning.spellings.of(EntryId.Novel(chapter.novelId))
+        val shown = result.shown.mapValues { (unit, answer) -> spellings.respell(answer, unit, plan.spec.to) }
+        val rebuilt = plan.segments.rebuild(shown + plan.asWritten.associateWith { it }, plan.spec.to)
+        val title = ChapterNameTranslation.shown(name, result.translations[name])
+            ?.let { spellings.respell(it, name, plan.spec.to) }
         // A rewrite is still text in the reading language, so the names set for such text apply to it as shown
         val html = if (plan.rewrite) {
-            GlossarySwap.respellHtml(rebuilt.html, shownNames(chapter), spaced)
+            GlossarySwap.respellHtml(rebuilt.html, shownNames(chapter), TranslationSegments.isSpaced(to))
         } else {
             rebuilt.html
-        }.let { spellings.respellHtml(it, spaced) }
+        }
         val mostlyIn = plan.spec.to.takeIf { rebuilt.isMostlyTranslated && !plan.rewrite }
         return Translation(
             NovelChapterContent(html, isPlainText = false),
@@ -483,10 +486,7 @@ class ChapterTranslationService(
         )
     }
 
-    /**
-     * [prepared], already in [to], with the user's names that apply to such text respelled ([Translation.names]), then
-     * those of its merged series.
-     */
+    /** [prepared], already in [to], with the user's names that apply to such text respelled ([Translation.names]). */
     private suspend fun respelled(
         chapter: NovelChapter,
         prepared: NovelChapterContent,
@@ -500,9 +500,7 @@ class ChapterTranslationService(
             prepared.isPlainText -> GlossarySwap.respell(prepared.text, names, spaced)
             else -> GlossarySwap.respellHtml(prepared.text, names, spaced)
         }
-        val spellings = planning.spellings.of(EntryId.Novel(chapter.novelId))
-        val shown = if (prepared.isPlainText) spellings.respell(text, spaced) else spellings.respellHtml(text, spaced)
-        return Translation(prepared.copy(text = shown), status, names = names, spellings = spellings)
+        return Translation(prepared.copy(text = text), status, names = names)
     }
 
     private suspend fun shownNames(chapter: NovelChapter) = glossary.terms(StoredType.NOVELS, chapter.novelId)

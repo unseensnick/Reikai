@@ -383,7 +383,8 @@ class MangaPageTranslator(
             legacy?.first,
             spec.legacyEpoch?.let { listOfNotNull(readerKey, it).joinToString("\u0000") },
             gone,
-            planning.spellings.of(series),
+            // A scanlation's English is respelled by the user's own names alone, its page holding no original
+            if (cleans) NameSpellings() else planning.spellings.of(series),
         )
     }
 
@@ -475,14 +476,15 @@ class MangaPageTranslator(
 
     /**
      * [kept] with the key it is kept under. None for a page kept in another spelling than [run]'s, which is drawn again
-     * from its record, asking nothing; one with no record to be read stands as it is, or it would be paid for again.
+     * from its record, asking nothing. One with no record to be read stands as it is, or it would be paid for again, as
+     * does one of a font since gone, which nothing can draw again.
      */
     internal suspend fun keptAt(
         run: Plan.Run,
         part: MangaPart,
         session: TranslationStorage.Session,
     ): Pair<KeptPage, String> {
-        if (run.spellings.replaced.isEmpty()) {
+        if (run.spellings.isEmpty) {
             val plain = plainAt(run, part, session)
             // Never kept in another spelling, it is no page kept, whatever its record holds
             if (plain.first != KeptPage.None || part.otherSpellings(run, session).isEmpty()) return plain
@@ -502,27 +504,36 @@ class MangaPageTranslator(
             return if (isUnread && held.first == KeptPage.None) KeptPage.Unknown to part.key else held
         }
         val suffix = run.spellings.suffixOf(read.regions, run.to)
-        if (suffix.isEmpty()) return plainAt(run, part, session)
-        for (key in listOf(part.key) + part.goneKeys) {
-            val held = spelledAt(run, part, key + suffix, session)
-            if (held.first != KeptPage.None) return held
+        val own = if (suffix.isEmpty()) {
+            plainAt(run, part, session)
+        } else {
+            heldAt(run, part, part.key + suffix, session)
         }
-        return KeptPage.None to part.key + suffix
+        return own?.takeIf { it.first != KeptPage.None }
+            ?: part.goneKeys.firstNotNullOfOrNull { heldAt(run, part, it, session) }
+            ?: otherSpelling(run, part, session, part.goneKeys)
+            ?: (KeptPage.None to part.key + suffix)
     }
 
-    // Its page kept in any other spelling, which a run planned with other names may have put in place of this one's
-    private suspend fun otherSpelling(run: Plan.Run, part: MangaPart, session: TranslationStorage.Session) =
-        part.otherSpellings(run, session).map { spelledAt(run, part, it, session) }.firstOrNull { (kept, _) ->
-            kept != KeptPage.None
-        }
+    // Its page kept in any other spelling of one of [plain], which a run planned with other names may have put in place
+    // of this one's
+    private suspend fun otherSpelling(
+        run: Plan.Run,
+        part: MangaPart,
+        session: TranslationStorage.Session,
+        plain: List<String> = listOf(part.key) + part.goneKeys,
+    ) = part.otherSpellings(run, session, plain).firstNotNullOfOrNull { heldAt(run, part, it, session) }
 
-    private suspend fun MangaPart.otherSpellings(run: Plan.Run, session: TranslationStorage.Session): List<String> {
-        val plain = listOf(key) + goneKeys
-        return session.pageKeys(run.chapter, run.to, index).filter { held -> plain.any { isSpelledFrom(it, held) } }
-    }
+    private suspend fun MangaPart.otherSpellings(
+        run: Plan.Run,
+        session: TranslationStorage.Session,
+        plain: List<String> = listOf(key) + goneKeys,
+    ) = session.pageKeys(run.chapter, run.to, index).filter { it !in plain && plainKeyOf(it) in plain }
 
-    private suspend fun spelledAt(run: Plan.Run, part: MangaPart, key: String, session: TranslationStorage.Session) =
-        session.readPage(run.chapter, run.to, part.index, key, null, run.text.stamp, run.decision) to key
+    // Its page under [key] alone, null for none
+    private suspend fun heldAt(run: Plan.Run, part: MangaPart, key: String, session: TranslationStorage.Session) =
+        session.readPage(run.chapter, run.to, part.index, key, null, run.text.stamp, run.decision)
+            .takeIf { it != KeptPage.None }?.let { it to key }
 
     // Its page as an unmerged series keeps it, its own key before one of a font or an engine since gone
     private suspend fun plainAt(
@@ -563,7 +574,7 @@ class MangaPageTranslator(
         val spelled = part.otherSpellings(run, session)
         val gone = part.goneKeys + spelled
         val held = session.previousPage(run.chapter, run.to, part.index, part.key, part.legacyKey, gone)
-        val respells = run.spellings.replaced.isNotEmpty() || spelled.isNotEmpty()
+        val respells = !run.spellings.isEmpty || spelled.isNotEmpty()
         return if (held == KeptPage.None && respells) whole(run, part, session) else held
     }
 
@@ -1238,8 +1249,6 @@ class MangaPageTranslator(
         shownUnfinished: (Int, ByteArray) -> Unit = shown,
         // Beside [shownUnfinished], a page no file holds
         unkept: (MangaPart, ByteArray) -> Unit = { _, _ -> },
-        // Told the key each page is kept under
-        keptAs: (MangaPart, String) -> Unit = { _, _ -> },
         reported: (ErrorCode?) -> Unit,
     ): List<PartResult> = withIOContext {
         // Answered whole, though nothing could store the answers: made as any whole page, then ended for it
@@ -1301,7 +1310,7 @@ class MangaPageTranslator(
                     bytes,
                 )
             ) {
-                PageWrite.KEPT -> keptAs(page.part, key)
+                PageWrite.KEPT -> Unit
                 // A later plan, Clear translations, Translate again or Delete translation ended the run
                 PageWrite.SUPERSEDED ->
                     return PartResult.Partial(page.result.answers, ChapterTranslationResult.Reason.SETTINGS_CHANGED)
@@ -1365,15 +1374,20 @@ class MangaPageTranslator(
         val carried = drawing.flatMap { (_, regions) -> regions.filter { it.carried }.map { it.lettering } }.toSet()
         if (drawing.isEmpty()) return@withIOContext results.map { it!! }
         val spelled = drawing.associate { (i, regions) -> i to run.spellings.spelled(regions, run.to) }
-        val respells = run.spellings.replaced.isNotEmpty()
-        // Held whole already, a page read before is only drawn in another spelling
-        val redrawn = drawing.map { it.first }.filter { i ->
-            val page = pages[i]
-            page.read.recorded && (
-                otherSpelling(run, page.part, session) != null ||
-                    (respells && plainAt(run, page.part, session).first != KeptPage.None)
-                )
-        }.toSet()
+        val respells = !run.spellings.isEmpty
+        // The pages held whole already, each as it is held, which a page read before only draws in another spelling
+        val redrawn = drawing.map { it.first }.filter { pages[it].read.recorded }.mapNotNull { i ->
+            val part = pages[i].part
+            val held = otherSpelling(run, part, session) ?: plainAt(run, part, session).takeIf { respells }
+            held?.first?.fold({ it }, { null }, { null })?.let { i to it }
+        }.toMap()
+
+        // Those of [cramped] that would be worse laid on page [i] than on the one held. An engine that shortens nothing
+        // left the lines no spelling changed as cramped there
+        fun isWorse(i: Int, regions: List<PageRegion>, cramped: Set<String>, shorter: SpelledLines?) =
+            shorter?.isUnanswered(cramped) ?: spelled.getValue(i).zip(regions)
+                .any { (drawn, own) -> drawn.lettering in cramped && drawn.lettering != own.lettering }
+
         fun linesOf(pages: Collection<Int>) = pages.flatMap { spelled.getValue(it) }.mapTo(HashSet()) { it.lettering }
         val shorter = shorter(run, session, gate, carried)?.let { asked ->
             SpelledLines(
@@ -1381,12 +1395,12 @@ class MangaPageTranslator(
                 checkNotNull(shorter(run, session, SpendGate(gate.isOpen, keptOnly = true) { false }, carried)),
                 if (respells) {
                     drawing.flatMap { (i, regions) ->
-                        spelled.getValue(i).zip(regions) { drawn, own -> drawn.lettering to own.lettering }
+                        spelled.getValue(i).zip(regions) { drawn, own -> drawn.lettering to own }
                     }.toMap()
                 } else {
                     emptyMap()
                 },
-                linesOf(redrawn) - linesOf(spelled.keys - redrawn),
+                linesOf(redrawn.keys) - linesOf(spelled.keys - redrawn.keys),
                 run.spellings,
                 run.to,
             )
@@ -1476,7 +1490,11 @@ class MangaPageTranslator(
                             }
                             val short = shorts[i] ?: unstored.takeIf { patched.any { !it.second.second } }
                             val small = if (short == null) crampedOn(i, cramped) else null
+                            val held = redrawn[i]?.takeIf { short == null && isWorse(i, regions, cramped, shorter) }
                             when {
+                                // Its shorter English no longer kept, a line would be cramped that fits on the page
+                                // held, so that page stands in for this spelling
+                                held != null -> keep(i, held)
                                 // Known short only now it is drawn, so what [staysOver] it is asked again
                                 small != null && staysOver(run, pages[i], regions, session) -> small()
                                 else -> (short ?: small)?.let { keepUnfinished(i, it, bytes) }
@@ -1491,6 +1509,11 @@ class MangaPageTranslator(
             drawing.forEach { (i, _) ->
                 results[i] = PartResult.Partial(pages[i].result.answers, ChapterTranslationResult.Reason.STOPPED)
             }
+        }
+        // One only drawn in another spelling was answered by whom the page held was, a backup perhaps
+        redrawn.keys.forEach { i ->
+            val by = pages[i].part.answeredBy(pages[i].part.key) ?: return@forEach
+            (results[i] as? PartResult.Whole)?.let { results[i] = PartResult.Whole(it.answers, by) }
         }
         // A page kept with a shorter line nothing could store is whole, but nothing more is to be asked after it
         results.map { it!! }.map {

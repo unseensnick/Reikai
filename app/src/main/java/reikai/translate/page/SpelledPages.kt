@@ -2,18 +2,21 @@ package reikai.translate.page
 
 import eu.kanade.tachiyomi.util.lang.Hash
 import reikai.domain.translate.NameSpellings
-import reikai.translate.TranslationSegments
 import reikai.translate.engine.TranslationFailure
+import reikai.translate.page.ReadingVote.bare
 import reikai.translate.respell
 
 /**
- * A page's text as it is drawn in a merged series: each region's English in the series' spelling of a name, judged by
- * itself, so a strip's two pages spell the text across their seam alike. The page's record keeps the engine's.
+ * A page's text as it is drawn in a merged series: each region's English in the series' spelling of the names its own
+ * original holds, so a strip's two pages spell the text across their seam alike. The page's record keeps the engine's.
  */
-internal fun NameSpellings.spelled(regions: List<PageRegion>, to: String): List<PageRegion> {
-    if (replaced.isEmpty()) return regions
-    val spaced = TranslationSegments.isSpaced(to)
-    return regions.map { it.copy(lettering = respell(it.lettering, spaced)) }
+internal fun NameSpellings.spelled(regions: List<PageRegion>, to: String): List<PageRegion> =
+    if (isEmpty) regions else regions.map { it.copy(lettering = spelled(it.lettering, it.original, to)) }
+
+// Spaces aside, as a balloon's lines break inside a word
+private fun NameSpellings.spelled(lettering: String, original: String, to: String): String {
+    val read = bare(original)
+    return respell(lettering, to) { bare(it) in read }
 }
 
 /**
@@ -31,22 +34,23 @@ internal fun NameSpellings.suffixOf(regions: List<PageRegion>, to: String): Stri
     return SPELLED + Hash.sha256(changed.joinToString("\u0001")).take(SPELLED_LENGTH)
 }
 
-/** Whether [key] is [plain]'s page in another spelling. */
-internal fun isSpelledFrom(plain: String, key: String) = key.startsWith(plain + SPELLED)
+/** The key [keyOf] made [key] from, itself where it is in no other spelling. */
+internal fun plainKeyOf(key: String) = key.replace(suffix, "")
 
 private const val SPELLED = "-"
 private const val SPELLED_LENGTH = 8
+private val suffix = Regex("$SPELLED[0-9a-f]{$SPELLED_LENGTH}$")
 
 /**
  * Shorter English for the cramped lines of a draw whose names [spellings] respelled. A line is asked for, kept and
- * reported by the engine's own words ([engineLines], by the line as drawn), so a merge asks for none again, and its
- * answer is respelled as drawn. A page only drawn anew in another spelling asks for nothing: [redrawn] lines take what
- * is [kept] of them, and one with nothing kept is laid as it is.
+ * reported by the engine's own words (its region in [regions], by the line as drawn), so a merge asks for none again,
+ * and its answer is respelled as that region's. A page only drawn anew in another spelling asks for nothing: [redrawn]
+ * lines take what is [kept] of them.
  */
 internal class SpelledLines(
     private val asked: ShorterLines,
     private val kept: ShorterLines,
-    private val engineLines: Map<String, String>,
+    private val regions: Map<String, PageRegion>,
     private val redrawn: Set<String>,
     private val spellings: NameSpellings,
     private val to: String,
@@ -57,6 +61,10 @@ internal class SpelledLines(
     fun missing(lines: Set<String>): Map<String, TranslationFailure?> =
         lines.map(::engineLine).toSet().let { own -> asked.missing.filterKeys { it in own } }
 
+    /** Whether one of [lines], cramped on a page drawn anew, has no shorter answer. */
+    fun isUnanswered(lines: Set<String>): Boolean =
+        lines.map(::engineLine).any { it in kept.missing || it in asked.missing }
+
     suspend fun of(lines: List<String>): List<String?> {
         val (again, first) = lines.partition { it in redrawn }
         val answers = answered(first, asked) + answered(again, kept)
@@ -65,10 +73,11 @@ internal class SpelledLines(
 
     private suspend fun answered(lines: List<String>, by: ShorterLines): Map<String, String?> {
         if (lines.isEmpty()) return emptyMap()
-        val spaced = TranslationSegments.isSpaced(to)
-        return lines.zip(by.of(lines.map(::engineLine)).map { it?.let { short -> spellings.respell(short, spaced) } })
-            .toMap()
+        val shorter = by.of(lines.map(::engineLine))
+        return lines.zip(shorter) { line, short ->
+            line to short?.let { regions[line]?.let { region -> spellings.spelled(it, region.original, to) } ?: it }
+        }.toMap()
     }
 
-    private fun engineLine(line: String) = engineLines[line] ?: line
+    private fun engineLine(line: String) = regions[line]?.lettering ?: line
 }

@@ -336,15 +336,18 @@ class DetailsTextsTest {
     fun `a page's texts show the merged series' spelling and are kept in their own`() = runTest {
         val app = app()
         app.engine.answer = { "Leon's tale" }
-        val own = GlossaryTerm("레온", "Leon", learned = true)
+        val own = GlossaryTerm("서윤", "Leon", learned = true)
         app.spellings.members =
             listOf(EntryId.Manga(2) to listOf(own.copy(target = "Reon")), PAGE.series.series to listOf(own))
 
-        val landed = app.ask().first.translations[TITLE]
-        val merged = app.texts.look(PAGE).translations[TITLE]
-        val alone = app.restarted().texts.look(PAGE).translations[TITLE]
+        val texts = listOf(TITLE, DESCRIPTION)
+        val landed = app.ask().first.translations
+        val merged = app.texts.look(PAGE).translations
+        val alone = app.restarted().texts.look(PAGE).translations
 
-        listOf(landed, merged, alone) shouldBe listOf("Reon's tale", "Reon's tale", "Leon's tale")
+        // The description's original does not hold the name
+        listOf(landed, merged, alone).map { texts.map(it::get) } shouldBe
+            listOf("Reon's tale", "Reon's tale", "Leon's tale").map { listOf(it, "Leon's tale") }
     }
 
     private companion object {

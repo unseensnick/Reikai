@@ -617,9 +617,30 @@ class MangaPageTranslatorTest {
         val alone = plan(FakeSpellings())
         val inGroup = plan(merged)
 
-        inGroup.spellings.replaced shouldBe mapOf("Leon" to "Reon")
+        inGroup.spellings.isEmpty shouldBe false
         listOf(inGroup.decision, inGroup.readDecision, inGroup.text.engineKey, inGroup.legacyDecision) shouldBe
             listOf(alone.decision, alone.readDecision, alone.text.engineKey, alone.legacyDecision)
+    }
+
+    // Its page holds no original to tell a name by
+    @Test
+    fun `a scanlation only cleaned is drawn with no spelling of its merged series`() = runTest {
+        val merged = FakeSpellings(
+            listOf(2L to "Reon", 1L to "Leon").map { (id, target) ->
+                EntryId.Manga(id) to listOf(GlossaryTerm("레온", target, learned = true))
+            },
+        )
+
+        val plan = planned(
+            on = true,
+            mangaDefault = true,
+            own = true,
+            language = "en",
+            reader = "engine",
+            merged = merged,
+        ) as MangaPageTranslator.Plan.Run
+
+        plan.spellings.isEmpty shouldBe true
     }
 
     private suspend fun planned(

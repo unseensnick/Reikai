@@ -56,8 +56,8 @@ class MangaPart(
     /** This part as kept under [gone] alone where not under its own key. */
     fun goneAs(gone: List<String>) = with(gone, note)
 
-    /** Who answered its page as kept under [key], null where that is not noted. */
-    fun answeredBy(key: String) = note?.takeIf { it.key == key }?.engine
+    /** Who answered its page as kept under [key], in whichever spelling, null where that is not noted. */
+    fun answeredBy(key: String) = note?.takeIf { it.key == plainKeyOf(key) }?.engine
 
     private fun with(gone: List<String>, note: KeptNote?) =
         MangaPart(index, image, key, record, width, height, seams, legacyKey, legacyRecord, gone, note, read)
@@ -170,9 +170,6 @@ internal class MangaSubject(
     // What this run asked about its pages' images, in whichever batch ([ImageAnswers])
     private val asked = mutableMapOf<String, ImageAnswers.Came>()
 
-    // The key each page drawn was kept under, its own or one in another spelling
-    private val keptAs = ConcurrentHashMap<Int, String>()
-
     // The pages drawn that the folder could not take, for a run that joined them
     private val unkept = ConcurrentHashMap<String, ByteArray>()
 
@@ -193,7 +190,7 @@ internal class MangaSubject(
     override fun follows(before: MangaPart, part: MangaPart) = !run.readsWhole && before.index == part.index - 1
 
     // A run spelling its names otherwise draws a page of its own
-    private val spelling = run.spellings.replaced.takeIf { it.isNotEmpty() }?.let { ".${it.hashCode()}" }.orEmpty()
+    private val spelling = run.spellings.takeUnless { it.isEmpty }?.let { ".${it.names.hashCode()}" }.orEmpty()
 
     override fun partId(part: MangaPart) = "${part.index}.${part.key}$spelling"
 
@@ -215,7 +212,8 @@ internal class MangaSubject(
                 shown(part.index, bytes)
                 val by = part.answeredBy(key)
                 // One an engine since changed kept stays noted as its own
-                if (key == part.key || by == null) note(part, key, by ?: plan.engine)
+                val plain = plainKeyOf(key)
+                if (plain == part.key || by == null) note(part, plain, by ?: plan.engine)
                 PartResult.Whole(emptyMap(), by ?: plan.engine)
             },
             none = { null },
@@ -266,11 +264,11 @@ internal class MangaSubject(
         }
         return pages.draw(run, parts, session(), gate, shown, shownUnfinished, { part, bytes ->
             unkept[partId(part)] = bytes
-        }, { part, key -> keptAs[part.index] = key }, failed).also { results ->
+        }, failed).also { results ->
             parts.map { it.part }.zip(results).forEach { (part, result) ->
                 // One kept as unfinished is noted too, so it is still shown, never counted, once the engine is changed
                 when {
-                    result is PartResult.Whole -> note(part, keptAs[part.index] ?: part.key, result.engine)
+                    result is PartResult.Whole -> note(part, part.key, result.engine)
                     part.index in unfinished && !unkept.containsKey(partId(part)) -> note(part, part.key, plan.engine)
                 }
             }
@@ -278,6 +276,7 @@ internal class MangaSubject(
         }
     }
 
+    // [key] names no spelling, or a run stopped between a page in another and its note would leave that page unfound
     private fun note(part: MangaPart, key: String, engine: String) {
         val note = KeptNote(under, key, engine)
         if (part.note == note) return

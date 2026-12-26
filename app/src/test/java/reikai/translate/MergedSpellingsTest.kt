@@ -1,9 +1,11 @@
 package reikai.translate
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.entry.EntryId
@@ -15,6 +17,8 @@ import reikai.domain.novel.NovelMergedChapterProvider
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.NameSpellings
+import kotlin.coroutines.cancellation.CancellationException
 
 /** Which members a series' names are settled among, by whose order, and what is read to do it. */
 class MergedSpellingsTest {
@@ -44,6 +48,31 @@ class MergedSpellingsTest {
         )
     }
 
+    // As a database that fails, or a run that is stopped, ends a read
+    private fun broken(with: Exception) = TestMergeManagers(emptyMap(), mergingOn = true).let { managers ->
+        MergedSpellings(
+            glossary,
+            mockk { coEvery { computeRelatedIds(any()) } throws with },
+            managers.novel,
+            mockk(),
+            mockk(),
+        )
+    }
+
+    // Any reader of a chapter, a page or a list meets it
+    @Test
+    fun `a series whose names cannot be read shows its texts as they were answered`() = runTest {
+        val series = EntryId.Manga(1)
+        val spellings = broken(IllegalStateException("disk"))
+
+        (spellings.of(series) to spellings.groupOf(series)) shouldBe (NameSpellings() to listOf(series))
+    }
+
+    @Test
+    fun `a stopped read of the names stops its caller`() = runTest {
+        shouldThrow<CancellationException> { broken(CancellationException()).of(EntryId.Manga(1)) }
+    }
+
     private suspend fun learned(type: StoredType, id: Long, target: String) =
         glossary.learn(type, id, listOf(GlossaryTerm("레온", target, learned = true)))
 
@@ -55,7 +84,7 @@ class MergedSpellingsTest {
 
         val spellings = merged(type, listOf(1, 2))
 
-        spellings.of(EntryId.of(type, 1)).replaced shouldBe mapOf("Leon" to "Reon")
+        spellings.of(EntryId.of(type, 1)).listed shouldBe mapOf("레온" to "Reon")
     }
 
     @ParameterizedTest(name = "{0}")
@@ -89,7 +118,7 @@ class MergedSpellingsTest {
 
         val found = merged(type, listOf(1, 2), listOf(3, 4)).of((1L..4L).map { EntryId.of(type, it) })
 
-        found.mapValues { it.value.replaced }.filterValues { it.isNotEmpty() }.keys.map { it.rawId }.toSet() shouldBe
+        found.filterValues { !it.isEmpty }.keys.map { it.rawId }.toSet() shouldBe
             setOf(1L, 2L, 3L, 4L)
         (glossaryReads to ranked.size) shouldBe (1 to 2)
     }

@@ -138,7 +138,7 @@ class DetailsTexts(
 
     // As they show; what is filed stays as it was answered
     private fun respelled(answers: Map<String, String>, spellings: NameSpellings, to: String) =
-        TranslationSegments.isSpaced(to).let { spaced -> answers.mapValues { spellings.respell(it.value, spaced) } }
+        answers.mapValues { (text, answer) -> spellings.respell(answer, text, to) }
 
     private suspend fun isAsked(text: String, source: TextSource, to: String) = when {
         ChapterNameTranslation.nothingToTranslate(text, to) -> false

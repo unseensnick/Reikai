@@ -6,7 +6,6 @@ import reikai.translate.GlossarySwap
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.TranslationSegments
 import reikai.translate.TranslationStatus
-import reikai.translate.respellHtml
 
 /**
  * A translated book's chapters as the reader shows them, from its own result for each
@@ -39,9 +38,7 @@ internal class TranslatedExport(private val withOriginals: Boolean) {
             }
             // What was asked for already: the original, with the names the reader respells there
             ExportedAs.AS_WRITTEN -> ExportText(
-                TranslationSegments.isSpaced(target).let { spaced ->
-                    result.spellings.respellHtml(GlossarySwap.respellHtml(stored, result.names, spaced), spaced)
-                },
+                GlossarySwap.respellHtml(stored, result.names, TranslationSegments.isSpaced(target)),
                 name,
             )
             ExportedAs.ORIGINAL -> {

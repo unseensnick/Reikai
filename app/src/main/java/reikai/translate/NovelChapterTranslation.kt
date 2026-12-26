@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.flowOf
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.ImproveEnglish
-import reikai.domain.translate.NameSpellings
 import reikai.novel.content.NovelChapterContent
 import reikai.translate.engine.TranslationResult
 
@@ -196,8 +195,6 @@ interface NovelChapterTranslation {
         val title: String? = null,
         /** The names respelled in a chapter already in the target language, for a copy of it kept elsewhere. */
         val names: List<GlossaryTerm> = emptyList(),
-        /** The spellings of the merged series [content] is shown in, for the same copy, after [names]. */
-        val spellings: NameSpellings = NameSpellings(),
         /**
          * The engines whose answers [content] shows, joined as a status names them, which may be ones picked before; null
          * for a chapter shown as it was written, or where no name is known. [isPartly] tells whether any answer shows.
