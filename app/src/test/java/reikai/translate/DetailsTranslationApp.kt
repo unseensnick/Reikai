@@ -46,6 +46,9 @@ internal class CountingEngine(override val name: String, var charges: Boolean = 
     var gate: CompletableDeferred<Unit>? = null
     var answer: (String) -> String = { "$name $it" }
     var error: TranslationResult.ErrorCode? = null
+
+    /** Why a request of these texts is refused, null for an answer. */
+    var refuses: (List<String>) -> TranslationResult.ErrorCode? = { null }
     var readiness = Readiness.READY
 
     override suspend fun readiness(from: String, to: String) = readiness
@@ -53,7 +56,7 @@ internal class CountingEngine(override val name: String, var charges: Boolean = 
     override suspend fun translate(request: TranslationRequest): TranslationResult {
         requests += request.texts
         gate?.await()
-        error?.let { return TranslationResult.Error("refused", it) }
+        (error ?: refuses(request.texts))?.let { return TranslationResult.Error("refused", it) }
         return TranslationResult.Success(request.texts.map(answer))
     }
 }

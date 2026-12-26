@@ -919,6 +919,34 @@ class ChapterListNamesTest {
         read.title shouldBe "First $NAME"
     }
 
+    @ParameterizedTest(name = "asked by the list {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a name bought after its entry stopped counting shows and is filed, over an older one in the chapter's file`(
+        list: Boolean,
+    ) = runTest {
+        sourceLanguage = "es"
+        preferences.translateChapterNames().set(true)
+        val chapter = translatedChapter(NOVEL, novelRow(21, "Madrid"))
+        val app = App(this)
+        val spec = app.names.specs(listOf(chapter), "es", "en")!!.single()
+        app.folder.write(chapter, "en", mapOf(ChapterTranslator.unitKey(spec, "Madrid") to "Old")) shouldBe true
+        val asked = ChapterNameTranslation.askedOf("Madrid", emptyList())
+        val asItWas = NameAnswer(asked, "Madrid", "x", System.currentTimeMillis(), apart = false)
+        app.folder.writeNames(mapOf(chapter to listOf(asItWas)), "en") shouldBe true
+        nextMilli()
+        // Killed before the folder took the one it paid for
+        App(this).run {
+            files.refuses = true
+            fromList(chapter)
+        }
+
+        val next = App(this)
+        if (list) next.fromList(chapter) else next.name(chapter, from = "es")
+
+        App(this).kept(chapter) shouldBe mapOf(21L to "First Madrid")
+        first.requests.size shouldBe 1
+    }
+
     // One still syncing reads as short too; -1 stands for an age the provider does not tell
     @ParameterizedTest(name = "changed {0} hours ago: {2}")
     @CsvSource("25, true, unreadable", "23, false, json", "-1, false, json", "0, false, json")

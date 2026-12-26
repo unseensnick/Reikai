@@ -272,15 +272,19 @@ class TranslationFolder(
             }
             if (afresh) forgetListing(dir)
             val listed = namesIn(dir) ?: return@locked null
-            val read = listed.filter { isNamesFile(it) && it.startsWith("$NAMES$to.") }.map { namesFile(dir, it).held }
-            val names = read.filterNotNull().flatMap { it.names }
+            val read = listed.filter {
+                isNamesFile(it) && it.startsWith("$NAMES$to.")
+            }.associateWith { namesFile(dir, it) }
+            val names = read.values.mapNotNull { it.held }.flatMap { it.names }
             val asked = names.flatMap { name -> name.of.map { it to (name.asked to name.at) } }
                 .groupBy({ it.first }) { it.second }
             KeptNames(
                 own = chapters.mapNotNull { chapter ->
                     asked[fileBase(chapter)]?.let { chapter.chapterId to KeptNames.newest(it) }
                 }.toMap(),
-                isWhole = null !in read,
+                isWhole = read.all { (name, file) ->
+                    file.held != null || (file.isCorrupt && dir.findFile(name)?.isUnchangedForADay() == true)
+                },
             ) + names.map { NameAnswer(it.asked, it.answer, it.key, it.at, it.apart, it.engine) }
         }
     }
@@ -335,11 +339,14 @@ class TranslationFolder(
         }.all { it }
     }
 
-    // Out of the way of every later delete, which would answer that something stayed for as long as it is there. Not one
-    // changed lately, or of an unknown age, as a file still syncing reads as short too
+    // What a corrupt file held is gone for good by then. Not one changed lately, or of an unknown age, as a file still
+    // syncing reads as short too
+    private fun UniFile.isUnchangedForADay() = lastModified() in 1..System.currentTimeMillis() - DAY
+
+    // Out of the way of every later delete, which would answer that something stayed for as long as it is there
     private fun setAside(dir: UniFile, name: String): Boolean {
         val file = dir.findFile(name) ?: return false
-        if (file.lastModified() !in 1..System.currentTimeMillis() - DAY) return false
+        if (!file.isUnchangedForADay()) return false
         return file.renameTo("$name$SET_ASIDE").also { forgetListing(dir) }
     }
 

@@ -70,18 +70,18 @@ class DetailsTextsTest {
         val look = app.texts.look(PAGE)
 
         look.missing shouldBe PAGE.all
-        look.requests shouldBe 1
+        look.requests shouldBe 2
         look.from shouldBe "ko"
         app.engine.requests shouldBe emptyList()
     }
 
     @Test
-    fun `one tap sends the title, description and tags in one request`() = runTest {
+    fun `one tap sends the title and tags in one request, then the description in its own`() = runTest {
         val app = app()
 
         val (look, end) = app.ask()
 
-        app.engine.requests shouldBe listOf(PAGE.all)
+        app.engine.requests shouldBe listOf(listOf(TITLE, "판타지"), listOf(DESCRIPTION))
         look.translations shouldBe PAGE.all.associateWith { "Example AI $it" }
         end shouldBe End.Done
     }
@@ -212,14 +212,16 @@ class DetailsTextsTest {
     fun `a page left while its request is out keeps the answer it paid for`() = runTest {
         val app = app()
         app.engine.gate = CompletableDeferred()
-        val page = launch { val _ = app.ask() }
+        var isOpen = true
+        val page = launch { val _ = app.ask(isWanted = { isOpen }) }
         advanceUntilIdle()
 
+        isOpen = false
         page.cancel()
         app.engine.gate!!.complete(Unit)
         advanceUntilIdle()
 
-        app.restarted().texts.look(PAGE).missing shouldBe emptyList()
+        app.restarted().texts.look(PAGE).missing shouldBe listOf(DESCRIPTION)
         app.engine.requests.size shouldBe 1
     }
 
@@ -260,6 +262,61 @@ class DetailsTextsTest {
         app.ask().second shouldBe End.Failed(ErrorCode.QUOTA_EXCEEDED)
     }
 
+    // Free sites' descriptions are what a model declines, and the title and tags are paid for by then
+    @ParameterizedTest(name = "{0}: {1} requests")
+    @CsvSource("DECLINED, 2", "QUOTA_EXCEEDED, 2")
+    fun `a refused description leaves the title and tags kept, and only it is asked again`(
+        error: ErrorCode,
+        requests: Int,
+    ) = runTest {
+        val app = app()
+        app.engine.refuses = { error.takeIf { _ -> DESCRIPTION in it } }
+
+        val (look, end) = app.ask()
+
+        end shouldBe End.Failed(error)
+        look.translations.keys shouldBe setOf(TITLE, "판타지")
+        app.engine.requests.size shouldBe requests
+        app.restarted().texts.look(PAGE).missing shouldBe listOf(DESCRIPTION)
+    }
+
+    @ParameterizedTest(name = "{0}: the description sent {1}")
+    @CsvSource("DECLINED, true", "QUOTA_EXCEEDED, false")
+    fun `a refused title keeps the description from being sent only where that would stop it too`(
+        error: ErrorCode,
+        isSent: Boolean,
+    ) = runTest {
+        val app = app()
+        app.engine.refuses = { error.takeIf { _ -> TITLE in it } }
+
+        val (_, end) = app.ask()
+
+        end shouldBe End.Failed(error)
+        app.engine.requests.contains(listOf(DESCRIPTION)) shouldBe isSent
+    }
+
+    // As a kill mid-write or a half finished sync leaves one, which no later read can mend
+    @ParameterizedTest(name = "changed {0} hours ago: offered {1}")
+    @CsvSource("25, true", "23, false")
+    fun `a names file corrupt for a day no longer keeps the page from being asked for`(
+        hours: Long,
+        isOffered: Boolean,
+    ) =
+        runTest {
+            val app = app()
+            val _ = app.ask()
+            app.cache.clear()
+            val file = root.walk().first { it.name.startsWith("names.en.") }
+            file.writeText(file.readText().take(40))
+            file.setLastModified(System.currentTimeMillis() - hours * 60 * 60 * 1000) shouldBe true
+
+            val look = app.restarted().texts.look(PAGE)
+
+            look.missing.isNotEmpty() shouldBe isOffered
+            look.isUnread shouldBe !isOffered
+            file.readText().length shouldBe 40
+        }
+
     @Test
     fun `two pages asking at once pay once`() = runTest {
         val app = app()
@@ -270,15 +327,16 @@ class DetailsTextsTest {
         advanceUntilIdle()
 
         pages.map { it.await().first.translations.size } shouldBe listOf(3, 3)
-        app.engine.requests.size shouldBe 1
+        app.engine.requests.size shouldBe 2
     }
 
     private companion object {
         const val TITLE = "서윤의 이야기"
+        const val DESCRIPTION = "옛날 옛적에"
         val PAGE = PageTexts(
             DetailsTranslationApp.seriesOf(StoredType.MANGA),
             title = TITLE,
-            description = "옛날 옛적에",
+            description = DESCRIPTION,
             tags = listOf("판타지"),
         )
     }

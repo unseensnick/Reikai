@@ -18,7 +18,7 @@ data class NameAnswer(
 /**
  * What a series' names files hold. [own] is what was asked in the entries each chapter is in, with when its newest was
  * answered, [since] when those given Translate again were, and [isWhole] is false where a file could not be read, so a
- * name may be missing.
+ * name may be missing; one corrupt for a day holds none that could still come back.
  */
 data class KeptNames(
     val byAsked: Map<String, List<NameAnswer>> = emptyMap(),

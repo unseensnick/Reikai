@@ -184,7 +184,22 @@ class TranslationStorage(
         }
         cache.forget(files.storedKeys(kept), chapters.map { it.cached })
         // Only once they are gone, or a delete tried again would not know where the rest still is
-        files.delete(kept).also { if (it) pending.drop(own.flatMap { it.carries }.distinct()) }
+        val spent = own.flatMap { it.carries }.distinct()
+        val left = ownTextsOnlyIn(spent, carries)
+        (files.delete(kept) && (left.isEmpty() || files.move(left))).also { if (it) pending.drop(spent) }
+    }
+
+    // What is kept of a series itself comes along with any chapter's carry of its rename ([TranslationFiles.move]), so
+    // where [spent] are the last of [all] for one it is carried now, or no carry would ever bring it. In the order of
+    // [all], so one renamed twice goes the whole way
+    private fun ownTextsOnlyIn(
+        spent: List<PendingCarry>,
+        all: List<PendingCarry>,
+    ): List<Pair<TranslatedChapter, TranslatedChapter>> {
+        fun PendingCarry.ownTexts() = moved.takeIf { it.fromOwner == it.toOwner && it.fromSeries != it.toSeries }
+            ?.let { it.from(type).owner.ownTexts to it.to(type).owner.ownTexts }
+        val (now, later) = all.partition { it in spent }
+        return now.mapNotNull { it.ownTexts() }.distinct() - later.mapNotNull { it.ownTexts() }.toSet()
     }
 
     // Those of [chapters] whose address keeps what is theirs, not what a pending carry is still to take away from there

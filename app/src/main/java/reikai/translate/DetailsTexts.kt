@@ -29,12 +29,16 @@ data class PageTexts(
 ) {
     internal val prose get() = listOfNotNull(title, description).filter(String::isNotBlank)
 
+    // A model that declines a description would take a title and tags sent with it along, paid for and lost
+    internal fun inRequests(asked: List<String>): List<List<String>> =
+        asked.partition { it != description || it == title }.toList().filter { it.isNotEmpty() }
+
     val all: List<String> get() = (prose + tags.filter(String::isNotBlank)).distinct()
 }
 
 /**
  * A details page's title, description and tags translated, for either type: what is kept of them ([look]), and the rest
- * asked for in one request where the engine takes them in one ([ask]). An answer goes to the names files as the
+ * asked for, the description in a request of its own ([ask]). An answer goes to the names files as the
  * series' own ([TranslatedSeries.ownTexts]) and is found there by its text, whichever engine gave it, since the cache
  * may let it go and keys it by engine. Asked as browse asks a title ([TitleTranslator]), so neither pays for the
  * other's.
@@ -115,7 +119,8 @@ class DetailsTexts(
         val look = Look(
             translations = shown,
             missing = missing,
-            requests = TranslationHttp.batches(missing, reads.engine.batchCount, reads.engine.batchChars).size,
+            requests = texts.inRequests(missing)
+                .sumOf { TranslationHttp.batches(it, reads.engine.batchCount, reads.engine.batchChars).size },
             from = from,
             isUnread = kept?.isWhole != true && lacked.isNotEmpty(),
             unready = unready,
@@ -182,18 +187,27 @@ class DetailsTexts(
                 unstored = consent::unstored,
                 record = consent.record.ofSideRequests().at(texts.series.address),
             ) { consent.mayPay(it) }
-            val answers = try {
-                withContext(gate) {
-                    titles.translate(asked, from, by.engine) { landed ->
-                        val at = System.currentTimeMillis()
-                        session.writeAnswers(mapOf(own to answersOf(landed, from, to, by, at)), to, stamp)
+            var look = held.look
+            val ends = mutableListOf<End>()
+            for (request in texts.inRequests(asked)) {
+                val answers = try {
+                    withContext(gate) {
+                        titles.translate(request, from, by.engine) { landed ->
+                            val at = System.currentTimeMillis()
+                            session.writeAnswers(mapOf(own to answersOf(landed, from, to, by, at)), to, stamp)
+                        }
                     }
+                } catch (_: Stopped) {
+                    return look to End.Stopped
                 }
-            } catch (_: Stopped) {
-                return held.look to End.Stopped
+                look = look.copy(translations = look.translations + answers.translations)
+                val end = endOf(answers)
+                ends += end
+                // Refused for what it says, it says nothing of the next; anything else would stop that too
+                val goesOn = end == End.Done || end == End.NoneAnswered || (end as? End.Failed)?.code?.isReply == true
+                if (!goesOn) return look to end
             }
-            val translations = held.look.translations + answers.translations
-            return held.look.copy(translations = translations) to endOf(answers)
+            return look to (ends.firstOrNull { it is End.Failed } ?: End.Done.takeIf { it in ends } ?: End.NoneAnswered)
         }
 
         private fun endOf(answers: TitleTranslator.Answers): End {

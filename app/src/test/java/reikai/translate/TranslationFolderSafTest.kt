@@ -13,6 +13,8 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
+import reikai.domain.local.MovedChapter
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.storage.FakeSafProvider
@@ -75,6 +77,49 @@ class TranslationFolderSafTest {
 
         (loading to written) shouldBe (null to true)
         folder().readNames(listOf(chapter, other), "en", afresh = false)?.byAsked?.keys shouldBe setOf("a", "b")
+    }
+
+    @Test
+    fun `a page's texts the provider cut short are offered again only once nothing can bring them back`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val own = chapter.series.let { TranslatedSeries(it, "2", "T").ownTexts }
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "renameDocument" && target.name.startsWith("names.en.")) {
+                target.resolveSibling(target.name + "_tmp").let { it.writeText(it.readText().take(40)) }
+            }
+        }
+        val title = NameAnswer("title", "Title".repeat(20), "k", 1, apart = true)
+        folder().writeNames(mapOf(own to listOf(title)), "en")
+        FakeSafProvider.onCall = null
+        suspend fun isWhole() = folder().readNames(listOf(own), "en", afresh = true)?.isWhole
+
+        val now = isWhole()
+        namesFiles().single().setLastModified(System.currentTimeMillis() - 25 * 60 * 60 * 1000) shouldBe true
+
+        (now to isWhole()) shouldBe (false to true)
+        namesFiles().single().readText().length shouldBe 40
+    }
+
+    @Test
+    fun `a page's texts follow a rename whose chapters are deleted before its carry`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val old = TranslatedSeries.local(StoredType.MANGA, 1, "old")
+        val new = TranslatedSeries.local(StoredType.MANGA, 1, "new")
+        fun name(of: String) = listOf(NameAnswer(of, "N$of", "k", 1, apart = true))
+        folder().writeNames(mapOf(old.ownTexts to name("own"), old.chapter(10, "c", "old/c") to name("c")), "en")
+        val waiting = TranslationStorageTest.Waiting(MovedChapter(1, "old", "old/c", 1, "new", "new/c"))
+        fun storage() = TranslationStorage(MemoryTranslationCache(), folder(), waiting)
+        suspend fun delete() = storage().forget(listOf(new.chapter(10, "c", "new/c"))) {}
+
+        FakeSafProvider.onCall = { call, target ->
+            // Only the series' own folder is renamed to a name without an extension
+            if (call == "renameDocument" && target.extension.isEmpty()) error("killed")
+        }
+        val killed = runCatching { delete() }.getOrDefault(false)
+        FakeSafProvider.onCall = null
+
+        (killed to delete()) shouldBe (false to true)
+        folder().readNames(listOf(new.ownTexts), "en", afresh = true)?.byAsked?.keys shouldBe setOf("own")
     }
 
     // A provider can end a stream early without failing (LocalFiles.writeNew)

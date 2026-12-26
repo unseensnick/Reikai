@@ -873,15 +873,26 @@ class ChapterTranslator(
             }
             if (!spec.isOnlyName(name)) return
             val keys = listOfNotNull(spec, other).map { unitKey(it, name) }
-            val late = keys.firstNotNullOfOrNull { key -> unfiled[key]?.let { key to it } }
+            var late = keys.firstNotNullOfOrNull { key -> unfiled[key]?.let { key to it } }
             unfiled = unfiled - (keys + listOfNotNull(spec, other).map { KeptNote.ofText(name, it) }).toSet()
             if (answer != null || names == null) return
             // What was kept outside the names files from before the chapter's own newest entry there is over with it
             val over = names.own[chapter.chapterId]?.get(asked)
             nameOver = over
-            if (over != null && session.paidSince(keys, chapter, spec.to, over).isEmpty()) {
-                found -= name
-                return
+            if (over != null) {
+                // Never what [load] found, which may be the chapter's own file's, from before that entry
+                val since = session.paidSince(keys, chapter, spec.to, over)
+                val paid = session.get(keys, chapter, spec.to).filterKeys { it in since }
+                late = listOfNotNull(spec, other).firstNotNullOfOrNull { sent ->
+                    val key = unitKey(sent, name)
+                    answers(paid, mapOf(key to name), sent)[name]?.let { key to it }
+                }
+                listOf(found, fromEarlier).forEach { it -= name }
+                fromOther -= name
+                late?.let { (key, answer) ->
+                    found[name] = answer
+                    if (key != keys.first()) fromOther += name
+                }
             }
             if (late == null) return
             val at = if (over != null || chapter.chapterId in names.since) System.currentTimeMillis() else 0
