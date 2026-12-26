@@ -186,7 +186,7 @@ Work list, one group a commit, in this order:
 
   A carry under way leaves out rows a delete or a clear dropped since the replay read them, and a delete drops its rows only once the files are gone. A kill between the two is harmless: the replay finds nothing at the old address.
 
-  Steps done on the JVM, not run on a phone.
+  On the A22 (2026-12-26, `a2a070f60b`): none of 1,488 kept files changed on install and start, a novel chapter left part way the night before went on from where it stopped, and its write touched only its own file and the finished list. A local series moved with its translation has not been tried there.
 
   Left:
 
