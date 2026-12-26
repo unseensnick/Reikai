@@ -239,12 +239,12 @@ class TranslationFolder(
 
     // A chapter translated by itself files one name, so once many files are small they become one, or a long series would
     // be read from a file a chapter. The small ones go only once it is read back whole, as a provider can end a write early
-    // without failing; one that stays holds nothing else
+    // without failing; one that stays holds nothing else. One read as empty may be there where the listing left it out
     private fun gatherNames(dir: UniFile, to: String) {
         val files = namesIn(dir).orEmpty().filter { isNamesFile(it) && it.startsWith("$NAMES$to.") }
         if (files.size < SMALL_FILES) return
         fun small(afresh: Boolean) = files.mapNotNull { name ->
-            namesFile(dir, name, afresh).held?.takeIf { it.names.size < FULL_FILE }?.let { name to it }
+            namesFile(dir, name, afresh).held?.takeIf { it.names.size in 1..<FULL_FILE }?.let { name to it }
         }.toMap()
         if (small(afresh = false).size < SMALL_FILES) return
         val gathered = small(afresh = true)
@@ -274,11 +274,11 @@ class TranslationFolder(
             val listed = namesIn(dir) ?: return@locked null
             val read = listed.filter { isNamesFile(it) && it.startsWith("$NAMES$to.") }.map { namesFile(dir, it).held }
             val names = read.filterNotNull().flatMap { it.names }
-            val asked = HashMap<String, MutableSet<String>>()
-            names.forEach { name -> name.of.forEach { asked.getOrPut(it, ::HashSet) += name.asked } }
+            val asked = names.flatMap { name -> name.of.map { it to (name.asked to name.at) } }
+                .groupBy({ it.first }) { it.second }
             KeptNames(
                 own = chapters.mapNotNull { chapter ->
-                    asked[fileBase(chapter)]?.let { chapter.chapterId to it }
+                    asked[fileBase(chapter)]?.let { chapter.chapterId to KeptNames.newest(it) }
                 }.toMap(),
                 isWhole = null !in read,
             ) + names.map { NameAnswer(it.asked, it.answer, it.key, it.at, it.apart, it.engine) }
@@ -298,7 +298,8 @@ class TranslationFolder(
                 logcat(LogPriority.WARN, e) { "A file of chapter names is corrupt" }
                 return NamesRead(null, isCorrupt = true)
             }
-            Listed.Absent -> NamesFile()
+            // Not remembered, as a later listing may show it again
+            Listed.Absent -> return NamesRead(NamesFile())
             Listed.Unknown -> return NamesRead(null)
         }
         synchronized(namesFiles) { namesFiles[key] = held }
@@ -334,9 +335,13 @@ class TranslationFolder(
         }.all { it }
     }
 
-    // Out of the way of every later delete, which would answer that something stayed for as long as it is there
-    private fun setAside(dir: UniFile, name: String): Boolean =
-        (dir.findFile(name)?.renameTo("$name$SET_ASIDE") == true).also { forgetListing(dir) }
+    // Out of the way of every later delete, which would answer that something stayed for as long as it is there. Not one
+    // changed lately, or of an unknown age, as a file still syncing reads as short too
+    private fun setAside(dir: UniFile, name: String): Boolean {
+        val file = dir.findFile(name) ?: return false
+        if (file.lastModified() !in 1..System.currentTimeMillis() - DAY) return false
+        return file.renameTo("$name$SET_ASIDE").also { forgetListing(dir) }
+    }
 
     override suspend fun keepsSeries(series: TranslatedSeries): KeptSeries = locked(series) {
         when (val found = seriesDir(series, make = false)) {
@@ -971,6 +976,7 @@ class TranslationFolder(
         // By their language and an id no other device's can be
         private const val NAMES = "names."
         private const val SMALL_FILES = 20
+        private const val DAY = 24 * 60 * 60 * 1000L
         private const val FULL_FILE = 100
 
         // What a series folder renamed whole holds until its chapters are renamed too: the address it was renamed from

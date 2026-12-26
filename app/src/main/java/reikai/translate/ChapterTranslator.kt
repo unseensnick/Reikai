@@ -742,6 +742,9 @@ class ChapterTranslator(
         // The chapter's name where the names files hold it, which do not say who answered it
         private var heldName: String? = null
 
+        // When the chapter's newest entry in the names files is from, where that does not count: nothing older does either
+        private var nameOver: Long? = null
+
         // Lines of sound marks no engine answered, each read as its punctuation: never sent and never stored
         private val marks = mutableSetOf<String>()
         val session = storage.session()
@@ -860,7 +863,7 @@ class ChapterTranslator(
             val answer = names?.held()
             if (answer != null) {
                 // One bought for another chapter is filed for this one too, or deleting that one would take it from here
-                if (asked !in names.own[chapter.chapterId].orEmpty() && (mayAsk || !storage.wasEnded(chapter))) {
+                if (mayAsk && asked !in names.own[chapter.chapterId].orEmpty()) {
                     session.writeNames(mapOf(chapter to answer), spec.to, spec.stamp)
                 }
                 found[name] = answer.answer
@@ -872,8 +875,16 @@ class ChapterTranslator(
             val keys = listOfNotNull(spec, other).map { unitKey(it, name) }
             val late = keys.firstNotNullOfOrNull { key -> unfiled[key]?.let { key to it } }
             unfiled = unfiled - (keys + listOfNotNull(spec, other).map { KeptNote.ofText(name, it) }).toSet()
-            if (answer != null || late == null || names == null) return
-            val at = if (chapter.chapterId in names.since) System.currentTimeMillis() else 0
+            if (answer != null || names == null) return
+            // What was kept outside the names files from before the chapter's own newest entry there is over with it
+            val over = names.own[chapter.chapterId]?.get(asked)
+            nameOver = over
+            if (over != null && session.paidSince(keys, chapter, spec.to, over).isEmpty()) {
+                found -= name
+                return
+            }
+            if (late == null) return
+            val at = if (over != null || chapter.chapterId in names.since) System.currentTimeMillis() else 0
             val kept = NameAnswer(asked, late.second, late.first, at, apart = spec.isName)
             session.writeNames(mapOf(chapter to kept), spec.to, spec.stamp)
         }
@@ -919,11 +930,12 @@ class ChapterTranslator(
         suspend fun refresh(texts: List<String>): Map<String, String> {
             // With each tagged text's plain one, or a fallback read here would stand for words this job does not hold
             val byKey = (texts + texts.map(TranslationSegments::plainOf)).associateBy(::keyOf)
-            val answers = answers(
-                session.get(byKey.keys, spec.chapter, spec.to),
-                byKey,
-                spec,
-            )
+            val rows = session.get(byKey.keys, spec.chapter, spec.to)
+            val old = nameOver?.let { over ->
+                val name = keyOf(spec.chapter.nameLine)
+                setOf(name) - session.paidSince(listOf(name), spec.chapter, spec.to, over).keys
+            }.orEmpty()
+            val answers = answers(rows - old, byKey, spec)
             // A fallback whose words are gone, or were only the other engine's, answers nothing, so it is asked again
             val usable = answers.filter { (text, answer) ->
                 TranslationSegments.accepts(text, answer) ||

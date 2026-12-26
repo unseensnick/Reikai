@@ -523,4 +523,40 @@ class TranslationFolderSafTest {
 
         folder().read(chapter, "en")!!.keys shouldBe setOf("a", "b")
     }
+
+    private fun one(n: Int) = chapter.copy(chapterId = n.toLong(), chapterUrl = "/$n")
+    private fun answer(n: Int) = listOf(NameAnswer("a$n", "N$n", "k$n", 1, apart = true))
+    private fun namesFiles() = tmp.root.walk().filter { it.isFile && it.name.startsWith("names.en.") }.toList()
+
+    @Test
+    fun `a delete that reads a file short once loses none of its names`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        folder().writeNames(mapOf(one(1) to answer(1), one(2) to answer(2)), "en") shouldBe true
+        val whole = namesFiles().single().readText()
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "openDocument" && target.name.startsWith("names.en.")) target.writeText(whole.take(30))
+        }
+        folder().delete(listOf(one(3))) shouldBe false
+        FakeSafProvider.onCall = null
+        namesFiles().forEach { it.writeText(whole) }
+        folder().readNames(listOf(one(1), one(2)), "en", afresh = true)!!.byAsked.size shouldBe 2
+    }
+
+    @Test
+    fun `gathering deletes no file a fresh listing left out`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val folder = folder()
+        repeat(19) { n -> folder.writeNames(mapOf(one(n) to answer(n)), "en") shouldBe true }
+        val files = namesFiles().sortedBy { it.name }
+        val dir = files.first().parentFile!!
+        val hidden = files.last()
+        val lost = (0..18).single { "\"a$it\"" in hidden.readText() }
+        // Deleted by another device, which has the folder listed again mid way
+        check(files.first().delete())
+        FakeSafProvider.listingFault = { parent -> ChildListingFault.Without(hidden.name).takeIf { parent == dir } }
+        folder.writeNames(mapOf(one(19) to answer(19)), "en") shouldBe true
+        FakeSafProvider.listingFault = null
+        val kept = folder().readNames(List(20, ::one), "en", afresh = true)!!.byAsked.keys
+        ("a$lost" in kept) shouldBe true
+    }
 }
