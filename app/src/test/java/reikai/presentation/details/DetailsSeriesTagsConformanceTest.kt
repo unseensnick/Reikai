@@ -1,5 +1,6 @@
 package reikai.presentation.details
 
+import android.media.MediaScannerConnection
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
@@ -11,8 +12,10 @@ import eu.kanade.tachiyomi.ui.manga.mangaDetailsModel
 import eu.kanade.tachiyomi.ui.manga.seedManga
 import exh.debug.DebugToggles
 import io.kotest.matchers.shouldBe
+import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
@@ -28,6 +31,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.library.LabelledTag
@@ -36,7 +40,11 @@ import reikai.domain.library.TagAliases
 import reikai.domain.novel.model.CustomNovelInfo
 import reikai.domain.novel.model.NovelCover
 import reikai.presentation.reader.NovelReaderViewModelHarness
+import reikai.translate.CountingEngine
+import reikai.translate.DetailsTranslationApp
 import reikai.util.resetVirtualDispatchers
+import reikai.util.stubUniFileStatics
+import reikai.util.unstubUniFileStatics
 import reikai.util.virtualDispatchers
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.data.Database
@@ -48,6 +56,7 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaRemoteUpdate
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.service.SourceManager
+import java.io.File
 
 /**
  * A merged series' details page under All shows the series' tags as the library reads them, for both types,
@@ -57,6 +66,9 @@ import tachiyomi.domain.source.service.SourceManager
 class DetailsSeriesTagsConformanceTest {
 
     /** A two-source series, the anchor and one sibling, as the details page of the anchor opens it. */
+    @TempDir
+    lateinit var root: File
+
     class Series(
         val anchorTags: List<String> = ANCHOR_TAGS,
         val siblingTags: List<String> = SIBLING_TAGS,
@@ -66,6 +78,7 @@ class DetailsSeriesTagsConformanceTest {
         // The sibling's own Edit info cover, which its chip shows in the header
         val siblingCustomCover: String? = null,
         val aliases: MutableStateFlow<TagAliases> = MutableStateFlow(TagAliases.NONE),
+        val translations: DetailsPageTranslations? = null,
     )
 
     class Opened(
@@ -93,6 +106,7 @@ class DetailsSeriesTagsConformanceTest {
 
     @AfterEach
     fun tearDown() {
+        unstubUniFileStatics()
         unmockkAll()
         resetVirtualDispatchers()
     }
@@ -181,6 +195,56 @@ class DetailsSeriesTagsConformanceTest {
             }
         } shouldBe "sibling-custom"
     }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `a page offers its source's own texts to translate`(probe: Probe) = runTest {
+        val texts = probe.opened(this, Series()) { it.settled(it.sibling, it.selectSibling).pageTexts!! }
+
+        texts.title shouldBe SIBLING_TITLE
+        texts.tags shouldBe listOf("Drama", "Comedy")
+    }
+
+    // The user's own words are theirs to keep, and an alias is a label they chose
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `a title and tags from Edit info are not offered to translate`(probe: Probe) = runTest {
+        val series = Series(customTitle = "Mine", customTags = listOf("My tag"))
+
+        val texts = probe.opened(this, series) {
+            it.settled(it.anchor) { state -> state.details.header.title == "Mine" }.pageTexts!!
+        }
+
+        texts.title shouldBe null
+        texts.tags shouldBe emptyList()
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `a tag an alias names is not offered to translate`(probe: Probe) = runTest {
+        val series = Series(aliases = MutableStateFlow(TagAliases(listOf(TagAlias("comedy", "Humour")))))
+
+        probe.opened(this, series) { it.settled(it.anchor).pageTexts!!.tags } shouldBe listOf("Action", "Drama")
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `Translate shows the title and tags translated, the originals staying what the page is known by`(probe: Probe) =
+        runTest {
+            mockkStatic(MediaScannerConnection::class)
+            every { MediaScannerConnection.scanFile(any(), any(), any(), any()) } just Runs
+            stubUniFileStatics()
+            val app = DetailsTranslationApp(this, root, CountingEngine("Free", charges = false))
+
+            val shown = probe.opened(this, Series(translations = app.pages)) { opened ->
+                val _ = opened.settled(opened.anchor) { it.translation.line != null }
+                opened.behavior.translation!!.translate()
+                opened.settled(opened.anchor) { it.translation.line is DetailsTranslationLine.Translated }.details
+            }
+
+            (shown.header.shownTitle to shown.header.title) shouldBe ("Free $ANCHOR_TITLE" to ANCHOR_TITLE)
+            shown.tags?.first() shouldBe LabelledTag("Action", "Action", "Free Action")
+        }
 
     @Test
     fun `a gallery anchor keeps its grouped chips and shows the other sources' tags in a row of their own`() =
@@ -273,6 +337,7 @@ class DetailsSeriesTagsConformanceTest {
                             noDuplicateMarking(),
                             noVolumePicking(),
                             series.aliases,
+                            translations = series.translations,
                         ),
                         ANCHOR,
                         SIBLING,
@@ -349,6 +414,7 @@ class DetailsSeriesTagsConformanceTest {
                             noDuplicateMarking(),
                             noVolumePicking(),
                             series.aliases,
+                            translations = series.translations,
                         ),
                         anchor,
                         sibling,

@@ -47,7 +47,11 @@ fun ChapterTitleFormat.chapterTitle(name: String, number: Double, words: Chapter
  * entry shows its chapters by number, else the name.
  */
 fun chapterRowTitle(name: String, number: Double, numberOnly: Boolean, words: ChapterTitleWords): String =
-    (if (numberOnly) ChapterTitleFormat.NUMBER else ChapterTitleFormat.NAME).chapterTitle(name, number, words)
+    chapterRowFormat(number, numberOnly).chapterTitle(name, number, words)
+
+/** What [chapterRowTitle] shows of a chapter: its number, or its name where the list shows names or it has none. */
+fun chapterRowFormat(number: Double, numberOnly: Boolean): ChapterTitleFormat =
+    if (numberOnly && isRecognizedChapterNumber(number)) ChapterTitleFormat.NUMBER else ChapterTitleFormat.NAME
 
 /**
  * The name with the chapter number it opens with taken off, so "Chapter 3: The Duel" does not read

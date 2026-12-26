@@ -52,6 +52,7 @@ import reikai.novel.source.NovelSourceManager
 import reikai.novel.source.ireader.IReaderHostServices
 import reikai.novel.update.LnPluginUpdateChecker
 import reikai.novel.update.LnPluginUpdateNotifier
+import reikai.presentation.details.DetailsPageTranslations
 import reikai.presentation.details.MangaEntryCoverViewModel
 import reikai.presentation.details.VolumePicking
 import reikai.presentation.library.MangaLibraryAdapter
@@ -162,6 +163,7 @@ interface ReikaiGraph {
     val chapterCopyMarks: ChapterCopyMarkRepository
     val volumePicking: VolumePicking
     val finishedChapters: FinishedChapters // both details lists' translated marks
+    val detailsPageTranslations: DetailsPageTranslations // both details pages' translated texts and names
     val launcherIconState: LauncherIconState // the app header and the icon picker read it
 
     val pagePreviewCache: PagePreviewCache

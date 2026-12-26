@@ -13,6 +13,8 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
+import reikai.domain.local.MovedChapter
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.storage.FakeSafProvider
@@ -51,6 +53,95 @@ class TranslationFolderSafTest {
         folder().write(chapter, "en", mapOf("b" to "B"))
 
         folder().read(chapter, "en")?.get("a") shouldBe "A"
+    }
+
+    // Read as empty, the names kept there would be paid for again
+    @Test
+    fun `names of a folder still loading are unreadable, and a file it does not list is not replaced`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val other = chapter.copy(chapterId = 11, chapterUrl = "/d")
+        fun name(asked: String, at: Long) = listOf(NameAnswer(asked, asked, "k", at, apart = true))
+        folder().writeNames(mapOf(chapter to name("a", 1)), "en") shouldBe true
+        val name = tmp.root.walk().first { it.name.startsWith("names.en.") }.name
+        fun fault(fault: ChildListingFault) {
+            FakeSafProvider.listingFault = { parent ->
+                fault.takeIf { parent.listFiles().orEmpty().any { it.name == name } }
+            }
+        }
+
+        fault(ChildListingFault.Loading)
+        val loading = folder().readNames(listOf(chapter), "en", afresh = false)
+        fault(ChildListingFault.Without(name))
+        val written = folder().writeNames(mapOf(other to name("b", 2)), "en")
+        FakeSafProvider.listingFault = null
+
+        (loading to written) shouldBe (null to true)
+        folder().readNames(listOf(chapter, other), "en", afresh = false)?.byAsked?.keys shouldBe setOf("a", "b")
+    }
+
+    @Test
+    fun `a page's texts the provider cut short are offered again only once nothing can bring them back`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val own = chapter.series.let { TranslatedSeries(it, "2", "T").ownTexts }
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "renameDocument" && target.name.startsWith("names.en.")) {
+                target.resolveSibling(target.name + "_tmp").let { it.writeText(it.readText().take(40)) }
+            }
+        }
+        val title = NameAnswer("title", "Title".repeat(20), "k", 1, apart = true)
+        folder().writeNames(mapOf(own to listOf(title)), "en")
+        FakeSafProvider.onCall = null
+        suspend fun isWhole() = folder().readNames(listOf(own), "en", afresh = true)?.isWhole
+
+        val now = isWhole()
+        namesFiles().single().setLastModified(System.currentTimeMillis() - 25 * 60 * 60 * 1000) shouldBe true
+
+        (now to isWhole()) shouldBe (false to true)
+        namesFiles().single().readText().length shouldBe 40
+    }
+
+    @Test
+    fun `a page's texts follow a rename whose chapters are deleted before its carry`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val old = TranslatedSeries.local(StoredType.MANGA, 1, "old")
+        val new = TranslatedSeries.local(StoredType.MANGA, 1, "new")
+        fun name(of: String) = listOf(NameAnswer(of, "N$of", "k", 1, apart = true))
+        folder().writeNames(mapOf(old.ownTexts to name("own"), old.chapter(10, "c", "old/c") to name("c")), "en")
+        val waiting = TranslationStorageTest.Waiting(MovedChapter(1, "old", "old/c", 1, "new", "new/c"))
+        fun storage() = TranslationStorage(MemoryTranslationCache(), folder(), waiting)
+        suspend fun delete() = storage().forget(listOf(new.chapter(10, "c", "new/c"))) {}
+
+        FakeSafProvider.onCall = { call, target ->
+            // Only the series' own folder is renamed to a name without an extension
+            if (call == "renameDocument" && target.extension.isEmpty()) error("killed")
+        }
+        val killed = runCatching { delete() }.getOrDefault(false)
+        FakeSafProvider.onCall = null
+
+        (killed to delete()) shouldBe (false to true)
+        folder().readNames(listOf(new.ownTexts), "en", afresh = true)?.byAsked?.keys shouldBe setOf("own")
+    }
+
+    // A provider can end a stream early without failing (LocalFiles.writeNew)
+    @Test
+    fun `gathering loses no name where the provider cut the gathered file short`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val folder = folder()
+        fun one(n: Int) = chapter.copy(chapterId = n.toLong(), chapterUrl = "/$n")
+        var renames = 0
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "renameDocument" && target.name.startsWith("names.en.") && ++renames == 21) {
+                target.resolveSibling(target.name + "_tmp").let { it.writeText(it.readText().take(200)) }
+            }
+        }
+        repeat(20) { n ->
+            folder.writeNames(mapOf(one(n) to listOf(NameAnswer("a$n", "N$n", "k$n", 1, apart = true))), "en") shouldBe
+                true
+        }
+        FakeSafProvider.onCall = null
+
+        renames shouldBe 21
+        folder().readNames(List(20, ::one), "en", afresh = false)?.byAsked?.size shouldBe 20
     }
 
     @Test
@@ -476,5 +567,41 @@ class TranslationFolderSafTest {
         folder().write(chapter, "en", mapOf("b" to "B")) shouldBe true
 
         folder().read(chapter, "en")!!.keys shouldBe setOf("a", "b")
+    }
+
+    private fun one(n: Int) = chapter.copy(chapterId = n.toLong(), chapterUrl = "/$n")
+    private fun answer(n: Int) = listOf(NameAnswer("a$n", "N$n", "k$n", 1, apart = true))
+    private fun namesFiles() = tmp.root.walk().filter { it.isFile && it.name.startsWith("names.en.") }.toList()
+
+    @Test
+    fun `a delete that reads a file short once loses none of its names`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        folder().writeNames(mapOf(one(1) to answer(1), one(2) to answer(2)), "en") shouldBe true
+        val whole = namesFiles().single().readText()
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "openDocument" && target.name.startsWith("names.en.")) target.writeText(whole.take(30))
+        }
+        folder().delete(listOf(one(3))) shouldBe false
+        FakeSafProvider.onCall = null
+        namesFiles().forEach { it.writeText(whole) }
+        folder().readNames(listOf(one(1), one(2)), "en", afresh = true)!!.byAsked.size shouldBe 2
+    }
+
+    @Test
+    fun `gathering deletes no file a fresh listing left out`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val folder = folder()
+        repeat(19) { n -> folder.writeNames(mapOf(one(n) to answer(n)), "en") shouldBe true }
+        val files = namesFiles().sortedBy { it.name }
+        val dir = files.first().parentFile!!
+        val hidden = files.last()
+        val lost = (0..18).single { "\"a$it\"" in hidden.readText() }
+        // Deleted by another device, which has the folder listed again mid way
+        check(files.first().delete())
+        FakeSafProvider.listingFault = { parent -> ChildListingFault.Without(hidden.name).takeIf { parent == dir } }
+        folder.writeNames(mapOf(one(19) to answer(19)), "en") shouldBe true
+        FakeSafProvider.listingFault = null
+        val kept = folder().readNames(List(20, ::one), "en", afresh = true)!!.byAsked.keys
+        ("a$lost" in kept) shouldBe true
     }
 }

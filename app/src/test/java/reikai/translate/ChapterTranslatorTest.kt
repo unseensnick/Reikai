@@ -1664,6 +1664,7 @@ class ChapterTranslatorTest {
         "terms, true",
         "context, false",
         "learnNames, false",
+        "byName, false",
     )
     fun `a unit's key reads each field of the request it is sent in`(field: String, keys: Boolean) {
         val base = TranslationRequest(listOf("가나"), "ko", "en", prompt = "p", terms = listOf("가나" to "A"))
@@ -1674,7 +1675,8 @@ class ChapterTranslatorTest {
             "prompt" -> base.copy(prompt = "q")
             "terms" -> base.copy(terms = listOf("가나" to "B"))
             "context" -> base.copy(context = listOf(ContextUnit("앞", "Before")))
-            else -> base.copy(learnNames = true)
+            "learnNames" -> base.copy(learnNames = true)
+            else -> base.copy(byName = true)
         }
         val swap = GlossarySwap.of("가나", emptyList(), spacedSource = false)
         fun keyOf(request: TranslationRequest) = ChapterTranslator.answerKey("e", request, swap, emptySet(), false)
@@ -1928,6 +1930,6 @@ class ChapterTranslatorTest {
         @JvmStatic
         fun consents() = listOf(Consent.FREE, Consent.KeptOnly)
 
-        val REQUEST_FIELDS = setOf("texts", "from", "to", "prompt", "terms", "context", "learnNames")
+        val REQUEST_FIELDS = setOf("texts", "from", "to", "prompt", "terms", "context", "learnNames", "byName")
     }
 }

@@ -10,8 +10,10 @@ import reikai.domain.local.PendingCarries
 import reikai.domain.local.PendingCarry
 import reikai.domain.translate.CachedChapter
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.KeptNames
 import reikai.translate.KeptPage
 import reikai.translate.KeptSeries
+import reikai.translate.NameAnswer
 import reikai.translate.PageWrite
 import reikai.translate.SeriesEpochs
 import reikai.translate.SeriesTranslationSettings
@@ -180,7 +182,9 @@ class MemoryTranslationCache : TranslationCacheRepository {
     var full = false
     private fun checkRoom() = check(!full) { "database or disk is full" }
 
-    override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }
+    var reads = 0
+
+    override suspend fun get(keys: Collection<String>) = rows.filterKeys { it in keys }.also { reads++ }
 
     override suspend fun put(entries: Map<String, String>, chapter: CachedChapter?) {
         checkRoom()
@@ -290,6 +294,11 @@ fun translationBackup(
  * interface has no defaults, so a real folder that leaves a method out fails to compile.
  */
 abstract class TranslationFilesStub : TranslationFiles {
+    override suspend fun writeNames(names: Map<TranslatedChapter, Collection<NameAnswer>>, to: String) = true
+
+    override suspend fun readNames(chapters: List<TranslatedChapter>, to: String, afresh: Boolean): KeptNames? =
+        KeptNames()
+
     override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage =
         KeptPage.None
 

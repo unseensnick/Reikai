@@ -230,6 +230,12 @@ data object SettingsTranslationScreen : SearchableSettings {
                         subtitle = titlesNote ?: stringResource(MR.strings.pref_translate_titles_summary),
                     ),
                     Preference.PreferenceItem.SwitchPreference(
+                        preference = prefs.translateDetailsPages(),
+                        title = stringResource(MR.strings.pref_translate_details_pages),
+                        // Translated by the same engine as titles, so held back with them
+                        subtitle = titlesNote ?: stringResource(MR.strings.pref_translate_details_pages_summary),
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
                         preference = prefs.translateChapterNames(),
                         title = stringResource(MR.strings.pref_translate_chapter_names),
                         subtitle = stringResource(MR.strings.pref_translate_chapter_names_summary),

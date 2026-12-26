@@ -24,12 +24,15 @@ data class EntryDetailsUiState(
     val tags: List<LabelledTag>?,
     val notes: String,
     val descriptionDefaultExpanded: Boolean,
+    /** [description] translated, shown in its place; null where none is kept. */
+    val translatedDescription: String? = null,
 )
 
 /**
  * Emits the shared top of a details screen (info box, action row, an optional per-type card above the
  * description, then the description) into a [LazyListScope], for EntryDetailsContent, which renders
- * the rest of the body itself. [aboveDescription] is a per-type slot (manga's gallery-info card);
+ * the rest of the body itself. [translationLine] says how the page is translated; [aboveDescription] is a per-type slot
+ * (manga's gallery-info card);
  * [searchMetadataChips] are manga's namespaced gallery tags.
  */
 fun LazyListScope.entryInfoItems(
@@ -52,6 +55,7 @@ fun LazyListScope.entryInfoItems(
     onEditNotes: () -> Unit,
     descriptionImages: Boolean,
     searchMetadataChips: SearchMetadataChips? = null,
+    translationLine: (@Composable () -> Unit)? = null,
     aboveDescription: (@Composable () -> Unit)? = null,
 ) {
     item(key = "entry-info-box") {
@@ -79,6 +83,9 @@ fun LazyListScope.entryInfoItems(
             onWebViewLongClicked = onWebViewLongClicked,
         )
     }
+    if (translationLine != null) {
+        item(key = "entry-translation") { translationLine() }
+    }
     if (aboveDescription != null) {
         item(key = "entry-above-description") { aboveDescription() }
     }
@@ -87,7 +94,7 @@ fun LazyListScope.entryInfoItems(
             // Expansion is a layout input as well as a state one: the two-pane layout always opens
             // expanded, since the description has its own pane to fill and nothing to crowd.
             defaultExpandState = isTabletUi || state.descriptionDefaultExpanded,
-            description = state.description,
+            description = state.translatedDescription ?: state.description,
             tagsProvider = { state.tags },
             notes = state.notes,
             onTagSearch = onTagSearch,

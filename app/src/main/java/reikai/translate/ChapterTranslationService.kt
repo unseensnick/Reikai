@@ -310,8 +310,11 @@ class ChapterTranslationService(
         // Asked nothing, a chapter short of whole says what its engine waits on, not that nobody asked
         val unasked = (ended as? TranslationStatus.Original)?.reason == TranslationStatus.Reason.NOT_ASKED
         val status = plan.unready?.takeIf { unasked } ?: ended
-        // A stopped chapter, or one with nothing answered, shows its original
-        if (!TranslationPlanning.shows(result) || result.shown.isEmpty()) {
+        val name = TranslationSegments.lineOf(chapter.name)
+        // A stopped chapter, or one with nothing answered but its name, shows its original
+        val isUnanswered = result.shown.isEmpty() ||
+            (result !is ChapterTranslationResult.Translated && (result.shown.keys - name).isEmpty())
+        if (!TranslationPlanning.shows(result) || isUnanswered) {
             return if (plan.unready == TranslationStatus.AsWritten) {
                 respelled(chapter, prepared, to, status)
             } else {
@@ -319,7 +322,6 @@ class ChapterTranslationService(
             }
         }
         val rebuilt = plan.segments.rebuild(result.shown + plan.asWritten.associateWith { it }, plan.spec.to)
-        val name = TranslationSegments.lineOf(chapter.name)
         val title = ChapterNameTranslation.shown(name, result.translations[name])
         // A rewrite is still text in the reading language, so the names set for such text apply to it as shown
         val html = if (plan.rewrite) {

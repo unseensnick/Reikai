@@ -1042,8 +1042,12 @@ open class FakeNovelSource(override val id: String, override val name: String) :
     /** The chapters a page key answers with; none by default. */
     val pageChapters: MutableMap<String, List<ChapterItem>> = java.util.concurrent.ConcurrentHashMap()
 
+    /** Holds every page fetch until completed, as one on its way. */
+    var pageHeld: CompletableDeferred<Unit>? = null
+
     override suspend fun parsePage(novelPath: String, page: String): SourceNovel? {
         pagesAsked += page
+        pageHeld?.await()
         if (page in failingPages) throw IOException("no connection")
         return pageChapters[page]?.let { SourceNovel(path = novelPath, chapters = it) }
     }

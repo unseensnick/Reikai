@@ -27,6 +27,7 @@ import reikai.domain.translate.GlossaryTerm
 import reikai.novel.local.LocalNovelSource
 import reikai.translate.engine.ContextUnit
 import reikai.translate.engine.LearnedName
+import reikai.translate.engine.NameContract
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TagMarkup
@@ -77,8 +78,16 @@ data class TranslatedSeries(val series: EntryId, val source: String, val seriesU
     fun chapter(chapterId: Long, name: String, url: String) =
         TranslatedChapter(series, chapterId, source, seriesUrl, name, url)
 
+    /**
+     * The series itself among the names its folder keeps, for its title, description and tags ([DetailsTexts]): at an
+     * address no chapter has, so what deletes or moves chapters passes it over, an older build included.
+     */
+    val ownTexts: TranslatedChapter get() = chapter(-series.rawId, "", OWN_TEXTS)
+
     // The one place a source id becomes the folder's path segment and lock key, so no two sites can spell it apart
     companion object {
+        private const val OWN_TEXTS = "\u0000details"
+
         fun manga(id: Long, source: Long, url: String) = TranslatedSeries(EntryId.Manga(id), source.toString(), url)
 
         fun novel(id: Long, source: String, url: String) = TranslatedSeries(EntryId.Novel(id), source, url)
@@ -98,6 +107,18 @@ interface TranslationFiles {
 
     /** Merges [entries] into [chapter]'s file in [to]; true once the file holds them, false when it could not take them. */
     suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>): Boolean
+
+    /**
+     * Keeps [names], what chapters of one series were answered for theirs, in a file of its own, so no write of names
+     * touches another's; false when it could not be written.
+     */
+    suspend fun writeNames(names: Map<TranslatedChapter, Collection<NameAnswer>>, to: String): Boolean
+
+    /**
+     * The names kept in [to] for the series of [chapters], by a listing taken now where [afresh]; null when the folder
+     * cannot be read, so what it holds is unknown.
+     */
+    suspend fun readNames(chapters: List<TranslatedChapter>, to: String, afresh: Boolean): KeptNames?
 
     /** A manga chapter's processed page [index] whose pixels [key] decided, in [to]. */
     suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage
@@ -276,6 +297,8 @@ data class ChapterJobSpec(
     val stamp: Long = Long.MAX_VALUE,
     /** The chapter's name where it is a unit of its own rather than text of the chapter; not in the keys. */
     val nameUnit: String? = null,
+    /** The chapter's name is all it asks, in a request of its own; not in the keys. */
+    val isName: Boolean = false,
     /** Asked alone, as a chapter's name translated apart is, so its answer is never taken for one asked with text. */
     val alone: Boolean = false,
     /**
@@ -295,6 +318,18 @@ data class ChapterJobSpec(
     val seriesKey: String
         get() = listOf(chapter.series.storedType.name, chapter.source, keyedAs ?: chapter.seriesUrl)
             .joinToString("\u0000")
+
+    /**
+     * What the names files keep the chapter's name by, null where it is none of [units], or its text is polished in its
+     * own language, which translates no name.
+     */
+    val askedName: String? by lazy {
+        chapter.nameLine.takeIf { it in units && !ChapterTranslationService.sameLanguage(from, to) }
+            ?.let { ChapterNameTranslation.askedOf(it, terms) }
+    }
+
+    /** Whether [unit] is the chapter's name and no text of it, so only the names files keep its answer. */
+    fun isOnlyName(unit: String) = askedName != null && unit == chapter.nameLine && (isName || unit == nameUnit)
 
     /** This spec and its backup's, stamped [stamp]. */
     fun stamped(stamp: Long): ChapterJobSpec = copy(stamp = stamp, backup = backup?.stamped(stamp))
@@ -518,13 +553,17 @@ class ChapterTranslator(
         )
     }
 
+    /** What is kept of [spec]'s units, its backup's answers included, given the [names] files as read before. */
+    internal suspend fun kept(spec: ChapterJobSpec, names: KeptNames): Map<String, String> =
+        Stored(spec, spec.backup, names).also { it.load(mayAsk = false) }.byText()
+
     private suspend fun translateOne(
         spec: ChapterJobSpec,
         caller: TranslationCaller,
         other: ChapterJobSpec?,
     ): ChapterTranslationResult {
         if (!caller.canTranslate) {
-            val stored = Stored(spec, other).also { it.load() }
+            val stored = Stored(spec, other).also { it.load(mayAsk = false) }
             // Shown from what is kept alone, a chapter whose old text cannot be read fails rather than show its originals
             if (stored.previousUnreadable) {
                 return stored.original(
@@ -611,7 +650,7 @@ class ChapterTranslator(
         // By the session each chunk was sent in, so a clear drops what was answered before it and keeps what after
         val fresh = mutableMapOf<TranslationStorage.Session, MutableMap<String, String>>()
         try {
-            stored.load()
+            stored.load(mayAsk = true)
             // Given Translate again, a file that cannot be read may hold old lines that would beat the paid ones once the mark
             // ended, as finishing with nothing known to be owed to it would
             if (stored.previousUnreadable) {
@@ -684,7 +723,11 @@ class ChapterTranslator(
      * an engine answered under settings since changed, found by its [KeptNote], comes before both: a text's note names the
      * answer the user asked for last.
      */
-    private inner class Stored(private val spec: ChapterJobSpec, private val other: ChapterJobSpec?) {
+    private inner class Stored(
+        private val spec: ChapterJobSpec,
+        private val other: ChapterJobSpec?,
+        private val names: KeptNames? = null,
+    ) {
         private val texts = spec.units.flatMap { listOf(it) + TranslationSegments.fallbackTexts(it) }.distinct()
         private val keys = mutableMapOf<String, String>()
         private val found = mutableMapOf<String, String>()
@@ -695,6 +738,12 @@ class ChapterTranslator(
         // The texts whose answer was asked under an engine or settings since changed, each with who gave it ([KeptNote])
         private val fromEarlier = mutableMapOf<String, String>()
         private val unders = listOfNotNull(spec, other).mapTo(HashSet()) { KeptNote.underOf(it) }
+
+        // The chapter's name where the names files hold it, which do not say who answered it
+        private var heldName: String? = null
+
+        // When the chapter's newest entry in the names files is from, where that does not count: nothing older does either
+        private var nameOver: Long? = null
 
         // Lines of sound marks no engine answered, each read as its punctuation: never sent and never stored
         private val marks = mutableSetOf<String>()
@@ -720,7 +769,8 @@ class ChapterTranslator(
 
         fun keyOf(text: String) = keys.getOrPut(text) { unitKey(spec, text) }
 
-        suspend fun load() {
+        /** The names files are listed afresh where it [mayAsk], as another device may have bought the name since. */
+        suspend fun load(mayAsk: Boolean) {
             val byKey = texts.associateBy(::keyOf)
             val byOtherKey = other?.let { spec -> texts.associateBy { unitKey(spec, it) } }.orEmpty()
             val legacyKeys = listOfNotNull(spec, other).flatMap { sent ->
@@ -776,6 +826,7 @@ class ChapterTranslator(
                     other?.let { noted(others.keys.filter(::has) - earlier.keys, it) }.orEmpty()
                 unfiled = unfiled + notes.filter { (key, note) -> file[key] != note }
             }
+            loadName(mayAsk)
             texts.filterNot(::has).forEach { text ->
                 echoes.marksIn(text, spec.from, spec.to)?.let {
                     found[text] = it
@@ -796,6 +847,57 @@ class ChapterTranslator(
             previous = before.mapValues { it.value.first }
                 .filter { (text, answer) -> TranslationSegments.accepts(text, answer) }
             previousBy = before.mapValues { it.value.second }
+        }
+
+        // From the names files, over what the chapter's own file and the cache hold of its name. One the cache alone holds
+        // is filed there as from before any Translate again, but for a chapter marked by one, which reads only what came since
+        private suspend fun loadName(mayAsk: Boolean) {
+            val asked = spec.askedName ?: return
+            val chapter = spec.chapter
+            val name = chapter.nameLine
+            suspend fun read(afresh: Boolean) = session.names(listOf(chapter), spec.to, afresh)
+            fun KeptNames.held() = held(chapter, asked, spec.isName)
+            val names = this.names ?: read(afresh = false)
+                ?.let { if (mayAsk && it.held() == null) read(afresh = true) else it }
+            if (names == null) fileRead = false
+            val answer = names?.held()
+            if (answer != null) {
+                // One bought for another chapter is filed for this one too, or deleting that one would take it from here
+                if (mayAsk && asked !in names.own[chapter.chapterId].orEmpty()) {
+                    session.writeNames(mapOf(chapter to answer), spec.to, spec.stamp)
+                }
+                found[name] = answer.answer
+                fromOther -= name
+                fromEarlier -= name
+                heldName = name
+            }
+            if (!spec.isOnlyName(name)) return
+            val keys = listOfNotNull(spec, other).map { unitKey(it, name) }
+            var late = keys.firstNotNullOfOrNull { key -> unfiled[key]?.let { key to it } }
+            unfiled = unfiled - (keys + listOfNotNull(spec, other).map { KeptNote.ofText(name, it) }).toSet()
+            if (answer != null || names == null) return
+            // What was kept outside the names files from before the chapter's own newest entry there is over with it
+            val over = names.own[chapter.chapterId]?.get(asked)
+            nameOver = over
+            if (over != null) {
+                // Never what [load] found, which may be the chapter's own file's, from before that entry
+                val since = session.paidSince(keys, chapter, spec.to, over)
+                val paid = session.get(keys, chapter, spec.to).filterKeys { it in since }
+                late = listOfNotNull(spec, other).firstNotNullOfOrNull { sent ->
+                    val key = unitKey(sent, name)
+                    answers(paid, mapOf(key to name), sent)[name]?.let { key to it }
+                }
+                listOf(found, fromEarlier).forEach { it -= name }
+                fromOther -= name
+                late?.let { (key, answer) ->
+                    found[name] = answer
+                    if (key != keys.first()) fromOther += name
+                }
+            }
+            if (late == null) return
+            val at = if (over != null || chapter.chapterId in names.since) System.currentTimeMillis() else 0
+            val kept = NameAnswer(asked, late.second, late.first, at, apart = spec.isName)
+            session.writeNames(mapOf(chapter to kept), spec.to, spec.stamp)
         }
 
         // Those of [texts] that [stored], or else [cached], answers by its note alone, each with its answer and who gave
@@ -839,11 +941,12 @@ class ChapterTranslator(
         suspend fun refresh(texts: List<String>): Map<String, String> {
             // With each tagged text's plain one, or a fallback read here would stand for words this job does not hold
             val byKey = (texts + texts.map(TranslationSegments::plainOf)).associateBy(::keyOf)
-            val answers = answers(
-                session.get(byKey.keys, spec.chapter, spec.to),
-                byKey,
-                spec,
-            )
+            val rows = session.get(byKey.keys, spec.chapter, spec.to)
+            val old = nameOver?.let { over ->
+                val name = keyOf(spec.chapter.nameLine)
+                setOf(name) - session.paidSince(listOf(name), spec.chapter, spec.to, over).keys
+            }.orEmpty()
+            val answers = answers(rows - old, byKey, spec)
             // A fallback whose words are gone, or were only the other engine's, answers nothing, so it is asked again
             val usable = answers.filter { (text, answer) ->
                 TranslationSegments.accepts(text, answer) ||
@@ -864,7 +967,8 @@ class ChapterTranslator(
 
         /** The engines whose answers make up the chapter, its own first, joined as the ask joins them. */
         fun answeredBy(): String {
-            return credit(spec.units.filter { has(it) && it !in marks }.map(::answerer)).ifEmpty { spec.engine.name }
+            return credit(spec.units.filter { has(it) && it !in marks && it != heldName }.map(::answerer))
+                .ifEmpty { spec.engine.name }
         }
 
         private fun answerer(text: String) =
@@ -887,6 +991,7 @@ class ChapterTranslator(
             found.putAll(answers)
             fromOther -= answers.keys
             fromEarlier -= answers.keys
+            if (heldName in answers) heldName = null
         }
 
         /**
@@ -924,7 +1029,8 @@ class ChapterTranslator(
             }
             if (onlyMarks) return ChapterTranslationResult.Original(reason, emptyMap(), error)
             val left = previous - answered.keys
-            val by = credit((answered.keys - marks).map(::answerer) + left.keys.map(previousBy::getValue))
+            val named = answered.keys - marks - setOfNotNull(heldName)
+            val by = credit(named.map(::answerer) + left.keys.map(previousBy::getValue))
             return ChapterTranslationResult.Original(reason, answered, error, left, engine = by.ifEmpty { null })
         }
     }
@@ -947,7 +1053,6 @@ class ChapterTranslator(
         val fresh: MutableMap<TranslationStorage.Session, MutableMap<String, String>>,
     ) {
         private val spec = job.spec
-        private val spacedTarget = TranslationSegments.isSpaced(spec.to)
         private val context = stored.contextBefore(units.first())
         private val tagged = spec.engine.tags != TagHandling.NONE
 
@@ -1045,9 +1150,7 @@ class ChapterTranslator(
         }
 
         private suspend fun usable(ask: Ask, text: String, answer: String): String? {
-            val restored = spec.swapOf(ask.text).restore(answer, spacedTarget)
-            if (!TranslationSegments.accepts(text, restored)) return null
-            return echoes.usable(mapOf(text to restored), spec.from, spec.to, spec::sentAs)[text]
+            return spec.usable(echoes, ask.text, text, answer)
         }
 
         // Nothing once the chapter's translation is deleted: what it was sent is not stored. Carried away, the storage keeps
@@ -1062,10 +1165,23 @@ class ChapterTranslator(
             val entries = landed.mapKeys { (ask, _) -> ask.key }
             val put = runCatchingCancellable { session.put(entries, spec.chapter, spec.stamp) }
             if (put.getOrDefault(true)) {
-                fresh.getOrPut(session, ::mutableMapOf) += entries + stored.noted(landed.keys.map { it.text })
+                keepName(landed)
+                val lines = landed.keys.filterNot { spec.isOnlyName(it.text) }
+                fresh.getOrPut(session, ::mutableMapOf) +=
+                    lines.associate { it.key to landed.getValue(it) } + stored.noted(lines.map { it.text })
                 stored.add(landed.mapKeys { (ask, _) -> ask.text })
             }
             return put.getOrThrow()
+        }
+
+        private suspend fun keepName(landed: Map<Ask, String>) {
+            val asked = spec.askedName ?: return
+            val (ask, answer) = landed.entries.firstOrNull { (ask, answer) ->
+                ask.text == spec.chapter.nameLine && answer != FALLBACK
+            } ?: return
+            val at = System.currentTimeMillis()
+            val name = NameAnswer(asked, answer, ask.key, at, apart = spec.isName, spec.engine.name)
+            session.writeNames(mapOf(spec.chapter to name), spec.to, spec.stamp)
         }
     }
 
@@ -1165,6 +1281,22 @@ class ChapterTranslator(
         private const val KEY_FORM = "sent"
         private const val NAME_ALONE = "alone"
     }
+}
+
+/**
+ * [answer] to [asked] as it is kept for [text], the glossary's names swapped back; null where it answers nothing. A name
+ * still the original but for its punctuation is one left as it was, which only some names are right as.
+ */
+internal suspend fun ChapterJobSpec.usable(
+    echoes: EchoedAnswers,
+    asked: String,
+    text: String,
+    answer: String,
+): String? {
+    val given = swapOf(asked).restore(answer, TranslationSegments.isSpaced(to))
+    val restored = if (isOnlyName(text) && NameContract.isSame(text, given)) text else given
+    if (!TranslationSegments.accepts(text, restored)) return null
+    return echoes.usable(mapOf(text to restored), from, to, ::sentAs)[text]
 }
 
 /**
