@@ -52,7 +52,7 @@ fun EntryToolbar(
     // The Translation page, non-null only while translation is on with an engine.
     onClickGlossary: (() -> Unit)? = null,
     // The title and description translated, non-null only while an engine is set up.
-    onClickTranslateDetails: (() -> Unit)? = null,
+    onClickShowOriginal: (() -> Unit)? = null,
     // Translate downloaded, and in action mode the selected chapters' translation.
     chapterTranslation: DetailsChapterTranslation? = null,
     onClickShare: (() -> Unit)?,
@@ -345,11 +345,11 @@ fun EntryToolbar(
                             ),
                         )
                     }
-                    if (onClickTranslateDetails != null) {
+                    if (onClickShowOriginal != null) {
                         add(
                             AppBar.OverflowAction(
-                                title = stringResource(MR.strings.action_translate_details),
-                                onClick = onClickTranslateDetails,
+                                title = stringResource(MR.strings.translation_show_original),
+                                onClick = onClickShowOriginal,
                             ),
                         )
                     }

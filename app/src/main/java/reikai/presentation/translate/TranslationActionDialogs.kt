@@ -117,6 +117,43 @@ fun ExportAskDialog(count: Int, billing: Billing, onConfirm: () -> Unit, onDismi
     ) { PaidNotice(billing) }
 }
 
+/**
+ * Asked before a details page is translated on an engine that bills ([billing]): its own texts, in [textRequests], and
+ * its [names] chapter names, in [nameRequests], each with a tick of its own and absent where nothing of it is left to ask.
+ */
+@Composable
+fun TranslatePageDialog(
+    billing: Billing,
+    textRequests: Int,
+    names: Int,
+    nameRequests: Int,
+    onConfirm: (texts: Boolean, names: Boolean) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    var withTexts by rememberSaveable { mutableStateOf(textRequests > 0) }
+    var withNames by rememberSaveable { mutableStateOf(names > 0) }
+    val requests = (if (withTexts) textRequests else 0) + (if (withNames) nameRequests else 0)
+    AskDialog(
+        title = stringResource(MR.strings.translation_page_ask_title),
+        confirm = MR.strings.translation_translate,
+        onConfirm = { onConfirm(withTexts, withNames) },
+        onDismissRequest,
+        canConfirm = withTexts || withNames,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PaidNotice(billing)
+            if (textRequests > 0) {
+                LabeledCheckbox(stringResource(MR.strings.translation_page_texts), withTexts, { withTexts = it })
+            }
+            if (names > 0) {
+                val label = pluralStringResource(MR.plurals.translation_page_names, names, names)
+                LabeledCheckbox(label, withNames, { withNames = it })
+            }
+            Text(pluralStringResource(MR.plurals.translation_page_requests, requests, requests))
+        }
+    }
+}
+
 @Composable
 private fun AskDialog(
     title: String,

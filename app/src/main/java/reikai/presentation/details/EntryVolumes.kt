@@ -448,6 +448,7 @@ internal fun EntryDetailsScreenState.Loaded.headedBy(files: VolumeOwnFiles?, not
         header = files?.cover?.let { details.header.copy(coverModel = it, coverFallbacks = emptyList()) }
             ?: details.header,
         description = files?.description,
+        translatedDescription = null,
         notes = notes,
     ),
 )

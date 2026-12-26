@@ -1,6 +1,7 @@
 package reikai.presentation.details
 
 import androidx.compose.runtime.Immutable
+import androidx.lifecycle.viewModelScope
 import eu.kanade.presentation.manga.DownloadAction
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.SearchMetadataChips
@@ -34,6 +35,7 @@ import reikai.presentation.components.chapterSubtitle
 import reikai.presentation.components.mergeSourceLabels
 import reikai.presentation.components.progressWhileUnread
 import reikai.presentation.selection.EntrySelection
+import reikai.translate.TranslatedSeries
 import reikai.translate.page.translatedChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -56,6 +58,7 @@ class MangaEntryAdapter(
     override val volumePicking: VolumePicking,
     tagAliases: Flow<TagAliases>,
     finished: FinishedOf = { flowOf(emptyMap()) },
+    translations: DetailsPageTranslations? = null,
 ) : EntryDetailsBehavior {
 
     private val duplicatesMemo = DuplicateMarksMemo<Chapter>()
@@ -73,6 +76,8 @@ class MangaEntryAdapter(
         }
     }
 
+    override val translation = translations?.of(model.viewModelScope, translated)
+
     override val state: StateFlow<EntryDetailsScreenState> =
         model.neutralDetailsState(
             model.state,
@@ -80,6 +85,7 @@ class MangaEntryAdapter(
             volumeInputs,
             tagAliases,
             finished.byRow(translated),
+            translation,
         ) {
                 state,
                 marks,
@@ -222,6 +228,14 @@ class MangaEntryAdapter(
             // WebView button whenever the adapter is rebuilt.
             webPage = webPage,
             downloadTargets = downloadTargets,
+            pageTexts = pageTexts(
+                TranslatedSeries.manga(shownManga.id, shownManga.source, shownManga.url),
+                SourcedText(shown.title, shownManga.title),
+                SourcedText(shown.description, shownManga.description),
+                // A gallery's chips show its namespaced tags in place of these
+                labelled.takeIf { gallery.chips() == null },
+                hasOwnTags = shown.genre != shownManga.genre,
+            ),
         )
     }
 

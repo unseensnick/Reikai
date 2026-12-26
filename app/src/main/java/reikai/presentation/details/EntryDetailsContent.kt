@@ -72,7 +72,7 @@ import reikai.presentation.novel.details.novelPageText
 import reikai.presentation.reader.chapterRowTitle
 import reikai.presentation.reader.chapterTitleWords
 import reikai.presentation.recommendation.RelatedMangaCarousel
-import reikai.presentation.translate.DetailsTranslationDialog
+import reikai.presentation.translate.TranslatePageDialog
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.i18n.MR
@@ -123,7 +123,7 @@ data class EntryDetailsNavigation(
     /** Translating the chapters, null while translation is off. */
     val chapterTranslation: DetailsChapterTranslation? = null,
 ) {
-    /** Whether an engine is set up, which offers the title and description translated. */
+    /** Whether an engine is set up, which offers the series' Translation page. */
     val translatesDetails: Boolean get() = chapterTranslation?.translates == true
 }
 
@@ -654,20 +654,21 @@ private fun EntryDetailsToolbar(
     val openOwnFolder: () -> Unit = {
         scope.launch { openDownloadFolder(context, behavior.volumePicking.seriesFolder(state.entryId)) }
     }
-    var translatingDetails by rememberSaveable { mutableStateOf(false) }
-    if (translatingDetails) {
-        DetailsTranslationDialog(
-            // The member shown, whose own settings its Translation page writes and its chapters read
-            series = EntryId.of(state.entryId.storedType, state.viewedEntryId),
-            title = state.details.header.title,
-            description = state.details.description,
-            tags = state.details.tags.orEmpty().map { it.label },
-            onDismissRequest = { translatingDetails = false },
+    val translation = behavior.translation
+    val ask = state.translation.ask
+    if (translation != null && ask != null) {
+        TranslatePageDialog(
+            billing = ask.billing,
+            textRequests = ask.textRequests,
+            names = ask.names,
+            nameRequests = ask.nameRequests,
+            onConfirm = translation::agree,
+            onDismissRequest = translation::cancelAsk,
         )
     }
     EntryToolbar(
         modifier = modifier,
-        title = state.details.header.title,
+        title = state.details.header.shownTitle,
         hasFilters = state.hasActiveFilter,
         navigateUp = nav.perType.navigateUp,
         onClickFilter = nav.perType.onOpenFilterSettings,
@@ -676,9 +677,11 @@ private fun EntryDetailsToolbar(
         onClickEditInfo = { behavior.showEditInfoDialog() }.takeIf { state.details.favorite },
         onClickEditNotes = nav.shared.onEditNotes,
         onClickCharacters = nav.shared.onOpenCharacters,
-        // The series' Translation page, offered as translating details is: while translation is on with an engine
+        // The series' Translation page, offered while translation is on with an engine
         onClickGlossary = nav.shared.onOpenGlossary.takeIf { nav.perType.translatesDetails },
-        onClickTranslateDetails = { translatingDetails = true }.takeIf { nav.perType.translatesDetails },
+        onClickShowOriginal = translation?.takeIf {
+            state.translation.offersOriginal
+        }?.let { { it.showOriginal(true) } },
         chapterTranslation = nav.perType.chapterTranslation?.let {
             it.copy(translateDownloaded = it.translateDownloaded?.takeIf { state.hasViewedDownloads })
         },
@@ -800,6 +803,9 @@ private fun LazyListScope.entryInfoBlock(
         descriptionImages = descriptionImages,
         // Namespaced, grouped tag chips for the active source's gallery metadata (or its namespaced genre).
         searchMetadataChips = gallery?.chips(),
+        translationLine = behavior.translation?.let { translation ->
+            state.translation.line?.let { line -> { DetailsTranslationRow(line, translation::onTap) } }
+        },
         // Per-source gallery-info card above the description, once the metadata object has loaded.
         aboveDescription = gallery?.metadata?.let { meta ->
             {
@@ -950,7 +956,7 @@ private fun LazyListScope.entryChapterItems(
                         if (chapter.id in state.chapters.hiddenChapterIds) HIDDEN_CHAPTER_ALPHA else 1f,
                     ),
                     title = chapterRowTitle(
-                        chapter.translatedName?.takeIf { it.isNotBlank() } ?: chapter.name,
+                        chapter.shownName,
                         chapter.chapterNumber,
                         state.showChapterNumberOnly,
                         titleWords,

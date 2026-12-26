@@ -1,5 +1,6 @@
 package reikai.presentation.details
 
+import androidx.lifecycle.viewModelScope
 import eu.kanade.presentation.manga.DownloadAction
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.tachiyomi.data.download.model.Download
@@ -30,6 +31,7 @@ import reikai.presentation.novel.details.NovelCoverViewModel
 import reikai.presentation.novel.details.NovelDetailsState
 import reikai.presentation.novel.details.NovelDetailsViewModel
 import reikai.presentation.selection.EntrySelection
+import reikai.translate.TranslatedSeries
 import reikai.translate.translatedChapter
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.track.model.Track
@@ -71,6 +73,7 @@ class NovelEntryAdapter(
     override val volumePicking: VolumePicking,
     tagAliases: Flow<TagAliases>,
     finished: FinishedOf = { flowOf(emptyMap()) },
+    translations: DetailsPageTranslations? = null,
 ) : EntryDetailsBehavior {
 
     private val duplicatesMemo = DuplicateMarksMemo<NovelChapter>()
@@ -88,6 +91,8 @@ class NovelEntryAdapter(
         }
     }
 
+    override val translation = translations?.of(model.viewModelScope, translated)
+
     override val state: StateFlow<EntryDetailsScreenState> =
         model.neutralDetailsState(
             model.state,
@@ -95,6 +100,7 @@ class NovelEntryAdapter(
             volumeInputs,
             tagAliases,
             finished.byRow(translated),
+            translation,
         ) {
                 state,
                 marks,
@@ -128,6 +134,7 @@ class NovelEntryAdapter(
             anchor = novel.genre,
             members = groupNovels.map { it.genre },
         )
+        val labelled = tags?.let { labelledTags(it, aliases) }
         return EntryDetailsScreenState.Loaded(
             entryId = EntryId.Novel(novel.id),
             viewedEntryId = displayNovel.id,
@@ -156,7 +163,7 @@ class NovelEntryAdapter(
                 nextUpdate = intervalNovel.expectedNextUpdate(),
                 isUserIntervalMode = intervalNovel.fetchInterval < 0,
                 description = display.description,
-                tags = tags?.let { labelledTags(it, aliases) },
+                tags = labelled,
                 notes = display.notes,
                 descriptionDefaultExpanded = model.isFromSource,
             ),
@@ -205,6 +212,13 @@ class NovelEntryAdapter(
             showChapterNumberOnly = hideChapterTitles,
             webPage = webPage,
             downloadTargets = downloadTargets,
+            pageTexts = pageTexts(
+                TranslatedSeries.novel(displayNovel.id, displayNovel.source, displayNovel.url),
+                SourcedText(display.title, displayNovel.title),
+                SourcedText(display.description, displayNovel.description),
+                labelled,
+                hasOwnTags = display.genre != displayNovel.genre,
+            ),
         )
     }
 

@@ -102,8 +102,11 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** The language translated into, the device's where none is set. */
     fun targetOrDevice(): String = targetLanguage().get().ifBlank { Locale.getDefault().language }
 
-    /** Translate titles in browse and a details page's title and description, for display only. */
+    /** Translate titles in browse, for display only. */
     fun translateTitles() = preferenceStore.getBoolean("translation_titles", false)
+
+    /** Translate a details page as it opens, its chapter names too, on an engine that costs nothing. */
+    fun translateDetailsPages() = preferenceStore.getBoolean("translation_details_pages", false)
 
     /** Each chapter's name translated in a request of its own, with no names asked for, as some models keep a title
      *  that sits beside its text. */
@@ -260,7 +263,8 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     fun resetToDefaults() {
         listOf(
             translateNovels(), translateMangaPages(), engineId(), backupEngineId(), targetLanguage(), translateTitles(),
-            translateChapterNames(), sourceLanguage(), bilingual(), chunkSize(), contextParagraphs(),
+            translateDetailsPages(), translateChapterNames(), sourceLanguage(), bilingual(), chunkSize(),
+            contextParagraphs(),
             translateDownloads(), modelsWifiOnly(), requestDelayMs(), parallelChapters(), requestTimeoutSeconds(),
             promptId(), improveEnglish(), letteringFont(), drawnFont(), captionFont(), pageFindText(),
             pageEraseAround(), pageKinds(), pageReader(),

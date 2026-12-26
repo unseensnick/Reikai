@@ -180,8 +180,11 @@ private val MINOR_WORDS = setOf(
     "a", "an", "and", "as", "at", "but", "by", "for", "in", "nor", "of", "on", "or", "per", "the", "to", "vs", "via",
 )
 
-/** One of a series' tags as a screen shows it: its [label], and the source's own [spelling] behind it. */
-data class LabelledTag(val label: String, val spelling: String)
+/**
+ * One of a series' tags as a screen shows it: its [label], and the source's own [spelling] behind it. [shown] is what
+ * is written on it, the label translated on a details page, as the library filters by the label.
+ */
+data class LabelledTag(val label: String, val spelling: String, val shown: String = label)
 
 /**
  * A series' [tags] as every screen shows them, for both content types: read through the [aliases], blank ones

@@ -120,6 +120,7 @@ fun MangaScreen(
                 graph.volumePicking,
                 aliases,
                 graph.finishedChapters::of,
+                graph.detailsPageTranslations,
             )
         }
     }

@@ -82,8 +82,12 @@ data class EntryHeaderUi(
     val coverFallbacks: List<Any> = emptyList(),
     /** The series' other titles ([reikai.domain.entry.seriesAltTitles]), shown under the title. */
     val altTitles: List<String> = emptyList(),
+    /** [title] translated, null where none is kept. Only shown: a tap, Share and a file's name take [title]. */
+    val translatedTitle: String? = null,
 ) {
     val cover: Any = withCoverFallbacks(coverModel, coverFallbacks)
+
+    val shownTitle: String get() = translatedTitle ?: title
 }
 
 fun Manga.toEntryHeader(
@@ -327,7 +331,7 @@ private fun ColumnScope.EntryContentInfo(
     }
 
     Text(
-        text = title.ifBlank { stringResource(MR.strings.unknown_title) },
+        text = header.shownTitle.ifBlank { stringResource(MR.strings.unknown_title) },
         style = MaterialTheme.typography.titleLarge,
         modifier = Modifier.clickableNoIndication(
             onLongClick = {

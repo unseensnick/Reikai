@@ -17,6 +17,7 @@ import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationPreferences
+import reikai.presentation.details.DetailsPageTranslations
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.EngineTransport
@@ -114,6 +115,7 @@ internal class DetailsTranslationApp(
     val names = ChapterListNames(scope, chapterNames, storage, echoes, paid, languages, planning)
     private val titles = TitleTranslator(preferences, engines, planning, storage, languages, echoes, paid)
     val texts = DetailsTexts(scope, titles, storage, languages, identifier, planning)
+    val pages = DetailsPageTranslations(texts, names, planning, storage, engines, preferences)
 
     init {
         restubDefaultDispatcher()

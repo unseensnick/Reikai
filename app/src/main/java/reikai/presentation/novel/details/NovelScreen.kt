@@ -124,6 +124,7 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                 graph.volumePicking,
                 aliases,
                 graph.finishedChapters::of,
+                graph.detailsPageTranslations,
             )
         }
     }
