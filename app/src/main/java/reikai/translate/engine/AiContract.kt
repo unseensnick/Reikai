@@ -96,12 +96,26 @@ Also add "names" to the object: the proper names the strings contain (characters
         }
     }
 
-    /** As [answerObject], null where the answer holds no object to read. */
+    /** A page's answer as [answerObject] reads it, its [curlyValue]s mended, null where it holds no object to read. */
     fun answerObjectOrNull(answerText: String, list: BareList? = null): JsonObject? = try {
-        answerObject(answerText, list)
+        answerObject(answerText.replace(curlyValue, ::straightened), list)
     } catch (_: IllegalArgumentException) {
         null
     }
+
+    // The marks are the line's own only as a pair inside a JSON quote, as [misquoted] reads a chapter's
+    private fun straightened(value: MatchResult): String {
+        val (key, opened, open, words, close, closed) = value.destructured
+        if (open.isEmpty() && close.isEmpty()) return value.value
+        val own = open.isNotEmpty() && close.isNotEmpty() && (opened.isNotEmpty() || closed.isNotEmpty())
+        return if (own) "$key\"$open$words$close\"" else "$key\"$words\""
+    }
+
+    // One field's value with a curly quote at an end, no quote inside it, up to the next key or its object's end: nothing
+    // sound JSON reads as, but for a brace after a quote in a line's words
+    private val curlyValue = Regex(
+        """((?<!\\)"\w+"\s*:\s*)("?)(“?)([^"“”]*)(”?)("?)(?=\s*(?:,\s*"\w+"\s*:|\}\s*(?:[,\]\}`]|$)))""",
+    )
 
     // Any item: one that is not text is read as that unit left unanswered (contractAnswer)
     private val translationList = BareList("translations") { true }

@@ -403,6 +403,19 @@ class PageReaderTest {
         read.joinToString { it.lettering } shouldBe lettering
     }
 
+    // A speech mark taken for the JSON quote ending its line, as models write them among a novel's paragraphs
+    @Test
+    fun `a page answer with a curly quote in place of a JSON one letters every bubble it gave`() = runTest {
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "with": [], "kind": "speech", "text": "「ああ…」", "translation": "“Ah…”}, """ +
+                """{"n": 2, "with": [], "kind": "speech", "text": "行くぞ", "translation": “Let's go.”}]}""",
+        )
+
+        val read = read(engine, PageMode.RAW, blocks = BLOCKS.take(2))
+
+        read.map { it.lettering } shouldBe listOf("“Ah…”", "Let's go.")
+    }
+
     @Test
     fun `text outside the blocks read alone once is not asked the same again`() = runTest {
         // Left untranslated by the page read; read alone it finds the text but gives no translation either
