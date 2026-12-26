@@ -334,12 +334,15 @@ class DetailsPageTranslation internal constructor(
         }
     }
 
-    // An engine that costs nothing is not asked about
+    // Nor is an engine that costs nothing asked about, nor names that take no request
     private fun ask(now: Looked) {
         val (texts, names) = now.texts to now.names
-        val ask = now.billing?.let { DetailsAsk(it, texts.missing, names.missing, texts.requests, names.requests) }
+        val ask = now.billing?.takeIf { texts.missing.isNotEmpty() || names.requests > 0 }
+            ?.let { DetailsAsk(it, texts.missing, names.missing, texts.requests, names.requests) }
         asking.value = ask?.takeIf { now.hasMissing }?.let { Asking.Open(it, now) }
-        if (ask == null) start(now, texts.missing, names.missing, Consent.FREE)
+        if (ask == null) {
+            start(now, texts.missing, names.missing, if (now.billing == null) Consent.FREE else Consent.KeptOnly)
+        }
     }
 
     /** Cancel, while the list is waited for or the ask is open. */

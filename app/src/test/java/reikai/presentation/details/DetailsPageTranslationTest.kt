@@ -103,6 +103,21 @@ class DetailsPageTranslationTest {
             test.advanceUntilIdle()
         }
 
+        /** A chapter whose name is only its number, beside the others. */
+        fun numbered() {
+            rows.value = rows.value + (9L to series.chapter(9, "9화", "/c/9"))
+            translation.show(
+                DetailsPage(
+                    PageTexts(series, TITLE, null, emptyList()),
+                    rows.value.map {
+                        it.first
+                    },
+                    false,
+                ),
+            )
+            test.advanceUntilIdle()
+        }
+
         /** A source chip picked: another member's page, with its own chapters. */
         fun switchSource() {
             series = series.copy(series = EntryId.Manga(2), seriesUrl = "/other")
@@ -226,6 +241,23 @@ class DetailsPageTranslationTest {
 
         waiting shouldBe Waiting
         visit.shown.ask?.names shouldBe 3
+        visit.leave()
+    }
+
+    @Test
+    fun `names that are only a number left on an engine that charges are written at the tap, unasked`() = runTest {
+        val visit = Visit(this, app())
+        visit.translateAll()
+        val sent = visit.sent.size
+        visit.numbered()
+        visit.shown.names[9L] shouldBe null
+
+        visit.tap { translate() }
+
+        visit.shown.ask shouldBe null
+        visit.shown.names[9L] shouldBe "Episode 9"
+        visit.sent.size shouldBe sent
+        visit.line shouldBe Translated(setOf("Example AI"))
         visit.leave()
     }
 

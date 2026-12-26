@@ -45,12 +45,24 @@ class ChapterNameTranslation(
         // A reader runs a chapter many times under one tap, and a name no engine answered is stored nowhere
         val asked = "${storage.session().placeOf(chapter)}|${spec.jobKey}"
         // One with nothing to translate is asked of no engine, but one kept before still reads as it was answered
-        val settled = toTranslate(listOf(spec)).isEmpty() || (tap != null && asked in tap.unanswered)
+        val settled =
+            labelOf(spec) != null || toTranslate(listOf(spec)).isEmpty() || (tap != null && asked in tap.unanswered)
         val result = translator.translate(spec, if (settled) caller.with(Consent.KeptOnly) else caller)
         if (result is ChapterTranslationResult.Original && (result.wasAsked || name in result.translations)) {
             tap?.unanswered?.add(asked)
         }
-        return shown(name, result.translations[name])
+        return shown(name, result.translations[name]) ?: written(spec)
+    }
+
+    // Filed by what it was asked, or a chapter its source renames would keep its old number. Not where a file cannot be
+    // read, as that may hold a name bought
+    private suspend fun written(spec: ChapterJobSpec): String? {
+        val label = labelOf(spec) ?: return null
+        val session = storage.session()
+        val names = session.names(listOf(spec.chapter), spec.to)?.takeIf { it.isWhole } ?: return null
+        if (keptApart(spec, names) != Kept.None) return null
+        session.writeNames(mapOf(spec.chapter to foundAs(spec, label, names)), spec.to, spec.stamp)
+        return label
     }
 
     /**
@@ -164,6 +176,52 @@ class ChapterNameTranslation(
         fun nothingToTranslate(name: String, to: String): Boolean =
             name.codePoints().noneMatch(Character::isLetter) ||
                 (sameLanguage(to, "en") && ENGLISH_LABEL.matches(name))
+
+        /**
+         * [spec]'s name with an [answer] found outside the names files or written by the app, to be filed beside [names]:
+         * as old as still counts there, so one bought since on another device wins once its file is here.
+         */
+        fun foundAs(spec: ChapterJobSpec, answer: String, names: KeptNames?): NameAnswer {
+            val name = spec.chapter.nameLine
+            val asked = askedOf(name, spec.terms)
+            val id = spec.chapter.chapterId
+            val at = maxOf(names?.since?.get(id) ?: 0, names?.own?.get(id)?.get(asked) ?: 0)
+            return NameAnswer(asked, answer, ChapterTranslator.unitKey(spec, name), at, apart = true)
+        }
+
+        /** [spec]'s name written by the app, null where it is more than its number or a name the user set is in it. */
+        fun labelOf(spec: ChapterJobSpec): String? {
+            val name = spec.chapter.nameLine
+            return label(name, spec.to)
+                ?.takeIf { GlossarySwap.listed(listOf(name), spec.terms.filter { it.isUsers }).isEmpty() }
+        }
+
+        /** [name] into English where it is only a number with its unit, as `2화` or `第1巻 第3話`, null for any other. */
+        fun label(name: String, to: String): String? {
+            // Without its spaces, or in usual digits, two numbers would read as one
+            if (SPACED_NUMBERS.containsMatchIn(name) ||
+                name.any { it.category == CharCategory.OTHER_NUMBER }
+            ) {
+                return null
+            }
+            val plain = TargetScripts.plain(name)
+            if (!sameLanguage(to, "en") || !NUMBERED.matches(plain)) return null
+            return UNIT.findAll(plain).joinToString(" ") { "${WORDS.getValue(it.groupValues[2])} ${it.groupValues[1]}" }
+        }
+
+        private val WORDS = mapOf(
+            "화" to "Episode", "회" to "Episode", "話" to "Episode", "话" to "Episode", "回" to "Episode",
+            "장" to "Chapter", "章" to "Chapter",
+            "권" to "Volume", "巻" to "Volume", "卷" to "Volume",
+            "부" to "Part", "部" to "Part",
+        )
+        private const val NUMBER = """(\d+(?:\.\d+)?)"""
+
+        // 回, 章 and 部 count other things where nothing says which one this is
+        private const val ONE = """(?:第?\d+(?:\.\d+)?[話话巻卷]|第\d+(?:\.\d+)?[回章部]|제?\d+(?:\.\d+)?[화회장권부])"""
+        private val NUMBERED = Regex("$ONE+")
+        private val SPACED_NUMBERS = Regex("""[\p{Nd}.．][\s\p{Z}]+[\p{Nd}.．]""")
+        private val UNIT = Regex("$NUMBER(\\D)")
 
         private const val LABEL = """(?:chapter|ch|volume|vol|episode|ep|part)\.?\s*\d+(?:\.\d+)?"""
         private val ENGLISH_LABEL = Regex("$LABEL(?:,?\\s*$LABEL)*", RegexOption.IGNORE_CASE)

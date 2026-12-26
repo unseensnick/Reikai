@@ -4,7 +4,9 @@ package reikai.translate
 
 import android.media.MediaScannerConnection
 import com.hippo.unifile.UniFile
+import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.mockk.Runs
 import io.mockk.coEvery
@@ -710,6 +712,9 @@ class ChapterListNamesTest {
         val found = App(this).fromList(*chapters, unasked)
 
         (found.look.names.size to first.requests.flatten().size) shouldBe (40 to 40)
+        withClue("a name bought may be in there, so none is written over it") {
+            App(this).name(unasked) shouldBe null
+        }
     }
 
     @Test
@@ -861,7 +866,7 @@ class ChapterListNamesTest {
         "Side Story, ko, en, de, 1",
         "Side Story, ko, en, en, 0",
         "Side Story, ko,, en, 1",
-        "제1장, ko, en, en, 1",
+        "제1장 서윤, ko, en, en, 1",
         "Side Story 外伝, ko, en, en, 1",
         "第1章 再会, ja, zh, zh, 1",
         "101, ko, en, de, 0",
@@ -1078,8 +1083,8 @@ class ChapterListNamesTest {
         val look = app.list.look(
             listOf(
                 MANGA,
-                SERIES.chapter(11, "제2장", "/c/2"),
-                SERIES.chapter(12, "제2장", "/c/3"),
+                SERIES.chapter(11, "제2장 서윤", "/c/2"),
+                SERIES.chapter(12, "제2장 서윤", "/c/3"),
                 other.chapter(20, NAME, "/o/1"),
                 other.chapter(21, "101", "/o/2"),
             ),
@@ -1117,6 +1122,97 @@ class ChapterListNamesTest {
 
         (files < 25) shouldBe true
         App(this).kept(*chapters).size shouldBe 65
+    }
+
+    @Test
+    fun `names that are only a number are written by a tap, and only the others are sent`() = runTest {
+        val app = App(this)
+        val chapters =
+            arrayOf(SERIES.chapter(1, "1화", "/c/1"), SERIES.chapter(2, NAME, "/c/2"), SERIES.chapter(3, "3화", "/c/3"))
+        val before = app.list.look(chapters.toList(), "en")
+
+        val ran = app.fromList(*chapters, limit = before.missing)
+
+        (before.missing to before.requests) shouldBe (3 to 1)
+        before.names shouldBe emptyMap()
+        first.requests shouldBe listOf(listOf(NAME))
+        (ran.done to ran.total) shouldBe (3 to 3)
+        ran.look.names shouldBe mapOf(1L to "Episode 1", 2L to "First $NAME", 3L to "Episode 3")
+        App(this).kept(*chapters) shouldBe ran.look.names
+    }
+
+    @ParameterizedTest(name = "written by the list {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a chapter its source names again after its number was written is asked for by its new name`(list: Boolean) =
+        runTest {
+            val app = App(this)
+            val chapter = SERIES.chapter(2, "2화", "/c/2")
+            if (list) app.fromList(chapter) else app.folder.finish(chapter, "en", app.name(chapter)) shouldBe true
+
+            val after = App(this).list.look(listOf(SERIES.chapter(2, "2화 서윤", "/c/2")), "en")
+
+            (after.names to after.missing) shouldBe (emptyMap<Long, String>() to 1)
+        }
+
+    @ParameterizedTest(name = "written by the list {0}")
+    @ValueSource(booleans = [true, false])
+    fun `no number is written while a names file that may hold a bought name cannot be read`(list: Boolean) = runTest {
+        val chapter = SERIES.chapter(2, "2화", "/c/2")
+        App(this).fromList(MANGA)
+        val names = root.walk().first { it.isFile && it.name.startsWith("names") }
+        names.writeText(names.readText().dropLast(9))
+
+        val app = App(this)
+        val before = app.list.look(listOf(chapter), "en")
+        val written = if (list) app.fromList(chapter).look.names[2L] else app.name(chapter)
+
+        written shouldBe null
+        (before.missing to before.unread) shouldBe (0 to setOf(2L))
+    }
+
+    @ParameterizedTest(name = "written by the list {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a name bought elsewhere after Translate again wins over a number written before its file came`(
+        list: Boolean,
+    ) = runTest {
+        val chapter = SERIES.chapter(2, "2화", "/c/2")
+        val app = App(this)
+        val _ = app.name(chapter)
+        app.storage.renew(listOf(chapter), "en") {}
+        val bought = System.currentTimeMillis() + 1
+        while (System.currentTimeMillis() <= bought) Thread.sleep(1)
+        val written = if (list) app.fromList(chapter).look.names[2L] else app.name(chapter)
+
+        App(this).kept(chapter) shouldBe mapOf(2L to "Episode 2")
+
+        val asked = ChapterNameTranslation.askedOf("2화", emptyList())
+        val other = NameAnswer(asked, "The Second", "x", bought, apart = true)
+        app.folder.writeNames(mapOf(chapter to listOf(other)), "en") shouldBe true
+
+        written shouldBe "Episode 2"
+        App(this).kept(chapter) shouldBe mapOf(2L to "The Second")
+    }
+
+    @Test
+    fun `a yes to numbered names alone buys no name that came meanwhile`() = runTest {
+        val app = App(this)
+
+        val _ = app.fromList(SERIES.chapter(1, "1화", "/c/1"), SERIES.chapter(2, NAME, "/c/2"), limit = 1)
+
+        first.requests shouldBe emptyList()
+    }
+
+    @Test
+    fun `a chapter opened with only a number for its name pays nothing for it, unless the user named it`() = runTest {
+        val chapter = SERIES.chapter(2, "2화", "/c/2")
+
+        val written = App(this).name(chapter)
+        glossary.put(StoredType.MANGA, 1L, GlossaryTerm("2화", "The second"))
+        val named = App(this).name(chapter)
+
+        written shouldBe "Episode 2"
+        named shouldNotBe "Episode 2"
+        first.requests.size shouldBe 1
     }
 
     private fun novelRow(id: Long, name: String = NAME) = NOVEL_ROW.copy(id = id, url = "/c$id", name = name)

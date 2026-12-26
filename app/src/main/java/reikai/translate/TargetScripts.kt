@@ -44,11 +44,15 @@ object TargetScripts {
      * stand for any, but no number for another.
      */
     fun isRespelled(text: String, other: String): Boolean {
-        val here = plain(text).codePoints().toArray()
-        val there = plain(other).codePoints().toArray()
-        return here.size == there.size &&
-            here.indices.all { here[it] == there[it] || (isHanWord(here[it]) && isHanWord(there[it])) }
+        val here = charactersOf(text)
+        val there = charactersOf(other)
+        return here.size == there.size && here.indices.all { isRespelled(here[it], there[it]) }
     }
+
+    // Not chars, as a rarer Han character is two
+    private fun charactersOf(text: String): List<Int> = plain(text).codePoints().toArray().toList()
+
+    private fun isRespelled(one: Int, other: Int) = one == other || (isHanWord(one) && isHanWord(other))
 
     /**
      * Whether [answer] is [text] handed back rather than translated into [to]: as it was or, where [to] is not written
@@ -56,6 +60,23 @@ object TargetScripts {
      */
     fun isHandedBack(text: String, answer: String, to: String) = answer.trim() == text.trim() ||
         (UnicodeScript.HAN !in writtenIn(to) && isRespelled(text, answer))
+
+    /**
+     * Whether [other] is [text] with a part miswritten: at least half of it the very same at its two ends, which may be
+     * respelled between, and its numbers the same. Two names of one list may be this near, so it tells them apart only
+     * where there is no other.
+     */
+    fun isMiswritten(text: String, other: String): Boolean {
+        val here = charactersOf(text)
+        val there = charactersOf(other)
+        val start = here.zip(there).takeWhile { (one, other) -> isRespelled(one, other) }
+        val end = here.drop(start.size).reversed().zip(there.drop(start.size).reversed())
+            .takeWhile { (one, other) -> isRespelled(one, other) }
+        val same = (start + end).count { (one, other) -> one == other }
+        return same * 2 >= maxOf(here.size, there.size) && numbersOf(text) == numbersOf(other)
+    }
+
+    private fun numbersOf(text: String) = plain(text).filter { it.isDigit() || it in HAN_NUMBERS }
 
     /** [text] without its spaces, each character in its usual width. */
     fun plain(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKC).filterNot(Char::isWhitespace)

@@ -97,12 +97,14 @@ The input is a JSON array of names, each the name of one chapter on its own. Tra
 
     // By the name as sent, then by one written with other widths or spaces, then with other characters, as some models
     // write a Japanese or traditional name in simplified ones, where no other name sent reads the same. No table tells
-    // which characters are one, so then every name of the answer has to be [listed] in the place it was sent in
+    // which characters are one, so then every name of the answer has to be [listed] in the place it was sent in. One sent
+    // alone can be no other's, so a part of it may be miswritten
     private fun tied(names: List<String>, given: Map<String, String>, listed: List<String>): Map<String, String> {
         val sent = names.distinct()
         val alike = sent.groupBy(TargetScripts::plain)
         val left = (given.keys - names.toSet()).groupBy(TargetScripts::plain)
         val inPlace = listed.size == sent.size && sent.indices.all { TargetScripts.isRespelled(sent[it], listed[it]) }
+        val alone = listed.singleOrNull()?.takeIf { sent.size == 1 && TargetScripts.isMiswritten(sent.single(), it) }
         return sent.mapIndexedNotNull { at, name ->
             val key = name.takeIf { it in given }
                 ?: left[TargetScripts.plain(name)]?.singleOrNull()
@@ -111,6 +113,7 @@ The input is a JSON array of names, each the name of one chapter on its own. Tra
                     inPlace && key in given && key !in sent &&
                         sent.singleOrNull { TargetScripts.isRespelled(it, key) } == name
                 }
+                ?: alone?.takeIf { it in given }
             key?.let { name to given.getValue(it) }
         }.toMap()
     }

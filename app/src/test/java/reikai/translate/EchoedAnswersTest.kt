@@ -40,6 +40,7 @@ class EchoedAnswersTest {
             "ーー!本当? | same | ja | en | true",
             "第一話「起業」 | 第一话「起业」 | ja | en | true",
             "第一話「起業」 | 第一话「起业」 | ja | zh | false",
+            "𠮷野家の朝 | 吉野家の朝 | ja | en | true",
             "黒の剣士 | 黑の剑士 | ja | zh | false",
             "第一話「起業」 | 第二话「起业」 | ja | en | false",
             "第一話 | 第一话「起业」 | ja | en | false",
