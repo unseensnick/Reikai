@@ -178,10 +178,11 @@ class LocalMoveTranslationCarryTest {
 
         val after = verb.landed(type.storedType)
         val landed = folder.readNames(listOf(after), TO, afresh = false)
-        (landed?.known to landed?.byAsked?.get("k")?.answer) shouldBe (setOf(10L) to "Name")
+        (landed?.own?.keys to landed?.byAsked?.get("k")?.single()?.answer) shouldBe (setOf(10L) to "Name")
         // Where its series is now, whose folder a rename of it whole takes along
         val left = listOf(stays, stays.copy(series = after.series, seriesUrl = after.seriesUrl))
-        left.flatMap { folder.readNames(listOf(it), TO, afresh = false)?.known.orEmpty() }.toSet() shouldBe setOf(99L)
+        left.flatMap { folder.readNames(listOf(it), TO, afresh = false)?.own?.keys.orEmpty() }.toSet() shouldBe
+            setOf(99L)
         database.local_moveQueries.pendingCarries().awaitAsList() shouldBe emptyList()
     }
 

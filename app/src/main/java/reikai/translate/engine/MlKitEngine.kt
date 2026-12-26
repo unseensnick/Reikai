@@ -57,8 +57,10 @@ class MlKitEngine(
         EngineSetting.Note(MR.strings.pref_translation_mlkit_note),
     )
 
+    override suspend fun supports(from: String, to: String) = translator.supports(from) && translator.supports(to)
+
     override suspend fun readiness(from: String, to: String): Readiness {
-        if (!translator.supports(from) || !translator.supports(to)) return Readiness.UNSUPPORTED
+        if (!supports(from, to)) return Readiness.UNSUPPORTED
         val missing = listOf(from, to).filterNot { translator.isDownloaded(it) }
         if (missing.isEmpty()) return Readiness.READY
         // Left alone for a while after it failed, or every chapter its failure woke would fetch it again at once

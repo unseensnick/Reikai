@@ -47,6 +47,7 @@ import reikai.novel.content.NovelChapterContent
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.EngineTransport
+import reikai.translate.engine.Readiness
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
@@ -83,6 +84,12 @@ class ChapterListNamesTest {
         override val id = 9L
         override val requiresApiKey = true
         override val isOffline = false
+        override var batchCount = Int.MAX_VALUE
+        var unready = emptySet<String>()
+        var unsupported = emptySet<String>()
+        override suspend fun supports(from: String, to: String) = from !in unsupported
+        override suspend fun readiness(from: String, to: String) =
+            if (from in unready) Readiness.UNSUPPORTED else Readiness.READY
         override val tags = TagHandling.AS_WRITTEN
         override val takesPrompt = true
         val requests = mutableListOf<List<String>>()
@@ -153,6 +160,12 @@ class ChapterListNamesTest {
     /** The folder, refusing names files while told to. */
     private class Refusable(private val files: TranslationFiles) : TranslationFiles by files {
         var refuses = false
+        var reads = 0
+
+        override suspend fun readNames(chapters: List<TranslatedChapter>, to: String, afresh: Boolean): KeptNames? {
+            reads++
+            return files.readNames(chapters, to, afresh)
+        }
 
         override suspend fun writeNames(names: Map<TranslatedChapter, Collection<NameAnswer>>, to: String) =
             !refuses && files.writeNames(names, to)
@@ -177,9 +190,17 @@ class ChapterListNamesTest {
         private val languages = SeriesLanguage(
             preferences,
             seriesSettings,
-            mockk { coEvery { getMangaByIds(any()) } returns listOf(Manga.create().copy(id = 1L, source = 7L)) },
+            mockk {
+                coEvery { getMangaByIds(any()) } answers {
+                    val id = firstArg<List<Long>>().single()
+                    listOf(Manga.create().copy(id = id, source = if (id == 3L) 8L else 7L))
+                }
+            },
             novels,
-            mockk { coEvery { get(7L) } returns mockk { every { lang } answers { sourceLanguage } } },
+            mockk {
+                coEvery { get(7L) } returns mockk { every { lang } answers { sourceLanguage } }
+                coEvery { get(8L) } returns mockk { every { lang } returns "ja" }
+            },
             mockk { coEvery { langOf("src") } answers { sourceLanguage } },
             mockk(),
             { identifiedAs },
@@ -203,8 +224,13 @@ class ChapterListNamesTest {
             scope.backgroundScope,
         )
 
-        suspend fun fromList(vararg chapters: TranslatedChapter, consent: Consent = agreed(), to: String = "en") =
-            list.start(chapters.toList(), consent, to).progress.first { it.end != null }
+        suspend fun fromList(
+            vararg chapters: TranslatedChapter,
+            consent: Consent = agreed(),
+            to: String = "en",
+            limit: Int = 1000,
+        ) =
+            list.start(chapters.toList(), consent, limit, to).progress.first { it.end != null }
 
         suspend fun kept(vararg chapters: TranslatedChapter) = list.look(chapters.toList(), "en").names
 
@@ -218,6 +244,9 @@ class ChapterListNamesTest {
 
         suspend fun read(text: NovelChapterContent = TEXT, name: String = NAME, consent: Consent = agreed()) =
             service.translate(NOVEL_ROW.copy(name = name), text, consent) { true }
+
+        suspend fun readRow(row: NovelChapter, text: NovelChapterContent, consent: Consent = agreed()) =
+            service.translate(row, text, consent) { true }
 
         // As the chapter's own run asks it: a manga's name alone, a novel's with its text or alone by the setting
         suspend fun withChapter(type: StoredType) {
@@ -891,11 +920,23 @@ class ChapterListNamesTest {
     }
 
     @Test
-    fun `a delete says so where a half synced names file may bring a name back`() = runTest {
+    fun `a delete puts a half synced names file aside, so no later one is held up by it`() = runTest {
         App(this).fromList(MANGA)
         namesFile().writeText(namesFile().readText().take(40))
 
-        App(this).storage.forget(listOf(MANGA)) {} shouldBe false
+        App(this).storage.forget(listOf(MANGA)) {} shouldBe true
+        root.walk().filter { it.name.startsWith("names.") }.map { it.name.substringAfterLast('.') }.toList() shouldBe
+            listOf("unreadable")
+    }
+
+    @Test
+    fun `a look leaves a half synced names file where it is`() = runTest {
+        App(this).fromList(MANGA)
+        namesFile().writeText(namesFile().readText().take(40))
+        rows.clear()
+
+        App(this).list.look(listOf(MANGA), "en").unread shouldBe setOf(10L)
+        namesFile().name.endsWith(".json") shouldBe true
     }
 
     // The database lets an answer go, so a refused name is held until the folder takes it
@@ -970,7 +1011,7 @@ class ChapterListNamesTest {
         val gate = CompletableDeferred<Unit>()
         first.gate = gate
         first.onRequest = { asked.complete(Unit) }
-        val run = app.list.start(chapters.toList(), agreed(), "en")
+        val run = app.list.start(chapters.toList(), agreed(), chapters.size, "en")
         asked.await()
         if (verb == "stop") run.stop()
         gate.complete(Unit)
@@ -1032,6 +1073,254 @@ class ChapterListNamesTest {
 
         (files < 25) shouldBe true
         App(this).kept(*chapters).size shouldBe 65
+    }
+
+    private fun novelRow(id: Long, name: String = NAME) = NOVEL_ROW.copy(id = id, url = "/c$id", name = name)
+
+    @ParameterizedTest(name = "read with the name as its heading {0}")
+    @ValueSource(booleans = [true, false])
+    fun `deleting one chapter leaves another of its name whole and unpaid`(headed: Boolean) = runTest {
+        val app = App(this)
+        val text = if (headed) HEADED else TEXT
+        val a = novelRow(21)
+        val b = novelRow(22)
+        val _ = app.readRow(a, text)
+        val whole = app.readRow(b, text)
+        app.storage.forget(listOf(translatedChapter(NOVEL, a))) {} shouldBe true
+
+        val app2 = App(this)
+        val after = app2.readRow(b, text, Consent.KeptOnly)
+        val sentBefore = first.requests.flatten().toList()
+        val _ = app2.readRow(b, text)
+
+        (after.isPartly to after.title) shouldBe (whole.isPartly to whole.title)
+        first.requests.flatten().size shouldBe sentBefore.size
+    }
+
+    @Test
+    fun `one chapter's echo does not take the name another was bought`() = runTest {
+        val a = translatedChapter(NOVEL, novelRow(21))
+        val app = App(this)
+        app.fromList(a)
+        nextMilli()
+        app.storage.renew(listOf(translatedChapter(NOVEL, novelRow(22))), "en") {}
+        first.asItWas = setOf(NAME)
+        val _ = app.readRow(novelRow(22), TEXT)
+        rows.clear()
+        val look = App(this).list.look(listOf(a), "en")
+
+        look.names shouldBe mapOf(21L to "First $NAME")
+    }
+
+    @Test
+    fun `a name a look found by another chapter's stays when that one is deleted`() = runTest {
+        val app = App(this)
+        val other = MANGA.copy(chapterId = 11, chapterUrl = "/c/11")
+        app.fromList(MANGA)
+        val _ = app.kept(MANGA, other)
+        app.storage.forget(listOf(MANGA)) {} shouldBe true
+
+        App(this).kept(other) shouldBe mapOf(11L to "First $NAME")
+    }
+
+    @Test
+    fun `a deleted chapter opened again does not take back the name another still has`() = runTest {
+        val app = App(this)
+        val (a, b) = listOf(novelRow(21), novelRow(22))
+        val _ = app.readRow(a, TEXT)
+        val _ = app.readRow(b, TEXT)
+        app.storage.forget(listOf(translatedChapter(NOVEL, a))) {} shouldBe true
+        val _ = app.readRow(a, TEXT, Consent.KeptOnly)
+        app.storage.forget(listOf(translatedChapter(NOVEL, b))) {} shouldBe true
+
+        App(this).kept(translatedChapter(NOVEL, a)) shouldBe emptyMap()
+    }
+
+    @Test
+    fun `two chapters of one name are gone once both are deleted, whatever looks between`() = runTest {
+        val app = App(this)
+        val other = MANGA.copy(chapterId = 11, chapterUrl = "/c/11")
+        app.fromList(MANGA, other)
+        app.storage.forget(listOf(MANGA)) {} shouldBe true
+        val _ = app.kept(MANGA, other)
+        app.storage.forget(listOf(other)) {} shouldBe true
+
+        App(this).kept(MANGA, other) shouldBe emptyMap()
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["other engine picked", "translation off", "reading language", "own source language"])
+    fun `a list stops paying once settings change`(what: String) = runTest {
+        val chapters = many(60)
+        val app = App(this)
+        val payees = Payees(Spending.payee(first))
+        first.onRequest = {
+            when (what) {
+                "other engine picked" -> engine = second
+                "translation off" -> preferences.enabled().set(false)
+                "reading language" -> preferences.targetLanguage().set("es")
+                else -> preferences.sourceLanguage().set("ja")
+            }
+        }
+        val _ = app.fromList(*chapters, consent = Consent.Agreed(Tap()) { payees })
+
+        first.requests.flatten().size shouldBe 20
+    }
+
+    @Test
+    fun `a term edited mid list is not bought under its old spelling`() = runTest {
+        val chapters = many(60)
+        val app = App(this)
+        val asked = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        first.gate = gate
+        first.onRequest = { asked.complete(Unit) }
+        val list = async { app.fromList(*chapters) }
+        asked.await()
+        glossary.put(StoredType.MANGA, 1L, GlossaryTerm("이름", "Naem"))
+        gate.complete(Unit)
+        val _ = list.await()
+        val _ = app.fromList(*chapters)
+
+        // Only the first request was out when the term came
+        first.requests.flatten().size shouldBe 80
+    }
+
+    @Test
+    fun `a list whose every answer is under a translated name stops paying`() = runTest {
+        first.listed = { sent -> sent.map { null } }
+        val ended = App(this).fromList(*many(200))
+
+        (first.requests.size to ended.end) shouldBe (1 to ChapterListNames.End.NoneAnswered)
+    }
+
+    @Test
+    fun `an engine that charges and takes few names at once is stopped within a chunk`() = runTest {
+        first.batchCount = 5
+        first.listed = { sent -> sent.map { null } }
+        val ended = App(this).fromList(*many(20))
+
+        (first.requests.size to ended.end) shouldBe (1 to ChapterListNames.End.NoneAnswered)
+    }
+
+    // Each its own series, so a request holds one name
+    @ParameterizedTest(name = "{0} answered under a name of its own")
+    @CsvSource("1, 3, DONE", "2, 2, NONE")
+    fun `one name spelled its own way ends no list, two in a row do`(lost: Int, sent: Int, end: String) = runTest {
+        var asked = 0
+        first.listed = { names -> names.map { it.takeIf { ++asked > lost }?.let { name -> "First $name" } } }
+        val chapters = (1L..3L).map { TranslatedSeries.manga(it * 10, 7, "/s$it").chapter(it, "제${it}장 서윤", "/$it") }
+        val ended = App(this).fromList(*chapters.toTypedArray())
+
+        val ends = mapOf("DONE" to ChapterListNames.End.Done, "NONE" to ChapterListNames.End.NoneAnswered)
+        (first.requests.size to ended.end) shouldBe (sent to ends[end])
+    }
+
+    @Test
+    fun `a tap asks no more names than it was agreed to`() = runTest {
+        val ended = App(this).fromList(*many(60), limit = 30)
+
+        (first.requests.flatten().size to ended.total) shouldBe (30 to 30)
+    }
+
+    // Short answers, so one read whole says nothing of the chapters the same tap's engine cuts off
+    @Test
+    fun `a list answered whole does not start the tap's count of cut answers over`() = runTest {
+        val tap = Tap()
+        val payees = Payees(Spending.payee(first))
+        tap.cutOff(first)
+        App(this).fromList(MANGA, consent = Consent.Agreed(tap) { payees })
+        tap.cutOff(first)
+
+        (tap.refusal(first) != null) shouldBe true
+    }
+
+    @Test
+    fun `a request reads the names files once, not once a name`() = runTest {
+        val small = App(this)
+        small.fromList(*many(2))
+        rows.clear()
+        val large = App(this, at = File(root, "other").apply { mkdirs() })
+        large.fromList(*many(20))
+
+        (large.files.reads to first.requests.flatten().size) shouldBe (small.files.reads to 22)
+    }
+
+    @Test
+    fun `one series no engine can translate leaves the others asked`() = runTest {
+        first.unready = setOf("ja")
+        val ja = TranslatedSeries.manga(3, 8, "/ja").chapter(30, "第1話 再会", "/j/1")
+        val app = App(this)
+        val ended = app.fromList(ja, MANGA)
+
+        (ended.total to ended.look.names) shouldBe (1 to mapOf(10L to "First $NAME"))
+        ended.look.unready.keys shouldBe setOf(ja.series)
+    }
+
+    @Test
+    fun `a look counts no name the engine cannot translate at all, and fetches nothing`() = runTest {
+        first.unsupported = setOf("ko")
+        val look = App(this).list.look(listOf(MANGA), "en")
+
+        (look.missing to look.unready.keys) shouldBe (0 to setOf(MANGA.series))
+    }
+
+    @ParameterizedTest(name = "{0} answered {1}")
+    @CsvSource("第１話 再会, 第1話 再会", "第1話 再会, 第1話「再会」", "再会, 再会。")
+    fun `an answer still the original is not kept as a translation`(name: String, answer: String) = runTest {
+        sourceLanguage = "ja"
+        first.listed = { listOf(answer) }
+        val chapter = SERIES.chapter(10, name, "/c/1")
+        App(this).fromList(chapter).look.names shouldBe emptyMap()
+        App(this).list.look(listOf(chapter), "en").missing shouldBe 1
+    }
+
+    @Test
+    fun `a name right as it is but for its punctuation is asked once`() = runTest {
+        sourceLanguage = "es"
+        first.listed = { listOf("Madrid!") }
+        val chapter = SERIES.chapter(10, "Madrid", "/c/1")
+        App(this).fromList(chapter).look.names shouldBe emptyMap()
+
+        App(this).list.look(listOf(chapter), "en") shouldBe ChapterListNames.Look()
+    }
+
+    @Test
+    fun `a mixed list read as English still asks for its Korean names, and those alone`() = runTest {
+        sourceLanguage = "all"
+        identifiedAs = "en"
+        val chapters = listOf(SERIES.chapter(1, "Chapter 1 The Beginning", "/1"), SERIES.chapter(2, NAME, "/2"))
+        App(this).list.look(chapters, "en").missing shouldBe 1
+        App(this).fromList(*chapters.toTypedArray())
+
+        first.requests.flatten() shouldBe listOf(NAME)
+    }
+
+    @Test
+    fun `a name found in its chapter's own file is not counted again after a tap`() = runTest {
+        val app = App(this)
+        val spec = app.names.specs(listOf(MANGA), "ko", "en")!!.single()
+        app.folder.write(MANGA, "en", mapOf(ChapterTranslator.unitKey(spec, NAME) to "Old")) shouldBe true
+        preferences.translateChapterNames().set(true)
+        App(this).fromList(MANGA).look.names shouldBe mapOf(10L to "Old")
+
+        App(this).list.look(listOf(MANGA), "en") shouldBe ChapterListNames.Look(names = mapOf(10L to "Old"))
+    }
+
+    @Test
+    fun `a list opened while the chapter asks pays for the name once`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val out = CompletableDeferred<Unit>()
+        first.gate = gate
+        first.onRequest = { out.complete(Unit) }
+        val app = App(this)
+        val chapter = async { app.read() }
+        out.await()
+        val list = async { app.fromList(chapterOf(StoredType.NOVELS)) }
+        gate.complete(Unit)
+        val _ = chapter.await()
+
+        (list.await().look.names to timesSent) shouldBe (mapOf(10L to "First $NAME") to 1)
     }
 
     private fun namesFile() = root.walk().first { it.name.startsWith("names.en.") }

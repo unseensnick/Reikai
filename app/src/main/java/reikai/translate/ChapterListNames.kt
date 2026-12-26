@@ -14,6 +14,7 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.domain.entry.EntryId
 import reikai.translate.ChapterTranslationService.Companion.AUTO
 import reikai.translate.ChapterTranslationService.Companion.sameLanguage
+import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.withIOContext
@@ -22,8 +23,9 @@ import tachiyomi.core.common.util.system.logcat
 /**
  * The names of a chapter list translated by themselves, for either type: what is kept of them ([look]), and those that
  * are not asked for many to a request under one tap ([start]). They are kept where a chapter's own run keeps and finds
- * its name, so neither pays for one the other bought. A list may hold chapters of several series, as a merged one's does;
- * each is asked for apart, by its own language, glossary and settings.
+ * its name, so neither pays for one the other bought. The backup engine is not asked: a name left out shows its original
+ * until the next tap, where a second engine would be one more to agree to pay. A list may hold chapters of several
+ * series, as a merged one's does; each is asked for apart, by its own language, glossary and settings.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -39,13 +41,15 @@ class ChapterListNames(
     /**
      * [names] translated, by chapter id. [missing] is how many a tap would ask for, two chapters of one name in a series
      * being one. [unread] are the chapters whose name may be kept where it cannot be read now, and [unknown] the series
-     * no language can be told for, whose names are not asked for.
+     * no language can be told for, and [unready] those the engine cannot translate now and why, whose names are not
+     * asked for.
      */
     data class Look(
         val names: Map<Long, String> = emptyMap(),
         val missing: Int = 0,
         val unread: Set<Long> = emptySet(),
         val unknown: Set<EntryId> = emptySet(),
+        val unready: Map<EntryId, TranslationStatus> = emptyMap(),
     )
 
     /** How a tap came to its end. */
@@ -53,12 +57,14 @@ class ChapterListNames(
         /** Every name was asked for, one refused or left out included. */
         data object Done : End
 
-        /** [Run.stop], or Clear translations or a changed engine meanwhile. */
+        /** [Run.stop], or Clear translations or a change to what the names are asked by meanwhile. */
         data object Stopped : End
 
         /** The engine charges, and the tap did not agree to it. */
         data object NotAgreed : End
-        data class NotReady(val status: TranslationStatus) : End
+
+        /** A request's answer was tied to none of its names, as the rest would be, so no more are paid for. */
+        data object NoneAnswered : End
         data class Failed(val code: ErrorCode) : End
     }
 
@@ -73,6 +79,9 @@ class ChapterListNames(
         @Volatile internal var isWanted = true
             private set
 
+        // Names sent since an answer was last tied to one
+        internal val untied = mutableSetOf<String>()
+
         /** Nothing more is sent; a request already out is paid for, so its names are still kept. */
         fun stop() {
             isWanted = false
@@ -81,18 +90,28 @@ class ChapterListNames(
         internal fun update(change: (Progress) -> Progress) = progress.update(change)
     }
 
-    /** What is kept of [chapters]' names in [to], writing nothing. */
-    suspend fun look(chapters: List<TranslatedChapter>, to: String = planning.target()): Look =
-        withIOContext { bySeries(chapters).map { read(it, to, afresh = false) }.sum() }
+    /** What is kept of [chapters]' names in [to]. One bought for another chapter alone is filed for its own too. */
+    suspend fun look(chapters: List<TranslatedChapter>, to: String = planning.target()): Look = withIOContext {
+        val session = storage.session()
+        bySeries(chapters).map { read(session, it, to, isTap = false) }.onEach { session.file(it.served, it, to) }.sum()
+    }
 
     /**
      * One tap for the names of [chapters] not kept in [to], asked in the order given, a series at a time, as far as
-     * [consent] allows. It outlives the screen that starts it, which is to [Run.stop] it as it leaves.
+     * [consent] allows and no more than [limit], the [Look.missing] the user was told. It outlives the
+     * screen that starts it, which is to [Run.stop] it as it leaves.
      */
-    fun start(chapters: List<TranslatedChapter>, consent: Consent, to: String = planning.target()): Run {
+    fun start(
+        chapters: List<TranslatedChapter>,
+        consent: Consent,
+        limit: Int,
+        to: String = planning.target(),
+    ): Run {
         val run = Run()
         val _ = scope.launch {
-            val end = runCatchingCancellable { withIOContext { ask(run, chapters, consent, to) } }.getOrElse { e ->
+            val end = runCatchingCancellable {
+                withIOContext { ask(run, chapters, consent, limit, to) }
+            }.getOrElse { e ->
                 logcat(LogPriority.ERROR, e) { "Chapter names could not be translated" }
                 End.Failed(ErrorCode.UNKNOWN)
             }
@@ -104,14 +123,16 @@ class ChapterListNames(
     private fun bySeries(chapters: List<TranslatedChapter>) =
         chapters.filter { it.nameLine.isNotBlank() }.groupBy { it.owner }.values
 
-    /** One series' [look] and the names it lacks, asked for in the language [from]: each with the chapters it names. */
+    /** One series' [look] and the names it lacks, each with the chapters it names, as they are to be asked for. */
     private class Series(
         val look: Look,
-        val from: String = AUTO,
         val missing: List<List<ChapterJobSpec>> = emptyList(),
         // Names only the cache holds, which may let them go
         val unfiled: Map<TranslatedChapter, NameAnswer> = emptyMap(),
+        // Names filed for other chapters alone, which a delete of those would take
+        val served: Map<TranslatedChapter, NameAnswer> = emptyMap(),
         val specs: List<ChapterJobSpec> = emptyList(),
+        val terms: Terms? = null,
     )
 
     private fun List<Series>.sum() = Look(
@@ -119,19 +140,41 @@ class ChapterListNames(
         missing = sumOf { it.look.missing },
         unread = flatMapTo(HashSet()) { it.look.unread },
         unknown = flatMapTo(HashSet()) { it.look.unknown },
+        unready = flatMap { it.look.unready.entries }.associate { it.toPair() },
     )
 
-    private suspend fun read(chapters: List<TranslatedChapter>, to: String, afresh: Boolean): Series {
-        if (!planning.global().isOn) return Series(Look())
-        val ids = chapters.mapTo(HashSet()) { it.chapterId }
+    /** What a series' names are asked from; [isMixed] where only those in letters the reading language lacks are. */
+    private class Source(val from: String, val isMixed: Boolean)
+
+    private suspend fun sourceOf(chapters: List<TranslatedChapter>, to: String): Source {
         val series = chapters.first().series
         // By the names alone where nothing names it: a source writes its descriptions in the reader's language too
         val from = languages.of(series, chapters.joinToString("\n") { it.nameLine })
-        val session = storage.session()
+        val foreign = chapters.map { it.nameLine }.filter { TargetScripts.foreignTo(it, to) }
+        if (!sameLanguage(from, to) || foreign.isEmpty()) return Source(from, isMixed = false)
+        return Source(
+            languages.of(series, foreign.joinToString("\n")).takeUnless { sameLanguage(it, to) } ?: AUTO,
+            isMixed = true,
+        )
+    }
+
+    private suspend fun read(
+        session: TranslationStorage.Session,
+        chapters: List<TranslatedChapter>,
+        to: String,
+        isTap: Boolean,
+    ): Series {
+        if (!planning.global().isOn) return Series(Look())
+        val ids = chapters.mapTo(HashSet()) { it.chapterId }
+        val series = chapters.first().series
+        val source = sourceOf(chapters, to)
+        val from = source.from
         val specs = names.specs(chapters, from, to) ?: return Series(Look(unread = ids))
-        val kept = session.names(chapters, to, afresh) ?: return Series(Look(unread = ids))
-        val found = HashMap<TranslatedChapter, String>()
-        specs.forEach { spec -> kept.held(spec.chapter, askedOf(spec), apart = true)?.let { found[spec.chapter] = it } }
+        val kept = session.names(chapters, to, afresh = isTap) ?: return Series(Look(unread = ids))
+        val held = specs.mapNotNull { spec ->
+            kept.held(spec.chapter, askedOf(spec), apart = true)?.let { spec.chapter to it }
+        }.toMap()
+        val found = held.mapValuesTo(HashMap()) { it.value.answer }
         val older = specs.filter { it.chapter !in found && it.chapter.chapterId !in kept.since }
         found += recorded(older, kept, to)
         val rows = older.filter { it.chapter !in found }
@@ -141,20 +184,73 @@ class ChapterListNames(
         }
         found += cached
         val left = specs.filter { it.chapter !in found }
-        val missing = if (from == AUTO || sameLanguage(from, to)) emptyList() else names.toTranslate(left)
-        val asked = missing.groupBy(::askedOf).values.toList()
+        val isUnknown = from == AUTO && !source.isMixed
+        val lacked = if (isUnknown || sameLanguage(from, to)) {
+            emptyList()
+        } else {
+            names.toTranslate(
+                left.filter { !source.isMixed || TargetScripts.foreignTo(it.chapter.nameLine, to) },
+            ).groupBy(::askedOf).values.toList()
+        }
+        val unready = if (lacked.isEmpty()) null else unready(from, to, isTap)
+        val missing = if (unready == null) lacked else emptyList()
         val look = Look(
             names = found.mapNotNull { (chapter, answer) ->
                 ChapterNameTranslation.shown(chapter.nameLine, answer)?.let { chapter.chapterId to it }
             }.toMap(),
-            missing = asked.size,
+            missing = missing.size,
             unread = if (kept.isWhole) emptySet() else left.mapTo(HashSet()) { it.chapter.chapterId },
-            unknown = if (from == AUTO) setOf(series) else emptySet(),
+            unknown = if (isUnknown) setOf(series) else emptySet(),
+            unready = unready?.let { mapOf(series to it) }.orEmpty(),
         )
         val unfiled = rows.filterKeys { it.chapter in cached }.entries.associate { (spec, key) ->
             spec.chapter to NameAnswer(askedOf(spec), cached.getValue(spec.chapter), key, at = 0, apart = true)
         }
-        return Series(look, from, asked, unfiled, specs)
+        // Not for a chapter deleted since the app started: filed again by each look, the name would outlive every delete
+        val served = held.filter { (chapter, name) ->
+            name.asked !in kept.own[chapter.chapterId].orEmpty() && !storage.wasEnded(chapter)
+        }
+        return Series(look, missing, unfiled, served, specs, termsOf(specs.first()))
+    }
+
+    // Asked whether it is ready only by a tap, as that starts fetching a language model
+    private suspend fun unready(from: String, to: String, isTap: Boolean): TranslationStatus? {
+        val engine = planning.global().engine?.engine
+            ?: return TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE)
+        if (!engine.supports(from, to)) return TranslationStatus.Original(TranslationStatus.Reason.UNSUPPORTED_LANGUAGE)
+        return if (isTap) TranslationPlanning.notReady(engine, from, to) else null
+    }
+
+    private suspend fun TranslationStorage.Session.file(
+        names: Map<TranslatedChapter, NameAnswer>,
+        of: Series,
+        to: String,
+        alsoDue: List<TranslatedChapter> = emptyList(),
+    ) {
+        if (names.isNotEmpty() || alsoDue.isNotEmpty()) writeNames(names, to, of.specs.first().stamp, alsoDue)
+    }
+
+    /** What names are asked by, which a tap agreed to and a run is to stop at a change of. */
+    private data class Terms(
+        val payee: String,
+        val from: String,
+        val target: String,
+        val prompt: String?,
+        val glossary: List<Pair<String, String>>,
+    )
+
+    private fun termsOf(spec: ChapterJobSpec) = Terms(
+        Spending.payee(spec.engine),
+        spec.from,
+        planning.target(),
+        spec.prompt,
+        spec.terms.filter { it.isUsers }.map { it.source to it.target },
+    )
+
+    // Null while translation is off, no engine is picked or the series cannot be read
+    private suspend fun termsNow(chapters: List<TranslatedChapter>, to: String): Terms? {
+        if (planning.global().engine == null) return null
+        return names.specs(chapters.take(1), sourceOf(chapters, to).from, to)?.let { termsOf(it.single()) }
     }
 
     private fun askedOf(spec: ChapterJobSpec) = ChapterNameTranslation.askedOf(spec.chapter.nameLine, spec.terms)
@@ -168,27 +264,30 @@ class ChapterListNames(
     ): Map<TranslatedChapter, String> {
         val finished = storage.finished(specs.map { it.chapter }, to).orEmpty()
         return specs.filter { spec ->
-            spec.chapter.chapterId !in kept.known &&
+            spec.chapter.chapterId !in kept.own &&
                 GlossarySwap.listed(listOf(spec.chapter.nameLine), spec.terms.filter { it.isUsers }).isEmpty()
         }.mapNotNull { spec -> finished[spec.chapter.chapterId]?.ifBlank { null }?.let { spec.chapter to it } }.toMap()
     }
 
-    private suspend fun ask(run: Run, chapters: List<TranslatedChapter>, consent: Consent, to: String): End {
+    private suspend fun ask(
+        run: Run,
+        chapters: List<TranslatedChapter>,
+        consent: Consent,
+        limit: Int,
+        to: String,
+    ): End {
         // Before anything is read, so a clear meanwhile ends it
         val session = storage.session()
-        val series = bySeries(chapters).map { read(it, to, afresh = true) }
+        val series = bySeries(chapters).map { read(session, it, to, isTap = true) }
         val look = series.sum()
+        series.forEach { session.file(it.unfiled + it.served, it, to, alsoDue = it.specs.map { spec -> spec.chapter }) }
+        run.update { it.copy(look = look, total = minOf(look.missing, limit)) }
+        var left = limit
         series.forEach { own ->
-            val stamp = own.specs.firstOrNull()?.stamp ?: return@forEach
-            session.writeNames(own.unfiled, to, stamp, alsoDue = own.specs.map { it.chapter })
-        }
-        run.update { it.copy(look = look, total = look.missing) }
-        series.filter { it.missing.isNotEmpty() }.forEach { own ->
-            val engine = planning.global().engine?.engine
-                ?: return End.NotReady(TranslationStatus.Original(TranslationStatus.Reason.NO_ENGINE))
-            TranslationPlanning.notReady(engine, own.from, to)?.let { return End.NotReady(it) }
-            for (chunk in own.missing.chunked(own.missing.first().first().chunkSize)) {
-                Request(session, run, consent, chunk).send()?.let { return it }
+            val asked = own.missing.take(left).ifEmpty { return@forEach }
+            left -= asked.size
+            for (chunk in asked.chunked(asked.first().first().chunkSize)) {
+                Request(session, run, consent, own, chunk).send()?.let { return it }
                 run.update { it.copy(done = it.done + chunk.size) }
             }
         }
@@ -202,15 +301,26 @@ class ChapterListNames(
         val session: TranslationStorage.Session,
         val run: Run,
         val consent: Consent,
+        val series: Series,
         chunk: List<List<ChapterJobSpec>>,
     ) {
         private val open = chunk.map { it.filter(::isOpen) }.filter { it.isNotEmpty() }
         private val byKey = mutableMapOf<String, List<ChapterJobSpec>>()
+        private var isChanged = false
 
         suspend fun send(): End? {
+            val first = open.firstOrNull()?.first() ?: return null
+            // Once for them all, as a list may be asked beside a folder that is slow to read
+            val held = session.names(open.flatten().map { it.chapter }, first.to)
+            val older = mutableMapOf<TranslatedChapter, NameAnswer>()
             for (own in open) {
-                when (val kept = names.keptApart(own.first())) {
-                    is ChapterNameTranslation.Kept.Held -> show(own, kept.answer)
+                val kept = held?.let { names.keptApart(own.first(), it) } ?: ChapterNameTranslation.Kept.Unknown
+                when (kept) {
+                    is ChapterNameTranslation.Kept.Held -> {
+                        show(own, kept.answer)
+                        older += own.filter { held?.held(it.chapter, askedOf(it), apart = true) == null }
+                            .associate { it.chapter to olderOf(it, kept.answer, held) }
+                    }
                     ChapterNameTranslation.Kept.None ->
                         byKey[ChapterTranslator.unitKey(own.first(), own.first().chapter.nameLine)] = own
                     // It may be there, so it is not paid for now
@@ -218,37 +328,57 @@ class ChapterListNames(
                         run.update { it.copy(look = it.look.copy(unread = it.look.unread + idsOf(own))) }
                 }
             }
+            // Where a look finds it, or it would count as missing for good
+            if (older.isNotEmpty()) session.writeNames(older, first.to, first.stamp)
             val spec = byKey.values.firstOrNull()?.first() ?: return null
             val gate = SpendGate(
-                isOpen = { run.isWanted && session === storage.session() && byKey.values.flatten().any(::isOpen) },
+                isOpen = {
+                    run.isWanted && !isChanged && session === storage.session() &&
+                        byKey.values.flatten().any(::isOpen) &&
+                        (run.untied.size <= 1 || Spending.mayAskAgain(spec.engine))
+                },
                 keptOnly = consent == Consent.KeptOnly,
                 unstored = consent::unstored,
-                record = consent.record.at(spec.chapter.owner.address),
+                held = { isChanged = termsNow(series.specs.map { it.chapter }, spec.to) != series.terms },
+                record = consent.record.ofSideRequests().at(spec.chapter.owner.address),
             ) { consent.mayPay(it) }
             val asked = withContext(gate) {
                 paid.texts(
                     spec.engine,
                     byKey.map { (key, own) -> Ask(own.first().chapter.nameLine, key) },
                     // The names it meets are not asked for, as with them some models keep a title as it was
-                    request = { spec.outgoing(it).request.copy(learnNames = false, byName = true) },
+                    request = {
+                        run.untied += it
+                        spec.outgoing(it).request.copy(learnNames = false, byName = true)
+                    },
                     cached = ::cached,
-                    judge = { ask, answer -> spec.usable(echoes, ask.text, ask.text, answer) },
+                    judge = { ask, answer ->
+                        run.untied.clear()
+                        spec.usable(echoes, ask.text, ask.text, answer)
+                    },
                     store = ::store,
                     under = spec.engineKey,
                 )
             }
             asked.answers.forEach { (ask, answer) -> show(byKey.getValue(ask.key), answer) }
-            return when (val end = asked.end) {
-                null -> null
+            val end = asked.end
+            return when {
+                end is Asked.End.Failed -> End.Failed(end.error.code)
+                // Two at least, as a model may spell the one name of a request its own way
+                run.untied.size > 1 -> End.NoneAnswered
+                end == null -> null
+                end == Asked.End.SettingsChanged || isChanged -> End.Stopped
                 // Every chapter of this request was ended meanwhile, which says nothing of the next
-                is Asked.End.Stopped -> when {
-                    end.notAgreed -> End.NotAgreed
-                    run.isWanted && session === storage.session() -> null
-                    else -> End.Stopped
-                }
-                is Asked.End.Failed -> End.Failed(end.error.code)
-                Asked.End.SettingsChanged -> End.Stopped
+                run.isWanted && session === storage.session() ->
+                    if ((end as? Asked.End.Stopped)?.notAgreed == true) End.NotAgreed else null
+                else -> End.Stopped
             }
+        }
+
+        private fun olderOf(spec: ChapterJobSpec, answer: String, held: KeptNames?): NameAnswer {
+            val at = if (spec.chapter.chapterId in held?.since.orEmpty()) System.currentTimeMillis() else 0
+            val key = ChapterTranslator.unitKey(spec, spec.chapter.nameLine)
+            return NameAnswer(askedOf(spec), answer, key, at, apart = true)
         }
 
         private fun idsOf(own: List<ChapterJobSpec>) = own.map { it.chapter.chapterId }

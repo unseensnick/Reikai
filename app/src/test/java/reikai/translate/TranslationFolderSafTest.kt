@@ -77,6 +77,28 @@ class TranslationFolderSafTest {
         folder().readNames(listOf(chapter, other), "en", afresh = false)?.byAsked?.keys shouldBe setOf("a", "b")
     }
 
+    // A provider can end a stream early without failing (LocalFiles.writeNew)
+    @Test
+    fun `gathering loses no name where the provider cut the gathered file short`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        val folder = folder()
+        fun one(n: Int) = chapter.copy(chapterId = n.toLong(), chapterUrl = "/$n")
+        var renames = 0
+        FakeSafProvider.onCall = { call, target ->
+            if (call == "renameDocument" && target.name.startsWith("names.en.") && ++renames == 21) {
+                target.resolveSibling(target.name + "_tmp").let { it.writeText(it.readText().take(200)) }
+            }
+        }
+        repeat(20) { n ->
+            folder.writeNames(mapOf(one(n) to listOf(NameAnswer("a$n", "N$n", "k$n", 1, apart = true))), "en") shouldBe
+                true
+        }
+        FakeSafProvider.onCall = null
+
+        renames shouldBe 21
+        folder().readNames(List(20, ::one), "en", afresh = false)?.byAsked?.size shouldBe 20
+    }
+
     @Test
     fun `a series' old epochs whose folder is still loading read as unreadable`() = runTest {
         FakeSafProvider.install(context, tmp.root)

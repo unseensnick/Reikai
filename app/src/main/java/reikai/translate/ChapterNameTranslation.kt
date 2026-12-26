@@ -8,6 +8,7 @@ import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPreferences
 import reikai.translate.ChapterTranslationService.Companion.engineLanguage
 import reikai.translate.ChapterTranslationService.Companion.sameLanguage
+import reikai.translate.engine.NameContract
 import reikai.translate.engine.TranslationResult
 
 /**
@@ -112,13 +113,14 @@ class ChapterNameTranslation(
 
     /**
      * What [spec]'s chapter keeps of its name wherever it was kept before: its own file and the cache, asked for with
-     * Translate chapter names separately as it is now or as it is not.
+     * Translate chapter names separately as it is now or as it is not. [names] is what the names files held, read once
+     * for all the names of a request.
      */
-    suspend fun keptApart(spec: ChapterJobSpec): Kept {
+    suspend fun keptApart(spec: ChapterJobSpec, names: KeptNames): Kept {
         val name = spec.chapter.nameLine
         storage.session().read(spec.chapter, spec.to) ?: return Kept.Unknown
         listOf(spec, otherWay(spec)).forEach { way ->
-            val answer = translator.translate(way, TranslationCaller(Consent.KeptOnly) { false }).translations[name]
+            val answer = translator.kept(way, names)[name]
             if (answer != null && (answer != name || way === spec)) return Kept.Held(answer)
         }
         return Kept.None
@@ -158,7 +160,8 @@ class ChapterNameTranslation(
         }
 
         /** [answer] to a chapter's [name] as it is shown, null where it translates nothing: blank, or the name again. */
-        fun shown(name: String, answer: String?): String? = answer?.takeIf { it.isNotBlank() && it != name }
+        fun shown(name: String, answer: String?): String? =
+            answer?.takeIf { it.isNotBlank() && !NameContract.isSame(name, it) }
 
         /** Whether [name] is left as it is in [to]: no letters to translate, or into English no more than its own label. */
         fun nothingToTranslate(name: String, to: String): Boolean =

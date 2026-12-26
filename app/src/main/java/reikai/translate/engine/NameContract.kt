@@ -74,9 +74,15 @@ The input is a JSON array of names, each the name of one chapter on its own. Tra
         }.toMap()
     }
 
-    // [given] without a name it gives twice, one a line holds in quotes of its own, and that line
+    // [given] without a name it gives twice, one a line holds in quotes of its own, and that line, but where the line's own
+    // name quotes it too
     private fun untangled(text: String, names: List<String>, given: Map<String, String>): Map<String, String> {
-        val inside = given.mapValues { (_, line) -> names.filter { quoted(it).containsMatchIn(line) } }
+        val inside = given.mapValues { (name, line) ->
+            names.filter {
+                quoted(it).containsMatchIn(line) &&
+                    !quoted(it).containsMatchIn(name)
+            }
+        }
         val swallowed = inside.values.flatten().toSet()
         return given.filterKeys { name ->
             name !in swallowed && inside.getValue(name).isEmpty() &&
@@ -98,6 +104,13 @@ The input is a JSON array of names, each the name of one chapter on its own. Tra
     }
 
     private fun plain(name: String) = Normalizer.normalize(name, Normalizer.Form.NFKC).filterNot(Char::isWhitespace)
+
+    /** Whether [answer] is [name] still, but for width, spaces and punctuation. */
+    fun isSame(name: String, answer: String) = bare(name) == bare(answer)
+
+    private fun bare(text: String) = plain(text).replace(punctuation, "")
+
+    private val punctuation = Regex("""[\p{P}\p{S}]""")
 
     private val opening = Regex("""\{\s*(?:"translations"\s*:\s*\{\s*)?"""")
 

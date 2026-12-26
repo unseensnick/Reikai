@@ -88,6 +88,9 @@ class TranslationStorage(
     private fun forgottenAt(chapter: TranslatedChapter) =
         maxOf(endedAt(chapter), forgotten[chapter.owner to chapter.chapterUrl] ?: 0)
 
+    /** Whether a delete, Translate again or a local move reached [chapter] while the app has run. */
+    fun wasEnded(chapter: TranslatedChapter) = forgottenAt(chapter) > 0
+
     // By what ended its answers rather than moved them: a delete or Translate again
     private fun endedAt(chapter: TranslatedChapter) = forgotten[chapter.key] ?: 0
 
@@ -420,7 +423,9 @@ class TranslationStorage(
             val again = cache.renewedUrls(series.storedType, series.rawId, to)
             val due = chapters.associateWith { owedNames[it.key to to].orEmpty() }.filterValues { it.isNotEmpty() }
             return (kept + due.values.flatten()).copy(
-                known = kept.known + due.keys.map { it.chapterId },
+                own = kept.own + due.entries.associate { (chapter, names) ->
+                    chapter.chapterId to kept.own[chapter.chapterId].orEmpty() + names.map { it.asked }
+                },
                 since = chapters.filter { it.chapterUrl in again }
                     .mapNotNull { chapter -> renewedAt(chapter, to)?.let { chapter.chapterId to it } }.toMap(),
             )

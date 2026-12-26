@@ -87,6 +87,14 @@ class NameContractTest {
     }
 
     // A character of the line itself may be the one damaged; what is another's is not its own but for that one
+    @Test
+    fun `a quoted name inside another's title costs neither`() {
+        val names = listOf("Alicia", "\"Alicia\": el regreso")
+        val reply = """{"translations": {"Alicia": "Alicia", "\"Alicia\": el regreso": "\"Alicia\": The Return"}}"""
+
+        read(names, reply).texts shouldBe listOf("Alicia", "\"Alicia\": The Return")
+    }
+
     private fun String.isOtherThan(own: String) =
         (LINES.values - own).any { it in this } ||
             commonPrefixWith(own).length + commonSuffixWith(own).length < own.length - 1

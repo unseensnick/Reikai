@@ -64,7 +64,7 @@ class NamesFileTest {
 
     /** What was asked that is kept, and those of [ids] it was bought for. */
     private suspend fun kept(vararg ids: Long) =
-        folder().readNames(ids.map(::chapter), "en", afresh = false)!!.let { it.byAsked.keys to it.known }
+        folder().readNames(ids.map(::chapter), "en", afresh = false)!!.let { it.byAsked.keys to it.own.keys }
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = ["_tmp", ".old"])
@@ -167,7 +167,7 @@ class NamesFileTest {
 
         folder().move(listOf(chapter(2) to landed)) shouldBe true
 
-        folder().readNames(listOf(landed), "en", afresh = false)?.known shouldBe setOf(3L)
+        folder().readNames(listOf(landed), "en", afresh = false)?.own?.keys shouldBe setOf(3L)
     }
 
     // A place one chapter leaves as another takes it: found by what it was asked, each has its own there
@@ -191,10 +191,42 @@ class NamesFileTest {
 
         repeat(2) { folder().move(listOf(chapter(1) to landed)) shouldBe true }
 
-        folder().readNames(listOf(landed, there.chapter(9, "C9", "/c/9")), "en", afresh = false)?.known shouldBe
+        folder().readNames(listOf(landed, there.chapter(9, "C9", "/c/9")), "en", afresh = false)?.own?.keys shouldBe
             setOf(1L, 9L)
         kept(1, 2) shouldBe (setOf("a2") to setOf(2L))
         folder().readNames(listOf(chapter(2)), "de", afresh = false) shouldBe KeptNames()
+    }
+
+    @Test
+    fun `a delete takes the names another device synced for that chapter`() = runTest {
+        val folder = folder()
+        folder.name(1) shouldBe true
+        folder().name(2) shouldBe true
+
+        val said = folder.delete(listOf(chapter(2)))
+
+        (said to kept(1, 2)) shouldBe (true to (setOf("a1") to setOf(1L)))
+    }
+
+    @Test
+    fun `an echo beside the text does not hide the name bought apart`() {
+        val name = chapter(1).nameLine
+        val kept = KeptNames() + listOf(
+            NameAnswer("a", "Paid", "k1", 1, apart = true),
+            NameAnswer("a", name, "k2", 2, apart = false),
+        )
+        kept.held(chapter(1), "a", apart = true)?.answer shouldBe "Paid"
+    }
+
+    @Test
+    fun `a delete finds the files another device gathered`() = runTest {
+        val folder = folder()
+        (1L..19L).forEach { folder.name(it) shouldBe true }
+        folder().name(20) shouldBe true
+        files().size shouldBe 1
+
+        folder.delete(listOf(chapter(1))) shouldBe true
+        kept(1).second shouldBe emptySet()
     }
 
     private companion object {

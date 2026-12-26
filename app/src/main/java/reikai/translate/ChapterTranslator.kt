@@ -27,6 +27,7 @@ import reikai.domain.translate.GlossaryTerm
 import reikai.novel.local.LocalNovelSource
 import reikai.translate.engine.ContextUnit
 import reikai.translate.engine.LearnedName
+import reikai.translate.engine.NameContract
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TagMarkup
@@ -544,6 +545,10 @@ class ChapterTranslator(
         )
     }
 
+    /** What is kept of [spec]'s units, its backup's answers included, given the [names] files as read before. */
+    internal suspend fun kept(spec: ChapterJobSpec, names: KeptNames): Map<String, String> =
+        Stored(spec, spec.backup, names).also { it.load(mayAsk = false) }.byText()
+
     private suspend fun translateOne(
         spec: ChapterJobSpec,
         caller: TranslationCaller,
@@ -710,7 +715,11 @@ class ChapterTranslator(
      * an engine answered under settings since changed, found by its [KeptNote], comes before both: a text's note names the
      * answer the user asked for last.
      */
-    private inner class Stored(private val spec: ChapterJobSpec, private val other: ChapterJobSpec?) {
+    private inner class Stored(
+        private val spec: ChapterJobSpec,
+        private val other: ChapterJobSpec?,
+        private val names: KeptNames? = null,
+    ) {
         private val texts = spec.units.flatMap { listOf(it) + TranslationSegments.fallbackTexts(it) }.distinct()
         private val keys = mutableMapOf<String, String>()
         private val found = mutableMapOf<String, String>()
@@ -835,13 +844,18 @@ class ChapterTranslator(
             val asked = spec.askedName ?: return
             val chapter = spec.chapter
             val name = chapter.nameLine
-            suspend fun names(afresh: Boolean) = session.names(listOf(chapter), spec.to, afresh)
+            suspend fun read(afresh: Boolean) = session.names(listOf(chapter), spec.to, afresh)
             fun KeptNames.held() = held(chapter, asked, spec.isName)
-            val names = names(afresh = false)?.let { if (mayAsk && it.held() == null) names(afresh = true) else it }
+            val names = this.names ?: read(afresh = false)
+                ?.let { if (mayAsk && it.held() == null) read(afresh = true) else it }
             if (names == null) fileRead = false
             val answer = names?.held()
             if (answer != null) {
-                found[name] = answer
+                // One bought for another chapter is filed for this one too, or deleting that one would take it from here
+                if (asked !in names.own[chapter.chapterId].orEmpty() && (mayAsk || !storage.wasEnded(chapter))) {
+                    session.writeNames(mapOf(chapter to answer), spec.to, spec.stamp)
+                }
+                found[name] = answer.answer
                 fromOther -= name
                 fromEarlier -= name
                 heldName = name
@@ -1237,14 +1251,18 @@ class ChapterTranslator(
     }
 }
 
-/** [answer] to [asked] as it is kept for [text], the glossary's names swapped back; null where it answers nothing. */
+/**
+ * [answer] to [asked] as it is kept for [text], the glossary's names swapped back; null where it answers nothing. A name
+ * still the original but for its punctuation is one left as it was, which only some names are right as.
+ */
 internal suspend fun ChapterJobSpec.usable(
     echoes: EchoedAnswers,
     asked: String,
     text: String,
     answer: String,
 ): String? {
-    val restored = swapOf(asked).restore(answer, TranslationSegments.isSpaced(to))
+    val given = swapOf(asked).restore(answer, TranslationSegments.isSpaced(to))
+    val restored = if (isOnlyName(text) && NameContract.isSame(text, given)) text else given
     if (!TranslationSegments.accepts(text, restored)) return null
     return echoes.usable(mapOf(text to restored), from, to, ::sentAs)[text]
 }

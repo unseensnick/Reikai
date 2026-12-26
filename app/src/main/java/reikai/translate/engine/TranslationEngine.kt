@@ -3,6 +3,7 @@
 package reikai.translate.engine
 
 import logcat.LogPriority
+import reikai.translate.ChapterTranslationService
 import reikai.translate.TranslationSegments
 import tachiyomi.core.common.util.system.logcat
 
@@ -35,6 +36,9 @@ interface TranslationEngine {
 
     /** Whether [from] into [to] can be translated now; an engine with models to fetch starts fetching them. */
     suspend fun readiness(from: String, to: String): Readiness = Readiness.READY
+
+    /** Whether [from] into [to] is a pair it can translate at all, which fetches nothing, unlike [readiness]. */
+    suspend fun supports(from: String, to: String): Boolean = !(isOffline && from == ChapterTranslationService.AUTO)
 
     /** The engine and its model, as the part of a unit's cache key that a change of either misses by. */
     val cacheKey: String get() = id.toString()

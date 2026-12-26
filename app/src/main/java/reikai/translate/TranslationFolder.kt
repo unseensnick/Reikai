@@ -237,7 +237,8 @@ class TranslationFolder(
     }
 
     // A chapter translated by itself files one name, so once many files are small they become one, or a long series would
-    // be read from a file a chapter. The small ones go only after it is written; one that stays holds nothing else
+    // be read from a file a chapter. The small ones go only once it is read back whole, as a provider can end a write early
+    // without failing; one that stays holds nothing else
     private fun gatherNames(dir: UniFile, to: String) {
         val files = namesIn(dir).orEmpty().filter { isNamesFile(it) && it.startsWith("$NAMES$to.") }
         if (files.size < SMALL_FILES) return
@@ -246,7 +247,14 @@ class TranslationFolder(
         }.toMap()
         if (small(afresh = false).size < SMALL_FILES) return
         val gathered = small(afresh = true)
-        if (!writeNamesFile(dir, newNamesFile(to), NamesFile(gathered.values.flatMap { it.names }.distinct()))) return
+        val name = newNamesFile(to)
+        val whole = NamesFile(gathered.values.flatMap { it.names }.distinct())
+        if (!writeNamesFile(dir, name, whole)) return
+        if (namesFile(dir, name, afresh = true).held != whole) {
+            synchronized(namesFiles) { namesFiles.remove(recordKey(dir, name)) }
+            dir.findFile(name)?.deleteListed(dir) { it.deleteFile() }
+            return
+        }
         gathered.keys.forEach { name -> dir.findFile(name)?.deleteListed(dir) { it.deleteFile() } }
     }
 
@@ -265,9 +273,12 @@ class TranslationFolder(
             val listed = namesIn(dir) ?: return@locked null
             val read = listed.filter { isNamesFile(it) && it.startsWith("$NAMES$to.") }.map { namesFile(dir, it).held }
             val names = read.filterNotNull().flatMap { it.names }
-            val bases = names.flatMapTo(HashSet()) { it.of }
+            val asked = HashMap<String, MutableSet<String>>()
+            names.forEach { name -> name.of.forEach { asked.getOrPut(it, ::HashSet) += name.asked } }
             KeptNames(
-                known = chapters.filter { fileBase(it) in bases }.mapTo(HashSet()) { it.chapterId },
+                own = chapters.mapNotNull { chapter ->
+                    asked[fileBase(chapter)]?.let { chapter.chapterId to it }
+                }.toMap(),
                 isWhole = null !in read,
             ) + names.map { NameAnswer(it.asked, it.answer, it.key, it.at, it.apart) }
         }
@@ -302,11 +313,16 @@ class TranslationFolder(
 
     // Written anew only where [change] of whose names it holds changes one, read afresh as another device may have too.
     // One left with none goes only once it is written so, or a copy a kill left beside it would bring them back
-    private fun changeNames(dir: UniFile, orCorrupt: Boolean, change: (Set<String>) -> Set<String>): Boolean {
+    // A corrupt one is what [corrupt] answers for it
+    private fun changeNames(
+        dir: UniFile,
+        corrupt: (String) -> Boolean,
+        change: (Set<String>) -> Set<String>,
+    ): Boolean {
         val files = namesIn(dir)?.filter(::isNamesFile) ?: return false
         return files.map { name ->
             val read = namesFile(dir, name, afresh = true)
-            val held = read.held ?: return@map orCorrupt && read.isCorrupt
+            val held = read.held ?: return@map read.isCorrupt && corrupt(name)
             val left = held.names.map { it.copy(of = change(it.of)) }.filter { it.of.isNotEmpty() }
             when {
                 left == held.names -> true
@@ -317,6 +333,10 @@ class TranslationFolder(
         }.all { it }
     }
 
+    // Out of the way of every later delete, which would answer that something stayed for as long as it is there
+    private fun setAside(dir: UniFile, name: String): Boolean =
+        (dir.findFile(name)?.renameTo("$name$SET_ASIDE") == true).also { forgetListing(dir) }
+
     override suspend fun keepsSeries(series: TranslatedSeries): KeptSeries = locked(series) {
         when (val found = seriesDir(series, make = false)) {
             is Lookup.Found -> {
@@ -324,7 +344,7 @@ class TranslationFolder(
                 when {
                     epochs == null -> KeptSeries.UNKNOWN
                     // Names were never keyed by an epoch
-                    namesIn(found.dir)?.all(::isNamesFile) == true -> KeptSeries.NOTHING
+                    namesIn(found.dir)?.all { it.startsWith(NAMES) } == true -> KeptSeries.NOTHING
                     // Where its moved chapters were keyed is no epoch
                     epochs.epoch == null && epochs.chapters.isEmpty() -> KeptSeries.NO_EPOCHS
                     else -> KeptSeries.EPOCHS
@@ -385,7 +405,9 @@ class TranslationFolder(
                 },
             )
             // Each tried whatever the others came to
-            val unnamed = changeNames(dir, orCorrupt = false) { it - bases }
+            // By a listing taken now, as another device may have added a file or gathered some
+            forgetListing(dir)
+            val unnamed = changeNames(dir, corrupt = { setAside(dir, it) }) { it - bases }
             unfinish(dir, bases) && unnamed && whole
         }.all { it }
 
@@ -608,7 +630,7 @@ class TranslationFolder(
         fun moveNames(bases: Map<String, String>): Boolean {
             val taken = bases.values.toSet()
             if (same) {
-                return changeNames(from, orCorrupt = true) { of ->
+                return changeNames(from, corrupt = { true }) { of ->
                     of.flatMapTo(HashSet()) { listOfNotNull(bases[it], it.takeIf { it !in bases || it in taken }) }
                 }
             }
@@ -621,7 +643,7 @@ class TranslationFolder(
                 if (moving.isEmpty()) return@map true
                 val there = namesFile(to, name, afresh = true).held ?: return@map false
                 writeNamesFile(to, name, NamesFile((there.names + moving).distinct()))
-            }.all { it } && changeNames(from, orCorrupt = true) { it - bases.keys }
+            }.all { it } && changeNames(from, corrupt = { true }) { it - bases.keys }
         }
 
         // The folder's copy of each chapter's own epoch and of where it was keyed, which the move's transaction already
