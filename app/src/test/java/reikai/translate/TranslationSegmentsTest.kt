@@ -71,6 +71,28 @@ class TranslationSegmentsTest {
             .rebuild(mapOf(line to words), "en").hasTranslation shouldBe has
     }
 
+    // Another chapter's stock line says nothing of whether this one was begun
+    @ParameterizedTest(name = "{0} of 100 characters answered as {1}: {2}")
+    @CsvSource("9, Yes, true", "10, Yes, false", "50, Yes, false", "50, same, true")
+    fun `a chapter is barely translated while under a tenth of it reads in other words`(
+        length: Int,
+        answer: String,
+        barely: Boolean,
+    ) {
+        val line = "は".repeat(length)
+        val chapter = TranslationSegments.ofHtml("<p>$line</p><p>${"い".repeat(100 - length)}</p>", Locale.JAPANESE)
+
+        chapter.rebuild(mapOf(line to if (answer == "same") line else answer), "en").isBarely shouldBe barely
+    }
+
+    @ParameterizedTest(name = "barely {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a folder that cannot be read is told however much of the chapter shows translated`(barely: Boolean) {
+        val shown = TranslationPlanning.FOLDER_UNREADABLE.copy(mostlyIn = "en", partly = true, barely = barely)
+
+        TranslationPlanning.isFolderUnreadable(shown) shouldBe true
+    }
+
     @Test
     fun `each paragraph is one segment, put back in its place`() {
         html("<p>가</p><p>나</p>", "가" to "A", "나" to "B") shouldBe "<p>A</p><p>B</p>"

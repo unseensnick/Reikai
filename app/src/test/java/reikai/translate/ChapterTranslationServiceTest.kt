@@ -494,6 +494,15 @@ class ChapterTranslationServiceTest {
     }
 
     @Test
+    fun `a chapter with one short line answered before is told barely translated`() = runTest {
+        val _ = translate()
+
+        val result = translate(html("<p>가</p><p>${"다".repeat(100)}</p>"), consent = Consent.KeptOnly)
+
+        result.status shouldBe TranslationStatus.Original(Reason.NOT_ASKED, partly = true, barely = true)
+    }
+
+    @Test
     fun `a caller that may not pay is shown what is stored, the rest in the original`() = runTest {
         val _ = translate()
         engine.requests.clear()

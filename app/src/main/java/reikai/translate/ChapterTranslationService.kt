@@ -333,7 +333,12 @@ class ChapterTranslationService(
         return Translation(
             NovelChapterContent(html, isPlainText = false),
             if (status is TranslationStatus.Original) {
-                status.copy(mostlyIn = mostlyIn, partly = rebuilt.hasTranslation)
+                status.copy(
+                    mostlyIn = mostlyIn,
+                    partly = rebuilt.hasTranslation,
+                    barely =
+                    rebuilt.hasTranslation && rebuilt.isBarely,
+                )
             } else {
                 status
             },
