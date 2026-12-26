@@ -116,6 +116,8 @@ data class TranslationRequest(
     val prompt: String? = null,
     val terms: List<Pair<String, String>> = emptyList(),
     val learnNames: Boolean = false,
+    /** [texts] are names of their own, which an engine that reads a prompt answers by the name ([NameContract]). */
+    val byName: Boolean = false,
 )
 
 /** A proper name an AI engine met, as [source] spelling, its [target] spelling and its kind. */
