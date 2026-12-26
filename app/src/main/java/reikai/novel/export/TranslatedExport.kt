@@ -41,6 +41,11 @@ internal class TranslatedExport(private val withOriginals: Boolean) {
                 GlossarySwap.respellHtml(stored, result.names, TranslationSegments.isSpaced(target)),
                 name,
             )
-            ExportedAs.ORIGINAL -> ExportText(stored, name).also { untranslated++ }
+            ExportedAs.ORIGINAL -> {
+                untranslated++
+                // A name translated though no line is was paid for too
+                result.title?.let { result.answeredBy?.let(credits::credit) }
+                ExportText(stored, result.title ?: name)
+            }
         }
 }
