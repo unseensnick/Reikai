@@ -1443,7 +1443,7 @@ class ChapterListNamesTest {
             first.requests.clear()
 
             App(this).list.look(listOf(chapter), "en") shouldBe
-                ChapterListNames.Look(names = mapOf(21L to "First $NAME"))
+                ChapterListNames.Look(names = mapOf(21L to "First $NAME"), engines = setOf("First"))
             App(this).fromList(chapter)
             App(this).readRow(row, TEXT).title shouldBe "First $NAME"
             first.requests shouldBe emptyList()

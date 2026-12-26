@@ -213,11 +213,15 @@ class NamesFileTest {
             folder().writeNames(mapOf(there to listOf(nameOf(9))), "en") shouldBe true
 
             folder().move(listOf(chapter(1) to chapter(2))) shouldBe true
-            val left = folder().readNames(listOf(series.ownTexts), "en", afresh = false)?.own?.values?.flatMap { it.keys }
+            val left = folder().readNames(listOf(series.ownTexts), "en", afresh = false)?.own?.values?.flatMap {
+                it.keys
+            }
             folder().move(listOf(chapter(2) to renamed.chapter(2, "C2", "/c/2"))) shouldBe true
 
             left shouldBe listOf("a7")
-            folder().readNames(listOf(renamed.ownTexts), "en", afresh = false)?.own?.values?.flatMap { it.keys } shouldBe
+            folder().readNames(listOf(renamed.ownTexts), "en", afresh = false)?.own?.values?.flatMap {
+                it.keys
+            } shouldBe
                 listOf("a7")
         }
 
@@ -230,7 +234,8 @@ class NamesFileTest {
 
         folder().move(listOf(chapter(1) to other.chapter(1, "C1", "/c/1"))) shouldBe true
 
-        folder().readNames(listOf(series.ownTexts), "en", afresh = false)?.own?.values?.flatMap { it.keys } shouldBe listOf("a7")
+        folder().readNames(listOf(series.ownTexts), "en", afresh = false)?.own?.values?.flatMap { it.keys } shouldBe
+            listOf("a7")
         folder().readNames(listOf(other.ownTexts), "en", afresh = false)?.own shouldBe emptyMap()
     }
 
