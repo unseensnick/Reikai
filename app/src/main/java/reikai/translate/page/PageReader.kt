@@ -374,7 +374,7 @@ class PageReader(
         val confirmed = unrepeated.mapNotNull { o ->
             when (o) {
                 in unchecked -> o.takeUnless { MissedText.unanswered(it, to) }
-                in checkable -> confirmed(page, o, 2 * pageGlyph, target)
+                in checkable -> confirmed(page, o, 2 * pageGlyph, target, pageScripts = pageScripts)
                     ?.takeUnless { isMark(it) && MissedText.unanswered(it, to) }
                 else -> o
             }
@@ -648,7 +648,8 @@ class PageReader(
     /**
      * [region] once read alone from its own box: null where that read finds no lettering, answered by it where the
      * page read left it unanswered or it [keepsOwn] not (a copy of another region's text), else as the page read answered
-     * it, with the page's context.
+     * it, with the page's context. A few characters over the art that come back in a script neither they
+     * nor a page in [pageScripts] hold are a mark, as [markChecked] judges one.
      */
     private suspend fun confirmed(
         page: PageImage,
@@ -656,7 +657,18 @@ class PageReader(
         margin: Int,
         target: String,
         keepsOwn: Boolean = true,
+        pageScripts: Set<Character.UnicodeScript> = emptySet(),
     ): PageRegion? {
+        // What the region was read in is written on the page too: a sound effect in kana on a Korean one. Read as Han or
+        // as marks alone (轟, ーー), it says nothing of the script its sound is written in
+        val own = TargetScripts.originalsOf(region.original)
+        val scripts = pageScripts + own
+        val mayBeMark = pageScripts.isNotEmpty() && own.any { it != Character.UnicodeScript.HAN } &&
+            isShort(region.original) &&
+            region.kind != RegionKind.SPEECH && region.kind != RegionKind.CAPTION &&
+            region.box.inPixels(page.width, page.height).let { at ->
+                Box.smallestHolding(bubbles, (at.left + at.right) / 2, (at.top + at.bottom) / 2) == null
+            }
         // A copy, or a region left unanswered, takes only an accepted answer; one that is not leaves the region as it
         // was, unsettled, so Retry asks again rather than replaying it
         val alone = askAlone(page, region, margin, target) { reply ->
@@ -670,6 +682,8 @@ class PageReader(
                             MissedText.isLettering(reply.original) && !MissedText.hasOriginal(it.original)
                         },
                     )
+                mayBeMark && MissedText.hasOriginal(reply.original) &&
+                    !TargetScripts.isWrittenOn(reply.original, scripts) -> Alone(null)
                 keepsOwn && !unanswered(region) -> Alone(region)
                 unanswered(region) && isMark(region) && isStroke(reply.original) -> Alone(null)
                 else -> reply.accepted?.let { Alone(region.answeredBy(it)) }
@@ -1015,6 +1029,7 @@ class PageReader(
         val found = MissedText.findBeside(textLines(), regions, w, h)
         val read = regions.toMutableList()
         val added = mutableListOf<PageRegion>()
+        val beside = mutableListOf<Pair<Int, PageRegion>>()
         val margin = 2 * found.glyph
         for (block in found.blocks) {
             // Only text a region may have swallowed: one far from every region was never read into one
@@ -1038,9 +1053,51 @@ class PageReader(
             if (!red.flag("original") || english.isBlank()) continue
             val own = (answer["blue"] as? JsonObject)?.text("english").orEmpty()
             if (own.isNotBlank()) read[near] = read[near].copy(lettering = own)
-            added += PageRegion(block.onPage(w, h), original = "", lettering = english, letterBox = block.onPage(w, h))
+            val note =
+                PageRegion(block.onPage(w, h), original = "", lettering = english, letterBox = block.onPage(w, h))
+            if (own.isBlank() && isSameLine(read[near], note)) beside += near to note else added += note
+        }
+        // Once every block is read, so each is asked about beside the boxes the page read gave
+        for ((near, note) in beside) {
+            val others = read.filterIndexed { i, _ -> i != near } + added
+            val joined = joinedBeside(read[near], note, others, found.glyph, page)
+            if (joined != null) read[near] = joined else added += note
         }
         return read + added
+    }
+
+    private fun isSameLine(region: PageRegion, note: PageRegion) = words(region.lettering).let {
+        it.isNotEmpty() && it.equals(words(note.lettering), ignoreCase = true)
+    }
+
+    /**
+     * [region] over [note]'s place too, its own box holding none of the English both have: one line boxed beside its
+     * place. Null where they are more than a [glyph] apart, which two balloons saying the same are, or where other text
+     * lies between, which would be erased with them; lettered twice is the lesser harm.
+     */
+    private fun joinedBeside(
+        region: PageRegion,
+        note: PageRegion,
+        others: List<PageRegion>,
+        glyph: Int,
+        page: PageImage,
+    ): PageRegion? {
+        fun boxesOf(r: PageRegion) = listOfNotNull(r.box, r.letterBox).map { it.inPixels(page.width, page.height) }
+        val at = note.box.inPixels(page.width, page.height)
+        val own = boxesOf(region) + at
+        val all = Box.around(own)
+
+        // A detected line can run from the region into the note, so it is theirs by what the boxes hold of it together
+        fun isTheirs(line: Box) = (line.top until line.bottom).sumOf { y ->
+            (line.left until line.right).count { x -> own.any { it.holds(x, y) } }
+        } > FRAGMENT_INSIDE * line.area
+        val between = others.flatMap(::boxesOf) + textLines().filterNot(::isTheirs)
+        if (!isSameLine(region, note) || gap(own.first(), at) > glyph || between.any(all::overlaps)) return null
+        val letters = Box.around(listOf((region.letterBox ?: region.box).inPixels(page.width, page.height), at))
+        return region.copy(
+            box = Box.around(listOf(own.first(), at)).onPage(page.width, page.height),
+            letterBox = letters.onPage(page.width, page.height),
+        )
     }
 
     /**

@@ -88,17 +88,12 @@ class PageReplayTest(private val name: String) {
 
         /** What is wrong on a page today, each with why: a fix takes its line out. */
         private val KNOWN_FAULTS = mapOf(
-            // The balloon あれ？ is answered twice, in two boxes side by side that share nothing, so neither is seen to
-            // repeat the other and each is lettered in the one balloon
-            "over_ja_wtan_p1" to listOf("\"...Huh?\" is lettered over \"...Huh?\""),
             // The page read gives the balloon アレアレ and strokes on the girl beside it one invented text. Read alone the
             // balloon answers its own and the strokes nothing, so the strokes keep the invented text
             "raw_ja_shochan_p1" to
                 listOf("\"Alerama, Kimisama, Kademasuda, Yoshi\" is lettered where nothing is written"),
             // The ogre's face, taken for text, is answered with the balloon beside it, misread another way
             "raw_ja_shochan_p2" to listOf("\"Oi, Dai! Shōchi tato ma!\" is lettered where nothing is written"),
-            // A zigzag of annoyance read as laughter
-            "raw_ko_meomil_p2" to listOf("\"Hahaha\" is lettered where nothing is written"),
             // A row of aeroplane windows read as a sound
             "raw_zh_mnd_p2" to listOf("\"Whoosh!\" is lettered where nothing is written"),
         )

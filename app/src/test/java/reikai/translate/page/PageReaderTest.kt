@@ -201,6 +201,95 @@ class PageReaderTest {
         regions.joinToString("|") { it.lettering } shouldBe lettered
     }
 
+    // On a real page the model boxed "...Huh?" beside its balloon, and the balloon's own text was then read as a note
+    @ParameterizedTest(name = "the bubble read as {0}, beside it {1}, in its own box {2}: {3}")
+    @CsvSource(
+        "...Huh?, ...Huh?, '', ...Huh?, true",
+        "...Huh?, HUH?, '', ...Huh?, true",
+        "...Huh?, What?, '', ...Huh?|What?, false",
+        "...Huh?, ...Huh?, ...Huh?, ...Huh?|...Huh?, false",
+        "..., ..., '', ...|..., false",
+    )
+    fun `one line boxed beside its place is lettered once, over both boxes`(
+        english: String,
+        red: String,
+        blue: String,
+        lettered: String,
+        over: Boolean,
+    ) = runTest {
+        val engine = Engine(
+            BoxStyle.XY_1000,
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "english": "$english"}]}""",
+            """{"english": "$english", "box": [0, 0, 500, 500]}""",
+            """{"red": {"english": "$red", "original": true}, "blue": {"english": "$blue"}}""",
+        )
+        val note = Box(380, 320, 440, 400)
+
+        val regions = read(engine, lines = listOf(Box(200, 280, 440, 310), note))
+
+        regions.joinToString("|") { it.lettering } shouldBe lettered
+        listOf(regions.first().box, regions.first().letterBox!!)
+            .all { it.inPixels(720, 1500).holds(410, 390) } shouldBe over
+    }
+
+    // Joined over other text, that would be erased with it and lettered by nothing
+    @ParameterizedTest(name = "{0}: joined {3}")
+    @CsvSource(
+        "nothing between, 380, , true",
+        "clean English in the corner, 380, 300, false",
+        "clean English grazing the bubble, 380, 262, false",
+        "a balloon of its own further off, 480, , false",
+    )
+    fun `one line in two boxes is joined only close by, with nothing between`(
+        case: String,
+        note: Int,
+        corner: Int?,
+        joined: Boolean,
+    ) = runTest {
+        val clean = """{"red": {"english": "Yes.", "original": false}, "blue": {"english": ""}}"""
+        val engine = Engine(
+            BoxStyle.XY_1000,
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "english": "Huh?"}]}""",
+            """{"english": "Huh?", "box": [0, 0, 500, 500]}""",
+            *listOfNotNull(clean.takeIf { corner != null }, SAME_LINE).toTypedArray(),
+        )
+        val lines = listOf(Box(200, 200, 340, 240), Box(note, 200, note + 60, 290)) +
+            listOfNotNull(corner?.let { Box(it, 95, 440, 130) })
+
+        read(engine, lines = lines).size shouldBe if (joined) 1 else 2
+    }
+
+    // Asked by another crop, a later block's answer would be paid for again
+    @Test
+    fun `a line joined to its bubble changes nothing asked about the next block`() = runTest {
+        suspend fun asked(first: String): List<String> {
+            val crops = mutableListOf<String>()
+            val answers = ArrayDeque(
+                listOf(
+                    """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "english": "Huh?"}]}""",
+                    """{"english": "Huh?", "box": [0, 0, 500, 500]}""",
+                    first,
+                    """{"red": {"english": "Go.", "original": true}, "blue": {"english": "Huh?"}}""",
+                ),
+            )
+            val engine = object : ReadsImages {
+                override val boxes = BoxStyle.XY_1000
+
+                override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
+                    crops += jpeg.decodeToString()
+                    return answers.removeFirst()
+                }
+            }
+            read(engine, lines = listOf(Box(200, 200, 340, 240), Box(380, 160, 440, 240), Box(200, 420, 340, 460)))
+            return crops
+        }
+
+        val crops = asked(SAME_LINE)
+
+        crops.size shouldBe 4
+        crops shouldBe asked("""{"red": {"english": "What?", "original": true}, "blue": {"english": "Huh?"}}""")
+    }
+
     // The engine is given one close-up answer only, so a close-up asked about the invented region fails the read
     @Test
     fun `a region the model invented over bare art is dropped before anything is asked about it`() = runTest {
@@ -399,6 +488,46 @@ class PageReaderTest {
         )
 
         val read = read(engine, PageMode.RAW, blocks = BLOCKS.take(1))
+
+        read.joinToString { it.lettering } shouldBe lettering
+    }
+
+    // A zigzag of annoyance the page read took for laughter came back in kana
+    @ParameterizedTest(name = "{0}: {1} read alone as {2}")
+    @CsvSource(
+        "a squiggle, sfx, ㅋㅋㅋ, ンン, false, Hola",
+        "a sound effect in the page's script, sfx, ㅋㅋㅋ, 투덜, false, 'Hola, Nope'",
+        "a sound effect in Han, sfx, ㅋㅋㅋ, 嗡嗡, false, 'Hola, Nope'",
+        "a sound effect in kana both times, sfx, ゴゴ, ドド, false, 'Hola, Nope'",
+        "a sound effect first read as Han, sfx, 轟, ゴゴ, false, 'Hola, Nope'",
+        "a sound effect first read as marks, sfx, ーー, ゴゴ, false, 'Hola, Nope'",
+        "a short line, speech, ㅋㅋㅋ, ンン, false, 'Hola, Nope'",
+        "a short caption, caption, ㅋㅋㅋ, ンン, false, 'Hola, Nope'",
+        "a line of its own, sfx, 부럽지않니, ンン, false, 'Hola, Nope'",
+        "in a bubble, sfx, ㅋㅋㅋ, ンン, true, 'Hola, Nope'",
+    )
+    fun `a few characters listed over the art go where they read alone in a script the page never writes`(
+        case: String,
+        kind: String,
+        outside: String,
+        alone: String,
+        inBubble: Boolean,
+        lettering: String,
+    ) = runTest {
+        val engine = Numbered(
+            """{"boxes": [{"n": 1, "text": "가나다라", "translation": "Hola"}], """ +
+                """"outside": [{"box": [500, 600, 700, 700], "kind": "$kind", "text": "$outside", """ +
+                """"translation": "Nope"}]}""",
+            *Array(3) { """{"text": "$alone", "translation": "Mm"}""" },
+        )
+
+        val read = read(
+            engine,
+            PageMode.RAW,
+            from = "ko",
+            blocks = BLOCKS.take(1),
+            bubbles = if (inBubble) listOf(Box(340, 850, 530, 1100)) else emptyList(),
+        )
 
         read.joinToString { it.lettering } shouldBe lettering
     }
@@ -3311,6 +3440,10 @@ class PageReaderTest {
     }
 
     companion object {
+        /** The block beside a region holds its English, and its own box none. */
+        private const val SAME_LINE =
+            """{"red": {"english": "Huh?", "original": true}, "blue": {"english": ""}}"""
+
         private const val SAME = "あやゆよわ"
         private const val NOTHING = """{"text": "", "translation": ""}"""
         private val A = Box(100, 100, 200, 300)
