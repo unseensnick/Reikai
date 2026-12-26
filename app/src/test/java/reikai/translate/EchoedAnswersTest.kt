@@ -38,6 +38,11 @@ class EchoedAnswersTest {
             "He bowed to his 선배 and left the garden. | same | en | en | false",
             "ーー! | same | ja | en | false",
             "ーー!本当? | same | ja | en | true",
+            "第一話「起業」 | 第一话「起业」 | ja | en | true",
+            "第一話「起業」 | 第一话「起业」 | ja | zh | false",
+            "黒の剣士 | 黑の剑士 | ja | zh | false",
+            "第一話「起業」 | 第二话「起业」 | ja | en | false",
+            "第一話 | 第一话「起业」 | ja | en | false",
         ],
     )
     fun `an answer counts as an echo only when it is its source left untranslated`(
@@ -60,6 +65,7 @@ class EchoedAnswersTest {
             "레온은 낡은 지도를 펼쳤다. | Leon은 낡은 지도를 펼쳤다. | 레온은 낡은 지도를 펼쳤다. | false",
             "레온은 낡은 지도를 펼쳤다. | Leon은 낡은 지도를 펼쳤다. | Leon spread out the old map. | true",
             "엘리자베스 | Elizabeth von Heartfield-Argentum | Elizabeth von Heartfield-Argentum | true",
+            "レオンは話した。 | Leonは話した。 | Leonは话した。 | false",
         ],
     )
     fun `an answer echoing the text as sent, names swapped in, is dropped too`(

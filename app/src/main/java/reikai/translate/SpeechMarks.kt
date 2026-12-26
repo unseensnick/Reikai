@@ -60,7 +60,7 @@ object SpeechMarks {
                 .takeIf { it.whole && open in QUOTES && close in QUOTES && open in SINGLE == close in SINGLE }
         }
         if (said.words.isBlank()) return said.bare
-        if (said.bare == sent.bare && EchoedAnswers.mayEcho(said.bare, to)) return source
+        if (TargetScripts.isHandedBack(sent.bare, said.bare, to) && EchoedAnswers.mayEcho(said.bare, to)) return source
         return marked(said, sent, from, to)
     }
 

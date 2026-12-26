@@ -13,6 +13,7 @@ import io.mockk.mockk
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -104,6 +105,8 @@ class ChapterTranslationServiceTest {
         override suspend fun readiness(from: String, to: String) = ready
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
+            // As every network engine does once its request is built
+            currentCoroutineContext()[SpendGate]?.check(this)
             requests += request.texts
             contexts += request.context.size
             learning += request.learnNames

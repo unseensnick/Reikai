@@ -51,6 +51,7 @@ class SpeechMarksTest {
         value = [
             "「ドーガ、です」 | ドーガ、です | en",
             "「ドーガ、です」 | “ドーガ、です” | en",
+            "「起業の話」 | 起业の话 | en",
             "“Je ne sais vraiment pas du tout.” | Je ne sais vraiment pas du tout. | de",
         ],
     )

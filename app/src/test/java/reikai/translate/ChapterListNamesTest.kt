@@ -15,6 +15,7 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -111,6 +112,8 @@ class ChapterListNamesTest {
         fun told(text: String) = if (text in blanks) "" else "$name$version $text"
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
+            // As every network engine does once its request is built
+            currentCoroutineContext()[SpendGate]?.check(this)
             requests += request.texts
             onRequest()
             gate?.await()
@@ -1231,6 +1234,23 @@ class ChapterListNamesTest {
         val ended = App(this).fromList(*many(20))
 
         (first.requests.size to ended.end) shouldBe (1 to ChapterListNames.End.NoneAnswered)
+    }
+
+    // A free engine is asked once more for those, and what it says then ends nothing either
+    @ParameterizedTest(name = "{0} of every 20 names refused")
+    @CsvSource("2, 6, DONE", "20, 2, NONE")
+    fun `a free engine that refuses some names is asked for the rest of the list`(
+        refused: Int,
+        sent: Int,
+        end: String,
+    ) = runTest {
+        first.chargesPerUse = false
+        val useless = many(60).toList().chunked(20).flatMap { it.take(refused) }.map { it.nameLine }.toSet()
+        first.listed = { names -> names.map { if (it in useless) it else "First $it" } }
+        val ended = App(this).fromList(*many(60))
+
+        val ends = mapOf("DONE" to ChapterListNames.End.Done, "NONE" to ChapterListNames.End.NoneAnswered)
+        (first.requests.size to ended.end) shouldBe (sent to ends[end])
     }
 
     // Each its own series, so a request holds one name

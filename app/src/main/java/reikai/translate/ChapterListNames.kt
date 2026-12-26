@@ -82,7 +82,7 @@ class ChapterListNames(
         @Volatile internal var isWanted = true
             private set
 
-        // Names sent since one last had an answer of use
+        // Names answered since one last had an answer of use
         internal val untied = mutableSetOf<String>()
 
         /** Nothing more is sent; a request already out is paid for, so its names are still kept. */
@@ -356,16 +356,15 @@ class ChapterListNames(
                     spec.engine,
                     byKey.map { (key, own) -> Ask(own.first().chapter.nameLine, key) },
                     // The names it meets are not asked for, as with them some models keep a title as it was
-                    request = {
-                        run.untied += it
-                        spec.outgoing(it).request.copy(learnNames = false, byName = true)
-                    },
+                    request = { spec.outgoing(it).request.copy(learnNames = false, byName = true) },
                     cached = ::cached,
                     judge = { ask, answer ->
                         spec.usable(echoes, ask.text, ask.text, answer)?.also { run.untied.clear() }
                     },
                     store = ::store,
                     under = spec.engineKey,
+                    // Not as they are sent: the gate is read again then, and would refuse the request its own names
+                    answered = { run.untied += it },
                 )
             }
             asked.answers.forEach { (ask, answer) -> show(byKey.getValue(ask.key), answer) }

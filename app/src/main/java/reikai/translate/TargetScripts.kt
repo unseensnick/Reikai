@@ -1,6 +1,7 @@
 package reikai.translate
 
 import java.lang.Character.UnicodeScript
+import java.text.Normalizer
 
 /**
  * Which scripts a target language is written in, so an answer can be told to still hold its source's letters, and
@@ -36,6 +37,33 @@ object TargetScripts {
     /** Whether [text] holds an original script a page in [scripts] writes: Han always, as ja, zh and ko all write it. */
     fun isWrittenOn(text: String, scripts: Set<UnicodeScript>) =
         originalsOf(text).any { it == UnicodeScript.HAN || it in scripts }
+
+    /**
+     * Whether [other] is [text] but for width, spaces and how its Han characters are written, as a model may write a
+     * Japanese or traditional line in simplified ones. Which character is which other's is not told, so any Han may
+     * stand for any, but no number for another.
+     */
+    fun isRespelled(text: String, other: String): Boolean {
+        val here = plain(text).codePoints().toArray()
+        val there = plain(other).codePoints().toArray()
+        return here.size == there.size &&
+            here.indices.all { here[it] == there[it] || (isHanWord(here[it]) && isHanWord(there[it])) }
+    }
+
+    /**
+     * Whether [answer] is [text] handed back rather than translated into [to]: as it was or, where [to] is not written
+     * in Han, [respelled][isRespelled]. Into Chinese a title may rightly change its Han alone (黒の剣士 to 黑の剑士).
+     */
+    fun isHandedBack(text: String, answer: String, to: String) = answer.trim() == text.trim() ||
+        (UnicodeScript.HAN !in writtenIn(to) && isRespelled(text, answer))
+
+    /** [text] without its spaces, each character in its usual width. */
+    fun plain(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKC).filterNot(Char::isWhitespace)
+
+    private fun isHanWord(character: Int) =
+        UnicodeScript.of(character) == UnicodeScript.HAN && character.toChar() !in HAN_NUMBERS
+
+    private const val HAN_NUMBERS = "〇零一二三四五六七八九十百千万萬億亿两兩壱弐参廿卅"
 
     private val ORIGINALS = mapOf(
         UnicodeScript.HAN to UnicodeScript.HAN,
