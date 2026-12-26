@@ -88,9 +88,6 @@ class TranslationStorage(
     private fun forgottenAt(chapter: TranslatedChapter) =
         maxOf(endedAt(chapter), forgotten[chapter.owner to chapter.chapterUrl] ?: 0)
 
-    /** Whether a delete, Translate again or a local move reached [chapter] while the app has run. */
-    fun wasEnded(chapter: TranslatedChapter) = forgottenAt(chapter) > 0
-
     // By what ended its answers rather than moved them: a delete or Translate again
     private fun endedAt(chapter: TranslatedChapter) = forgotten[chapter.key] ?: 0
 
@@ -384,7 +381,8 @@ class TranslationStorage(
             return paidSince(keys, chapter, to, at)
         }
 
-        private suspend fun paidSince(
+        /** Those of [keys] any chapter was paid for since [at], or [chapter] since Translate again into [to]. */
+        suspend fun paidSince(
             keys: Collection<String>,
             chapter: TranslatedChapter,
             to: String,
@@ -424,7 +422,9 @@ class TranslationStorage(
             val due = chapters.associateWith { owedNames[it.key to to].orEmpty() }.filterValues { it.isNotEmpty() }
             return (kept + due.values.flatten()).copy(
                 own = kept.own + due.entries.associate { (chapter, names) ->
-                    chapter.chapterId to kept.own[chapter.chapterId].orEmpty() + names.map { it.asked }
+                    chapter.chapterId to KeptNames.newest(
+                        kept.own[chapter.chapterId].orEmpty().toList() + names.map { it.asked to it.at },
+                    )
                 },
                 since = chapters.filter { it.chapterUrl in again }
                     .mapNotNull { chapter -> renewedAt(chapter, to)?.let { chapter.chapterId to it } }.toMap(),
@@ -573,6 +573,15 @@ class TranslationStorage(
                     }
                 }
             }
+
+        /**
+         * Ends what [chapter]'s name, as it was [asked], was answered before Translate again, where nothing answered it
+         * since: once the mark ends too ([finish]), the old answer would count again.
+         */
+        suspend fun endName(chapter: TranslatedChapter, to: String, asked: String, stamp: Long) {
+            val at = renewedAt(chapter, to) ?: return
+            writeNames(mapOf(chapter to NameAnswer(asked, answer = "", key = "", at, apart = false)), to, stamp)
+        }
 
         /**
          * True when the record changed or a Translate again mark in [to] ended, either being news to a reader showing the

@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.util.stubUniFileStatics
 import reikai.util.unstubUniFileStatics
@@ -216,6 +217,55 @@ class NamesFileTest {
             NameAnswer("a", name, "k2", 2, apart = false),
         )
         kept.held(chapter(1), "a", apart = true)?.answer shouldBe "Paid"
+    }
+
+    // Chapter 1's own answers and another's, each as at, beside the text (b) or apart (a), and = for one unchanged
+    @ParameterizedTest(name = "own {0}, other {1}, again {2}, apart {3}: {4}")
+    @CsvSource(
+        // Its own newest, but where another's came since
+        "1a, 2a, 0, true, 2a",
+        "2a, 1a, 0, true, 2a",
+        // An unchanged one of another's hides none that translates
+        "1b, 2b=, 0, false, 1b",
+        "1a, 2b=, 0, true, 1a",
+        "'', 1b 2b=, 0, false, 1b",
+        // Its own unchanged one ends what came before it, and is mended by any that came since
+        "1a 2b=, 1a, 0, false, 2b=",
+        "1a 2b=, 1a, 0, true, ''",
+        "1b=, 2a, 0, false, 2a",
+        // Left out since (~), which is no answer
+        "1a 2b~, 1a, 0, true, ''",
+        "1a 2b~, 1a, 0, false, ''",
+        "1a 2b~ 2b=, 1a, 0, false, 2b=",
+        // None at all but unchanged ones
+        "'', 1b=, 0, false, 1b=",
+        "'', 1a=, 0, true, 1a=",
+        // Translate again
+        "1a, 1a, 2, true, ''",
+        "1a, 3a, 2, true, 3a",
+        "1a, 1a 3b=, 2, false, 3b=",
+    )
+    fun `the answer to a name is chosen by whose it is, when it came and whether it translates`(
+        own: String,
+        others: String,
+        again: Long,
+        apart: Boolean,
+        chosen: String,
+    ) {
+        fun entries(of: String) = of.split(" ").filter { it.isNotEmpty() }.map {
+            val answer = when (it.last()) {
+                '=' -> chapter(1).nameLine
+                '~' -> ""
+                else -> "N$it"
+            }
+            NameAnswer("a", answer, it, it.take(1).toLong(), apart = it[1] == 'a')
+        }
+        val kept = KeptNames(
+            own = mapOf(1L to KeptNames.newest(entries(own).map { it.asked to it.at })),
+            since = mapOf(1L to again),
+        ) + entries(own) + entries(others)
+
+        kept.held(chapter(1), "a", apart)?.key.orEmpty() shouldBe chosen
     }
 
     @Test

@@ -498,6 +498,10 @@ class TranslationRun(
             return RunResult(ended, name = null)
         }
         val name = nameOf(plan, ended.values, caller)
+        // Left out beside its text, where a request that failed would have left the chapter short of whole
+        if (name == null && !plan.namesApart) {
+            plan.text.askedName?.let { session.endName(chapter, plan.text.to, it, plan.text.stamp) }
+        }
         // Announced only when new, or a reader drawing a finished chapter again would announce it again, and again
         if (session.finish(chapter, plan.text.to, name, plan.text.stamp)) {
             finishes.update { it + (chapter.key to (it[chapter.key] ?: 0) + 1) }

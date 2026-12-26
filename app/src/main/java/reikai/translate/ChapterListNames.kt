@@ -63,7 +63,7 @@ class ChapterListNames(
         /** The engine charges, and the tap did not agree to it. */
         data object NotAgreed : End
 
-        /** A request's answer was tied to none of its names, as the rest would be, so no more are paid for. */
+        /** A request's names came back with no answer of use, as the rest would, so no more are paid for. */
         data object NoneAnswered : End
         data class Failed(val code: ErrorCode) : End
     }
@@ -79,7 +79,7 @@ class ChapterListNames(
         @Volatile internal var isWanted = true
             private set
 
-        // Names sent since an answer was last tied to one
+        // Names sent since one last had an answer of use
         internal val untied = mutableSetOf<String>()
 
         /** Nothing more is sent; a request already out is paid for, so its names are still kept. */
@@ -90,10 +90,10 @@ class ChapterListNames(
         internal fun update(change: (Progress) -> Progress) = progress.update(change)
     }
 
-    /** What is kept of [chapters]' names in [to]. One bought for another chapter alone is filed for its own too. */
+    /** What is kept of [chapters]' names in [to], writing nothing. */
     suspend fun look(chapters: List<TranslatedChapter>, to: String = planning.target()): Look = withIOContext {
         val session = storage.session()
-        bySeries(chapters).map { read(session, it, to, isTap = false) }.onEach { session.file(it.served, it, to) }.sum()
+        bySeries(chapters).map { read(session, it, to, isTap = false) }.sum()
     }
 
     /**
@@ -177,7 +177,8 @@ class ChapterListNames(
         val found = held.mapValuesTo(HashMap()) { it.value.answer }
         val older = specs.filter { it.chapter !in found && it.chapter.chapterId !in kept.since }
         found += recorded(older, kept, to)
-        val rows = older.filter { it.chapter !in found }
+        // Nor where its own entry there does not count, as a row may be from before that
+        val rows = older.filter { it.chapter !in found && !kept.hasOwn(it) }
             .associateWith { ChapterTranslator.unitKey(it, it.chapter.nameLine) }
         val cached = session.plain(rows.mapKeys { it.key.chapter }).filter { (chapter, answer) ->
             ChapterNameTranslation.shown(chapter.nameLine, answer) != null
@@ -206,10 +207,7 @@ class ChapterListNames(
         val unfiled = rows.filterKeys { it.chapter in cached }.entries.associate { (spec, key) ->
             spec.chapter to NameAnswer(askedOf(spec), cached.getValue(spec.chapter), key, at = 0, apart = true)
         }
-        // Not for a chapter deleted since the app started: filed again by each look, the name would outlive every delete
-        val served = held.filter { (chapter, name) ->
-            name.asked !in kept.own[chapter.chapterId].orEmpty() && !storage.wasEnded(chapter)
-        }
+        val served = held.filter { (chapter, name) -> name.asked !in kept.own[chapter.chapterId].orEmpty() }
         return Series(look, missing, unfiled, served, specs, termsOf(specs.first()))
     }
 
@@ -252,6 +250,8 @@ class ChapterListNames(
         if (planning.global().engine == null) return null
         return names.specs(chapters.take(1), sourceOf(chapters, to).from, to)?.let { termsOf(it.single()) }
     }
+
+    private fun KeptNames.hasOwn(spec: ChapterJobSpec) = askedOf(spec) in own[spec.chapter.chapterId].orEmpty()
 
     private fun askedOf(spec: ChapterJobSpec) = ChapterNameTranslation.askedOf(spec.chapter.nameLine, spec.terms)
 
@@ -308,21 +308,25 @@ class ChapterListNames(
         private val byKey = mutableMapOf<String, List<ChapterJobSpec>>()
         private var isChanged = false
 
+        // Read once for all its names, as a list may be asked beside a folder that is slow to read
+        private var held: KeptNames? = null
+
         suspend fun send(): End? {
             val first = open.firstOrNull()?.first() ?: return null
-            // Once for them all, as a list may be asked beside a folder that is slow to read
-            val held = session.names(open.flatten().map { it.chapter }, first.to)
+            held = session.names(open.flatten().map { it.chapter }, first.to)
             val older = mutableMapOf<TranslatedChapter, NameAnswer>()
-            for (own in open) {
+            for (own in open.flatMap(::byItself)) {
                 val kept = held?.let { names.keptApart(own.first(), it) } ?: ChapterNameTranslation.Kept.Unknown
                 when (kept) {
                     is ChapterNameTranslation.Kept.Held -> {
                         show(own, kept.answer)
                         older += own.filter { held?.held(it.chapter, askedOf(it), apart = true) == null }
-                            .associate { it.chapter to olderOf(it, kept.answer, held) }
+                            .associate { it.chapter to olderOf(it, kept.answer) }
                     }
                     ChapterNameTranslation.Kept.None ->
-                        byKey[ChapterTranslator.unitKey(own.first(), own.first().chapter.nameLine)] = own
+                        byKey.merge(ChapterTranslator.unitKey(own.first(), own.first().chapter.nameLine), own) { a, b ->
+                            a + b
+                        }
                     // It may be there, so it is not paid for now
                     ChapterNameTranslation.Kept.Unknown ->
                         run.update { it.copy(look = it.look.copy(unread = it.look.unread + idsOf(own))) }
@@ -339,7 +343,7 @@ class ChapterListNames(
                 },
                 keptOnly = consent == Consent.KeptOnly,
                 unstored = consent::unstored,
-                held = { isChanged = termsNow(series.specs.map { it.chapter }, spec.to) != series.terms },
+                held = { isChanged = differs() },
                 record = consent.record.ofSideRequests().at(spec.chapter.owner.address),
             ) { consent.mayPay(it) }
             val asked = withContext(gate) {
@@ -353,8 +357,7 @@ class ChapterListNames(
                     },
                     cached = ::cached,
                     judge = { ask, answer ->
-                        run.untied.clear()
-                        spec.usable(echoes, ask.text, ask.text, answer)
+                        spec.usable(echoes, ask.text, ask.text, answer)?.also { run.untied.clear() }
                     },
                     store = ::store,
                     under = spec.engineKey,
@@ -365,7 +368,8 @@ class ChapterListNames(
             return when {
                 end is Asked.End.Failed -> End.Failed(end.error.code)
                 // Two at least, as a model may spell the one name of a request its own way
-                run.untied.size > 1 -> End.NoneAnswered
+                run.untied.size > 1 ->
+                    if (run.isWanted && session === storage.session() && !differs()) End.NoneAnswered else End.Stopped
                 end == null -> null
                 end == Asked.End.SettingsChanged || isChanged -> End.Stopped
                 // Every chapter of this request was ended meanwhile, which says nothing of the next
@@ -375,7 +379,16 @@ class ChapterListNames(
             }
         }
 
-        private fun olderOf(spec: ChapterJobSpec, answer: String, held: KeptNames?): NameAnswer {
+        private suspend fun differs() =
+            termsNow(series.specs.map { it.chapter }, open.first().first().to) != series.terms
+
+        // Each given Translate again alone, as what the others keep of the name may be from before
+        private fun byItself(own: List<ChapterJobSpec>): List<List<ChapterJobSpec>> {
+            val (renewed, others) = own.partition { it.chapter.chapterId in held?.since.orEmpty() }
+            return listOf(others).filter { it.isNotEmpty() } + renewed.map(::listOf)
+        }
+
+        private fun olderOf(spec: ChapterJobSpec, answer: String): NameAnswer {
             val at = if (spec.chapter.chapterId in held?.since.orEmpty()) System.currentTimeMillis() else 0
             val key = ChapterTranslator.unitKey(spec, spec.chapter.nameLine)
             return NameAnswer(askedOf(spec), answer, key, at, apart = true)
@@ -389,10 +402,12 @@ class ChapterListNames(
             run.update { it.copy(look = it.look.copy(names = it.look.names + shown)) }
         }
 
-        // One a chapter's own run was asking for meanwhile, which goes to the cache first
+        // One a chapter's own run was asking for meanwhile, which goes to the cache first, and no older than its own entry
         private suspend fun cached(asks: List<Ask>) = asks.mapNotNull { ask ->
             val spec = byKey.getValue(ask.key).first()
+            val over = held?.own?.get(spec.chapter.chapterId)?.get(askedOf(spec))
             session.get(listOf(ask.key), spec.chapter, spec.to)[ask.key]
+                ?.takeIf { over == null || ask.key in session.paidSince(listOf(ask.key), spec.chapter, spec.to, over) }
                 ?.takeIf { TranslationSegments.accepts(ask.text, it) }?.let { ask to it }
         }.toMap()
 

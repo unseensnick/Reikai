@@ -919,14 +919,22 @@ class ChapterListNamesTest {
         read.title shouldBe "First $NAME"
     }
 
-    @Test
-    fun `a delete puts a half synced names file aside, so no later one is held up by it`() = runTest {
+    // One still syncing reads as short too; -1 stands for an age the provider does not tell
+    @ParameterizedTest(name = "changed {0} hours ago: {2}")
+    @CsvSource("25, true, unreadable", "23, false, json", "-1, false, json", "0, false, json")
+    fun `a delete puts a names file corrupt for a day aside, so no later one is held up by it`(
+        hours: Long,
+        isGone: Boolean,
+        left: String,
+    ) = runTest {
         App(this).fromList(MANGA)
         namesFile().writeText(namesFile().readText().take(40))
+        val at = mapOf(-1L to 0L)[hours] ?: (System.currentTimeMillis() - hours * 60 * 60 * 1000)
+        namesFile().setLastModified(at) shouldBe true
 
-        App(this).storage.forget(listOf(MANGA)) {} shouldBe true
+        App(this).storage.forget(listOf(MANGA)) {} shouldBe isGone
         root.walk().filter { it.name.startsWith("names.") }.map { it.name.substringAfterLast('.') }.toList() shouldBe
-            listOf("unreadable")
+            listOf(left)
     }
 
     @Test
@@ -1110,17 +1118,6 @@ class ChapterListNamesTest {
         val look = App(this).list.look(listOf(a), "en")
 
         look.names shouldBe mapOf(21L to "First $NAME")
-    }
-
-    @Test
-    fun `a name a look found by another chapter's stays when that one is deleted`() = runTest {
-        val app = App(this)
-        val other = MANGA.copy(chapterId = 11, chapterUrl = "/c/11")
-        app.fromList(MANGA)
-        val _ = app.kept(MANGA, other)
-        app.storage.forget(listOf(MANGA)) {} shouldBe true
-
-        App(this).kept(other) shouldBe mapOf(11L to "First $NAME")
     }
 
     @Test
@@ -1321,6 +1318,177 @@ class ChapterListNamesTest {
         val _ = chapter.await()
 
         (list.await().look.names to timesSent) shouldBe (mapOf(10L to "First $NAME") to 1)
+    }
+
+    @Test
+    fun `a renewed chapter is not given its twin's old name as new`() = runTest {
+        val app = App(this)
+        val twin = SERIES.chapter(11, NAME, "/c/11")
+        val spec = app.names.specs(listOf(MANGA), "ko", "en")!!.single()
+        app.folder.write(MANGA, "en", mapOf(ChapterTranslator.unitKey(spec, NAME) to "Old")) shouldBe true
+        app.storage.renew(listOf(twin), "en") {}
+        nextMilli()
+        App(this).fromList(MANGA, twin)
+
+        // Asked anew, and once, so no later tap finds it missing
+        App(this).kept(MANGA, twin) shouldBe mapOf(10L to "First $NAME", 11L to "First $NAME")
+        App(this).fromList(MANGA, twin)
+        timesSent shouldBe 1
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["echo", "blank", "an echo and nothing else"])
+    fun `a list whose answers are of no use stops paying`(kind: String) = runTest {
+        first.listed = { sent ->
+            when (kind) {
+                "echo" -> sent
+                "blank" -> sent.map { "" }
+                else -> listOf(sent.first()) + sent.drop(1).map { null }
+            }
+        }
+        val ended = App(this).fromList(*many(200))
+
+        (first.requests.size to ended.end) shouldBe (1 to ChapterListNames.End.NoneAnswered)
+    }
+
+    @Test
+    fun `a look after a restart does not bring back a name both its chapters are deleted of`() = runTest {
+        val app = App(this)
+        val other = MANGA.copy(chapterId = 11, chapterUrl = "/c/11")
+        app.fromList(MANGA, other)
+        app.storage.forget(listOf(MANGA)) {} shouldBe true
+        val again = App(this)
+        val _ = again.kept(MANGA, other)
+        again.storage.forget(listOf(other)) {} shouldBe true
+        App(this).kept(MANGA, other) shouldBe emptyMap()
+    }
+
+    // Its answer out when the list is stopped, or its settings change
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["stopped", "reading language"])
+    fun `a list ended while its useless request is out ends as stopped`(what: String) = runTest {
+        val app = App(this)
+        first.listed = { sent -> sent.map { null } }
+        val asked = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        first.gate = gate
+        first.onRequest = { asked.complete(Unit) }
+        val run = app.list.start(many(20).toList(), agreed(), 20, "en")
+        asked.await()
+        when (what) {
+            "stopped" -> run.stop()
+            else -> preferences.targetLanguage().set("es")
+        }
+        gate.complete(Unit)
+
+        run.progress.first { it.end != null }.end shouldBe ChapterListNames.End.Stopped
+    }
+
+    // The setting that asks names apart is what a tap mends an unchanged one by
+    @ParameterizedTest(name = "from the list {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a name Translate again left as it was is asked by itself at the next tap`(listed: Boolean) = runTest {
+        val app = App(this)
+        val a = novelRow(21)
+        val ch = translatedChapter(NOVEL, a)
+        preferences.translateChapterNames().set(!listed)
+        app.fromList(ch)
+        preferences.translateChapterNames().set(false)
+        val _ = app.readRow(a, TEXT)
+        nextMilli()
+        app.storage.renew(listOf(ch), "en") {}
+        first.asItWas = setOf(NAME)
+        val _ = app.readRow(a, TEXT)
+        first.requests.clear()
+        nextMilli()
+        preferences.translateChapterNames().set(!listed)
+        val again = App(this)
+        val shown = if (listed) again.fromList(ch).look.names else mapOf(21L to again.name(ch))
+
+        (first.requests.flatten() to shown) shouldBe (listOf(NAME) to mapOf(21L to "First $NAME"))
+        App(this).kept(ch) shouldBe shown
+    }
+
+    // The database alone holds the new one, as the folder refused it and the app was killed
+    @Test
+    fun `a name bought after one left as it was is filed as the newer`() = runTest {
+        val app = App(this)
+        val a = novelRow(21)
+        val ch = translatedChapter(NOVEL, a)
+        app.fromList(ch)
+        val _ = app.readRow(a, TEXT)
+        nextMilli()
+        app.storage.renew(listOf(ch), "en") {}
+        first.asItWas = setOf(NAME)
+        val _ = app.readRow(a, TEXT)
+        nextMilli()
+        val refused = App(this)
+        refused.files.refuses = true
+        refused.fromList(ch)
+        first.requests.clear()
+        App(this).fromList(ch)
+
+        App(this).kept(ch) shouldBe mapOf(21L to "First $NAME")
+        first.requests shouldBe emptyList()
+    }
+
+    @Test
+    fun `a tap files a name bought for another chapter, so it stays when that one is deleted`() = runTest {
+        val app = App(this)
+        val other = MANGA.copy(chapterId = 11, chapterUrl = "/c/11")
+        app.fromList(MANGA)
+        app.fromList(MANGA, other)
+        app.storage.forget(listOf(MANGA)) {} shouldBe true
+
+        App(this).kept(other) shouldBe mapOf(11L to "First $NAME")
+    }
+
+    @Test
+    fun `two chapters of one name given Translate again share one request, and each keeps its answer`() = runTest {
+        val app = App(this)
+        val other = MANGA.copy(chapterId = 11, chapterUrl = "/c/11")
+        app.fromList(MANGA, other)
+        nextMilli()
+        app.storage.renew(listOf(MANGA, other), "en") {}
+        first.requests.clear()
+        nextMilli()
+        app.fromList(MANGA, other)
+        timesSent shouldBe 1
+        app.storage.forget(listOf(other)) {} shouldBe true
+
+        App(this).kept(MANGA) shouldBe mapOf(10L to "First $NAME")
+    }
+
+    @Test
+    fun `an unchanged answer beside text does not hide another bought beside text`() = runTest {
+        sourceLanguage = "es"
+        val app = App(this)
+        val a = novelRow(21, "Madrid")
+        val b = novelRow(22, "Madrid")
+        val _ = app.readRow(a, TEXT)
+        nextMilli()
+        app.storage.renew(listOf(translatedChapter(NOVEL, b)), "en") {}
+        first.asItWas = setOf("Madrid")
+        val _ = app.readRow(b, TEXT)
+        val look = App(this).list.look(listOf(translatedChapter(NOVEL, a)), "en")
+        look.names shouldBe mapOf(21L to "First Madrid")
+    }
+
+    @ParameterizedTest(name = "{1} from {0}")
+    @CsvSource("es, Madrid", "ko, $NAME")
+    fun `Translate again that leaves the name does not bring the old one back`(from: String, name: String) = runTest {
+        sourceLanguage = from
+        val app = App(this)
+        val a = novelRow(21, name)
+        val ch = translatedChapter(NOVEL, a)
+        app.fromList(ch)
+        val _ = app.readRow(a, TEXT)
+        nextMilli()
+        app.storage.renew(listOf(ch), "en") {}
+        first.asItWas = setOf(name)
+        val _ = app.readRow(a, TEXT)
+
+        App(this).kept(ch) shouldBe emptyMap()
     }
 
     private fun namesFile() = root.walk().first { it.name.startsWith("names.en.") }
