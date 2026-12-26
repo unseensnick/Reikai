@@ -131,11 +131,7 @@ class MangaReaderPages(
     private val plans = MutableStateFlow<Map<Long, MangaPageTranslator.Plan>>(emptyMap())
 
     // Chapters an engine that charges would read, shown with their kept pages only until Translate is tapped
-    private val unasked = MutableStateFlow<Set<Long>>(emptySet())
-
-    // Of the chapters nobody asked for, those whose kept pages are looked up: true until one is found missing. Begun
-    // anew with each run, and read only while [unasked] holds the chapter
-    private val checking = MutableStateFlow<Map<Long, Boolean>>(emptyMap())
+    private val unasked = MutableStateFlow<Map<Long, TranslationStatus.Reason>>(emptyMap())
     private val failures = MutableStateFlow<Map<Long, TranslationStatus>>(emptyMap())
 
     // Those of [unasked] found short of translated, which a tap made for chapters to come may count for ([reach]): the
@@ -225,7 +221,7 @@ class MangaReaderPages(
         watching.clear()
         followed.clear()
         plans.value = emptyMap()
-        unasked.value = emptySet()
+        unasked.value = emptyMap()
         waiting.clear()
         failures.value = emptyMap()
         answeredBy.value = emptyMap()
@@ -286,7 +282,7 @@ class MangaReaderPages(
         asked.withdraw(chapterId)
         // Though the reader closes, or the chapter would be given a tap again as one counted before
         val _ = appScope.launch(io) { asked.endAhead(chapterId) }
-        unasked.update { it + chapterId }
+        unasked.update { it + (chapterId to TranslationStatus.Reason.NOT_ASKED) }
     }
 
     // [chapterId]'s run is over or let go; one replaced by a later plan has nothing left to say
@@ -321,12 +317,12 @@ class MangaReaderPages(
     }.distinctUntilChanged()
 
     private fun reasonOf(chapterId: Long): Flow<TranslationStatus> =
-        combine(plans, waits(chapterId), failures, answeredBy, short) { all, waits, failed, engines, whyShort ->
+        combine(plans, unasked, failures, answeredBy, short) { all, waiting, failed, engines, whyShort ->
             failed[chapterId]?.let { return@combine it }
             whyShort[chapterId]?.let { return@combine it }
             when (val plan = all[chapterId]) {
-                is MangaPageTranslator.Plan.Run -> if (waits != null) {
-                    TranslationStatus.Original(waits)
+                is MangaPageTranslator.Plan.Run -> if (chapterId in waiting) {
+                    TranslationStatus.Original(waiting.getValue(chapterId))
                 } else if (plan.mode == PageMode.OVERLAID) {
                     // A scanlation cleaned of its leftover original text, its English kept
                     TranslationStatus.Polished(engines[chapterId] ?: plan.engine)
@@ -338,16 +334,10 @@ class MangaReaderPages(
             }
         }
 
-    // Why [chapterId] waits for Translate, null where it does not
-    private fun waits(chapterId: Long) = combine(unasked, checking) { waiting, checking ->
-        when {
-            chapterId !in waiting -> null
-            checking[chapterId] == true -> TranslationStatus.Reason.CHECKING
-            else -> TranslationStatus.Reason.NOT_ASKED
-        }
+    // [chapterId]'s look-up is over, or found a page missing: it waits for Translate, unless every page was kept
+    private fun lookedUp(chapterId: Long) = unasked.update {
+        if (chapterId in it) it + (chapterId to TranslationStatus.Reason.NOT_ASKED) else it
     }
-
-    private fun foundShort(chapterId: Long) = checking.update { it + (chapterId to false) }
 
     /** [chapterId]'s pages translated so far, of its pages, while its run translates them. */
     fun progress(chapterId: Long): Flow<TranslationProgress?> = combine(
@@ -581,10 +571,10 @@ class MangaReaderPages(
         fun drawn(index: Int, bytes: ByteArray) = show(index, bytes, keptBy = plan)
         val looksUp = !mayPay && servesKept == null
         if (looksUp) {
-            // Before it is said to wait. On the device every page is looked up now, online one only as it is turned to
-            checking.update { if (onDevice != null) it + (id to true) else it - id }
-            unasked.update { it + id }
-            // Read online its pages come only as they are turned to, so it is found short as it is opened
+            // On the device every page is looked up now, so nothing is said until one is found missing. Read online its
+            // pages come only as they are turned to, so it is found short as it is opened
+            val why = if (onDevice != null) TranslationStatus.Reason.CHECKING else TranslationStatus.Reason.NOT_ASKED
+            unasked.update { it + (id to why) }
             if (onDevice == null) found(plan.chapter)
         }
         val current = { scope.isActive && plans.value[id] === plan }
@@ -607,7 +597,7 @@ class MangaReaderPages(
                 // Held before Translate again, lettered from a first reading alone, or not stored: counted as no page kept
                 shownBefore = { index, bytes -> if (current()) showUnkept(index, bytes) },
                 failed = { code -> if (current()) failedPage(id, code, !mayPay) },
-            ).let { if (looksUp) it.tellingShort { if (current()) foundShort(id) } else it }
+            ).let { if (looksUp) it.tellingShort { if (current()) lookedUp(id) } else it }
             if (servesKept == null) running[id] = plan
             appScope.async { runs.run(subject, caller) }.also {
                 it.invokeOnCompletion {
@@ -694,11 +684,7 @@ class MangaReaderPages(
             fed[part.index] = part
             when {
                 run == null -> serveKept(part)
-                servesKept == null -> {
-                    // Which leaves a chapter already found short as it was
-                    if (looksUp && current()) checking.update { mapOf(id to true) + it }
-                    parts.send(part)
-                }
+                servesKept == null -> parts.send(part)
                 else -> {
                     // Run asking nothing, a page with no kept file says so now, and is drawn from its record if it has one
                     if (translator.keptPage(plan, part) == KeptPage.None && current()) notKept(id, part.index)
@@ -726,16 +712,17 @@ class MangaReaderPages(
             throw e
         } catch (e: Exception) {
             logTranslationFailure(e) { "Page translation failed" }
-            if (current()) failedPage(id, (e as? TranslationFailure)?.code, !mayPay)
+            if (current()) {
+                lookedUp(id)
+                failedPage(id, (e as? TranslationFailure)?.code, !mayPay)
+            }
             return
         }
         // Refused because no tap agrees to its engine any more, or a page dropped as its translation was deleted, with no
         // replan on its way: it waits for Translate like any chapter nobody asked for
         val refused = ended.parts.values.any { it is PartResult.Partial && it.reason in WAITS_FOR_TRANSLATE }
-        if (mayPay && current() && refused) unasked.update { it + id }
+        if (mayPay && current() && refused) unasked.update { it + (id to TranslationStatus.Reason.NOT_ASKED) }
         val result = chapterResultOf(ended.parts.values, pages.size, charges = plan.payees != null)
-        // A page that could not be read is in no part, so only the run's end tells of it
-        if (looksUp && result !is ChapterTranslationResult.Translated && current()) foundShort(id)
         // Served its kept pages, a run asked nothing: a page short leaves it saying why, never failed
         if (servesKept != null) {
             if (result !is ChapterTranslationResult.Translated && current()) notKept(id, -1)
@@ -746,6 +733,8 @@ class MangaReaderPages(
             synchronized(images) { if (!anyGone(id)) unasked.update { it - id } }
             if (current()) answeredBy.update { it + (id to result.engine) }
         }
+        // A page that could not be read is in no part, so only the run's end tells of it
+        if (current()) lookedUp(id)
         // Ends as the queue would end it: a page left partly blank or failed shows Retry, a failure seen live stands
         val status = TranslationPlanning.statusOf(result, plan.shownFrom, plan.to, plan.mode == PageMode.OVERLAID)
         val unread = TranslationPlanning.isFolderUnreadable(status)
@@ -826,7 +815,6 @@ class MangaReaderPages(
     }
 
     private fun notKept(chapterId: Long, index: Int) {
-        foundShort(chapterId)
         missing.getOrPut(chapterId) { ConcurrentHashMap.newKeySet() } += index
         shortUpdated(chapterId)
     }
