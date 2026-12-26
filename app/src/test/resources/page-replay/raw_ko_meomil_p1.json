@@ -1,0 +1,60 @@
+{
+ "from": "ko",
+ "overlaid": false,
+ "model": "lmstudio-community/qwen3-vl-32b-instruct",
+ "boxes": "XY_1000",
+ "lettering": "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",
+ "bubbles": [
+  [
+   526,
+   358,
+   894,
+   513
+  ],
+  [
+   302,
+   93,
+   709,
+   350
+  ],
+  [
+   846,
+   535,
+   1072,
+   773
+  ],
+  [
+   487,
+   1038,
+   896,
+   1244
+  ],
+  [
+   465,
+   1234,
+   951,
+   1447
+  ],
+  [
+   470,
+   1036,
+   951,
+   1445
+  ]
+ ],
+ "onArt": [],
+ "answers": [
+  {
+   "about": "the whole page numbered at 261,37,527,121 397,212,634,242 604,422,831,456 874,590,1042,724 584,551,630,588 549,1124,831,1218 531,1289,893,1374",
+   "asked": "This manga page has numbered red boxes around te",
+   "wording": "77505b6299cb",
+   "reply": "{\n  \"boxes\": [\n    {\n      \"n\": 1,\n      \"with\": [],\n      \"kind\": \"sfx\",\n      \"text\": \"딸랑~\",\n      \"translation\": \"Jingle~\"\n    },\n    {\n      \"n\": 2,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"다녀왔습니다 +\",\n      \"translation\": \"I'm back!\"\n    },\n    {\n      \"n\": 3,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"상원 형 하이!!\",\n      \"translation\": \"Hyung, Sangwon! Hi!!\"\n    },\n    {\n      \"n\": 4,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"김민철 치킨 집 아들 24살.\",\n      \"translation\": \"Kim Min-cheol, son of the chicken shop, 24 years old.\"\n    },\n    {\n      \"n\": 5,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"형 오토바이 좀 바꿈 안돼요??\",\n      \"translation\": \"Hyung, can you fix your motorcycle a bit??\"\n    },\n    {\n      \"n\": 7,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"모는 제가 다 힘들어요ㅋㅋ\",\n      \"translation\": \"I'll handle the steering — it's all on me, haha.\"\n    }\n  ],\n  \"outside\": [\n    {\n      \"box\": [395, 417, 480, 482],\n      \"kind\": \"sfx\",\n      \"text\": \"X\",\n      \"translation\": \"X\"\n    },\n    {\n      \"box\": [690, 335, 810, 375],\n      \"kind\": \"sfx\",\n      \"text\": \"X\",\n      \"translation\": \"X\"\n    }\n  ],\n  \"names\": [\n    {\n      \"source\": \"상원 형\",\n      \"target\": \"Sangwon Hyung\",\n      \"kind\": \"character\"\n    },\n    {\n      \"source\": \"김민철\",\n      \"target\": \"Kim Min-cheol\",\n      \"kind\": \"character\"\n    }\n  ]\n}"
+  },
+  {
+   "about": "the part 197,0,591,185 outlining 261,37,527,121",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "52aaf45fa2b7",
+   "reply": "{\"text\": \"딸랑~\", \"translation\": \"Ding~\"}"
+  }
+ ]
+}

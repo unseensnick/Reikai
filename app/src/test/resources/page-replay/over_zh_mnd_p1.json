@@ -1,0 +1,283 @@
+{
+ "from": "zh",
+ "overlaid": true,
+ "model": "lmstudio-community/qwen3-vl-32b-instruct",
+ "boxes": "XY_1000",
+ "lettering": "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",
+ "bubbles": [
+  [
+   621,
+   1010,
+   873,
+   1127
+  ],
+  [
+   721,
+   1346,
+   977,
+   1468
+  ],
+  [
+   724,
+   484,
+   1010,
+   595
+  ],
+  [
+   513,
+   742,
+   765,
+   834
+  ],
+  [
+   805,
+   746,
+   1011,
+   853
+  ],
+  [
+   59,
+   330,
+   267,
+   419
+  ],
+  [
+   61,
+   1115,
+   362,
+   1214
+  ],
+  [
+   200,
+   804,
+   447,
+   916
+  ],
+  [
+   242,
+   586,
+   409,
+   671
+  ],
+  [
+   544,
+   381,
+   764,
+   470
+  ],
+  [
+   57,
+   708,
+   341,
+   826
+  ],
+  [
+   421,
+   330,
+   608,
+   409
+  ],
+  [
+   801,
+   1157,
+   944,
+   1249
+  ]
+ ],
+ "onArt": [
+  [
+   86,
+   232,
+   615,
+   340
+  ],
+  [
+   128,
+   113,
+   647,
+   213
+  ],
+  [
+   781,
+   280,
+   994,
+   343
+  ],
+  [
+   804,
+   1170,
+   924,
+   1250
+  ],
+  [
+   502,
+   859,
+   645,
+   915
+  ]
+ ],
+ "answers": [
+  {
+   "about": "the whole page",
+   "asked": "On this manga page English lettering was drawn o",
+   "wording": "313b935be887",
+   "reply": "```json\n{\n  \"regions\": [\n    {\n      \"box\": [79, 235, 246, 280],\n      \"text\": \"2月6日晚間\\n23時35分\",\n      \"english\": \"February 6th evening\\n23:35\"\n    },\n    {\n      \"box\": [108, 79, 437, 196],\n      \"text\": \"攜手同心 克難展開\\n國軍強力救援花蓮地震災情行動紀實\",\n      \"english\": \"United in heart overcoming\\ndifficulties together.\\nRecord of the military's emergency rescue operation for Hualien earthquake\"\n    },\n    {\n      \"box\": [248, 396, 375, 421],\n      \"text\": \"強烈地震\",\n      \"english\": \"Strong earthquake\"\n    },\n    {\n      \"box\": [405, 225, 539, 258],\n      \"text\": \"造成多棟建築物\\n局部倒塌\",\n      \"english\": \"caused several buildings to collapse locally\"\n    },\n    {\n      \"box\": [537, 261, 684, 290],\n      \"text\": \"不幸的傷亡人數\",\n      \"english\": \"Damage: to bridges and unfortunate casualties among the public\"\n    },\n    {\n      \"box\": [682, 325, 927, 381],\n      \"text\": \"國防部於六日零時三十分設\\n立災害應變中心，由長官負責指揮監測\",\n      \"english\": \"The Ministry of National Defense established a disaster response center at 0:30 on the 7th, with the Minister in charge commanding and monitoring the situation\"\n    },\n    {\n      \"box\": [652, 184, 904, 225],\n      \"text\": \"Ministry of National Defense (Republic of China (Taiwan))\",\n      \"english\": \"\"\n    },\n    {\n      \"box\": [73, 483, 306, 528],\n      \"text\": \"聯合作戰指揮部\\n調動常備兵力，搶救災情\",\n      \"english\": \"The Army Hualien Taitung Defense Command mobilized standby forces immediately to rush to the scene and carry out rescue operations,\"\n    },\n    {\n      \"box\": [230, 541, 378, 596],\n      \"text\": \"並於凌晨一時十分\\n在花蓮市開設\",\n      \"english\": \"and opened a forward command post in Hualien City at 1:10 AM\"\n    },\n    {\n      \"box\": [482, 497, 653, 522],\n      \"text\": \"與地方政府及相關\\n警消、消防等單位協調\",\n      \"english\": \"Cooperated with Hualien County Government and relevant police/fire units to carry out disaster relief work\"\n    },\n    {\n      \"box\": [746, 509, 893, 531],\n      \"text\": \"部隊、第27\\n機械化步兵旅等\",\n      \"english\": \"In addition to the personnel from units such as Hualien Defense Command & mechanized infantry battalion that were deployed first\"\n    },\n    {\n      \"box\": [604, 685, 791, 723],\n      \"text\": \"包括陸軍花蓮\\n醫院及市內所有醫療機構\",\n      \"english\": \"Including the Army Hualien '805 Hospital' all medical institutions in the city have been fully mobilized\"\n    },\n    {\n      \"box\": [69, 742, 319, 785],\n      \"text\": \"國軍特戰部隊與全縣各單位\\n緊急調度救援物資\",\n      \"english\": \"Disaster relief professional units and military forces from all over the county are also gathering to provide rescue support\"\n    },\n    {\n      \"box\": [43, 895, 167, 920],\n      \"text\": \"快動！\\n爭取時間\",\n      \"english\": \"Hurry up!\\nSeize the time!\"\n    },\n    {\n      \"box\": [675, 897, 843, 938],\n      \"text\": \"搭乘國軍C-130運輸機\\n飛往災區執行救援\",\n      \"english\": \"Boarding the military C-130 transport aircraft to join the disaster rescue efforts\"\n    }\n  ]\n}\n```"
+  },
+  {
+   "about": "the part 0,320,392,463 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "{\"english\": \"February 6th, evening\", \"box\": [215, 238, 649, 407]}"
+  },
+  {
+   "about": "the part 0,55,702,362 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "{\"english\": \"United in heart, overcoming difficulties together Record of the military's emergency rescue operation for Hualien earthquake\", \"box\": [136, 587, 892, 947]}"
+  },
+  {
+   "about": "the part 164,573,505,670 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "{\"english\": \"Strong earthquake occurred in Hualien area\", \"box\": [246, 158, 739, 794]}"
+  },
+  {
+   "about": "the part 329,309,686,425 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "```json\n{\"english\": \"Caused several buildings to collapse locally\", \"box\": [256, 94, 783, 759]}\n```"
+  },
+  {
+   "about": "the part 462,366,850,472 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "{\"english\": \"Damage to bridges and unfortunate casualties among the public\", \"box\": [295, 234, 768, 710]}"
+  },
+  {
+   "about": "the part 555,453,1076,621 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "{\"english\": \"The Ministry of National Defense established a disaster response center at 0:30 on the 7th, with the Minister in charge commanding and monitoring the situation\", \"box\": [348, 209, 851, 769]}"
+  },
+  {
+   "about": "the part 0,698,499,840 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "```json\n{\"english\": \"The Army Hualien-Taitung Defense Command mobilized standby forces immediately to rush to the scene and carry out rescue operations,\", \"box\": [135, 246, 689, 708]}\n```"
+  },
+  {
+   "about": "the part 131,782,522,948 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "{\"english\": \"and opened a forward command post in Hualien City at 1:10 AM\", \"box\": [258, 197, 746, 736]}"
+  },
+  {
+   "about": "the part 388,726,833,823 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "{\"english\": \"Cooperated with Hualien County Government and relevant police/fire units to carry out disaster relief work\", \"box\": [327, 246, 809, 750]}"
+  },
+  {
+   "about": "the part 687,746,1075,836 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "{\"english\": \"In addition to the personnel from units such as Hualien Defense Command's mechanized infantry battalion that were deployed first\", \"box\": [324, 57, 869, 951]}"
+  },
+  {
+   "about": "the part 509,1008,991,1134 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "{\"english\": \"Including the Army Hualien 805 Hospital, all medical institutions in the city have been fully mobilized\", \"box\": [263, 74, 729, 631]}"
+  },
+  {
+   "about": "the part 0,1092,524,1231 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "{\"english\": \"Disaster relief professional units and military forces from all over the country are also gathering at airports in succession\", \"box\": [124, 187, 659, 630]}"
+  },
+  {
+   "about": "the part 0,1332,279,1429 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "{\"english\": \"Hurry up! Seize the\", \"box\": [165, 237, 894, 843]}"
+  },
+  {
+   "about": "the part 597,1329,1035,1463 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "{\"english\": \"Boarding the military C-130 transport aircraft to join the rescue efforts\", \"box\": [265, 179, 848, 972]}"
+  },
+  {
+   "about": "the part 94,98,546,320 outlining 465,141,524,189 116,120,470,298",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"i\", \"original\": true}, \"blue\": {\"english\": \"Defense online United in heart, overcoming difficulties together Record of the military's emergency-res\"}}"
+  },
+  {
+   "about": "the part 679,258,1008,364 outlining 967,302,986,341 701,280,972,342",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"\", \"original\": true}, \"blue\": {\"english\": \"Ministry of National Defense, Republic of China (Taiwan)\"}}"
+  },
+  {
+   "about": "the part 413,320,601,432 outlining 489,390,544,410 435,342,579,392",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"locally.\", \"original\": true}, \"blue\": {\"english\": \"Caused several buildings to collapse\"}}"
+  },
+  {
+   "about": "the part 555,375,757,476 outlining 578,431,734,454 577,397,735,441",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"among the public\", \"original\": true}, \"blue\": {\"english\": \"Damage to bridges and unfortunate casualties\"}}"
+  },
+  {
+   "about": "the part 711,472,1028,601 outlining 993,505,1006,550 733,494,997,579",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"\", \"original\": true}, \"blue\": {\"english\": \"The Ministry of National Defense established a disaster response center at 0:30 on the 7th with the Minister in charge commanding and monitoring the situation\"}}"
+  },
+  {
+   "about": "the part 496,734,774,842 outlining 533,787,752,820 518,756,702,794",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"police/fire units to carry out disaster relief work\", \"original\": true}, \"blue\": {\"english\": \"Cooperated with Hualien County Government and relevant\"}}"
+  },
+  {
+   "about": "the part 489,734,724,921 outlining 511,873,640,899 518,756,702,794",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"Buzz buzz\", \"original\": false}, \"blue\": {\"english\": \"Cooperated with Hualien County Government and relevant\"}}"
+  },
+  {
+   "about": "the part 627,936,873,1122 outlining 705,958,738,975 649,1042,851,1100",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"\", \"original\": true}, \"blue\": {\"english\": \"805 Hospital, all medical institutions in the city have been fully mobilized\"}}"
+  },
+  {
+   "about": "the part 52,1011,365,1216 outlining 167,1033,316,1068 74,1129,343,1194",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"\", \"original\": true}, \"blue\": {\"english\": \"Disaster relief professional units and military forces from all over the country are also gathering at airports in succession\"}}"
+  },
+  {
+   "about": "the part 627,1020,955,1234 outlining 813,1168,933,1212 649,1042,851,1100",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"Rumble\", \"original\": false}, \"blue\": {\"english\": \"805 Hospital, all medical institutions in the city have been fully mobilized\"}}"
+  },
+  {
+   "about": "the part 627,1020,928,1265 outlining 813,1214,906,1243 649,1042,851,1100",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"rumble\", \"original\": false}, \"blue\": {\"english\": \"805 Hospital, all medical institutions in the city have been fully mobilized\"}}"
+  },
+  {
+   "about": "the part 24,1340,266,1481 outlining 100,1416,244,1459 46,1362,179,1400",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"time!\", \"original\": true}, \"blue\": {\"english\": \"Hurry up!\"}}"
+  }
+ ]
+}

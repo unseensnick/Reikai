@@ -34,6 +34,7 @@ class TranslationSegments private constructor(
         val spaced = isSpaced(targetLanguage)
         val originals = mutableListOf<String>()
         var untranslated = 0
+        var translated = 0
         var hasTranslation = false
         runs.forEach { run ->
             val built = run.pieces.mapNotNull { built(it, run.tags, translations, spaced) }
@@ -44,8 +45,12 @@ class TranslationSegments private constructor(
             // By piece, since pieces are joined by the reading language's rule and not as the original had them
             val sameWords = run.pieces.zip(built).all { (piece, nodes) -> wordsOf(plainOf(piece)) == wordsOf(nodes) }
             if (sameWords) return@forEach
-            hasTranslation = hasTranslation || !run.pieces.zip(built).all { (piece, nodes) ->
+            val isMarksAlone = run.pieces.zip(built).all { (piece, nodes) ->
                 SoundMarks.answerTo(piece, targetLanguage)?.let { wordsOf(plainOf(it)) } == wordsOf(nodes)
+            }
+            if (!isMarksAlone) {
+                hasTranslation = true
+                translated += run.text.length
             }
             val joined = built.flatMapIndexed { i, nodes ->
                 if (i == 0) nodes else listOf(TextNode(if (spaced) " " else "")) + nodes
@@ -62,19 +67,21 @@ class TranslationSegments private constructor(
             runs.filter { it.pieces.isEmpty() }
                 .forEach { run -> run.respell { SpeechMarks.wordless(it, source.toLanguageTag(), targetLanguage) } }
         }
-        return Rebuilt(body.html(), originals, isMostlyTranslated, hasTranslation)
+        return Rebuilt(body.html(), originals, isMostlyTranslated, hasTranslation, isBarely = translated * 10 < length)
     }
 
     /**
      * [html] with each translated stretch marked; `data-rk-src="N"` names [originals]`[N]`, its markup before.
      * [hasTranslation] where any reads in other words than its own, [SoundMarks] read as their punctuation aside, and
-     * [isMostlyTranslated] while the stretches left unanswered are under half its text too.
+     * [isMostlyTranslated] while the stretches left unanswered are under half its text too, and [isBarely]
+     * while those that do are under a tenth of it, as another chapter's stock lines are.
      */
     data class Rebuilt(
         val html: String,
         val originals: List<String>,
         val isMostlyTranslated: Boolean,
         val hasTranslation: Boolean,
+        val isBarely: Boolean,
     )
 
     companion object {

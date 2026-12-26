@@ -1,0 +1,181 @@
+{
+ "from": "zh",
+ "overlaid": false,
+ "model": "lmstudio-community/qwen3-vl-32b-instruct",
+ "boxes": "XY_1000",
+ "lettering": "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",
+ "bubbles": [
+  [
+   620,
+   1009,
+   874,
+   1129
+  ],
+  [
+   723,
+   484,
+   1011,
+   596
+  ],
+  [
+   61,
+   1115,
+   363,
+   1215
+  ],
+  [
+   242,
+   586,
+   410,
+   672
+  ],
+  [
+   58,
+   330,
+   267,
+   420
+  ],
+  [
+   803,
+   744,
+   1012,
+   854
+  ],
+  [
+   512,
+   742,
+   766,
+   835
+  ],
+  [
+   720,
+   1345,
+   978,
+   1469
+  ],
+  [
+   199,
+   803,
+   448,
+   917
+  ],
+  [
+   543,
+   381,
+   764,
+   471
+  ],
+  [
+   420,
+   328,
+   608,
+   405
+  ],
+  [
+   55,
+   707,
+   342,
+   830
+  ]
+ ],
+ "onArt": [
+  [
+   127,
+   110,
+   648,
+   213
+  ],
+  [
+   783,
+   299,
+   994,
+   338
+  ],
+  [
+   87,
+   233,
+   494,
+   289
+  ],
+  [
+   84,
+   233,
+   626,
+   334
+  ]
+ ],
+ "answers": [
+  {
+   "about": "the whole page numbered at 590,135,621,189 363,175,590,189 152,135,611,189 220,135,327,149 220,175,322,189 200,135,220,149 152,175,220,189 837,312,979,323 455,349,575,388 456,255,476,276 404,255,442,268 362,255,397,268 107,303,609,319 117,253,468,276 192,258,219,266 97,356,219,396 124,257,168,267 110,253,124,276 752,506,981,573 584,407,726,447 267,611,389,650 840,766,985,832 538,770,746,807 564,866,626,902 552,866,574,877 552,869,568,902 244,827,406,895 86,739,314,803 653,1037,838,1104 710,963,731,969 872,1173,931,1201 834,1173,931,1228 823,1173,837,1228 85,1145,336,1182 762,1375,951,1443 106,1440,236,1454 79,1369,236,1445 73,1369,92,1400",
+   "asked": "This manga page has numbered red boxes around te",
+   "wording": "77505b6299cb",
+   "reply": "```json\n{\n  \"boxes\": [\n    {\n      \"n\": 1,\n      \"with\": [],\n      \"kind\": \"sign\",\n      \"text\": \"國防 online\",\n      \"translation\": \"National Defense Online\"\n    },\n    {\n      \"n\": 2,\n      \"with\": [3, 4, 5, 6, 7],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"with\": [],\n      \"kind\": \"sign\",\n      \"text\": \"中華民國國防部\",\n      \"translation\": \"Ministry of National Defense, Republic of China\"\n    },\n    {\n      \"n\": 9,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"造成當地數棟建築倒塌\",\n      \"translation\": \"Causing several local buildings to collapse\"\n    },\n    {\n      \"n\": 10,\n      \"with\": [11, 12],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 13,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"國軍投入花蓮地震緊急救援行動紀實\",\n      \"translation\": \"Record of the Armed Forces' Emergency Rescue Operations for Hualien Earthquake\"\n    },\n    {\n      \"n\": 14,\n      \"with\": [15, 16],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 17,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 18,\n      \"with\": [19, 20],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 19,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"國防部在7日零時30分成立災害應變中心，部長坐鎮指揮掌握狀況\",\n      \"translation\": \"The Ministry of National Defense established a disaster response center at 00:30 on the 7th, with the Minister in command overseeing the situation\"\n    },\n    {\n      \"n\": 20,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"橋梁受損及民眾不幸傷亡的災情\",\n      \"translation\": \"Damage to bridges and unfortunate casualties among civilians\"\n    },\n    {\n      \"n\": 21,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"花蓮地區發生強烈地震\",\n      \"translation\": \"A strong earthquake occurred in the Hualien area\"\n    },\n    {\n      \"n\": 22,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"除了最先投入的花防部機步營等單位官兵外\",\n      \"translation\": \"In addition to personnel from units such as the Hualien Defense Command's Mechanized Infantry Battalion who were deployed first\"\n    },\n    {\n      \"n\": 23,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"與花蓮縣政府及相關警消單位投入救災工作\",\n      \"translation\": \"Collaborating with the Hualien County Government and relevant police and fire departments in rescue operations\"\n    },\n    {\n      \"n\": 24,\n      \"with\": [],\n      \"kind\": \"sfx\",\n      \"text\": \"轟隆\",\n      \"translation\": \"BOOM\"\n    },\n    {\n      \"n\": 25,\n      \"with\": [26],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 26,\n      \"with\": [],\n      \"kind\": \"sfx\",\n      \"text\": \"嗡嗚\",\n      \"translation\": \"WHEE\"\n    },\n    {\n      \"n\": 27,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"並於凌晨1時10分於花蓮市開設前進指揮所\",\n      \"translation\": \"And established a forward command post in Hualien City at 01:10 AM\"\n    },\n    {\n      \"n\": 28,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"陸軍花東防衛指挥部於第一時間動員待命兵力趕赴現場執行救援任務，\",\n      \"translation\": \"The Army Hualien-Taitung Defense Command mobilized standby troops immediately to rush to the scene and carry out rescue missions,\"\n    },\n    {\n      \"n\": 29,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"包括陸軍花連805醫院在內的全市醫療機構也都全部動員\",\n      \"translation\": \"Including the Army Hualien 805 Hospital, all medical institutions in the city were fully mobilized\"\n    },\n    {\n      \"n\": 30,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 31,\n      \"with\": [32],\n      \"kind\": \"sfx\",\n      \"text\": \"哇喔\",\n      \"translation\": \"WOOHOO\"\n    },\n    {\n      \"n\": 32,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 33,\n      \"with\": [34],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 34,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"全國各地的救災專業單位及國軍部隊也陸續於機場集結\",\n      \"translation\": \"Rescue units and military forces from across the country also began gathering at airports\"\n    },\n    {\n      \"n\": 35,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"搭乘國軍C-130運輸機投入災害搶救的行列\",\n      \"translation\": \"Boarding Army C-130 transport aircraft to join the disaster rescue efforts\"\n    },\n    {\n      \"n\": 36,\n      \"with\": [37, 38],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 37,\n      \"with\": [],\n      \"kind\": \"sfx\",\n      \"text\": \"快點！\",\n      \"translation\": \"Hurry up!\"\n    },\n    {\n      \"n\": 38,\n      \"with\": [],\n      \"kind\": \"sfx\",\n      \"text\": \"爭取時間！\",\n      \"translation\": \"Race against time!\"\n    }\n  ],\n  \"outside\": [\n    {\n      \"box\": [142, 597, 600, 830],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"box\": [142, 160, 373, 275],\n      \"kind\": \"caption\",\n      \"text\": \"2月6日晚間\\n23時50分\",\n      \"translation\": \"February 6th evening\\n23:50\"\n    }\n  ],\n  \"names\": [\n    {\n      \"source\": \"國防部\",\n      \"target\": \"Ministry of National Defense\",\n      \"kind\": \"organisation\"\n    },\n    {\n      \"source\": \"中華民國國防部\",\n      \"target\": \"Ministry of National Defense, Republic of China\",\n      \"kind\": \"organisation\"\n    },\n    {\n      \"source\": \"花蓮地區\",\n      \"target\": \"Hualien area\",\n      \"kind\": \"place\"\n    },\n    {\n      \"source\": \"陸軍花東防衛指挥部\",\n      \"target\": \"Army Hualien-Taitung Defense Command\",\n      \"kind\": \"organisation\"\n    },\n    {\n      \"source\": \"花蓮縣政府\",\n      \"target\": \"Hualien County Government\",\n      \"kind\": \"organisation\"\n    },\n    {\n      \"source\": \"花防部機步營\",\n      \"target\": \"Hualien Defense Command's Mechanized Infantry Battalion\",\n      \"kind\": \"organisation\"\n    },\n    {\n      \"source\": \"陸軍花連805醫院\",\n      \"target\": \"Army Hualien 805 Hospital\",\n      \"kind\": \"organisation\"\n    },\n    {\n      \"source\": \"國軍C-130運輸機\",\n      \"target\": \"Army C-130 transport aircraft\",\n      \"kind\": \"organisation\"\n    }\n  ]\n}\n```"
+  },
+  {
+   "about": "the part 542,843,648,923 outlining 564,865,626,901",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "52aaf45fa2b7",
+   "reply": "{\"text\": \"破壊\", \"translation\": \"destruction\"}"
+  },
+  {
+   "about": "the part 530,847,590,923 outlining 552,869,568,901",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "52aaf45fa2b7",
+   "reply": "{\"text\": \"ク\", \"translation\": \"Ku\"}"
+  },
+  {
+   "about": "the part 812,1151,953,1250 outlining 834,1173,931,1228",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "52aaf45fa2b7",
+   "reply": "{\"text\": \"隆隆\", \"translation\": \"boom\"}"
+  },
+  {
+   "about": "the part 57,1347,258,1467 outlining 79,1369,236,1445",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "52aaf45fa2b7",
+   "reply": "{\"text\": \"快點！爭取時間！\", \"translation\": \"Hurry up! Gain time!\"}"
+  },
+  {
+   "about": "the part 0,1293,168,1476 outlining 73,1369,92,1400",
+   "asked": "This crop from a manga page shows the text \"爭取時間",
+   "wording": "8eaf081f85f1",
+   "reply": "{\"box\": [359, 342, 987, 645]}"
+  },
+  {
+   "about": "the part 0,1141,320,1522 outlining 73,1369,92,1400",
+   "asked": "This crop from a manga page shows the text \"爭取時間",
+   "wording": "8eaf081f85f1",
+   "reply": "{\"box\": [295, 673, 840, 844]}"
+  },
+  {
+   "about": "the part 75,334,241,418 outlining 97,356,219,396",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"2月6日晩間 23時50分\", \"translation\": \"February 6th, evening 23:50\"}"
+  },
+  {
+   "about": "the part 482,27,729,297 outlining 590,135,621,189",
+   "asked": "This crop from a manga page shows lettering draw",
+   "wording": "7fc3670b97da",
+   "reply": "{\"box\": [0, 382, 647, 659], \"text\": \"ime\", \"translation\": \"ime\"}"
+  },
+  {
+   "about": "the part 266,0,945,513 outlining 590,135,621,189",
+   "asked": "This crop from a manga page shows lettering draw",
+   "wording": "7fc3670b97da",
+   "reply": "{\"box\": [85, 347, 926, 642], \"text\": \"、共渡難關\\n蓮地震緊急救援行動紀實\", \"translation\": \"Together through hardship\\nRecord of the Lien Earthquake Emergency Rescue Operation\"}"
+  },
+  {
+   "about": "the part 433,102,690,232 outlining nothing",
+   "asked": "Transcribe the Japanese, Chinese or Korean text ",
+   "wording": "398539df8b91",
+   "reply": "{\"original\": \"nline\", \"translation\": \"nline\"}"
+  },
+  {
+   "about": "the part 0,0,1076,1323 outlining 107,303,609,319",
+   "asked": "This crop from a manga page shows lettering draw",
+   "wording": "7fc3670b97da",
+   "reply": "{\"box\": [465, 873, 921, 972], \"text\": \"隆隆\", \"translation\": \"Rumble\"}"
+  }
+ ]
+}

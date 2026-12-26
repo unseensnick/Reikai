@@ -8,6 +8,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.StoredType
@@ -54,6 +55,8 @@ internal class CountingEngine(override val name: String, var charges: Boolean = 
     override suspend fun readiness(from: String, to: String) = readiness
 
     override suspend fun translate(request: TranslationRequest): TranslationResult {
+        // As every network engine does once its request is built
+        currentCoroutineContext()[SpendGate]?.check(this)
         requests += request.texts
         gate?.await()
         (error ?: refuses(request.texts))?.let { return TranslationResult.Error("refused", it) }

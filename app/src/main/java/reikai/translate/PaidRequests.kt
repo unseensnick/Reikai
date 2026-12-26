@@ -76,11 +76,11 @@ class PaidRequests {
 
     /**
      * [asks] answered by [engine], in batches its limits allow, each built by [request]. [cached] gives what is kept
-     * for asks, as the kept form; [judge] makes an answer's kept form or refuses it, given it without the tags its text
-     * does not have, one that cannot be so cleaned refused unseen ([TagMarkup.cleaned]); [salvage] may keep a refused
-     * one, as it came; [store] keeps a request's answers as it lands. A refused or missing ask is asked again as [again]
-     * says, once; an answer no text can be matched to, each of its texts alone. Nothing is sent, or kept, once the
-     * engine's key is no longer [under].
+     * for asks, as the kept form; [answered] is told each request's texts as its answer comes, but not a re-ask's;
+     * [judge] makes an answer's kept form or refuses it, given it without the tags its text does not have
+     * ([TagMarkup.cleaned]); [salvage] may keep a refused one, as it came; [store] keeps a request's answers as it lands.
+     * A refused or missing ask is asked again as [again] says, once; an answer no text can be matched to, each of its
+     * texts alone. Nothing is sent, or kept, once the engine's key is no longer [under].
      */
     suspend fun texts(
         engine: TranslationEngine,
@@ -93,8 +93,9 @@ class PaidRequests {
         again: (Ask, String?) -> List<Ask> = { ask, _ -> listOf(ask) },
         chapter: ChapterKey? = null,
         under: String = engine.cacheKey,
+        answered: (List<String>) -> Unit = {},
     ): Asked {
-        val texts = Texts(engine, request, cached, judge, store, salvage, again, chapter, under)
+        val texts = Texts(engine, request, cached, judge, store, salvage, again, chapter, under, answered)
         return texts.run(asks.distinctBy { it.key })
     }
 
@@ -205,6 +206,7 @@ class PaidRequests {
         val again: (Ask, String?) -> List<Ask>,
         val chapter: ChapterKey?,
         val under: String,
+        val answered: (List<String>) -> Unit,
     ) {
         val answers = LinkedHashMap<Ask, String>()
         val names = mutableListOf<LearnedName>()
@@ -336,6 +338,7 @@ class PaidRequests {
         }
 
         private suspend fun read(batch: List<Ask>, result: TranslationResult, reask: Boolean) {
+            if (!reask) answered(batch.map { it.text })
             val texts = (result as? TranslationResult.Success)?.texts?.takeIf { it.size == batch.size }
             if (texts == null) {
                 val error = result as? TranslationResult.Error

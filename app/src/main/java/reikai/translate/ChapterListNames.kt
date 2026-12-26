@@ -43,7 +43,8 @@ class ChapterListNames(
      * [names] translated, by chapter id. [missing] is how many a tap would ask for, two chapters of one name in a series
      * being one. [unread] are the chapters whose name may be kept where it cannot be read now, and [unknown] the series
      * no language can be told for, and [unready] those the engine cannot translate now and why, whose names are not
-     * asked for. [requests] is about how many the missing would take, and [engines] who gave the names, where kept.
+     * asked for. [requests] is about how many the missing would take, none for one the app writes itself, and [engines]
+     * who gave the names, where kept.
      */
     data class Look(
         val names: Map<Long, String> = emptyMap(),
@@ -82,7 +83,7 @@ class ChapterListNames(
         @Volatile internal var isWanted = true
             private set
 
-        // Names sent since one last had an answer of use
+        // Names answered since one last had an answer of use
         internal val untied = mutableSetOf<String>()
 
         /** Nothing more is sent; a request already out is paid for, so its names are still kept. */
@@ -134,6 +135,8 @@ class ChapterListNames(
         val unfiled: Map<TranslatedChapter, NameAnswer> = emptyMap(),
         // Names filed for other chapters alone, which a delete of those would take
         val served: Map<TranslatedChapter, NameAnswer> = emptyMap(),
+        // Those that are only a number, which a tap writes itself
+        val numbered: List<List<ChapterJobSpec>> = emptyList(),
         val specs: List<ChapterJobSpec> = emptyList(),
         val terms: Terms? = null,
     )
@@ -187,13 +190,16 @@ class ChapterListNames(
             ).groupBy(::askedOf).values.toList()
         }
         val unready = if (lacked.isEmpty()) null else unready(from, to, isTap)
-        val missing = if (unready == null) lacked else emptyList()
+        val (labelled, missing) = (if (unready == null) lacked else emptyList())
+            .partition { ChapterNameTranslation.labelOf(it.first()) != null }
+        // One bought may be in the file that cannot be read
+        val numbered = labelled.takeIf { kept.isWhole }.orEmpty()
         val shown = found.mapNotNull { (chapter, answer) ->
             ChapterNameTranslation.shown(chapter.nameLine, answer)?.let { chapter.chapterId to it }
         }.toMap()
         val look = Look(
             names = shown,
-            missing = missing.size,
+            missing = missing.size + numbered.size,
             unread = if (kept.isWhole) emptySet() else left.mapTo(HashSet()) { it.chapter.chapterId },
             unknown = if (isUnknown) setOf(series) else emptySet(),
             unready = unready?.let { mapOf(series to it) }.orEmpty(),
@@ -206,7 +212,7 @@ class ChapterListNames(
                 NameAnswer(askedOf(spec), cached.getValue(spec.chapter), key, at = 0, apart = true, spec.engine.name)
         }
         val served = held.filter { (chapter, name) -> name.asked !in kept.own[chapter.chapterId].orEmpty() }
-        return Series(look, missing, unfiled, served, specs, termsOf(specs.first()))
+        return Series(look, missing, unfiled, served, numbered, specs, termsOf(specs.first()))
     }
 
     // As [ask] sends them: a chunk at a time, each in as many as the engine's limits make of it
@@ -289,6 +295,16 @@ class ChapterListNames(
         run.update { it.copy(look = look, total = minOf(look.missing, limit)) }
         var left = limit
         series.forEach { own ->
+            // Nothing of these is sent, but they were counted in what was agreed to
+            val numbered = own.numbered.take(left).ifEmpty { return@forEach }
+            left -= numbered.size
+            for (chunk in numbered.chunked(numbered.first().first().chunkSize)) {
+                if (!run.isWanted) return End.Stopped
+                Request(session, run, consent, own, chunk).send()?.let { return it }
+                run.update { it.copy(done = it.done + chunk.size) }
+            }
+        }
+        series.forEach { own ->
             val asked = own.missing.take(left).ifEmpty { return@forEach }
             left -= asked.size
             for (chunk in asked.chunked(asked.first().first().chunkSize)) {
@@ -321,17 +337,23 @@ class ChapterListNames(
             held = session.names(open.flatten().map { it.chapter }, first.to)
             val older = mutableMapOf<TranslatedChapter, NameAnswer>()
             for (own in open.flatMap(::byItself)) {
+                val label = ChapterNameTranslation.labelOf(own.first())
                 val kept = held?.let { names.keptApart(own.first(), it) } ?: ChapterNameTranslation.Kept.Unknown
                 when (kept) {
                     is ChapterNameTranslation.Kept.Held -> {
                         show(own, kept.answer)
                         older += own.filter { held?.held(it.chapter, askedOf(it), apart = true) == null }
-                            .associate { it.chapter to olderOf(it, kept.answer) }
+                            .associate { it.chapter to ChapterNameTranslation.foundAs(it, kept.answer, held) }
                     }
-                    ChapterNameTranslation.Kept.None ->
-                        byKey.merge(ChapterTranslator.unitKey(own.first(), own.first().chapter.nameLine), own) { a, b ->
-                            a + b
+                    ChapterNameTranslation.Kept.None -> {
+                        val key = ChapterTranslator.unitKey(own.first(), own.first().chapter.nameLine)
+                        if (label == null) {
+                            byKey.merge(key, own) { a, b -> a + b }
+                        } else {
+                            show(own, label)
+                            older += own.associate { it.chapter to ChapterNameTranslation.foundAs(it, label, held) }
                         }
+                    }
                     // It may be there, so it is not paid for now
                     ChapterNameTranslation.Kept.Unknown ->
                         run.update { it.copy(look = it.look.copy(unread = it.look.unread + idsOf(own))) }
@@ -356,16 +378,15 @@ class ChapterListNames(
                     spec.engine,
                     byKey.map { (key, own) -> Ask(own.first().chapter.nameLine, key) },
                     // The names it meets are not asked for, as with them some models keep a title as it was
-                    request = {
-                        run.untied += it
-                        spec.outgoing(it).request.copy(learnNames = false, byName = true)
-                    },
+                    request = { spec.outgoing(it).request.copy(learnNames = false, byName = true) },
                     cached = ::cached,
                     judge = { ask, answer ->
                         spec.usable(echoes, ask.text, ask.text, answer)?.also { run.untied.clear() }
                     },
                     store = ::store,
                     under = spec.engineKey,
+                    // Not as they are sent: the gate is read again then, and would refuse the request its own names
+                    answered = { run.untied += it },
                 )
             }
             asked.answers.forEach { (ask, answer) -> show(byKey.getValue(ask.key), answer) }
@@ -391,12 +412,6 @@ class ChapterListNames(
         private fun byItself(own: List<ChapterJobSpec>): List<List<ChapterJobSpec>> {
             val (renewed, others) = own.partition { it.chapter.chapterId in held?.since.orEmpty() }
             return listOf(others).filter { it.isNotEmpty() } + renewed.map(::listOf)
-        }
-
-        private fun olderOf(spec: ChapterJobSpec, answer: String): NameAnswer {
-            val at = if (spec.chapter.chapterId in held?.since.orEmpty()) System.currentTimeMillis() else 0
-            val key = ChapterTranslator.unitKey(spec, spec.chapter.nameLine)
-            return NameAnswer(askedOf(spec), answer, key, at, apart = true)
         }
 
         private fun idsOf(own: List<ChapterJobSpec>) = own.map { it.chapter.chapterId }

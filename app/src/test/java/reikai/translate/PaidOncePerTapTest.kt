@@ -8,6 +8,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.test.TestScope
@@ -81,6 +82,8 @@ class PaidOncePerTapTest {
         var onRequest: () -> Unit = {}
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
+            // As every network engine does once its request is built
+            currentCoroutineContext()[SpendGate]?.check(this)
             requests += request.texts
             onRequest()
             return when {

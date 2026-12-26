@@ -55,4 +55,51 @@ class ChapterNameTranslationTest {
     ) {
         ChapterNameTranslation.nothingToTranslate(name, to) shouldBe left
     }
+
+    // A number read wrong would send the reader to another chapter
+    @ParameterizedTest(name = "{0} into {1}: {2}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "2화 | en | Episode 2",
+            "제2화 | en-GB | Episode 2",
+            "제 12 장 | en | Chapter 12",
+            "3회 | en | Episode 3",
+            "1권 3화 | en | Volume 1 Episode 3",
+            "제1부 제2화 | en | Part 1 Episode 2",
+            "第1話 | en | Episode 1",
+            "第１２．５话 | en | Episode 12.5",
+            "第1巻 第3話 | en | Volume 1 Episode 3",
+            "第7章 | en | Chapter 7",
+            "第3回 | en | Episode 3",
+            "第2部 | en | Part 2",
+            // Three times, or two of something
+            "3回 | en |",
+            "2部 | en |",
+            // More than a number
+            "2화 서윤 | en |",
+            "2화 (완) | en |",
+            "외전 2화 | en |",
+            "第1話「起業」 | en |",
+            "第一話 | en |",
+            "2-3화 | en |",
+            // Two numbers, not one
+            "2 13화 | en |",
+            "2　13화 | en |",
+            "3. 5화 | en |",
+            "3²화 | en |",
+            "2 | en |",
+            "Chapter 2 | en |",
+            // Any other language has words of its own
+            "2화 | es |",
+            "第1話 | ko |",
+        ],
+    )
+    fun `a name that is only a number is written without an engine, into English alone`(
+        name: String,
+        to: String,
+        label: String?,
+    ) {
+        ChapterNameTranslation.label(name, to) shouldBe label
+    }
 }

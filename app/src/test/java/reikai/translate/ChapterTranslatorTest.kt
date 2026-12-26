@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -82,6 +83,8 @@ class ChapterTranslatorTest {
         val contexts = mutableListOf<List<ContextUnit>>()
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
+            // As every network engine does once its request is built
+            currentCoroutineContext()[SpendGate]?.check(this)
             requests += request.texts
             listed += request.terms
             askedNames += request.learnNames

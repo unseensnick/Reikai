@@ -13,6 +13,7 @@ import io.mockk.mockk
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -104,6 +105,8 @@ class ChapterTranslationServiceTest {
         override suspend fun readiness(from: String, to: String) = ready
 
         override suspend fun translate(request: TranslationRequest): TranslationResult {
+            // As every network engine does once its request is built
+            currentCoroutineContext()[SpendGate]?.check(this)
             requests += request.texts
             contexts += request.context.size
             learning += request.learnNames
@@ -488,6 +491,15 @@ class ChapterTranslationServiceTest {
     @CsvSource("Español, es", "all, auto", "'', auto", "ko, ko")
     fun `a source's language reaches the engine as its code, several or none as auto`(declared: String, sent: String) {
         ChapterTranslationService.engineLanguage(declared) shouldBe sent
+    }
+
+    @Test
+    fun `a chapter with one short line answered before is told barely translated`() = runTest {
+        val _ = translate()
+
+        val result = translate(html("<p>가</p><p>${"다".repeat(100)}</p>"), consent = Consent.KeptOnly)
+
+        result.status shouldBe TranslationStatus.Original(Reason.NOT_ASKED, partly = true, barely = true)
     }
 
     @Test

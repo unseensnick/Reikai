@@ -1,0 +1,115 @@
+{
+ "from": "ja",
+ "overlaid": false,
+ "model": "lmstudio-community/qwen3-vl-32b-instruct",
+ "boxes": "XY_1000",
+ "lettering": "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",
+ "bubbles": [
+  [
+   503,
+   1045,
+   617,
+   1159
+  ],
+  [
+   253,
+   710,
+   351,
+   826
+  ],
+  [
+   556,
+   368,
+   666,
+   454
+  ],
+  [
+   450,
+   32,
+   577,
+   159
+  ],
+  [
+   794,
+   371,
+   881,
+   526
+  ]
+ ],
+ "onArt": [
+  [
+   685,
+   22,
+   825,
+   363
+  ],
+  [
+   708,
+   693,
+   810,
+   1028
+  ],
+  [
+   294,
+   1029,
+   391,
+   1365
+  ],
+  [
+   297,
+   355,
+   400,
+   691
+  ],
+  [
+   801,
+   375,
+   877,
+   524
+  ],
+  [
+   563,
+   372,
+   662,
+   467
+  ]
+ ],
+ "answers": [
+  {
+   "about": "the whole page numbered at 601,82,617,116 462,45,564,143 703,36,808,345 811,386,870,512 576,384,651,436 316,368,376,674 632,607,720,633 729,708,789,1014 410,760,427,795 270,723,332,810 569,892,591,983 375,943,443,983 659,1091,683,1136 512,1056,604,1177 312,1043,372,1348 667,1274,705,1306 542,1373,587,1387",
+   "asked": "This manga page has numbered red boxes around te",
+   "wording": "77505b6299cb",
+   "reply": "```json\n{\n  \"boxes\": [\n    {\n      \"n\": 1,\n      \"with\": [],\n      \"kind\": \"sign\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 2,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"シイマモ\\nツヤサト\\nメテナリ\\nハクノウ\\nアイデシ\",\n      \"translation\": \"Shiima Mo, Tsuyasato! Mete nari haku no u ai deshi!\"\n    },\n    {\n      \"n\": 3,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"(17) [ナノンヨウカネ] トタッ\\nネルヒマモチクマモノハイ\\nツテキダ\",\n      \"translation\": \"(17) [Nanon Yōkane] Tota! Neru hima mo chiku ma mono hai tsute kida\"\n    },\n    {\n      \"n\": 4,\n      \"with\": [],\n      \"kind\": \"sign\",\n      \"text\": \"メメクン\\nスイサネケ\\nニャマセタ\\nミズシルウ\",\n      \"translation\": \"Meme kun, suisa neke niya mase ta mizu shiru\"\n    },\n    {\n      \"n\": 5,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"コイツ\\nナノスン\\nドダナ\",\n      \"translation\": \"Koitsu nano sun doda na!\"\n    },\n    {\n      \"n\": 6,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"(18) ヒロマニフルエテギルヒ\\nメラメッケルトタフサガリ\",\n      \"translation\": \"(18) Hiro ma ni furu ete giru hi, mera meke ru to ta fu sa gari\"\n    },\n    {\n      \"n\": 7,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 8,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"(19) [サアシロニアルタベ\\nモノラミンナダセ一トドナル]\",\n      \"translation\": \"(19) [Saa shiro ni aru tabe mono ramin na dase ito donaru]\"\n    },\n    {\n      \"n\": 9,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"フワ～\",\n      \"translation\": \"Fua~\"\n    },\n    {\n      \"n\": 10,\n      \"with\": [],\n      \"kind\": \"sign\",\n      \"text\": \"シノク\\nナマボウ\\nドダス\",\n      \"translation\": \"Shinoku, nama bou dadasu\"\n    },\n    {\n      \"n\": 11,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 13,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"オイ、ダイ\\nショウチ\\nタトマッ\",\n      \"translation\": \"Oi, Dai! Shōchi tato ma!\"\n    },\n    {\n      \"n\": 14,\n      \"with\": [],\n      \"kind\": \"sign\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 15,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"(20) [ソレラキイタリスハ一チ\\nミットマテ] トテラアダケ\",\n      \"translation\": \"(20) [Sore ra kiita risu ha ichi mitto mate] tote raa dake\"\n    },\n    {\n      \"n\": 16,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 17,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"-33-\",\n      \"translation\": \"-33-\"\n    }\n  ],\n  \"outside\": [\n    {\n      \"box\": [496, 805, 528, 817],\n      \"kind\": \"sfx\",\n      \"text\": \"ワッハ！\",\n      \"translation\": \"Wah!\"\n    },\n    {\n      \"box\": [532, 805, 549, 816],\n      \"kind\": \"sfx\",\n      \"text\": \"ドン!\",\n      \"translation\": \"Don!\"\n    }\n  ],\n  \"names\": [\n    {\n      \"source\": \"ナノンヨウカネ\",\n      \"target\": \"Nanon Yōkane\",\n      \"kind\": \"character\"\n    },\n    {\n      \"source\": \"ヒロマニフルエテギルヒ\",\n      \"target\": \"Hiro ma ni furu ete giru hi\",\n      \"kind\": \"character\"\n    },\n    {\n      \"source\": \"サアシロニアルタベモノラミンナダセ一トドナル\",\n      \"target\": \"Saa shiro ni aru tabe mono ramin na dase ito donaru\",\n      \"kind\": \"character\"\n    }\n  ]\n}\n```"
+  },
+  {
+   "about": "the part 236,44,991,776 outlining 576,384,651,436",
+   "asked": "This crop from a manga page shows the text \"コイツ\n",
+   "wording": "15073150e52e",
+   "reply": "{\"box\": [452, 463, 557, 548]}"
+  },
+  {
+   "about": "the part 376,726,461,829 outlining 410,760,427,795",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "52aaf45fa2b7",
+   "reply": "{\"text\": \"\", \"translation\": \"\"}"
+  },
+  {
+   "about": "the part 371,803,971,1400 outlining 659,1091,683,1136",
+   "asked": "This crop from a manga page shows the text \"オイ、ダ",
+   "wording": "1725c880a889",
+   "reply": "{\"box\": [234, 418, 396, 578]}"
+  },
+  {
+   "about": "the part 567,48,651,149 outlining 601,82,617,115",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"\", \"translation\": \"\"}"
+  },
+  {
+   "about": "the part 478,1022,638,1211 outlining 512,1056,604,1177",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"大イ、タイ\\nシヨウチ\\nヨットマツ\", \"translation\": \"Big I, Tai\\nShiyouchi\\nYottomatsu\"}"
+  }
+ ]
+}

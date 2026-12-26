@@ -238,7 +238,7 @@ class TranslationRunTest {
     private val storage = TranslationStorage(cache, folder, NoPendingCarries)
     private val paid = PaidRequests()
     private val glossary = FakeGlossaryRepository()
-    private val chapter = TranslatedChapter(EntryId.Manga(1), 10, "src", "/m", "제1장", "/c1")
+    private val chapter = TranslatedChapter(EntryId.Manga(1), 10, "src", "/m", "제1장 서윤", "/c1")
     private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
         enabled().set(true)
         targetLanguage().set("en")
@@ -1845,7 +1845,12 @@ class TranslationRunTest {
 
     // "Chapter 1" of a Korean series read in English has nothing of Korean to translate, though a paid engine would be asked
     @ParameterizedTest(name = "{0} from {1}: asked {2}")
-    @CsvSource("Chapter 1, ko, 0", "Chapter 1, auto, 0", "제1장, ko, 1", "Chapter 5: The Encounter, ko, 1")
+    @CsvSource(
+        "Chapter 1, ko, 0",
+        "Chapter 1, auto, 0",
+        "제1장 서윤, ko, 1",
+        "Chapter 5: The Encounter, ko, 1",
+    )
     fun `a name with nothing to translate is not asked for`(name: String, from: String, asked: Int) = runTest {
         val subject = Subject(listOf("a"), chapter.copy(chapterName = name), namesApart = true, from = from)
 

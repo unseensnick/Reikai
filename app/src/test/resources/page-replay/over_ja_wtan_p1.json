@@ -1,0 +1,139 @@
+{
+ "from": "ja",
+ "overlaid": true,
+ "model": "lmstudio-community/qwen3-vl-32b-instruct",
+ "boxes": "XY_1000",
+ "lettering": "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",
+ "bubbles": [
+  [
+   753,
+   888,
+   963,
+   1129
+  ],
+  [
+   473,
+   904,
+   564,
+   1076
+  ],
+  [
+   439,
+   363,
+   511,
+   435
+  ],
+  [
+   104,
+   326,
+   195,
+   492
+  ]
+ ],
+ "onArt": [
+  [
+   642,
+   314,
+   799,
+   445
+  ],
+  [
+   815,
+   318,
+   975,
+   512
+  ],
+  [
+   495,
+   270,
+   791,
+   315
+  ],
+  [
+   107,
+   333,
+   193,
+   481
+  ],
+  [
+   257,
+   118,
+   802,
+   275
+  ]
+ ],
+ "answers": [
+  {
+   "about": "the whole page",
+   "asked": "On this manga page English lettering was drawn o",
+   "wording": "313b935be887",
+   "reply": "{\n  \"regions\": [\n    {\n      \"box\": [95, 234, 178, 368],\n      \"text\": \"係船柱！\",\n      \"english\": \"Bollards!\"\n    },\n    {\n      \"box\": [609, 222, 768, 313],\n      \"text\": \"とんこつ生がなすい\",\n      \"english\": \"Like those iron mushroom things sprouting up in harbours.\"\n    },\n    {\n      \"box\": [785, 229, 940, 361],\n      \"text\": \"みんなの身近な物でも名前は知らんとこも\",\n      \"english\": \"You know, there are lots of things everyone knows but doesn't know the names of.\"\n    },\n    {\n      \"box\": [759, 643, 892, 770],\n      \"text\": \"だも桂船あ係船柱って\",\n      \"english\": \"Those are the posts that moor ships in harbours, right? So they're bollards...\"\n    },\n    {\n      \"box\": [514, 689, 527, 730],\n      \"text\": \"\",\n      \"english\": \"...Huh?\"\n    }\n  ]\n}"
+  },
+  {
+   "about": "the part 27,260,259,582 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "{\"english\": \"Bollards!\", \"box\": [345, 406, 728, 479]}"
+  },
+  {
+   "about": "the part 519,258,926,490 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "```json\n{\"english\": \"Like those iron mushroom things sprouting up in harbours.\", \"box\": [325, 247, 689, 775]}\n```"
+  },
+  {
+   "about": "the part 706,254,1050,571 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "```json\n{\"english\": \"You know,\\nthere are lots\\nof things\\neveryone knows\\nbut doesn't\\nknow the\\nnames of.\", \"box\": [325, 216, 784, 790]}\n```"
+  },
+  {
+   "about": "the part 693,835,1040,1142 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "```json\n{\"english\": \"Those are the posts that moor ships in harbours, right? So they're bollards...\", \"box\": [325, 267, 748, 841]}\n```"
+  },
+  {
+   "about": "the part 511,930,581,1056 outlining nothing",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "edcf39725d9b",
+   "reply": "{\"english\": \"uh?\", \"box\": [0, 375, 468, 692]}"
+  },
+  {
+   "about": "the part 253,48,836,468 outlining 283,78,785,251 639,310,806,438",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"Go Go! Encyclopedia Girls\", \"original\": true}, \"blue\": {\"english\": \"Like those iron mushroom things sprouting up in harbours.\"}}"
+  },
+  {
+   "about": "the part 69,228,291,545 outlining 221,258,261,275 99,327,186,515",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"Skip to\", \"original\": false}, \"blue\": {\"english\": \"Bollards!\"}}"
+  },
+  {
+   "about": "the part 474,246,836,468 outlining 504,276,791,309 639,310,806,438",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"Drawn by Kasuga\", \"original\": true}, \"blue\": {\"english\": \"Like those iron mushroom things sprouting up in harbours.\"}}"
+  },
+  {
+   "about": "the part 69,264,216,545 outlining 131,294,157,313 99,327,186,515",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"\", \"original\": true}, \"blue\": {\"english\": \"Bollards!\"}}"
+  },
+  {
+   "about": "the part 69,297,410,565 outlining 337,483,380,535 99,327,186,515",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"\", \"original\": true}, \"blue\": {\"english\": \"Bollards!\"}}"
+  },
+  {
+   "about": "the part 462,934,583,1083 outlining 492,989,538,1053 539,964,553,1022",
+   "asked": "This crop from a manga page has English letterin",
+   "wording": "091cc65e6a14",
+   "reply": "{\"red\": {\"english\": \"...Huh?\", \"original\": true}, \"blue\": {\"english\": \"\"}}"
+  }
+ ]
+}

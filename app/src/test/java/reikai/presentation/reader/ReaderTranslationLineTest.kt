@@ -56,12 +56,17 @@ class ReaderTranslationLineTest {
     }
 
     @Test
-    fun `a chapter waiting for Translate is called untranslated only with none of it translated`() {
+    fun `a chapter waiting for Translate is called untranslated only with none or hardly any of it translated`() {
         var partly by mutableStateOf(true)
+        var barely by mutableStateOf(false)
         compose.setContent {
             ComposeTestHost {
                 ReaderTranslationLine(
-                    status = TranslationStatus.Original(TranslationStatus.Reason.NOT_ASKED, partly = partly),
+                    status = TranslationStatus.Original(
+                        TranslationStatus.Reason.NOT_ASKED,
+                        partly = partly,
+                        barely = barely,
+                    ),
                     ownTranslation = null,
                     targetLanguage = "en",
                     onPickLanguage = {},
@@ -74,6 +79,9 @@ class ReaderTranslationLineTest {
 
         compose.onNodeWithText("Not finished yet").assertExists()
         compose.onNodeWithText("Translate").assertExists()
+        barely = true
+        compose.onNodeWithText("Shown untranslated").assertExists()
+        barely = false
         partly = false
         compose.onNodeWithText("Shown untranslated").assertExists()
     }
