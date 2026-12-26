@@ -386,6 +386,16 @@ class MangaViewModel(
 
     private val isRefreshingData = MutableStateFlow(false)
 
+    // RK --> the stored rows are read again as each fetch ends, so the page shows as refreshing until its list holds
+    // what was fetched: the database flow alone would bring the rows some time after the flag fell
+    private val reads = MutableStateFlow(0)
+
+    private fun endRefresh() {
+        reads.update { it + 1 }
+        isRefreshingData.value = false
+    }
+    // RK <--
+
     private val downloadStates = MutableStateFlow(emptyMap<Long, Download.State>())
 
     // Progress ticks often, so only the download indicators that read it recompose instead of every tick rebuilding
@@ -442,10 +452,14 @@ class MangaViewModel(
     // source; otherwise it stays the single-source list.
     private val chapterView = seeded(
         combine(
-            flow { emitAll(getMangaAndChapters.subscribe(mangaId, applyScanlatorFilter = true)) }
+            reads.flatMapLatest { read ->
+                getMangaAndChapters.subscribe(mangaId, applyScanlatorFilter = true).map { read to it }
+            }
                 .distinctUntilChanged(),
             mergeGroup.state,
-        ) { mangaAndChapters, group -> ChapterInputs(mangaAndChapters.first, mangaAndChapters.second, group) },
+        ) { (read, mangaAndChapters), group ->
+            ChapterInputs(mangaAndChapters.first, mangaAndChapters.second, group, read)
+        },
     )
         // A download, the queue or a hide only re-renders the loaded rows, as upstream's combine does.
         .loadThenRenderOn(
@@ -456,7 +470,7 @@ class MangaViewModel(
                 showHiddenFlow,
                 basePreferences.downloadedOnly.changes(), // RK: the filter and Resume read it per render
             ),
-        ) { (manga, ownChapters, group) ->
+        ) { (manga, ownChapters, group, read) ->
             val selectedSource = group.selected
             // Each list carries the group it was built for, so the chips drawn over it are that group's.
             when {
@@ -474,9 +488,9 @@ class MangaViewModel(
                     )
                 else ->
                     mergedChaptersFlow(manga, group)
-            }.map { it to group }
+            }.map { Triple(it, group, read) }
         }
-        .map { (mc, group) ->
+        .map { (mc, group, read) ->
             val flags = mc.flags()
             val items = mc.chapters.toChapterListItems(mc.manga, flags, mc.mangaBySource, mc.downloadTargets)
             val downloadedOnly = basePreferences.downloadedOnly.get()
@@ -492,6 +506,7 @@ class MangaViewModel(
                 ),
                 group = group,
                 onDeviceCopies = flags.copiesElsewhere,
+                read = read,
             )
         }
 
@@ -620,7 +635,7 @@ class MangaViewModel(
             excludedScanlators = merge.scanlators.excluded,
             trackingCount = tracking.count,
             hasLoggedInTrackers = tracking.hasTrackers,
-            isRefreshingData = isRefreshingData,
+            isRefreshingData = isRefreshingData || view.read < reads.value, // RK
             dialog = dialog,
             hideMissingChapters = hideMissingChapters,
             // RK -->
@@ -710,7 +725,7 @@ class MangaViewModel(
                     fetchDetails = fetch.details,
                     fetchChapters = fetch.chapters,
                 )
-                isRefreshingData.value = false
+                endRefresh() // RK
             }
         }
     }
@@ -742,7 +757,7 @@ class MangaViewModel(
                 fetchDetails = true,
                 fetchChapters = true,
             )
-            isRefreshingData.value = false
+            endRefresh() // RK
             // RK --> previews too, after the chapter fetch whose ids key the cached list
             val manga = getMangaAndChapters.awaitManga(mangaId)
             getPagePreviews(manga, sourceManager.getOrStub(manga.source))
@@ -1118,6 +1133,7 @@ class MangaViewModel(
         val manga: Manga,
         val ownChapters: List<Chapter>,
         val group: EntryMergeGroupHost.GroupState,
+        val read: Int,
     )
 
     /** The chapter flow's rows, built and hidden, with what the list derives from them. */
@@ -1130,6 +1146,7 @@ class MangaViewModel(
         val downloadFolderOwner: Manga?,
         val group: EntryMergeGroupHost.GroupState,
         val onDeviceCopies: Map<Long, Chapter>,
+        val read: Int,
     )
 
     private data class MergeInputs(

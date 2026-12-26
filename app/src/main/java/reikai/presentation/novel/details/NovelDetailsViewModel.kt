@@ -374,6 +374,10 @@ class NovelDetailsViewModel(
     // A count, since a fetch for a page the user moved off runs on beside the next one.
     private val pagesLoading = MutableStateFlow(0)
 
+    // The stored rows are read again as each fetch ends, so the page shows as loading until its list holds what was
+    // fetched, as manga's does: the database flow alone would bring the rows some time after the flag fell.
+    private val reads = MutableStateFlow(0)
+
     /** Cover-derived tint, extracted once; see [updateSeedColor]. */
     private val seedColor = MutableStateFlow<Color?>(null)
 
@@ -383,27 +387,27 @@ class NovelDetailsViewModel(
     // ("All") view pools every grouped source's chapters into one list (no page bar); a selected source
     // chip (or a non-merged novel) keeps its own per-page lazy list. Null while the novel has no stored row.
     private val chapterList: Flow<NovelDetailsState.Loaded?> = combine(
-        storedAnchor,
+        reads.flatMapLatest { read -> storedAnchor.map { it to read } },
         mergeGroup.state,
         pageIndex,
         // In the combine only to rebuild with the chips once they resolve.
         mergeGroup.chips,
-    ) { anchor, group, idx, _ -> ChapterInputs(anchor, group, idx) }
+    ) { (anchor, read), group, idx, _ -> ChapterInputs(anchor, group, idx, read) }
         // A hide, the show-hidden toggle or a download only renders the loaded rows again, as manga's list does.
         .loadThenRenderOn(
             merge(hiddenChaptersPref.changes(), showHiddenFlow, novelDownloadCache.changes.pausedWhileUnsubscribed()),
-        ) { (stored, group, idx) ->
+        ) { (stored, group, idx, read) ->
             shownSettings(stored, group.ids.firstOrNull()).flatMapLatest { anchor ->
                 when {
                     anchor == null -> flowOf(null)
                     group.ids.size > 1 && group.selected == null -> unifiedChapters(anchor, group)
                     else -> singleChapters(anchor, group, idx)
                 }
-            }
+            }.map { render -> read to render }
         }
         // The loads read the database on the collector's thread; the render's sort and filter are CPU work.
         .flowOn(Dispatchers.IO)
-        .mapLatest { render -> render?.invoke() }
+        .mapLatest { (read, render) -> render?.invoke()?.copy(read = read) }
         .onEach { it?.let { list -> updateSeedColor(list.displayNovel) } }
         .flowOn(Dispatchers.Default)
 
@@ -494,6 +498,7 @@ class NovelDetailsViewModel(
         combine(chapterSelection, dialog, isRefreshing, pagesLoading.map { it > 0 }, seedColor, ::Overlay),
         notFound,
     ) { list, (downloads, tracking, info), overlay, notFound ->
+        val isBehind = list != null && list.read < reads.value
         list?.copy(
             downloadStates = downloads,
             trackingCount = tracking.count,
@@ -502,8 +507,9 @@ class NovelDetailsViewModel(
             chipCustomInfo = info.second,
             dialog = overlay.dialog,
             selection = EntrySelection.retain(overlay.selection, list.chapters.map { it.id }).selection,
-            isRefreshing = overlay.isRefreshing,
-            isPageLoading = overlay.isPageLoading,
+            // A paged novel's rows load under its own page's spinner
+            isRefreshing = overlay.isRefreshing || (isBehind && list.pages.isEmpty()),
+            isPageLoading = overlay.isPageLoading || isBehind,
             seedColor = overlay.seedColor,
         )
             ?: NovelDetailsState.NotFound.takeIf { notFound }
@@ -542,6 +548,7 @@ class NovelDetailsViewModel(
             if (fetches) {
                 // Let go before the spinner stops, so a pull made once it has stopped is never refused as this one
                 refreshJob = null
+                reads.update { it + 1 }
                 isRefreshing.value = false
             }
         }
@@ -603,6 +610,7 @@ class NovelDetailsViewModel(
         val anchor: Novel?,
         val group: EntryMergeGroupHost.GroupState,
         val pageIndex: Int,
+        val read: Int,
     )
 
     private data class SingleInputs(
@@ -955,6 +963,7 @@ class NovelDetailsViewModel(
                 val message = with(context) { e.refreshFailureMessage() }
                 launchUI { snackbarHostState.showSnackbar(message) }
             } finally {
+                reads.update { it + 1 }
                 pagesLoading.update { it - 1 }
             }
         }
@@ -1123,6 +1132,7 @@ class NovelDetailsViewModel(
                     viewModelScope.launchUI { snackbarHostState.showSnackbar(message) }
                 }
             } finally {
+                reads.update { it + 1 }
                 isRefreshing.value = false
             }
         }
@@ -2006,6 +2016,8 @@ sealed interface NovelDetailsState {
         val pageIndex: Int = 0,
         val isPageLoading: Boolean = false,
         val isRefreshing: Boolean = false,
+        /** Which of the model's reads of the stored rows this list came from. */
+        val read: Int = 0,
         /** Live download-queue states by chapter id (queued/downloading/error only; a finished
          *  download is read from [downloadedChapterIds]). */
         val downloadStates: Map<Long, Download.State> = emptyMap(),

@@ -200,7 +200,7 @@ class TranslationActionsTest {
         val settings = FakeEntryTranslationSettings()
         val seriesSettings = SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions)
         val translator = ChapterTranslator(scope, storage, glossary, EchoedAnswers { null }, PaidRequests())
-        val names = ChapterNameTranslation(preferences, planning(), seriesSettings, translator, storage)
+        val names = ChapterNameTranslation(preferences, planning(), seriesSettings, translator, storage) { null }
         val unidentified = ChapterLanguage { null }
         ChapterTranslationService(
             preferences,

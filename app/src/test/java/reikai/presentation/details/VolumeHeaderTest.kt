@@ -19,6 +19,14 @@ class VolumeHeaderTest {
     }
 
     @Test
+    fun `the series' translated description does not cover a picked volume's own`() {
+        val translated = series.copy(details = series.details.copy(translatedDescription = "Translated"))
+
+        translated.headedBy(VolumeOwnFiles(cover = null, description = "Volume two"), notes = "")
+            .details.translatedDescription shouldBe null
+    }
+
+    @Test
     fun `a picked volume with no description of its own shows none`() {
         series.headedBy(VolumeOwnFiles(cover = null, description = null), notes = "").details.description shouldBe null
     }

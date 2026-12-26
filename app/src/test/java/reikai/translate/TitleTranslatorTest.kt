@@ -33,7 +33,7 @@ import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.presentation.translate.BrowseTitlesModel
-import reikai.presentation.translate.DetailsTranslationModel
+import reikai.presentation.translate.PassageTranslationModel
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.Readiness
@@ -438,9 +438,9 @@ class TitleTranslatorTest {
     fun `a dialog asking the same again asks nothing, and one opened after a close starts afresh`() = runTest {
         val sources = mockk<NovelSourceManager> { io.mockk.coEvery { langOf("ko") } returns "ko" }
         val novel = Novel.create().copy(id = 1, source = "ko", url = "/n")
-        val model = DetailsTranslationModel(translatorFor("ko"), languagesOver(sources, novel))
+        val model = PassageTranslationModel(translatorFor("ko"), languagesOver(sources, novel))
         engine.fail = true
-        val ask = { model.translate(EntryId.Novel(1), "본문", null, emptyList(), null) }
+        val ask = { model.translate(EntryId.Novel(1), "본문", null) }
         ask()
         advanceUntilIdle()
 
@@ -506,27 +506,27 @@ class TitleTranslatorTest {
             io.mockk.coEvery { langOf(source) } returns if (source == LocalNovelSource.ID) "other" else source
         }
         val novel = Novel.create().copy(id = 1, source = source, url = "/n")
-        val model = DetailsTranslationModel(
+        val model = PassageTranslationModel(
             translatorFor("other"),
             languagesOver(sources, novel, filesLanguage, textLanguage),
         )
 
-        model.translate(EntryId.Novel(1), "本文", null, emptyList(), null)
+        model.translate(EntryId.Novel(1), "本文", null)
         advanceUntilIdle()
 
-        model.translation.value?.title shouldBe "EN 本文"
+        model.translation.value?.text shouldBe "EN 本文"
     }
 
     @Test
     fun `a passage is read in the language of the chapter it was selected from`() = runTest {
         val sources = mockk<NovelSourceManager> { io.mockk.coEvery { langOf("all") } returns "all" }
         val novel = Novel.create().copy(id = 1, source = "all", url = "/n")
-        val model = DetailsTranslationModel(
+        val model = PassageTranslationModel(
             translatorFor("other"),
             languagesOver(sources, novel, identify = { if (it.contains("한국어")) "ko" else null }),
         )
 
-        model.translate(EntryId.Novel(1), "Kim", null, emptyList(), "<p>한국어 본문</p>")
+        model.translate(EntryId.Novel(1), "Kim", "<p>한국어 본문</p>")
         advanceUntilIdle()
 
         engine.froms shouldBe listOf("ko")

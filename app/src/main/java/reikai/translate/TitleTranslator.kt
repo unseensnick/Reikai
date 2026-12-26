@@ -20,6 +20,7 @@ import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.translate.engine.answeredUnder
+import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.withIOContext
 
 /**
@@ -61,36 +62,66 @@ class TitleTranslator(
     fun translates(from: String, engine: TranslationEngine): Boolean =
         !sameLanguage(from, preferences.targetOrDevice()) && !(from == AUTO && engine.isOffline)
 
-    /** What a batch of titles came back as, with the engine's reason where it failed. */
-    data class Answers(val translations: Map<String, String>, val error: ErrorCode? = null)
+    /** What a batch of titles came back as, with the engine's reason where it failed and how the call [end]ed. */
+    data class Answers(
+        val translations: Map<String, String>,
+        val error: ErrorCode? = null,
+        val end: Asked.End? = null,
+    )
 
-    /** [texts] by [engine], the one a caller already checked, so a batch never asks again per language. */
-    suspend fun translate(texts: Collection<String>, from: String, engine: TranslationEngine): Answers {
+    /** The key [text]'s answer by an engine of [engineKey] is cached under. */
+    fun keyOf(text: String, from: String, to: String, engineKey: String) =
+        listOf("title", engineKey, from, to, Hash.sha256(text)).joinToString("|")
+
+    /** What the cache holds of [texts] by an engine of [engineKey], by their text; asks no engine. */
+    suspend fun cached(texts: Collection<String>, from: String, to: String, engineKey: String): Map<String, String> =
+        kept(storage.session(), texts.map { Ask(it, keyOf(it, from, to, engineKey)) }, from, to)
+            .mapKeys { (ask, _) -> ask.text }
+
+    private suspend fun kept(session: TranslationStorage.Session, asks: List<Ask>, from: String, to: String) =
+        session.get(asks.map { it.key }).let { stored ->
+            answered(asks.mapNotNull { ask -> stored[ask.key]?.let { ask to it } }.toMap(), from, to)
+        }
+
+    /**
+     * [texts] by [engine], the one a caller already checked, so a batch never asks again per language. A caller that
+     * agreed to pay puts a [SpendGate] in its context; [landed] is given each request's answers, by their text, as they
+     * land, whether or not the cache took them.
+     */
+    suspend fun translate(
+        texts: Collection<String>,
+        from: String,
+        engine: TranslationEngine,
+        landed: suspend (Map<String, String>) -> Unit = {},
+    ): Answers {
         val to = preferences.targetOrDevice()
         if (!translates(from, engine)) return Answers(emptyMap())
         if (engine.readiness(from, to) != Readiness.READY) return Answers(emptyMap())
         val wanted = texts.filter { it.isNotBlank() }.distinct()
         val engineKey = engine.cacheKey
-        val asks = wanted.map { Ask(it, listOf("title", engineKey, from, to, Hash.sha256(it)).joinToString("|")) }
+        val asks = wanted.map { Ask(it, keyOf(it, from, to, engineKey)) }
         val session = storage.session()
-        // Asked under no consent, so an engine that charges is refused at the HTTP layer rather than paid
+        // Under no consent, as browse asks, an engine that charges is refused at the HTTP layer rather than paid
         val asked = paid.texts(
             engine,
             asks,
             { TranslationRequest(it, from, to) },
             // One cached before echoes were caught reads as unanswered, so the title is asked again
             cached = { asks ->
-                val stored = session.get(asks.map { it.key })
                 asks.mapNotNull { ask -> echoes.marksIn(ask.text, from, to)?.let { ask to it } }.toMap() +
-                    answered(asks.mapNotNull { ask -> stored[ask.key]?.let { ask to it } }.toMap(), from, to)
+                    kept(session, asks, from, to)
             },
             judge = { ask, answer -> answered(mapOf(ask to answer), from, to)[ask] },
-            store = { answers -> session.put(answers.mapKeys { (ask, _) -> ask.key }) },
+            store = { answers ->
+                val put = runCatchingCancellable { session.put(answers.mapKeys { (ask, _) -> ask.key }) }
+                landed(answers.mapKeys { (ask, _) -> ask.text })
+                put.getOrThrow()
+            },
             under = engineKey,
         )
         val error = (asked.end as? Asked.End.Failed)?.error?.code
         if ((asked.end as? Asked.End.Stopped)?.notAgreed == false) throw Stopped()
-        return Answers(asked.answers.mapKeys { (ask, _) -> ask.text }, error)
+        return Answers(asked.answers.mapKeys { (ask, _) -> ask.text }, error, asked.end)
     }
 
     /** [answers] that answer their text: none blank where it has words, none its text handed back untranslated. */

@@ -16,10 +16,14 @@ import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.translate.ChapterTranslationService.Companion.AUTO
 import reikai.translate.ChapterTranslationService.Companion.engineLanguage
+import reikai.translate.ChapterTranslationService.Companion.sameLanguage
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.source.local.isLocal
+
+/** What a series' texts are asked [from]; [isMixed] where only those in letters the reading language lacks are. */
+class TextSource(val from: String, val isMixed: Boolean)
 
 /**
  * The language a series' text is in, as the engines take it, for everything that reads it (a novel's chapters, a
@@ -86,6 +90,18 @@ class SeriesLanguage(
 
     private suspend fun identified(html: String): String? =
         identifier.identify(Jsoup.parse(html).text().take(IDENTIFY_CHARS))?.let(::engineLanguage)?.takeIf { it != AUTO }
+
+    /** What [texts] of [series], shown in [to], are translated from. */
+    suspend fun sourceOf(series: EntryId, texts: List<String>, to: String): TextSource {
+        // By the texts alone where nothing names it: a source writes its descriptions in the reader's language too
+        val from = of(series, texts.joinToString("\n"))
+        val foreign = texts.filter { TargetScripts.foreignTo(it, to) }
+        if (!sameLanguage(from, to) || foreign.isEmpty()) return TextSource(from, isMixed = false)
+        return TextSource(
+            of(series, foreign.joinToString("\n")).takeUnless { sameLanguage(it, to) } ?: AUTO,
+            isMixed = true,
+        )
+    }
 
     private companion object {
         // Enough text to tell a language apart; a whole chapter only costs time

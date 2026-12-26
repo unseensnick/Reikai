@@ -82,6 +82,14 @@ Queued chapters are translated in the background, and a banner shows how far it 
 
 A chapter translated into your language shows a translation icon in the details list, with its translated name.
 
+## Details pages
+
+A details page in another language says so above its description, for example **In Korean**, with **Translate** beside it. That translates the title, description, tags and chapter names in place. With an engine that charges, Reikai first asks, says about how many requests it takes, and lets you leave out the chapter names or the rest. Opening a page never sends anything to an engine that charges.
+
+What was translated is kept in your storage folder and shows by itself the next time, whichever engine you use then. New chapters are offered with **Translate**, for those alone. **Show original** puts the page back until you leave it. Search, tracking, downloads and backups always use the original names.
+
+With an engine that costs nothing, turn on **Translate details pages** to have pages translated as you open them.
+
 ## Keeping names consistent
 
 Each manga and novel has its own **Translation** page, from the ⋮ menu on its details page. It sets the series' own **Translate from**, **Prompt** and **Improve English**, and keeps its names list.

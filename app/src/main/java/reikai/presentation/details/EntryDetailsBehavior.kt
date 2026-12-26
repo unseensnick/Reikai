@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import mihon.app.di.AppGraph
@@ -26,11 +27,10 @@ import tachiyomi.domain.track.model.Track
 
 /**
  * [source], [duplicates] and the user's [tagAliases] (which no model state carries) mapped to the neutral state
- * with its volume views from [volumes] and the chapters translated whole from [finished], off the main thread since
- * every chapter row is mapped. Never seeded by
- * mapping, which ran the whole list on Main in composition, so a first open shows Loading; a re-entry (rotation,
- * a screen popped back to) reads the same adapter ([keptForScreen]) and renders its last state at once.
- * WhileSubscribed, so the mapper stops while the screen is gone.
+ * with its volume views from [volumes], the chapters translated whole from [finished] and the page's [translation] laid
+ * over it, off the main thread since every chapter row is mapped. Never seeded by mapping, which ran the whole list on
+ * Main in composition, so a first open shows Loading; a re-entry (rotation, a screen popped back to) reads the same
+ * adapter ([keptForScreen]) and renders its last state at once. WhileSubscribed, so the mapper stops while the screen is gone.
  */
 internal fun <S, D> ViewModel.neutralDetailsState(
     source: StateFlow<S>,
@@ -38,10 +38,18 @@ internal fun <S, D> ViewModel.neutralDetailsState(
     volumes: DetailsVolumeInputs,
     tagAliases: Flow<TagAliases>,
     finished: Flow<Map<Long, String>>,
+    translation: DetailsPageTranslation? = null,
     toNeutral: (S, D, TagAliases) -> EntryDetailsScreenState,
 ): StateFlow<EntryDetailsScreenState> =
-    combine(source, duplicates, volumes.values, tagAliases, finished) { s, d, v, a, f ->
-        toNeutral(s, d, a).withFinished(f).withVolumeViews(v)
+    combine(
+        // Apart, so a name landing maps no row of the model's anew
+        combine(source, duplicates, tagAliases, toNeutral),
+        volumes.values,
+        finished,
+        translation?.state ?: flowOf(DetailsPageShown()),
+    ) { page, v, f, t ->
+        page.withFinished(f).withTranslation(t).withVolumeViews(v)
+            .also { if (it is EntryDetailsScreenState.Loaded) translation?.show(it.toTranslate()) }
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), EntryDetailsScreenState.Loading)
@@ -93,6 +101,9 @@ internal fun ViewModel.detailsVolumeMoves(snackbarHostState: SnackbarHostState):
  */
 interface EntryDetailsBehavior {
     val state: StateFlow<EntryDetailsScreenState>
+
+    /** The page's translation, whose line and ask act on it; null where nothing translates it. */
+    val translation: DetailsPageTranslation? get() = null
 
     /** Read by [chapterId]'s row indicator alone, so a progress tick redraws the ring rather than the list. */
     fun downloadProgress(chapterId: Long): DownloadProgress

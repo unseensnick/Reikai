@@ -180,7 +180,7 @@ fun ExpandableEntryDescription(
                             tags.forEach {
                                 TagsChip(
                                     modifier = DefaultTagChipModifier,
-                                    text = it.label,
+                                    text = it.shown,
                                     onClick = {
                                         tagSelected = it
                                         showMenu = true
@@ -197,7 +197,7 @@ fun ExpandableEntryDescription(
                         items(items = tags) {
                             TagsChip(
                                 modifier = DefaultTagChipModifier,
-                                text = it.label,
+                                text = it.shown,
                                 onClick = {
                                     tagSelected = it
                                     showMenu = true

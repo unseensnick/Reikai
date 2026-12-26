@@ -373,6 +373,14 @@
         <item quantity="one">%d learned character is not on the character sheet</item>
         <item quantity="other">%d learned characters are not on the character sheet</item>
     </plurals>
+    <plurals name="translation_page_names">
+        <item quantity="one">%d chapter name</item>
+        <item quantity="other">%d chapter names</item>
+    </plurals>
+    <plurals name="translation_page_requests">
+        <item quantity="one">About %d request</item>
+        <item quantity="other">About %d requests</item>
+    </plurals>
     <plurals name="translation_ask_title">
         <item quantity="one">Translate %d chapter?</item>
         <item quantity="other">Translate %d chapters?</item>

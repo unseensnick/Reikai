@@ -259,6 +259,7 @@ class TranslationRunTest {
             SeriesTranslationSettings(FakeEntryTranslationSettings(), FakeEpochFiles(), PassThroughTransactions),
             translator,
             storage,
+            { null },
         )
         return TranslationRun(this, translator, storage, names)
     }

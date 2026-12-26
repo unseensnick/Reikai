@@ -1,5 +1,6 @@
 package reikai.presentation
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,7 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import eu.kanade.core.preference.asState
 import eu.kanade.tachiyomi.ui.library.LibraryItem
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
+import io.mockk.mockk
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,6 +27,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import reikai.domain.entry.EntryId
 import reikai.presentation.browse.catalogue.SavedSearchChip
+import reikai.presentation.details.DetailsContentHost
+import reikai.presentation.details.DetailsPageShown
+import reikai.presentation.details.DetailsTranslationLine
+import reikai.presentation.details.DetailsTranslationRow
+import reikai.presentation.details.translatedPage
 import reikai.presentation.library.LibraryBucket
 import reikai.presentation.library.LibraryItemsLayout
 import reikai.presentation.library.ManualOrderDrag
@@ -43,6 +50,12 @@ import reikai.presentation.reader.settings.ReaderSettingsSheet
 import reikai.presentation.reader.settings.TranslationOn
 import reikai.presentation.recents.RecentsToolbar
 import reikai.presentation.settings.appearance.IconTile
+import reikai.presentation.translate.TranslatePageDialog
+import reikai.translate.Billing
+import reikai.translate.Payees
+import reikai.translate.TranslationStatus
+import reikai.translate.TranslationStatus.Reason
+import reikai.translate.engine.TranslationResult.ErrorCode
 import reikai.util.LauncherIcon
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
@@ -226,6 +239,41 @@ class ScreenshotTest {
     fun `novel export dialog`() {
         val counted = NovelDetailsDialog.ExportEpub(onDevice = 3, total = 5, missing = emptyList(), translates = true)
         show { NovelExportDialog(counted, {}, { _, _, _, _ -> }, {}) }
+        capture()
+    }
+
+    @Test
+    fun `details page translated`() {
+        val shown = DetailsPageShown(
+            line = DetailsTranslationLine.Translated(setOf("Example AI")),
+            texts = mapOf("서윤의 이야기" to "The story of Seo-yun", "옛날 옛적에" to "Once upon a time"),
+            names = mapOf(1L to "Chapter 1: Seo-yun", 2L to "Chapter 2: Seo-yun"),
+        )
+        show { DetailsContentHost(translatedPage(shown, mockk(relaxed = true))).Content() }
+        capture()
+    }
+
+    @Test
+    fun `details translation lines`() {
+        val failed = TranslationStatus.Original(Reason.ENGINE_FAILED, ErrorCode.QUOTA_EXCEEDED)
+        show {
+            Column {
+                listOf(
+                    DetailsTranslationLine.Untranslated("ko"),
+                    DetailsTranslationLine.Waiting,
+                    DetailsTranslationLine.Translating(40, 286),
+                    DetailsTranslationLine.Partly,
+                    DetailsTranslationLine.Original,
+                    DetailsTranslationLine.Failed(failed),
+                ).forEach { DetailsTranslationRow(it, {}) }
+            }
+        }
+        capture()
+    }
+
+    @Test
+    fun `details translation ask`() {
+        show { TranslatePageDialog(Billing("Example AI", Payees("Example AI")), 1, 286, 6, { _, _ -> }, {}) }
         capture()
     }
 

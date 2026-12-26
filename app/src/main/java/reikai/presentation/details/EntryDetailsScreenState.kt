@@ -10,6 +10,7 @@ import reikai.presentation.components.UndatedChapterDate
 import reikai.presentation.selection.ChapterMarks
 import reikai.presentation.selection.ChapterSelectionOffers
 import reikai.presentation.selection.chapterSelectionOffers
+import reikai.translate.PageTexts
 import kotlin.time.Instant
 
 /**
@@ -58,6 +59,10 @@ sealed interface EntryDetailsScreenState {
         val downloadTargets: DownloadTargets,
         /** The list as shown, built with this state ([withVolumeViews]); empty until the adapter's inputs fill it. */
         val volumeViews: DetailsVolumeViews = DetailsVolumeViews(),
+        /** What of [details]' texts can be translated, each adapter's to say, as only it knows what the user wrote. */
+        val pageTexts: PageTexts? = null,
+        /** The page's translation, laid over it by [withTranslation]. */
+        val translation: DetailsPageShown = DetailsPageShown(),
     ) : EntryDetailsScreenState {
         val selectionMode: Boolean get() = selection.isNotEmpty()
         val isMerged: Boolean get() = mergeSources.size > 1
@@ -171,7 +176,12 @@ sealed interface EntryChapterListItem {
         /** Its name translated once the chapter is translated whole into the reading language, blank when its name
          *  was not; null while it is not. */
         val translatedName: String? = null,
-    ) : EntryChapterListItem, ChapterMarks
+        /** Its name translated by itself, with the list or before its chapter; it marks nothing as translated. */
+        val listName: String? = null,
+    ) : EntryChapterListItem, ChapterMarks {
+        /** The name its row shows: translated where one is kept, never what is searched, shared or saved. */
+        val shownName: String get() = listName ?: translatedName?.takeIf { it.isNotBlank() } ?: name
+    }
 
     @Immutable
     data class Missing(val id: String, val count: Int) : EntryChapterListItem

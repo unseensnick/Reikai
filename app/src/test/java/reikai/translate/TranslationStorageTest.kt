@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
@@ -85,7 +86,7 @@ class TranslationStorageTest {
     private val storage = TranslationStorage(MemoryTranslationCache(), files, NoPendingCarries)
 
     /** The carries [moves] wait for, in their order. */
-    private class Waiting(vararg moves: MovedChapter) : PendingCarries by NoPendingCarries {
+    internal class Waiting(vararg moves: MovedChapter) : PendingCarries by NoPendingCarries {
         private var rows = moves.mapIndexed { i, move -> PendingCarry(i + 1L, StoredType.MANGA, move) }
 
         override suspend fun all() = rows
@@ -119,10 +120,49 @@ class TranslationStorageTest {
         waiting.all() shouldBe emptyList()
     }
 
+    // A rename's carries bring what is kept of the series itself too, which no delete of its chapters is of
+    @ParameterizedTest(name = "moved {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a delete whose series' own texts could not be moved keeps the carries that still bring them`(moved: Boolean) =
+        runTest {
+            val waiting = Waiting(*RENAMED.toTypedArray())
+            val storage = TranslationStorage(MemoryTranslationCache(), Moving { moved }, waiting)
+
+            storage.forget(listOf(at("/a"), at("/b"))) {} shouldBe moved
+
+            waiting.all().map { it.moved } shouldBe RENAMED.takeUnless { moved }.orEmpty()
+        }
+
+    /** A folder that deletes everything and answers each move by [moves]. */
+    private class Moving(val moves: (List<Pair<String, String>>) -> Boolean) : TranslationFilesStub() {
+        override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+
+        override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
+
+        override suspend fun move(moves: List<Pair<TranslatedChapter, TranslatedChapter>>) =
+            moves(moves.map { (from, to) -> from.seriesUrl to to.seriesUrl })
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("carries")
+    fun `a delete moves what is kept of a renamed series itself where no other carry is left to`(
+        what: String,
+        moves: List<MovedChapter>,
+        movedNow: List<Pair<String, String>>,
+    ) = runTest {
+        val asked = mutableListOf<Pair<String, String>>()
+        val files = Moving { asked.addAll(it) }
+        val storage = TranslationStorage(MemoryTranslationCache(), files, Waiting(*moves.toTypedArray()))
+
+        storage.forget(listOf(at("/a"), at("/b"))) {} shouldBe true
+
+        asked shouldBe movedNow
+    }
+
     // A delete in the middle of a carry would miss the files still on their way, which then land after it
     @Test
     fun `a delete waits for a carry under way, so it deletes what the carry brought`() = runTest {
-        val move = MovedChapter(1, "/old", "/c", 1, "/s", "/c")
+        val move = MovedChapter(1, "/s", "/o", 1, "/s", "/c")
         val storage = TranslationStorage(MemoryTranslationCache(), files, Waiting(move))
         launch { val _ = storage.carry(StoredType.MANGA, listOf(move)) {} }
         runCurrent()
@@ -740,5 +780,32 @@ class TranslationStorageTest {
         val _ = storage.session().put(mapOf("a" to "A", "b" to "B"), chapter, storage.planStamp())
 
         recorded shouldBe 0
+    }
+
+    private fun at(url: String) = chapter.copy(chapterUrl = url)
+
+    private companion object {
+        private fun move(url: String, from: String = "/old", fromOwner: Long = 1) =
+            MovedChapter(fromOwner, from, url, 1, "/s", url)
+
+        @JvmStatic
+        fun carries() = listOf(
+            arrayOf("both of a rename's chapters", RENAMED, listOf("/old" to "/s")),
+            arrayOf("one of a rename's chapters", listOf(move("/a"), move("/c")), NONE),
+            arrayOf(
+                "a chapter renamed in its series",
+                listOf(move("/a").copy(fromSeries = "/s", fromUrl = "/z")),
+                NONE,
+            ),
+            arrayOf("a chapter of another series", listOf(move("/a", fromOwner = 2)), NONE),
+            arrayOf(
+                "two renames",
+                listOf(move("/a", from = "/older").copy(toSeries = "/old"), move("/a")),
+                listOf("/older" to "/old", "/old" to "/s"),
+            ),
+        )
+
+        private val RENAMED = listOf(move("/a"), move("/b"))
+        private val NONE = emptyList<Pair<String, String>>()
     }
 }

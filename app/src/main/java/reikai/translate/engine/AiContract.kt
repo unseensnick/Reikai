@@ -145,7 +145,7 @@ Also add "names" to the object: the proper names the strings contain (characters
         return spans
     }
 
-    private val thinking = Regex("<think>[\\s\\S]*?</think>")
+    internal val thinking = Regex("<think>[\\s\\S]*?</think>")
 
     /** A prompt's placeholders filled for a text from [from] into [to]; the text itself goes apart, so none. */
     fun filled(prompt: String, from: String, to: String): String = prompt
@@ -156,7 +156,13 @@ Also add "names" to the object: the proper names the strings contain (characters
     fun instruction(request: TranslationRequest): String = buildString {
         append(filled(request.prompt ?: TranslationPrompt.TRANSLATE_TEXT, request.from, request.to))
         val rewrite = sameLanguage(request.from, request.to)
-        append(if (rewrite) REWRITE_CONTRACT else CONTRACT)
+        append(
+            when {
+                request.byName -> NameContract.CONTRACT
+                rewrite -> REWRITE_CONTRACT
+                else -> CONTRACT
+            },
+        )
         if (request.texts.any(TagMarkup.tag::containsMatchIn)) append(TAGS)
         if (!rewrite) append(UNCHANGED)
         append(spellings(request.terms))
@@ -213,6 +219,7 @@ Also add "names" to the object: the proper names the strings contain (characters
         } else {
             "Translate each string from $from to $to:"
         }
+        if (request.byName) return lead + "\n" + NameContract.input(texts)
         return lead + "\n" +
             engineJson.encodeToString(texts.withIndex().associate { (i, text) -> idOf(i) to SpeechMarks.bare(text) })
     }
@@ -226,8 +233,12 @@ Also add "names" to the object: the proper names the strings contain (characters
      * where a [cut] one gives nothing to keep.
      */
     fun answerOf(texts: List<String>, request: TranslationRequest, cut: Boolean, text: () -> String): Answer = try {
-        contractAnswer(text(), texts, cut) { answer, source ->
-            SpeechMarks.onto(answer, source, request.from, request.to)
+        if (request.byName) {
+            NameContract.answerOf(text(), request.copy(texts = texts), cut)
+        } else {
+            contractAnswer(text(), texts, cut) { answer, source ->
+                SpeechMarks.onto(answer, source, request.from, request.to)
+            }
         }
     } catch (e: IllegalArgumentException) {
         throw if (cut) cutOff() else e
@@ -375,7 +386,7 @@ Also add "names" to the object: the proper names the strings contain (characters
     private val curlyEnd = Regex("""["”](?=\s*,?\s*(?:(?:\}\s*,\s*)?"names"\s*:|\}\s*\}\s*$))""")
 
     // The code fence around an answer
-    private val fence = Regex("""^\s*```\w*|```\s*$""")
+    internal val fence = Regex("""^\s*```\w*|```\s*$""")
 
     // How the object opens, up to its first id. Android refuses a bare brace in a regex
     private val opening = Regex("""\{\s*(?:"translations"\s*:\s*\{\s*)?""")
