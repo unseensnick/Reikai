@@ -78,6 +78,27 @@ class ReaderTranslationLineTest {
         compose.onNodeWithText("Shown untranslated").assertExists()
     }
 
+    /** Neither said untranslated nor offered Translate, as every page may turn out kept. */
+    @Test
+    fun `a chapter whose kept pages are still looked up says nothing yet`() {
+        compose.setContent {
+            ComposeTestHost {
+                ReaderTranslationLine(
+                    status = TranslationStatus.Original(TranslationStatus.Reason.CHECKING, partly = true),
+                    ownTranslation = null,
+                    targetLanguage = "en",
+                    onPickLanguage = {},
+                    onShowOriginal = {},
+                    onTranslate = {},
+                    onRetry = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Not finished yet").assertDoesNotExist()
+        compose.onNodeWithText("Translate").assertDoesNotExist()
+    }
+
     // The language translated into is not at fault, so the line offers no change of it
     @Test
     fun `a manga in a language its page reader cannot read blames the reader, not the engine`() {

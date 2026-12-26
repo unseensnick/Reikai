@@ -26,6 +26,51 @@ class TranslationSegmentsTest {
         return body.html()
     }
 
+    // Never sent, so its marks are changed where it is shown, and only among lines that read translated
+    @ParameterizedTest(name = "{0} into {2}: {3}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "<p>「行く」</p><p>「……」</p> | “Go” | en | <p>“Go”</p><p>“……”</p>",
+            "<p>「行く」</p><p>　<i>『！？』</i> </p> | “Go” | en | <p>“Go”</p><p>　<i>“！？”</i> </p>",
+            "<p>「行く」</p><p>「……<br>……」</p> | “Go” | en | <p>“Go”</p><p>“……<br>……”</p>",
+            "<p>「行く」</p><p>……</p><p>***</p> | “Go” | en | <p>“Go”</p><p>……</p><p>***</p>",
+            // Only its own marks change, and one holding nothing else stays
+            "<p>「行く」</p><p>「『……』」</p><p>「『』」</p> | “Go” | en | <p>“Go”</p><p>“『……』”</p><p>「『』」</p>",
+            // Its marks round a footnote or a tag's edge are in no one text
+            "<p>「行く」</p><p>「……<i>！</i>」</p> | “Go” | en | <p>“Go”</p><p>「……<i>！</i>」</p>",
+            "<p>「行く」</p><p>「……」</p> | 「行こう」 | ja | <p>「行こう」</p><p>「……」</p>",
+            // Most of it still the original, and nothing of it translated
+            "<p>「行く」</p><p>もう帰る時間だよ</p><p>「……」</p> | “Go” | en | <p>“Go”</p><p>もう帰る時間だよ</p><p>「……」</p>",
+            "<p>「行く」</p><p>「……」</p> | 「行く」 | en | <p>「行く」</p><p>「……」</p>",
+        ],
+    )
+    fun `speech with no word in it takes the reading language's marks in a chapter mostly translated`(
+        chapter: String,
+        answer: String,
+        to: String,
+        shown: String,
+    ) {
+        val rebuilt = TranslationSegments.ofHtml(chapter, Locale.JAPANESE).rebuild(mapOf("「行く」" to answer), to)
+
+        unmarked(rebuilt.html) shouldBe shown
+    }
+
+    @ParameterizedTest(name = "answered {0}: {1}")
+    @CsvSource(
+        "行く=Go, true",
+        "行く=行く, false",
+        "「っ！」=「！」, false",
+        "「っ！」=“Gah!”, true",
+        "other=Other, false",
+    )
+    fun `a chapter has a translation only where a line reads in other words`(answer: String, has: Boolean) {
+        val (line, words) = answer.split('=')
+
+        TranslationSegments.ofHtml("<p>行く</p><p>「っ！」</p><p>帰る</p>", Locale.JAPANESE)
+            .rebuild(mapOf(line to words), "en").hasTranslation shouldBe has
+    }
+
     @Test
     fun `each paragraph is one segment, put back in its place`() {
         html("<p>가</p><p>나</p>", "가" to "A", "나" to "B") shouldBe "<p>A</p><p>B</p>"

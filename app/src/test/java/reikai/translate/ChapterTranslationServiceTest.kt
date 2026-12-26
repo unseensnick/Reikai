@@ -1406,6 +1406,18 @@ class ChapterTranslationServiceTest {
             TranslationStatus.Original(Reason.ENGINE_FAILED, TranslationResult.ErrorCode.NETWORK_ERROR)
     }
 
+    // Its name was answered, as one kept from its list is, but no line of it reads translated
+    @Test
+    fun `a chapter with only its name and a line of sound marks answered is not called partly translated`() = runTest {
+        sourceLanguage = "ja"
+        engine.blanks = setOf("行く")
+
+        val shown = translate(html("<p>行く</p><p>「……っ！」</p>"))
+
+        shown.title shouldBe "EN Chapter"
+        shown.status shouldBe TranslationStatus.Original(Reason.INCOMPLETE)
+    }
+
     // A failed entry is tried again into the language read now, which an export pinned to another does not finish
     @ParameterizedTest(name = "into {0}: told {1}")
     @CsvSource("en, 1", "es, 0")
