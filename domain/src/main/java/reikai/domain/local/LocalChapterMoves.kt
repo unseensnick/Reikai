@@ -56,6 +56,9 @@ interface PendingCarries {
     suspend fun all(): List<PendingCarry>
 
     suspend fun drop(carries: List<PendingCarry>)
+
+    /** The row id of the chapter of [type] now at [url] of series row [owner], null where none is. */
+    suspend fun chapterAt(type: StoredType, owner: Long, url: String): Long?
 }
 
 /** Where what is kept for one chapter is now: [at] these addresses, with [carries] still to bring it from there. */

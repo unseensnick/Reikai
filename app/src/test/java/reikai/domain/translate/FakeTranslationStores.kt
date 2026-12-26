@@ -354,4 +354,6 @@ object NoPendingCarries : PendingCarries {
     override suspend fun all() = emptyList<PendingCarry>()
 
     override suspend fun drop(carries: List<PendingCarry>) = Unit
+
+    override suspend fun chapterAt(type: StoredType, owner: Long, url: String): Long? = null
 }

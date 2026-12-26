@@ -175,12 +175,12 @@ class TranslationStorage(
         owed.keys.removeAll { (key, _) -> chapters.any { it.key == key } }
         val carries = pending.all()
         val own = chapters.mapNotNull { it.address()?.let(carries::keptBy) }
-        pending.drop(own.flatMap { it.carries }.distinct())
         val kept = withOwnFiles(chapters, carries) + own.flatMap { it.at }.map { (type, series, url) ->
             TranslatedSeries.local(type, 0L, series).chapter(0L, "", url)
         }
         cache.forget(files.storedKeys(kept), chapters.map { it.cached })
-        files.delete(kept)
+        // Only once they are gone, or a delete tried again would not know where the rest still is
+        files.delete(kept).also { if (it) pending.drop(own.flatMap { it.carries }.distinct()) }
     }
 
     // Those of [chapters] whose address keeps what is theirs, not what a pending carry is still to take away from there
@@ -197,7 +197,21 @@ class TranslationStorage(
     private fun TranslatedChapter.address() = ChapterAddress(series.storedType, seriesUrl, chapterUrl)
         .takeIf { owner == TranslatedSeries.local(it.type, series.rawId, seriesUrl) }
 
-    private suspend fun isBeingLeft(chapter: TranslatedChapter) = withOwnFiles(listOf(chapter)).isEmpty()
+    // Whether [chapter] took an address whose files are still another's. The one leaving may write there until its carry,
+    // as a run of it planned before the move does: any other's row is there now, or where a later carry from there leads
+    // (the one leaving may have no row left, folded onto one its new series held)
+    private suspend fun isBeingLeft(chapter: TranslatedChapter): Boolean {
+        val all = pending.all()
+        if (withOwnFiles(listOf(chapter), all).isNotEmpty()) return false
+        val address = chapter.address() ?: return false
+        val leaving = all.filter { it.from == address }
+        if (leaving.first().moved.fromOwner != chapter.series.rawId) return true
+        val later = leaving.drop(1).map { first ->
+            all.fold(first) { at, row -> if (row.id > at.id && row.from == at.to) row else at }.moved
+        }
+        return (later.map { it.toOwner to it.toUrl } + (chapter.series.rawId to chapter.chapterUrl))
+            .any { (owner, url) -> pending.chapterAt(address.type, owner, url) == chapter.chapterId }
+    }
 
     // Merges [entries] and what is [owed] into [chapter]'s units file; false when they did not land there
     private suspend fun file(chapter: TranslatedChapter, to: String, entries: Map<String, String>): Boolean {
@@ -231,17 +245,20 @@ class TranslationStorage(
     /**
      * Carries a local move's [moved] chapters' files to where their rows went, under the lock a forget takes, so the two
      * never meet half made. A run of a chapter carried, planned at its old address, keeps nothing
-     * more there and is told by [stop], so it plans again where the chapter landed.
+     * more there and is told by [stop], so it plans again where the chapter landed. One no longer pending is left out: a
+     * delete or a clear dropped it since the replay read it, and what is at its old address now is another chapter's.
      */
     suspend fun carry(
         type: StoredType,
         moved: List<MovedChapter>,
         stop: (reaches: (TranslatedChapter) -> Boolean) -> Unit,
     ): Boolean = writing.withLock {
-        val left = moved.mapTo(HashSet()) { move -> move.from(type).let { it.owner to it.chapterUrl } }
+        val waiting = pending.all().filter { it.type == type }.mapTo(HashSet()) { it.moved }
+        val still = moved.filter { it in waiting }
+        val left = still.mapTo(HashSet()) { move -> move.from(type).let { it.owner to it.chapterUrl } }
         end(left.toList())
         stop { (it.owner to it.chapterUrl) in left }
-        files.move(moved.map { it.from(type) to it.to(type) })
+        files.move(still.map { it.from(type) to it.to(type) })
     }
 
     private suspend fun forgetting(
@@ -653,11 +670,14 @@ class TranslationStorage(
             id: String?,
             write: suspend (isCurrent: () -> Boolean) -> PageWrite,
         ): PageWrite = writing.withLock {
-            if (isBeingLeft(chapter)) return@withLock PageWrite.NOT_STORED
-            write {
+            val current = {
                 isCurrent(chapter, stamp) &&
                     plannedPages[chapter.key to to]?.second.let { it == null || it == decision }
-            }.let {
+            }
+            // Ended first, or a run its chapter's carry stopped would fail as a storage that takes nothing
+            if (!current()) return@withLock PageWrite.SUPERSEDED
+            if (isBeingLeft(chapter)) return@withLock PageWrite.NOT_STORED
+            write(current).let {
                 // Not noted as kept since, a chapter given Translate again would not count it
                 val counts = it != PageWrite.KEPT || written { keepRenewed(chapter, listOfNotNull(id)) }
                 if (counts) it else PageWrite.NOT_STORED

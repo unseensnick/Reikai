@@ -15,6 +15,8 @@ import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
+import reikai.domain.local.PendingCarries
+import reikai.domain.local.PendingCarry
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.RenewedChapter
@@ -82,10 +84,46 @@ class TranslationStorageTest {
 
     private val storage = TranslationStorage(MemoryTranslationCache(), files, NoPendingCarries)
 
+    /** The carries [moves] wait for, in their order. */
+    private class Waiting(vararg moves: MovedChapter) : PendingCarries by NoPendingCarries {
+        private var rows = moves.mapIndexed { i, move -> PendingCarry(i + 1L, StoredType.MANGA, move) }
+
+        override suspend fun all() = rows
+
+        override suspend fun drop(carries: List<PendingCarry>) {
+            rows = rows - carries.toSet()
+        }
+    }
+
+    // Until its files are gone the carry still says where they are, which the next try deletes them by
+    @Test
+    fun `a delete that failed is made again where the chapter's files still are`() = runTest {
+        val deleted = mutableListOf<Set<String>>()
+        val refusing = object : TranslationFilesStub() {
+            override suspend fun read(chapter: TranslatedChapter, to: String) = emptyMap<String, String>()
+
+            override suspend fun write(chapter: TranslatedChapter, to: String, entries: Map<String, String>) = true
+
+            override suspend fun delete(chapters: List<TranslatedChapter>): Boolean {
+                deleted += chapters.mapTo(HashSet()) { it.seriesUrl }
+                return deleted.size > 1
+            }
+        }
+        val moved = TranslatedSeries.manga(1, 0L, "/new").chapter(10, "C", "/c")
+        val waiting = Waiting(MovedChapter(1, "/old", "/c", 1, "/new", "/c"))
+        val storage = TranslationStorage(MemoryTranslationCache(), refusing, waiting)
+
+        repeat(2) { val _ = storage.forget(listOf(moved)) {} }
+
+        deleted shouldBe listOf(setOf("/old", "/new"), setOf("/old", "/new"))
+        waiting.all() shouldBe emptyList()
+    }
+
     // A delete in the middle of a carry would miss the files still on their way, which then land after it
     @Test
     fun `a delete waits for a carry under way, so it deletes what the carry brought`() = runTest {
         val move = MovedChapter(1, "/old", "/c", 1, "/s", "/c")
+        val storage = TranslationStorage(MemoryTranslationCache(), files, Waiting(move))
         launch { val _ = storage.carry(StoredType.MANGA, listOf(move)) {} }
         runCurrent()
         launch { val _ = storage.forget(listOf(chapter)) {} }
@@ -328,10 +366,12 @@ class TranslationStorageTest {
     fun `a run planned before its chapter was carried away keeps nothing there and is stopped`() = runTest {
         moving.complete(Unit)
         val local = TranslatedSeries.local(StoredType.MANGA, 1, "/old").chapter(10, "C", "/c")
+        val move = MovedChapter(1, "/old", "/c", 2, "/new", "/c")
+        val storage = TranslationStorage(MemoryTranslationCache(), files, Waiting(move))
         val stamp = storage.planStamp()
         var stopped = false
 
-        val _ = storage.carry(StoredType.MANGA, listOf(MovedChapter(1, "/old", "/c", 2, "/new", "/c"))) { reaches ->
+        val _ = storage.carry(StoredType.MANGA, listOf(move)) { reaches ->
             stopped = reaches(local)
         }
 
@@ -487,9 +527,10 @@ class TranslationStorageTest {
             moving.complete(Unit)
             val local = TranslatedSeries.local(StoredType.MANGA, 1, "/old").chapter(10, "C", "/c")
             val cache = MemoryTranslationCache()
-            val storage = TranslationStorage(cache, files, NoPendingCarries)
+            val move = MovedChapter(1, "/old", "/c", 2, "/new", "/c")
+            val storage = TranslationStorage(cache, files, Waiting(move))
             val stamp = storage.planStamp()
-            val _ = storage.carry(StoredType.MANGA, listOf(MovedChapter(1, "/old", "/c", 2, "/new", "/c"))) {}
+            val _ = storage.carry(StoredType.MANGA, listOf(move)) {}
             if (case == "carried away and deleted") {
                 val _ = storage.forget(listOf(local)) {}
             }

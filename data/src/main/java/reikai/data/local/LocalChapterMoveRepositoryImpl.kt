@@ -276,8 +276,8 @@ class LocalChapterMoveRepositoryImpl(
             keepKeyedAs(type, move, keyedEpoch)
             return
         }
-        val arriving = chapterIdAt(type, fromOwner, fromUrl)
-        if (arriving != null && chapterIdAt(type, toOwner, toUrl) != null) {
+        val arriving = database.localChapterId(type, fromOwner, fromUrl)
+        if (arriving != null && database.localChapterId(type, toOwner, toUrl) != null) {
             // Both series hold a row here, so the arriving one becomes a kept state that the settle folds on.
             tombstones.capturing(type, fromOwner, listOf(arriving), emptyList()) { deleteChapter(type, arriving) }
         }
@@ -298,7 +298,7 @@ class LocalChapterMoveRepositoryImpl(
         queries.moveTranslationFix(toOwner, toUrl, type.toDbValue(), fromOwner, fromUrl)
         queries.moveTranslationRenewal(toOwner, toUrl, type.toDbValue(), fromOwner, fromUrl).await()
         keepKeyedAs(type, move, keyedEpoch)
-        val landed = chapterIdAt(type, toOwner, toUrl)
+        val landed = database.localChapterId(type, toOwner, toUrl)
         if (arriving != null && landed != null) {
             queries.moveSegmentTags(toOwner, landed, type.toDbValue(), fromOwner, arriving)
         }
@@ -329,11 +329,6 @@ class LocalChapterMoveRepositoryImpl(
             ?: EntryTranslationSettingsRepository.RETIRED
     }
 
-    private suspend fun chapterIdAt(type: StoredType, owner: Long, url: String): Long? = when (type) {
-        StoredType.NOVELS -> queries.novelChapterIdAt(owner, url)
-        StoredType.MANGA -> queries.mangaChapterIdAt(owner, url)
-    }.awaitAsOneOrNull()
-
     private suspend fun deleteChapter(type: StoredType, id: Long) {
         when (type) {
             StoredType.NOVELS -> queries.deleteNovelChapter(id)
@@ -346,4 +341,10 @@ class LocalChapterMoveRepositoryImpl(
 internal suspend fun Database.localSeriesId(type: StoredType, address: String): Long? = when (type) {
     StoredType.NOVELS -> local_moveQueries.localNovelId(address)
     StoredType.MANGA -> local_moveQueries.localMangaId(address)
+}.awaitAsOneOrNull()
+
+/** The id of the chapter at [url] of local series row [owner], or null where none is. */
+internal suspend fun Database.localChapterId(type: StoredType, owner: Long, url: String): Long? = when (type) {
+    StoredType.NOVELS -> local_moveQueries.novelChapterIdAt(owner, url)
+    StoredType.MANGA -> local_moveQueries.mangaChapterIdAt(owner, url)
 }.awaitAsOneOrNull()

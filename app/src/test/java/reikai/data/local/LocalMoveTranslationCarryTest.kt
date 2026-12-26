@@ -331,6 +331,31 @@ class LocalMoveTranslationCarryTest {
         pending.allKept() shouldBe "2=1 3=2"
     }
 
+    // Chapter 5 took 1's address and left it again, all before 1 was carried away
+    @Test
+    fun `a run of a chapter that only passed through an address writes nothing over the first one's files`() = runTest {
+        val pending = Pending(1, 5).also { it.start() }
+        pending.move("1>3 5>1 1>7")
+        val passed = TranslatedSeries.manga(2, 0L, "B").chapter(15L, "C", "B/c1")
+
+        val _ = storage.session().writePage(passed, TO, 0, "new", storage.planStamp(), "d", PAGE)
+        pending.replay()
+
+        pending.allKept() shouldBe "3=1 7=5"
+    }
+
+    // A storage failure would pause the queue over a run that was only stopped
+    @Test
+    fun `a run stopped by a delete at an address still being left is superseded, not a storage failure`() = runTest {
+        val pending = Pending(1, 5).also { it.start() }
+        pending.move("1>3 5>1")
+        val took = TranslatedSeries.manga(2, 0L, "B").chapter(15L, "C", "B/c1")
+        val stamp = storage.planStamp()
+        val _ = storage.forget(listOf(took)) {}
+
+        storage.session().writePage(took, TO, 0, "new", stamp, "d", PAGE) shouldBe PageWrite.SUPERSEDED
+    }
+
     // A chapter's files are found by its series' address, so a new series there meets them whatever its row
     @ParameterizedTest(name = "{0}")
     @CsvSource("page kept", "units filed", "deleted")
@@ -385,6 +410,90 @@ class LocalMoveTranslationCarryTest {
 
         pending.allKept() shouldBe "2=1"
         database.local_moveQueries.pendingCarries().awaitAsList().map { it.to_url } shouldBe listOf("A/c2", "A/c3")
+    }
+
+    /** A repository whose every carry goes through [step], around the storage's own. */
+    private fun carryingThrough(step: suspend (List<MovedChapter>, suspend () -> Boolean) -> Boolean) =
+        TranslationMoveCarry(storage, translationSettings, mockk(relaxed = true), mockk(relaxed = true)).let { carry ->
+            LocalChapterMoveRepositoryImpl(database, ChapterTombstoneRepositoryImpl(database)) { kind, moved ->
+                step(moved) { carry.carry(kind, moved) }
+            }
+        }
+
+    // One waiting on the storage lock through the carry takes it before the replay drops the rows
+    @Test
+    fun `a page the moved chapter's run writes right after its carry is superseded, not a storage failure`() = runTest {
+        Type.MANGA.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+        val before = chapterAt(StoredType.MANGA, 2, "B", "B/c1")
+        val stamp = storage.planStamp()
+        var write: PageWrite? = null
+        val moves = carryingThrough { _, carry ->
+            carry().also { write = storage.session().writePage(before, TO, 0, PAGE_KEY, stamp, "d", PAGE) }
+        }
+
+        moves.rename(StoredType.MANGA, TO_BEE, ::toBee)
+
+        write shouldBe PageWrite.SUPERSEDED
+    }
+
+    // Between the rows' commit and the carry, the run still writes where its own files are
+    @ParameterizedTest(name = "{0}, {1}, its new series holding the chapter already: {2}")
+    @CsvSource("MANGA, RENAMED, false", "NOVEL, RENAMED, false", "MANGA, REGROUPED, true", "NOVEL, REGROUPED, true")
+    fun `what the moved chapter's run writes just before its carry goes with it`(
+        type: Type,
+        verb: Verb,
+        held: Boolean,
+    ) = runTest {
+        val row = type.unreadChapter(30, 1, "B/c1").takeIf { held }
+        (type.seed + listOfNotNull(row)).forEach { val _ = driver.execute(null, it, 0).await() }
+        val before = chapterAt(type.storedType, 2, "B", "B/c1")
+        val stamp = storage.planStamp()
+        val session = storage.session()
+        val moves = carryingThrough { _, carry ->
+            session.writePage(before, TO, 0, PAGE_KEY, stamp, "d", PAGE) shouldBe PageWrite.KEPT
+            session.writeRecord(before, TO, 0, PAGE_KEY, stamp, "d", PAGE) shouldBe PageWrite.KEPT
+            session.write(before, TO, mapOf("unit" to "Unit"), stamp)
+            session.finish(before, TO, "Name", stamp) shouldBe true
+            carry()
+        }
+
+        verb.run(moves, type.storedType)
+
+        val after = verb.landed(type.storedType)
+        folder.readPage(after, TO, 0, PAGE_KEY).keptBytes()?.toList() shouldBe PAGE.toList()
+        folder.readRecord(after, TO, 0, PAGE_KEY).keptBytes()?.toList() shouldBe PAGE.toList()
+        folder.read(after, TO) shouldBe mapOf("unit" to "Unit")
+        folder.finished(listOf(after), TO) shouldBe mapOf(10L to "Name")
+    }
+
+    // The replay read its rows before the delete or the clear dropped them
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("delete", "clear")
+    fun `a replay under way leaves what is translated after a delete or clear`(verb: String) = runTest {
+        val type = StoredType.MANGA
+        Type.MANGA.seed.forEach { val _ = driver.execute(null, it, 0).await() }
+        val _ = driver.execute(null, Type.MANGA.unreadChapter(30, 1, "A/c1"), 0).await()
+        folder.write(chapterAt(type, 2, "B", "B/c1"), TO, mapOf("old" to "Old"))
+        val moved = chapterAt(type, 2, "Bee", "Bee/c1")
+        // Another series that took the folder's name since
+        val taker = chapterAt(type, 9, "B", "B/c1")
+        var cutOff = true
+        val moves = carryingThrough { rows, carry ->
+            (!cutOff && carry()).also {
+                if (!cutOff && rows.any { it.fromSeries == "A" }) {
+                    val _ = if (verb == "clear") storage.clear() else storage.forget(listOf(moved)) {}
+                    storage.session().write(taker, TO, mapOf("new" to "Paid"), storage.planStamp())
+                }
+            }
+        }
+        moves.rename(type, SeriesRename(1, "A", "A", emptyMap())) { if (it == "A/c1") "A/c2" else it }
+        moves.rename(type, TO_BEE, ::toBee)
+        cutOff = false
+
+        moves.replayCarries()
+
+        folder.read(taker, TO) shouldBe mapOf("new" to "Paid")
+        folder.read(moved, TO) shouldBe emptyMap()
     }
 
     // A row stored for the chapter names it by its series' row and its own, so the move renames it with the chapter

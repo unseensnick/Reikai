@@ -163,7 +163,7 @@ Work list, one group a commit, in this order:
 
   | Asked by | Answer used |
   |---|---|
-  | Filing (units, pages, records, finished marks) | an address still being left takes nothing |
+  | Filing (units, pages, records, finished marks) | an address still being left takes nothing but what the chapter leaving it writes before its carry, told from another by the rows: any other has its own row there now, or where a later carry from there leads |
   | Delete translation | the files where the chapter's own are, and the rows bringing them |
   | Reading finished marks | none at an address still being left |
   | A clear | everything is gone, so every row goes with it |
@@ -182,7 +182,18 @@ Work list, one group a commit, in this order:
   4. The refused write, set aside and any letter case included, merged once more, and owed until filed. Check: `TranslationFolderListedFileTest`, `TranslationFolderSafTest`, `TranslationStorageTest`.
   5. One mutation round, then the full gate, then translation.md.
 
-  Steps done on the JVM, not run on a phone. Left: a file missed by a listing at Delete translation stays on disk, which loses nothing; a carry that never holds fails the pages of a chapter at an address it leaves as not stored; what is owed goes with the process, so a manga chapter whose units were refused to the end of it has them only in the cache.
+  A carry under way leaves out rows a delete or a clear dropped since the replay read them, and a delete drops its rows only once the files are gone. A kill between the two is harmless: the replay finds nothing at the old address.
+
+  Steps done on the JVM, not run on a phone.
+
+  Left:
+
+  - A file missed by a listing at Delete translation stays on disk, which loses nothing.
+  - A carry that never holds fails the pages of a chapter at an address it leaves as not stored, and that chapter stays unfinished.
+  - What is owed goes with the process, so a manga chapter whose units were refused to the end of it has them only in the cache.
+  - What is owed is kept by the chapter's row id, which can be used again: another chapter given it gains only stray entries in its file.
+  - What is owed has no size limit while every write is refused.
+  - Delete translation and Clear translations wait for the replay after them.
 
   - [ ] **The series' logo is lettered with a made-up reading.** Page 1's drawn title (환생천마) got "Tan Saeng Jeon Pa Escape Heaven Demon" beside it. Low: the logo itself is left alone. Ground it with the logo-heavy page check.
   - [x] **A Korean page with a pattern read as text still never finishes.** The page stayed "Part of this chapter wasn't translated" with a Retry that could do nothing, and so did a Japanese or Chinese page with Check page readings off, or with the pattern in a bubble. The owner ruled that such a page is done, its spot left as drawn and named in the reader's menu alone (question 11 below, with its table). Nothing of it is checked on a phone yet.
