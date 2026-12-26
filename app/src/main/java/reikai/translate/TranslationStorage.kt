@@ -8,8 +8,11 @@ import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
+import reikai.domain.local.ChapterAddress
 import reikai.domain.local.MovedChapter
 import reikai.domain.local.PendingCarries
+import reikai.domain.local.PendingCarry
+import reikai.domain.local.keptBy
 import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.RenewedChapter
 import reikai.domain.translate.TranslationCacheRepository
@@ -58,6 +61,10 @@ class TranslationStorage(
     // app started is older than any
     private val spentAt = ConcurrentHashMap<String, Long>()
 
+    // What a chapter's units file refused, by chapter and language: it goes in with the next write there, as the cache
+    // may let it go, and the chapter is not finished until it does
+    private val owed = ConcurrentHashMap<Pair<ChapterKey, String>, Map<String, String>>()
+
     fun session() = current
 
     /**
@@ -104,6 +111,9 @@ class TranslationStorage(
         taps.allOver()
         cache.clear()
         val whole = files.clearAll()
+        owed.clear()
+        // Nothing is left to carry, and an address they leave would take nothing until they were
+        if (whole) pending.drop(pending.all())
         generation += 1
         current = Session(generation)
         whole
@@ -146,7 +156,8 @@ class TranslationStorage(
      * nothing more, [stop] is told under the same lock, then the cache rows their units files list or were stored for
      * go, and their files with them (units, pages, read records, finished marks). False when a file stays. Before all
      * that, under the same lock, [retire] is handed every one of [chapters], since a run stopped before it kept a file
-     * may have left old answers in the cache alone.
+     * may have left old answers in the cache alone. Their files are where [keptBy] tells, and the carries still to bring
+     * them go too, or a later replay would bring the deleted translation back.
      */
     suspend fun forget(
         chapters: List<TranslatedChapter>,
@@ -161,11 +172,54 @@ class TranslationStorage(
         stop,
     ) {
         endRenewals(chapters)
-        val carried = chapters.groupBy {
-            it.owner
-        }.flatMap { (owner, own) -> dropCarries(owner, own.map { it.chapterUrl }) }
-        cache.forget(files.storedKeys(chapters + carried), chapters.map { it.cached })
-        files.delete(chapters + carried)
+        owed.keys.removeAll { (key, _) -> chapters.any { it.key == key } }
+        val carries = pending.all()
+        val own = chapters.mapNotNull { it.address()?.let(carries::keptBy) }
+        val kept = withOwnFiles(chapters, carries) + own.flatMap { it.at }.map { (type, series, url) ->
+            TranslatedSeries.local(type, 0L, series).chapter(0L, "", url)
+        }
+        cache.forget(files.storedKeys(kept), chapters.map { it.cached })
+        // Only once they are gone, or a delete tried again would not know where the rest still is
+        files.delete(kept).also { if (it) pending.drop(own.flatMap { it.carries }.distinct()) }
+    }
+
+    // Those of [chapters] whose address keeps what is theirs, not what a pending carry is still to take away from there
+    // for another ([keptBy]). Until then nothing is filed at the rest, read as finished there or deleted from there
+    private suspend fun withOwnFiles(
+        chapters: List<TranslatedChapter>,
+        carries: List<PendingCarry>? = null,
+    ): List<TranslatedChapter> {
+        val all = carries ?: pending.all()
+        return chapters.filter { chapter -> chapter.address()?.let { it in all.keptBy(it).at } ?: true }
+    }
+
+    // Null for a chapter of no local series, which no move reaches
+    private fun TranslatedChapter.address() = ChapterAddress(series.storedType, seriesUrl, chapterUrl)
+        .takeIf { owner == TranslatedSeries.local(it.type, series.rawId, seriesUrl) }
+
+    // Whether [chapter] took an address whose files are still another's. The one leaving may write there until its carry,
+    // as a run of it planned before the move does: any other's row is there now, or where a later carry from there leads
+    // (the one leaving may have no row left, folded onto one its new series held)
+    private suspend fun isBeingLeft(chapter: TranslatedChapter): Boolean {
+        val all = pending.all()
+        if (withOwnFiles(listOf(chapter), all).isNotEmpty()) return false
+        val address = chapter.address() ?: return false
+        val leaving = all.filter { it.from == address }
+        if (leaving.first().moved.fromOwner != chapter.series.rawId) return true
+        val later = leaving.drop(1).map { first ->
+            all.fold(first) { at, row -> if (row.id > at.id && row.from == at.to) row else at }.moved
+        }
+        return (later.map { it.toOwner to it.toUrl } + (chapter.series.rawId to chapter.chapterUrl))
+            .any { (owner, url) -> pending.chapterAt(address.type, owner, url) == chapter.chapterId }
+    }
+
+    // Merges [entries] and what is [owed] into [chapter]'s units file; false when they did not land there
+    private suspend fun file(chapter: TranslatedChapter, to: String, entries: Map<String, String>): Boolean {
+        val place = chapter.key to to
+        val all = owed[place].orEmpty() + entries
+        val filed = all.isEmpty() || (!isBeingLeft(chapter) && files.write(chapter, to, all))
+        if (filed) owed -= place else owed[place] = all
+        return filed
     }
 
     // When [chapter] was given Translate again in [to], read from the database each time, so none read before a mark is
@@ -188,27 +242,23 @@ class TranslationStorage(
     private suspend fun written(write: suspend () -> Unit): Boolean = runCatchingCancellable { write() }
         .onFailure { e -> logcat(LogPriority.WARN, e) { "Translations could not be stored" } }.isSuccess
 
-    // The chapters local moves were still to carry into [owner]'s chapters at [urls], whose files are deleted with theirs,
-    // or a later replay would bring the deleted translation back
-    private suspend fun dropCarries(owner: TranslatedSeries, urls: List<String>): List<TranslatedChapter> =
-        pending.dropLeadingTo(owner.series.storedType, owner.series.rawId, urls).map {
-            it.from(owner.series.storedType)
-        }
-
     /**
      * Carries a local move's [moved] chapters' files to where their rows went, under the lock a forget takes, so the two
      * never meet half made. A run of a chapter carried, planned at its old address, keeps nothing
-     * more there and is told by [stop], so it plans again where the chapter landed.
+     * more there and is told by [stop], so it plans again where the chapter landed. One no longer pending is left out: a
+     * delete or a clear dropped it since the replay read it, and what is at its old address now is another chapter's.
      */
     suspend fun carry(
         type: StoredType,
         moved: List<MovedChapter>,
         stop: (reaches: (TranslatedChapter) -> Boolean) -> Unit,
     ): Boolean = writing.withLock {
-        val left = moved.mapTo(HashSet()) { move -> move.from(type).let { it.owner to it.chapterUrl } }
+        val waiting = pending.all().filter { it.type == type }.mapTo(HashSet()) { it.moved }
+        val still = moved.filter { it in waiting }
+        val left = still.mapTo(HashSet()) { move -> move.from(type).let { it.owner to it.chapterUrl } }
         end(left.toList())
         stop { (it.owner to it.chapterUrl) in left }
-        files.move(moved.map { it.from(type) to it.to(type) })
+        files.move(still.map { it.from(type) to it.to(type) })
     }
 
     private suspend fun forgetting(
@@ -224,7 +274,8 @@ class TranslationStorage(
     }
 
     /** Of [chapters], those translated whole into [to], each with its name translated, blank for none. */
-    suspend fun finished(chapters: List<TranslatedChapter>, to: String) = files.finished(chapters, to)
+    suspend fun finished(chapters: List<TranslatedChapter>, to: String) =
+        files.finished(withOwnFiles(chapters), to)
 
     /**
      * Those of [chapters] a Translate into [to] still has work on: not recorded translated whole, or given Translate again
@@ -459,7 +510,7 @@ class TranslationStorage(
                     // Noted as owed to the file before the write and filed once it holds them, so a mark ends only once every
                     // write since landed ([endRenewal]), a failed one and one a kill cut short included
                     val _ = written { keepRenewed(chapter, entries.keys.map { WRITING + it }, to) }
-                    if (files.write(chapter, to, entries)) {
+                    if (file(chapter, to, entries)) {
                         val _ = written { keepRenewed(chapter, entries.keys.map { FILED + it }, to) }
                     }
                 }
@@ -468,12 +519,12 @@ class TranslationStorage(
         /**
          * True when the record changed or a Translate again mark in [to] ended, either being news to a reader showing the
          * chapter short; false when its run is no longer [isCurrent], so Delete translation or Translate again during the
-         * name's request is not undone by the run they stopped.
+         * name's request is not undone by the run they stopped, and while its units file still refuses what it is [owed].
          */
         suspend fun finish(chapter: TranslatedChapter, to: String, name: String?, stamp: Long): Boolean =
             writing.withLock {
-                if (!isCurrent(chapter, stamp)) return@withLock false
-                val changed = files.finish(chapter, to, name)
+                if (!isCurrent(chapter, stamp) || !file(chapter, to, emptyMap())) return@withLock false
+                val changed = !isBeingLeft(chapter) && files.finish(chapter, to, name)
                 endRenewal(chapter, to) || changed
             }
 
@@ -502,7 +553,7 @@ class TranslationStorage(
             val (notes, owed) = given.filter { it !in filed }.partition(KeptNote::isNote)
             if (owed.isNotEmpty()) {
                 val rows = cache.get(owed)
-                if (rows.size < owed.size || !files.write(chapter, to, rows)) return false
+                if (rows.size < owed.size || !file(chapter, to, rows)) return false
                 keepRenewed(chapter, rows.keys.map { FILED + it }, to)
             }
             // No cache holds a note, so the chapter's next run writes one its file refused. Until then an old note there would
@@ -619,10 +670,14 @@ class TranslationStorage(
             id: String?,
             write: suspend (isCurrent: () -> Boolean) -> PageWrite,
         ): PageWrite = writing.withLock {
-            write {
+            val current = {
                 isCurrent(chapter, stamp) &&
                     plannedPages[chapter.key to to]?.second.let { it == null || it == decision }
-            }.let {
+            }
+            // Ended first, or a run its chapter's carry stopped would fail as a storage that takes nothing
+            if (!current()) return@withLock PageWrite.SUPERSEDED
+            if (isBeingLeft(chapter)) return@withLock PageWrite.NOT_STORED
+            write(current).let {
                 // Not noted as kept since, a chapter given Translate again would not count it
                 val counts = it != PageWrite.KEPT || written { keepRenewed(chapter, listOfNotNull(id)) }
                 if (counts) it else PageWrite.NOT_STORED

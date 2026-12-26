@@ -155,7 +155,48 @@ Work list, one group a commit, in this order:
   - [x] **Quoted speech comes back as broken JSON, and the paid lines in it are thrown away (found on the A22, 2026-12-25).** A chapter of 487 lines ended short of five, all speech in 「」, and took three Retries: the first got one of five, the second three of four, the third the last. The model writes the speech's own curly quote where JSON needs its straight one (`"5": "“…Kingdom.”}`, `"2": “Yes.”`), and `AiContract.salvaged` keeps only a line whose quotes are straight. Replayed on the local model: the Retry's five lines broke in 12 of 12 answers, with the English whole in each. A forced JSON schema is worse (the last line swallows `}, "`), a prompt rule on quotes broke 6 of 8, "keep 「」" broke 1 of 8 and left Japanese in ("Doga, desu"). **Taking the speech marks around a whole line off before it is sent, and putting the target's own back on the answer, was whole in 8 of 8.** Design: do that where a unit is sent (both types' text requests), the kept answer still found by the source text so nothing paid is asked again; and, as the backstop for quotes inside a line, salvage a line between its own id and the next where both stand in order, whichever quote closed it. Accepted answers must never move one line off. The salvage should take given keys, not only numbers, since step 30's name lists are to be keyed by name. Built as `SpeechMarks` and `AiContract.misquoted`. The same requests replayed: 048 kept 30 of 40 lines as the app was and 40 of 40 as it sends them now, 041 75 of 80 then 80 of 80, 043 80 of 80 both ways; the new salvage alone reads every line of the old answers. The salvage still takes numbers only, since "the next id in order" is a number's rule. Not checked on a phone.
     On the A22 (2026-12-26, `60325ccfee`): chapter 240 of the same novel, 507 paragraphs, finished in 25 requests with no Retry, every answer sound JSON with all its lines, none sent twice; its speech stands in “ ”. A chapter translated before the fix keeps the 「」 its model wrote, as kept text is not rewritten.
   - [ ] **Speech of dots alone keeps its Japanese brackets** (A22, 2026-12-26). A line such as 「……」 has no letters, so it is never sent and stays as written among lines in “ ”. Small: give such a line the reading language's marks where it is shown, with no request.
-  - [ ] **A chapter's saved text can be replaced or lost in two rare cases** (executed on the JVM, 2026-12-25). A chapter move replayed over shifted chapters (1 to 2, 2 to 3) loses one's units file, and a folder listing that misses the file once lets the next write replace it. Both lose paid translations, so they get the full data-loss treatment. Failing tests are controls in the first storage review of step 30's spike.
+- [x] **A chapter's saved text can be replaced or lost in two rare cases** (executed on the JVM, 2026-12-25). A chapter move replayed over shifted chapters (1 to 2, 2 to 3) loses one's units file, and a folder listing that misses the file once lets the next write replace it. Both lose paid translations, so they get the full data-loss treatment. Failing tests are controls in the first storage review of step 30's spike.
+
+  *Cause.* Both writers act on something they cannot check. Two moves can wait for their carry at once (relinked twice, or an Undo made while the first could not be carried), and were carried as one set of renames, though the second may start where the first ends: a replay sees only names, so `2` reads as the old chapter 2 whether or not chapter 1 has landed there (units, pages, the finished marks and `series.json` alike). A write merges with what the kept listing showed, then replaces whatever file it finds under the name, the one that listing missed included.
+
+  *What no verb does.* No single move takes a chapter to an address another one of the same move leaves: Organize files names a volume by a name free in its folder and a series by one nothing holds (`organizePlan`, `organizePlanFor`), its Undo reverses the same two sets, both relinks go to a folder nothing holds, and a regroup changes no chapter's address. The row step moves one chapter at a time and would fold two such rows together, so one set of renames is never carried for it either.
+
+  *The one rule, whose file is this address's now.* Answered by the pending rows alone, in the order written (`List<PendingCarry>.keptBy`), by the series' address and the chapter's, as the folder finds a file, never by the series' row. A file at an address is the chapter's that the first pending row leaving it carries; it is the chapter's there now only where no pending row leaves it. What is still on its way to an address came by the rows landing there after the last one that left it, each followed back the same way from where it started. Four things ask it:
+
+  | Asked by | Answer used |
+  |---|---|
+  | Filing (units, pages, records, finished marks) | an address still being left takes nothing but what the chapter leaving it writes before its carry, told from another by the rows: any other has its own row there now, or where a later carry from there leads |
+  | Delete translation | the files where the chapter's own are, and the rows bringing them |
+  | Reading finished marks | none at an address still being left |
+  | A clear | everything is gone, so every row goes with it |
+
+  *Design, moves.* A run of the replay holds only rows that do not start or land where an earlier row of it did, so no run lands where it starts and one made twice finds nothing left to move. After a run that fails, only later ones sharing a series' address with it wait; the rest are carried. A delete and a clear replay what is left, since either may have removed what stood in the way.
+
+  *Design, writes.* `TranslationFolder.replaceListed` refuses to replace a file its kept listing does not name in any letter case, one set aside by a write a kill cut off included, and forgets that listing. The units are then merged once more by a fresh listing in the same call. What is refused twice is kept in memory and goes in with the chapter's next write, and the chapter is not recorded finished until it does. A page is exempt: its key says what it holds. A carry takes a folder's files only where two listings agree on them.
+
+  No new table, column or file format.
+
+  Steps:
+
+  1. The two controls ported, and sweeps over a SAF folder that dies before every write, hides a file from one listing, or refuses one rename. Check: red on the code as it was.
+  2. The runs, and a failing one holding back its own series alone. Check: the sweep, and a move of another series carried past one that never holds.
+  3. The rule, in the four places above. Check: a decision table of moves waiting and the chapter deleted, a second series at the address left, a mark read there, a page kept after a clear.
+  4. The refused write, set aside and any letter case included, merged once more, and owed until filed. Check: `TranslationFolderListedFileTest`, `TranslationFolderSafTest`, `TranslationStorageTest`.
+  5. One mutation round, then the full gate, then translation.md.
+
+  A carry under way leaves out rows a delete or a clear dropped since the replay read them, and a delete drops its rows only once the files are gone. A kill between the two is harmless: the replay finds nothing at the old address.
+
+  Steps done on the JVM, not run on a phone.
+
+  Left:
+
+  - A file missed by a listing at Delete translation stays on disk, which loses nothing.
+  - A carry that never holds fails the pages of a chapter at an address it leaves as not stored, and that chapter stays unfinished.
+  - What is owed goes with the process, so a manga chapter whose units were refused to the end of it has them only in the cache.
+  - What is owed is kept by the chapter's row id, which can be used again: another chapter given it gains only stray entries in its file.
+  - What is owed has no size limit while every write is refused.
+  - Delete translation and Clear translations wait for the replay after them.
+
   - [ ] **The series' logo is lettered with a made-up reading.** Page 1's drawn title (환생천마) got "Tan Saeng Jeon Pa Escape Heaven Demon" beside it. Low: the logo itself is left alone. Ground it with the logo-heavy page check.
   - [x] **A Korean page with a pattern read as text still never finishes.** The page stayed "Part of this chapter wasn't translated" with a Retry that could do nothing, and so did a Japanese or Chinese page with Check page readings off, or with the pattern in a bubble. The owner ruled that such a page is done, its spot left as drawn and named in the reader's menu alone (question 11 below, with its table). Nothing of it is checked on a phone yet.
   - [ ] **A led block answered in Latin letters is asked again on each Retry while something else holds its page back** (traced, not run). `LedPageReader` reads such a reply as no text but keeps only a blank one, so on an engine that charges it is paid for once a Retry. It stops once the page is whole.

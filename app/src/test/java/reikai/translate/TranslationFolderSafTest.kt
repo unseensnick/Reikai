@@ -424,4 +424,57 @@ class TranslationFolderSafTest {
 
         listings - forOne shouldBe forOne
     }
+
+    private fun unitsFile() = seriesFolder().listFiles()!!.single { ".en.json" in it.name }
+
+    private fun setAside() = unitsFile().let { file ->
+        check(file.renameTo(seriesFolder().resolve(file.name + ".old")))
+        file.name + ".old"
+    }
+
+    // A listing is two queries, the files and then their count
+    private fun hideFromOneListing(name: String) {
+        var queries = 0
+        val dir = seriesFolder()
+        FakeSafProvider.listingFault = { parent ->
+            ChildListingFault.Without(name).takeIf { parent == dir && queries++ < 2 }
+        }
+    }
+
+    // What a write killed between its two renames leaves: the earlier file set aside, its name held by nothing
+    @Test
+    fun `a set aside file one listing missed is merged with, not lost`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        hideFromOneListing(setAside())
+
+        folder().write(chapter, "en", mapOf("b" to "B")) shouldBe true
+
+        folder().read(chapter, "en")!!.keys shouldBe setOf("a", "b")
+    }
+
+    @Test
+    fun `a set aside file whose rename back was refused once is merged with, not lost`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        val _ = setAside()
+        var refused = 0
+        FakeSafProvider.onCall = { call, _ -> if (call == "renameDocument" && refused++ == 0) error("refused") }
+
+        folder().write(chapter, "en", mapOf("b" to "B")) shouldBe true
+
+        folder().read(chapter, "en")!!.keys shouldBe setOf("a", "b")
+    }
+
+    @Test
+    fun `a units file whose name changed case is read and written again`() = runTest {
+        FakeSafProvider.install(context, tmp.root)
+        FakeSafProvider.caseBlind = true
+        folder().write(chapter, "en", mapOf("a" to "A"))
+        check(unitsFile().let { it.renameTo(it.resolveSibling(it.name.uppercase())) })
+
+        folder().write(chapter, "en", mapOf("b" to "B")) shouldBe true
+
+        folder().read(chapter, "en")!!.keys shouldBe setOf("a", "b")
+    }
 }

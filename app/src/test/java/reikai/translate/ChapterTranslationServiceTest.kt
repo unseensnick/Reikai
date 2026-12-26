@@ -32,6 +32,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.domain.local.LocalChapterMoveRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.NovelTranslation
 import reikai.domain.novel.interactor.SetNovelViewerFlags
@@ -229,6 +230,21 @@ class ChapterTranslationServiceTest {
         every { state } returns pageModels
     }
 
+    private var replayed = 0
+    private val moves = mockk<LocalChapterMoveRepository> { coEvery { replayCarries() } answers { replayed++ } }
+
+    // Either may remove what kept a local move's carry from holding, which others wait for
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("Delete translation", "Clear translations")
+    fun `a carry still waiting is tried again once translations are deleted`(verb: String) = runTest {
+        when (verb) {
+            "Delete translation" -> service().forgetTranslated(listOf(translatedChapter(novel, chapter)))
+            else -> service().clearTranslated()
+        }
+
+        replayed shouldBe 1
+    }
+
     private fun TestScope.service() = ChapterTranslator(
         this,
         storage,
@@ -286,6 +302,7 @@ class ChapterTranslationServiceTest {
             TranslationPlanning(preferences, engines, glossary, models),
             names,
             TranslationRun(this, translator, storage, names),
+            moves,
             backgroundScope,
         )
     }

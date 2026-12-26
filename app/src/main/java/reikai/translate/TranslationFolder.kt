@@ -24,6 +24,7 @@ import reikai.storage.copyVerified
 import reikai.storage.deleteFile
 import reikai.storage.deleteTree
 import reikai.storage.findOrMakeFolder
+import reikai.storage.list
 import reikai.storage.listOrNull
 import reikai.storage.recoverSetAside
 import reikai.storage.rename
@@ -32,6 +33,7 @@ import reikai.storage.retireMoved
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.storage.service.StorageManager
+import java.util.TreeSet
 
 /**
  * Translated chapters in the storage folder's `translations`, under the content type, the source and the series'
@@ -50,7 +52,9 @@ class TranslationFolder(
 ) : TranslationFiles {
 
     private val locks = mutableMapOf<String, Mutex>()
-    private val names = mutableMapOf<String, MutableSet<String>>()
+
+    // In any letter case, as a write finds the file it replaces
+    private val names = mutableMapOf<String, TreeSet<String>>()
 
     // Each folder's record of finished chapters by language, read once and kept
     private val finishedRecords = mutableMapOf<String, Map<String, String>>()
@@ -92,14 +96,18 @@ class TranslationFolder(
         chapter.owner,
     ) {
         val dir = seriesDir(chapter.owner, make = true).dir ?: return@locked false
-        val name = fileName(chapter, to)
+        // A second time by a fresh listing, as a refusal forgets the one that missed what is there
+        merge(dir, fileName(chapter, to), entries) || merge(dir, fileName(chapter, to), entries)
+    }
+
+    private fun merge(dir: UniFile, name: String, entries: Map<String, String>): Boolean {
         // A file there but unreadable is left whole: merged into nothing, it would replace every unit paid for
-        val earlier = readFile(dir, name) ?: return@locked false
+        val earlier = readFile(dir, name) ?: return false
         val merged = earlier + entries
-        if (merged == earlier) return@locked true
+        if (merged == earlier) return true
         // A failure leaves the cache holding the units; only the durable copy is missing
         val bytes = json.encodeToString(ChapterFile.serializer(), ChapterFile(merged)).toByteArray()
-        replaceListed(dir, name, bytes, "A chapter's translation")
+        return replaceListed(dir, name, bytes, "A chapter's translation")
     }
 
     override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
@@ -180,7 +188,7 @@ class TranslationFolder(
                 name,
                 bytes,
                 "A processed page",
-                checksLength = true,
+                isPage = true,
             )
         ) {
             return@locked PageWrite.NOT_STORED
@@ -383,7 +391,7 @@ class TranslationFolder(
         // carry is kept and tried again
         fun moveFiles(bases: Map<String, String>): Boolean {
             val taken = namesIn(to) ?: return false
-            val listed = from.listOrNull(context) ?: return false
+            val listed = agreedFiles(from) ?: return false
             var whole = true
             listed.forEach { file ->
                 val name = file.name ?: return@forEach
@@ -410,6 +418,8 @@ class TranslationFolder(
                     whole = false
                 }
             }
+            // What was refused may be a name a listing left out, so the next try reads both folders afresh
+            if (!whole) listOf(from, to).forEach(::forgetListing)
             return whole
         }
 
@@ -419,7 +429,10 @@ class TranslationFolder(
         private fun landed(to: UniFile, file: UniFile, name: String): UniFile {
             val landing = name + CARRYING
             to.findFile(landing)?.let { check(it.deleteTree()) { "A copy cut off could not be cleared" } }
+            val pages = if (file.isDirectory) namesIn(file) ?: error("$name cannot be listed") else emptySet()
             val copy = to.copyVerified(context, file, landing)
+            val copied = if (file.isDirectory) copy.list(context).mapNotNullTo(HashSet()) { it.name } else emptySet()
+            check(pages.all { it in copied || it.startsWith('.') }) { "A page was left out of a copy" }
             check(copy.rename(name)) { "A copy could not take its name" }
             return to.findFile(name) ?: error("A copy is gone after taking its name")
         }
@@ -431,7 +444,7 @@ class TranslationFolder(
             file.isDirectory -> {
                 val there = to.findFile(moved)?.takeIf { it.isDirectory } ?: error("$moved is no pages folder")
                 val held = namesIn(there) ?: error("$moved cannot be listed")
-                val pages = file.listOrNull(context) ?: error("$name cannot be listed")
+                val pages = agreedFiles(file) ?: error("$name cannot be listed")
                 pages.forEach { page ->
                     val pageName = page.name?.takeIf { it !in held && !it.startsWith('.') && !it.endsWith(CARRYING) }
                         ?: return@forEach
@@ -462,8 +475,7 @@ class TranslationFolder(
                 val left = held - bases.keys
                 if (same) return@map writeFinished(from, language, moving + left)
                 val there = finishedIn(to, language) ?: return@map false
-                // Once the new place holds them a mark left behind only costs space, as a retry would find them there
-                writeFinished(to, language, moving + there).also { if (it) writeFinished(from, language, left) }
+                writeFinished(to, language, moving + there) && writeFinished(from, language, left)
             }.all { it }
         }
 
@@ -508,7 +520,7 @@ class TranslationFolder(
                 keyedAs = keyed + there.keyedAs,
                 keyedEpochs = keyedEpochs + there.keyedEpochs,
             )
-            return writeEpochs(to, arrived).also { if (it) writeEpochs(from, left) }
+            return writeEpochs(to, arrived) && writeEpochs(from, left)
         }
     }
 
@@ -661,9 +673,9 @@ class TranslationFolder(
     // [name] in [dir] by its kept listing; listed but not found now is unknown, and listed afresh next time
     private fun listedChild(dir: UniFile, name: String): Lookup {
         val listed = namesIn(dir) ?: return Lookup.Unknown
-        if (name !in listed) return Lookup.Missing
-        return dir.findFile(name)?.let { Lookup.Found(it) } ?: run {
-            synchronized(names) { names.remove(dir.uri.toString()) }
+        val spelled = listed.firstOrNull { it.equals(name, ignoreCase = true) } ?: return Lookup.Missing
+        return dir.findFile(spelled)?.let { Lookup.Found(it) } ?: run {
+            forgetListing(dir)
             Lookup.Unknown
         }
     }
@@ -693,19 +705,23 @@ class TranslationFolder(
     }
 
     // [name] in [dir] replaced by [bytes] and kept listed; false, logged, when the write failed. A page checks its
-    // written length, the rest do not, since a provider still uploading may answer a length of 0
+    // written length, the rest do not, since a provider still uploading may answer a length of 0. The rest were merged
+    // from what the kept listing shows, so a file it does not show is never replaced, as nothing of it is in [bytes];
+    // a page's name says all it holds
     private fun replaceListed(
         dir: UniFile,
         name: String,
         bytes: ByteArray,
         what: String,
-        checksLength: Boolean = false,
+        isPage: Boolean = false,
     ): Boolean = try {
-        dir.replace(context, name, bytes.size.toLong().takeIf { checksLength }) { it.write(bytes) }
+        val mayReplace = isPage || name in (namesIn(dir) ?: return false)
+        dir.replace(context, name, bytes.size.toLong().takeIf { isPage }, mayReplace) { it.write(bytes) }
         namesIn(dir)?.add(name)
         true
     } catch (e: Exception) {
         logcat(LogPriority.ERROR, e) { "$what could not be written to the storage folder" }
+        forgetListing(dir)
         false
     }
 
@@ -723,9 +739,26 @@ class TranslationFolder(
     // A file a write killed between its two renames left set aside is recovered as the folder is first listed
     private fun namesIn(dir: UniFile): MutableSet<String>? = synchronized(names) {
         names[dir.uri.toString()]
-            ?: dir.listOrNull(context)?.let(::recoverSetAside)?.mapNotNullTo(mutableSetOf()) {
+            ?: dir.listOrNull(context)?.let(::recoverSetAside)?.mapNotNullTo(TreeSet(String.CASE_INSENSITIVE_ORDER)) {
                 it.name
             }?.also { names[dir.uri.toString()] = it }
+    }
+
+    // With the finished records read by it, or one read as none would outlive the listing that missed it
+    private fun forgetListing(dir: UniFile) {
+        synchronized(names) { names.remove(dir.uri.toString()) }
+        synchronized(finishedRecords) { finishedRecords.keys.removeAll { it.startsWith(recordKey(dir, "")) } }
+    }
+
+    // [dir]'s files, null and its listing forgotten where the kept one and one read now differ in what a carry takes: a
+    // provider can leave a file out of a listing it proves whole, and a carry that never saw it would end without it
+    private fun agreedFiles(dir: UniFile): List<UniFile>? {
+        val kept = namesIn(dir) ?: return null
+        val listed = dir.listOrNull(context) ?: return null
+        fun carried(all: Collection<String>) = all.filterTo(HashSet()) { name -> CARRIED.any(name::endsWith) }
+        if (carried(listed.mapNotNull { it.name }) == carried(kept)) return listed
+        forgetListing(dir)
+        return null
     }
 
     /** The file's units, empty when there is none, null when there is one that could not be read. */
@@ -768,6 +801,9 @@ class TranslationFolder(
         // What a series folder renamed whole holds until its chapters are renamed too: the address it was renamed from
         private const val RENAMED_FROM = "renamed-from"
         private const val JSON = ".json"
+
+        // What a series folder or a pages folder holds for good, as opposed to what a write left beside it
+        private val CARRIED = listOf(JSON, PAGES, PAGE)
 
         private fun hashed(address: String) = Hash.sha256(address).take(HASH_LENGTH)
 

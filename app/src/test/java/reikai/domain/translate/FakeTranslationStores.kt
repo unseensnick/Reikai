@@ -7,6 +7,7 @@ import reikai.data.backup.TranslationBackup
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.StoredType
 import reikai.domain.local.PendingCarries
+import reikai.domain.local.PendingCarry
 import reikai.domain.translate.CachedChapter
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.KeptPage
@@ -349,4 +350,10 @@ abstract class TranslationFilesStub : TranslationFiles {
 }
 
 /** No local move carries pending, for a storage whose test moves nothing. */
-val NoPendingCarries = PendingCarries { _, _, _ -> emptyList() }
+object NoPendingCarries : PendingCarries {
+    override suspend fun all() = emptyList<PendingCarry>()
+
+    override suspend fun drop(carries: List<PendingCarry>) = Unit
+
+    override suspend fun chapterAt(type: StoredType, owner: Long, url: String): Long? = null
+}

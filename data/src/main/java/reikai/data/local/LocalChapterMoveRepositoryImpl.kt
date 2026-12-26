@@ -121,7 +121,12 @@ class LocalChapterMoveRepositoryImpl(
     // first, outside the transaction, as lookups read it (the folder's copy included).
     private suspend fun carrying(type: StoredType, sources: Map<Long, String>, block: suspend (Moving) -> Unit) {
         val moved = Moving(sources.mapValues { (id, address) -> movedFiles.keyedEpochs(type, id, address) })
-        database.transaction { block(moved) }
+        database.transaction {
+            block(moved)
+            moved.chapters.forEach { (fromOwner, fromSeries, fromUrl, toOwner, toSeries, toUrl) ->
+                queries.addPendingCarry(type.toDbValue(), fromOwner, fromSeries, fromUrl, toOwner, toSeries, toUrl)
+            }
+        }
         if (moved.chapters.isNotEmpty()) replayCarries()
     }
 
@@ -136,14 +141,32 @@ class LocalChapterMoveRepositoryImpl(
     override suspend fun replayCarries() = replaying.withLock {
         val pending = queries.pendingCarries().awaitAsList()
         // In the order written, a run of one pair of folders at a time, since a later move may start where an earlier one
-        // ends; a row goes only once its carry held, and the first that fails stops the rest, which wait for it
-        val runs = pending.fold(mutableListOf<MutableList<Local_move_pending>>()) { runs, row ->
-            val last = runs.lastOrNull()?.last()
-            if (last != null && last.samePlaces(row)) runs.last() += row else runs += mutableListOf(row)
-            runs
+        // ends; a row goes only once its carry held. No run lands where it starts, so one carried twice, a kill having
+        // cut off its rows' delete, finds nothing left to move
+        val runs = mutableListOf<MutableList<Local_move_pending>>()
+        val starts = HashSet<String>()
+        val landings = HashSet<String>()
+        pending.forEach { row ->
+            val meets = row.from_url in starts || row.from_url in landings || row.to_url in starts
+            if (meets || runs.lastOrNull()?.last()?.samePlaces(row) != true) {
+                runs += mutableListOf<Local_move_pending>()
+                starts.clear()
+                landings.clear()
+            }
+            runs.last() += row
+            starts += row.from_url
+            landings += row.to_url
         }
+        // The series addresses a run that failed leaves or lands in, whose later ones wait for it, as they may go on
+        // from where it lands
+        val waiting = HashSet<Pair<Long, String>>()
         for (rows in runs) {
             val dbType = rows.first().content_type
+            val places = rows.first().let { listOf(dbType to it.from_series, dbType to it.to_series) }
+            if (places.any(waiting::contains)) {
+                waiting += places
+                continue
+            }
             val type = StoredType.entries.first { it.toDbValue() == dbType }
             val moves = rows.map { it.toMoved() }
             val carried = try {
@@ -154,8 +177,7 @@ class LocalChapterMoveRepositoryImpl(
                 logcat(LogPriority.ERROR, e) { "A local move's stored translations could not be carried" }
                 false
             }
-            if (!carried) break
-            queries.forgetPendingCarries(rows.map { it._id })
+            if (carried) queries.forgetPendingCarries(rows.map { it._id }) else waiting += places
         }
     }
 
@@ -247,16 +269,15 @@ class LocalChapterMoveRepositoryImpl(
     // where a row already is folds onto that row in the settle that ends the transaction.
     private suspend fun moveChapter(type: StoredType, moved: Moving, move: MovedChapter) {
         moved.chapters += move
-        val (fromOwner, fromSeries, fromUrl, toOwner, toSeries, toUrl) = move
+        val (fromOwner, _, fromUrl, toOwner, _, toUrl) = move
         // Read before the rows move: the epoch the chapter's old answers were keyed under where it is now
         val keyedEpoch = moved.keyedBy[fromOwner]?.invoke(fromUrl) ?: keyedEpochOf(type, fromOwner, fromUrl)
-        queries.addPendingCarry(type.toDbValue(), fromOwner, fromSeries, fromUrl, toOwner, toSeries, toUrl)
         if (fromOwner == toOwner && fromUrl == toUrl) {
             keepKeyedAs(type, move, keyedEpoch)
             return
         }
-        val arriving = chapterIdAt(type, fromOwner, fromUrl)
-        if (arriving != null && chapterIdAt(type, toOwner, toUrl) != null) {
+        val arriving = database.localChapterId(type, fromOwner, fromUrl)
+        if (arriving != null && database.localChapterId(type, toOwner, toUrl) != null) {
             // Both series hold a row here, so the arriving one becomes a kept state that the settle folds on.
             tombstones.capturing(type, fromOwner, listOf(arriving), emptyList()) { deleteChapter(type, arriving) }
         }
@@ -277,7 +298,7 @@ class LocalChapterMoveRepositoryImpl(
         queries.moveTranslationFix(toOwner, toUrl, type.toDbValue(), fromOwner, fromUrl)
         queries.moveTranslationRenewal(toOwner, toUrl, type.toDbValue(), fromOwner, fromUrl).await()
         keepKeyedAs(type, move, keyedEpoch)
-        val landed = chapterIdAt(type, toOwner, toUrl)
+        val landed = database.localChapterId(type, toOwner, toUrl)
         if (arriving != null && landed != null) {
             queries.moveSegmentTags(toOwner, landed, type.toDbValue(), fromOwner, arriving)
         }
@@ -308,11 +329,6 @@ class LocalChapterMoveRepositoryImpl(
             ?: EntryTranslationSettingsRepository.RETIRED
     }
 
-    private suspend fun chapterIdAt(type: StoredType, owner: Long, url: String): Long? = when (type) {
-        StoredType.NOVELS -> queries.novelChapterIdAt(owner, url)
-        StoredType.MANGA -> queries.mangaChapterIdAt(owner, url)
-    }.awaitAsOneOrNull()
-
     private suspend fun deleteChapter(type: StoredType, id: Long) {
         when (type) {
             StoredType.NOVELS -> queries.deleteNovelChapter(id)
@@ -325,4 +341,10 @@ class LocalChapterMoveRepositoryImpl(
 internal suspend fun Database.localSeriesId(type: StoredType, address: String): Long? = when (type) {
     StoredType.NOVELS -> local_moveQueries.localNovelId(address)
     StoredType.MANGA -> local_moveQueries.localMangaId(address)
+}.awaitAsOneOrNull()
+
+/** The id of the chapter at [url] of local series row [owner], or null where none is. */
+internal suspend fun Database.localChapterId(type: StoredType, owner: Long, url: String): Long? = when (type) {
+    StoredType.NOVELS -> local_moveQueries.novelChapterIdAt(owner, url)
+    StoredType.MANGA -> local_moveQueries.mangaChapterIdAt(owner, url)
 }.awaitAsOneOrNull()
