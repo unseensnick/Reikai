@@ -1,0 +1,90 @@
+{
+ "from": "ko",
+ "overlaid": false,
+ "model": "lmstudio-community/qwen3-vl-32b-instruct",
+ "boxes": "XY_1000",
+ "lettering": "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",
+ "bubbles": [
+  [
+   439,
+   1296,
+   748,
+   1498
+  ],
+  [
+   454,
+   97,
+   1020,
+   404
+  ],
+  [
+   565,
+   1708,
+   981,
+   1865
+  ],
+  [
+   515,
+   402,
+   1080,
+   681
+  ]
+ ],
+ "onArt": [],
+ "answers": [
+  {
+   "about": "the whole page numbered at 574,197,897,368 612,442,1028,606 280,463,370,605 672,807,754,872 815,948,875,978 64,1007,130,1051 988,1353,1062,1420 505,1382,663,1420 668,1819,883,1849",
+   "asked": "This manga page has numbered red boxes around te",
+   "wording": "77505b6299cb",
+   "reply": "```json\n{\n  \"boxes\": [\n    {\n      \"n\": 1,\n      \"with\": [2],\n      \"kind\": \"speech\",\n      \"text\": \"허구한 날 여자애들이랑 같이 출퇴근 하고, 환영회도 빼지고, 쉬는 시간에 전화질이나 하며 떠들고!!\",\n      \"translation\": \"Every day I'm walking to and from school with girls, skipping the welcome party, and just goofing off on my phone during break time!!\"\n    },\n    {\n      \"n\": 2,\n      \"with\": [1],\n      \"kind\": \"speech\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 3,\n      \"with\": [],\n      \"kind\": \"sign\",\n      \"text\": \"재잘\",\n      \"translation\": \"Chatter\"\n    },\n    {\n      \"n\": 4,\n      \"with\": [],\n      \"kind\": \"sfx\",\n      \"text\": \"투덜\",\n      \"translation\": \"Grrr\"\n    },\n    {\n      \"n\": 5,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"with\": [],\n      \"kind\": \"sign\",\n      \"text\": \"재잘\",\n      \"translation\": \"Chatter\"\n    },\n    {\n      \"n\": 7,\n      \"with\": [],\n      \"kind\": \"sfx\",\n      \"text\": \"투덜\",\n      \"translation\": \"Grrr\"\n    },\n    {\n      \"n\": 8,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"...부럽냐?\",\n      \"translation\": \"...Jealous?\"\n    },\n    {\n      \"n\": 9,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"아니거든요!!\",\n      \"translation\": \"No way!!\"\n    }\n  ],\n  \"outside\": [\n    {\n      \"box\": [625, 384, 701, 419],\n      \"kind\": \"sfx\",\n      \"text\": \"ㅋㅋㅋ\",\n      \"translation\": \"Hahaha\"\n    },\n    {\n      \"box\": [629, 619, 705, 653],\n      \"kind\": \"sfx\",\n      \"text\": \"ㅋㅋㅋ\",\n      \"translation\": \"Hahaha\"\n    }\n  ],\n  \"names\": []\n}\n```"
+  },
+  {
+   "about": "the part 204,387,446,681 outlining 280,463,370,605",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "52aaf45fa2b7",
+   "reply": "{\"text\": \"# 재잘\", \"translation\": \"# chirp\"}"
+  },
+  {
+   "about": "the part 596,731,830,948 outlining 672,807,754,872",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "52aaf45fa2b7",
+   "reply": "{\"text\": \"투덜\", \"translation\": \"grousing\"}"
+  },
+  {
+   "about": "the part 0,931,206,1127 outlining 64,1007,130,1051",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "52aaf45fa2b7",
+   "reply": "{\"text\": \"재잘\", \"translation\": \"chirp\"}"
+  },
+  {
+   "about": "the part 912,1277,1080,1496 outlining 988,1353,1062,1420",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "52aaf45fa2b7",
+   "reply": "{\"text\": \"투덜\", \"translation\": \"grumble\"}"
+  },
+  {
+   "about": "the part 599,640,833,857 outlining 675,716,757,781",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"\", \"translation\": \"\"}"
+  },
+  {
+   "about": "the part 603,1078,837,1293 outlining 679,1154,761,1217",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"ンン\", \"translation\": \"Guh guh\"}"
+  },
+  {
+   "about": "the part 498,121,973,444 outlining 574,197,897,368",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"허구한 날 여자애들이랑 같이 출퇴근 하고,\", \"translation\": \"Every day, I'm commuting to work with girls,\"}"
+  },
+  {
+   "about": "the part 536,366,1080,682 outlining 612,442,1028,606",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"환영회도 빠지고,\\n쉬는 시간에 전화질이나\\n하며 떠들고!!\", \"translation\": \"Skipping the welcome party, and instead wasting time during break making phone calls and chatting!!\"}"
+  }
+ ]
+}

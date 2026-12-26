@@ -1,0 +1,108 @@
+{
+ "from": "ja",
+ "overlaid": false,
+ "model": "lmstudio-community/qwen3-vl-32b-instruct",
+ "boxes": "XY_1000",
+ "lettering": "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",
+ "bubbles": [
+  [
+   691,
+   77,
+   961,
+   328
+  ],
+  [
+   238,
+   576,
+   464,
+   724
+  ],
+  [
+   477,
+   96,
+   624,
+   306
+  ],
+  [
+   618,
+   576,
+   775,
+   720
+  ],
+  [
+   776,
+   929,
+   958,
+   1099
+  ],
+  [
+   91,
+   929,
+   213,
+   1129
+  ],
+  [
+   93,
+   576,
+   226,
+   716
+  ],
+  [
+   326,
+   113,
+   440,
+   300
+  ],
+  [
+   528,
+   577,
+   614,
+   708
+  ],
+  [
+   334,
+   377,
+   446,
+   554
+  ],
+  [
+   120,
+   112,
+   217,
+   264
+  ]
+ ],
+ "onArt": [],
+ "answers": [
+  {
+   "about": "the whole page numbered at 733,87,944,277 516,139,576,249 369,159,397,255 157,145,182,266 365,421,419,522 782,684,809,707 634,587,754,686 554,589,587,689 255,587,444,702 110,587,198,680 792,943,947,1074 105,945,198,1084 798,1097,832,1132 407,1134,456,1185 293,1110,322,1160",
+   "asked": "This manga page has numbered red boxes around te",
+   "wording": "77505b6299cb",
+   "reply": "{\n  \"boxes\": [\n    {\n      \"n\": 1,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"あーあせっかく…だからみんな知ってるけど名前は知らない物の話がふくらむと…だったのにさぁ\",\n      \"translation\": \"Ugh, I worked so hard... Everyone knows it already, but since no one knows the name of that thing, the story just keeps growing... That's what happened.\"\n    },\n    {\n      \"n\": 2,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"ぶち壊しですね\",\n      \"translation\": \"That's completely ruined!\"\n    },\n    {\n      \"n\": 3,\n      \"with\": [],\n      \"kind\": \"sfx\",\n      \"text\": \"えっ！？\",\n      \"translation\": \"Huh!?\"\n    },\n    {\n      \"n\": 4,\n      \"with\": [],\n      \"kind\": \"sfx\",\n      \"text\": \"あれ！？\",\n      \"translation\": \"What!? \"\n    },\n    {\n      \"n\": 5,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"そうだっただの！？\",\n      \"translation\": \"That's right!?\"\n    },\n    {\n      \"n\": 6,\n      \"with\": [],\n      \"kind\": \"sfx\",\n      \"text\": \"ブワッ\",\n      \"translation\": \"Bwah!\"\n    },\n    {\n      \"n\": 7,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"用意したネクが無駄になったけどどうしようもないうね\",\n      \"translation\": \"I prepared the necklaces, but they're useless now. What can we do?\"\n    },\n    {\n      \"n\": 8,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"仕方ありませんよ\",\n      \"translation\": \"There's nothing we can do about it.\"\n    },\n    {\n      \"n\": 9,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"そう言や海岸で思い出したんだけどさアトラボッドあってじゃない\",\n      \"translation\": \"That reminds me, I remembered something on the coast — there's an Attabod, isn't there?\"\n    },\n    {\n      \"n\": 10,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"四次元怪獣ブルトンみたいなアレですね\",\n      \"translation\": \"Something like that four-dimensional monster Burton.\"\n    },\n    {\n      \"n\": 11,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"あれ日本語でもちゃんととした名前があるのかな？\",\n      \"translation\": \"Hey, does it even have a proper name in Japanese?\"\n    },\n    {\n      \"n\": 12,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"誰か知ってる人いる？\",\n      \"translation\": \"Does anyone here know who that is?\"\n    },\n    {\n      \"n\": 13,\n      \"with\": [],\n      \"kind\": \"sfx\",\n      \"text\": \"祖\",\n      \"translation\": \"Zu\"\n    },\n    {\n      \"n\": 14,\n      \"with\": [15],\n      \"kind\": \"speech\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 15,\n      \"with\": [14],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    }\n  ],\n  \"outside\": [],\n  \"names\": [\n    {\n      \"source\": \"アトラボッド\",\n      \"target\": \"Attabod\",\n      \"kind\": \"character\"\n    },\n    {\n      \"source\": \"ブルトン\",\n      \"target\": \"Burton\",\n      \"kind\": \"character\"\n    }\n  ]\n}"
+  },
+  {
+   "about": "the part 713,615,878,776 outlining 782,684,809,707",
+   "asked": "This crop from a manga page shows the text \"ブワッ\"",
+   "wording": "9ec6aa1d7c3a",
+   "reply": "{\"box\": [326, 317, 654, 689]}"
+  },
+  {
+   "about": "the part 734,634,852,757 outlining 766,666,820,725",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "52aaf45fa2b7",
+   "reply": "{\"text\": \"ス\", \"translation\": \"S\"}"
+  },
+  {
+   "about": "the part 766,1065,864,1164 outlining 798,1097,832,1132",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "52aaf45fa2b7",
+   "reply": "{\"text\": \"煌\", \"translation\": \"Kou\"}"
+  },
+  {
+   "about": "the part 375,1102,488,1217 outlining 407,1134,456,1185",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"\", \"translation\": \"\"}"
+  }
+ ]
+}

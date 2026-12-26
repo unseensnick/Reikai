@@ -1,0 +1,163 @@
+{
+ "from": "zh",
+ "overlaid": false,
+ "model": "lmstudio-community/qwen3-vl-32b-instruct",
+ "boxes": "XY_1000",
+ "lettering": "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",
+ "bubbles": [
+  [
+   62,
+   404,
+   316,
+   521
+  ],
+  [
+   737,
+   784,
+   1013,
+   904
+  ],
+  [
+   539,
+   1110,
+   818,
+   1229
+  ],
+  [
+   297,
+   1020,
+   540,
+   1115
+  ],
+  [
+   738,
+   400,
+   943,
+   498
+  ],
+  [
+   611,
+   670,
+   891,
+   772
+  ],
+  [
+   680,
+   1391,
+   906,
+   1474
+  ],
+  [
+   372,
+   667,
+   579,
+   766
+  ],
+  [
+   499,
+   49,
+   728,
+   137
+  ],
+  [
+   305,
+   316,
+   527,
+   402
+  ],
+  [
+   61,
+   53,
+   301,
+   145
+  ],
+  [
+   235,
+   1376,
+   483,
+   1486
+  ],
+  [
+   45,
+   1293,
+   291,
+   1419
+  ]
+ ],
+ "onArt": [
+  [
+   76,
+   778,
+   333,
+   879
+  ]
+ ],
+ "answers": [
+  {
+   "about": "the whole page numbered at 527,76,692,114 236,146,247,155 88,79,274,119 83,154,272,202 83,143,247,156 83,149,90,163 326,343,512,381 228,184,259,202 194,293,274,307 90,263,274,305 89,279,194,307 92,263,186,269 777,429,897,468 96,433,283,499 640,703,869,741 401,697,562,737 772,812,994,878 93,797,305,861 89,790,305,861 616,994,690,1017 327,1050,513,1088 86,1079,102,1096 806,1249,904,1274 803,1266,850,1274 801,1249,815,1274 719,1244,726,1263 689,1244,721,1261 689,1258,719,1263 576,1135,783,1202 926,1422,987,1441 713,1422,879,1445 276,1414,442,1455 78,1323,264,1390",
+   "asked": "This manga page has numbered red boxes around te",
+   "wording": "77505b6299cb",
+   "reply": "```json\n{\n  \"boxes\": [\n    {\n      \"n\": 1,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"相關專業搜救單位也陸續趕抵現場\",\n      \"translation\": \"Relevant professional rescue units are arriving at the scene one after another.\"\n    },\n    {\n      \"n\": 2,\n      \"with\": [6],\n      \"kind\": \"sfx\",\n      \"text\": \"咻！\",\n      \"translation\": \"Whoosh!\"\n    },\n    {\n      \"n\": 3,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"另外，各作戰區的工兵部隊也跨區支援\",\n      \"translation\": \"In addition, engineering units from various combat zones are providing cross-zone support.\"\n    },\n    {\n      \"n\": 4,\n      \"with\": [13],\n      \"kind\": \"speech\",\n      \"text\": \"發生此一不幸至感難過\",\n      \"translation\": \"We deeply regret this unfortunate incident.\"\n    },\n    {\n      \"n\": 5,\n      \"with\": [22, 19],\n      \"kind\": \"speech\",\n      \"text\": \"救災情況不斷更新！在黃金救援時間內減少生命財產的損害\",\n      \"translation\": \"Disaster relief situation continuously updated! Reducing loss of life and property within the golden rescue time.\"\n    },\n    {\n      \"n\": 6,\n      \"with\": [2],\n      \"kind\": \"sfx\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 7,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"將救災所需各式機具裝備機動投入災區\",\n      \"translation\": \"Deploying various machinery and equipment needed for disaster relief into the affected areas.\"\n    },\n    {\n      \"n\": 8,\n      \"with\": [2],\n      \"kind\": \"sfx\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 9,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 10,\n      \"with\": [12],\n      \"kind\": \"sfx\",\n      \"text\": \"分秒必爭！\",\n      \"translation\": \"Every second counts!\"\n    },\n    {\n      \"n\": 11,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 12,\n      \"with\": [10],\n      \"kind\": \"sfx\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 13,\n      \"with\": [4],\n      \"kind\": \"speech\",\n      \"text\": \"發生此一不幸至感難過\",\n      \"translation\": \"We deeply regret this unfortunate incident.\"\n    },\n    {\n      \"n\": 14,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"花蓮縣政府在可容納上萬人的體育館成立臨時收容所\",\n      \"translation\": \"Hualien County Government has established a temporary shelter in a stadium that can accommodate over ten thousand people.\"\n    },\n    {\n      \"n\": 15,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"但眼前最重要的還是繼續找到可能的生還人員\",\n      \"translation\": \"But what's most important right now is to continue searching for possible survivors.\"\n    },\n    {\n      \"n\": 16,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"並陸續連送睡袋、乾糧等物資\",\n      \"translation\": \"And continuously delivering supplies such as sleeping bags and dry rations.\"\n    },\n    {\n      \"n\": 17,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"大家在面臨餘震威脅與寒冷天氣的雙重壓力下，仍不放棄進行搜救工作\",\n      \"translation\": \"Despite facing the dual pressures of aftershocks and cold weather, everyone continues search and rescue operations without giving up.\"\n    },\n    {\n      \"n\": 18,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 19,\n      \"with\": [5],\n      \"kind\": \"speech\",\n      \"text\": \"救災情況不斷更新！在黃金救援時間內減少生命財產的損害\",\n      \"translation\": \"Disaster relief situation continuously updated! Reducing loss of life and property within the golden rescue time.\"\n    },\n    {\n      \"n\": 20,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 21,\n      \"with\": [5],\n      \"kind\": \"speech\",\n      \"text\": \"在黃金救援時間內減少生命財產的損害\",\n      \"translation\": \"Reducing loss of life and property within the golden rescue time.\"\n    },\n    {\n      \"n\": 22,\n      \"with\": [5],\n      \"kind\": \"sfx\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 23,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 24,\n      \"with\": [25, 26],\n      \"kind\": \"sfx\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 25,\n      \"with\": [24, 26],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 26,\n      \"with\": [24, 25],\n      \"kind\": \"sfx\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 27,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 28,\n      \"with\": [26],\n      \"kind\": \"sfx\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 29,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"懇請大家持續給予救災人員支持與鼓勵，全力協助受災民眾走過傷痛\",\n      \"translation\": \"We kindly ask everyone to continue supporting and encouraging rescue personnel, and fully assist disaster-affected residents in overcoming their pain.\"\n    },\n    {\n      \"n\": 30,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"END\",\n      \"translation\": \"END\"\n    },\n    {\n      \"n\": 31,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"大家加油！\",\n      \"translation\": \"Everyone, keep going!\"\n    },\n    {\n      \"n\": 32,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"試圖在年節前恢復通行\",\n      \"translation\": \"Attempting to restore traffic before the holiday season.\"\n    },\n    {\n      \"n\": 33,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"對於公路及橋樑毀損的部分，工程單位也正進行搶修\",\n      \"translation\": \"Engineering units are also conducting emergency repairs on damaged roads and bridges.\"\n    }\n  ],\n  \"outside\": [\n    {\n      \"box\": [340, 859, 361, 872],\n      \"kind\": \"sfx\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"box\": [350, 859, 361, 872],\n      \"kind\": \"sfx\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    }\n  ],\n  \"names\": [\n    {\n      \"source\": \"花蓮縣政府\",\n      \"target\": \"Hualien County Government\",\n      \"kind\": \"organisation\"\n    },\n    {\n      \"source\": \"年節\",\n      \"target\": \"holiday season\",\n      \"kind\": \"event\"\n    }\n  ]\n}\n```"
+  },
+  {
+   "about": "the part 214,124,269,177 outlining 236,146,247,155",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"\", \"translation\": \"\"}"
+  },
+  {
+   "about": "the part 61,132,294,223 outlining 83,154,272,201",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"快點！\", \"translation\": \"Hurry up!\"}"
+  },
+  {
+   "about": "the part 61,121,269,178 outlining 83,143,247,156",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"00000 0000000000\", \"translation\": \"\"}"
+  },
+  {
+   "about": "the part 61,127,112,185 outlining 83,149,90,163",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"\", \"translation\": \"\"}"
+  },
+  {
+   "about": "the part 206,162,281,223 outlining 228,184,259,201",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"黒\", \"translation\": \"black\"}"
+  },
+  {
+   "about": "the part 755,406,919,490 outlining 777,428,897,468",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"發生此一不幸 至感難過\", \"translation\": \"This unfortunate incident has caused me great sorrow.\"}"
+  },
+  {
+   "about": "the part 67,768,327,883 outlining 89,790,305,861",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"救災情況不斷更新！\", \"translation\": \"Disaster relief situation continuously updating!\"}"
+  },
+  {
+   "about": "the part 305,1028,535,1110 outlining 327,1050,513,1088",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"在黃金救援時間內 減少生命財產的損害\", \"translation\": \"Reduce damage to lives and property within the golden rescue time\"}"
+  },
+  {
+   "about": "the part 64,1057,124,1118 outlining 86,1079,102,1096",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"5\", \"translation\": \"5\"}"
+  },
+  {
+   "about": "the part 667,1222,872,1296 outlining 689,1244,850,1274",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"\", \"translation\": \"\"}"
+  }
+ ]
+}

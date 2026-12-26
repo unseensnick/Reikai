@@ -127,6 +127,35 @@ A new test is done only when the production clause it names has been deleted, th
 the clause restored. There is no tool for this; do it by hand and say so in the commit. The
 `/deep-audit` skill can run a few mutation checks in a throwaway worktree.
 
+### Replaying page readings
+
+`PageReplayTest` reads each public test page with the current manga page reader, from answers a real model gave once, then erases and letters it. It runs with `RK_ERASE_PARITY` set, as the parity tests do: unzip the pages with `scripts/ci/fetch-test-pages.sh` and point the variable at their folder; CI does both. Without it the test is skipped, and a folder missing a page fails.
+
+It holds each page to what a reader would notice, against `texts.json`, the text on each page with its box, placed by eye. For each balloon and caption (`read`):
+
+- it has English in it, and no longer shows its original
+- it is one block to the reader (raw pages, whose blocks the page question numbers)
+
+And for the page:
+
+- no two pieces of English overlap, and none runs off its page
+- nothing is lettered where the page has no text
+
+`KNOWN_FAULTS` lists what is wrong today, by page and with the reason. A fix takes its line out; a new line needs a reason. Titles and sound effects (`other`) may go without English, a balloon holding only "!" is not listed, and what the English says is not checked.
+
+**Recorded, in `app/src/test/resources/page-replay/`:** the text detector's mask, the bubble detector's boxes and every answer, each kept by the part of the page asked about and a hash of the question. **Stood in for:** LaMa's fill is a plain average, and a cramped line is never asked shorter. Check readings is off, as by default. `PagePipeline` itself is not run, as it needs ONNX Runtime's Android library.
+
+**When it says a question is not recorded,** the prompt, the blocks or a crop changed, and the pages need the model again. In LM Studio load `lmstudio-community/qwen3-vl-32b-instruct` with a 16384 context and start its server. Put the app's two detector models (file names and hashes in `PageModel.kt`) in one folder, have `uv` on the path, and run:
+
+```powershell
+$env:RK_ERASE_PARITY = "<the pages>"
+$env:RK_PAGE_DETECTORS = "<the models>"
+$env:RK_RECORD_READINGS = "http://127.0.0.1:1234/v1"
+.\gradlew.bat :app:testDebugUnitTest --rerun --tests "reikai.translate.page.replay.PageReplayRecorder"
+```
+
+It takes about five minutes and rewrites every page's file. Unset `RK_RECORD_READINGS`, run `PageReplayTest` and look at what changed: the model may word an answer differently, so a new fault can be the answer's and not the code's.
+
 ## Compose UI tests
 
 Screens and components are tested on the JVM, in the module's ordinary unit suite, so CI's `./gradlew test` runs them with no device. Robolectric stands in for Android and Compose's `createComposeRule` hosts the composable; both only run under JUnit 4, which the vintage engine runs beside the JUnit 6 suite.

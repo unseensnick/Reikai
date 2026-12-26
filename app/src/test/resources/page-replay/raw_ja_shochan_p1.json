@@ -1,0 +1,91 @@
+{
+ "from": "ja",
+ "overlaid": false,
+ "model": "lmstudio-community/qwen3-vl-32b-instruct",
+ "boxes": "XY_1000",
+ "lettering": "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",
+ "bubbles": [
+  [
+   268,
+   82,
+   364,
+   206
+  ],
+  [
+   181,
+   728,
+   286,
+   865
+  ],
+  [
+   634,
+   1059,
+   708,
+   1136
+  ]
+ ],
+ "onArt": [
+  [
+   653,
+   716,
+   753,
+   1047
+  ],
+  [
+   245,
+   386,
+   336,
+   716
+  ],
+  [
+   628,
+   55,
+   766,
+   388
+  ],
+  [
+   258,
+   1041,
+   353,
+   1375
+  ],
+  [
+   731,
+   1057,
+   823,
+   1161
+  ]
+ ],
+ "answers": [
+  {
+   "about": "the whole page numbered at 279,96,351,184 645,68,748,373 218,203,240,318 197,232,240,341 197,203,225,279 262,400,320,701 196,740,274,855 670,728,736,1031 748,1084,798,1140 649,1073,695,1125 240,1054,335,1356 472,1379,522,1392",
+   "asked": "This manga page has numbered red boxes around te",
+   "wording": "77505b6299cb",
+   "reply": "```json\n{\n  \"boxes\": [\n    {\n      \"n\": 1,\n      \"with\": [],\n      \"kind\": \"sign\",\n      \"text\": \"アレアマ キミサマ カデマスダ ヨシ\",\n      \"translation\": \"Alerama, Kimisama, Kademasuda, Yoshi\"\n    },\n    {\n      \"n\": 2,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"(13) シバラクスルトケムノナ カカラキレイナヒメサマガテ ラハレテ\",\n      \"translation\": \"(13) Shibaraku suru to kemuno na, kaka raki reina hime sama gate raharete\"\n    },\n    {\n      \"n\": 3,\n      \"with\": [4, 5],\n      \"kind\": \"speech\",\n      \"text\": \"アレアマ キミサマ カデマスダ ヨシ\",\n      \"translation\": \"Alerama, Kimisama, Kademasuda, Yoshi\",\n      \"names\": [\n        {\n          \"source\": \"アレアマ\",\n          \"target\": \"Alerama\",\n          \"kind\": \"character\"\n        },\n        {\n          \"source\": \"キミサマ\",\n          \"target\": \"Kimisama\",\n          \"kind\": \"character\"\n        },\n        {\n          \"source\": \"カデマスダ\",\n          \"target\": \"Kademasuda\",\n          \"kind\": \"character\"\n        },\n        {\n          \"source\": \"ヨシ\",\n          \"target\": \"Yoshi\",\n          \"kind\": \"character\"\n        }\n      ]\n    },\n    {\n      \"n\": 4,\n      \"with\": [3],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 5,\n      \"with\": [3],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    },\n    {\n      \"n\": 6,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"(14) タカクソラヲユビサシテ フラウタフウタイダシンガ\",\n      \"translation\": \"(14) Takaku sora o yubi sashite furau tafu tai da shinga\"\n    },\n    {\n      \"n\": 7,\n      \"with\": [],\n      \"kind\": \"speech\",\n      \"text\": \"ヨウドサキ ハンワケテ オタマジョ！ サダヨウダ\",\n      \"translation\": \"Yowdosaki, hanwake te otamajo! Sadayouda!\",\n      \"names\": [\n        {\n          \"source\": \"オタマジョ\",\n          \"target\": \"Otamajo\",\n          \"kind\": \"character\"\n        }\n      ]\n    },\n    {\n      \"n\": 8,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"(15) 三人ハメニミエイト二 ヒカレリョウニュタニヒカテ\",\n      \"translation\": \"(15) San-nin wa meni mie ito ni hikareriyounyuta ni hakate\"\n    },\n    {\n      \"n\": 9,\n      \"with\": [10],\n      \"kind\": \"sign\",\n      \"text\": \"ホシサ イトノ ナミダ\",\n      \"translation\": \"Hoshisa, Itono Namida\",\n      \"names\": [\n        {\n          \"source\": \"ホシサ\",\n          \"target\": \"Hoshisa\",\n          \"kind\": \"character\"\n        },\n        {\n          \"source\": \"イトノ\",\n          \"target\": \"Itono\",\n          \"kind\": \"character\"\n        }\n      ]\n    },\n    {\n      \"n\": 10,\n      \"with\": [9],\n      \"kind\": \"sign\",\n      \"text\": \"スミヤ カリシ\",\n      \"translation\": \"Sumiya, Karishi\",\n      \"names\": [\n        {\n          \"source\": \"スミヤ\",\n          \"target\": \"Sumiya\",\n          \"kind\": \"character\"\n        },\n        {\n          \"source\": \"カリシ\",\n          \"target\": \"Karishi\",\n          \"kind\": \"character\"\n        }\n      ]\n    },\n    {\n      \"n\": 11,\n      \"with\": [],\n      \"kind\": \"caption\",\n      \"text\": \"(16) ヒメノアトラカゼミラ カレルコノハノヨウニツイテエ\",\n      \"translation\": \"(16) Hime no atora kazemira, kareru konoha no you ni tsuite e\"\n    },\n    {\n      \"n\": 12,\n      \"with\": [],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    }\n  ],\n  \"outside\": [\n    {\n      \"box\": [439, 980, 527, 996],\n      \"kind\": \"caption\",\n      \"text\": \"12-16\",\n      \"translation\": \"12–16\"\n    },\n    {\n      \"box\": [544, 980, 573, 996],\n      \"kind\": \"none\",\n      \"text\": \"\",\n      \"translation\": \"\"\n    }\n  ],\n  \"names\": [\n    {\n      \"source\": \"アレアマ\",\n      \"target\": \"Alerama\",\n      \"kind\": \"character\"\n    },\n    {\n      \"source\": \"キミサマ\",\n      \"target\": \"Kimisama\",\n      \"kind\": \"character\"\n    },\n    {\n      \"source\": \"カデマスダ\",\n      \"target\": \"Kademasuda\",\n      \"kind\": \"character\"\n    },\n    {\n      \"source\": \"ヨシ\",\n      \"target\": \"Yoshi\",\n      \"kind\": \"character\"\n    },\n    {\n      \"source\": \"オタマジョ\",\n      \"target\": \"Otamajo\",\n      \"kind\": \"character\"\n    },\n    {\n      \"source\": \"ホシサ\",\n      \"target\": \"Hoshisa\",\n      \"kind\": \"character\"\n    },\n    {\n      \"source\": \"イトノ\",\n      \"target\": \"Itono\",\n      \"kind\": \"character\"\n    },\n    {\n      \"source\": \"スミヤ\",\n      \"target\": \"Sumiya\",\n      \"kind\": \"character\"\n    },\n    {\n      \"source\": \"カリシ\",\n      \"target\": \"Karishi\",\n      \"kind\": \"character\"\n    }\n  ]\n}\n```"
+  },
+  {
+   "about": "the part 247,64,383,216 outlining 279,96,351,184",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"アレアレ大ヒメサマガデマシタ\", \"translation\": \"Ah, there it is! The great princess!\"}"
+  },
+  {
+   "about": "the part 165,171,272,373 outlining 197,203,240,341",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"\", \"translation\": \"\"}"
+  },
+  {
+   "about": "the part 716,1052,830,1172 outlining 748,1084,798,1140",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"ンナシガトニ\", \"translation\": \"Nna shi ga to ni\"}"
+  },
+  {
+   "about": "the part 617,1041,727,1157 outlining 649,1073,695,1125",
+   "asked": "Read the Japanese, Chinese or Korean text inside",
+   "wording": "685580ad6e8f",
+   "reply": "{\"text\": \"大カシラ ニリヤ\", \"translation\": \"Great Leader Niria\"}"
+  }
+ ]
+}

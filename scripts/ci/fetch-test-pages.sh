@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Fetches the public test pages the page erase, fill and lettering parity tests replay, checks them
-# against the pinned checksum, and points RK_ERASE_PARITY at them. Without it those tests skip, so CI
-# fails here instead when the download or the checksum does not hold.
+# Fetches the public test pages the page erase, fill and lettering parity tests and PageReplayTest
+# replay, checks them against the pinned checksum, and points RK_ERASE_PARITY at them. Without it those
+# tests skip, so CI fails here instead when the download or the checksum does not hold.
 #
 # Usage: scripts/ci/fetch-test-pages.sh <dir>. In a GitHub Actions job it also exports RK_ERASE_PARITY.
 set -euo pipefail
