@@ -55,6 +55,7 @@ import reikai.translate.ChapterNameTranslation
 import reikai.translate.ChapterTranslationResult
 import reikai.translate.ChapterTranslator
 import reikai.translate.EchoedAnswers
+import reikai.translate.FakeSpellings
 import reikai.translate.KeptPage
 import reikai.translate.ModelsState
 import reikai.translate.PageWrite
@@ -411,6 +412,7 @@ class MangaReaderPagesTest {
                 },
                 glossary,
                 mockk(relaxed = true),
+                FakeSpellings(),
             ),
             SeriesTranslationSettings(FakeEntryTranslationSettings(), FakeEpochFiles(), PassThroughTransactions),
             translatorOfUnits,

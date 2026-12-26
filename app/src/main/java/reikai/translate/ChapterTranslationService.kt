@@ -81,9 +81,10 @@ class ChapterTranslationService(
     private val seriesChanges: Flow<EntryId?> = merge(
         seriesChanged,
         seriesSettings.restored,
-        glossary.userTermsChanged.map { (type, id) -> EntryId.of(type, id) },
         TranslationSwitch.switched,
     )
+
+    private val glossaryChanges = glossary.userTermsChanged.map { (type, id) -> EntryId.of(type, id) }
 
     // Only a snapshot that differs is a change, so every setting a plan reads is watched and nothing else is
     private val snapshots = planning.setup
@@ -105,7 +106,8 @@ class ChapterTranslationService(
     override val replans: Flow<Replan> = merge(
         globalChanges.map { Replan.All },
         mangaChanges.map { Replan.Type(StoredType.MANGA) },
-        seriesChanges.map { series -> series?.let(Replan::Series) ?: Replan.All },
+        seriesChanges.map { series -> series?.let { Replan.Series(it) } ?: Replan.All },
+        glossaryChanges.map { Replan.Series(it, planning.spellings.groupOf(it)) },
         engines.modelsChanged.map { Replan.Readiness },
         planning.chargeChanges.map { Replan.Readiness },
         planning.pageModelsChanges.map { Replan.Type(StoredType.MANGA) },
@@ -127,7 +129,7 @@ class ChapterTranslationService(
         appScope.launch { globalChanges.collect { globalVersion.incrementAndGet() } }
         appScope.launch { mangaChanges.collect { mangaVersion.incrementAndGet() } }
         appScope.launch {
-            seriesChanges.collect { series ->
+            merge(seriesChanges, glossaryChanges).collect { series ->
                 if (series == null) globalVersion.incrementAndGet() else seriesVersions.merge(series, 1L, Long::plus)
             }
         }
@@ -322,13 +324,15 @@ class ChapterTranslationService(
             }
         }
         val rebuilt = plan.segments.rebuild(result.shown + plan.asWritten.associateWith { it }, plan.spec.to)
-        val title = ChapterNameTranslation.shown(name, result.translations[name])
+        val spaced = TranslationSegments.isSpaced(to)
+        val spellings = planning.spellings.of(EntryId.Novel(chapter.novelId))
+        val title = ChapterNameTranslation.shown(name, result.translations[name])?.let { spellings.respell(it, spaced) }
         // A rewrite is still text in the reading language, so the names set for such text apply to it as shown
         val html = if (plan.rewrite) {
-            GlossarySwap.respellHtml(rebuilt.html, shownNames(chapter), TranslationSegments.isSpaced(to))
+            GlossarySwap.respellHtml(rebuilt.html, shownNames(chapter), spaced)
         } else {
             rebuilt.html
-        }
+        }.let { spellings.respellHtml(it, spaced) }
         val mostlyIn = plan.spec.to.takeIf { rebuilt.isMostlyTranslated && !plan.rewrite }
         return Translation(
             NovelChapterContent(html, isPlainText = false),
@@ -479,7 +483,10 @@ class ChapterTranslationService(
         )
     }
 
-    /** [prepared], already in [to], with the user's names that apply to such text respelled ([Translation.names]). */
+    /**
+     * [prepared], already in [to], with the user's names that apply to such text respelled ([Translation.names]), then
+     * those of its merged series.
+     */
     private suspend fun respelled(
         chapter: NovelChapter,
         prepared: NovelChapterContent,
@@ -493,7 +500,9 @@ class ChapterTranslationService(
             prepared.isPlainText -> GlossarySwap.respell(prepared.text, names, spaced)
             else -> GlossarySwap.respellHtml(prepared.text, names, spaced)
         }
-        return Translation(prepared.copy(text = text), status, names = names)
+        val spellings = planning.spellings.of(EntryId.Novel(chapter.novelId))
+        val shown = if (prepared.isPlainText) spellings.respell(text, spaced) else spellings.respellHtml(text, spaced)
+        return Translation(prepared.copy(text = shown), status, names = names, spellings = spellings)
     }
 
     private suspend fun shownNames(chapter: NovelChapter) = glossary.terms(StoredType.NOVELS, chapter.novelId)

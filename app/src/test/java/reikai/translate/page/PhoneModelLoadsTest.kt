@@ -29,6 +29,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import reikai.domain.entry.EntryId
+import reikai.domain.translate.NameSpellings
 import reikai.translate.Answered
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslationResult.Reason
@@ -183,6 +184,9 @@ class PhoneModelLoadsTest {
                 look.await()
             }
             found
+        }
+        coEvery { pageKeys(any(), any(), any()) } answers {
+            files.keys.filter { it.first == arg<Int>(2) }.map { it.second }
         }
         coEvery { writeRecord(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             if (arg<String>(3) == slowKeep) keeping.await()
@@ -345,7 +349,7 @@ class PhoneModelLoadsTest {
     }
 
     // The strip's three pages drawn, each with its own line and a bubble across each of its seams, whose reads are kept
-    private suspend fun drawStrip(): List<PartResult> {
+    private suspend fun drawStrip(run: MangaPageTranslator.Plan.Run = this.run): List<PartResult> {
         val parts = strip()
         // Each seam's read kept, as the pages' read left it: a band of a width from each page
         parts.flatMap { it.seams }.distinctBy { it.record }.forEach { seam ->
@@ -426,6 +430,24 @@ class PhoneModelLoadsTest {
             listOf(ErrorCode.STORAGE_FAILED, ErrorCode.STORAGE_FAILED, null)
         shownOnly shouldBe listOf(0, 1)
     }
+
+    // Named by what each page and patch holds, so both pages of a seam find the one patch
+    @Test
+    fun `a strip in another spelling is kept apart from its own, each seam's patch drawn once for both its pages`() =
+        runTest {
+            countPipelineCalls()
+            val _ = drawStrip()
+            val own = files.keys.toSet()
+            shortens.clear()
+
+            val results = drawStrip(run.copy(spellings = NameSpellings(mapOf("Hello" to "Hullo"))))
+
+            results.all { it is PartResult.Whole } shouldBe true
+            assertSoftly {
+                shortens.size shouldBe 5
+                (files.keys - own).map { (index, key) -> index to key.substringBeforeLast("-") }.toSet() shouldBe own
+            }
+        }
 
     // A patch letters its crossing English as answered, as it did drawn on its own: a shorter ask refused for it
     // would fail both its pages

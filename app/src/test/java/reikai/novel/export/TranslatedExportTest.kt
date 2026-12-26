@@ -12,6 +12,8 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.NameSpellings
 import reikai.novel.content.NovelChapterContent
 import reikai.presentation.reader.StoredNovelTranslation
 import reikai.translate.Consent
@@ -126,6 +128,16 @@ class TranslatedExportTest {
         val text = export.text("c", "<p>stored</p>", result(partly(TranslationStatus.Reason.NOT_ASKED)), "en")
 
         (text.html to export.credits.translators) shouldBe (translated.text to emptyList())
+    }
+
+    @Test
+    fun `a chapter exported as written spells names as the reader does, the user's own first`() {
+        val result = result(TranslationStatus.AsWritten).copy(
+            names = listOf(GlossaryTerm("Rion", "Leon")),
+            spellings = NameSpellings(mapOf("Leon" to "Reon")),
+        )
+
+        TranslatedExport(withOriginals = false).text("c", "<p>Rion</p>", result, "en").html shouldBe "<p>Reon</p>"
     }
 
     companion object {

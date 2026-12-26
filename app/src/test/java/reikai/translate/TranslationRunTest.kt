@@ -252,7 +252,7 @@ class TranslationRunTest {
 
     private fun TestScope.runs(): TranslationRun {
         val translator = ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, paid)
-        val planning = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true))
+        val planning = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), FakeSpellings())
         val names = ChapterNameTranslation(
             preferences,
             planning,

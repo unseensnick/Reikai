@@ -3,6 +3,7 @@ package reikai.translate
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
@@ -53,7 +55,8 @@ class FinishedChaptersTest {
     fun `a list's marks follow chapters finishing and the reading language, and go while translation is off`() =
         runTest {
             var shown: Map<Long, String>? = null
-            val finished = FinishedChapters(TranslationStorage(NoCache, files, NoPendingCarries), preferences)
+            val finished =
+                FinishedChapters(TranslationStorage(NoCache, files, NoPendingCarries), preferences, FakeSpellings())
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
                 finished.of(flowOf(listOf(chapter))).collect { shown = it }
             }
@@ -74,7 +77,8 @@ class FinishedChaptersTest {
     @Test
     fun `a record that cannot be read keeps the marks shown until it can be read again`() = runTest {
         val seen = mutableListOf<Map<Long, String>>()
-        val finished = FinishedChapters(TranslationStorage(NoCache, files, NoPendingCarries), preferences)
+        val finished =
+            FinishedChapters(TranslationStorage(NoCache, files, NoPendingCarries), preferences, FakeSpellings())
         files.held["en"] = mapOf(7L to "One")
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             finished.of(flowOf(listOf(chapter))).collect { seen += it }
@@ -96,7 +100,8 @@ class FinishedChaptersTest {
     fun `a record that cannot be read keeps the marks shown and is asked again, never another language's`() =
         runTest {
             val seen = mutableListOf<Map<Long, String>>()
-            val finished = FinishedChapters(TranslationStorage(NoCache, files, NoPendingCarries), preferences)
+            val finished =
+                FinishedChapters(TranslationStorage(NoCache, files, NoPendingCarries), preferences, FakeSpellings())
             files.held["en"] = mapOf(7L to "One")
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
                 finished.of(flowOf(listOf(chapter))).collect { seen += it }
@@ -111,4 +116,17 @@ class FinishedChaptersTest {
 
             seen shouldBe listOf(mapOf(7L to "One"), emptyMap(), mapOf(7L to "Eins"))
         }
+
+    @Test
+    fun `a finished name shows the merged series' spelling`() = runTest {
+        val own = GlossaryTerm("레온", "Leon", learned = true)
+        val spellings = FakeSpellings(
+            listOf(EntryId.Novel(2) to listOf(own.copy(target = "Reon")), chapter.series to listOf(own)),
+        )
+        val finished =
+            FinishedChapters(TranslationStorage(NoCache, files, NoPendingCarries), preferences, spellings)
+        files.held["en"] = mapOf(7L to "Leon returns")
+
+        finished.of(flowOf(listOf(chapter))).first { it.isNotEmpty() } shouldBe mapOf(7L to "Reon returns")
+    }
 }

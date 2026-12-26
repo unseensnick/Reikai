@@ -39,6 +39,7 @@ class TranslationPlanningTest {
             },
             FakeGlossaryRepository(),
             mockk { every { checksReady() } returns checksReady },
+            FakeSpellings(),
         )
 
     private fun imageReader(local: Boolean) =
@@ -99,7 +100,13 @@ class TranslationPlanningTest {
             override fun imageReader() = this@TranslationPlanningTest.imageReader(local = false).also { built++ }
         }
 
-        TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true)).global()
+        TranslationPlanning(
+            preferences,
+            engines,
+            FakeGlossaryRepository(),
+            mockk(relaxed = true),
+            FakeSpellings(),
+        ).global()
 
         built shouldBe 0
     }
@@ -141,7 +148,14 @@ class TranslationPlanningTest {
                 mockk(),
                 backgroundScope,
             )
-            val planning = TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true))
+            val planning =
+                TranslationPlanning(
+                    preferences,
+                    engines,
+                    FakeGlossaryRepository(),
+                    mockk(relaxed = true),
+                    FakeSpellings(),
+                )
             val changed = backgroundScope.async { planning.chargeChanges.first() }
             runCurrent()
             // Collecting is no change, or every listener would plan its chapters again on subscribing

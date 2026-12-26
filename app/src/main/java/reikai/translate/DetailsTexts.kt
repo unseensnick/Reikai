@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
+import reikai.domain.translate.NameSpellings
 import reikai.translate.ChapterListNames.End
 import reikai.translate.ChapterTranslationService.Companion.sameLanguage
 import reikai.translate.engine.TranslationHttp
@@ -92,7 +93,11 @@ class DetailsTexts(
     }.await()
 
     /** A [look], and the answers only the cache holds, which may let them go. */
-    private class Held(val look: Look, val unfiled: Set<NameAnswer> = emptySet())
+    private class Held(
+        val look: Look,
+        val unfiled: Set<NameAnswer> = emptySet(),
+        val spellings: NameSpellings = NameSpellings(),
+    )
 
     private suspend fun read(
         session: TranslationStorage.Session,
@@ -116,8 +121,9 @@ class DetailsTexts(
         val unready = if (lacked.isEmpty()) null else unready(from, to, isTap)
         val missing = lacked.takeIf { unready == null && kept?.isWhole == true }.orEmpty()
         val shown = found.filter { (text, answer) -> ChapterNameTranslation.shown(text, answer) != null }
+        val spellings = planning.spellings.of(texts.series.series)
         val look = Look(
-            translations = shown,
+            translations = respelled(shown, spellings, to),
             missing = missing,
             requests = texts.inRequests(missing)
                 .sumOf { TranslationHttp.batches(it, reads.engine.batchCount, reads.engine.batchChars).size },
@@ -127,8 +133,12 @@ class DetailsTexts(
             engines = filed.filterKeys(shown::containsKey).values.mapNotNullTo(LinkedHashSet()) { it.engine } +
                 listOfNotNull(reads.engine.name.takeIf { cached.keys.any(shown::containsKey) }),
         )
-        return Held(look, answersOf(cached, from, to, reads, at = 0))
+        return Held(look, answersOf(cached, from, to, reads, at = 0), spellings)
     }
+
+    // As they show; what is filed stays as it was answered
+    private fun respelled(answers: Map<String, String>, spellings: NameSpellings, to: String) =
+        TranslationSegments.isSpaced(to).let { spaced -> answers.mapValues { spellings.respell(it.value, spaced) } }
 
     private suspend fun isAsked(text: String, source: TextSource, to: String) = when {
         ChapterNameTranslation.nothingToTranslate(text, to) -> false
@@ -200,7 +210,7 @@ class DetailsTexts(
                 } catch (_: Stopped) {
                     return look to End.Stopped
                 }
-                look = look.copy(translations = look.translations + answers.translations)
+                look = look.copy(translations = look.translations + respelled(answers.translations, held.spellings, to))
                 val end = endOf(answers)
                 ends += end
                 // Refused for what it says, it says nothing of the next; anything else would stop that too
