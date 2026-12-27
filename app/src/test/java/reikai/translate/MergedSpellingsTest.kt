@@ -87,6 +87,18 @@ class MergedSpellingsTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(StoredType::class)
+    fun `a name only another member knows is listed, by its own series alone once unmerged`(
+        type: StoredType,
+    ) = runTest {
+        glossary.learn(type, 2, listOf(name("Reon")))
+
+        val lists = listOf(merged(type, listOf(1, 2)), merged(type)).map { it.listed(EntryId.of(type, 1), emptyList()) }
+
+        lists shouldBe listOf(listOf(name("Reon")), emptyList())
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
     fun `members that agree are not ranked, which reads all their chapters`(type: StoredType) = runTest {
         (listed(type, "Leon", "Leon", listOf(1, 2)) to ranked) shouldBe (listOf("Leon") to emptyList<List<Long>>())
     }

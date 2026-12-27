@@ -42,6 +42,9 @@ internal class CountingEngine(override val name: String, var charges: Boolean = 
     override val chargesPerUse get() = charges
     val requests = mutableListOf<List<String>>()
 
+    /** The names listed with each request. */
+    val terms = mutableListOf<List<Pair<String, String>>>()
+
     /** Held here until completed, as a request on its way. */
     var gate: CompletableDeferred<Unit>? = null
     var answer: (String) -> String = { "$name $it" }
@@ -57,6 +60,7 @@ internal class CountingEngine(override val name: String, var charges: Boolean = 
         // As every network engine does once its request is built
         currentCoroutineContext()[SpendGate]?.check(this)
         requests += request.texts
+        terms += request.terms
         gate?.await()
         (error ?: refuses(request.texts))?.let { return TranslationResult.Error("refused", it) }
         return TranslationResult.Success(request.texts.map(answer))

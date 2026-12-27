@@ -187,12 +187,13 @@ class DetailsTexts(
                 unstored = consent::unstored,
                 record = consent.record.ofSideRequests().at(texts.series.address),
             ) { consent.mayPay(it) }
+            val names = planning.namesOf(texts.series.series)
             var look = held.look
             val ends = mutableListOf<End>()
             for (request in texts.inRequests(asked)) {
                 val answers = try {
                     withContext(gate) {
-                        titles.translate(request, from, by.engine) { landed ->
+                        titles.translate(request, from, by.engine, names) { landed ->
                             val at = System.currentTimeMillis()
                             session.writeAnswers(mapOf(own to answersOf(landed, from, to, by, at)), to, stamp)
                         }

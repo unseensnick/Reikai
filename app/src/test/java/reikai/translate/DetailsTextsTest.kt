@@ -20,7 +20,9 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.domain.translate.GlossaryTerm
 import reikai.translate.ChapterListNames.End
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationResult.ErrorCode
@@ -102,6 +104,23 @@ class DetailsTextsTest {
         look.translations[TITLE] shouldBe "Example AI $TITLE"
         look.engines shouldBe setOf("Example AI")
         look.missing shouldBe emptyList()
+    }
+
+    // Both types, a request listing only what stands in its texts
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a page's requests list the names its merged series knows, which ask for nothing kept again`(
+        type: StoredType,
+    ) = runTest {
+        val page = PAGE.copy(series = DetailsTranslationApp.seriesOf(type))
+        val app = app()
+        val another = EntryId.of(type, 2) to listOf(GlossaryTerm("서윤", "Seoyun", learned = true))
+        app.spellings.members = listOf(another, page.series.series to emptyList())
+        val _ = app.ask(page)
+
+        app.engine.terms shouldBe listOf(listOf("서윤" to "Seoyun"), emptyList())
+        app.spellings.members = emptyList()
+        app.texts.look(page).missing shouldBe emptyList()
     }
 
     @Test

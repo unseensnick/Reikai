@@ -32,6 +32,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.db.PassThroughTransactions
+import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
 import reikai.domain.local.PendingCarries
@@ -276,6 +277,7 @@ class ChapterListNamesTest {
         CACHE_GONE(1),
         FILES_GONE(1),
         LEARNED_NAME(1),
+        ANOTHER_MEMBERS_NAME(1),
         ENGINE(1),
         ENGINE_AND_CACHE_GONE(1),
         MODEL(1),
@@ -293,6 +295,10 @@ class ChapterListNamesTest {
             Since.CACHE_GONE -> rows.clear()
             Since.FILES_GONE -> root.listFiles().orEmpty().forEach { it.deleteRecursively() }
             Since.LEARNED_NAME -> glossary.learn(type, 1L, listOf(GlossaryTerm("서윤", "Seoyun", learned = true)))
+            Since.ANOTHER_MEMBERS_NAME -> {
+                val name = GlossaryTerm("서윤", "Seoyun", learned = true)
+                spellings.members = listOf(EntryId.of(type, 2) to listOf(name), EntryId.of(type, 1) to emptyList())
+            }
             Since.GLOSSARY_TERM -> glossary.put(type, 1L, GlossaryTerm("서윤", "Seo-yun"))
             Since.ENGINE -> engine = second
             Since.ENGINE_AND_CACHE_GONE -> {

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import reikai.domain.source.SourceKey
+import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPreferences
 import reikai.translate.ChapterTranslationService.Companion.AUTO
 import reikai.translate.ChapterTranslationService.Companion.sameLanguage
@@ -26,7 +27,7 @@ import tachiyomi.core.common.util.lang.withIOContext
 /**
  * Titles and descriptions in browse and on a details page, manga and novels alike, translated for display only: the
  * stored title, duplicate checks and tracker search never see them. One request per batch of one source's texts, the
- * answers cached by engine, languages and text, with no glossary and no names learned.
+ * answers cached by engine, languages and text, with no names learned.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -85,13 +86,15 @@ class TitleTranslator(
 
     /**
      * [texts] by [engine], the one a caller already checked, so a batch never asks again per language. A caller that
-     * agreed to pay puts a [SpendGate] in its context; [landed] is given each request's answers, by their text, as they
-     * land, whether or not the cache took them.
+     * agreed to pay puts a [SpendGate] in its context; each request lists those of [names] standing
+     * in its texts, which are in no key; [landed] is given its answers, by their text, as they land, whether or not
+     * the cache took them.
      */
     suspend fun translate(
         texts: Collection<String>,
         from: String,
         engine: TranslationEngine,
+        names: List<GlossaryTerm> = emptyList(),
         landed: suspend (Map<String, String>) -> Unit = {},
     ): Answers {
         val to = preferences.targetOrDevice()
@@ -105,7 +108,7 @@ class TitleTranslator(
         val asked = paid.texts(
             engine,
             asks,
-            { TranslationRequest(it, from, to) },
+            { TranslationRequest(it, from, to, terms = GlossarySwap.listed(it, names)) },
             // One cached before echoes were caught reads as unanswered, so the title is asked again
             cached = { asks ->
                 asks.mapNotNull { ask -> echoes.marksIn(ask.text, from, to)?.let { ask to it } }.toMap() +

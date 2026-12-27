@@ -1797,6 +1797,28 @@ class ChapterTranslatorTest {
                 )
         }
 
+    // Kept, it would be one more spelling for the series to disagree on
+    @ParameterizedTest(name = "{0}, answered {1}: {2} learned")
+    @CsvSource("MANGA, Dara, 1", "NOVELS, Dara, 1", "MANGA, Dala, 0", "NOVELS, Dala, 0")
+    fun `a listed name is learned only in the spelling it was listed in`(
+        type: StoredType,
+        answer: String,
+        learned: Int,
+    ) =
+        runTest {
+            engine.takesPrompt = true
+            engine.names = listOf(LearnedName("다라", answer, "place"))
+            val asked = spec(units = listOf("다라")).copy(
+                chapter = chapter.copy(series = EntryId.of(type, 1)),
+                learnNames = true,
+                terms = listOf(GlossaryTerm("다라", "Dara", learned = true)),
+            )
+
+            val _ = translator().translate(asked, always)
+
+            glossary.terms(type, 1).size shouldBe learned
+        }
+
     private fun gaspSpec(vararg units: String) = spec(units.toList()).copy(from = "ja")
 
     // Handed back as it was it read as a skipped line, so its chapter offered a paid Retry for no word at all

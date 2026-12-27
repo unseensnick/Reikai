@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
@@ -283,10 +284,11 @@ class TranslationPlanning(
         // A rewrite's text is already in the reading language, so a name it meets is no source spelling to learn
         val learnOn = own?.learnNames != false && !rewrite
         val legacyEpoch = legacy?.let { SeriesTranslationSettings.legacyEpochOf(it, chapter.chapterUrl) }
-        val terms = glossary.terms(chapter.series.storedType, chapter.series.rawId)
-            // Learned names alone, which are in no key, so a merge or a new order asks nothing again
-            .let { if (rewrite || it.all(GlossaryTerm::isUsers)) it else spellings.listed(chapter.series, it) }
-            .filter { it.appliesTo(if (rewrite) GlossaryUses.KEEP else GlossaryUses.SWAP) }
+        val terms = if (rewrite) {
+            glossary.terms(chapter.series.storedType, chapter.series.rawId).filter { it.appliesTo(GlossaryUses.KEEP) }
+        } else {
+            namesOf(chapter.series)
+        }
         val spec = ChapterJobSpec(
             chapter = chapter,
             units = units,
@@ -312,6 +314,14 @@ class TranslationPlanning(
         ).askedOf(selected, global, prompt, rewrite, learnOn)
         return spec.copy(backup = backupOf(spec, global, prompt, rewrite, learnOn))
     }
+
+    /**
+     * The names a translation of [series]' texts is told, those only its merged series knows included. The group changes
+     * learned ones alone, which are in no key, so a merge or a new order asks nothing again.
+     */
+    suspend fun namesOf(series: EntryId): List<GlossaryTerm> =
+        spellings.listed(series, glossary.terms(series.storedType, series.rawId))
+            .filter { it.appliesTo(GlossaryUses.SWAP) }
 
     /**
      * [spec] for the backup engine, or null where there is none to fall back on: none picked, it is the engine

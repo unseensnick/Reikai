@@ -1322,7 +1322,10 @@ internal suspend fun GlossaryRepository.learnFound(
     sent: Int,
     holds: (LearnedName) -> Boolean = { true },
 ) {
-    val names = found.filter { name -> terms.none { it.target == name.source } }
+    // Nor one listed in another spelling, which would be one more for a merged series to disagree on
+    val names = found.filter { name ->
+        terms.none { it.target == name.source || (it.source == name.source && it.target.trim() != name.target) }
+    }
     if (names.isEmpty() || names.size > maxOf(MAX_NAMES, sent)) return
     // Names are worth less than the text paid for with them, which a failure here would lose
     val _ = runCatchingCancellable {

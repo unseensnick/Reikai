@@ -2,9 +2,10 @@ package reikai.domain.translate
 
 /**
  * [own], the names of one of a merged series' [members] (each one's names, best ranked first by `trunkOrder`, [own]
- * among them), as its requests list them: a learned name in the spelling the group prefers, the user's own as it is.
- * That spelling is the first member's entry of the user's, else the first member's that knows the original term. Two
- * names a member tells apart keep their own where both would take one spelling, unless some member gives it to both.
+ * among them), as its requests list them: a learned name as the first member with the user's own entry of it spells it,
+ * else as the first that knows it, and the user's own as it is. Two names a member tells apart keep their own where
+ * both would take one spelling. Then the names [own] holds in no form, as learned ones by their original term, so a new
+ * order of the members moves none, but none in a spelling listed for another name.
  */
 fun listedNames(own: List<GlossaryTerm>, members: List<List<GlossaryTerm>>): List<GlossaryTerm> {
     val known = members.map(::usable)
@@ -21,7 +22,16 @@ fun listedNames(own: List<GlossaryTerm>, members: List<List<GlossaryTerm>>): Lis
     val listed = preferred.filterNot { (source, target) ->
         isShared(source, target) || mine.any { (other, its) -> its == target && preferred[other] != target }
     }
-    return own.map { term -> if (term.isUsers) term else listed[term.source]?.let { term.copy(target = it) } ?: term }
+    val mineListed =
+        own.map { term -> if (term.isUsers) term else listed[term.source]?.let { term.copy(target = it) } ?: term }
+    val others = (listed.keys - own.mapTo(HashSet()) { it.source }).sorted()
+        .map { GlossaryTerm(it, listed.getValue(it), learned = true) }
+    val spelledAlike = (mineListed + others).groupBy { it.target.trim() }
+    return mineListed + others.filter { (source, target) ->
+        spelledAlike.getValue(target).all { (other) ->
+            other == source || glossaries.any { it[source] == target && it[other] == target }
+        }
+    }
 }
 
 // As a request takes them: not a name the user keeps out of translations
