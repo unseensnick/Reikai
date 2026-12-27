@@ -137,7 +137,7 @@ internal class ReadingCheck(
 
         /**
          * [regions] with each translated one whose original the [vote] on its box ([boxOf]) doubts read
-         * [again], given its first reading, the original and English both replaced when the re-read is accepted and
+         * [again], told which looks are used, the original and English both replaced when the re-read is accepted and
          * [better]; else it keeps its first. One that [mayGo] of which the vote [Vote.isUnheard] is read again too, and
          * goes where that finds no text: either alone can miss lettering drawn into the art.
          */
@@ -146,7 +146,7 @@ internal class ReadingCheck(
             boxOf: (PageRegion) -> Box,
             vote: (Box) -> Vote,
             mayGo: (Box) -> Boolean,
-            again: suspend (Box, String) -> SecondLook?,
+            again: suspend (Box, PageRegion, uses: (SecondLook) -> Boolean) -> SecondLook?,
         ): List<PageRegion> {
             val checked = regions.filter(::isChecked)
             var doubted = 0
@@ -158,11 +158,15 @@ internal class ReadingCheck(
                 val unheard = suspects.isUnheard && mayGo(box)
                 if (suspects(region.original) == 0 && !unheard) return@mapNotNull region
                 doubted++
-                val look = again(box, region.original) ?: return@mapNotNull region
-                if (look.isEmpty && unheard) return@mapNotNull null
-                val answer = look.answer ?: return@mapNotNull region
-                if (!better(answer.original, region.original, suspects)) return@mapNotNull region
-                region.answeredBy(answer)
+                val uses = { look: SecondLook ->
+                    if (look.answer == null) {
+                        look.isEmpty && unheard
+                    } else {
+                        better(look.answer.original, region.original, suspects)
+                    }
+                }
+                val look = again(box, region, uses)?.takeIf(uses) ?: return@mapNotNull region
+                look.answer?.let(region::answeredBy)
             }.also { logged(checked.size, doubted) }
         }
 
@@ -196,7 +200,7 @@ internal class ReadingCheck(
         /**
          * The engine's second transcription of [box] with its translation into [target] (by its code, [to]), only where
          * it answers the region or reads no text there: null for any other reply, the first reading left to stand.
-         * Without one that [stands] only an answer is one, as finding no text gives the region nothing.
+         * [uses], given where the region has no English to stand, says which looks its asker takes; the rest are null.
          */
         suspend fun retranslate(
             engine: SecondReadings,
@@ -206,13 +210,14 @@ internal class ReadingCheck(
             to: String,
             terms: List<Pair<String, String>>,
             instructions: String = "",
-            stands: Boolean = true,
+            uses: ((SecondLook) -> Boolean)? = null,
         ): SecondLook? = orNull {
             val prompt = retranslate(target, terms, instructions)
-            engine.opinion(closeCrop(image, box).jpeg, prompt, stands) { reply ->
+            engine.opinion(closeCrop(image, box).jpeg, prompt, stands = uses == null) { reply ->
                 RegionReply.of(reply, to, "original", MissedText::oneLine)
-                    ?.takeIf { it.accepted != null || (stands && it.verdict == RegionAnswer.NO_TEXT) }
+                    ?.takeIf { it.accepted != null || it.verdict == RegionAnswer.NO_TEXT }
                     ?.let { SecondLook(it.accepted, isEmpty = it.isBlank) }
+                    ?.takeIf { uses == null || uses(it) }
             }
         }
 

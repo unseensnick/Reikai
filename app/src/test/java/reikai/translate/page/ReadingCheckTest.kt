@@ -68,7 +68,7 @@ class ReadingCheckTest {
                 { it.box.inPixels(Page.width, Page.height) },
                 vote = { Vote({ text -> suspects[text] ?: 0 }) },
                 mayGo = { true },
-            ) { box, _ ->
+            ) { box, _, _ ->
                 reread += box.top
                 when (box.top) {
                     40 -> look("サーファー", "Surfer")
@@ -130,7 +130,7 @@ class ReadingCheckTest {
             { it.box.inPixels(Page.width, Page.height) },
             vote = { Vote({ doubts }, unheard) },
             mayGo = { onArt },
-        ) { box, _ ->
+        ) { box, _, _ ->
             asked = true
             retranslated(Engine(answer).questions(), box)
         }
@@ -232,7 +232,7 @@ class ReadingCheckTest {
             { it.box.inPixels(Page.width, Page.height) },
             vote = { Vote({ text -> if (text == "サイファー") 1 else 0 }) },
             mayGo = { true },
-        ) { box, _ -> ReadingCheck.retranslate(asked, page, box, "English", "en", emptyList()) }.map { it.lettering }
+        ) { box, _, _ -> ReadingCheck.retranslate(asked, page, box, "English", "en", emptyList()) }.map { it.lettering }
 
         val first = SecondReadings(gated(engine, rows))
         checked(first) shouldBe listOf("Surfer", "Cipher")
@@ -400,9 +400,50 @@ class ReadingCheckTest {
             { it.box.inPixels(Page.width, Page.height) },
             vote = { Vote({ text -> if (text == "サイファー") 1 else 0 }) },
             mayGo = { true },
-        ) { box, _ -> retranslated(Engine(answer).questions(), box) }
+        ) { box, _, _ -> retranslated(Engine(answer).questions(), box) }
 
         checked shouldBe listOf(doubted)
+    }
+
+    // The page read handed the original back, so the region holds its page back: a re-read that gives it nothing, or
+    // that the vote refuses, would be replayed on every Retry
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "not JSON | I cannot read this",
+            "a null translation | {\"original\": \"サーファー\", \"translation\": null}",
+            "no text, where the vote heard some | {\"original\": \"\", \"translation\": \"\"}",
+            "as doubted as the first | {\"original\": \"サイファー\", \"translation\": \"Cipher\"}",
+        ],
+    )
+    fun `a region with no English is read again on Retry until its re-read is one it takes`(
+        case: String,
+        useless: String,
+    ) = runTest {
+        val rows = mutableMapOf<String, String>()
+        val engine = Turns(useless, """{"original": "サーファー", "translation": "Surfer"}""")
+        suspend fun checked() = ReadingCheck.checkedRegions(
+            listOf(region(0.1f, "サイファー", "サイファー")),
+            { it.box.inPixels(Page.width, Page.height) },
+            vote = { Vote({ text -> if (text == "サイファー") 1 else 0 }) },
+            mayGo = { true },
+        ) { box, _, uses ->
+            ReadingCheck.retranslate(
+                SecondReadings(gated(engine, rows)),
+                Page,
+                box,
+                "English",
+                "en",
+                emptyList(),
+                uses = uses,
+            )
+        }.map { it.lettering }
+
+        val lettered = listOf(checked(), checked())
+
+        lettered shouldBe listOf(listOf("サイファー"), listOf("Surfer"))
+        engine.asked shouldBe 2
     }
 
     // Paid for, a failed answer is kept and the first reading stands until Translate again; an empty reply can be a

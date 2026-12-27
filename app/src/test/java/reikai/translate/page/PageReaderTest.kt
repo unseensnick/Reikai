@@ -1983,6 +1983,34 @@ class PageReaderTest {
             """{"boxes": [{"n": 1, "text": "안녕하세요", "translation": "Hello"}, """ +
                 """{"n": 2, "kind": "sound", "text": "느~", "translation": "Chirp"}]}""",
         ),
+
+        // English still holding a few of the original's letters was paid for and is shown, so it stands too
+        SIDE_NOTE_PART(
+            SIDE_NOTE.prompt,
+            PageMode.OVERLAID,
+            "ja",
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "お前", "english": "BUBBLE. 前 NOTE."}]}""",
+        ),
+        DRAWING_PART(
+            DRAWING_WHOLE.prompt,
+            PageMode.RAW,
+            "zh",
+            """{"boxes": [{"n": 1, "text": "你好", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sign", "text": "中華民國", "translation": "ROC 國"}]}""",
+        ),
+        BLOCK_PART(
+            "Read the Japanese",
+            PageMode.RAW,
+            "ja",
+            """{"boxes": [{"n": 1, "text": "お前", "translation": "You 前"}]}""",
+        ),
+        OUTSIDE_PART(
+            "Read the Japanese",
+            PageMode.RAW,
+            "ja",
+            """{"boxes": [{"n": 1, "text": "お前", "translation": "You"}], """ +
+                """"outside": [{"box": [500, 600, 700, 700], "text": "ダメ", "translation": "No ダメ"}]}""",
+        ),
     }
 
     // The page's first reading stands whatever the reply, so a reply paid for is kept until Translate again; one with
@@ -2001,6 +2029,11 @@ class PageReaderTest {
         "OUTSIDE_ANSWERED, '  ', true",
         "MARK_ANSWERED, I cannot read this, false",
         "MARK_ANSWERED, '', true",
+        "SIDE_NOTE_PART, I cannot read this, false",
+        "DRAWING_PART, I cannot read this, false",
+        "BLOCK_PART, I cannot read this, false",
+        "BLOCK_PART, '', true",
+        "OUTSIDE_PART, I cannot read this, false",
     )
     fun `a question that only refines the page read is paid for again on Retry only where its reply was empty`(
         case: Refining,
@@ -2089,11 +2122,17 @@ class PageReaderTest {
         value = [
             "DRAWING_BOX | I cannot read this",
             "DRAWING_BOX | {\"text\": \"天魔殿大門\", \"translation\": \"Demon Hall Gate\"}",
+            // A box that misses the drawing
+            "DRAWING_BOX | {\"box\": [900,900,950,950], \"text\": \"天魔殿大門\", \"translation\": \"Demon Hall Gate\"}",
             "DRAWING_ALONE | I cannot read this",
+            // Fewer characters than the page read, so it is no reading of the whole drawing
+            "DRAWING_ALONE | {\"original\": \"門\", \"translation\": \"Gate\"}",
             "DRAWING_ALONE | {\"original\": \"\", \"translation\": \"\"}",
             "DRAWING_ALONE | {\"original\": \"天魔殿大門\", \"translation\": \"\"}",
             "TEXT_BOX | I cannot read this",
+            "TEXT_BOX | {\"box\": [900,900,950,950]}",
             "SIDE_NOTE | I cannot read this",
+            "SIDE_NOTE | {\"red\": {\"original\": true, \"english\": \"\"}, \"blue\": {\"original\": true, \"english\": \"\"}}",
         ],
     )
     fun `a useless reply about a region with no English is asked again on Retry, and a good one shown`(
@@ -2138,6 +2177,33 @@ class PageReaderTest {
         val shown = run()
 
         (asked > 0) to shown shouldBe (true to case.shown)
+    }
+
+    // The first crop's box is no use itself, but runs to its edge, so the lettering goes on past it
+    @Test
+    fun `a drawing with no English whose box runs to the crop's edge is asked about from a wider one`() = runTest {
+        val found = ArrayDeque(listOf("[900, 900, 1000, 1000]", "[104, 144, 174, 422]"))
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.XY_1000
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) = when {
+                prompt.startsWith("This crop from a manga page shows lettering drawn") ->
+                    """{"box": ${found.removeFirst()}, "text": "天魔殿大門", "translation": "Demon Hall Gate"}"""
+                prompt.startsWith("This manga page has numbered") -> DRAWN_PAGE
+                else -> """{"text": "天魔殿", "translation": ""}"""
+            }
+        }
+        val columns = (0 until 6).map { Box(440 + 30 * it, 910, 452 + 30 * it, 1150) }
+
+        val shown = read(
+            engine.questions(),
+            PageMode.RAW,
+            blocks = listOf(
+                TextBlock(Box(80, 160, 120, 290), listOf(Box(80, 160, 120, 290))),
+                TextBlock(Box(440, 910, 602, 1150), columns, bubble = Box(420, 890, 622, 1170)),
+            ),
+        )
+
+        shown.map { it.lettering } shouldBe listOf("Demon Hall Gate", "Hello")
     }
 
     // The series' names reach the numbered read and a block read again alone; only a read that learns asks for the

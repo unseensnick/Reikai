@@ -34,8 +34,9 @@ internal class SecondReadings(private val engine: ImageQuestions) : ImageQuestio
     /**
      * [readAboutImage] for a question that only refines what the page is read as. Where that [stands] whatever the
      * reply, as English the region already has does, any reply is kept, or each Retry would pay for it again, but one
-     * with nothing in it, which can be a passing fault. Else only one [read] makes something of: a useless one kept
-     * would be replayed on every Retry while the region, still without English, holds the page back.
+     * with nothing in it, which can be a passing fault. Else only one [read] makes something of, so [read] refuses
+     * whatever its asker would not use: kept, that would be replayed on every Retry while the region, still without
+     * English, holds the page back.
      */
     suspend fun <T : Any> refined(jpeg: ByteArray, prompt: String, stands: Boolean, read: (String) -> T?): T? =
         if (stands) readAboutImage(jpeg, prompt, ::anyReply)?.let(read) else readAboutImage(jpeg, prompt, read)
