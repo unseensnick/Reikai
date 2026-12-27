@@ -3,6 +3,8 @@ package reikai.novel.local.epub
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 class EpubBookTest {
 
@@ -80,6 +82,39 @@ class EpubBookTest {
             "OEBPS/toc.ncx" to ncx,
             "OEBPS/a.xhtml" to xhtml("<p>x</p>"),
         ).toc.map { it.title } shouldBe listOf("From nav")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["ops:type=\"toc\"", "type=\"toc\"", "epub:type=\"frontmatter\ttoc\nother\""])
+    fun `the contents take precedence over an earlier landmarks list`(type: String) {
+        book(
+            "OEBPS/content.opf" to opf(listOf("a" to "a.xhtml"), nav = "nav.xhtml"),
+            "OEBPS/nav.xhtml" to xhtml(
+                """<nav epub:type="landmarks"><ol><li><a href="a.xhtml">Start</a></li></ol></nav>
+                    <nav $type><ol><li><a href="a.xhtml">Chapter</a></li></ol></nav>""",
+            ),
+        ).toc.map { it.title } shouldBe listOf("Chapter")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["<h1>Contents</h1>", "<ol></ol>", "<ol><li><a href=''>Bad link</a></li></ol>"])
+    fun `a contents list marked by id wins over an empty typed nav`(empty: String) {
+        book(
+            "OEBPS/content.opf" to opf(listOf("a" to "a.xhtml"), nav = "nav.xhtml"),
+            "OEBPS/nav.xhtml" to xhtml(
+                """<nav epub:type="toc">$empty</nav>
+                    <nav id="toc"><ul><li><a href="a.xhtml">Chapter</a></li></ul></nav>""",
+            ),
+        ).toc.map { it.title } shouldBe listOf("Chapter")
+    }
+
+    @Test
+    fun `a tab separates manifest properties`() {
+        book(
+            "OEBPS/content.opf" to opf(listOf("a" to "a.xhtml"), nav = "nav.xhtml")
+                .replace("properties=\"nav\"", "properties=\"scripted\tnav\""),
+            "OEBPS/nav.xhtml" to nav("Chapter" to "a.xhtml"),
+        ).toc.map { it.title } shouldBe listOf("Chapter")
     }
 
     @Test

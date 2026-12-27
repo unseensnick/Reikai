@@ -1071,6 +1071,36 @@ class HeadlessJsIntegrationTest {
         assertEquals("true,true,true", host.parseNovel("plugin-error-test", "p").name)
     }
 
+    @Test
+    fun appStoreRedirectsAreUnavailableContentInsteadOfCaptchas() = runBlocking {
+        val host = LnPluginHost(scope, context, Injekt.get<NetworkHelper>(), context.appGraph.preferenceStore)
+        val plugin = """
+            var E = require('@libs/pluginError');
+            module.exports.default = {
+              id: 'store-test', name: 'T', site: 'https://example.org', version: '1.0.0',
+              parseNovel: async function (path) {
+                var challenge = E.isChallengeHtml('', this.site, path);
+                try {
+                  E.assertNoChallenge('', this.site, path, 'unavailable');
+                } catch (e) {
+                  var store = E.isPluginError(e) && e.code === E.PluginError.InvalidResponse &&
+                    e.url === path && e.message === 'unavailable' && e.status === undefined;
+                  var captcha = e.code === E.PluginError.Captcha && e.status === 403;
+                  var result = !challenge && store ? 'store' : challenge && captcha ? 'captcha' : 'wrong';
+                  return { path: path, name: result };
+                }
+                return { path: path, name: 'accepted' };
+              },
+            };
+        """.trimIndent()
+        withTimeout(10_000) {
+            val _ = host.load(plugin)
+            assertEquals("store", host.parseNovel("store-test", "https://play.google.com/store").name)
+            assertEquals("store", host.parseNovel("store-test", "http://APPS.APPLE.COM?app=1").name)
+            assertEquals("captcha", host.parseNovel("store-test", "https://play.google.com.example.org").name)
+        }
+    }
+
     /**
      * A plugin whose constructor throws in its own engine is built again on the next call, so it
      * recovers once the cause is gone. A half-built engine used to be kept, answering "plugin not

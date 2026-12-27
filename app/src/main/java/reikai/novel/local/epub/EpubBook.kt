@@ -73,7 +73,7 @@ class EpubBook(
             if (spine.isEmpty()) throw EpubException(EpubException.Kind.NoContent)
             if (encryptedPaths(archive).any { it in spine }) throw EpubException(EpubException.Kind.Protected)
 
-            val navItem = items.firstOrNull { "nav" in it.attr("properties").split(' ') }
+            val navItem = items.firstOrNull { "nav" in it.attr("properties").split(SPACES_AND_BREAKS) }
             val ncxItem = spineElement?.attr("toc")?.let(manifest::get)
                 ?: items.firstOrNull { it.attr("media-type") == NCX_TYPE }
             val toc = navItem?.let { readNav(archive, pathOf(it)) }?.takeIf { it.isNotEmpty() }
@@ -148,7 +148,7 @@ class EpubBook(
         private fun coverOf(opf: Document, items: List<Element>, manifest: Map<String, Element>): Element? {
             val images = items.filter { it.attr("media-type").startsWith("image/") }
             val metaCover = opf.local("meta").firstOrNull { it.attr("name") == "cover" }?.attr("content")
-            return images.firstOrNull { "cover-image" in it.attr("properties").split(' ') }
+            return images.firstOrNull { "cover-image" in it.attr("properties").split(SPACES_AND_BREAKS) }
                 ?: metaCover?.let(manifest::get)?.takeIf { it.attr("media-type").startsWith("image/") }
                 ?: images.firstOrNull { it.attr("id").contains("cover", ignoreCase = true) }
                 ?: images.firstOrNull { it.attr("href").substringAfterLast('/').contains("cover", ignoreCase = true) }
@@ -164,9 +164,16 @@ class EpubBook(
 
         private fun readNav(archive: EpubArchive, navPath: String): List<EpubTocEntry> {
             val doc = archive.readText(navPath)?.let(::xml) ?: return emptyList()
+            fun Element.childList() = children().firstOrNull { it.localName() == "ol" || it.localName() == "ul" }
+
             val navs = doc.local("nav")
-            val nav = navs.firstOrNull { it.attr("epub:type").split(' ').contains("toc") }
-                ?: navs.firstOrNull { it.id() == "toc" } ?: navs.firstOrNull() ?: return emptyList()
+            val typed = navs.filter { nav ->
+                nav.attributes().any { attr ->
+                    attr.key.substringAfter(':') == "type" && "toc" in attr.value.split(SPACES_AND_BREAKS)
+                }
+            }
+            // A typed nav can be just a heading. Prefer an actual contents list before falling back to NCX.
+            val candidates = (typed + navs.filter { it.id() == "toc" }).ifEmpty { navs.take(1) }
             val base = parentOf(navPath)
             val entries = mutableListOf<EpubTocEntry>()
             fun walk(list: Element, depth: Int) {
@@ -180,11 +187,13 @@ class EpubBook(
                     ) {
                         entries += entry(base, href, title, depth, entries.lastOrNull())
                     }
-                    li.children().firstOrNull { it.localName() == "ol" || it.localName() == "ul" }
-                        ?.let { walk(it, depth + 1) }
+                    li.childList()?.let { walk(it, depth + 1) }
                 }
             }
-            nav.children().firstOrNull { it.localName() == "ol" || it.localName() == "ul" }?.let { walk(it, 0) }
+            for (nav in candidates) {
+                nav.childList()?.let { walk(it, 0) }
+                if (entries.isNotEmpty()) break
+            }
             return entries
         }
 

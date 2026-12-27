@@ -43,6 +43,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Local EPUBs now open the chapter list even when a book lists landmarks first or uses another prefix for its contents (from Tsundoku).**
 - **A local manga with one damaged chapter archive now still takes its details from the ComicInfo in its other archives (from Komikku).** A ComicInfo.xml whose copy fails partway is no longer left behind.
 - **Setting a smaller cover on a local manga no longer leaves part of the old picture's file behind.**
 - **Opening or sharing a book, comic, backup or link into Reikai from another app no longer leaves an extra Reikai card in Recents.** It opens in Reikai itself.
@@ -505,6 +506,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **An enhanced manga source's all-languages and 17 other language versions now show their own titles and descriptions, and the all-languages one is no longer treated as an adult gallery.**
 - **When an enhanced source's gallery tags fail to load, its refresh still updates the details and chapters instead of failing.**
 - **Novel plugin sources whose sites block in-app browsers now load instead of failing with HTTP 403.** FlareSolverr could not help with these.
+- **Novel plugins can now report a redirect to an app store as unavailable content instead of asking for a captcha (from LNReader).**
 - **A light-novel plugin that two of your repos offer now installs at its newest version, from Browse -> Extensions and when a backup is restored.** Before, whichever repo you added first decided.
 - **Cancelling an extension update no longer lets it install anyway, whether its store listing was still loading or its install was just starting.**
 - **Adding several titles to your library at once now adds the rest when one fails, and says how many failed.**
@@ -683,6 +685,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - Moved navigation to Navigation 3, the library Mihon now uses (from Mihon). Upstream: mihonapp/mihon#3984.
 - The default user agent now follows the installed WebView's Chrome version (from Mihon). Upstream: mihonapp/mihon#4224.
 - The novel reader writes its reading position less often near the end of a chapter.
+- Updated the network library used by IReader novel extensions (from IReader).
 
 ## [0.5.2]
 

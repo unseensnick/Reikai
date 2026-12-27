@@ -982,6 +982,7 @@
     "redirecting...",
     "attention required! | cloudflare",
   ];
+  var APP_STORE_URL = /^https?:\/\/(?:play\.google\.com|apps\.apple\.com)(?:[/?#]|$)/i;
   function hostnameBase(url) {
     var match = url.match(/^https?:\/\/([^/?#]+)/i);
     var host = (match ? match[1] : "").toLowerCase().replace(/^www\./, "");
@@ -1018,6 +1019,7 @@
     throw httpError(response.status, options && options.message, response.url || undefined);
   }
   function isChallengeHtml(html, requestUrl, responseUrl) {
+    if (APP_STORE_URL.test(responseUrl)) return false;
     if (requestUrl && responseUrl) {
       var reqHost = hostnameBase(requestUrl);
       var resHost = hostnameBase(responseUrl);
@@ -1029,6 +1031,12 @@
     return CHALLENGE_TITLES.indexOf(title) !== -1 || /\bcloudflare\b/i.test(title);
   }
   function assertNoChallenge(html, requestUrl, responseUrl, message) {
+    if (APP_STORE_URL.test(responseUrl)) {
+      throw createPluginError(PluginError.InvalidResponse, {
+        message: message || "The site redirected to an app store. This content is unavailable on the web.",
+        url: responseUrl,
+      });
+    }
     if (isChallengeHtml(html, requestUrl, responseUrl)) {
       throw createPluginError(PluginError.Captcha, {
         status: 403,
