@@ -116,9 +116,8 @@ suspend fun restoreFile(
             novelSourceManager = novelSourceManager,
             novelRestorer = novelRestorer,
             feedRestorer = mockk(relaxed = true),
-            reconcileMergedChapters = mockk<ReconcileMergedChapters> {
-                coEvery { afterPass<Unit>(any()) } coAnswers { firstArg<suspend () -> Unit>().invoke() }
-            },
+            // The real one: a class MockK made for the pass could take a name another copy of MockK had
+            reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             novelDownloadCache = mockk(relaxed = true),
             adultContentChecker = mockk {
                 coEvery { adultIdsAmong(any()) } returns emptySet()
