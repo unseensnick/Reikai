@@ -125,9 +125,9 @@ class FinishedChaptersTest {
         )
         val finished =
             FinishedChapters(TranslationStorage(NoCache, files, NoPendingCarries), preferences, spellings)
-        files.held["en"] = mapOf(7L to "Leon returns")
+        files.held["en"] = mapOf(7L to "Then Leon returns")
         val named = chapter.copy(chapterName = "레온의 귀환")
 
-        finished.of(flowOf(listOf(named))).first { it.isNotEmpty() } shouldBe mapOf(7L to "Reon returns")
+        finished.of(flowOf(listOf(named))).first { it.isNotEmpty() } shouldBe mapOf(7L to "Then Reon returns")
     }
 }

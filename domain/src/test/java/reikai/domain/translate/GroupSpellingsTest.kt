@@ -27,7 +27,7 @@ class GroupSpellingsTest {
 
     private fun swaps(members: String, original: String): Map<String, String> {
         val spellings = last(members)
-        val counts = TermCounts(original, isPage = false).of(spellings.names.map { it.source }, spaced = true)
+        val counts = termCounts(original, spellings.names.map { it.source }, isPage = false)
         return spellings.swapsFor(counts).mapValues { it.value.shown }
     }
 
@@ -48,8 +48,22 @@ class GroupSpellingsTest {
             "one with an honorific more, else alike  | 레온=Leon-nim / 레온=leon | 레온 | ''",
             "one with an honorific less              | 레온=Leon / 레온=Leon-nim | 레온 | ''",
             "one with a hyphenated part before       | 레온=Al-Leon / 레온=Leon | 레온 | ''",
+            "one with a hyphenated part less         | 레온=Leon / 레온=Al-Leon | 레온 | ''",
+            "one with a short honorific more         | 아나=Alexandrina-ya / 아나=Alexandrina | 아나 | ''",
+            "one with a surname more                 | 레온=Leon Hart / 레온=Reon | 레온 | ''",
             "one with a letter more                  | 레온=Leona / 레온=Leon | 레온 | Leon>Leona",
             "two hyphenated names                    | 레온=Le-on / 레온=Re-on | 레온 | Re-on>Le-on",
+            "one that is another part of the name    | 독자=Dokja / 독자=Kim | 독자 | ''",
+            "a title for a surname                   | 레온=Leon Hart / 레온=Lord Reon | 레온 | ''",
+            "one put by its meaning                  | 용왕=Dragon King / 용왕=Yong Wang | 용왕 | ''",
+            "one near in letters, an accent aside    | 레미=Rémý / 레미=Remy | 레미 | Remy>Rémý",
+            "one near in letters alone               | 레온=Lexon / 레온=Leon | 레온 | Leon>Lexon",
+            "one near in sound, r or l               | 리아=Ria / 리아=Lea | 리아 | Lea>Ria",
+            "one near in sound, a letter twice       | 안나=Anna / 안나=Ona | 안나 | Ona>Anna",
+            "two of vowels alone                     | 아오=Ao / 아오=Yui | 아오 | ''",
+            "one near in sound alone                 | 메이=Mei / 메이=May | 메이 | May>Mei",
+            "one near in sound, a cluster            | 독자=Dokja / 독자=Tokcha | 독자 | Tokcha>Dokja",
+            "one near in sound, voiced or not        | 바구=Bagu / 바구=Paku | 바구 | Paku>Bagu",
             "one of a longer name with a part more   | 레온=Kim Leon-nim / 레온=Kim Leon | 레온 | ''",
             "one the user keeps out of translations  | 레온=Leon!- / 레온=Reon | 레온 | ''",
             "a member that never learned the name    | 레온=Leon / 레온=Reon / 미라=Mira | 레온 | Reon>Leon",
@@ -60,13 +74,13 @@ class GroupSpellingsTest {
             "one spelling of two terms of one name   | 레온=Leon, 리언=Leon / 레온=Reon, 리언=Reon | 레온 리언 | Reon>Leon",
             "two the first member takes for one      | 레온=Leon, 리언=Leon / 레온=Reon, 리언=Rion | 레온 리언 | Reon>Leon, Rion>Leon",
             "two names no member spells alike        | 레온=Leon / 리언=Leon / 레온=Reon, 리언=Rion | 레온 | ''",
-            "two names swapped round, the first      | 가나=Bora, 다라=Ara / 가나=Ara, 다라=Bora | 가나 | Ara>Bora",
-            "two names swapped round, the second     | 가나=Bora, 다라=Ara / 가나=Ara, 다라=Bora | 다라 | Bora>Ara",
-            "two names swapped round, both           | 가나=Bora, 다라=Ara / 가나=Ara, 다라=Bora | 가나 다라 | Ara>Bora, Bora>Ara",
-            "a chain, its first name                 | 가나=Bora, 다라=Cora / 가나=Ara, 다라=Bora | 가나 | Ara>Bora",
-            "a chain, both                           | 가나=Bora, 다라=Cora / 가나=Ara, 다라=Bora | 가나 다라 | Ara>Bora, Bora>Cora",
-            "another's word for a name it knows not  | 가나=Bora, 다라=Ara / 가나=Ara | 가나 다라 | ''",
-            "one put as a spelling left for two      | 가나=Bora, 다라=Cora, 마바=Dora / 가나=Ara, 다라=Bora, 마바=Bora | 가나 다라 마바 | ''",
+            "two names swapped round, the first      | 가나=Rina, 다라=Lina / 가나=Lina, 다라=Rina | 가나 | Lina>Rina",
+            "two names swapped round, the second     | 가나=Rina, 다라=Lina / 가나=Lina, 다라=Rina | 다라 | Rina>Lina",
+            "two names swapped round, both           | 가나=Rina, 다라=Lina / 가나=Lina, 다라=Rina | 가나 다라 | Lina>Rina, Rina>Lina",
+            "a chain, its first name                 | 가나=Rina, 다라=Nina / 가나=Lina, 다라=Rina | 가나 | Lina>Rina",
+            "a chain, both                           | 가나=Rina, 다라=Nina / 가나=Lina, 다라=Rina | 가나 다라 | Lina>Rina, Rina>Nina",
+            "another's word for a name it knows not  | 가나=Rina, 다라=Lina / 가나=Lina | 가나 다라 | ''",
+            "one put as a spelling left for two      | 가나=Rina, 다라=Nina, 마바=Mina / 가나=Lina, 다라=Rina, 마바=Rina | 가나 다라 마바 | ''",
         ],
     )
     fun `spellings changed in a text`(case: String, members: String, original: String, changed: String) {

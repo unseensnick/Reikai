@@ -57,13 +57,15 @@ internal class PagePipeline(
 
     /**
      * One page to draw: its pixels, read again here, its regions with their English as answered, each lettered as it is
-     * [spelled], and where its lettering is; a cramped line of it is asked shorter only where it [shortens].
+     * [spelled], and where its lettering is; a cramped line of it is asked shorter only where it [shortens],
+     * and of what is kept alone where [keptOnly].
      */
     class Drawing(
         val raster: suspend () -> Raster,
         val regions: List<PageRegion>,
         val core: BooleanArray,
         val shortens: Boolean = true,
+        val keptOnly: Boolean = false,
         val spelled: (PageRegion) -> PageRegion = { it },
     )
 
@@ -223,20 +225,21 @@ internal class PagePipeline(
     /**
      * Each of [pages] drawn with its English, holding [bytes] of the heap; throws [Stopped] before each model once
      * nobody is [wanted] any more. The English of lines the lettering finds cramped goes to [shorter], once for the
-     * batch with the phone let go, and is lettered shorter where it answers so.
+     * batch's pages that may ask and once for those that are [Drawing.keptOnly], with the phone let go, and is lettered
+     * shorter where it answers so.
      */
     suspend fun draw(
         wanted: () -> Boolean,
         pages: List<Drawing>,
         bytes: Long,
-        shorter: (suspend (List<String>) -> List<String?>)? = null,
+        shorter: (suspend (lines: List<String>, keptOnly: Boolean) -> List<String?>)? = null,
     ): List<Result<Lettered>> = phone.draw(shares, bytes) { held -> drawn(wanted, pages, held, shorter) }
 
     private suspend fun drawn(
         wanted: () -> Boolean,
         pages: List<Drawing>,
         held: PhoneLock.Held,
-        shorter: (suspend (List<String>) -> List<String?>)?,
+        shorter: (suspend (lines: List<String>, keptOnly: Boolean) -> List<String?>)?,
     ): List<Result<Lettered>> {
         // Asked before the pages are decoded, as a draw nobody wants after waiting for the phone decodes nothing
         if (!wanted()) throw Stopped()
@@ -265,12 +268,15 @@ internal class PagePipeline(
         val laid = filled.mapIndexed { i, raster ->
             raster.then { laidOut(it, erased[i].getOrThrow(), tiles[i].regions, pageOf[i].spelled) }
         }
-        val asking = laid.filterIndexed { i, _ -> pageOf[i].shortens }
-        val shorterOf = shorter?.let { shorterLines(asking, it, held) }.orEmpty()
+        val shorterOf = listOf(false, true).associateWith { keptOnly ->
+            val asking = laid.filterIndexed { i, _ -> pageOf[i].let { it.shortens && it.keptOnly == keptOnly } }
+            shorter?.let { ask -> shorterLines(asking, { ask(it, keptOnly) }, held) }.orEmpty()
+        }
         val lettered = laid.mapIndexed { i, tile ->
             tile.then {
                 if (!pageOf[i].shortens) return@then Lettered(letter(it, emptyMap()))
-                Lettered(letter(it, shorterOf), it.worded.cramped.associateWith(shorterOf::get))
+                val came = shorterOf.getValue(pageOf[i].keptOnly)
+                Lettered(letter(it, came), it.worded.cramped.associateWith(came::get))
             }
         }
         var next = 0

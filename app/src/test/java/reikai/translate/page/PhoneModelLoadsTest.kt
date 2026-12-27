@@ -376,6 +376,9 @@ class PhoneModelLoadsTest {
         decoded shouldBe listOf(0)
     }
 
+    // What the engine makes of each line of a strip
+    private var answered = "Hello"
+
     // The strip's three pages drawn, each with its own line and a bubble across each of its seams, whose reads are kept
     private suspend fun drawStrip(run: MangaPageTranslator.Plan.Run = this.run): List<PartResult> {
         val parts = strip()
@@ -390,7 +393,7 @@ class PhoneModelLoadsTest {
             Answered(
                 part,
                 PageRead(crossing + region(0.4f, 0.5f), BooleanArray(WIDTH * HEIGHT)),
-                PartResult.Whole(mapOf(WORD to "Hello"), "Engine"),
+                PartResult.Whole(mapOf(WORD to answered), "Engine"),
             )
         }
         return translator().draw(run, pages, session, gate, { _, _ -> }, { i, _ -> shownOnly += i }) {}
@@ -463,6 +466,7 @@ class PhoneModelLoadsTest {
     fun `a strip in another spelling is kept apart from its own, each seam's patch drawn once for both its pages`() =
         runTest {
             countPipelineCalls()
+            answered = "say Hello"
             val _ = drawStrip()
             val own = files.keys.toSet()
             shortens.clear()
@@ -500,8 +504,8 @@ class PhoneModelLoadsTest {
         runTest {
             countPipelineCalls()
             // The first balloon has no room for the longest spelling
-            cramped = setOf("Alexandrina is here")
-            val answers = mapOf("$WORD 0" to "Reon is here", "$WORD 1" to "Reon!")
+            cramped = setOf("Is Reioonna here")
+            val answers = mapOf("$WORD 0" to "Is Reon here", "$WORD 1" to "say Reon!")
             fun balloon(seam: Int, top: Float, bottom: Float) =
                 PageRegion(PageBox(0.2f, top, 0.8f, bottom), "$WORD ${-1 - seam}", "", null)
             val parts = strip()
@@ -522,15 +526,15 @@ class PhoneModelLoadsTest {
             fun both(first: String?, second: String?) = listOf(first to first, second to second)
 
             assertSoftly {
-                withClue("alone") { seamsOf(run, DECISION) shouldBe both("Reon is here", "Reon!") }
-                withClue("merged") { seamsOf(ledBy("Leon"), DECISION) shouldBe both("Leon is here", "Leon!") }
+                withClue("alone") { seamsOf(run, DECISION) shouldBe both("Is Reon here", "say Reon!") }
+                withClue("merged") { seamsOf(ledBy("Leon"), DECISION) shouldBe both("Is Leon here", "say Leon!") }
                 withClue("another order, too long") {
-                    seamsOf(ledBy("Alexandrina"), DECISION) shouldBe both("Reon is here", "Alexandrina!")
+                    seamsOf(ledBy("Reioonna"), DECISION) shouldBe both("Is Reon here", "say Reioonna!")
                 }
                 withClue("another font") {
-                    seamsOf(ledBy("Alexandrina"), "font") shouldBe both("Reon is here", "Alexandrina!")
+                    seamsOf(ledBy("Reioonna"), "font") shouldBe both("Is Reon here", "say Reioonna!")
                 }
-                withClue("unmerged") { seamsOf(run, "font") shouldBe both("Reon is here", "Reon!") }
+                withClue("unmerged") { seamsOf(run, "font") shouldBe both("Is Reon here", "say Reon!") }
                 reads shouldBe 0
             }
         }

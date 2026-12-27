@@ -74,65 +74,79 @@ class GlossarySwap private constructor(
             of(unit, terms.filter { it.appliesTo(GlossaryUses.SHOWN) }, spaced).text
 
         /**
-         * [unit], a translation into [to], with each spelling of [swaps] put as it is shown, longest first, in capitals
-         * where it is, outside the kernel's tags and, in a spaced script, at word edges. One met more often than its
-         * names account for is left alone throughout, and so is all of [unit] where another would then be put as it.
+         * [unit], a translation into [to], with each spelling of [swaps] put as it is shown, longest first, outside the
+         * kernel's tags, where [unit] shows that it is the name: a capital marks it as one, in a language and a text
+         * whose other words have none ([marksName]), and all the spellings shown as one, that one and any in capitals
+         * included, are met no more often than their names. Otherwise it is left throughout: a name in the engine's
+         * spelling is a small flaw, a word made a name is a wrong translation. So is all of [unit] where another would
+         * then be put as one left.
          */
         fun renamed(unit: String, swaps: Map<String, NameSwap>, to: String): String {
             val names = swaps.keys.filter { it.length >= GlossaryTerm.MIN_SOURCE }.sortedByDescending { it.length }
-            if (names.isEmpty()) return unit
+            if (names.isEmpty() || to.substringBefore('-') in NOUNS_IN_CAPITALS) return unit
             // Matched as it reads, tags aside, or a name across one would be met as the shorter name inside it
             val tags = TagMarkup.tag.findAll(unit).map { it.range }.toList()
             val at = unit.indices.filter { i -> tags.none { i in it } }
             val plain = String(CharArray(at.size) { unit[at[it]] })
             val locale = Locale.forLanguageTag(to)
-            val spaced = TranslationSegments.isSpaced(to)
             fun literal(name: String) = name.split(SPACE).joinToString(SPACE.pattern) { Regex.escape(it) }
             val pattern = names.joinToString("|") { name ->
-                val forms = setOf(name, name.inCapitals(locale)).joinToString("|", "(?:", ")", transform = ::literal)
-                "(" + atEdges(forms, spaced) + ")"
+                val forms = setOf(name, name.uppercase(locale)).joinToString("|", "(?:", ")", transform = ::literal)
+                "(" + atEdges(forms, spaced = true) + NOT_CONTRACTED + ")"
             }
             val hits = Regex(pattern).findAll(plain).map { hit ->
                 names[hit.groups.drop(1).indexOfFirst { it != null }] to hit.range
-            }.filter { (name, range) ->
-                val isSplit = at[range.last] - at[range.first] != range.last - range.first
-                swaps.getValue(name).shown != name && !isSplit && !isPartOfWord(name, plain, range) &&
-                    !(to.substringBefore('-') == "en" && isAfterArticle(plain, range.first))
             }.toList()
-            val counts = hits.groupingBy { it.first }.eachCount()
-            val left = counts.filter { (name, met) -> met > swaps.getValue(name).times }
-            if (hits.any { (name, _) -> name !in left && swaps.getValue(name).shown in left }) return unit
+            if (hits.isEmpty()) return unit
+            val isWrittenLow = isWrittenLow(plain, hits.map { it.second })
+            val left = hits.groupBy({ swaps.getValue(it.first) }, { it }).filter { (swap, its) ->
+                its.size > swap.times || its.any { (name, range) ->
+                    val isSplit = at[range.last] - at[range.first] != range.last - range.first
+                    name != swap.shown && (isSplit || !isWrittenLow || !marksName(name, plain, range))
+                }
+            }.keys
+            val put = hits.filter { (name) -> swaps.getValue(name).let { it !in left && it.shown != name } }
+            val shown = put.mapTo(HashSet()) { swaps.getValue(it.first).shown }
+            if (hits.any { (name) -> name in shown && swaps.getValue(name) in left }) return unit
             val out = StringBuilder()
             var from = 0
-            hits.filter { it.first !in left }.forEach { (name, range) ->
-                val isShouted = plain.substring(range).split(SPACE) != name.split(SPACE)
-                val shown = swaps.getValue(name).shown
-                out.append(unit, from, at[range.first]).append(if (isShouted) shown.uppercase(locale) else shown)
+            put.forEach { (name, range) ->
+                out.append(unit, from, at[range.first]).append(swaps.getValue(name).shown)
                 from = at[range.last] + 1
             }
             return out.append(unit, from, unit.length).toString()
         }
 
-        // Whether "a" or "an" is before [start]: the word there is a common noun, whose article another may not take
-        private fun isAfterArticle(text: String, start: Int): Boolean {
-            val before = text.substring(0, start)
-            val said = before.trimEnd()
-            return said.length < before.length && said.takeLastWhile(Char::isLetterOrDigit).lowercase() in ARTICLES
+        // Whether [name] at [range] has a capital only a name would: after a word or a comma, or on a later word of it.
+        // One that opens a sentence or a quotation has one whatever it is, and one all in capitals may be a shout
+        private fun marksName(name: String, text: String, range: IntRange): Boolean {
+            val words = name.split(SPACE)
+            if (!name.first().isUpperCase() || text.substring(range).split(SPACE) != words) return false
+            return words.drop(1).any { it.first().isUpperCase() } || isMidSentence(text, range.first)
         }
 
-        // This in capitals as a shout has it; one letter alone ("J.") is no shout but another initial
-        private fun String.inCapitals(locale: Locale) = if (count(Char::isLetter) > 1) uppercase(locale) else this
-
-        // Whether [name] at [range] begins a contraction, a possessive aside, or ends a stutter
-        private fun isPartOfWord(name: String, text: String, range: IntRange): Boolean {
-            if (CONTRACTED.matchesAt(text, range.last + 1)) return true
-            if (text.getOrNull(range.first - 1) != '-') return false
-            val stutter = text.substring(0, range.first - 1).takeLastWhile(Char::isLetter)
-            return stutter.isNotEmpty() && stutter.length < name.length && name.startsWith(stutter, ignoreCase = true)
+        // Whether more words of [text] outside [names] begin low than with a capital, so it is no heading and no shout.
+        // Neither the first word of a sentence nor one of a single letter ("I") tells
+        private fun isWrittenLow(text: String, names: List<IntRange>): Boolean {
+            val words = WORD.findAll(text).filter { word ->
+                names.none { word.range.first <= it.last && it.first <= word.range.last }
+            }
+            val (low, others) = words.partition { it.value.first().isLowerCase() }
+            return low.size > others.count { word ->
+                word.value.first().isUpperCase() && word.value.takeWhile(Char::isLetter).length > 1 &&
+                    isMidSentence(text, word.range.first)
+            }
         }
 
-        private val CONTRACTED = Regex("['\u2019](?![sS](?!\\p{L}))\\p{L}")
-        private val ARTICLES = setOf("a", "an")
+        private fun isMidSentence(text: String, start: Int): Boolean {
+            val before = (start - 1 downTo 0).firstOrNull { text[it] != ' ' && text[it] != '\u00a0' } ?: return false
+            return text[before].isLetterOrDigit() || text[before] == ','
+        }
+
+        // Where every noun has a capital, one tells no name
+        private val NOUNS_IN_CAPITALS = setOf("de", "lb")
+        private const val NOT_CONTRACTED = "(?!['\u2019](?![sS](?!\\p{L}))\\p{L})"
+        private val WORD = Regex("\\p{L}[\\p{L}\\p{M}'\u2019]*")
         private val SPACE = Regex("[\\s\\p{Z}]+")
 
         /**

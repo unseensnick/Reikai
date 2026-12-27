@@ -309,13 +309,16 @@ class UnfinishedPageTest {
         // Each English lettered gives a page of its own shade, so two drawings of the page are told apart
         coEvery { anyConstructed<PagePipeline>().draw(any(), any(), any(), any()) } coAnswers {
             val drawings = arg<List<PagePipeline.Drawing>>(1).map { it to it.worded { line -> line in cramped } }
-            val lines = drawings.filter { it.first.shortens }.flatMap { it.second.cramped }.distinct()
-            val shorter = arg<(suspend (List<String>) -> List<String?>)?>(3)
-            val came = if (lines.isEmpty() || shorter == null) emptyList() else shorter(lines)
-            shortened += came
-            val short = lines.zip(came).mapNotNull { (line, its) -> its?.let { line to it } }.toMap()
+            val shorter = arg<(suspend (List<String>, Boolean) -> List<String?>)?>(3)
+            val short = listOf(false, true).associateWith { keptOnly ->
+                val asking = drawings.filter { (drawing) -> drawing.shortens && drawing.keptOnly == keptOnly }
+                val lines = asking.flatMap { it.second.cramped }.distinct()
+                val came = if (lines.isEmpty() || shorter == null) emptyList() else shorter(lines, keptOnly)
+                shortened += came
+                lines.zip(came).mapNotNull { (line, its) -> its?.let { line to it } }.toMap()
+            }
             drawings.map { (drawing, worded) ->
-                val answers = short.takeIf { drawing.shortens }.orEmpty()
+                val answers = short.getValue(drawing.keptOnly).takeIf { drawing.shortens }.orEmpty()
                 val english = worded.lines(answers).map { it.text }
                 lettered += english
                 val drawn = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
@@ -2038,7 +2041,7 @@ class UnfinishedPageTest {
 
     // A page answered whole in one reply, with a name the group spells another way
     private fun answersLeon() {
-        pageAnswer = pageAnswer.replace("あ", "か").replace("One", "Leon is here")
+        pageAnswer = pageAnswer.replace("あ", "か").replace("One", "Is Leon here")
     }
 
     private fun filesOnDisk() =
@@ -2060,7 +2063,7 @@ class UnfinishedPageTest {
             assertSoftly {
                 (merged is PartResult.Whole) shouldBe true
                 asked shouldBe emptyList()
-                lettered shouldBe listOf(listOf("Reon is here", "Two"))
+                lettered shouldBe listOf(listOf("Is Reon here", "Two"))
                 recordsOnDisk() shouldBe records
             }
             val _ = run(mayPay = false)
@@ -2070,7 +2073,7 @@ class UnfinishedPageTest {
             val _ = run(mayPay = false)
             assertSoftly {
                 asked shouldBe emptyList()
-                lettered shouldBe listOf(listOf("Leon is here", "Two"))
+                lettered shouldBe listOf(listOf("Is Leon here", "Two"))
                 (pagesOnDisk() to recordsOnDisk()) shouldBe (pages to records)
             }
         }
@@ -2174,24 +2177,25 @@ class UnfinishedPageTest {
     // Read across a line break inside the name
     @Test
     fun `each line of a page is respelled by its own original`() = runTest {
-        pageAnswer = pageAnswer.replace("あ", "か").replace("かいう", "か いう").replace("One", "Leon!").replace("Two", "Leon?")
+        pageAnswer =
+            pageAnswer.replace("あ", "か").replace("かいう", "か いう").replace("One", "say Leon!").replace("Two", "has Leon?")
         spellings = respelled
 
         val _ = run()
 
-        lettered shouldBe listOf(listOf("Reon!", "Leon?"))
+        lettered shouldBe listOf(listOf("say Reon!", "has Leon?"))
     }
 
     @Test
     fun `a line respelled as another on its page already reads still tells the page apart`() = runTest {
-        pageAnswer = pageAnswer.replace("あ", "か").replace("One", "Leon!").replace("Two", "Reon!")
+        pageAnswer = pageAnswer.replace("あ", "か").replace("One", "say Leon!").replace("Two", "say Reon!")
         val _ = run()
         val alone = pagesOnDisk().keys
 
         spellings = respelled
         val _ = run()
 
-        lettered shouldBe listOf(listOf("Reon!", "Reon!"))
+        lettered shouldBe listOf(listOf("say Reon!", "say Reon!"))
         pagesOnDisk().keys.any { it in alone } shouldBe false
     }
 
@@ -2221,8 +2225,8 @@ class UnfinishedPageTest {
     @Test
     fun `a line drawn shorter stays so in any spelling and font, nothing sent once the cache let it go`() = runTest {
         answersLeon()
-        shorten = { TranslationResult.Success(listOf("Leon!")) }
-        cramped = listOf("Leon is here", "Reon is here")
+        shorten = { TranslationResult.Success(listOf("say Leon!")) }
+        cramped = listOf("Is Leon here", "Is Reon here")
         val _ = run()
         val records = recordsOnDisk()
 
@@ -2232,23 +2236,23 @@ class UnfinishedPageTest {
             return asked.toList() to lettered.toList()
         }
         spellings = respelled
-        withClue("merged") { drawnAgain() shouldBe (emptyList<String>() to listOf(listOf("Reon!", "Two"))) }
+        withClue("merged") { drawnAgain() shouldBe (emptyList<String>() to listOf(listOf("say Reon!", "Two"))) }
         spellings = NameSpellings()
-        withClue("unmerged") { drawnAgain() shouldBe (emptyList<String>() to listOf(listOf("Leon!", "Two"))) }
+        withClue("unmerged") { drawnAgain() shouldBe (emptyList<String>() to listOf(listOf("say Leon!", "Two"))) }
         font = "other"
-        withClue("another font") { drawnAgain() shouldBe (emptyList<String>() to listOf(listOf("Leon!", "Two"))) }
+        withClue("another font") { drawnAgain() shouldBe (emptyList<String>() to listOf(listOf("say Leon!", "Two"))) }
         recordsOnDisk() shouldBe records
     }
 
     @Test
     fun `a line only the series' spelling cramps is lettered in the engine's, asking nothing`() = runTest {
         answersLeon()
-        cramped = listOf("Alexandrina is here")
-        spellings = naming("Leon", "Alexandrina")
+        cramped = listOf("Is Leioonna here")
+        spellings = naming("Leon", "Leioonna")
 
         run() shouldBe PartResult.Whole(emptyMap(), "Engine")
 
-        (asked to lettered) shouldBe (listOf("page") to listOf(listOf("Leon is here", "Two")))
+        (asked to lettered) shouldBe (listOf("page") to listOf(listOf("Is Leon here", "Two")))
     }
 
     // Drawn before its record kept what was paid for, or by an engine that would not shorten then
@@ -2256,7 +2260,7 @@ class UnfinishedPageTest {
     fun `a page with a cramped line and nothing shorter kept is whole in another spelling, asking nothing`() = runTest {
         answersLeon()
         shortens = false
-        cramped = listOf("Leon is here", "Reon is here")
+        cramped = listOf("Is Leon here", "Is Reon here")
         val _ = run()
 
         shortens = true
@@ -2265,18 +2269,76 @@ class UnfinishedPageTest {
 
         assertSoftly {
             (merged is PartResult.Whole) shouldBe true
-            (asked to lettered) shouldBe (emptyList<String>() to listOf(listOf("Reon is here", "Two")))
+            (asked to lettered) shouldBe (emptyList<String>() to listOf(listOf("Is Reon here", "Two")))
         }
+    }
+
+    // Drawn before a record kept what was paid for, with the line in the cache still
+    @Test
+    fun `a page whose record lacks its shorter line has the kept one in another spelling, asking nothing`() = runTest {
+        answersLeon()
+        shorten = { TranslationResult.Success(listOf("say Leon!")) }
+        cramped = listOf("Is Leon here", "Is Reon here")
+        val merges = mapOf(NameSpellings() to "say Leon!", respelled to "say Reon!")
+        for (drawn in merges.keys) {
+            val since = merges.keys.single { it != drawn }
+            val _ = storage.forget(listOf(chapter)) {}
+            cache.clear()
+            spellings = drawn
+            val _ = run()
+            root.root.walk().filter { it.name.startsWith("read.") }.toList().forEach { record ->
+                val kept = record.readText()
+                val old = kept.replace(Regex(",\"shorter\":\"[^\"]*\""), "")
+                withClue("holds one") { old shouldNotBe kept }
+                record.writeText(old)
+            }
+            storage = started()
+
+            spellings = since
+            val again = run(mayPay = false)
+
+            withClue("drawn in $drawn, now $since") {
+                (again is PartResult.Whole) shouldBe true
+                (asked to lettered) shouldBe (emptyList<String>() to listOf(listOf(merges[since], "Two")))
+            }
+        }
+    }
+
+    // Drawn beside a page read anew that holds the same line, whose question is that page's alone
+    @Test
+    fun `a page drawn in another spelling stays whole beside one whose shorter line failed`() = runTest {
+        shorten = leavesOut
+        suspend fun drawn(names: NameSpellings, pages: List<Int>): List<PartResult> {
+            spellings = names
+            val subject = translator(PaidRequests())
+                .subject(planned(), flowOf(part), 1, SourceHold {}, { _, _ -> }, {})
+            val read = pages.map { i ->
+                val region = PageRegion(PageBox(0f, 0f, 1f, 1f), "かいう", "Is Leon here", letterBox = null)
+                Answered(
+                    MangaPart(i, "page", "k$i", "r$i", WIDTH, HEIGHT) { image },
+                    PageRead(listOf(region), BooleanArray(WIDTH * HEIGHT), recorded = i == 0 && pages.size > 1),
+                    PartResult.Whole(mapOf("かいう" to "Is Leon here"), "Engine"),
+                )
+            }
+            return (subject as MangaSubject).apply(read, SpendGate({ true }) { true })
+        }
+        val _ = drawn(NameSpellings(), listOf(0))
+        cramped = listOf("Is Leon here", "Is Reon here")
+
+        val both = drawn(respelled, listOf(0, 1))
+
+        (both.map { it is PartResult.Whole } to lettered.last()) shouldBe
+            (listOf(true, false) to listOf("Is Reon here"))
     }
 
     // Kept, a later draw would have to pay for the line again
     @Test
     fun `a page whose shorter line its record could not take is shown but not kept`() = runTest {
         answersLeon()
-        cramped = listOf("Leon is here")
+        cramped = listOf("Is Leon here")
         shorten = {
             refuses = setOf(Refused.RECORD)
-            TranslationResult.Success(listOf("Leon!"))
+            TranslationResult.Success(listOf("say Leon!"))
         }
 
         run() shouldBe PartResult.Failed(ErrorCode.STORAGE_FAILED)
@@ -2339,20 +2401,20 @@ class UnfinishedPageTest {
     @Test
     fun `a shorter line is asked for in the engine's spelling and drawn in the series'`() = runTest {
         answersLeon()
-        shorten = { TranslationResult.Success(listOf("Leon!")) }
+        shorten = { TranslationResult.Success(listOf("say Leon!")) }
         spellings = respelled
-        cramped = listOf("Leon is here", "Reon is here", "Lion is here")
+        cramped = listOf("Is Leon here", "Is Reon here", "Is Lion here")
 
         val _ = run()
         withClue("paid once") {
-            (asked - "page" to shortened) shouldBe (listOf("Leon is here") to listOf("Leon!"))
-            lettered shouldBe listOf(listOf("Reon!", "Two"))
+            (asked - "page" to shortened) shouldBe (listOf("Is Leon here") to listOf("say Leon!"))
+            lettered shouldBe listOf(listOf("say Reon!", "Two"))
         }
 
         spellings = naming("Leon", "Lion")
         val _ = run()
         withClue("another member leads") {
-            (asked to lettered) shouldBe (emptyList<String>() to listOf(listOf("Lion!", "Two")))
+            (asked to lettered) shouldBe (emptyList<String>() to listOf(listOf("say Lion!", "Two")))
         }
     }
 

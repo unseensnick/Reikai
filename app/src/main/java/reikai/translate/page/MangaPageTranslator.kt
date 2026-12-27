@@ -1379,6 +1379,9 @@ class MangaPageTranslator(
         }.toSet()
         val inSeries = { region: PageRegion -> run.spellings.spelled(region, run.to) }
         val shorter = shorter(run, session, gate, carried)
+        // For a page drawn for a spelling alone, for which nothing is ever paid
+        val shorterKept = SpendGate(gate.isOpen, keptOnly = true, held = gate.held) { false }
+            .let { shorter(run, session, it, carried) }
 
         try {
             // Each page's seam patches: kept, or their bands drawn in this draw beside the pages, so the detector and
@@ -1397,14 +1400,14 @@ class MangaPageTranslator(
             val drawings = drawn.map { (i, regions) ->
                 val part = pages[i].part
                 val read = pages[i].read
-                // A page read again soon asks no line shorter: its English may change, or nothing can be kept. Nor does
-                // one drawn for a spelling alone, for which nothing is ever paid
+                // A page read again soon asks no line shorter: its English may change, or nothing can be kept
                 PagePipeline.Drawing(
                     { cuts.page(part) },
                     Seams.own(regions, part.seams.map { it.atFoot }),
                     read.core,
-                    shortens = shorts[i] == null && i !in respelled,
-                    inSeries,
+                    shortens = shorts[i] == null,
+                    keptOnly = i in respelled,
+                    spelled = inSeries,
                 )
             } + bands.mapIndexed { k, band ->
                 // A patch letters its crossing English as answered, never asked shorter: a line still to be asked would
@@ -1414,12 +1417,14 @@ class MangaPageTranslator(
                     band.regions,
                     band.core,
                     shortens = false,
-                    inSeries,
+                    spelled = inSeries,
                 )
             }
             val bytes = drawBytes(drawnSizes(drawn.map { (i, _) -> pages[i].part }, bands.map { it.part to it.seam }))
             if (drawings.isNotEmpty()) {
-                val out = pipeline(run).draw(gate.isOpen, drawings, bytes, shorter?.let { it::of })
+                val out = pipeline(run).draw(gate.isOpen, drawings, bytes) { lines, keptOnly ->
+                    (if (keptOnly) shorterKept else shorter)?.of(lines) ?: lines.map { null }
+                }
                 val kept = bands.mapIndexed { k, band ->
                     band.seam.key to out[drawn.size + k].fold(
                         {
@@ -1433,6 +1438,7 @@ class MangaPageTranslator(
 
                 // How a page with a line still to be asked shorter ends, though it is lettered; null where it has none
                 fun crampedOn(i: Int, lines: Set<String>): (() -> PartResult)? {
+                    if (i in respelled) return null
                     val left = shorter?.missing?.filterKeys { it in lines }?.takeIf { it.isNotEmpty() } ?: return null
                     val why = left.values.firstNotNullOfOrNull { it }
                     return {

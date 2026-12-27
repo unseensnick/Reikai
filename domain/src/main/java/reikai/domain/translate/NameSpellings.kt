@@ -13,15 +13,17 @@ data class NameSpellings(
 
     /**
      * What to put for each spelling in a translation whose original has the terms as often as [counts] says
-     * ([TermCounts]), empty where nothing changes. Only a name the original has is respelled, as its spelling may be a
+     * ([termCounts]), empty where nothing changes. Only a name the original has is respelled, as its spelling may be a
      * word or another name anywhere else. One that stays is given as itself, so a shorter name is not changed inside it.
      */
     fun swapsFor(counts: Map<String, Int>): Map<String, NameSwap> {
         val held = names.filter { it.source in counts }
         val named = held.flatMap { it.spellings }.distinct().associateWith { held.namedBy(it) }
         val meant = named.mapValues { (spelling, names) -> names.mapTo(HashSet()) { it.shownFor(spelling) } }
-        val swaps = named.mapValues { (spelling, names) ->
-            NameSwap(meant.getValue(spelling).singleOrNull() ?: spelling, names.sumOf { counts.getValue(it.source) })
+        val shown = meant.mapValues { (spelling, its) -> its.singleOrNull() ?: spelling }
+        val swaps = shown.mapValues { (_, one) ->
+            val names = named.filterKeys { shown[it] == one }.values.flatten().distinct()
+            NameSwap(one, names.sumOf { counts.getValue(it.source) })
         }
         val changes = swaps.filter { (spelling, swap) -> spelling != swap.shown }.values
         // One left standing for two names would read as a third respelled as it
@@ -34,8 +36,8 @@ data class NameSpellings(
 }
 
 /**
- * A spelling as it is [shown] in a text that has it at most [times] times. In one that has it more often, some are a
- * word or a name nobody learned, and nothing tells which.
+ * A spelling as it is [shown] in a text whose original has the names shown so [times] times. In one that has their
+ * spellings more often, [shown] included, some are a word or a name nobody learned, and nothing tells which.
  */
 data class NameSwap(val shown: String, val times: Int)
 
@@ -52,23 +54,9 @@ private fun List<SpelledName>.namedBy(spelling: String): List<SpelledName> {
     return spelled.filter { it.own == null || it.own == spelling }.ifEmpty { spelled }
 }
 
-// The preferred spelling where it has the shape of [spelling], which the text round it was written for: a surname, a
-// title, an article or an honorific more or less would double one there or lose it
-private fun SpelledName.shownFor(spelling: String): String {
-    val own = spelling.split(SPACES)
-    val its = preferred?.split(SPACES)
-    val isAlike = own.size == its?.size && own.zip(its).none { (a, b) -> a.isPartAdded(b) || b.isPartAdded(a) }
-    return preferred?.takeIf { isAlike } ?: spelling
-}
-
-// Whether this is [word] with a part added ("Tanaka-san", "田中さん"), where a letter more ("Leon", "Leo") is a spelling
-private fun String.isPartAdded(word: String) = length > word.length &&
-    (
-        (startsWith(word, ignoreCase = true) && !this[word.length].isAlphabetic()) ||
-            (endsWith(word, ignoreCase = true) && !this[length - word.length - 1].isAlphabetic())
-        )
-
-private val SPACES = Regex("\\s+")
+// The preferred spelling where it and [spelling] are two spellings of one thing
+private fun SpelledName.shownFor(spelling: String): String =
+    preferred?.takeIf { it.isSpelledNear(spelling) } ?: spelling
 
 /**
  * The names of a merged series' [members], best ranked first (`trunkOrder`), by member. Entries of one original term are

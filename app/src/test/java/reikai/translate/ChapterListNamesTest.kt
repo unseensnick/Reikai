@@ -1678,9 +1678,10 @@ class ChapterListNamesTest {
     @EnumSource(StoredType::class)
     fun `names show the merged series' spelling and are kept in their own`(type: StoredType) = runTest {
         val chapter = chapterOf(type)
+        first.listed = { names -> names.map { "the First $it" } }
         val own = GlossaryTerm("서윤", "First", learned = true)
         spellings.members = listOf(
-            EntryId.of(type, 2) to listOf(own.copy(target = "Primo")),
+            EntryId.of(type, 2) to listOf(own.copy(target = "Furst")),
             chapter.series to listOf(own),
         )
         val app = App(this)
@@ -1690,7 +1691,7 @@ class ChapterListNamesTest {
         spellings.members = emptyList()
         val alone = app.kept(chapter)[chapter.chapterId]
 
-        listOf(landed, merged, alone) shouldBe listOf("Primo $NAME", "Primo $NAME", "First $NAME")
+        listOf(landed, merged, alone) shouldBe listOf("the Furst $NAME", "the Furst $NAME", "the First $NAME")
     }
 
     private companion object {

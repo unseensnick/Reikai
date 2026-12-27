@@ -1642,8 +1642,8 @@ class ChapterTranslationServiceTest {
     @Test
     fun `a chapter kept before a merge shows the series' spelling and its own again after, asking nothing`() = runTest {
         glossary.stored[StoredType.NOVELS to 1L] = listOf(learned("Leon"))
-        val row = chapter.copy(name = "레온 Leon")
-        suspend fun read() = service().translate(row, html("<p>나 레온 Leon</p>"), Consent.FREE) { true }.shown()
+        val row = chapter.copy(name = "레온 is Leon")
+        suspend fun read() = service().translate(row, html("<p>나 레온 is Leon</p>"), Consent.FREE) { true }.shown()
         val before = read()
         val asked = engine.requests.size
         val kept = rows.rows.toMap()
@@ -1654,8 +1654,8 @@ class ChapterTranslationServiceTest {
         val after = read()
 
         assertSoftly {
-            before shouldBe ("EN 레온 Leon" to "EN 나 레온 Leon")
-            during shouldBe ("EN 레온 Reon" to "EN 나 레온 Reon")
+            before shouldBe ("EN 레온 is Leon" to "EN 나 레온 is Leon")
+            during shouldBe ("EN 레온 is Reon" to "EN 나 레온 is Reon")
             after shouldBe before
             engine.requests.size shouldBe asked
             rows.rows.toMap() shouldBe kept
@@ -1666,17 +1666,17 @@ class ChapterTranslationServiceTest {
     fun `a chapter first translated in a merged series is kept as the engine spelled it`() = runTest {
         merged()
 
-        val shown = translate(html("<p>나 레온 Leon</p>")).shown().second
+        val shown = translate(html("<p>나 레온 is Leon</p>")).shown().second
 
-        shown shouldBe "EN 나 레온 Reon"
-        rows.rows.values.filter { "나" in it } shouldBe listOf("EN 나 레온 Leon")
+        shown shouldBe "EN 나 레온 is Reon"
+        rows.rows.values.filter { "나" in it } shouldBe listOf("EN 나 레온 is Leon")
     }
 
     @Test
     fun `each paragraph is respelled by its own original`() = runTest {
         merged()
 
-        translate(html("<p>나 레온 Leon</p><p>다 Leon</p>")).shown().second shouldBe "EN 나 레온 Reon EN 다 Leon"
+        translate(html("<p>나 레온 is Leon</p><p>다 is Leon</p>")).shown().second shouldBe "EN 나 레온 is Reon EN 다 is Leon"
     }
 
     @ParameterizedTest(name = "the member's own set by the user {0}: listed {1}")

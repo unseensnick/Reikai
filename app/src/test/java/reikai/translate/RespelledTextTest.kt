@@ -1,5 +1,6 @@
 package reikai.translate
 
+import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -7,6 +8,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.NameSpellings
 import reikai.domain.translate.groupSpellings
+import kotlin.random.Random
 
 /** Where in a translation a name of a merged series is respelled, by the original beside it. */
 class RespelledTextTest {
@@ -37,23 +39,19 @@ class RespelledTextTest {
     @CsvSource(
         delimiter = '|',
         value = [
-            "레온이 왔다 | Reon came. | Leon came.",
-            "레<b1>온</b1>이 왔다 | Reon came. | Leon came.",
-            "그가 왔다 | Reon came. | Reon came.",
-            "가지 마! | Don't go! | Don't go!",
+            "레온을 봤다 | I saw Reon. | I saw Leon.",
+            "레<b1>온</b1>을 봤다 | I saw <b1>Reon</b1>. | I saw <b1>Leon</b1>.",
+            "그를 봤다 | I saw Reon. | I saw Reon.",
             "도온, 가지 마! | Don't go, Don! | Don't go, Dawn!",
             "도온, 가지 마! | Don’t go, Don! | Don’t go, Dawn!",
-            "도온의 검 | Don's sword | Dawn's sword",
-            "도온의 검 | He said 'Don' | He said 'Dawn'",
-            "레온! | R-Reon! Reon! | R-Reon! Leon!",
-            "레온! | Re-Reon! | Re-Reon!",
-            "레온! | ex-Reon | ex-Leon",
-            "레온! | Re<b1>on</b1> | Re<b1>on</b1>",
-            "이리, 나야 | I, I am here | I, I am here",
-            "레온! | Reonard and Reon | Reonard and Leon",
-            "레온 하트 | Reon Hart, or Reon | Reon Hart, or Leon",
-            "레온 하트 | <b1>Reon</b1> Hart, or <i2>Reon</i2> | <b1>Reon</b1> Hart, or <i2>Leon</i2>",
-            "레온 상회 | Tom & Reon, says Reon | Tom & Reon, says Leon",
+            "도온의 검 | It is Don's sword | It is Dawn's sword",
+            "도온이 말하길 | says Don'll go | says Don'll go",
+            "레온을 봤다 | I saw Re<b1>on</b1> | I saw Re<b1>on</b1>",
+            "이리, 나야 | it is me, I | it is me, I",
+            "레온을 봤다 | I saw Reonard and Reon | I saw Reonard and Leon",
+            "레온 하트 | It is Reon Hart, or Reon | It is Reon Hart, or Leon",
+            "레온 하트 | It is <b1>Reon</b1> Hart, or <i2>Reon</i2> | It is <b1>Reon</b1> Hart, or <i2>Leon</i2>",
+            "레온 상회 | It is Tom & Reon, says Reon | It is Tom & Reon, says Leon",
         ],
     )
     fun `a name is respelled where its original holds it`(original: String, answer: String, shown: String) {
@@ -80,87 +78,102 @@ class RespelledTextTest {
     @CsvSource(
         delimiter = '|',
         value = [
-            "a surname more | 독자=Kim Dokja / 독자=Dok-ja | 독자! | Kim Dok-ja | Kim Dok-ja",
-            "a title more | 레나=Lady Elena / 레나=Elaina | 레나 | Lady Elaina | Lady Elaina",
-            "an honorific more, met after a title | 다나카=Tanaka-san / 다나카=Tanaka | 다나카 | Mr. Tanaka | Mr. Tanaka",
-            "an honorific more, met before another | 다나카=Tanaka-san / 다나카=Tanaka | 다나카 | Tanaka-sensei | Tanaka-sensei",
-            "a hyphen alone | 독자=Dokja / 독자=Dok-ja | 독자! | Dok-ja! | Dokja!",
-            "an article less | 폐하=Emperor / 폐하=His Majesty | 폐하 | His Majesty rose. | His Majesty rose.",
-            "after a | 선배=Elder / 선배=Senior | 선배 | He is a Senior. | He is a Senior.",
-            "after an | 선배=Senior / 선배=Elder | 선배 | An Elder came. | An Elder came.",
-            "after no article | 선배=Elder / 선배=Senior | 선배 | Tell Senior. | Tell Elder.",
-            "all in capitals | 레온=Leon / 레온=Reon | 레온! | REON! | LEON!",
-            "a possessive in capitals | 레온=Leon / 레온=Reon | 레온의 검 | REON’S SWORD | LEON’S SWORD",
-            "a contraction in capitals | 도온=Dawn / 도온=Don | 도온, 가지 마 | DON'T GO, DON | DON'T GO, DAWN",
-            "one letter with a full stop | 제이=K. / 제이=j. | 제이 | J. Smith and j. Smith | J. Smith and K. Smith",
-            "a word beside the name | 윌리=Wil / 윌리=Will | 올 거야, 윌리? | Will you come, Will? | Will you come, Will?",
-            "a word beside it in capitals | 윌리=Wil / 윌리=Will | 올 거야, 윌리? | WILL you come, Will? | WILL you come, Will?",
-            "a name in a longer run of katakana | カール=Carl / カール=Karl | カールパパだ | It is Papa Karl | It is Papa Carl",
-            "the name twice | 윌리=Wil / 윌리=Will | 윌리! 윌리! | Will! Will! | Wil! Wil!",
-            "two terms of one spelling | 윌리=Wil, 빌리=Wil / 윌리=Will, 빌리=Will | 윌리와 빌리 | Will and Will | Wil and Wil",
-            "a name left, and one put as it | 가나=Bora, 다라=Cora / 가나=Ara, 다라=Bora | 가나 다라 | Ara, Bora, Bora | Ara, Bora, Bora",
+            "a surname more | 독자=Kim Dokja / 독자=Dok-ja | 독자! | It is Kim Dok-ja | It is Kim Dok-ja",
+            "a title more | 레나=Lady Elena / 레나=Elaina | 레나 | It is Lady Elaina | It is Lady Elaina",
+            "an honorific more | 다나카=Tanaka-san / 다나카=Tanaka | 다나카 | It is Tanaka-sensei | It is Tanaka-sensei",
+            "a hyphen alone | 독자=Dokja / 독자=Dok-ja | 독자! | It is Dok-ja! | It is Dokja!",
+            "another part of the name | 독자=Dokja / 독자=Kim | 독자가 왔다 | Then Kim Dokja came. | Then Kim Dokja came.",
+            "other parts, as many | 레온=Leon Hart / 레온=Lord Reon | 레온이 왔다 | Then Lord Reon Hart came. | Then Lord Reon Hart came.",
+            "each part near | 레온=Leon Hart / 레온=Reon Hert | 레온 | Then Reon Hert came. | Then Leon Hart came.",
+            "one letter with a full stop | 제이=K. / 제이=j. | 제이 | I saw J. Smith and j. Smith | I saw J. Smith and j. Smith",
+            "a longer run of katakana | カール=Carl / カール=Karl | カールパパだ | It is for Papa Karl | It is for Papa Carl",
+            "the name twice | 윌리=Wil / 윌리=Will | 윌리! 윌리! | you, Will, and you, Will! | you, Wil, and you, Wil!",
+            "two of one spelling | 윌리=Wil, 빌리=Wil / 윌리=Will, 빌리=Will | 윌리와 빌리 | it is Will and Will | it is Wil and Wil",
+            "a name left, and one put as it | 가나=Rina, 다라=Nina / 가나=Lina, 다라=Rina | 가나 다라 | it is Lina, Rina, Rina | it is Lina, Rina, Rina",
+            // What the text holds in the shown spelling, and in capitals, stands for the name too
+            "the shown spelling there | 메이=Mei / 메이=May | 메이, 들어와도 돼? | May Mei come in? | May Mei come in?",
+            "the shown spelling there, mid sentence | 메이=Mei / 메이=May | 메이가 왔다 | so Mei, in May | so Mei, in May",
+            "each spelling, the name twice | 메이=Mei / 메이=May | 메이는 메이다 | so Mei, or May | so Mei, or Mei",
+            "the shown one beside a word | 윌리=Wil / 윌리=Will | 올 거야, 윌리? | Will you come, Wil? | Will you come, Wil?",
+            "all in capitals | 마르크=Marc / 마르크=Mark | 두고 봐, 마르크! | MARK MY WORDS, MARC! | MARK MY WORDS, MARC!",
+            "one in capitals | 마르크=Marc / 마르크=Mark | 마르크! | MARK my words, I told Mark! | MARK my words, I told Mark!",
+            "an article | 이안=Ian / 이안=An | 이안이 먹었다 | An apple was eaten by Ian. | An apple was eaten by Ian.",
+            // The name dropped or put another way, and an ordinary word in its place
+            "at the start | 메이=Mei / 메이=May | 메이가 들어와도 돼? | May she come in? | May she come in?",
+            "at the start, and as a name | 윌리=Wil / 윌리=Will | 윌리! 올 거야, 윌리? | Will you come, Will? | Will you come, Will?",
+            "after a sentence | 메이=Mei / 메이=May | 메이? | She is here. May she? | She is here. May she?",
+            "in quotes | 메이=Mei / 메이=May | 메이? | she said, 'May I?' | she said, 'May I?'",
+            "after a dash | 메이=Mei / 메이=May | 메이? | well - May I come? | well - May I come?",
+            "on a new line | 메이=Mei / 메이=May | 메이? | she asked~May I come? | she asked~May I come?",
+            "in a heading | 메이=Mei / 메이=May | 메이 | What May Come of It | What May Come of It",
+            "in a heading of two | 마르크=Marc / 마르크=Mark | 마르크 | The Mark | The Mark",
+            "a shout | 윌리=Wil / 윌리=Will | 윌리 | you WILL come | you WILL come",
+            "in lower case | 윌리=Wil / 윌리=Will | 윌리에게 | I will ask Will | I will ask Wil",
+            "a spelling in lower case | 의지=Wil / 의지=will | 의지 | he will come | he will come",
+            "two names shown as one | 윌리=Wil, 빌리=Wil / 윌리=Will, 빌리=Whil | 윌리와 빌리 | it is Will and Whil | it is Wil and Wil",
+            "two names, one spelled so by its own | 윌리=Wil, 빌리=Wil / 윌리=Wil, 빌리=Whil | 윌리와 빌리 | it is Wil and Whil | it is Wil and Wil",
+            "beside I | 레온=Leon / 레온=Reon | 레온 | now I'm Reon, I | now I'm Leon, I",
+            "two words at the start | 독자=Kim Dokja / 독자=Kim Dokcha | 독자 | Kim Dokcha came. | Kim Dokja came.",
+            "two words, one a name | 독자=Dokja kim / 독자=Dokcha kim | 독자 | Dokcha kim came. | Dokcha kim came.",
         ],
     )
-    fun `a name is respelled only as often as its original has it, in a spelling of the same shape`(
+    fun `a name is respelled only where the text shows it is the name`(
         case: String,
         names: String,
         original: String,
         answer: String,
         shown: String,
     ) {
-        shown(names, original, answer, "en") shouldBe shown
+        shown(names, original, answer.replace('~', '\n'), "en") shouldBe shown.replace('~', '\n')
     }
 
-    // "a" is a word of its own there
-    @Test
-    fun `an article is English alone`() {
-        shown("레온=Leon / 레온=Reon", "레온에게", "Dio la espada a Reon.", "es") shouldBe "Dio la espada a Leon."
-    }
-
-    // Names there are met inside other words, so a longer one nobody learned is told by the original
-    @ParameterizedTest(name = "{0} into {1}")
+    // Capitals tell a name only where nothing else is written with one
+    @ParameterizedTest(name = "into {0}")
     @CsvSource(
         delimiter = '|',
         value = [
-            "beside a word holding it | zh-CN | 화평=和萍 / 화평=和平 | 화평은 세계 평화를 바란다 | 和平希望世界和平 | 和平希望世界和平",
-            "alone | zh-CN | 화평=和萍 / 화평=和平 | 화평이 왔다 | 和平来了 | 和萍来了",
-            "longer, learned | zh-CN | カール=卡爾, カールマン=卡尔曼 / カール=卡尔, カールマン=卡尔曼 | カールマンとカール | 卡尔曼和卡尔 | 卡尔曼和卡爾",
-            "longer, learned, alone | zh-CN | カール=卡爾, カールマン=卡尔曼 / カール=卡尔, カールマン=卡尔曼 | カールマンだ | 是卡尔曼 | 是卡尔曼",
-            "longer, learned, put another way | zh-CN | 레온=雷欧, 레온하트=里昂哈特 / 레온=里昂, 레온하트=里昂哈特 | 레온하트가 왔다 | 里昂·哈特来了 | 里昂·哈特来了",
-            "longer, not learned | zh-CN | カール=卡爾 / カール=卡尔 | カールマンだ | 是卡尔曼 | 是卡尔曼",
-            "longer, not learned, beside it | zh-CN | カール=卡爾 / カール=卡尔 | カールマンとカール | 卡尔曼和卡尔 | 卡尔曼和卡尔",
-            "Annette learned | ja | Ann=あん, Annette=アンネット / Ann=アン, Annette=アンネット | Ann met Annette | アンはアンネットに会った | あんはアンネットに会った",
-            "Annette alone, learned | ja | Ann=あん, Annette=アンネット / Ann=アン, Annette=アンネット | Annette | アンネット | アンネット",
-            "Annette not learned | ja | Ann=あん / Ann=アン | Annette | アンネット | アンネット",
-            "Annette not learned, beside it | ja | Ann=あん / Ann=アン | Ann met Annette | アンはアンネットに会った | アンはアンネットに会った",
-            "Annette learned | zh-CN | Ann=安恩, Annette=安妮特 / Ann=安妮, Annette=安妮特 | Ann met Annette | 安妮见安妮特 | 安恩见安妮特",
-            "Annette not learned | zh-CN | Ann=安恩 / Ann=安妮 | Annette | 安妮特 | 安妮特",
-            "Annette learned | th | Ann=อันนา, Annette=แอนเน็ตต์ / Ann=แอน, Annette=แอนเน็ตต์ | Ann met Annette | แอนพบแอนเน็ตต์ | อันนาพบแอนเน็ตต์",
-            "Annette not learned | th | Ann=อันนา / Ann=แอน | Annette | แอนเน็ตต์ | แอนเน็ตต์",
-            "Annette not learned, beside it | th | Ann=อันนา / Ann=แอน | Ann met Annette | แอนพบแอนเน็ตต์ | แอนพบแอนเน็ตต์",
-            "a title more | ja | Tanaka=田中さん / Tanaka=田中 | Tanaka! | 田中君！ | 田中君！",
+            "es | 레온=Leon / 레온=Reon | Dio la espada a Reon. | Dio la espada a Leon.",
+            "de | 레온=Leon / 레온=Reon | Er ist es, Reon. | Er ist es, Reon.",
+            "de-AT | 레온=Leon / 레온=Reon | Er ist es, Reon. | Er ist es, Reon.",
+            "ja | 레온=レオーン / 레온=レオン | レオンハルトが来た | レオンハルトが来た",
+            "zh-CN | 레온=和萍 / 레온=和平 | 他希望世界和平 | 他希望世界和平",
+            "ko | 레온=리온 / 레온=레온 | 그는 레온 | 그는 레온",
+            // A small i has a dotted capital there
+            "tr | 레온=Dilen / 레온=Dilin | DİLİN kim, dedi Dilin | DİLİN kim, dedi Dilin",
         ],
     )
-    fun `a script without spaces takes a spelling where its original has the name standing alone`(
-        case: String,
+    fun `a language is respelled where its capitals tell a name`(
         to: String,
         names: String,
-        original: String,
         answer: String,
         shown: String,
     ) {
-        shown(names, original, answer, to) shouldBe shown
+        shown(names, "레온", answer, to) shouldBe shown
     }
 
-    // A balloon's lines break inside a word, and only a page's do
-    @ParameterizedTest(name = "a page: {0}")
-    @CsvSource("true, Leon!", "false, Reon!")
-    fun `a term is met across a line break on a page alone`(isPage: Boolean, shown: String) {
-        shown("레온=Leon / 레온=Reon", "레\n온!", "Reon!", "en", isPage) shouldBe shown
-    }
-
+    // Lines of words that are names too, in every order: whatever stands where, one that has its names is right already
     @Test
-    fun `a word of a page's original ends at its space`() {
-        shown("Ann=あん / Ann=アン", "Ann etched it", "アンが刻んだ", "ja", isPage = true) shouldBe "あんが刻んだ"
+    fun `a text holding the shown spelling as often as its original holds the name never changes`() {
+        val random = Random(7)
+        val words = listOf("May", "may", "MAY", "Mei", "I", "saw", "he", "Then", "The", "in", "come")
+        val ends = listOf(" ", " ", " ", ", ", ". ", "! ", " - ", "\n", " \"")
+        repeat(5_000) {
+            val answer = List(random.nextInt(2, 9)) { words.random(random) + ends.random(random) }.joinToString("")
+            val held = Regex("\\bMei\\b").findAll(answer).count()
+            val original = List(random.nextInt(0, held + 1)) { "메이" }.joinToString(" ")
+
+            withClue("$original | $answer") {
+                shown("메이=Mei / 메이=May", original, answer, "en") shouldBe answer
+            }
+        }
+    }
+
+    // A balloon's lines break inside a word, and a recogniser gives a letter in more than one width; only a page's do
+    @ParameterizedTest(name = "{0}, a page: {1}")
+    @CsvSource("레/온, true, Leon", "레/온, false, Reon", "ﾚｵﾝ, true, Leon", "ﾚｵﾝ, false, Reon")
+    fun `a term is met as a page's reading has it on a page alone`(original: String, isPage: Boolean, shown: String) {
+        val names = "레온=Leon, レオン=Leon / 레온=Reon, レオン=Reon"
+
+        shown(names, original.replace('/', '\n'), "It is Reon", "en", isPage) shouldBe "It is $shown"
     }
 }

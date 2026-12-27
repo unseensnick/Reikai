@@ -17,8 +17,8 @@ import reikai.domain.novel.NovelMergedChapterProvider
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.NameSpellings
-import reikai.domain.translate.TermCounts
 import reikai.domain.translate.groupSpellings
+import reikai.domain.translate.termCounts
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 
@@ -98,7 +98,6 @@ class MergedSpellings(
  */
 fun NameSpellings.respell(text: String, original: String, to: String, isPage: Boolean = false): String {
     if (isEmpty) return text
-    val counts = TermCounts(TranslationSegments.plainOf(original), isPage)
-        .of(names.map { it.source }, TranslationSegments.isSpaced(to))
+    val counts = termCounts(TranslationSegments.plainOf(original), names.map { it.source }, isPage)
     return GlossarySwap.renamed(text, swapsFor(counts), to)
 }
