@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.source.Source
 import reikai.domain.track.BindChapter
 import reikai.domain.track.TrackRowLock
+import reikai.domain.track.TrackedChapterNumber
 import reikai.domain.track.autobind.AutoBindEntry // RK
 import reikai.domain.track.autobind.AutoBindTrackers // RK
 import reikai.domain.track.autobind.bindOnAdd // RK
@@ -28,6 +29,7 @@ class AddTracks(
     // RK -->
     private val autoBindTrackers: AutoBindTrackers,
     private val getTracks: GetTracks,
+    private val trackedNumber: TrackedChapterNumber,
     // RK <--
 ) {
 
@@ -51,7 +53,9 @@ class AddTracks(
         val backfill = bindBackfill(
             // Read again: one of this source read during the bind was queued for the title replaced, and counts
             // here in the run
-            getChaptersByMangaId.await(mangaId).map { BindChapter(it.chapterNumber, it.read) },
+            getChaptersByMangaId.await(mangaId).let { chapters ->
+                chapters.zip(trackedNumber.ofManga(chapters)) { chapter, number -> BindChapter(number, chapter.read) }
+            },
             track.lastChapterRead,
             track.startDate,
         ) { getHistory.await(mangaId).map { it.readAt } }

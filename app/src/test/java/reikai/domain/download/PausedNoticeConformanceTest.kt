@@ -25,7 +25,6 @@ import io.mockk.runs
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -49,6 +48,7 @@ import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.util.byIdsFromById
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import reikai.util.sourceContacts
 import reikai.util.testAppScope
 import tachiyomi.core.common.i18n.stringResource
@@ -391,7 +391,7 @@ class NovelPausedNoticeHalf : PausedNoticeHalf {
     override fun close() {
         unmockkObject(NovelDownloadWorker.Companion)
         unmockkStatic(Context::activeNetworkState)
-        unmockkStatic(Dispatchers::class)
+        resetIoDispatcher()
         unmockkStatic(WORKER_EXTENSIONS)
         if (::shade.isInitialized) shade.close()
     }

@@ -14,6 +14,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.backup.FOREIGN_MERGED_SOURCE_ID
 import reikai.data.backup.ForeignMergeReader
+import reikai.data.backup.isForeignMergedRow
 import reikai.data.merge.MergeGroupRepositoryImpl
 import reikai.domain.backup.BackupWriterFields
 import reikai.domain.backup.KitsuBackupScoreScale
@@ -331,6 +332,14 @@ class ForeignMergeRestoreTest {
             proto.decodeFromByteArray(BackupManga.serializer(), memberRow(OTHER_URL, OTHER_SOURCE)),
         ).favorite shouldBe
             false
+    }
+
+    @ParameterizedTest
+    @EnumSource(Layout::class)
+    fun `a merged entry out of the library gives no group`(layout: Layout) = runTest {
+        val rows = rows(layout).filterNot { proto.decodeFromByteArray(BackupManga.serializer(), it).isForeignMergedRow }
+
+        merges(rows + mergedRow(layout, favorite = false)).groups shouldBe emptyList()
     }
 
     private companion object {

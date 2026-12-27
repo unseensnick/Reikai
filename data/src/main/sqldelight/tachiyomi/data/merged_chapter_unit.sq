@@ -13,6 +13,7 @@ CREATE TABLE merged_chapter_unit (
     copy_order INTEGER NOT NULL,
     derived_number REAL NOT NULL,
     derived_order INTEGER NOT NULL DEFAULT -1,
+    derived_name TEXT NOT NULL DEFAULT '',
     FOREIGN KEY(chapter_id) REFERENCES chapter (id)
     ON DELETE CASCADE,
     FOREIGN KEY(group_id) REFERENCES merge_group (_id)
@@ -21,8 +22,8 @@ CREATE TABLE merged_chapter_unit (
 
 CREATE INDEX merged_chapter_unit_group_index ON merged_chapter_unit(group_id, unit, copy_order);
 
--- Novel twin. It carries the name too, because the novel identity is the normalized title and only
--- falls back to the number, so a retitled chapter has to read as stale.
+-- Novel twin. Both carry the name, because a name is part of a chapter's identity (a novel's title, a manga
+-- extra's label), so a renamed chapter has to read as stale.
 CREATE TABLE merged_novel_chapter_unit (
     chapter_id INTEGER NOT NULL PRIMARY KEY,
     group_id INTEGER NOT NULL,
@@ -74,7 +75,7 @@ CREATE TABLE merged_member_count (
 
 -- The groups a write may have left stale, so a reconcile checks those instead of scanning every group
 -- through the stale views. The triggers below fill it from every stitch input the views compare: a
--- member chapter's insert, delete, number, order or owner (and name, for novels), a membership change,
+-- member chapter's insert, delete, name, number, order or owner, a membership change,
 -- and a member entering or leaving the library. A group is listed more often than it goes stale, never
 -- less; the reconcile still runs the exact one-group check. claimed is 1 once a reconcile has taken the
 -- row, so a write landing while it runs adds a fresh row rather than being lost with the claimed one.
@@ -104,8 +105,9 @@ BEGIN
 END;
 
 CREATE TRIGGER merged_pending_chapter_update
-AFTER UPDATE OF remote_chapter_number, remote_order, manga_id ON chapter
-WHEN old.remote_chapter_number IS NOT new.remote_chapter_number
+AFTER UPDATE OF remote_name, remote_chapter_number, remote_order, manga_id ON chapter
+WHEN old.remote_name IS NOT new.remote_name
+OR old.remote_chapter_number IS NOT new.remote_chapter_number
 OR old.remote_order IS NOT new.remote_order
 OR old.manga_id IS NOT new.manga_id
 BEGIN
@@ -230,7 +232,7 @@ ON C.manga_id = MGM.manga_id
 LEFT JOIN merged_chapter_unit U
 ON U.chapter_id = C.id
 AND U.group_id = MGM.group_id
-WHERE U.chapter_id IS NULL OR U.derived_number != C.remote_chapter_number
+WHERE U.chapter_id IS NULL OR U.derived_name != C.remote_name OR U.derived_number != C.remote_chapter_number
 OR U.derived_order != C.remote_order
 UNION ALL
 SELECT U.group_id AS groupId
@@ -409,8 +411,10 @@ OR chapter_id IN (
 -- id is the common case) would otherwise get a unit written to an id that no longer exists, which the
 -- driver's foreign-key verification later refuses to open the database with.
 insert:
-INSERT OR REPLACE INTO merged_chapter_unit(chapter_id, group_id, unit, copy_order, derived_number, derived_order)
-SELECT :chapterId, :groupId, :unit, :copyOrder, :derivedNumber, :derivedOrder
+INSERT OR REPLACE INTO merged_chapter_unit(
+    chapter_id, group_id, unit, copy_order, derived_name, derived_number, derived_order
+)
+SELECT :chapterId, :groupId, :unit, :copyOrder, :derivedName, :derivedNumber, :derivedOrder
 WHERE EXISTS (SELECT 1 FROM chapter WHERE id = :chapterId);
 
 insertNovel:
@@ -563,6 +567,21 @@ WHERE U1.chapter_id IN :chapterIds
 AND (
     U2.chapter_id = U1.chapter_id
     OR EXISTS (SELECT 1 FROM mergedCountedUnitView V WHERE V.chapterId = U2.chapter_id)
+);
+
+-- Which of the given chapters are read as merged chapters: a counted copy of theirs is, their own included.
+readAsMerged:
+SELECT U.chapter_id FROM merged_chapter_unit U
+WHERE U.chapter_id IN :chapterIds
+AND EXISTS (
+    SELECT 1 FROM mergedCountedUnitView V WHERE V.groupId = U.group_id AND V.unit = U.unit AND V.read = 1
+);
+
+readAsMergedNovel:
+SELECT U.chapter_id FROM merged_novel_chapter_unit U
+WHERE U.chapter_id IN :chapterIds
+AND EXISTS (
+    SELECT 1 FROM mergedNovelCountedUnitView V WHERE V.groupId = U.group_id AND V.unit = U.unit AND V.read = 1
 );
 
 -- Novel twin.

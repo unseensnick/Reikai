@@ -3,7 +3,6 @@ package reikai.presentation.details
 import androidx.lifecycle.ViewModel
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeSameInstanceAs
-import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -18,6 +17,7 @@ import org.junit.jupiter.api.extension.RegisterExtension
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.presentation.MainDispatcherExtension
+import reikai.util.resetIoDispatcher
 import reikai.util.virtualDispatchers
 
 /** The details adapters' shared state pipeline: never mapped where it is asked for, and stopped with its screen. */
@@ -49,7 +49,7 @@ class NeutralDetailsStateTest {
 
     // Main stays set, so the extension can stop the model on it before it resets Main.
     @AfterEach
-    fun tearDown() = unmockkStatic(Dispatchers::class)
+    fun tearDown() = resetIoDispatcher()
 
     /** The mapping walks every chapter row, and asking for the state happens on Main, in composition. */
     @Test

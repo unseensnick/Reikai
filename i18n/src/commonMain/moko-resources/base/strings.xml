@@ -77,7 +77,7 @@
     <string name="action_sort_manual">Manual</string>
     <string name="pref_show_skipped_duplicates">Show duplicate chapters the reader skips</string>
     <string name="pref_export_copy_marks">Export duplicate marks</string>
-    <string name="pref_export_copy_marks_summary">Saves your Never skip and copy marks to attach to a report</string>
+    <string name="pref_export_copy_marks_summary">Saves your Keep separate and Same chapter marks to attach to a report</string>
     <string name="copy_marks_exported">Exported %1$d marked chapters</string>
     <string name="copy_marks_export_failed">Couldn't export the duplicate marks</string>
     <string name="pref_show_skipped_duplicates_summary">Marks them on a series' chapter list while Skip duplicate chapters is on</string>
@@ -85,11 +85,15 @@
     <string name="chapter_duplicate_copies_count">%1$d chapters have copies the reader skips</string>
     <string name="chapter_duplicate_show_only">Show only these</string>
     <string name="chapter_duplicate_show_all">Show all</string>
-    <string name="chapter_never_skip">Never skipped</string>
-    <string name="chapter_marked_copy">Marked as a copy</string>
-    <string name="action_never_skip">Never skip</string>
-    <string name="action_mark_as_copies">Mark as copies</string>
-    <string name="action_clear_copy_mark">Clear duplicate mark</string>
+    <string name="chapter_copies">Copies</string>
+    <string name="chapter_kept_separate">Kept separate</string>
+    <string name="chapter_marked_copy">Marked as the same chapter</string>
+    <string name="chapter_matched_automatically">Matched automatically</string>
+    <string name="action_open">Open</string>
+    <string name="action_show_copies">Show copies</string>
+    <string name="action_same_chapter">Same chapter</string>
+    <string name="action_keep_separate">Keep separate</string>
+    <string name="action_match_automatically">Match automatically</string>
     <string name="action_sort_reset_manual">Reset manual order</string>
     <string name="library_manual_order_moved">Moved %1$s</string>
     <string name="action_search">Search</string>
@@ -196,6 +200,8 @@
     <string name="pref_read_button_side">Resume button position</string>
     <!-- RK: pref-based merge (manage grouped sources) -->
     <string name="action_manage_sources">Manage sources</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="merge_source_numbers_differ">%s may number some chapters differently. If chapters are mixed up, put another source first</string>
     <string name="action_metadata_viewer">Gallery info</string>
     <string name="action_merge">Merge</string>
     <string name="action_unmerge">Unmerge</string>

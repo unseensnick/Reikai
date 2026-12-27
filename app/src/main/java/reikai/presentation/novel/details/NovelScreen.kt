@@ -115,6 +115,9 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                 graph,
                 StoredType.NOVELS,
                 graph.novelPreferences.readerSkipDuplicateChapters(),
+                viewModel.mergeActions,
+                viewModel.snackbarHostState,
+                context.applicationContext,
             )
             val aliases = graph.reikaiLibraryPreferences.tagAliasesFlow()
             NovelEntryAdapter(
@@ -170,6 +173,10 @@ fun NovelScreen(novelId: Long, fromSource: Boolean, readerReturn: ReaderReturn? 
                         val sourceScoped = live.selectedSourceNovelId != null
                         context.startActivity(ReaderActivity.newNovelIntent(context, ch.novelId, ch.id, sourceScoped))
                     }
+                },
+                // Scoped to its source, so the reader does not swap the copy for another.
+                onOpenCopy = { ownerId, chapterId ->
+                    context.startActivity(ReaderActivity.newNovelIntent(context, ownerId, chapterId, true))
                 },
                 // Resume follows read aloud as Continue does; a tap on the same chapter is an open of it.
                 onResume = { chapterId ->

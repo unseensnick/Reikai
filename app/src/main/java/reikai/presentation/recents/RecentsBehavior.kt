@@ -62,7 +62,8 @@ internal suspend inline fun <reified T : EntryId> Set<ChapterRef>.groupChapterId
 /**
  * [rows] as the copies their downloads fetch in [scope], the scope each row was shown in, through
  * [DownloadTargets]: a row whose source is gone fetches an installed source's copy of its merged
- * chapter, or nothing. One kernel for both types' actions; [chaptersOf] loads chapters by id and
+ * chapter, or nothing. One kernel for both types' actions; [copiesOf] finds an entry's other copies of
+ * the given chapters that its list shows, so an excluded scanlator's is never fetched, [chaptersOf] loads chapters by id and
  * [installedAmong] answers which of the given chapters an installed source holds, by id.
  */
 internal suspend fun <T> fetchedCopies(
@@ -70,12 +71,12 @@ internal suspend fun <T> fetchedCopies(
     scope: MergeScope,
     id: (T) -> Long,
     ownerOf: (T) -> Long,
-    stitchOf: suspend (entryId: Long) -> List<ChapterUnit>,
+    copiesOf: suspend (entryId: Long, chapterIds: Collection<Long>) -> List<ChapterUnit>,
     chaptersOf: suspend (List<Long>) -> List<T>,
     installedAmong: suspend (List<T>) -> Set<Long>,
 ): List<T> = rows.groupBy(ownerOf).flatMap { (owner, owned) ->
-    val stitch = stitchOf(owner)
     val ownIds = owned.mapTo(HashSet(), id)
+    val stitch = copiesOf(owner, ownIds)
     val pooled = owned + chaptersOf((scope.copiesOf(ownIds, stitch) - ownIds).toList())
     val installed = installedAmong(pooled)
     DownloadTargets.of(scope, pooled, owned, stitch, id) { id(it) in installed }.of(owned, pooled, id)

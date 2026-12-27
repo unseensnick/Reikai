@@ -60,7 +60,6 @@ import reikai.translate.page.image.Raster
 import reikai.translate.page.letter.LetterPainter
 import reikai.translate.page.model.PageModel
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -133,7 +132,6 @@ class PhoneModelLoadsTest {
         mockkObject(LetterPainter.Companion)
         every { LetterPainter.bundled(any()) } returns LetterPainter(Typeface.DEFAULT)
         every { LetterPainter.bundledDrawn(any()) } returns LetterPainter(Typeface.DEFAULT)
-        restubDefaultDispatcher()
     }
 
     @After
@@ -299,7 +297,6 @@ class PhoneModelLoadsTest {
                 Result.success(PagePipeline.Lettered(bitmap, came))
             }
         }
-        restubDefaultDispatcher()
     }
 
     // The lines a drawing's lettering finds cramped, and each line's box filled with a grey of its own, far enough from
@@ -447,7 +444,6 @@ class PhoneModelLoadsTest {
         val parts = strip()
         refusedRecords += parts[0].seams.single().record
         coEvery { session.wholePage(any(), any(), any(), any(), any(), any()) } returns KeptPage.of(byteArrayOf(1))
-        restubDefaultDispatcher()
 
         val pages = translator().read(run, parts, session, gate) {}.mapIndexed { i, read ->
             val own = PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.5f), WORD, "", null)
@@ -596,7 +592,6 @@ class PhoneModelLoadsTest {
         val unfinished = mutableListOf<Int>()
         coEvery { session.wholePage(any(), any(), any(), any(), any(), any()) } returns KeptPage.None
         coEvery { session.writeUnfinishedPage(any(), any(), any(), any(), any(), any(), any()) } returns PageWrite.KEPT
-        restubDefaultDispatcher()
         val parts = strip()
 
         val pages = translator().read(run, parts, session, gate) {}.mapIndexed { i, read ->
@@ -754,7 +749,6 @@ class PhoneModelLoadsTest {
             WIDTH,
             2 * WIDTH,
         )
-        restubDefaultDispatcher()
         for ((foot, spots) in listOf(0.99f to 1, 0.97f to 0)) {
             val old = PageRead(listOf(region(0.9f, foot, "Old")), BooleanArray(WIDTH * HEIGHT))
             coEvery { session.heldRecord(any(), any(), any(), any(), any()) } returns
@@ -796,7 +790,6 @@ class PhoneModelLoadsTest {
             KeptPage.of(byteArrayOf(1, 2, 3))
         coEvery { session.heldRecord(any(), any(), any(), any(), any()) } returns
             KeptPage.of(PageRecord.encode(PageRead(old, BooleanArray(WIDTH * HEIGHT)), WIDTH, HEIGHT))
-        restubDefaultDispatcher()
         val pages = parts.mapIndexed { i, part ->
             val crossing = part.seams.map {
                 if (it.atFoot) region(0.95f, 1.05f, "New across") else region(-0.05f, 0.05f, "New across")
@@ -829,7 +822,6 @@ class PhoneModelLoadsTest {
         val unfinished = mutableListOf<Int>()
         coEvery { session.wholePage(any(), any(), any(), any(), any(), any()) } returns KeptPage.None
         coEvery { session.writeUnfinishedPage(any(), any(), any(), any(), any(), any(), any()) } returns PageWrite.KEPT
-        restubDefaultDispatcher()
         val parts = strip()
 
         val pages = translator().read(run, parts, session, gate) {}.mapIndexed { i, read ->

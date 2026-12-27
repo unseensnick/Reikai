@@ -28,7 +28,6 @@ import reikai.presentation.browse.MangaLibraryAdder
 import reikai.presentation.novel.browse.NovelLibraryAdder
 import reikai.storage.FolderUnreadableException
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 import java.util.Collections
 import kotlin.time.Duration.Companion.seconds
@@ -75,7 +74,6 @@ class LocalImportViewModelTest {
     // The app scope is the test's background scope, so the test both drives and ends what runs there.
     private fun TestScope.model(): LocalImportViewModel {
         // The tests stub with coEvery, which leaves Default answering a bare mock.
-        restubDefaultDispatcher()
         appScope = backgroundScope
         return LocalImportViewModel(
             initialUris = emptyList(),

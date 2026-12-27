@@ -49,6 +49,7 @@ import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.byIdsFromById
 import reikai.util.emptyFolderFake
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import reikai.util.sourceContacts
 import reikai.util.stubUniFileStatics
 import reikai.util.testAppScope
@@ -80,7 +81,7 @@ class ParallelSourceLimitConformanceTest {
         Dispatchers.resetMain()
         unmockkObject(NovelDownloadWorker.Companion)
         unmockkStatic(Context::activeNetworkState)
-        unmockkStatic(Dispatchers::class)
+        resetIoDispatcher()
     }
 
     @ParameterizedTest(name = "{0} at limit {1}")

@@ -48,7 +48,7 @@ class ReconcileMergedChapters(
             val reranked = rankings.filter { (groupId, ranking) -> stored[groupId] != ranking }.keys
             (repository.claimPendingGroups(stitcher.contentType) + reranked).distinct().forEach { groupId ->
                 loggingFailure({ "Merged group $groupId was not restitched" }) {
-                    rebuildIfStale(stitcher, groupId, rankings[groupId])
+                    rebuildIfStale(stitcher, groupId)
                 }
             }
         }
@@ -84,20 +84,31 @@ class ReconcileMergedChapters(
      */
     suspend fun currentStitch(contentType: ContentType, groupId: Long): List<ChapterUnit> {
         stitchers.firstOrNull { it.contentType == contentType }?.let { stitcher ->
-            rebuildIfStale(stitcher, groupId, stitcher.ranking(groupId))
+            rebuildIfStale(stitcher, groupId)
         }
         return repository.getStitch(contentType, groupId)
+    }
+
+    /** The copies [countedCopiesOf] finds in [groupId], its stitch rebuilt first as [currentStitch] does. */
+    suspend fun currentCopies(
+        contentType: ContentType,
+        groupId: Long,
+        chapterIds: Collection<Long>,
+    ): List<ChapterUnit> {
+        val _ = currentStitch(contentType, groupId)
+        return repository.countedCopiesOf(contentType, chapterIds)
     }
 
     /**
      * Checked and rebuilt under one lock, so each rebuild starts after the last one committed and
      * re-checks what it left. Unlocked, a rebuild that read its chapters before a new one arrived could
      * commit over one that read it, dropping the chapter until something else ran a pass.
-     * The stamp stored is the one read before stitching, so a ranking that changes mid-rebuild leaves
-     * the group reading as stale rather than recorded under a ranking it was not built with.
+     * The stamp is read under the lock too, before stitching: one from earlier could record the group under
+     * inputs it was not built with, which a change taken back would then match.
      */
-    private suspend fun rebuildIfStale(stitcher: MergedGroupStitcher, groupId: Long, ranking: String?) =
+    private suspend fun rebuildIfStale(stitcher: MergedGroupStitcher, groupId: Long) =
         rebuildLock.withLock {
+            val ranking = stitcher.ranking(groupId)
             val contentType = stitcher.contentType
             if (repository.isStale(contentType, groupId) || repository.getRanking(groupId) != ranking) {
                 repository.replaceGroup(contentType, groupId, stitcher.stitch(groupId), ranking)

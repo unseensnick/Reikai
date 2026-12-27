@@ -52,19 +52,21 @@ fun resumeInGroup(chapters: List<RecentsChapter>, recordedId: Long): Long? {
 }
 
 /**
- * The chapter a read row opens, asked of the group list first and this entry's own source second. The
- * second pass is not the same question twice: the stitch drops a chapter another source represents, so
- * a recorded chapter missing from [group] can still resume in its own list, and only that case pays
- * [ownSource]'s query. The last clause is the added lane's rule, and it is what makes every row the
- * caught-up filter kept resolve something instead of dying on a tap.
+ * The chapter a read row opens, asked of the group list first. The group shows another source's copy in
+ * place of a recorded chapter missing from [group], so that chapter is looked up in this entry's own
+ * list, and only that case pays [ownSource]'s query. Once finished it moves on over the group: the
+ * entry's own list lacks what only another source has and would pass over it. The last clause is the added
+ * lane's rule, so every row the caught-up filter kept resolves something instead of dying on a tap.
  */
 suspend fun resumeTarget(
     group: List<RecentsChapter>,
     recordedId: Long,
     ownSource: suspend () -> List<RecentsChapter>,
-): Long? = resumeInGroup(group, recordedId)
-    ?: resumeInGroup(ownSource(), recordedId)
-    ?: firstUnreadOf(group)
+): Long? {
+    resumeInGroup(group, recordedId)?.let { return it }
+    val own = if (group.any { it.id == recordedId }) emptyList() else ownSource()
+    return recordedId.takeIf { id -> own.any { it.id == id && !it.read } } ?: firstUnreadOf(group) ?: firstUnreadOf(own)
+}
 
 /**
  * The first chapter left to read, for a row that has no recorded chapter to resume from. One rule for

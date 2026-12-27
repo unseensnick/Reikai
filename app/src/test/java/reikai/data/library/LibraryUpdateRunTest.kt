@@ -3,6 +3,7 @@ package reikai.data.library
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -24,13 +25,17 @@ import reikai.data.task.BannerShown
 import reikai.data.task.BannerTask
 import reikai.data.task.bannerTask
 import reikai.domain.download.SourceContacts
+import reikai.domain.library.ContentType
 import reikai.domain.library.LibraryHiddenRepository
 import reikai.domain.library.StoredType
 import reikai.domain.library.contentType
+import reikai.domain.merge.ChapterCopyRow
 import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.MergedChapterUnitRepository
+import reikai.domain.merge.NewChapterDownloads
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.merge.TestMergeManagers
+import reikai.domain.merge.testNewChapterDownloads
 import reikai.domain.source.SourceKey
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -145,7 +150,7 @@ class LibraryUpdateRunTest {
         entryId = { it.id },
         chapterId = { it.id },
         memberships = { mapOf(1L to 7L, 2L to 7L) },
-        stitchOf = {
+        copiesOf = {
             events += "stitch read"
             stitch
         },
@@ -188,13 +193,6 @@ class LibraryUpdateRunTest {
     }
 
     @Test
-    fun `a finished run queues one download per merged chapter`() = runTest {
-        update { it.bothSourcesGainChapterTen() }
-
-        queued.size shouldBe 1
-    }
-
-    @Test
     fun `the copy downloaded is one the run found eligible, not the one announced`() = runTest {
         update { it.bothSourcesGainChapterTen(eligible = false) }
 
@@ -226,7 +224,7 @@ class LibraryUpdateRunTest {
 
         update { it.bothSourcesGainChapterTen() }
 
-        (queued.size to badge) shouldBe (1 to 1)
+        (queued to badge) shouldBe (listOf(10L, 20L) to 1)
     }
 
     @Test
@@ -280,22 +278,32 @@ class LibraryUpdateRunTest {
         announced shouldBe emptyList()
     }
 
-    /** Each content type reads its own memberships and stitch, or a group would not collapse. */
-    @ParameterizedTest
-    @EnumSource(StoredType::class)
-    fun `with series merging on a copy of a chapter the group had is not announced`(type: StoredType) = runTest {
+    /**
+     * Each content type reads its own memberships and copies, or a group would not collapse. A copy the user cannot
+     * see, an excluded scanlator's, is no reason to keep quiet.
+     */
+    @ParameterizedTest(name = "{0}, other copy shown {1}")
+    @MethodSource("otherCopyCases")
+    fun `with series merging on a copy of a chapter the group shows is not announced`(
+        type: StoredType,
+        otherCopyShown: Boolean,
+        expected: List<Long>,
+    ) = runTest {
         val managers = TestMergeManagers(mapOf(type.contentType to mapOf(1L to 7L, 2L to 7L)), mergingOn = true)
         val run = LibraryUpdateRun(
             ReconcileMergedChapters(mockk(), stitchers = emptySet()),
             managers.manga,
             managers.novel,
             mockk<MergedChapterUnitRepository> {
-                coEvery { getStitch(any(), any()) } returns emptyList()
-                coEvery { getStitch(type.contentType, any()) } returns stitch
+                coEvery { getStitch(any(), any()) } returns stitch
+                every { getCopiesAsFlow(any(), any()) } returns flowOf(emptyMap())
+                every { getCopiesAsFlow(type.contentType, listOf(20L)) } returns
+                    flowOf(mapOf(20L to stitch.filter { it.chapterId == 20L || otherCopyShown }.map(::copyRow)))
             },
             LibraryPreferences(InMemoryPreferenceStore()),
             AppTaskProgress(),
             NoHiddenEntries,
+            testNewChapterDownloads(),
         )
 
         run<Entry, Row>(
@@ -306,8 +314,10 @@ class LibraryUpdateRunTest {
             queueDownloads = {},
         ) { it.arrived(second, listOf(Row(20)), emptyList()) }
 
-        announced shouldBe emptyList()
+        announced.flatten().flatMap { (_, rows) -> rows.map { it.id } } shouldBe expected
     }
+
+    private fun copyRow(unit: ChapterUnit) = ChapterCopyRow(20L, unit, "", "", "", null, "")
 
     /** Both jobs run through [LibraryUpdateRun], so each shows as the one library update banner. */
     @ParameterizedTest
@@ -426,17 +436,53 @@ class LibraryUpdateRunTest {
         hidden: LibraryHiddenRepository = NoHiddenEntries,
         memberships: Map<Long, Long> = emptyMap(),
         mergingOn: Boolean = true,
+        newChapterDownloads: NewChapterDownloads = testNewChapterDownloads(),
     ): LibraryUpdateRun {
         val managers = TestMergeManagers(mapOf(type.contentType to memberships), mergingOn = mergingOn)
         return LibraryUpdateRun(
             ReconcileMergedChapters(mockk(), stitchers = emptySet()),
             managers.manga,
             managers.novel,
-            mockk<MergedChapterUnitRepository> { coEvery { getStitch(any(), any()) } returns emptyList() },
+            mockk<MergedChapterUnitRepository> { every { getCopiesAsFlow(any(), any()) } returns flowOf(emptyMap()) },
             preferences,
             tasks,
             hidden,
+            newChapterDownloads,
         )
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a run queues only the new chapters no other source holds`(type: StoredType) = runTest {
+        val asked = mutableListOf<Pair<Entry, List<Row>>>()
+
+        bannerRun(type, AppTaskProgress(), newChapterDownloads = testNewChapterDownloads { it != 20L })<Entry, Row>(
+            type,
+            entryId = { it.id },
+            chapterId = { it.id },
+            announce = {},
+            queueDownloads = { asked += it },
+        ) { it.arrived(second, listOf(Row(20), Row(21)), listOf(Row(20), Row(21))) }
+
+        asked shouldBe listOf(second to listOf(Row(21)))
+    }
+
+    /** These chapters are never new again, so losing them to a failed read would lose them for good. */
+    @Test
+    fun `a run queues every new chapter when what is held cannot be read`() = runTest {
+        val asked = mutableListOf<Pair<Entry, List<Row>>>()
+
+        val unreadable = testNewChapterDownloads { error("no database") }
+
+        bannerRun(StoredType.MANGA, AppTaskProgress(), newChapterDownloads = unreadable)<Entry, Row>(
+            StoredType.MANGA,
+            entryId = { it.id },
+            chapterId = { it.id },
+            announce = {},
+            queueDownloads = { asked += it },
+        ) { it.arrived(second, listOf(Row(20)), listOf(Row(20))) }
+
+        asked shouldBe listOf(second to listOf(Row(20)))
     }
 
     @Test
@@ -463,10 +509,11 @@ class LibraryUpdateRunTest {
             ReconcileMergedChapters(mockk(), stitchers = emptySet()),
             managers.manga,
             managers.novel,
-            mockk<MergedChapterUnitRepository> { coEvery { getStitch(any(), any()) } returns stitch },
+            mockk(),
             LibraryPreferences(InMemoryPreferenceStore()),
             AppTaskProgress(),
             NoHiddenEntries,
+            testNewChapterDownloads(),
         )
 
         run<Entry, Row>(
@@ -481,6 +528,11 @@ class LibraryUpdateRunTest {
     }
 
     companion object {
+        @JvmStatic
+        fun otherCopyCases() = StoredType.entries.flatMap {
+            listOf(Arguments.of(it, true, emptyList<Long>()), Arguments.of(it, false, listOf(20L)))
+        }
+
         @JvmStatic
         fun mergedHideBadgeCases() = listOf(StoredType.MANGA, StoredType.NOVELS).flatMap {
             listOf(Arguments.of(it, true, 0), Arguments.of(it, false, 1))

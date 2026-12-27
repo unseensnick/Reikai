@@ -19,7 +19,6 @@ import io.mockk.mockkStatic
 import io.mockk.runs
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -39,6 +38,7 @@ import reikai.novel.download.NovelDownloadManager
 import reikai.novel.download.NovelDownloadWorker
 import reikai.util.byIdsFromById
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import reikai.util.sourceContacts
 import reikai.util.testAppScope
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -332,7 +332,7 @@ class NovelEmptiedQueueHalf : EmptiedQueueHalf {
         } finally {
             unmockkObject(NovelDownloadWorker.Companion)
             unmockkStatic(Context::activeNetworkState)
-            unmockkStatic(Dispatchers::class)
+            resetIoDispatcher()
         }
     }
 

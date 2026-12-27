@@ -159,7 +159,14 @@ class MangaMergeRoundTrip : MergeRoundTrip(ContentType.MANGA) {
                 coEvery { await("a", 1L) } answers { restored["a"]?.let { Manga.create().copy(id = it) } }
                 coEvery { await("b", 2L) } answers { restored["b"]?.let { Manga.create().copy(id = it) } }
             },
-            restoreMergeGroups = RestoreMergeGroups(recorder { grouped = it }, PassThroughTransactions),
+            restoreMergeGroups = RestoreMergeGroups(
+                recorder {
+                    grouped = it
+                },
+                PassThroughTransactions,
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+            ),
             setCustomMangaInfo = mockk(relaxed = true),
             localVolumes = NoLocalVolumes,
             volumePicks = NoVolumePicks,
@@ -192,7 +199,14 @@ class NovelMergeRoundTrip : MergeRoundTrip(ContentType.NOVELS) {
             novelChapterRepository = mockk(relaxed = true),
             categoryRepository = mockk(relaxed = true),
             novelTrackRepository = mockk(relaxed = true),
-            restoreMergeGroups = RestoreMergeGroups(recorder { grouped = it }, PassThroughTransactions),
+            restoreMergeGroups = RestoreMergeGroups(
+                recorder {
+                    grouped = it
+                },
+                PassThroughTransactions,
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+            ),
             setCustomNovelInfo = mockk(relaxed = true),
             novelHistoryRepository = mockk(relaxed = true),
             chapterNumberOverrides = NoChapterNumberOverrides,

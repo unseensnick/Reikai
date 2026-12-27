@@ -7,6 +7,7 @@ import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.EntryMergeManager
 import reikai.domain.merge.MergedGroupStitcher
 import reikai.domain.merge.ReconcileMergedChapters
+import reikai.domain.merge.TrackedNumbers
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.model.NovelChapter
 import tachiyomi.domain.chapter.model.Chapter
@@ -44,25 +45,25 @@ class TrackedChapterNumber(
             val groupId = groupOf[read.entryId] ?: return@map read.ownNumber
             groups.getOrPut(groupId) {
                 GroupNumbers(reconcile.currentStitch(contentType, groupId)) {
-                    stitchers.single { it.contentType == contentType }.trunkNumbers(groupId)
+                    stitchers.single { it.contentType == contentType }.trackedNumbers(groupId)
                 }
             }.numberOf(read)
         }
     }
 
-    /** One group's answers, loading the trunk's chapters only once a read shares its merged chapter. */
-    private class GroupNumbers(stitch: List<ChapterUnit>, private val loadTrunk: suspend () -> Map<Long, Double>) {
+    /** One group's answers, loading its chapters only once a read is one of the stitch's. */
+    private class GroupNumbers(stitch: List<ChapterUnit>, private val load: suspend () -> TrackedNumbers) {
         private val unitOf = stitch.associate { it.chapterId to it.unit }
         private val copiesOf = stitch.groupBy { it.unit }
-        private var trunk: Map<Long, Double>? = null
+        private var numbers: TrackedNumbers? = null
 
         suspend fun numberOf(read: Read): Double {
-            val copies = unitOf[read.chapterId]?.let(copiesOf::getValue)
-            // A copy alone in its merged chapter is the trunk's own or a gap-fill, and both keep their number.
-            if (copies == null || copies.size == 1) return read.ownNumber
-            val trunk = trunk ?: loadTrunk().also { trunk = it }
-            return copies.filter { it.chapterId in trunk }.minByOrNull { it.copyOrder }
-                ?.let { trunk.getValue(it.chapterId) }
+            val copies = unitOf[read.chapterId]?.let(copiesOf::getValue) ?: return read.ownNumber
+            val numbers = numbers ?: load().also { numbers = it }
+            // A chapter the trunk lacks is a gap-fill, which keeps its number.
+            return copies.filter { it.chapterId in numbers.trunk }.minByOrNull { it.copyOrder }
+                ?.let { numbers.trunk.getValue(it.chapterId) }
+                ?: numbers.corrected[read.chapterId]
                 ?: read.ownNumber
         }
     }

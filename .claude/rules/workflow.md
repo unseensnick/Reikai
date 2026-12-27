@@ -16,6 +16,8 @@ Update `CHANGELOG.md`. It is large, so Grep for `## [Unreleased]` and the area h
 
 Check `README.md` and `docs/*.md` for stale references when behavior or fork-specific mechanics change. Update in the same change. Describe current behavior, not the journey: no "we tried X then switched to Y" paragraphs. Don't rewrite already-released CHANGELOG entries.
 
+A change to behaviour is done when every path it touches has been checked, edge cases included. Report what you ran and name what you did not or could not test.
+
 ## Roadmap & plans
 
 The forward backlog is `ROADMAP.md` (terse, forward-only, one-line items); how each area works now lives in `docs/dev/subsystems/`, one reference doc per area, rewritten in place; design still in flight gets a plan in `docs/dev/plans/`, folded into its subsystem doc and deleted once it lands; what shipped is in CHANGELOG.md and the release tags. The structure, naming, and lint rules live in [roadmap-plans.md](roadmap-plans.md), a path-scoped rule that loads when those files are in play. The hard rules (no content-source names, no em dash, no bare `#N`) are enforced by the `pre-commit` hook and `docs-lint` CI regardless.

@@ -52,7 +52,7 @@ class MangaRecentsChapterActions(
         withIOContext {
             val rows = chaptersOf(chapterIds)
             val fetched =
-                fetchedCopies(rows, scope, { it.id }, { it.mangaId }, mergedChapterProvider::stitchOf, ::chaptersOf) {
+                fetchedCopies(rows, scope, { it.id }, { it.mangaId }, mergedChapterProvider::copiesOf, ::chaptersOf) {
                     installedAmong(it)
                 }
             downloadActions.run(action, rowDownloadChapters(action, rows, fetched) { it.id }) {

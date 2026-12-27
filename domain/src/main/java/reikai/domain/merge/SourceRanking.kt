@@ -1,5 +1,9 @@
 package reikai.domain.merge
 
+import reikai.domain.chapter.ChapterNumberOverride
+import reikai.domain.chapter.CopyMark
+import reikai.domain.chapter.toStoredValue
+
 /**
  * Where a merge group's ranking puts [memberId] before any chapter is counted: its position in the
  * group's own override when there is one, else its source's position in the global preferred list,
@@ -128,3 +132,34 @@ fun <S> rankingStamps(members: List<RankedMember<S>>, preferredSourceIds: List<S
             .values
             .joinToString(";") { tier -> tier.sorted().joinToString(",") }
     }
+
+/**
+ * These [rankingStamps] with each group's copy [marks] in them, by owner then url: the user's word on which
+ * chapters match is an input of the stitch no chapter row records, so a changed mark has to read as stale too.
+ */
+fun Map<Long, String>.withCopyMarks(
+    members: List<RankedMember<*>>,
+    marks: Map<Long, Map<String, CopyMark>>,
+): Map<Long, String> =
+    withInputs("#", members, marks) { (url, mark) -> "${mark.toStoredValue()} $url" }
+
+/** [withCopyMarks] for a novel's corrected numbers: one equal to the source's own, or carried on from a chapter
+ *  before, changes the stitch and no chapter row. */
+fun Map<Long, String>.withCorrections(
+    members: List<RankedMember<*>>,
+    corrections: Map<Long, Map<String, ChapterNumberOverride>>,
+): Map<Long, String> = withInputs("~", members, corrections) { (url, override) -> "${override.number} $url" }
+
+private fun <T> Map<Long, String>.withInputs(
+    separator: String,
+    members: List<RankedMember<*>>,
+    byOwner: Map<Long, Map<String, T>>,
+    describe: (Map.Entry<String, T>) -> String,
+): Map<Long, String> {
+    val owners = members.filter { !byOwner[it.memberId].isNullOrEmpty() }.groupBy({ it.groupId }, { it.memberId })
+    return mapValues { (groupId, stamp) ->
+        val listed = owners[groupId]?.flatMap { owner -> byOwner.getValue(owner).map { "$owner ${describe(it)}" } }
+            ?: return@mapValues stamp
+        "$stamp$separator${listed.sorted().hashCode()}"
+    }
+}

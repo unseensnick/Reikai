@@ -52,7 +52,7 @@ class MigrateNovelUseCaseTest {
         novelChapterRepository = novelChapterRepository,
         getNovelCategories = mockk(relaxed = true),
         novelMergeManager = mockk<NovelMergeManager>(relaxed = true) {
-            coEvery { computeRelatedIds(any()) } returns longArrayOf()
+            coEvery { computeRelatedIds(any()) } returns longArrayOf(1L)
         },
         novelDownloadManagerProvider = { novelDownloadManager },
         updateNovel = mockk(relaxed = true),
@@ -69,6 +69,7 @@ class MigrateNovelUseCaseTest {
             mangaMerge = mockk(relaxed = true),
             novelMerge = mockk(relaxed = true),
             sourceTracker = mockk(relaxed = true),
+            copyMarks = InMemoryChapterCopyMarks(),
         ),
         novelHistoryRepository = mockk(relaxed = true) { coEvery { upsertAllNovelHistory(any()) } returns true },
         syncRules = NovelChapterSyncRules(NoChapterNumberOverrides, InMemoryChapterCopyMarks(), NoChapterTombstones),

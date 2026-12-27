@@ -2,6 +2,7 @@ package reikai.domain.chapter
 
 import dev.zacsweers.metro.Inject
 import reikai.domain.library.StoredType
+import reikai.domain.merge.ChapterLabel
 import reikai.domain.merge.ReconcileMergedChapters
 
 /**
@@ -37,17 +38,28 @@ class EditChapterNumber(
         )
 
     /**
-     * Stores [number] on the chapter, or the source's own for null or a number equal to it, so a
-     * correction back to the source leaves nothing behind. A renumbered chapter leaves a merged series'
-     * stitch stale, so the pass reconciles it.
+     * Stores [number] on the chapter, or puts the source's own back for null or a number equal to it, unless
+     * [isReadOtherwise]. A corrected chapter leaves a merged series' stitch stale, so the pass reconciles it.
      */
     suspend fun save(edit: ChapterNumberEdit, number: Double?) {
         reconcileMergedChapters.afterPass {
-            if (number == null || number == (edit.sourceNumber ?: edit.number)) {
+            val isSources = number == (edit.sourceNumber ?: edit.number)
+            if (number == null || (isSources && !isReadOtherwise(edit, number))) {
                 overrides.clear(edit.type, edit.ownerId, edit.url)
             } else {
                 overrides.set(edit.type, edit.ownerId, edit.url, number)
             }
         }
+    }
+
+    /**
+     * Whether a merged novel pairs the chapter on another number than the source's [number]: the one its name shows,
+     * or one a correction before it carried on to it. Only a stored correction says the source's is right.
+     */
+    private suspend fun isReadOtherwise(edit: ChapterNumberEdit, number: Double): Boolean {
+        if (edit.type != StoredType.NOVELS) return false
+        val named = ChapterLabel.chapterNumber(edit.name)
+        return (named != null && named != number) ||
+            overrides.getByOwner(edit.type, edit.ownerId).keys.any { it != edit.url }
     }
 }
