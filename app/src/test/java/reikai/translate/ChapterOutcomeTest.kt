@@ -24,7 +24,7 @@ class ChapterOutcomeTest {
     }
 
     // Retry pays the engine for the same runaway answer, so the network is not named in its place; free, the queue tries again
-    @ParameterizedTest(name = "{0} then {1}, charging {2}: {3}")
+    @ParameterizedTest(name = "{0} then {1}, cut off paid {2}: {3}")
     @CsvSource(
         "NETWORK_ERROR, CUT_OFF, true, CUT_OFF",
         "SERVICE_UNAVAILABLE, CUT_OFF, true, CUT_OFF",
@@ -37,12 +37,12 @@ class ChapterOutcomeTest {
     fun `a paid answer cut off is named over a fault that may pass`(
         first: ErrorCode,
         second: ErrorCode,
-        charges: Boolean,
+        paid: Boolean,
         named: ErrorCode,
     ) {
-        val parts = listOf(PartResult.Failed(first), PartResult.Failed(second))
+        val parts = listOf(first, second).map { PartResult.Failed(it, paidCutOff = paid && it == ErrorCode.CUT_OFF) }
 
-        chapterOutcome(parts, expected = 2, wanted = true, charges) shouldBe ChapterOutcome.Failed(named)
+        chapterOutcome(parts, expected = 2, wanted = true) shouldBe ChapterOutcome.Failed(named)
     }
 
     @Test

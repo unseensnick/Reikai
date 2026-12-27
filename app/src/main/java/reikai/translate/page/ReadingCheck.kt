@@ -187,10 +187,10 @@ internal class ReadingCheck(
 
         /** The engine's second transcription of [box], or null when it reads no original text there ([orNull]). */
         suspend fun transcribe(engine: SecondReadings, image: PageImage, box: Box): String? = orNull {
-            // Kept only where it reads an original, so a refusal is asked again on Retry rather than ending the check
-            engine.opinion(closeCrop(image, box).jpeg, TRANSCRIBE) { reply ->
-                MissedText.oneLine(reply).takeIf { MissedText.hasOriginal(it) }
-            }
+            // Kept whatever it says, a refusal too, or each Retry would pay for it again; one with nothing in it can be a
+            // passing fault, so it is asked again
+            engine.opinion(closeCrop(image, box).jpeg, TRANSCRIBE) { reply -> reply.takeIf(String::isNotBlank) }
+                ?.let(MissedText::oneLine)?.takeIf(MissedText::hasOriginal)
         }
 
         /**

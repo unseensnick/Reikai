@@ -155,6 +155,7 @@ class PaidOncePerTapTest {
             isOn = { true },
             settingsVersion = { version },
             parallel = { 1 },
+            wholeRun = { null },
             storage.taps,
             storage::forgetSpent,
         ) {}
