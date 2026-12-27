@@ -118,13 +118,15 @@ class NovelQueueSubject(
             .byRow(rows, pooledChapters) { it.id }
     }
 
-    override suspend fun translatedAs(picked: List<PickedChapter>, fetches: Boolean): List<PickedChapter> {
+    override suspend fun translatedAs(picked: List<PickedChapter>): List<PickedChapter> {
         val copies = picked.map { it.seriesId }.distinct().flatMap { id ->
             val group = groupChapters.groupChapters(id)
             val flags = onDevice(group)
             val ids = picked.mapTo(HashSet()) { it.id }
             val rows = group.pooledChapters.filter { it.id in ids }
-            val fetched = if (fetches) group.fetched(rows) else emptyMap()
+            // Asked only of rows with no copy on the device, since it waits for the plugins to load
+            val away = rows.filter { flags.copyOnDisk(it) == null }
+            val fetched = if (away.isEmpty()) emptyMap() else group.fetched(away)
             rows.mapNotNull { row -> (flags.copyOnDisk(row) ?: fetched[row.id])?.let { row.id to it.toPicked() } }
         }.toMap()
         // Queued in the row's place in the reading order, which the copy's own list numbers differently

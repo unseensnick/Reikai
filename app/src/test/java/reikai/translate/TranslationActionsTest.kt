@@ -768,6 +768,65 @@ class TranslationActionsTest {
         planned shouldBe listOf(41L)
     }
 
+    /**
+     * With no copy on the device and its own source gone, a row is worked on as the copy a reader opens, the one a
+     * download fetches: it could be read from nowhere else, and what is kept is kept under that copy.
+     */
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a row whose source is gone is queued and planned as the copy a download fetches`(type: StoredType) =
+        scope.runTest {
+            onDevice = emptySet()
+            installed = setOf("3")
+            engine = engine("Free", charges = false)
+            val subject = if (type == StoredType.NOVELS) novels else manga
+
+            val _ = subject.plan(QueueEntry(1, 2, 40, 40, type))
+            val _ = actions().translate(type, listOf(picked(40, 2)), listOf(2L, 3L), agreed = null)
+
+            planned shouldBe listOf(41L)
+            queued() shouldBe listOf(Queued(EntryId.of(type, 3), 41, 40, agreed = null))
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a row whose source is gone is not paid for where the copy a download fetches is translated whole`(
+        type: StoredType,
+    ) = scope.runTest {
+        onDevice = emptySet()
+        installed = setOf("3")
+        engine = engine("Claude", charges = true)
+        folder.whole = setOf(41)
+
+        actions().billing(type, listOf(picked(40, 2)), MergeScope.Group) shouldBe null
+    }
+
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource("NOVELS, AGAIN", "NOVELS, DELETE", "MANGA, AGAIN", "MANGA, DELETE")
+    internal fun `translating again or deleting a row whose source is gone reaches the copy a download fetches`(
+        type: StoredType,
+        verb: Verb,
+    ) = scope.runTest {
+        onDevice = emptySet()
+        installed = setOf("3")
+
+        verb.reach(this@TranslationActionsTest, type, MergeScope.Group) shouldBe listOf("/c40", "/c41")
+    }
+
+    // Its source gone or not, what is on the device is what a reader opens
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a row on the device is planned as itself though its source is gone`(type: StoredType) = scope.runTest {
+        onDevice = setOf(40L)
+        installed = setOf("3")
+        engine = engine("Free", charges = false)
+        val subject = if (type == StoredType.NOVELS) novels else manga
+
+        val _ = subject.plan(QueueEntry(1, 2, 40, 40, type))
+
+        planned shouldBe listOf(40L)
+    }
+
     // With no copy on the device a reader opens the one a download fetches, so a run of it is told under that id
     @ParameterizedTest(name = "{0}, copy on the device {1}, the row's own source installed {2}: read from it {3}")
     @CsvSource(

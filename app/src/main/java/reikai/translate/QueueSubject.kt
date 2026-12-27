@@ -65,10 +65,10 @@ interface QueueSubject {
 
     /**
      * Each of [picked] as the reader opens it, which is what is queued and where its translation is kept: the copy on
-     * the device, another source's when a merged row's own is not there; itself when no copy is, or, where [fetches], the
-     * copy a download fetches in place of one whose source is gone.
+     * the device, another source's when a merged row's own is not there; with no copy there, the one a
+     * download fetches, itself unless its source is gone.
      */
-    suspend fun translatedAs(picked: List<PickedChapter>, fetches: Boolean = false): List<PickedChapter>
+    suspend fun translatedAs(picked: List<PickedChapter>): List<PickedChapter>
 
     /**
      * Those of [rows], chapter id to series id, the reader opens as [copyId], a chapter of [seriesId], now. Only a row of
@@ -79,7 +79,7 @@ interface QueueSubject {
         val own = if (members.size > 1) rows.filterValues { it in members } else emptyMap()
         if (own.isEmpty()) return emptySet()
         val picked = allChapters(own.values.distinct()).filter { it.id in own }
-        return picked.zip(translatedAs(picked, fetches = true))
+        return picked.zip(translatedAs(picked))
             .mapNotNullTo(HashSet()) { (row, copy) -> row.id.takeIf { copy.id == copyId } }
     }
 }
@@ -90,7 +90,7 @@ data class PickedChapter(val id: Long, val seriesId: Long, val sourceOrder: Long
 class Split(val downloaded: List<PickedChapter>, val notDownloaded: List<PickedChapter>)
 
 /**
- * The chapter a queued [row] is read from: the copy on the device [QueueSubject.translatedAs] names, as a row is
+ * The chapter a queued [row] is read from: the copy [QueueSubject.translatedAs] names, as a row is
  * queued, loaded by [load]; the row itself when that is it, null when the copy is gone.
  */
 suspend fun <C> QueueSubject.readFrom(row: C, picked: PickedChapter, load: suspend (Long) -> C?): C? {
