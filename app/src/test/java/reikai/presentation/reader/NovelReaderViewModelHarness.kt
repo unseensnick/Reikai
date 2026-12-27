@@ -65,6 +65,7 @@ import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.library.StoredType
 import reikai.domain.merge.ReconcileMergedChapters
+import reikai.domain.merge.testNewChapterDownloads
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelChapterSettings
 import reikai.domain.novel.NovelCompletionLatch
@@ -124,7 +125,6 @@ import reikai.translate.TranslationActions
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationQueueStore
 import reikai.translate.engine.EngineSelection
-import reikai.util.restubDefaultDispatcher
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
@@ -155,8 +155,7 @@ class NovelReaderViewModelHarness private constructor(
         suspend fun create(scheduler: TestCoroutineScheduler): NovelReaderViewModelHarness {
             val driver = SerialSqliteDriver()
             Database.Schema.create(driver).await()
-            // After the harness's own coEverys, as restubDefaultDispatcher says
-            return NovelReaderViewModelHarness(scheduler, driver).also { restubDefaultDispatcher() }
+            return NovelReaderViewModelHarness(scheduler, driver)
         }
     }
 
@@ -297,6 +296,9 @@ class NovelReaderViewModelHarness private constructor(
 
     /** What a details refresh asks of the new chapters it would download. */
     var filterChaptersForDownload = mockk<FilterNovelChaptersForDownload>(relaxed = true)
+
+    /** Which of those chapters it then queues. */
+    var newChapterDownloads = testNewChapterDownloads()
 
     /** When each source was last reached, as a details model opened after setting it sees it. */
     var sourceContacts = SourceContacts { 0L }
@@ -582,7 +584,15 @@ class NovelReaderViewModelHarness private constructor(
     private val mergeManager = NovelMergeManager(groups, reikaiPreferences, onMerged = {}) {}
 
     private val getNextNovelChapter by lazy {
-        val stitcher = NovelGroupStitcher(groups, novelRepo, chapterRepo, mergeManager, reikaiPreferences)
+        val stitcher = NovelGroupStitcher(
+            groups,
+            novelRepo,
+            chapterRepo,
+            mergeManager,
+            reikaiPreferences,
+            numberOverrides,
+            copyMarks,
+        )
         GetNextNovelChapter(
             chapterRepo,
             novelRepo,
@@ -788,7 +798,6 @@ class NovelReaderViewModelHarness private constructor(
             io = dispatcher,
         ).also {
             track(it)
-            restubDefaultDispatcher()
         }
     }
 
@@ -805,7 +814,15 @@ class NovelReaderViewModelHarness private constructor(
     fun openDetails(novelId: Long, shown: Boolean = true): NovelDetailsViewModel {
         val reikaiLibraryPreferences = ReikaiLibraryPreferences(store)
         val mergeManager = NovelMergeManager(groups, reikaiLibraryPreferences, onMerged = {}) {}
-        val stitcher = NovelGroupStitcher(groups, novelRepo, chapterRepo, mergeManager, reikaiLibraryPreferences)
+        val stitcher = NovelGroupStitcher(
+            groups,
+            novelRepo,
+            chapterRepo,
+            mergeManager,
+            reikaiLibraryPreferences,
+            numberOverrides,
+            copyMarks,
+        )
         val mergedChapterProvider =
             NovelMergedChapterProvider(
                 mergeManager,
@@ -824,8 +841,6 @@ class NovelReaderViewModelHarness private constructor(
             every { downloadedOnly } returns this@NovelReaderViewModelHarness.downloadedOnly
         }
         val trackedChapterNumber = ownChapterNumbers()
-        // After the stubs above, each of which can leave Default a bare mock again.
-        defaultFollowsIo()
         return NovelDetailsViewModel(
             appScope = appScope,
             novelId = novelId,
@@ -841,6 +856,7 @@ class NovelReaderViewModelHarness private constructor(
             sourceManager = sourceManager,
             installer = installer,
             filterChaptersForDownload = filterChaptersForDownload,
+            newChapterDownloads = newChapterDownloads,
             novelLibraryAdder = mockk(relaxed = true),
             setNovelReadStatus = setNovelReadStatus(),
             novelPreferences = novelPreferences,
@@ -886,19 +902,8 @@ class NovelReaderViewModelHarness private constructor(
             exportedChapters = exportedChapters,
         ).also { model ->
             track(model)
-            restubDefaultDispatcher()
             if (shown) model.viewModelScope.launch { model.state.collect {} }
         }
-    }
-
-    /**
-     * Points a mocked Dispatchers.Default at IO before a details model is built, since its state chain reads
-     * Default then. A `coEvery` leaves Default a bare mock, and IO need not be the virtual one
-     * [restubDefaultDispatcher] looks for, since a later `mockkStatic` drops that stub. Nothing to do unmocked.
-     */
-    private fun defaultFollowsIo() {
-        val io = Dispatchers.IO
-        val _ = runCatching { every { Dispatchers.Default } returns io }
     }
 
     private fun track(model: ViewModel) {

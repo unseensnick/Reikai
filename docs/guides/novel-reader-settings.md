@@ -51,7 +51,7 @@ Skips over already read chapters while reading.
 Skips over filtered chapters while reading.
 
 ### Skip duplicate chapters <Badge type="info" text="Off" />
-Skips over chapters detected as duplicates: a chapter number one source lists more than once. In a merged novel, chapters from different sources are never treated as duplicates. With **Downloaded only** on, the copy on your device is the one kept. To see which chapters count as copies, turn on **Settings -> Advanced -> Show duplicate chapters the reader skips**. While it is on, select a chapter the rule gets wrong and pick **Never skip**, or select several and pick **Mark as copies**, from the menu at the top.
+Skips over chapters detected as duplicates: a chapter number one source lists more than once. In a merged novel, chapters from different sources are never treated as duplicates. With **Downloaded only** on, the copy on your device is the one kept. To see which chapters count as copies, turn on **Settings -> Advanced -> Show duplicate chapters the reader skips**. While it is on, select a chapter the rule gets wrong and pick **Show copies**, then **Keep separate**, or select several and pick **Same chapter**, from the menu at the top.
 
 ### Mark chapter read at <Badge type="info" text="97%" />
 How far into a chapter you have to get before it counts as read.

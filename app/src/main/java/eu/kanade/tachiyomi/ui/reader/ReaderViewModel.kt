@@ -114,6 +114,7 @@ import reikai.domain.merge.GroupViewerFlags
 import reikai.domain.merge.MergeScope
 import reikai.domain.merge.expandToUnits
 import reikai.domain.merge.gapPresent
+import reikai.domain.merge.hiddenAsShown
 import reikai.domain.merge.withOpenedChapter
 import reikai.domain.reader.ChapterIncognito // RK
 import reikai.domain.reader.ChapterProgress
@@ -533,9 +534,18 @@ class ReaderViewModel(
         isForwardEligible: (Chapter) -> Boolean,
     ): List<Chapter> {
         val hidden = mangaPreferences.hiddenChapters().get()
+        val isHidden: (Chapter) -> Boolean = if (hidden.isEmpty()) {
+            { false }
+        } else {
+            mergeScope.hiddenAsShown(
+                mergedGroup?.pooledChapters.orEmpty(),
+                mergedGroup?.stitch.orEmpty(),
+                { it.id },
+            ) { it.hiddenKey(mangaForChapterId(it.mangaId)) in hidden }
+        }
         return chapters.navigableChapters(
             current,
-            isHidden = { hidden.isNotEmpty() && it.hiddenKey(mangaForChapterId(it.mangaId)) in hidden },
+            isHidden = isHidden,
             isForwardEligible = isForwardEligible,
             downloadedOnlyIds = { if (basePreferences.downloadedOnly.get()) onDiskIds(chapters) else null },
             skipDuplicates = readerPreferences.skipDupe.get(),
@@ -709,8 +719,9 @@ class ReaderViewModel(
 
         val selectedChapter = chapters.find { it.id == chapterId }
             ?: error("Requested chapter of id $chapterId not found in chapter list")
-        // RK: before the skip filters and the hidden pass, which drop chapters the series still has
-        val gapPresent = chapters.gapPresent()
+        // RK: before the skip filters and the hidden pass, which drop chapters the series still has, and off every
+        // source's, since a copy joined to another's row is no missing number
+        val gapPresent = (if (sourceScoped) chapters else mergedGroup?.pooledChapters ?: chapters).gapPresent()
 
         // RK: asked once, so the skip filters and the duplicate pass below keep the same copy of a chapter
         val isForwardEligible = forwardEligibility(chapters)

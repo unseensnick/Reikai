@@ -35,8 +35,8 @@ import kotlin.time.Clock
  * read/bookmark state and `dateFetch` of the one it replaces. A [page] sync matches against the whole novel, so a
  * chapter that moved pages is re-tagged in place, and drops only the rows past [dropPagesAbove], the source's last
  * page, once every page below it synced: one page cannot tell a removed chapter from one that moved. Null syncs the
- * whole novel and drops what the source no longer lists; [pageOpened], that the page opened since the last walk.
- * The caller predicts the next update; [novelDownloadManager] moves a re-titled download and unqueues a dropped one.
+ * whole novel and drops what is not listed, or nothing with [keepUnlisted], for a list that may be partial.
+ * [pageOpened]: the page opened since the last walk. The caller predicts the next update.
  */
 suspend fun syncChaptersWithNovelSource(
     rawSourceChapters: List<ChapterItem>,
@@ -49,15 +49,42 @@ suspend fun syncChaptersWithNovelSource(
     pageOpened: Boolean = false,
     novelDownloadManager: NovelDownloadManager,
     dropPagesAbove: Long? = null,
+    keepUnlisted: Boolean = false,
 ): NovelChapterSyncResult =
     // One sync of a novel at a time: each renumbers every stored page from the list it read, so a details page
     // fetch beside an update walk wrote back the order the other had already moved.
     syncLocks.computeIfAbsent(novel.id) { Mutex() }.withLock {
         syncUnlocked(
             rawSourceChapters, novel, novelChapterRepository, novelRepository, libraryPreferences, syncRules,
-            page, pageOpened, novelDownloadManager, dropPagesAbove,
+            page, pageOpened, novelDownloadManager, dropPagesAbove, keepUnlisted,
         )
     }
+
+/**
+ * [this], part of a source's list, in its place among all [stored]: a chapter only the part has goes beside its
+ * neighbour there, and a part sharing no chapter goes before the first one numbered past its [firstNumber].
+ */
+private fun List<NovelChapter>.placedAmong(stored: List<NovelChapter>, firstNumber: Double): List<NovelChapter> {
+    val order = stored.sortedBy { it.sourceOrder }.toMutableList()
+    val placed = stored.mapTo(HashSet()) { it.url }
+    val neighbour = firstOrNull { it.url in placed }
+    val start = when {
+        neighbour != null -> order.indexOfFirst { it.url == neighbour.url }
+        else -> order.indexOfFirst { it.chapterNumber > firstNumber }
+    }
+    var next = if (start < 0) order.size else start
+    for (chapter in this) {
+        if (placed.add(chapter.url)) {
+            order.add(next++, chapter)
+        } else {
+            next = order.indexOfFirst { it.url == chapter.url } + 1
+        }
+    }
+    val drafts = associateBy { it.url }
+    return order.mapIndexed { i, chapter ->
+        (drafts[chapter.url]?.copy(page = chapter.page) ?: chapter).copy(sourceOrder = i.toLong())
+    }
+}
 
 private val syncLocks = ConcurrentHashMap<Long, Mutex>()
 
@@ -72,6 +99,7 @@ private suspend fun syncUnlocked(
     pageOpened: Boolean,
     novelDownloadManager: NovelDownloadManager,
     dropPagesAbove: Long?,
+    keepUnlisted: Boolean,
 ): NovelChapterSyncResult {
     if (rawSourceChapters.isEmpty()) throw NoChaptersException()
 
@@ -90,17 +118,19 @@ private suspend fun syncUnlocked(
     // order, so a chapter at a page edge reads as one list reads it, whichever page arrived first. Its
     // source order is the place in that list too: a plugin's index restarts on every page, and every
     // reading order (details, reader, stitch) sorts by source order alone.
-    val listed = if (page?.toLongOrNull() == null) {
-        drafts
-    } else {
-        dbChapters.filter { it.url !in draftUrls && it.page != page && it.page.toLongOrNull() != null }
-            .minus(droppedPages.toSet())
-            .plus(drafts)
-            .sortedWith(compareBy({ it.page.toLong() }, { it.sourceOrder }))
-            .mapIndexed { i, chapter -> chapter.copy(sourceOrder = i.toLong()) }
+    val listed = when {
+        keepUnlisted -> drafts.placedAmong(dbChapters, numbered(novel.title, drafts).first().chapterNumber)
+        page?.toLongOrNull() == null -> drafts
+        else ->
+            dbChapters.filter { it.url !in draftUrls && it.page != page && it.page.toLongOrNull() != null }
+                .minus(droppedPages.toSet())
+                .plus(drafts)
+                .sortedWith(compareBy({ it.page.toLong() }, { it.sourceOrder }))
+                .mapIndexed { i, chapter -> chapter.copy(sourceOrder = i.toLong()) }
     }
     // A number the user corrected replaces the source's, by the rule the manga sync applies too.
-    val overridden = numberOverrides.getByOwner(StoredType.NOVELS, novelId).appliedTo(
+    val overrides = numberOverrides.getByOwner(StoredType.NOVELS, novelId)
+    val overridden = overrides.appliedTo(
         numbered(novel.title, listed),
         urlOf = { it.url },
         numberOf = { it.chapterNumber },
@@ -121,7 +151,7 @@ private suspend fun syncUnlocked(
     // A local group member's folder or book gone from the local folder could not be read, so its rows stay as they
     // are; a local book's chapter whose file is still there fails the refresh, as a local manga's does.
     val isLocal = LocalNovelSource.isLocal(novel.source)
-    val unlisted = if (page == null) dbChapters.filterNot { it.url in sourceUrls } else droppedPages
+    val unlisted = if (page == null && !keepUnlisted) dbChapters.filterNot { it.url in sourceUrls } else droppedPages
     val held = tombstones.held(StoredType.NOVELS, isLocal, novel.url, unlisted.map { it.toSyncedChapter() })
     val toDelete = unlisted.filterNot { it.url in held }
     tombstones.confirm(StoredType.NOVELS, isLocal, toDelete.map { it.toSyncedChapter() }, sourceUrls)
@@ -175,7 +205,8 @@ private suspend fun syncUnlocked(
             ArrivingChapter(it.chapterNumber, it.read, it.bookmark, it.dateUpload, it.name, it.scanlator, marks[it.url])
         },
         stored = dbChapters.map { it.toStoredChapter(sourceNumbers[it.url] ?: it.chapterNumber, marks[it.url]) },
-        removed = toDelete.map { it.toStoredChapter() },
+        // A re-listed chapter arrives under the source's number, not the user's correction of it.
+        removed = toDelete.map { it.toStoredChapter(overrides[it.url]?.sourceNumber ?: it.chapterNumber) },
         markDuplicateAsRead = markDuplicateAsRead,
         now = now,
     ).asReversed()
@@ -274,7 +305,7 @@ private fun numbered(novelTitle: String, chapters: List<NovelChapter>): List<Nov
         withNumber = { chapter, number -> chapter.copy(chapterNumber = number) },
     ).asReversed()
 
-private fun NovelChapter.toStoredChapter(number: Double = chapterNumber, mark: CopyMark? = null) =
+private fun NovelChapter.toStoredChapter(number: Double, mark: CopyMark? = null) =
     StoredChapter(number, read, bookmark, dateFetch, name, scanlator, mark)
 
 private fun NovelChapter.toSyncedChapter() = SyncedChapter(id, url, chapterNumber)

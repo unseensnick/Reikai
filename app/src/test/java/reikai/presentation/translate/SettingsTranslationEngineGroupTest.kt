@@ -14,7 +14,6 @@ import eu.kanade.presentation.more.settings.Preference
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.unmockkStatic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -48,6 +47,7 @@ import reikai.translate.engine.TranslationHttp
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import kotlin.time.Duration
 import tachiyomi.core.common.preference.Preference as TachiPreference
 
@@ -235,7 +235,7 @@ class SettingsTranslationTestRowTest(private val charges: Boolean, private val a
     fun runIoInPlace() = mockIoDispatcher(UnconfinedTestDispatcher())
 
     @After
-    fun restoreIo() = unmockkStatic(Dispatchers::class)
+    fun restoreIo() = resetIoDispatcher()
 
     private class Engine(override val chargesPerUse: Boolean, private val key: TachiPreference<String>) :
         TranslationEngine {

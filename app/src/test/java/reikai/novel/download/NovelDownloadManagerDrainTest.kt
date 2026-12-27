@@ -19,7 +19,6 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
@@ -45,6 +44,7 @@ import reikai.novel.source.NovelSourceManager
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.byIdsFromById
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import reikai.util.sourceContacts
 import reikai.util.testAppScope
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -175,7 +175,7 @@ class NovelDownloadManagerDrainTest {
     fun tearDown() {
         unmockkObject(NovelDownloadWorker.Companion)
         unmockkStatic(Context::activeNetworkState)
-        unmockkStatic(Dispatchers::class)
+        resetIoDispatcher()
     }
 
     @Test

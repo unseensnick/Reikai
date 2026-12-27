@@ -31,7 +31,6 @@ import reikai.domain.merge.EntryMergeManager
 import reikai.domain.merge.GroupSnapshot
 import reikai.domain.merge.MergeManager
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 import tachiyomi.core.common.i18n.stringResource
 import java.util.Collections
@@ -52,6 +51,7 @@ class EntryMergeActionHostTest {
     private val undoStarted = CompletableDeferred<Unit>()
     private val undoGate = CompletableDeferred<Unit>().apply { complete(Unit) }
     private val writeStarted = CompletableDeferred<Unit>()
+    private val combineTidied = CompletableDeferred<Unit>()
 
     private val host = host(scope)
 
@@ -106,7 +106,7 @@ class EntryMergeActionHostTest {
                     undoGate.await()
                     MOVED
                 },
-                {},
+                { combineTidied.complete(Unit) },
                 scope,
             )
         },
@@ -185,7 +185,6 @@ class EntryMergeActionHostTest {
     fun `leaving the screen during the undo window drops the covers`() = runTest {
         val screen = CoroutineScope(SupervisorJob())
         val closing = host(screen)
-        restubDefaultDispatcher()
         closing.removeSourcesFromLibrary(SOURCES)
         snackbarShown.await()
         screen.coroutineContext.job.cancelAndJoin()
@@ -207,7 +206,6 @@ class EntryMergeActionHostTest {
         val screen = CoroutineScope(SupervisorJob())
         val gate = CompletableDeferred<Unit>()
         val closing = host(screen, gate)
-        restubDefaultDispatcher()
         closing.combineAsVolumes()
         snackbarResult.complete(SnackbarResult.ActionPerformed)
         undoStarted.await()
@@ -218,11 +216,24 @@ class EntryMergeActionHostTest {
     }
 
     @Test
+    fun `a combine its screen closes on part way still tidies up`() = runTest {
+        val screen = CoroutineScope(SupervisorJob())
+        val gate = CompletableDeferred<Unit>()
+        val closing = host(screen, splitGate = gate)
+        closing.combineAsVolumes()
+        writeStarted.await()
+        screen.coroutineContext.job.cancel()
+        gate.complete(Unit)
+        testScheduler.advanceUntilIdle()
+
+        combineTidied.isCompleted shouldBe true
+    }
+
+    @Test
     fun `a removal its screen closes on part way still takes the sources out`() = runTest {
         val screen = CoroutineScope(SupervisorJob())
         val gate = CompletableDeferred<Unit>()
         val closing = host(screen, splitGate = gate)
-        restubDefaultDispatcher()
         closing.removeSourcesFromLibrary(SOURCES)
         writeStarted.await()
         screen.coroutineContext.job.cancel()
@@ -237,7 +248,6 @@ class EntryMergeActionHostTest {
         val screen = CoroutineScope(SupervisorJob())
         val gate = CompletableDeferred<Unit>()
         val closing = host(screen, splitGate = gate)
-        restubDefaultDispatcher()
         closing.removeSourcesFromLibrary(SOURCES)
         writeStarted.await()
         screen.coroutineContext.job.cancel()
@@ -252,7 +262,6 @@ class EntryMergeActionHostTest {
         val screen = CoroutineScope(SupervisorJob())
         val gate = CompletableDeferred<Unit>()
         val closing = host(screen, restoreGate = gate)
-        restubDefaultDispatcher()
         closing.removeSourcesFromLibrary(SOURCES)
         snackbarResult.complete(SnackbarResult.ActionPerformed)
         writeStarted.await()

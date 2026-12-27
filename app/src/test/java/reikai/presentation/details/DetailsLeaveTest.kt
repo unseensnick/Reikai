@@ -11,15 +11,19 @@ import androidx.navigation3.runtime.NavKey
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import io.kotest.matchers.shouldBe
 import kotlinx.serialization.Serializable
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import reikai.data.novel.tts.NovelTtsSession
+import reikai.domain.novel.tts.TtsPlayback
 import reikai.navigation.ReaderReturn
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.OtherTestRoute
 import reikai.presentation.TestRootRoute
+import reikai.presentation.reader.EXTRA_FOLLOW_SESSION
 import reikai.presentation.testNavigator
 
 /**
@@ -35,10 +39,12 @@ class DetailsLeaveTest(private val case: Case) {
         val sheetOnTop: Boolean,
         val reopens: Boolean,
         val preview: Boolean = false,
+        val speaking: Boolean = false,
     ) {
         BackFromLink(byArrow = false, fromLink = true, sheetOnTop = false, reopens = true),
         ArrowFromLink(byArrow = true, fromLink = true, sheetOnTop = false, reopens = true),
         BackFromPreviewLink(byArrow = false, fromLink = true, sheetOnTop = false, reopens = true, preview = true),
+        BackWhileSpeaking(byArrow = false, fromLink = true, sheetOnTop = false, reopens = true, speaking = true),
         BackUnderSheet(byArrow = false, fromLink = true, sheetOnTop = true, reopens = false),
         BackNotFromLink(byArrow = false, fromLink = false, sheetOnTop = false, reopens = false),
         ArrowNotFromLink(byArrow = true, fromLink = false, sheetOnTop = false, reopens = false),
@@ -47,8 +53,13 @@ class DetailsLeaveTest(private val case: Case) {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
+    @After
+    fun tearDown() = NovelTtsSession.reset()
+
     @Test
     fun `leaving the page`() {
+        val playback = if (case.speaking) TtsPlayback.Playing else TtsPlayback.Stopped
+        NovelTtsSession.publish(NovelTtsSession.State(playback, title = ""))
         val stack = listOfNotNull(TestRootRoute, OtherTestRoute, SheetRoute.takeIf { case.sheetOnTop })
         val navigator = testNavigator(*stack.toTypedArray())
         var backElsewhere = false
@@ -75,6 +86,8 @@ class DetailsLeaveTest(private val case: Case) {
             started.getLongExtra("chapter", -1L) shouldBe BACK.chapterId
             started.getLongExtra("novel_start_position", -1L) shouldBe BACK.position
             started.getBooleanExtra("novel_search_preview", false) shouldBe case.preview
+            // Not following ends read aloud, which carried on while the page was open.
+            started.getBooleanExtra(EXTRA_FOLLOW_SESSION, false) shouldBe case.speaking
             navigator.routes shouldBe listOf(TestRootRoute)
         } else {
             started shouldBe null

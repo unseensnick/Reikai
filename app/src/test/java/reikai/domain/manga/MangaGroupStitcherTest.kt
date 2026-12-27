@@ -8,6 +8,7 @@ import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.merge.MergeGroupRepository
@@ -27,12 +28,15 @@ class MangaGroupStitcherTest {
         coEvery { get(any<Long>()) } answers { firstArg<Long>().also { looked += it }.let { loaded[it] } }
     }
     private val repository = mockk<MergeGroupRepository> {
-        coEvery { getRankedMangaMembers() } returns listOf(
+        val members = listOf(
             RankedMember(GROUP, 1L, 100L, false),
             RankedMember(GROUP, 2L, 200L, false),
             RankedMember(OTHER, 3L, 300L, false),
             RankedMember(OTHER, 4L, 400L, false),
         )
+        coEvery { getRankedMangaMembers(any()) } answers {
+            members.filter { it.groupId == (firstArg<Long?>() ?: it.groupId) }
+        }
     }
     private val stitcher = MangaGroupStitcher(
         repository,
@@ -40,6 +44,7 @@ class MangaGroupStitcherTest {
         mockk(),
         sourceManager,
         ReikaiLibraryPreferences(InMemoryPreferenceStore()),
+        InMemoryChapterCopyMarks(),
     )
 
     @Test
@@ -86,6 +91,7 @@ class MangaGroupStitcherTest {
             mergeManager,
             sourceManager,
             ReikaiLibraryPreferences(InMemoryPreferenceStore()),
+            InMemoryChapterCopyMarks(),
         )
 
         stitcher.stitch(GROUP).units.mapNotNull { it.unit }.distinct().size shouldBe 2

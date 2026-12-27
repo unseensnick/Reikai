@@ -23,7 +23,6 @@ import reikai.novel.source.LnPluginSource
 import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 
 /** Which light-novel plugin, if any, keeps the storage of a page the in-app browser shows. */
@@ -175,7 +174,6 @@ class PluginWebStorageTest {
     // On the virtual IO, and not the test's own scope, so it outlives the model as the app scope does. Built
     // after the coEvery stubs, which leave Default answering a bare mock until restubbed.
     private fun appScope(): CoroutineScope {
-        restubDefaultDispatcher()
         return CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 

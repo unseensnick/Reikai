@@ -268,6 +268,20 @@ class SchemaChainMigrationTest {
         longs("SELECT group_id FROM merged_group_pending WHERE claimed = 0") shouldBe listOf(1L)
     }
 
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a stitch recorded under the older rules is dropped and listed to be made again`(type: Type) = runTest {
+        stitchedGroup(type)
+        migrate(to = 109)
+        exec("INSERT INTO merged_group_ranking(group_id, ranking) VALUES (1, '1,2')")
+        exec("DELETE FROM merged_group_pending WHERE group_id = 1")
+
+        migrate(from = 109)
+
+        longs("SELECT group_id FROM merged_group_ranking").shouldBeEmpty()
+        longs("SELECT group_id FROM merged_group_pending WHERE claimed = 0") shouldBe listOf(1L)
+    }
+
     @Test
     fun `the system category still refuses deletion`() = runTest {
         migrate()
@@ -474,10 +488,11 @@ class SchemaChainMigrationTest {
      * long as its connection. Foreign keys are off, sqlite-jdbc's default. Returns the rows the
      * foreign-key check reports, which the production driver throws on.
      */
-    private suspend fun migrate(): List<Long> = DatabaseBindings.providesDatabase(driver).transactionWithResult {
-        Database.Schema.migrate(driver, 43, Database.Schema.version).await()
-        longs("SELECT rowid FROM pragma_foreign_key_check")
-    }
+    private suspend fun migrate(from: Long = 43, to: Long = Database.Schema.version): List<Long> =
+        DatabaseBindings.providesDatabase(driver).transactionWithResult {
+            Database.Schema.migrate(driver, from, to).await()
+            longs("SELECT rowid FROM pragma_foreign_key_check")
+        }
 
     private fun track(type: Type, id: Long, read: Int, entryId: Long = 1) =
         "INSERT INTO ${type.trackTable}(_id, ${type.ownerColumn}, sync_id, remote_id, title, last_chapter_read, " +

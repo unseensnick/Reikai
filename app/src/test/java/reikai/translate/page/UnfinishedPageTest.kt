@@ -89,7 +89,6 @@ import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
 import reikai.translate.page.letter.LetterPainter
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 import tachiyomi.domain.storage.service.StorageManager
 import java.io.ByteArrayOutputStream
@@ -309,7 +308,6 @@ class UnfinishedPageTest {
                 Result.success(PagePipeline.Lettered(drawn, own(drawing).toSet()))
             }
         }
-        restubDefaultDispatcher()
     }
 
     @After
@@ -372,7 +370,6 @@ class UnfinishedPageTest {
         val paid = PaidRequests()
         val translator = translator(paid)
         val runs = runs(paid)
-        restubDefaultDispatcher()
         // Its keys as the engine and names picked now make them
         val keyed = if (picked + names == "Engine") "" else picked + names
         val page = MangaPart(0, "page", "k$keyed", "r$keyed", WIDTH, HEIGHT) { image }
@@ -1076,7 +1073,6 @@ class UnfinishedPageTest {
         suspend fun open(decision: String, keep: Boolean): List<Boolean> {
             val plan = planned().copy(decision = decision, readDecision = decision)
             val runs = runs(PaidRequests())
-            restubDefaultDispatcher()
             val notes = checkNotNull(PageNotes.of(plan, runs))
             val parts = slices.indices.map {
                 val (above, below) = slices.getOrNull(it - 1) to slices.getOrNull(it + 1)
@@ -1279,7 +1275,6 @@ class UnfinishedPageTest {
     // whatever came of it, and Retry, a run of its own, asks again
     @Test
     fun `a question left unanswered is paid for once a run, whichever batch asks it`() = runTest {
-        restubDefaultDispatcher()
         shownShortPage()
         cropAnswer = "{"
         val spec = ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp())
@@ -1391,7 +1386,6 @@ class UnfinishedPageTest {
     // Read on the phone and translated by a text engine, whose job says what it left
     @Test
     fun `a page the text engine answered in part is lettered with that, recorded only once whole`() = runTest {
-        restubDefaultDispatcher()
         val spec = ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp())
         val plan = MangaPageTranslator.Plan.Run(chapter, "ja", "en", "Engine", "", "decision", spec)
         val regions = listOf("あいう", "かきく").map { PageRegion(PageBox(0f, 0f, 1f, 1f), it, "", letterBox = null) }
@@ -1540,7 +1534,6 @@ class UnfinishedPageTest {
     private fun TestScope.queueOf(pages: Int): TranslationQueue {
         val paid = PaidRequests()
         val (translator, runs) = translator(paid) to runs(paid)
-        restubDefaultDispatcher()
         val subject = mockk<QueueSubject> {
             every { type } returns StoredType.MANGA
             every { roles } returns setOf(EngineRole.TEXT)
@@ -1705,7 +1698,6 @@ class UnfinishedPageTest {
     // One run, two batches: a line the engine refused for the first is not paid for again for the second
     @Test
     fun `a line refused for one page is not asked again in the run for another, only on Retry`() = runTest {
-        restubDefaultDispatcher()
         cramped = listOf(LONG)
         shorten = leavesOut
         val spec = ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp())
@@ -1762,7 +1754,6 @@ class UnfinishedPageTest {
     // Both drawn in one draw, their lines asked at once
     @Test
     fun `a line left cramped holds back only the page it is on`() = runTest {
-        restubDefaultDispatcher()
         cramped = listOf(LONG)
         shorten = leavesOut
         val spec = ChapterJobSpec(chapter, emptyList(), engine, "engine", "ja", "en").stamped(storage.planStamp())

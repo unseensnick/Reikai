@@ -33,6 +33,7 @@ import reikai.domain.manga.MangaPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.emptyFolderFake
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import reikai.util.sourceContacts
 import reikai.util.stubUniFileStatics
 import reikai.util.testAppScope
@@ -178,7 +179,7 @@ class DownloadWorkerFixture(
         unstubUniFileStatics()
         downloaderScope.cancel()
         Dispatchers.resetMain()
-        unmockkStatic(Dispatchers::class)
+        resetIoDispatcher()
         unmockkObject(DownloadWorker.Companion)
         unmockkStatic(Context::activeNetworkState)
         unmockkStatic(WORKER_EXTENSIONS)

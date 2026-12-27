@@ -25,18 +25,16 @@ import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.presentation.novel.details.NovelDetailsState
 import reikai.presentation.reader.NovelReaderViewModelHarness
-import reikai.util.mockIoDispatcher
 import reikai.util.resetVirtualDispatchers
+import reikai.util.virtualDispatchers
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
@@ -83,8 +81,7 @@ class DetailsStateSubscriptionConformanceTest {
 
     @BeforeEach
     fun setUp() {
-        Dispatchers.setMain(dispatcher)
-        mockIoDispatcher(dispatcher)
+        virtualDispatchers(dispatcher)
         // Both read through Injekt in production; held at their shipped defaults.
         mockkStatic(DOWNLOADED_FILTER_FILE)
         every { any<Manga>().downloadedFilter(any()) } returns TriState.DISABLED
@@ -206,9 +203,7 @@ class DetailsStateSubscriptionConformanceTest {
                     MangaRepositoryImpl(database),
                     chapters,
                     longArrayOf(MANGA_ID),
-                ) {
-                    every { Dispatchers.Default } returns dispatcher
-                }.also { store.put("manga", it) }
+                ).also { store.put("manga", it) }
                 block(
                     Opened(
                         model.state,
@@ -248,9 +243,7 @@ class DetailsStateSubscriptionConformanceTest {
                     mangas,
                     ChapterRepositoryImpl(database),
                     longArrayOf(MANGA_ID, SIBLING_ID),
-                ) {
-                    every { Dispatchers.Default } returns dispatcher
-                }.also { store.put("manga", it) }
+                ).also { store.put("manga", it) }
                 scope.backgroundScope.launch { model.state.collect {} }
                 block(Merged(siblingRowQueries = mangas.active::get, leave = leave))
             } finally {

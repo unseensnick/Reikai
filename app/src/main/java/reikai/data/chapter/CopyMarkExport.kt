@@ -67,9 +67,11 @@ private fun CopyMarkReport.toJson(sourceName: String) = buildJsonObject {
     put("scanlator", scanlator)
     when (val mark = mark) {
         CopyMark.NeverSkip -> put("mark", "never_skip")
+        CopyMark.KeepSeparate -> put("mark", "keep_separate")
         is CopyMark.Group -> {
             put("mark", "copies")
             put("group", mark.key)
+            put("kept_separate", mark.isApart)
         }
     }
 }

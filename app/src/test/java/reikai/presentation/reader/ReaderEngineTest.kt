@@ -16,9 +16,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeSameInstanceAs
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.unmockkStatic
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -58,6 +56,7 @@ import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.TranslationProgress
 import reikai.translate.TranslationStatus
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
 import tachiyomi.domain.manga.model.CustomMangaInfo
@@ -81,7 +80,7 @@ class ReaderEngineTest {
     fun setUp() = mockIoDispatcher(UnconfinedTestDispatcher(scheduler))
 
     @AfterEach
-    fun tearDown() = unmockkStatic(Dispatchers::class)
+    fun tearDown() = resetIoDispatcher()
 
     private fun engine(
         provider: FakeReaderProvider = FakeReaderProvider(),

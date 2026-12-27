@@ -10,7 +10,6 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -30,6 +29,7 @@ import reikai.translate.Payees
 import reikai.translate.PickedChapter
 import reikai.translate.TranslationActions
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
@@ -141,7 +141,7 @@ class ChapterTranslationVerbsTest {
 
         (verbs.asking.value != null) shouldBe again
         scope.cancel()
-        unmockkStatic(Dispatchers::class)
+        resetIoDispatcher()
     }
 
     @ParameterizedTest(name = "the delete {0}: failure shown {1}")

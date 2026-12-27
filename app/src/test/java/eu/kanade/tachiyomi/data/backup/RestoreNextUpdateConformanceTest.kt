@@ -110,7 +110,12 @@ class RestoreNextUpdateConformanceTest {
                         novelChapterRepository = NovelChapterRepositoryImpl(harness.database),
                         categoryRepository = mockk(relaxed = true),
                         novelTrackRepository = mockk(relaxed = true),
-                        restoreMergeGroups = RestoreMergeGroups(mockk(relaxed = true), PassThroughTransactions),
+                        restoreMergeGroups = RestoreMergeGroups(
+                            mockk(relaxed = true),
+                            PassThroughTransactions,
+                            mockk(relaxed = true),
+                            mockk(relaxed = true),
+                        ),
                         setCustomNovelInfo = mockk(relaxed = true),
                         novelHistoryRepository = NovelHistoryRepositoryImpl(harness.database),
                         chapterNumberOverrides = NoChapterNumberOverrides,

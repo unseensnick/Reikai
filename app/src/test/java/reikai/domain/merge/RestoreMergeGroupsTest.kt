@@ -9,9 +9,16 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.db.SqlDelightTransactions
 import reikai.data.merge.MergeGroupRepositoryImpl
 import reikai.domain.library.ContentType
+import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.domain.manga.MangaMergeManager
+import reikai.domain.novel.NovelMergeManager
+import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 
@@ -26,6 +33,16 @@ class RestoreMergeGroupsTest {
     private lateinit var repository: MergeGroupRepositoryImpl
     private lateinit var restore: RestoreMergeGroups
 
+    /** The groups whose members were each given the tracker binding they shared, in call order. */
+    private val handedOut = mutableListOf<List<Long>>()
+
+    private val mangaMerges by lazy {
+        MangaMergeManager(repository, ReikaiLibraryPreferences(InMemoryPreferenceStore()), {}) { handedOut += it }
+    }
+    private val novelMerges by lazy {
+        NovelMergeManager(repository, ReikaiLibraryPreferences(InMemoryPreferenceStore()), {}) { handedOut += it }
+    }
+
     @BeforeEach
     fun setUp() {
         runTest {
@@ -36,7 +53,7 @@ class RestoreMergeGroupsTest {
             repository = MergeGroupRepositoryImpl(database)
             // The real one, not a fake: the whole point of the change is that materializeGroup's own
             // transaction nests inside this outer one, and only the real driver proves that.
-            restore = RestoreMergeGroups(repository, SqlDelightTransactions(database))
+            restore = RestoreMergeGroups(repository, SqlDelightTransactions(database), mangaMerges, novelMerges)
         }
     }
 
@@ -96,7 +113,7 @@ class RestoreMergeGroupsTest {
         }
 
         shouldThrow<IllegalStateException> {
-            RestoreMergeGroups(failing, SqlDelightTransactions(database))
+            RestoreMergeGroups(failing, SqlDelightTransactions(database), mangaMerges, novelMerges)
                 .invoke(ContentType.MANGA, listOf(listOf(1, 2), listOf(3, 4)))
         }
 
@@ -277,5 +294,31 @@ class RestoreMergeGroupsTest {
         restore(ContentType.MANGA, listOf(listOf(1, 1), listOf(1, 2)))
 
         groupOf(1) shouldBe listOf(1L, 2L)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("sharedBindings")
+    fun `a local group the restore breaks up gives each member the tracker binding it shared`(
+        case: String,
+        backup: List<List<Long>>,
+        given: List<List<Long>>,
+    ) = runTest {
+        (1L..4L).forEach { insertManga(it) }
+        driver.execute(null, "UPDATE manga SET user_favorite_at = 1", 0).await()
+        val _ = repository.createGroup(ContentType.MANGA, listOf(1, 3))
+
+        restore(ContentType.MANGA, backup)
+
+        handedOut shouldBe given
+    }
+
+    companion object {
+        @JvmStatic
+        fun sharedBindings() = listOf(
+            Arguments.of("members go to two groups", listOf(listOf(1L, 2L), listOf(3L, 4L)), listOf(listOf(1L, 3L))),
+            Arguments.of("one member leaves", listOf(listOf(1L, 2L)), listOf(listOf(1L, 3L))),
+            Arguments.of("the group only grows", listOf(listOf(1L, 2L, 3L)), emptyList<List<Long>>()),
+            Arguments.of("the group is not named", listOf(listOf(2L, 4L)), emptyList<List<Long>>()),
+        )
     }
 }

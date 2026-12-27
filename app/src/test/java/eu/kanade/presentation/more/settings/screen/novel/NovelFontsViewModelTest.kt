@@ -16,7 +16,6 @@ import reikai.domain.novel.NovelPreferences
 import reikai.novel.font.NovelFont
 import reikai.novel.font.NovelFontManager
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.testAppScope
 import reikai.util.virtualDispatchers
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -45,7 +44,6 @@ class NovelFontsViewModelTest {
             }
         }
         val model = NovelFontsViewModel(fonts, NovelPreferences(InMemoryPreferenceStore()), testAppScope())
-        restubDefaultDispatcher()
 
         model.delete(font)
         model.viewModelScope.cancel()
@@ -65,7 +63,6 @@ class NovelFontsViewModelTest {
             }
         }
         val model = NovelFontsViewModel(fonts, NovelPreferences(InMemoryPreferenceStore()), testAppScope())
-        restubDefaultDispatcher()
 
         model.download("Lora")
         model.viewModelScope.cancel()

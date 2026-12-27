@@ -36,7 +36,6 @@ import reikai.presentation.novel.browse.NovelBrowseViewModel
 import reikai.presentation.novel.browse.NovelBulkFavoriteViewModel
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.testAppScope
 import reikai.util.virtualDispatchers
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -151,7 +150,6 @@ private class MangaSavedSearchProbe : SavedSearchProbe {
         val sourceManager = mockk<SourceManager>(relaxed = true) {
             coEvery { getOrStub(1L) } returns source
         }
-        restubDefaultDispatcher()
         model = BrowseSourceViewModel(
             appScope = testAppScope(),
             sourceId = 1L,
@@ -199,7 +197,6 @@ private class NovelSavedSearchProbe : SavedSearchProbe {
         // Stubbed off the mock: `get` inside a mockk block binds to MockK's own dynamic-call helper.
         val manager = mockk<NovelSourceManager>(relaxed = true)
         coEvery { manager.get(SOURCE_ID) } returns source
-        restubDefaultDispatcher()
         model = NovelBrowseViewModel(
             appScope = testAppScope(),
             sourceId = SOURCE_ID,

@@ -2,7 +2,7 @@ package reikai.domain.track
 
 import kotlin.time.Instant
 
-/** One chapter as binding a tracker reads it. */
+/** One chapter as binding a tracker reads it, [number] being the one a push of it sends ([TrackedChapterNumber]). */
 data class BindChapter(val number: Double, val read: Boolean)
 
 /** What binding a tracker pushes from local reading; null leaves the tracker's own value. */

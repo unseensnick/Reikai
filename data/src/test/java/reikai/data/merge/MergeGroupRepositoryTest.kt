@@ -606,4 +606,16 @@ class MergeGroupRepositoryTest {
             0,
         ).await()
     }
+
+    /** The dialog lists the library's members only, so the order it saves names no other. */
+    @ParameterizedTest
+    @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `setSourceOrder puts a member it does not name last`(type: ContentType) = runTest {
+        (1L..3L).forEach { insertEntry(type, it) }
+        val groupId = repository.createGroup(type, listOf(1, 2, 3))!!
+
+        repository.setSourceOrder(type, groupId, listOf(3, 2))
+
+        repository.getMembers(type, groupId) shouldBe listOf(3L, 2L, 1L)
+    }
 }

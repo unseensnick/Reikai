@@ -108,7 +108,9 @@ import reikai.domain.chapter.ChapterNumberHint
 import reikai.domain.chapter.DownloadCandidates
 import reikai.domain.chapter.EditChapterNumber
 import reikai.domain.chapter.ReadingOrder
+import reikai.domain.chapter.hiddenChapterKey
 import reikai.domain.chapter.hiddenKey
+import reikai.domain.chapter.launchChangeHidden
 import reikai.domain.download.SourceContacts
 import reikai.domain.download.downloadStateOf
 import reikai.domain.download.rowDownloadChapters
@@ -125,16 +127,17 @@ import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.manga.RemoveMangaFromLibrary
 import reikai.domain.manga.downloadedChapterIds
 import reikai.domain.manga.inReadingOrder
+import reikai.domain.manga.mismatchedSource
 import reikai.domain.manga.withGroupChapterFlags
 import reikai.domain.merge.ChapterGap
 import reikai.domain.merge.DetailsRemoval
 import reikai.domain.merge.DownloadTargets
 import reikai.domain.merge.GroupChapterFlags
 import reikai.domain.merge.MergeScope
+import reikai.domain.merge.NewChapterDownloads
 import reikai.domain.merge.RemovalPrompt
 import reikai.domain.merge.gapPresent
 import reikai.domain.merge.mergeMemberName
-import reikai.domain.merge.onePerMergedChapter
 import reikai.domain.merge.refreshMergeGroup
 import reikai.domain.merge.toGapNeighbour
 import reikai.domain.recommendation.PrepareRecommendationAssembly
@@ -198,6 +201,7 @@ import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.TriState
+import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.core.common.util.lang.SubscriberGate
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.pausedWhileUnsubscribed
@@ -274,6 +278,7 @@ class MangaViewModel(
     private val removeMangaFromLibrary: RemoveMangaFromLibrary,
     private val combineLocalVolumes: CombineLocalVolumes,
     private val mergedChapterProvider: MergedChapterProvider,
+    private val newChapterDownloads: NewChapterDownloads,
     private val mangaPreferences: MangaPreferences,
     private val relatedMangasLoader: RelatedMangasLoader,
     private val recommendationPreferences: ReikaiRecommendationPreferences,
@@ -374,6 +379,7 @@ class MangaViewModel(
     // applyHiddenChapters). The pref is the persisted/backed-up set of hidden chapter keys; showHiddenFlow
     // is the transient "temporarily reveal hidden chapters" toggle.
     private val hiddenChaptersPref = mangaPreferences.hiddenChapters()
+    private val dismissedWarningsPref = mangaPreferences.dismissedSourceWarnings() // RK
     private val numberHintMemo = ChapterNumberHint.Memo<Chapter>()
     private val showHiddenFlow = MutableStateFlow(false)
 
@@ -466,6 +472,7 @@ class MangaViewModel(
                 downloadCache.changes.pausedWhileUnsubscribed(),
                 downloadManager.queueState.pausedWhileUnsubscribed(),
                 hiddenChaptersPref.changes(),
+                dismissedWarningsPref.changes(), // RK
                 showHiddenFlow,
                 basePreferences.downloadedOnly.changes(), // RK: the filter and Resume read it per render
             ),
@@ -496,7 +503,7 @@ class MangaViewModel(
             ChapterView(
                 merged = mc,
                 source = sourceManager.getOrStub(mc.manga.source),
-                hidden = applyHiddenChapters(items, mc.manga, mc.mangaBySource, downloadedOnly),
+                hidden = applyHiddenChapters(items, mc, downloadedOnly),
                 downloadedOnly = downloadedOnly,
                 numberHints = mc.numberHints(),
                 downloadFolderOwner = downloadFolderOwnerOf(
@@ -506,6 +513,7 @@ class MangaViewModel(
                 group = group,
                 onDeviceCopies = flags.copiesElsewhere,
                 read = read,
+                mismatchedSource = mc.mismatchedSource?.takeIf { it.warningKey() !in dismissedWarningsPref.get() },
             )
         }
 
@@ -624,6 +632,7 @@ class MangaViewModel(
             mergeServedSource = mc.servedSource,
             downloadTargets = mc.downloadTargets,
             onDeviceCopies = view.onDeviceCopies,
+            mismatchedSource = view.mismatchedSource,
             downloadFolderOwner = view.downloadFolderOwner,
             galleryMetadata = merge.galleryMetadata,
             relatedItems = extras.relatedItems,
@@ -791,15 +800,16 @@ class MangaViewModel(
                     manualFetch = manualFetch,
                 )
             }.onSuccess { newChapters += it.newChapters }
-            val firstError = refreshMergeGroup(
-                anchor = { fetch(sourceManager.getOrStub(manga.source), manga) },
-                siblings = groupIds.filter { it != manga.id }.map { getMangaAndChapters.awaitManga(it) },
-                sourceOf = { sourceManager.get(it.source) },
-                refresh = { manga, source -> fetch(source, manga) },
-            )
-
-            if (manualFetch) {
-                downloadNewChapters(newChapters)
+            val firstError = try {
+                refreshMergeGroup(
+                    anchor = { fetch(sourceManager.getOrStub(manga.source), manga) },
+                    siblings = groupIds.filter { it != manga.id }.map { getMangaAndChapters.awaitManga(it) },
+                    sourceOf = { sourceManager.get(it.source) },
+                    refresh = { manga, source -> fetch(source, manga) },
+                )
+            } finally {
+                // Also when the page closes while a slow source loads: what the others stored is never new again.
+                if (manualFetch) downloadNewChapters(newChapters.toList())
             }
             firstError?.let { throw it }
             // RK <--
@@ -1145,6 +1155,7 @@ class MangaViewModel(
         val group: EntryMergeGroupHost.GroupState,
         val onDeviceCopies: Map<Long, Chapter>,
         val read: Int,
+        val mismatchedSource: Manga?,
     )
 
     private data class MergeInputs(
@@ -1186,8 +1197,11 @@ class MangaViewModel(
         // (unifiedViewMember), null otherwise. Downloads, the web page and the interval follow it.
         val servedManga: Manga? = null,
         val servedSource: Source? = null,
+        // RK: whose numbers are never missing, every source's under All: a copy joined to another's row is one
+        val gapPresent: ChapterGap.Present = chapters.gapPresent(),
         // RK: the copy each row's download fetches; only the All view moves one off a missing source
         val downloadTargets: DownloadTargets = DownloadTargets.OWN,
+        val mismatchedSource: Manga? = null,
     )
 
     /** Chapters of a single grouped source (chip selection), keyed for download by its own manga.
@@ -1252,6 +1266,15 @@ class MangaViewModel(
     private suspend fun expandToGroup(chapters: List<Chapter>): List<Chapter> =
         mergeGroup.expandToGroup(chapters, { it.id }, { mergedChapterProvider.stitchOf(mangaId) }, ::groupChaptersIn)
 
+    suspend fun copiesOf(chapters: List<Chapter>, duplicates: Map<Long, List<Long>>): List<Chapter> =
+        mergeGroup.copiesOf(
+            chapters,
+            { it.id },
+            { mergedChapterProvider.stitchOf(mangaId) },
+            ::groupChaptersIn,
+            duplicates,
+        )
+
     private suspend fun expandForDelete(chapters: List<Chapter>): List<Chapter> =
         mergeGroup.expandForDelete(chapters, { it.id }, { mergedChapterProvider.stitchOf(mangaId) }, ::groupChaptersIn)
 
@@ -1305,6 +1328,7 @@ class MangaViewModel(
                 manga = displayManga.withGroupChapterFlags(mangaBySource.values),
                 chapters = merged,
                 mangaBySource = mangaBySource,
+                gapPresent = pooled.gapPresent(),
                 servedManga = mangaBySource[served]?.takeIf { served != displayManga.id },
                 servedSource = sources[served]?.takeIf { served != displayManga.id },
                 downloadTargets = DownloadTargets.of(group.mergeScope, pooled, merged, stitch, { it.id }) {
@@ -1316,6 +1340,10 @@ class MangaViewModel(
                     }
                 },
                 numberHints = { pooled.numberHints(mangaBySource, displayManga) },
+                mismatchedSource = mismatchedSource(
+                    chaptersBySource.mapValues { (_, chapters) -> chapters.associate { it.id to it.chapterNumber } },
+                    stitch,
+                )?.let(mangaBySource::get),
             )
         }
     }
@@ -1339,19 +1367,20 @@ class MangaViewModel(
 
     /** Drop hidden chapters from [items] unless the user is temporarily showing them, and compute the
      *  hide-related state. "Showing hidden" only holds while hidden chapters still exist, so unhiding
-     *  the last one collapses the mode instead of leaving a stale toggle. The gap numbers are read
+     *  the last one collapses the mode instead of leaving a stale toggle. The gap numbers were read
      *  before the drop, so a hidden chapter's number is never counted missing. */
     private fun applyHiddenChapters(
         items: List<ChapterList.Item>,
-        manga: Manga,
-        mangaBySource: Map<Long, Manga>,
+        merged: MergedChapters,
         downloadedOnly: Boolean,
     ): HiddenChapters {
+        val manga = merged.manga
         val hidden = hiddenChaptersPref.get()
-        val keyOf = { item: ChapterList.Item -> item.chapter.hiddenKey(mangaBySource[item.chapter.mangaId] ?: manga) }
+        val keyOf = { item: ChapterList.Item ->
+            item.chapter.hiddenKey(merged.mangaBySource[item.chapter.mangaId] ?: manga)
+        }
         val view = resolveHiddenChapterView(items, hidden, showHiddenFlow.value, keyOf)
         val hiddenChapterIds = hiddenChapterIdsIn(view.visible, hidden, view.showHidden, keyOf) { it.id }
-        val gapPresent = items.map { it.chapter }.gapPresent()
         // Over every row, hidden ones last, which only this step still has.
         val resumeChapter = items.getNextUnread(manga, downloadedOnly) { keyOf(it) in hidden }
         return HiddenChapters(
@@ -1359,30 +1388,37 @@ class MangaViewModel(
             view.showHidden,
             view.hasHidden,
             hiddenChapterIds,
-            gapPresent,
+            merged.gapPresent,
             resumeChapter,
             items.map { it.chapter },
         )
     }
 
-    fun hideSelected() {
-        val state = successState ?: return
-        val keys = state.selectedRows()
-            .map { it.chapter.hiddenKey(state.mergedMangaById[it.chapter.mangaId] ?: state.manga) }
-        if (keys.isEmpty()) return
-        hiddenChaptersPref.set(hiddenChaptersPref.get() + keys)
-        toggleAllSelection(false)
-    }
+    fun hideSelected() = changeHidden { hidden, keys -> hidden + keys }
 
     /** Only reachable while hidden chapters are being shown. */
-    fun unhideSelected() {
+    fun unhideSelected() = changeHidden { hidden, keys -> hidden - keys }
+
+    // Every copy the view's scope reaches, as a delete does, so a chapter hidden under All stays hidden when
+    // another source comes to lead. On the app scope, so closing the page right after cannot drop it.
+    private fun changeHidden(change: (hidden: Set<String>, keys: Set<String>) -> Set<String>) {
         val state = successState ?: return
-        val keys = state.selectedRows()
-            .mapTo(HashSet()) { it.chapter.hiddenKey(state.mergedMangaById[it.chapter.mangaId] ?: state.manga) }
-        if (keys.isEmpty()) return
-        hiddenChaptersPref.set(hiddenChaptersPref.get().filterNotTo(HashSet()) { it in keys })
+        val rows = state.selectedRows().map { it.chapter }
+        if (rows.isEmpty()) return
         toggleAllSelection(false)
+        val _ = appScope.launchChangeHidden(hiddenChaptersPref) { hidden ->
+            val keys = expandForDelete(rows)
+                .mapTo(HashSet()) { it.hiddenKey(state.mergedMangaById[it.mangaId] ?: state.manga) }
+            change(hidden, keys)
+        }
     }
+
+    fun dismissMismatchedSource() {
+        val key = (state.value as? State.Success)?.mismatchedSource?.warningKey() ?: return
+        dismissedWarningsPref.getAndSet { it + key }
+    }
+
+    private fun Manga.warningKey() = hiddenChapterKey(source.toString(), url)
 
     fun toggleShowHidden() {
         showHiddenFlow.value = !showHiddenFlow.value
@@ -1430,7 +1466,10 @@ class MangaViewModel(
     }
 
     fun saveChapterNumber(edit: ChapterNumberEdit, number: Double?) {
-        appScope.launch { editChapterNumber.save(edit, number) }
+        appScope.launch {
+            editChapterNumber.save(edit, number)
+            mergeActions.reread()
+        }
         toggleAllSelection(false)
     }
     // RK <--
@@ -1685,15 +1724,12 @@ class MangaViewModel(
         appScope.launch {
             // RK --> a merged group's new chapters are judged against their own member, as novels' are
             val state = successState ?: return@launch
-            // and queued once per merged chapter, as a library update queues them
+            // and queued once per merged chapter, if no other source's copy is held, as a library update does
             val eligible = chapters.groupBy { it.mangaId }.flatMap { (mangaId, owned) ->
                 filterChaptersForDownload.await(ownerOf(mangaId, state), owned)
             }
-            val chaptersToDownload = mergeManager.groupIdOf(mangaId)?.let { groupId ->
-                eligible.onePerMergedChapter(groupId, mergedChapterProvider.stitchOf(mangaId), {
-                    it.mangaId
-                }, { it.id })
-            } ?: eligible
+            val chaptersToDownload =
+                newChapterDownloads.among(StoredType.MANGA, eligible, { it.mangaId }, { it.id })
             // RK <--
 
             if (chaptersToDownload.isNotEmpty()) {
@@ -2186,6 +2222,8 @@ class MangaViewModel(
             // RK: a row shown from a copy not on the device, to the copy that is, which its translation is kept
             // under (GroupChapterFlags.copiesElsewhere)
             val onDeviceCopies: Map<Long, Chapter> = emptyMap(),
+            // RK: the merged source the page warns about (mismatchedSource), null once the user closed it
+            val mismatchedSource: Manga? = null,
             // RK: whose folder Open folder opens, null hiding it and Clear downloads (downloadFolderOwner).
             val downloadFolderOwner: Manga? = null,
             // RK: the active source's raised gallery metadata (adult/metadata sources), drives the

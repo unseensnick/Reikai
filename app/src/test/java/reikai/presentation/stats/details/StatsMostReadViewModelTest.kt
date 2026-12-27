@@ -2,8 +2,6 @@ package reikai.presentation.stats.details
 
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
-import io.mockk.unmockkStatic
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -18,6 +16,7 @@ import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.presentation.stats.StatsLibrary
 import reikai.presentation.stats.statsLibrary
+import reikai.util.resetIoDispatcher
 import reikai.util.virtualDispatchers
 import kotlin.time.Duration.Companion.seconds
 
@@ -36,7 +35,7 @@ class StatsMostReadViewModelTest {
 
     // Main stays set, so the extension can stop the model on it before it resets Main.
     @AfterEach
-    fun tearDown() = unmockkStatic(Dispatchers::class)
+    fun tearDown() = resetIoDispatcher()
 
     private var load: suspend () -> StatsLibrary = { read(10L) }
 

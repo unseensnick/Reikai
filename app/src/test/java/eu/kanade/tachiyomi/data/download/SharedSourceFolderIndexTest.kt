@@ -21,7 +21,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import reikai.domain.download.DownloadIndexRules
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.testAppScope
 import reikai.util.virtualDispatchers
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -87,7 +86,6 @@ class SharedSourceFolderIndexTest {
             storageManager = storage,
             downloadPreferences = DownloadPreferences(preferences),
         )
-        restubDefaultDispatcher()
         // The saved index loads first: a query before it would find no scan time and rescan, linking every id anyway.
         advanceUntilIdle()
         val _ = cache.getDownloadCount(throughOlder)

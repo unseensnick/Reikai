@@ -20,7 +20,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 
 /** A load pass fills a legacy record's icon and language from the repos, and only for a plugin still installed. */
@@ -65,7 +64,6 @@ class LnPluginMetadataBackfillTest {
             it.prefs.addedRepoUrls().set(setOf(REPO))
             coEvery { it.host.inspectPlugin(any(), any(), any(), any(), any()) } returns LnPluginHarness.info(ID)
         }
-        restubDefaultDispatcher()
 
         harness.installer.ensureLoaded()
 

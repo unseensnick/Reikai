@@ -8,8 +8,6 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.spyk
-import io.mockk.unmockkStatic
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -63,6 +61,7 @@ import reikai.translate.page.DeviceChapterRuns
 import reikai.translate.page.MangaPageTranslator
 import reikai.translate.page.MangaQueueSubject
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
@@ -243,7 +242,7 @@ class TranslationActionsTest {
             scope.backgroundScope,
         )
     } finally {
-        unmockkStatic(Dispatchers::class)
+        resetIoDispatcher()
     }
 
     // Only chapter 10, and the merged row 40's copy 41, are on the device, and every series' source is there
@@ -460,7 +459,7 @@ class TranslationActionsTest {
             cache.renewed.keys shouldBe setOf(RenewedChapter(type, 2, "/c10", "en")).filterTo(HashSet()) { again }
             queued() shouldBe listOf(Queued(EntryId.of(type, 2), 10, 10, agreed = null))
         } finally {
-            unmockkStatic(Dispatchers::class)
+            resetIoDispatcher()
         }
     }
 

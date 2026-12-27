@@ -1,7 +1,5 @@
 package reikai.translate
 
-import dev.zacsweers.metro.AppScope
-import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
@@ -15,7 +13,6 @@ import reikai.domain.translate.EntryTranslationSettingsRepository
  * chapter carried is stopped, as a delete stops it, so it plans again where the chapter landed.
  */
 @Inject
-@ContributesBinding(AppScope::class)
 class TranslationMoveCarry(
     private val storage: TranslationStorage,
     private val settings: SeriesTranslationSettings,

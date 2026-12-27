@@ -124,6 +124,25 @@ class CopyToOpen<T>(
 }
 
 /**
+ * [isHidden] asked of the row the merged list shows for a chapter, since that is the row the user hid. A
+ * reader's rows are swapped for the copies they open ([CopyToOpen.inPlaceOf]), and asked directly such a
+ * copy says it was never hidden. [chapters] is every member's; outside the scope a chapter answers for itself.
+ */
+fun <T> MergeScope.hiddenAsShown(
+    chapters: List<T>,
+    stitch: List<ChapterUnit>,
+    id: (T) -> Long,
+    isHidden: (T) -> Boolean,
+): (T) -> Boolean {
+    val copies = copiesIn(stitch)
+    if (copies.isEmpty()) return isHidden
+    val byId = chapters.associateBy(id)
+    val unitOf = copies.associate { it.chapterId to it.unit }
+    val shown = copies.asSequence().filter { it.chapterId in byId }.bestCopyByUnit()
+    return { chapter -> isHidden(unitOf[id(chapter)]?.let(shown::get)?.let(byId::get) ?: chapter) }
+}
+
+/**
  * The copy a download of each row fetches, as plain ids so a screen state can carry it: the row's own
  * while its source is installed, else the highest-ranked copy of it on an installed source that the
  * scope reaches, else none. An empty stitch reaches no other copy, so each row fetches its own or nothing.
@@ -244,22 +263,23 @@ fun <T> collapseNewChapters(
     return CollapsedArrivals(announced, keyOf)
 }
 
-/** [collapseNewChapters] reading the stitch of only the groups that gained chapters, so a library with
- *  no merged entry among them reads none. [memberships] is entry id to group id. */
+/** [collapseNewChapters] reading only the groups that gained chapters, so a library with no merged entry among
+ *  them reads none. [memberships] is entry id to group id; [copiesOf] is [countedCopiesOf], since a copy under
+ *  an excluded scanlator is one the user never had. */
 suspend fun <T> collapseNewChapters(
     newByEntry: Map<Long, List<T>>,
     memberships: Map<Long, Long>,
-    stitchOf: suspend (groupId: Long) -> List<ChapterUnit>,
+    copiesOf: suspend (chapterIds: List<Long>) -> List<ChapterUnit>,
     id: (T) -> Long,
 ): CollapsedArrivals {
     val groupOf = memberships.filterKeys { it in newByEntry }
-    val stitches = groupOf.values.distinct().associateWith { stitchOf(it) }
+    val stitches = groupOf.entries.groupBy({ it.value }) { newByEntry.getValue(it.key).map(id) }
+        .mapValues { (_, arrived) -> copiesOf(arrived.flatten()) }
     return collapseNewChapters(newByEntry, groupOf, stitches, id)
 }
 
 /**
- * [this], chapters one refresh of group [groupId] fetched, with one copy per merged chapter, deduplicated by
- * [CollapsedArrivals.dedupeKey] as an update run deduplicates its downloads. [stitch] must be current, so read
+ * [this], new chapters of group [groupId], with one copy per merged chapter. [stitch] must be current, so read
  * it through the reconciliation; which copy stays is not decided, since eligibility is per entry.
  */
 fun <T> List<T>.onePerMergedChapter(

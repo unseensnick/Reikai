@@ -427,7 +427,12 @@ class NovelCustomInfoRestorer : CustomInfoRestorer {
             novelChapterRepository = mockk(relaxed = true),
             categoryRepository = mockk(relaxed = true),
             novelTrackRepository = mockk(relaxed = true),
-            restoreMergeGroups = RestoreMergeGroups(mockk(relaxed = true), PassThroughTransactions),
+            restoreMergeGroups = RestoreMergeGroups(
+                mockk(relaxed = true),
+                PassThroughTransactions,
+                mockk(relaxed = true),
+                mockk(relaxed = true),
+            ),
             setCustomNovelInfo = SetCustomNovelInfo(repository),
             novelHistoryRepository = mockk(relaxed = true),
             chapterNumberOverrides = NoChapterNumberOverrides,

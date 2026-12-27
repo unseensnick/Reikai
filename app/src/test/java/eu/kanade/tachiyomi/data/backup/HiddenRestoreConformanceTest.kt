@@ -344,7 +344,12 @@ class NovelHiddenWorld : HiddenWorld(StoredType.NOVELS) {
                 novelChapterRepository = NovelChapterRepositoryImpl(database),
                 categoryRepository = CategoryRepositoryImpl(database),
                 novelTrackRepository = mockk(relaxed = true),
-                restoreMergeGroups = RestoreMergeGroups(mergesFor(stop), PassThroughTransactions),
+                restoreMergeGroups = RestoreMergeGroups(
+                    mergesFor(stop),
+                    PassThroughTransactions,
+                    mockk(relaxed = true),
+                    mockk(relaxed = true),
+                ),
                 setCustomNovelInfo = mockk(relaxed = true),
                 novelHistoryRepository = mockk(relaxed = true),
                 chapterNumberOverrides = NoChapterNumberOverrides,

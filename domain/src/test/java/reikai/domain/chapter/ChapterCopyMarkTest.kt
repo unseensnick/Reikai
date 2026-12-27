@@ -10,13 +10,13 @@ class ChapterCopyMarkTest {
 
     @Test
     fun `each mark comes back from its backup value, and an unmarked chapter carries none`() {
-        val marks = mapOf("/a" to CopyMark.NeverSkip, "/b" to CopyMark.Group(1_700_000_000_000L))
-        val rows =
-            listOf(
-                Row("/a", marks.getValue("/a").toBackupValue()),
-                Row("/b", marks.getValue("/b").toBackupValue()),
-                Row("/c", null),
-            )
+        val marks = mapOf(
+            "/a" to CopyMark.NeverSkip,
+            "/b" to CopyMark.KeepSeparate,
+            "/c" to CopyMark.Group(1_700_000_000_000L),
+            "/d" to CopyMark.Group(1_700_000_000_000L, isApart = true),
+        )
+        val rows = marks.map { (url, mark) -> Row(url, mark.toStoredValue()) } + Row("/e", null)
 
         backedUpCopyMarks(rows, { it.url }, { it.value }) shouldBe marks
     }

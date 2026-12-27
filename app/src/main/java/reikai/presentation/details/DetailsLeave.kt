@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.navigation3.runtime.NavKey
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import mihon.core.navigation.LocalNavigator
+import reikai.data.novel.tts.NovelTtsSession
 import reikai.domain.reader.ChapterProgress
 import reikai.navigation.ReaderReturn
 
@@ -30,6 +31,8 @@ fun rememberDetailsLeave(route: NavKey, readerReturn: ReaderReturn?): () -> Unit
                         back.novelId,
                         back.chapterId,
                         back.sourceScoped,
+                        // Read aloud carried on while the page was open, and a launch not following it ends it.
+                        followSession = NovelTtsSession.isActive(),
                         startPosition = back.position?.let(ChapterProgress::Percent),
                         searchPreview = back.preview,
                     ),

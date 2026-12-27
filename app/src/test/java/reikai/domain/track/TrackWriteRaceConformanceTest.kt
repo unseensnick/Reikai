@@ -57,7 +57,6 @@ import reikai.novel.download.FakeSharedPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.presentation.track.trackerErrorMessage
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.history.model.History
@@ -273,7 +272,6 @@ class TrackWriteRaceConformanceTest {
         listOf(LOW to HIGH, HIGH to LOW).forEach { (pushedFrom, refreshedFrom) ->
             listOf(LOW, HIGH).forEach { holder ->
                 with(type.world(this@runTest)) {
-                    restubDefaultDispatcher()
                     put(holder, progress = 5.0)
                     service.progress = 5.0
                     val answer = service.holdRefresh()
@@ -1114,7 +1112,6 @@ class TrackWriteRaceConformanceTest {
     @Test
     fun `an unread on a merged source leaves what waits on a server tracker`() = runTest {
         with(MangaWorld(this, onServer = true)) {
-            restubDefaultDispatcher()
             put(HIGH, progress = 8.0)
             wait(HIGH, 12.0)
 
@@ -1129,7 +1126,6 @@ class TrackWriteRaceConformanceTest {
     @Test
     fun `a novel's unread made while a refresh is out is not undone by it`() = runTest {
         with(NovelWorld(this)) {
-            restubDefaultDispatcher()
             put(LOW, progress = 5.0)
             service.progress = 5.0
             val answer = service.holdRefresh()
@@ -1146,7 +1142,6 @@ class TrackWriteRaceConformanceTest {
 
     private fun racing(type: Type, case: suspend World.() -> Unit) = runTest {
         val world = type.world(this)
-        restubDefaultDispatcher()
         world.case()
         TrackRowLock.held shouldBe 0
     }
@@ -1469,6 +1464,7 @@ class TrackWriteRaceConformanceTest {
                 },
                 autoBindTrackers = mockk(),
                 getTracks = getTracks,
+                trackedNumber = ownChapterNumbers(),
             ).bind(tracker, item, entry)
         }
     }
@@ -1564,6 +1560,7 @@ class TrackWriteRaceConformanceTest {
                     coEvery { getHistoryByNovelId(entry) } returns
                         listOf(NovelHistory(1L, Instant.fromEpochMilliseconds(FIRST_READ_AT), 0L))
                 },
+                trackedNumber = ownChapterNumbers(),
             ).bind(tracker, item, entry)
         }
 

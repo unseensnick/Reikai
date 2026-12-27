@@ -7,7 +7,6 @@ import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -23,7 +22,7 @@ import reikai.domain.entry.CoverColors
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.signedKey
 import reikai.presentation.MainDispatcherExtension
-import reikai.util.restubDefaultDispatcher
+import reikai.util.resetIoDispatcher
 import reikai.util.virtualDispatchers
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
@@ -48,7 +47,7 @@ class MetadataViewViewModelTest {
 
     // Main stays set, so the extension can stop the model on it before it resets Main.
     @AfterEach
-    fun tearDown() = unmockkStatic(Dispatchers::class)
+    fun tearDown() = resetIoDispatcher()
 
     private val manga = Manga.create().copy(id = MANGA_ID, thumbnailUrl = "https://example.org/cover.jpg")
 
@@ -59,7 +58,6 @@ class MetadataViewViewModelTest {
         val getFlatMetadataById = mockk<GetFlatMetadataById> { coEvery { await(MANGA_ID) } returns null }
         val sourceManager = mockk<SourceManager> { coEvery { get(2L) } returns null }
         // The coEvery stubs leave Default answering a bare mock.
-        restubDefaultDispatcher()
         return main.track(
             MetadataViewViewModel(
                 mangaId = MANGA_ID,

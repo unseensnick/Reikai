@@ -15,7 +15,6 @@ import org.robolectric.ParameterizedRobolectricTestRunner.Parameters
 import org.robolectric.Robolectric
 import reikai.domain.library.StoredType
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 import java.io.File
 
@@ -35,7 +34,6 @@ class LocalImportRefreshConformanceTest(private val type: StoredType) {
         Robolectric.setupContentProvider(ImportDocuments::class.java, ImportDocuments.AUTHORITY)
         world = if (type == StoredType.NOVELS) NovelCombineWorld(context) else MangaCombineWorld(context)
         runTest { world.open(tmp, mapOf(ID to "Kept")) }
-        restubDefaultDispatcher()
     }
 
     @After

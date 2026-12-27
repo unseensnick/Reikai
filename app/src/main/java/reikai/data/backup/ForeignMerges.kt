@@ -50,6 +50,8 @@ class ForeignMerge internal constructor(private val row: BackupForeignMergeRow, 
         .map { it.mangaSourceId to it.mangaUrl }
         .distinct()
 
+    val inLibrary: Boolean get() = entry.favorite
+
     private fun isInfo(ref: BackupForeignMergedEntry): Boolean = ref.isInfoManga ||
         row.settings?.let { it.infoMangaSourceId == ref.mangaSourceId && it.infoMangaUrl == ref.mangaUrl } == true
 
@@ -58,7 +60,6 @@ class ForeignMerge internal constructor(private val row: BackupForeignMergeRow, 
 
     /** Puts [member] in the library the way the merged entry was, and gives the Primary its own data and settings. */
     fun applyTo(member: BackupManga, isPrimary: Boolean) {
-        if (!entry.favorite) return
         if (!member.favorite) {
             member.favorite = true
             member.dateAdded = entry.dateAdded
@@ -92,9 +93,10 @@ class ForeignMergeReader {
             rows += row.source to row.url
             return
         }
-        // The full entry only for a merged row, which carries no chapters of its own.
+        // The full entry only for a merged row, which carries no chapters of its own. The fork backs up a merge the
+        // user removed too, which restores as nothing.
         val merge = ForeignMerge(row, parser.decodeFromByteArray(BackupManga.serializer(), data))
-        if (merge.members.isNotEmpty()) merges += merge
+        if (merge.inLibrary && merge.members.isNotEmpty()) merges += merge
     }
 
     /** The merged entries read, their tracks on the file's Kitsu [scale]. */

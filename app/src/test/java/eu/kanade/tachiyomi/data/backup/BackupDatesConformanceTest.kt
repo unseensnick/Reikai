@@ -315,7 +315,12 @@ private fun novelRestorer(database: Database, copyMarks: ChapterCopyMarkReposito
     novelChapterRepository = NovelChapterRepositoryImpl(database),
     categoryRepository = mockk(relaxed = true),
     novelTrackRepository = NovelTrackRepositoryImpl(database),
-    restoreMergeGroups = RestoreMergeGroups(mockk(relaxed = true), PassThroughTransactions),
+    restoreMergeGroups = RestoreMergeGroups(
+        mockk(relaxed = true),
+        PassThroughTransactions,
+        mockk(relaxed = true),
+        mockk(relaxed = true),
+    ),
     setCustomNovelInfo = mockk(relaxed = true),
     novelHistoryRepository = NovelHistoryRepositoryImpl(database),
     chapterNumberOverrides = NoChapterNumberOverrides,

@@ -39,6 +39,7 @@ import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.util.byIdsFromById
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import reikai.util.sourceContacts
 import reikai.util.testAppScope
 import tachiyomi.core.common.i18n.stringResource
@@ -197,7 +198,7 @@ class NovelDownloadManagerFailureTest {
 
     @AfterEach
     fun tearDown() {
-        unmockkStatic(Dispatchers::class)
+        resetIoDispatcher()
         unmockkObject(NovelDownloadWorker.Companion)
         unmockkStatic(Context::activeNetworkState)
         unmockkStatic(LOCALIZE)
