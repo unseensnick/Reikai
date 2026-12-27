@@ -404,6 +404,9 @@ dependencies {
     implementation(libs.leakCanary.plumber)
 
     testImplementation(libs.kotlinx.coroutines.test)
+    // RK: swaps Dispatchers for the tests, see MockIoDispatcher.kt; the versions mockk brings
+    testImplementation(libs.byteBuddy.core)
+    testImplementation(libs.byteBuddy.agent)
 
     // RK: in-memory SQLite (pure-JVM) for the tests that need a real database and the app's own
     // classes, such as the backup models. Test-only, never ships; the app reaches the database only

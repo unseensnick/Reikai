@@ -9,6 +9,7 @@ import reikai.domain.novel.track.toDbTrack
 import reikai.domain.novel.track.toNovelTrack
 import reikai.domain.track.BindChapter
 import reikai.domain.track.TrackRowLock
+import reikai.domain.track.TrackedChapterNumber
 import reikai.domain.track.bindBackfill
 import tachiyomi.core.common.util.lang.withIOContext
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
@@ -26,6 +27,7 @@ class AddNovelTrack(
     private val novelTrackUpdater: NovelTrackUpdater,
     private val novelChapterRepository: NovelChapterRepository,
     private val novelHistoryRepository: NovelHistoryRepository,
+    private val trackedNumber: TrackedChapterNumber,
 ) {
 
     suspend fun bind(tracker: Tracker, item: DbTrack, novelId: Long) = withIOContext {
@@ -45,7 +47,9 @@ class AddNovelTrack(
         val backfill = bindBackfill(
             // Read again: one of this source read during the bind was queued for the title replaced, and counts
             // here in the run
-            novelChapterRepository.getByNovelId(novelId).map { BindChapter(it.chapterNumber, it.read) },
+            novelChapterRepository.getByNovelId(novelId).let { chapters ->
+                chapters.zip(trackedNumber.ofNovels(chapters)) { chapter, number -> BindChapter(number, chapter.read) }
+            },
             track.lastChapterRead,
             track.startDate,
         ) { novelHistoryRepository.getHistoryByNovelId(novelId).map { it.readAt } }

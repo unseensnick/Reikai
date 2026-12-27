@@ -1,6 +1,7 @@
 package reikai.domain.merge
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import reikai.domain.library.ContentType
 
 /**
@@ -76,6 +77,9 @@ interface MergedChapterUnitRepository {
      */
     fun getCopiesAsFlow(contentType: ContentType, chapterIds: Collection<Long>): Flow<Map<Long, List<ChapterCopyRow>>>
 
+    /** Which of [chapterIds] a merged list shows as read, because any library copy of the same chapter is. */
+    suspend fun getReadAsMerged(contentType: ContentType, chapterIds: Collection<Long>): Set<Long>
+
     /**
      * How many distinct recognized chapter numbers each grouped library manga lists, keyed by manga id:
      * the count the stitch ranks the trunk on, so the collapsed library row leads on the same source the
@@ -111,3 +115,14 @@ interface MergedChapterUnitRepository {
         val sourceOrder: Long,
     )
 }
+
+/**
+ * [chapterIds]' merged chapters as the merged list counts them: those chapters and each other copy a user can
+ * see. What to ask before acting on a copy nobody named, since the raw stitch also places an excluded scanlator's.
+ */
+suspend fun MergedChapterUnitRepository.countedCopiesOf(
+    contentType: ContentType,
+    chapterIds: Collection<Long>,
+): List<ChapterUnit> =
+    getCopiesAsFlow(contentType, chapterIds).first().values.flatMapTo(LinkedHashSet()) { rows -> rows.map { it.copy } }
+        .toList()

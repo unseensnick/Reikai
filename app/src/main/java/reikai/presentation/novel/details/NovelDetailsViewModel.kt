@@ -78,6 +78,7 @@ import reikai.domain.chapter.EditChapterNumber
 import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.chapter.ReadingOrder
 import reikai.domain.chapter.hiddenChapterKey
+import reikai.domain.chapter.launchChangeHidden
 import reikai.domain.download.SourceContacts
 import reikai.domain.download.downloadStateOf
 import reikai.domain.download.rowDownloadChapters
@@ -94,9 +95,9 @@ import reikai.domain.merge.DetailsRemoval
 import reikai.domain.merge.DownloadTargets
 import reikai.domain.merge.GroupChapterFlags
 import reikai.domain.merge.GroupMarks
+import reikai.domain.merge.NewChapterDownloads
 import reikai.domain.merge.RemovalPrompt
 import reikai.domain.merge.mergeMemberName
-import reikai.domain.merge.onePerMergedChapter
 import reikai.domain.merge.refreshMergeGroup
 import reikai.domain.novel.NovelChapterListEntry
 import reikai.domain.novel.NovelChapterRepository
@@ -244,6 +245,7 @@ class NovelDetailsViewModel(
     private val uiPreferences: UiPreferences,
     private val mergeManager: NovelMergeManager,
     private val mergedChapterProvider: NovelMergedChapterProvider,
+    private val newChapterDownloads: NewChapterDownloads,
     private val libraryPreferences: LibraryPreferences,
     private val syncRules: NovelChapterSyncRules,
     private val localSeriesRelink: LocalSeriesRelink,
@@ -702,7 +704,8 @@ class NovelDetailsViewModel(
             flags.marks,
             // Off each source's own list: [ordered] is restamped and keeps one copy per chapter.
             pooled.numberHints(),
-            ordered.gapPresent(),
+            // Off every source's too: a copy joined to another's row is no missing number.
+            pooled.gapPresent(),
         ).copy(
             downloadTargets = DownloadTargets.of(group.mergeScope, pooled, ordered, stitch, { it.id }) {
                 it.novelId in installed
@@ -953,8 +956,7 @@ class NovelDetailsViewModel(
                         pageOpened = (pageKey.toLongOrNull() ?: 0L) > novel.totalPages,
                         novelDownloadManager = downloadManager,
                     )
-                    val toDownload = filterChaptersForDownload.await(novel, synced.newChapters)
-                    if (toDownload.isNotEmpty()) downloadManager.downloadChapters(toDownload)
+                    queueNewChapters(filterChaptersForDownload.await(novel, synced.newChapters))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1091,29 +1093,29 @@ class NovelDetailsViewModel(
                 // Only the anchor's own list has pages; the unified view has none.
                 val viewedPage = loaded.pages.getOrNull(loaded.pageIndex)?.toLongOrNull()
                     ?.takeIf { loaded.selectedSourceNovelId == null || loaded.selectedSourceNovelId == loaded.novel.id }
-                val firstError = refreshMergeGroup(
-                    anchor = {
-                        runCatchingCancellable {
-                            // A plugin that threw while loading is loaded again, as a reader Retry does.
-                            val src = resolvedSource
-                                ?: RunSources(installer, sourceManager).get(loaded.novel.source)
-                                    ?.also { anchorSource.value = SourceLookup.Resolved(it) }
-                                ?: throw installer.failures.value.unreachable(loaded.novel.source, context)
-                            refreshNovel(src, loaded.novel, toDownload, viewedPage)
-                        }
-                    },
-                    siblings = mergeGroup.relatedIds
-                        .filter { it != loaded.novel.id }
-                        .mapNotNull { novelRepo.getById(it) },
-                    sourceOf = { siblingSources.value[it.id] },
-                    refresh = { novel, src -> runCatchingCancellable { refreshNovel(src, novel, toDownload) } },
-                )
-                // Once per merged chapter, as a library update queues them.
-                val queued = mergeManager.groupIdOf(loaded.novel.id)?.let { groupId ->
-                    val stitch = mergedChapterProvider.stitchOf(loaded.novel.id)
-                    toDownload.onePerMergedChapter(groupId, stitch, { it.novelId }, { it.id })
-                } ?: toDownload
-                if (queued.isNotEmpty()) downloadManager.downloadChapters(queued)
+                val firstError = try {
+                    refreshMergeGroup(
+                        anchor = {
+                            runCatchingCancellable {
+                                // A plugin that threw while loading is loaded again, as a reader Retry does.
+                                val src = resolvedSource
+                                    ?: RunSources(installer, sourceManager).get(loaded.novel.source)
+                                        ?.also { anchorSource.value = SourceLookup.Resolved(it) }
+                                    ?: throw installer.failures.value.unreachable(loaded.novel.source, context)
+                                refreshNovel(src, loaded.novel, toDownload, viewedPage)
+                            }
+                        },
+                        siblings = mergeGroup.relatedIds
+                            .filter { it != loaded.novel.id }
+                            .mapNotNull { novelRepo.getById(it) },
+                        sourceOf = { siblingSources.value[it.id] },
+                        refresh = { novel, src -> runCatchingCancellable { refreshNovel(src, novel, toDownload) } },
+                    )
+                } finally {
+                    // Also when the page closes while a slow source loads: what the others stored is never new again.
+                    val stored = toDownload.toList()
+                    appScope.launchIO { queueNewChapters(stored) }
+                }
                 firstError?.let { e ->
                     // A local series whose folder is gone may have been renamed outside the app, so the folders
                     // holding its files are offered in place of the failure, as the manga details do; a failure
@@ -1136,6 +1138,11 @@ class NovelDetailsViewModel(
                 isRefreshing.value = false
             }
         }
+    }
+
+    private suspend fun queueNewChapters(eligible: List<NovelChapter>) {
+        val wanted = newChapterDownloads.among(StoredType.NOVELS, eligible, { it.novelId }, { it.id })
+        if (wanted.isNotEmpty()) downloadManager.downloadChapters(wanted)
     }
 
     /** Shared favorite-refresh: parseNovel + merge + sync page 1 + walk newly-opened pages. Bounded,
@@ -1441,13 +1448,19 @@ class NovelDetailsViewModel(
         }
     }
 
-    fun hideSelected() = withSelection { chapters ->
-        hiddenChaptersPref.set(hiddenChaptersPref.get() + chapters.map { hiddenKey(it) })
-    }
+    fun hideSelected() = changeHidden { hidden, keys -> hidden + keys }
 
-    fun unhideSelected() = withSelection { chapters ->
-        val keys = chapters.mapTo(HashSet()) { hiddenKey(it) }
-        hiddenChaptersPref.set(hiddenChaptersPref.get().filterNotTo(HashSet()) { it in keys })
+    fun unhideSelected() = changeHidden { hidden, keys -> hidden - keys }
+
+    // Every copy the view's scope reaches, as a delete does, so a chapter hidden under All stays hidden when
+    // another source comes to lead. On the app scope, so closing the page right after cannot drop it.
+    private fun changeHidden(change: (hidden: Set<String>, keys: Set<String>) -> Set<String>) {
+        val rows = (state.value as? NovelDetailsState.Loaded)?.selectedRows().orEmpty()
+        clearSelection()
+        if (rows.isEmpty()) return
+        val _ = appScope.launchChangeHidden(hiddenChaptersPref) { hidden ->
+            change(hidden, expandForDelete(rows).mapTo(HashSet()) { hiddenKey(it) })
+        }
     }
 
     fun toggleShowHidden() {
@@ -1478,7 +1491,11 @@ class NovelDetailsViewModel(
     }
 
     fun saveChapterNumber(edit: ChapterNumberEdit, number: Double?) {
-        appScope.launch { editChapterNumber.save(edit, number) }
+        appScope.launch {
+            editChapterNumber.save(edit, number)
+            // A correction equal to the source's number changes no row, so nothing else re-reads the list.
+            mergeActions.reread()
+        }
         clearSelection()
     }
 
@@ -1546,6 +1563,9 @@ class NovelDetailsViewModel(
      *  MangaViewModel.expandToGroup, pinned by EntryMergeGroupHost.expandToGroup over the same stored stitch. */
     private suspend fun expandToGroup(chapters: List<NovelChapter>): List<NovelChapter> =
         mergeGroup.expandToGroup(chapters, { it.id }, ::groupStitch, ::groupChaptersIn)
+
+    suspend fun copiesOf(chapters: List<NovelChapter>, duplicates: Map<Long, List<Long>>): List<NovelChapter> =
+        mergeGroup.copiesOf(chapters, { it.id }, ::groupStitch, ::groupChaptersIn, duplicates)
 
     private suspend fun expandForDelete(chapters: List<NovelChapter>): List<NovelChapter> =
         mergeGroup.expandForDelete(chapters, { it.id }, ::groupStitch, ::groupChaptersIn)

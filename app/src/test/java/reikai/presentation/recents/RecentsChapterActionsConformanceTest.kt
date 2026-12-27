@@ -110,6 +110,15 @@ class RecentsChapterActionsConformanceTest {
         harness.queued shouldBe emptyList()
     }
 
+    /** Its only installed copy is an excluded scanlator's, which the series' list does not show. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("hiddenCopyHarnesses")
+    fun `a History row whose other copy its list hides downloads nothing`(harness: ActionsHarness) = runTest {
+        harness.actions.download(setOf(harness.ref(SELECTED)), ChapterDownloadAction.START, MergeScope.Group)
+
+        harness.queued shouldBe emptyList()
+    }
+
     companion object {
         const val ENTRY = 1L
 
@@ -140,6 +149,13 @@ class RecentsChapterActionsConformanceTest {
             NovelActionsHarness(entryMissing = true),
         )
 
+        /** Only manga can hide a scanlator's copies; a novel's list may still leave one out. */
+        @JvmStatic
+        fun hiddenCopyHarnesses() = listOf(
+            MangaActionsHarness(entryMissing = true, shown = STITCH.filter { it.chapterId != COPY }),
+            NovelActionsHarness(entryMissing = true, shown = STITCH.filter { it.chapterId != COPY }),
+        )
+
         fun ownerOf(chapterId: Long) = if (chapterId == COPY) INSTALLED_ENTRY else ENTRY
     }
 }
@@ -157,7 +173,10 @@ interface ActionsHarness {
     fun foreignRef(chapterId: Long): ChapterRef
 }
 
-class MangaActionsHarness(private val entryMissing: Boolean = false) : ActionsHarness {
+class MangaActionsHarness(
+    private val entryMissing: Boolean = false,
+    shown: List<ChapterUnit> = RecentsChapterActionsConformanceTest.STITCH,
+) : ActionsHarness {
     override fun toString() = "manga"
 
     override val markedRead = mutableSetOf<Long>()
@@ -214,6 +233,7 @@ class MangaActionsHarness(private val entryMissing: Boolean = false) : ActionsHa
     private val mergedChapterProvider = mockk<MergedChapterProvider> {
         coEvery { stitchOf(RecentsChapterActionsConformanceTest.ENTRY) } returns
             RecentsChapterActionsConformanceTest.STITCH
+        coEvery { copiesOf(RecentsChapterActionsConformanceTest.ENTRY, any()) } returns shown
     }
 
     override val actions: RecentsChapterActions = MangaRecentsChapterActions(
@@ -232,7 +252,10 @@ class MangaActionsHarness(private val entryMissing: Boolean = false) : ActionsHa
         ChapterRef(EntryId.Novel(RecentsChapterActionsConformanceTest.ENTRY), chapterId)
 }
 
-class NovelActionsHarness(private val entryMissing: Boolean = false) : ActionsHarness {
+class NovelActionsHarness(
+    private val entryMissing: Boolean = false,
+    shown: List<ChapterUnit> = RecentsChapterActionsConformanceTest.STITCH,
+) : ActionsHarness {
     override fun toString() = "novel"
 
     override val markedRead = mutableSetOf<Long>()
@@ -266,6 +289,7 @@ class NovelActionsHarness(private val entryMissing: Boolean = false) : ActionsHa
     private val mergedChapterProvider = mockk<NovelMergedChapterProvider> {
         coEvery { stitchOf(RecentsChapterActionsConformanceTest.ENTRY) } returns
             RecentsChapterActionsConformanceTest.STITCH
+        coEvery { copiesOf(RecentsChapterActionsConformanceTest.ENTRY, any()) } returns shown
     }
 
     // A novel's source is named after its id here.

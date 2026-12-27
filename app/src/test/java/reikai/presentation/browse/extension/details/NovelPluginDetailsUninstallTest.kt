@@ -17,7 +17,6 @@ import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.novel.install.LnPluginHarness
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 import kotlin.time.Duration.Companion.seconds
 
@@ -51,7 +50,6 @@ class NovelPluginDetailsUninstallTest {
             gate.await()
             "new script"
         }
-        restubDefaultDispatcher()
         backgroundScope.launch { val _ = harness.installer.installFromUrl(URL) }
         downloading.await()
 

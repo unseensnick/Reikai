@@ -22,7 +22,6 @@ import reikai.translate.QueueState
 import reikai.translate.TranslationActions
 import reikai.translate.TranslationQueue
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 
 /**
@@ -87,7 +86,6 @@ class TranslationQueueAgreeTest {
             every { billing(held.type) } returnsMany
                 listOf(Billing("Paid", PAYEES).takeIf { charges }, Billing("Other", Payees("other:1")))
         }
-        restubDefaultDispatcher()
         return TranslationQueueScreenModel(
             queue,
             emptyList(),

@@ -127,7 +127,9 @@ class LocalChapterMoveRepositoryImpl(
                 queries.addPendingCarry(type.toDbValue(), fromOwner, fromSeries, fromUrl, toOwner, toSeries, toUrl)
             }
         }
-        if (moved.chapters.isNotEmpty()) replayCarries()
+        if (moved.chapters.isEmpty()) return
+        movedFiles.landed(type, moved.chapters)
+        replayCarries()
     }
 
     // What a move carried, and where each source series' chapters were keyed, null where that could not be read

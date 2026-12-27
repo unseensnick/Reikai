@@ -210,12 +210,30 @@ JOIN merge_group MG ON MG._id = MGM.group_id
 JOIN manga M ON M.id = MGM.manga_id AND M.user_favorite_at IS NOT NULL
 ORDER BY MGM.group_id, MGM.source_priority, MGM._id;
 
+-- rankedMangaMembers for one group.
+rankedMangaMembersOf:
+SELECT MGM.group_id, MGM.manga_id, M.source_id AS source, MG.override_source_ranking
+FROM merge_group_manga MGM
+JOIN merge_group MG ON MG._id = MGM.group_id
+JOIN manga M ON M.id = MGM.manga_id AND M.user_favorite_at IS NOT NULL
+WHERE MGM.group_id = :groupId
+ORDER BY MGM.source_priority, MGM._id;
+
 rankedNovelMembers:
 SELECT MGN.group_id, MGN.novel_id, N.source, MG.override_source_ranking
 FROM merge_group_novel MGN
 JOIN merge_group MG ON MG._id = MGN.group_id
 JOIN novels N ON N._id = MGN.novel_id AND N.favorite_at IS NOT NULL
 ORDER BY MGN.group_id, MGN.source_priority, MGN._id;
+
+-- rankedNovelMembers for one group.
+rankedNovelMembersOf:
+SELECT MGN.group_id, MGN.novel_id, N.source, MG.override_source_ranking
+FROM merge_group_novel MGN
+JOIN merge_group MG ON MG._id = MGN.group_id
+JOIN novels N ON N._id = MGN.novel_id AND N.favorite_at IS NOT NULL
+WHERE MGN.group_id = :groupId
+ORDER BY MGN.source_priority, MGN._id;
 
 -- Dissolve every group of a content type (members cascade); the Settings "clear all merges" action.
 deleteGroupsByContentType:

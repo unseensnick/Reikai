@@ -34,7 +34,7 @@ import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterTombstoneRepository
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.VolumePickRepository
-import reikai.domain.chapter.toBackupValue
+import reikai.domain.chapter.toStoredValue
 import reikai.domain.character.CharacterRepository
 import reikai.domain.library.ContentType
 import reikai.domain.library.LibraryHiddenRepository
@@ -141,7 +141,7 @@ class NovelBackupCreator(
                 it.toBackupNovelChapter(
                     sourceNumber = overrides[it.url]?.sourceNumber,
                     words = wordsByChapterId[it.id],
-                    copyMark = marks[it.url]?.toBackupValue(),
+                    copyMark = marks[it.url]?.toStoredValue(),
                 )
             }
         }

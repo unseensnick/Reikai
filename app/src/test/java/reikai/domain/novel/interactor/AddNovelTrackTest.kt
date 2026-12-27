@@ -18,6 +18,7 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelHistory
 import reikai.domain.novel.model.NovelTrack
 import reikai.domain.novel.track.NovelTrackUpdater
+import reikai.domain.track.ownChapterNumbers
 import kotlin.time.Instant
 
 /** What binding a tracker to a novel sends the site from the novel's own reading. */
@@ -38,7 +39,8 @@ class AddNovelTrackTest {
 
     private val stored = mockk<GetNovelTracks> { coEvery { await(NOVEL_ID) } returns emptyList() }
 
-    private val addNovelTrack = AddNovelTrack(UpsertNovelTrack(tracks), stored, updater, chapters, history)
+    private val addNovelTrack =
+        AddNovelTrack(UpsertNovelTrack(tracks), stored, updater, chapters, history, ownChapterNumbers())
 
     private fun chapter(number: Double, read: Boolean) = NovelChapter(
         id = number.toLong(), novelId = NOVEL_ID, url = "c$number", name = "Chapter $number", read = read,

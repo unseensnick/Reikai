@@ -152,6 +152,20 @@ class EntryMergeGroupHost(
         load: suspend (Set<Long>) -> List<T>,
     ): List<T> = expand(MergeScope.Group, chapters, id, stitch, load)
 
+    /** [chapters] with every copy of them the group holds, by the stitch, and those [duplicates] names, once each. */
+    suspend fun <T> copiesOf(
+        chapters: List<T>,
+        id: (T) -> Long,
+        stitch: suspend () -> List<ChapterUnit>,
+        load: suspend (Set<Long>) -> List<T>,
+        duplicates: Map<Long, List<Long>>,
+    ): List<T> {
+        val listed = chapters.map(id)
+        val held = expandToGroup(chapters, id, stitch, load)
+        val missing = listed.flatMapTo(HashSet()) { duplicates[it].orEmpty() } - held.mapTo(HashSet(), id)
+        return if (missing.isEmpty()) held else held + load(missing)
+    }
+
     /** The copies a delete removes: every source's under All, only the chip's own under a source chip,
      *  matching what the rows show as downloaded. */
     suspend fun <T> expandForDelete(

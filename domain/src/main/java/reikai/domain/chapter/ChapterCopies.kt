@@ -9,8 +9,8 @@ import kotlin.math.floor
  * each set's first member. Copies share an entry ([ownerOf]) and a recognised number, write that number
  * as the chapter's own, name the same volume when both name one, and come from different scanlators or
  * carry matching titles. A shared number alone is not enough: "Interlude 1" is no copy of "Chapter 1".
- * [markOf] overrides the rule by hand: [CopyMark.NeverSkip] stands alone, and one entry's chapters in one
- * [CopyMark.Group] are copies whatever their numbers. The rule is in docs/dev/subsystems/reader.md.
+ * [markOf] overrides the rule by hand: one that [isApartInSource] matches nothing by it, and one entry's chapters in
+ * one [CopyMark.Group] are copies whatever their numbers. The rule is in docs/dev/subsystems/reader.md.
  */
 fun <T> List<T>.chapterCopySets(
     numberOf: (T) -> Double,
@@ -21,22 +21,72 @@ fun <T> List<T>.chapterCopySets(
 ): List<List<T>> {
     val marks = map(markOf)
     val copies = DisjointSet<Int>()
-    indices.filter { marks[it] != CopyMark.NeverSkip }
-        .groupBy { ownerOf(this[it]) to chapterNumberKey(numberOf(this[it])) }.values.forEach { sameNumber ->
-            val number = numberOf(this[sameNumber.first()])
-            if (sameNumber.size == 1 || !isRecognizedChapterNumber(number)) return@forEach
+    indices.filterNot { marks[it].isApartInSource }
+        .groupBy { ownerOf(this[it]) to chapterNumberKey(numberOf(this[it])) }.values.forEach { numbered ->
+            val number = numberOf(this[numbered.first()])
+            if (numbered.size == 1 || !isRecognizedChapterNumber(number)) return@forEach
+            // Where one chapter could join either of two sets, the names settle it, so every list order agrees.
+            val sameNumber = numbered.sortedWith(compareBy({ nameOf(this[it]) }, { originOf(this[it]).orEmpty() }))
             val written = sameNumber.map { WrittenChapter(nameOf(this[it]), number, originOf(this[it])) }
-            for (a in sameNumber.indices) {
-                for (b in a + 1 until sameNumber.size) {
-                    if (written[a].isCopyOf(written[b])) copies.union(sameNumber[a], sameNumber[b])
+            // A chapter joins a set only as a copy of every member, or a bare "Chapter 5" would make one of two parts.
+            val sets = mutableListOf<MutableList<Int>>()
+            for (at in sameNumber.indices) {
+                val set = sets.find { set -> set.all { written[at].isCopyOf(written[it]) } }
+                if (set == null) {
+                    sets += mutableListOf(at)
+                } else {
+                    copies.union(sameNumber[set.first()], sameNumber[at])
+                    set += at
                 }
             }
         }
     indices.filter { marks[it] is CopyMark.Group }
-        .groupBy { ownerOf(this[it]) to marks[it] }.values
+        .groupBy { ownerOf(this[it]) to (marks[it] as CopyMark.Group).key }.values
         .forEach { grouped -> grouped.drop(1).forEach { copies.union(grouped.first(), it) } }
     // Grouping by root in index order keeps each set in list order and the sets in first-member order.
     return indices.groupBy(copies::find).values.map { members -> members.map { this[it] } }
+}
+
+// Prologue and epilogue are left out: sources title real chapters with them.
+private val extraWord = Regex(
+    """\b(?:extra|bonus|omake|special|side ?story|notice|announcement|interlude|afterword|hiatus)\b|番外|外传|외전""",
+)
+private val nonWord = Regex("""[^\p{L}0-9]+""")
+
+/** "Chapter" as an English name writes it. */
+val chapterWords = setOf("ch", "chap", "chapter", "ep", "episode")
+
+// "C" only among chapters already sharing a number: a title may be the word itself ("Plan C").
+private val markers = chapterWords + "c"
+
+/** "Chapter" as sources in other languages write it before the number. */
+val foreignChapterWords = setOf(
+    "глава", "гл", "розділ", "эпизод", "capítulo", "capitulo", "cap", "chapitre", "kapitel", "bölüm", "chương", "bab",
+    "rozdział", "capitolo", "hoofdstuk", "episódio", "episodio",
+)
+
+/** A chapter number written the East Asian way, the number as its group: "第12章", "12화". */
+val eastAsianChapter = Regex("""[第제]?\s*([0-9]+(?:\.[0-9]+)?)\s*[章話话回화장]""")
+
+/** [number] as a name writes it, decimals and a sub-chapter letter included. */
+private fun writtenAs(number: Double): Regex {
+    val whole = floor(number).toLong()
+    return Regex("""(?<![0-9])0*$whole(?:[.,][0-9]+)?(?:\.?[a-z](?![\p{L}]))?(?![0-9])""")
+}
+
+/**
+ * What [name] counts [number] in when that is not its chapters: "side story" for "Side Story 3", null for
+ * "Chapter 3" and for "Ch.70 - Side Story 1", whose 70 is a chapter's. Such a number may be the chapter's all the
+ * same ("Extra.68.5" is how some sources write 68.5), so a caller needs more than the label to tell them apart.
+ */
+fun extraLabel(name: String, number: Double): String? {
+    val lower = name.lowercase()
+    if (!extraWord.containsMatchIn(lower)) return null
+    val text = ChapterRecognition.volume.replace(lower, " ")
+    val at = writtenAs(number).find(text) ?: return null
+    val counted = text.substring(0, at.range.first).takeLastWhile { !it.isDigit() }
+    if (!extraWord.containsMatchIn(counted)) return null
+    return counted.split(nonWord).filter { it.isNotEmpty() && it !in markers }.joinToString(" ")
 }
 
 /** What a chapter's name says about the number it is stored under, read once per same-numbered set. */
@@ -52,8 +102,7 @@ private class WrittenChapter(name: String, number: Double, origin: String?) {
         volume = volumeNumberIn(lower) ?: leadingVolume(lower)
         val text = ChapterRecognition.volume.replace(lower, " ")
         val whole = floor(number).toLong()
-        // The stored number as the name writes it, decimals and a sub-chapter letter included.
-        val written = Regex("""(?<![0-9])0*$whole(?:[.,][0-9]+)?(?:\.?[a-z](?![\p{L}]))?(?![0-9])""")
+        val written = writtenAs(number)
         val at = written.find(text)
         numbered = at != null && !isRange(text, at, whole) && isChapterPosition(text.substring(0, at.range.first))
         words = written.replace(text, " ").split(nonWord)
@@ -79,19 +128,11 @@ private class WrittenChapter(name: String, number: Double, origin: String?) {
     }
 
     private companion object {
-        val nonWord = Regex("""[^\p{L}0-9]+""")
-        val markers = setOf("c", "ch", "chap", "chapter", "ep", "episode")
         val stopWords = setOf("the", "a", "an", "of")
         val lastWord = Regex("""(\p{L}+)[\s.]*$""")
         val rangeEnd = Regex("""^-([0-9]+)""")
-        val foreignWord = Regex(
-            """(?:第|(?<!\p{L})(?:глава|гл\.?|capítulo|capitulo|cap\.?|chapitre|kapitel|bölüm|chương|bab|rozdział|capitolo|hoofdstuk|episódio|episodio|эпизод)|화|話|话|章)\s*$""",
-        )
-
-        // Prologue and epilogue are left out: sources title real chapters with them.
-        val extraWord = Regex(
-            """\b(?:extra|bonus|omake|special|side ?story|notice|announcement|interlude|afterword|hiatus)\b|番外|外传|외전""",
-        )
+        val foreignWord =
+            Regex("""(?:第|(?<!\p{L})(?:${foreignChapterWords.joinToString("|")})\.?|화|話|话|章)\s*$""")
 
         // A bare number leading a name whose chapter number comes after it, as a local volume folder "01" leads
         // "01 - Ch 001" or "01 - 001": that number is the volume, so chapters numbered again in each volume stay
@@ -117,6 +158,23 @@ private class WrittenChapter(name: String, number: Double, origin: String?) {
 
         fun isMarkerTypo(word: String): Boolean = word.length >= 5 && editDistance(word, "chapter") <= 2
     }
+}
+
+/** These new chapters but for the copies, by [chapterCopySets], of one read among the entry's [stored] ones. */
+fun <T> List<T>.withoutReadCopies(
+    stored: List<T>,
+    isRead: (T) -> Boolean,
+    numberOf: (T) -> Double,
+    nameOf: (T) -> String,
+    originOf: (T) -> String?,
+    ownerOf: (T) -> Long,
+    idOf: (T) -> Long,
+    markOf: (T) -> CopyMark?,
+): List<T> {
+    val readCopies = (stored + this).distinctBy(idOf).chapterCopySets(numberOf, nameOf, originOf, ownerOf, markOf)
+        .filter { it.any(isRead) }
+        .flatMapTo(HashSet()) { copies -> copies.map(idOf) }
+    return filterNot { idOf(it) in readCopies }
 }
 
 /** The fewest single-character insertions, deletions and substitutions turning [a] into [b]. */

@@ -30,6 +30,10 @@ class NovelMergedChapterProvider(
     suspend fun stitchOf(anchorId: Long): List<ChapterUnit> =
         mergeManager.groupIdOf(anchorId)?.let { reconcile.currentStitch(ContentType.NOVELS, it) }.orEmpty()
 
+    /** [chapterIds] and the other copies of them the group's list shows; empty when the entry is ungrouped. */
+    suspend fun copiesOf(anchorId: Long, chapterIds: Collection<Long>): List<ChapterUnit> =
+        mergeManager.groupIdOf(anchorId)?.let { reconcile.currentCopies(ContentType.NOVELS, it, chapterIds) }.orEmpty()
+
     /** [chapters] as the merged reading order [stitch] describes. */
     fun merged(chapters: List<NovelChapter>, stitch: List<ChapterUnit>): List<NovelChapter> =
         renderMergedReadingOrder(chapters, stitch, { it.id }) { chapter, order -> chapter.copy(sourceOrder = order) }

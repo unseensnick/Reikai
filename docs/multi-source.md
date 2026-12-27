@@ -116,6 +116,19 @@ Manga chapters are paired across sources by chapter number. Novel chapters are p
 
 Reading or bookmarking a chapter marks that same chapter on every source in the group.
 
+### Fixing chapters matched wrongly
+
+Sources number and name chapters in their own way, so now and then two different chapters share a row, or one chapter shows twice. You can fix either by hand, and the fix is kept through updates and backups.
+
+- **Two chapters on one row:** hold the chapter to select it, open the menu at the top and tap **Show copies**. It lists each source's copy, with **Open** to check it. Tap **Keep separate** on the one that does not belong, and it gets a row of its own. Select several chapters first to separate all of one source's copies at once.
+- **One chapter on two rows:** select both rows and tap **Same chapter** in the menu at the top.
+
+An **Undo** shows after each change. To drop a fix later, open **Show copies** again and tap **Match automatically**. Read marks and downloads are left as they are.
+
+When a whole source of a merged novel is out of step because it numbers chapters by their place in the list, correct one chapter's number instead (select it, then **Correct chapter number**). The chapters after it follow, up to the next one you correct.
+
+A merged manga also shows a warning above its chapters when its main source numbers many of them in two ways, which often mixes chapters up. Tap **Manage sources** there and drag another source to the top.
+
 From the **All** list, the library and History, and in a reader opened from them, each chapter downloads once: a downloaded copy from any source opens without going online. If its copy comes from a source you have uninstalled, downloading or reading it uses another installed source's copy, when one has that chapter. Under a source chip and in Updates, only that row's own copy counts.
 
 A chapter that no installed source can fetch in that view shows no download button.

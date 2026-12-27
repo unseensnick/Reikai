@@ -103,21 +103,26 @@ class CollapseNewChaptersTest {
     }
 
     @Test
-    @DisplayName("only the groups that gained chapters have their stitch read")
-    fun readsOnlyTouchedStitches() = runTest {
-        val read = mutableListOf<Long>()
+    @DisplayName("only the chapters that arrived in a group are asked about")
+    fun asksOnlyForArrivals() = runTest {
+        val asked = mutableListOf<List<Long>>()
 
-        val _ =
-            collapseNewChapters(mapOf(1L to listOf(Row(10))), mapOf(1L to 7L, 2L to 7L, 3L to 8L), { groupId: Long ->
-                read += groupId
+        val _ = collapseNewChapters(
+            mapOf(1L to listOf(Row(10)), 3L to listOf(Row(30))),
+            mapOf(1L to 7L, 2L to 7L),
+            { chapterIds: List<Long> ->
+                asked += chapterIds
                 stitch
-            }) { it.id }
+            },
+        ) { it.id }
 
-        read shouldBe listOf(7L)
+        asked shouldBe listOf(listOf(10L))
     }
 
     @Test
-    @DisplayName("a details refresh queues one copy per merged chapter and keeps a chapter the stitch has not placed")
+    @DisplayName(
+        "new chapters are fetched as one copy per merged chapter and keeps a chapter the stitch has not placed",
+    )
     fun refreshQueuesOneCopy() {
         val fetched = listOf(1L to Row(10), 2L to Row(20), 2L to Row(11), 2L to Row(99))
 

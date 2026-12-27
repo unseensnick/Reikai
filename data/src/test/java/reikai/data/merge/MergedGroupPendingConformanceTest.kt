@@ -5,7 +5,6 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -44,7 +43,6 @@ class MergedGroupPendingConformanceTest {
     @ParameterizedTest(name = "{0}, {1}")
     @MethodSource("writes")
     fun `every group a write leaves stale is pending`(type: ContentType, write: Write) = runTest {
-        assumeTrue(write != Write.RENAME_CHAPTER || type == ContentType.NOVELS, "a manga's name is no stitch input")
         val t = Tables.of(type)
         seed(t)
         exec("DELETE FROM merged_group_pending")
@@ -278,7 +276,8 @@ class MergedGroupPendingConformanceTest {
                 Tables(
                     type, 0, "manga", "id", "user_favorite_at", "chapter", "id", "manga_id",
                     "remote_chapter_number", "remote_order", "remote_name", "merge_group_manga",
-                    "merged_chapter_unit", "derived_number, derived_order", "C.remote_chapter_number, C.remote_order",
+                    "merged_chapter_unit", "derived_name, derived_number, derived_order",
+                    "C.remote_name, C.remote_chapter_number, C.remote_order",
                     "mergedChapterStaleView",
                 )
             }

@@ -3,6 +3,8 @@ package reikai.domain.merge
 import dev.zacsweers.metro.Inject
 import reikai.domain.db.Transactions
 import reikai.domain.library.ContentType
+import reikai.domain.manga.MangaMergeManager
+import reikai.domain.novel.NovelMergeManager
 
 /**
  * Materialise backed-up merge groups against the library as it stands, in one pass, resolved against
@@ -16,6 +18,8 @@ import reikai.domain.library.ContentType
 class RestoreMergeGroups(
     private val repository: MergeGroupRepository,
     private val transactions: Transactions,
+    private val mangaMergeManager: MangaMergeManager,
+    private val novelMergeManager: NovelMergeManager,
 ) {
 
     /**
@@ -85,6 +89,13 @@ class RestoreMergeGroups(
                 }
             }
 
+        // A group whose members do not all go to one restored group breaks up, so each member needs its own copy of
+        // the tracker binding the group shares, as on every other split.
+        val goesTo = restored.flatMapIndexed { index, (ids, _) -> ids.map { it to index } }.toMap()
+        val splitting = memberships.entries.groupBy({ it.value }, { it.key }).values
+            .filter { members -> members.any { it in claimed } && members.distinctBy { goesTo[it] }.size > 1 }
+            .map { it.first() }
+
         // Resolved BEFORE anything is written, like the remainders above: the first write deletes the
         // very group rows the rest would read their order and flag from.
         val plans = restored.map { (ids, isRanked) ->
@@ -103,6 +114,7 @@ class RestoreMergeGroups(
         // before rebuilding, and the remainders that put untouched local members back run last, so a
         // restore stopped part way must leave every group as it was.
         transactions.runThrowingOnRollback {
+            if (splitting.isNotEmpty()) mergeManagerOf(contentType).handOutTrackersBeforeRemoval(splitting)
             plans.forEach { (ids, override) ->
                 val _ = repository.materializeGroup(contentType, ids, overrideSourceRanking = override)
             }
@@ -111,6 +123,9 @@ class RestoreMergeGroups(
             }
         }
     }
+
+    private fun mergeManagerOf(contentType: ContentType): EntryMergeManager =
+        if (contentType == ContentType.NOVELS) novelMergeManager else mangaMergeManager
 
     /**
      * Whether group [groupId], in [order], keeps its source ranking once only [kept] of it remains: while its

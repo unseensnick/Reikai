@@ -3,8 +3,6 @@ package reikai.translate
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.unmockkStatic
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -23,6 +21,7 @@ import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationEngines
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 
 /** What reads manga pages, the one answer every place that asks reads. */
 class TranslationPlanningTest {
@@ -166,7 +165,7 @@ class TranslationPlanningTest {
 
             (onSubscribe to changed.isCompleted) shouldBe (false to true)
         } finally {
-            unmockkStatic(Dispatchers::class)
+            resetIoDispatcher()
         }
     }
 

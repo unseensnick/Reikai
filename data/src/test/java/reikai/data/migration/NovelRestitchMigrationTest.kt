@@ -15,7 +15,7 @@ import java.io.File
 
 /**
  * 85.sqm over a novel group and a manga group, both stitched, reached from the committed 43.db snapshot
- * through the real migrations (database.md). Only the novel stitch rules changed.
+ * through the real migrations (database.md). Only the novel stitch rules changed there.
  */
 class NovelRestitchMigrationTest {
 
@@ -48,9 +48,9 @@ class NovelRestitchMigrationTest {
         foreignKeyFailures.shouldBeEmpty()
     }
 
-    /** One transaction, as the production driver migrates. Returns what the foreign-key check reports. */
+    /** 85.sqm alone, in one transaction, as the production driver migrates. Returns what the foreign-key check reports. */
     private suspend fun migrate(): List<Long> = DatabaseBindings.providesDatabase(driver).transactionWithResult {
-        Database.Schema.migrate(driver, BEFORE, Database.Schema.version).await()
+        Database.Schema.migrate(driver, BEFORE, BEFORE + 1).await()
         longs("SELECT rowid FROM pragma_foreign_key_check")
     }
 

@@ -184,6 +184,33 @@ class MigrateHiddenRealDbTest {
             }
         }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a replace migration onto a member of another series gives that series the settings it brought`(
+        engine: HideEngine,
+    ) = runTest {
+        engine.run {
+            group(TARGET, OTHER)
+            migrate(replace = true)
+
+            aligned shouldBe listOf(listOf(TARGET, OTHER))
+        }
+    }
+
+    /** The source's own settings can differ from what its series shows, after a change made with merging off. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a replace migration of a member that does not own the settings keeps the ones the series shows`(
+        engine: HideEngine,
+    ) = runTest {
+        engine.run {
+            group(SIBLING, SOURCE)
+            migrate(replace = true)
+
+            aligned shouldBe listOf(listOf(SIBLING, TARGET))
+        }
+    }
+
     companion object {
         const val SOURCE = 1L
         const val TARGET = 2L
@@ -200,6 +227,9 @@ abstract class HideEngine(private val type: StoredType) {
     private val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
     protected lateinit var database: Database
     protected val prefs = ReikaiLibraryPreferences(InMemoryPreferenceStore())
+
+    /** The groups given one set of settings, the member they came from first. */
+    val aligned = mutableListOf<List<Long>>()
     protected val merges by lazy { MergeGroupRepositoryImpl(database) }
     protected val hiddenRepo by lazy { LibraryHiddenRepositoryImpl(database) }
     val hideSeries by lazy {
@@ -262,7 +292,7 @@ class MangaHideEngine : HideEngine(StoredType.MANGA) {
         // Stubbed outside a mockk block, where get binds to the matcher scope.
         val sourceManager = mockk<SourceManager>()
         coEvery { sourceManager.get(any()) } returns mockk(relaxed = true)
-        val mergeManager = MangaMergeManager(merges, prefs, {}, {})
+        val mergeManager = MangaMergeManager(merges, prefs, { aligned += it }, {})
         val useCase = MigrateMangaUseCase(
             sourcePreferences = mockk(relaxed = true),
             trackerManager = mockk(relaxed = true),
@@ -284,6 +314,7 @@ class MangaHideEngine : HideEngine(StoredType.MANGA) {
                 mergeManager,
                 mockk(),
                 mockk(relaxed = true),
+                InMemoryChapterCopyMarks(),
             ),
             getHistory = GetHistory(history),
             historyRepository = history,
@@ -324,7 +355,7 @@ class NovelHideEngine : HideEngine(StoredType.NOVELS) {
 
     override suspend fun migrate(replace: Boolean) {
         val tracks = NovelTrackRepositoryImpl(database)
-        val mergeManager = NovelMergeManager(merges, prefs, {}, {})
+        val mergeManager = NovelMergeManager(merges, prefs, { aligned += it }, {})
         val sourceManager = mockk<NovelSourceManager>()
         coEvery { sourceManager.get(any<String>()) } returns mockk(relaxed = true)
         val useCase = MigrateNovelUseCase(
@@ -351,6 +382,7 @@ class NovelHideEngine : HideEngine(StoredType.NOVELS) {
                 mockk(),
                 mergeManager,
                 mockk(relaxed = true),
+                InMemoryChapterCopyMarks(),
             ),
             novelHistoryRepository = NovelHistoryRepositoryImpl(database),
             readingLog = ReadingLogRepositoryImpl(database),

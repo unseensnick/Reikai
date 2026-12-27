@@ -2,7 +2,10 @@ package reikai.domain.reader
 
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.chapter.CopyMark
+import reikai.domain.chapter.copyMarkOf
 
 /**
  * The one skip-duplicate rule both readers run. A skipped duplicate is removed from the list rather than
@@ -51,9 +54,11 @@ class DuplicateChaptersTest {
         listOf(alpha, beta).dedup(alpha).map { it.id } shouldBe listOf(6L)
     }
 
-    @Test
-    fun `a copy marked Never skip is kept beside the copy the reader keeps`() {
-        listOf(a1, b1.copy(mark = CopyMark.NeverSkip), a2).dedup(a1).map { it.id } shouldBe listOf(1L, 2L, 3L)
+    /** The older mark says it of its own source alone, which is all the reader's rule compares. */
+    @ParameterizedTest
+    @ValueSource(longs = [0L, -1L, -5L])
+    fun `a copy kept separate stays beside the copy the reader keeps`(stored: Long) {
+        listOf(a1, b1.copy(mark = copyMarkOf(stored)), a2).dedup(a1).map { it.id } shouldBe listOf(1L, 2L, 3L)
     }
 
     @Test

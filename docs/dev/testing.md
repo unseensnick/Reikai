@@ -68,12 +68,16 @@ There is no shared test-fixtures module, so these live beside the tests that use
   coroutine parked off Main by `flowOn` cannot resume into the next test.
 - **Nothing a test starts may outlive it on a real thread.** A ViewModel built with no Main set runs its
   `viewModelScope` on the real Default pool (androidx falls back there quietly), and an unclosed Ktor
-  `HttpClient` keeps a coroutine on the IO pool. Such work wakes later in another test, and if that test is
-  mocking `Dispatchers` (`virtualDispatchers`, `mockIoDispatcher`), a read of a getter in the moment between
-  `mockkStatic` and its stubs reaches kotlin-reflect, which throws on those getters. The failure lands in
-  whichever test runs then, never alone. Set Main (`virtualDispatchers` or `MainDispatcherExtension`), clear
-  the models, and close what the test opened. To find a leak, list live coroutines with kotlinx-coroutines-debug's
-  `DebugProbes` where `mockIoDispatcher` mocks, over a full run.
+  `HttpClient` keeps a coroutine on the IO pool. Such work wakes later in another test and reads that test's
+  dispatchers or clock, so the failure lands in whichever test runs then, never alone. Set Main
+  (`virtualDispatchers` or `MainDispatcherExtension`), clear the models, and close what the test opened. To find a
+  leak, list live coroutines with kotlinx-coroutines-debug's `DebugProbes` where `mockIoDispatcher` swaps, over a
+  full run.
+- **`mockIoDispatcher` and `virtualDispatchers`** (`app/src/test/java/reikai/util/MockIoDispatcher.kt`): swap
+  `Dispatchers.IO` and `Default` until `resetIoDispatcher` or `resetVirtualDispatchers`. One Byte Buddy hook per
+  class loader has the getters read one volatile pair, so both change in a single write. Never mock `Dispatchers`
+  through mockk (`MockIoDispatcherTest` fails on it): a getter read between `mockkStatic` and its stubs throws in
+  kotlin-reflect, and a `coEvery` leaves `Default` a bare mock.
 - **`testAppScope()`** (`app/src/test/java/reikai/util/`): the scope to pass where a test builds an
   app singleton that takes `@AppCoroutineScope`. It is the graph's scope without the release builds'
   exception handler, so an uncaught failure still reaches the test runner.

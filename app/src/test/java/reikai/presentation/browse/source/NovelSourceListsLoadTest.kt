@@ -4,9 +4,7 @@ import eu.kanade.tachiyomi.extension.ExtensionManager
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.unmockkStatic
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +31,7 @@ import reikai.novel.source.novelApp
 import reikai.novel.source.novelCatalogue
 import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.util.resetIoDispatcher
 import reikai.util.virtualDispatchers
 
 /** Both novel source lists open with the installed apps' catalogues, not empty until the app scan lands. */
@@ -53,7 +52,7 @@ class NovelSourceListsLoadTest {
 
     // Main stays set, so the extension can stop the models on it before it resets Main.
     @AfterEach
-    fun tearDown() = unmockkStatic(Dispatchers::class)
+    fun tearDown() = resetIoDispatcher()
 
     // The manager's app scope is the test's background scope, so the test both drives and ends it.
     private fun TestScope.manager() = NovelSourceManager(

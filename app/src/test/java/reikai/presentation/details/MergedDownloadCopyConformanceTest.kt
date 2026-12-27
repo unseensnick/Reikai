@@ -143,6 +143,14 @@ class MergedDownloadCopyConformanceTest {
                 "Opening, translated"
         }
 
+    /** The menu clears the selection as it opens the dialog, before the copies are read. */
+    @ParameterizedTest
+    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `the copies of a selected row are every source's, though the selection is cleared first`(type: ContentType) =
+        runTest {
+            group(type) { it.copiesReadAfterClearing(Copy.M_SHARED) } shouldBe setOf(Copy.M_SHARED, Copy.A_SHARED)
+        }
+
     /** The copies the group holds, by role; each type maps them to its own ids. M holds the most, so it
      *  is the stitch's first-ranked source and its copy of the shared chapter is the one shown. */
     private enum class Copy { M_SHARED, M_ONLY, M_LAST, A_SHARED, A_ONLY }
@@ -160,6 +168,18 @@ class MergedDownloadCopyConformanceTest {
         private val rows = loaded.chapters.items.filterIsInstance<EntryChapterListItem.Chapter>()
 
         val shownIds: Set<Copy> get() = rows.mapTo(HashSet()) { roleOf.getValue(it.id) }
+
+        /** The copies of [copy]'s row, selected alone, read once the selection they were asked for is gone. */
+        suspend fun copiesReadAfterClearing(copy: Copy): Set<Copy> {
+            behavior.toggleChapterBlock(listOf(ids.getValue(copy)))
+            withTimeout(30_000) {
+                behavior.state.first { it is EntryDetailsScreenState.Loaded && it.selection.isNotEmpty() }
+            }
+            val read = behavior.copiesOfSelected(withDuplicates = false)
+            behavior.toggleChapterBlock(listOf(ids.getValue(copy)))
+            scheduler.advanceUntilIdle()
+            return read().mapTo(HashSet()) { roleOf.getValue(it.id) }
+        }
 
         fun offersDownload(copy: Copy): Boolean =
             loaded.rowOffersDownload(ids.getValue(copy), rows.first { it.id == ids.getValue(copy) }.downloadState)

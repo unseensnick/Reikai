@@ -7,7 +7,6 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.unmockkStatic
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -23,6 +22,7 @@ import org.junit.jupiter.api.Test
 import reikai.domain.entry.EntryId
 import reikai.domain.track.EntryTrackPort
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import reikai.util.testAppScope
 
 /** The tracker search one model serves for both content types (mihonapp/mihon#4071). */
@@ -32,7 +32,7 @@ class EntryTrackerSearchModelTest {
     @AfterEach
     fun tearDown() {
         Dispatchers.resetMain()
-        unmockkStatic(Dispatchers::class)
+        resetIoDispatcher()
     }
 
     @Test

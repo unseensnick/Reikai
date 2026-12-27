@@ -30,6 +30,7 @@ import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.local.LocalChapterMoveRepository
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.manga.MangaPreferences
+import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.interactor.RepairNovelDetails
@@ -161,6 +162,7 @@ interface ReikaiGraph {
     val appTaskProgress: AppTaskProgress
     val restoreReportStore: RestoreReportStore // the Data settings' last-report row
     val chapterCopyMarks: ChapterCopyMarkRepository
+    val reconcileMergedChapters: ReconcileMergedChapters
     val volumePicking: VolumePicking
     val finishedChapters: FinishedChapters // both details lists' translated marks
     val detailsPageTranslations: DetailsPageTranslations // both details pages' translated texts and names

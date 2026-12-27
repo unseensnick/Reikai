@@ -19,6 +19,8 @@ import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.download.ChapterSaved
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
+import reikai.domain.merge.NewChapterDownloads
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.interactor.FilterNovelChaptersForDownload
@@ -47,6 +49,7 @@ class NovelPageFetcher(
     private val saver: NovelChapterSaver,
     private val novelDownloadManager: () -> NovelDownloadManager,
     private val filterChaptersForDownload: FilterNovelChaptersForDownload,
+    private val newChapterDownloads: NewChapterDownloads,
     private val savedAsDownload: ChapterSaved,
 ) {
 
@@ -77,7 +80,8 @@ class NovelPageFetcher(
         val fetch = sourceManager.get(novel.source)?.pageFetch ?: return@attempt null
         val chapters = fetch.chapters(novel.url, url, html)
         if (chapters.isEmpty()) return@attempt 0
-        // A whole-novel sync, as a refresh is: a re-titled chapter's download follows it, and the next check is worked out again.
+        // As a refresh does, a re-titled chapter's download follows it and the next check is worked out again. Unlike
+        // one, it removes nothing: a site may spread its list over several pages, and this is one of them.
         val synced = syncChaptersWithNovelSource(
             chapters,
             novel,
@@ -86,6 +90,7 @@ class NovelPageFetcher(
             libraryPreferences,
             syncRules,
             novelDownloadManager = novelDownloadManager(),
+            keepUnlisted = true,
         )
         predictNovelFetchInterval(
             novel,
@@ -96,7 +101,8 @@ class NovelPageFetcher(
             novelRepo,
         )
         // As a refresh does, so the download-new-chapters setting covers chapters a page brought in too.
-        val toDownload = filterChaptersForDownload.await(novel, synced.newChapters)
+        val eligible = filterChaptersForDownload.await(novel, synced.newChapters)
+        val toDownload = newChapterDownloads.among(StoredType.NOVELS, eligible, { it.novelId }, { it.id })
         if (toDownload.isNotEmpty()) novelDownloadManager().downloadChapters(toDownload)
         chapters.size
     }

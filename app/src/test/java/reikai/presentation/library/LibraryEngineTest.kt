@@ -51,6 +51,7 @@ import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.Billing
 import reikai.translate.Payees
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import reikai.util.testAppScope
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.Preference
@@ -712,7 +713,7 @@ class LibraryEngineTest {
 
             (engine.dialog.value as LibraryDialog.Translate).counts shouldBe TranslateCounts(5, 5)
         } finally {
-            unmockkStatic(Dispatchers::class)
+            resetIoDispatcher()
         }
     }
 
@@ -732,7 +733,7 @@ class LibraryEngineTest {
 
             (engine.dialog.value as LibraryDialog.Translate).billing?.rereads shouldBe true
         } finally {
-            unmockkStatic(Dispatchers::class)
+            resetIoDispatcher()
         }
     }
 

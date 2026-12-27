@@ -61,7 +61,6 @@ import reikai.presentation.browse.AddOutcome
 import reikai.presentation.browse.MangaLibraryAdder
 import reikai.storage.FakeSafProvider
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.data.Database
@@ -120,8 +119,6 @@ class LocalMovesUnderLockTest {
         virtualDispatchers()
         appScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
         runTest { open() }
-        // Undoes what the coEverys in open did to Default, as restubDefaultDispatcher says
-        restubDefaultDispatcher()
     }
 
     private suspend fun open() {
@@ -290,7 +287,6 @@ class LocalMovesUnderLockTest {
     @After
     fun tearDown() {
         // Joined, not only cancelled: a repair still retrying would otherwise reach the next test's fakes.
-        restubDefaultDispatcher()
         runTest { appScope.coroutineContext.job.cancelAndJoin() }
         driver.close()
         resetVirtualDispatchers()

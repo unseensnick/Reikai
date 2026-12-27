@@ -27,7 +27,6 @@ import reikai.translate.engine.TagHandling
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
-import reikai.util.restubDefaultDispatcher
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.storage.service.StorageManager
 import java.io.File
@@ -125,7 +124,6 @@ internal class DetailsTranslationApp(
     val pages = DetailsPageTranslations(texts, names, planning, storage, engines, preferences)
 
     init {
-        restubDefaultDispatcher()
     }
 
     fun restarted(with: CountingEngine = engine) = DetailsTranslationApp(scope, root, with, cache, preferences)

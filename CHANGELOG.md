@@ -95,7 +95,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Details can jump to the top, the next unread chapter or the bottom of the chapter list (from Tsundoku).** Settings -> Appearance -> Chapter list scroll actions in menu moves them off the top bar.
 - **The Start/Resume button on details can sit on the left (from Komikku).** Drag it sideways, or pick a side in Settings -> Appearance -> Resume button position.
 - **Edit info tags can be dragged into a new order (from TachiyomiSY).** Hold a tag near the top or bottom edge to scroll the form.
-- **While Settings -> Advanced -> Show duplicate chapters the reader skips is on, a chapter the duplicate rule gets wrong can be marked Never skip, or grouped with its copies by hand.** Settings -> Advanced -> Export duplicate marks saves them as a file for a report.
+- **While Settings -> Advanced -> Show duplicate chapters the reader skips is on, a chapter the duplicate rule gets wrong can be kept separate, or marked the same chapter as others.** Settings -> Advanced -> Export duplicate marks saves them as a file for a report.
 - **Edit info on a merged series can collate every source's tags (from TachiyomiSY).**
 
 #### Changed
@@ -107,6 +107,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Use page for chapters, in a novel's WebView menu, no longer deletes the chapters the open page does not list, with their read marks.** It adds and updates chapters only; a refresh still removes what the source dropped.
 - **A new or removed custom cover is now saved even if you leave the series page straight away.**
 - **Notes no longer lose your latest text when Android closes the app in the background while the notes are open.**
 - **Details and the reader take their tint from a series' new cover once its cover changes.**
@@ -136,8 +137,14 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The warning beside a chapter whose number may be wrong is easier to tap without opening the chapter.**
 - **The More info link on a gallery's details page is now easier to tap, and TalkBack announces it as a button.**
 - **TalkBack now says which page a paged novel's page picker is showing.**
+- **A chapter whose number you corrected now stays read when its source moves it to a new address, in manga and novels.** It used to come back unread.
 
 ### Merged series
+
+#### Added
+
+- **Chapters a merged series matched wrongly can now be split or joined by hand: select them on the series' page and pick Show copies or Same chapter.** For manga and novels, with an Undo, and a refresh or a backup keeps it.
+- **A merged manga now warns when its main source numbers many chapters in two ways, which can mix up chapters.** Putting another source first in Manage sources fixes most of them.
 
 #### Changed
 
@@ -146,10 +153,19 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **A merged novel now lists each chapter once when one source shows only chapter numbers and another adds titles.** Existing merged series rebuild their chapter list once after the update.
+- **A merged novel no longer hides a chapter behind the same number of another volume, or loses side chapters named in Chinese, Korean, Japanese or Russian.**
+- **A merged manga now lists side stories and extras as their own chapters instead of hiding them behind the chapter with the same number.** Two sources that number the same side stories differently show them twice.
 - **A merged series now keeps its reading mode, chapter display and rotation whichever source you open it through, and on upgrade takes the settings of the source you read most recently.** Opening it from History, Updates or another source used to drop what you had set.
 - **Downloading a merged manga or novel from the library or the reader, before its combined chapter list is first built, no longer queues chapters from an uninstalled source.** An installed source's chapters still download.
 - **A merged novel whose sources spell chapter titles with and without accents now lists each chapter once.** Existing merged novels rebuild their chapter list once after the update.
-- **With Download new chapters on, pulling to refresh a merged series now queues one copy of each new chapter instead of one per source, as a library update does.**
+- **With Download new chapters on, a merged series no longer downloads a chapter again when another of its sources already has it on your device, and a refresh queues one copy of each new chapter.** For manga and novels alike.
+- **With Skip downloading duplicate read chapters on, a merged series no longer downloads new chapters you already read on another of its sources.** For manga and novels alike.
+- **With Skip downloading duplicate read chapters on, a new side story or extra now downloads even when you read the chapter with the same number.** For manga and novels alike.
+- **Leaving a merged series while it refreshes no longer loses the automatic downloads of the sources that had finished.**
+- **A source order you set in Manage sources now stays when you add a removed source back.**
+- **A chapter you hid in a merged series now stays hidden from the reader's next and previous when the copy it opens comes from another source.**
+- **History and Recents no longer skip a merged series' next chapter when only another of its sources has it.**
 - **Leaving a merged series' page right after changing its sources, their order or the scan group filter no longer leaves the change half done.** That covers an Undo in Manage sources too.
 - **Adding a series to a merged series now says it failed when the database write fails, instead of showing success.**
 - **A merged manga from adult content sources now lists every entry again once its extension is back, instead of keeping one until the next new chapter.**
@@ -157,6 +173,13 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Local series in a merge are now named by their titles instead of all reading Local source.** It shows on the source chips, in Manage sources and on each chapter, in the details screen and the reader.
 - **Cancelling a merged manga chapter's download from its details page now cancels every queued copy of it, as it does for novels.**
 - **A merged novel opened through a second source now shows a new sort or filter right away.**
+- **Correcting a novel chapter's number now also changes which chapter of a merged series it is matched with.** Where a source numbers chapters by their place in the list, one correction fixes the ones after it too.
+- **Hiding a chapter under All in a merged series now hides every source's copy, so it stays hidden when another source takes the lead.** Unhiding it there brings every copy back.
+- **Adding a tracker to a merged series now sends the chapter number the series shows, not the opened source's own.** For manga and novels alike.
+- **An update now announces a merged manga's new chapter when the only other copy is from a scan group you excluded.** Downloading from History or Updates no longer picks such a copy either.
+- **Migrating onto a series that is already merged now gives the whole merged series one set of chapter and reader settings.** They come from the entry you migrated.
+- **Restoring a backup that splits a merged series no longer leaves some of its sources without their tracker.**
+- **Migrating now carries read marks and bookmarks for chapters with decimal numbers, such as 10.1, that some sources store less precisely.**
 - **Manage sources now opens on the real primary source when you hide a scan group.**
 - **Dragging a source in Manage sources and back to where it was no longer saves a manual order.**
 

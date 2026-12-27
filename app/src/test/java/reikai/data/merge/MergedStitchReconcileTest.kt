@@ -20,8 +20,13 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
+import reikai.domain.chapter.ChapterCopyMark
+import reikai.domain.chapter.CopyMark
+import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaGroupStitcher
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.merge.MergedChapterUnitRepository.GroupStitch
@@ -57,6 +62,8 @@ class MergedStitchReconcileTest {
     private lateinit var driver: JdbcSqliteDriver
     private lateinit var groups: MergeGroupRepositoryImpl
     private lateinit var units: MergedChapterUnitRepositoryImpl
+    private lateinit var corrections: ChapterNumberOverrideRepositoryImpl
+    private val marks = InMemoryChapterCopyMarks()
 
     @BeforeEach
     fun setUp() {
@@ -67,6 +74,7 @@ class MergedStitchReconcileTest {
             val database = DatabaseBindings.providesDatabase(driver)
             groups = MergeGroupRepositoryImpl(database)
             units = MergedChapterUnitRepositoryImpl(database)
+            corrections = ChapterNumberOverrideRepositoryImpl(database)
         }
     }
 
@@ -115,6 +123,41 @@ class MergedStitchReconcileTest {
         fixture.reconcile(preferredSources = listOf(SECOND_SOURCE)).await()
 
         fixture.ownerOfFirstChapter(group) shouldBe SECOND
+    }
+
+    /** The marks are no chapter row, so nothing but the ranking stamp can carry the change. */
+    @ParameterizedTest
+    @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `keeping a copy separate restitches the group`(type: ContentType) = runTest {
+        val fixture = fixture(type)
+        val group = fixture.twoSourceGroup()
+        val reconcile = fixture.reconcile()
+        val before = reconcile.currentStitch(type, group).maxOf { it.unit }
+
+        val owner = fixture.membersOf(group).last()
+        val url = "/$owner/${fixture.chapterIdsOf(owner).first()}"
+        val stored = if (type == ContentType.NOVELS) StoredType.NOVELS else StoredType.MANGA
+        marks.set(stored, listOf(ChapterCopyMark(owner, url, CopyMark.KeepSeparate)))
+        val after = reconcile.currentStitch(type, group).maxOf { it.unit }
+
+        after shouldBe before + 1
+    }
+
+    /** The number stays what the source gave, so no chapter row carries the change. Manga pairs on that number. */
+    @Test
+    fun `correcting a novel chapter to the number it is stored under restitches the group`() = runTest {
+        val fixture = NovelFixture()
+        val group = fixture.group(listOf("Chapter 1" to 1.0, "Chapter 2" to 2.0), listOf("Chapter 7" to 2.0))
+        val reconcile = fixture.reconcile()
+        val _ = reconcile.currentStitch(ContentType.NOVELS, group)
+        val partner = fixture.chapterIdsOf(fixture.membersOf(group).first()).last()
+        val owner = fixture.membersOf(group).last()
+        val corrected = fixture.chapterIdsOf(owner).single()
+
+        corrections.set(StoredType.NOVELS, owner, "/$owner/$corrected", 2.0)
+        val _ = reconcile.currentStitch(ContentType.NOVELS, group)
+
+        unitOf(ContentType.NOVELS, group, corrected) shouldBe unitOf(ContentType.NOVELS, group, partner)
     }
 
     @ParameterizedTest
@@ -536,6 +579,7 @@ class MergedStitchReconcileTest {
                 MangaMergeManager(groups, prefs, onMerged = {}) {},
                 sourceManager,
                 prefs,
+                marks,
             )
         }
 
@@ -624,6 +668,8 @@ class MergedStitchReconcileTest {
                 chapterRepository,
                 NovelMergeManager(groups, prefs, onMerged = {}) {},
                 prefs,
+                corrections,
+                marks,
             )
         }
 

@@ -253,6 +253,24 @@ class EntryMergeManagerTest {
         merged shouldContainExactly listOf(listOf(1L, 2L, 3L))
     }
 
+    @ParameterizedTest(name = "{0}, merging {1}")
+    @MethodSource("alignCases")
+    fun `a migrated entry's group takes the settings its old series showed, while merging is on`(
+        type: ContentType,
+        mergingEnabled: Boolean,
+        shownFrom: Long,
+        handed: List<List<Long>>,
+    ) = runTest {
+        val repo = mockk<MergeGroupRepository> {
+            coEvery { getGroupId(type, 3L) } returns 7L
+            coEvery { getFavoriteMembers(type, 7L) } returns listOf(1L, 3L, 4L)
+        }
+
+        manager(type, repo, mergingEnabled).alignGroup(3L, ownerId = shownFrom)
+
+        merged shouldBe handed
+    }
+
     @ParameterizedTest
     @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
     fun `unmerge hands the whole group to the dissolve hook before dissolving`(type: ContentType) = runTest {
@@ -379,6 +397,16 @@ class EntryMergeManagerTest {
         }
 
     companion object {
+        @JvmStatic
+        fun alignCases() = listOf(ContentType.MANGA, ContentType.NOVELS).flatMap {
+            listOf(
+                Arguments.of(it, true, 4L, listOf(listOf(4L, 1L, 3L))),
+                // The old series' owner is the entry that was replaced, or in a group of its own
+                Arguments.of(it, true, 9L, listOf(listOf(3L, 1L, 4L))),
+                Arguments.of(it, false, 4L, emptyList<List<Long>>()),
+            )
+        }
+
         @JvmStatic
         fun dissolvePaths() = listOf(ContentType.MANGA, ContentType.NOVELS).flatMap { type ->
             DissolvePath.entries.map { Arguments.of(type, it) }
