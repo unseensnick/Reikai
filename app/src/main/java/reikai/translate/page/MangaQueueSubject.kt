@@ -149,7 +149,7 @@ class MangaQueueSubject(
         val ran = deviceRuns.run(plan, chapter, manga, caller) ?: return ChapterOutcome.Gone
         if (ran.pages == 0) return ChapterOutcome.Failed(ErrorCode.NO_PAGES)
         // A page the engine left unanswered is not kept, so the chapter is not whole
-        return chapterOutcome(ran.results, ran.pages, caller.wanted(), charges = plan.payees != null)
+        return chapterOutcome(ran.results, ran.pages, caller.wanted())
     }
 }
 

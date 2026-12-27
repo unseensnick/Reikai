@@ -157,6 +157,9 @@ class TranslationRunTest {
         private val applying: suspend (String, SpendGate) -> Unit = { _, _ -> },
         // A part's lines, where another part holds one of them too
         private val lines: Map<String, List<String>> = emptyMap(),
+        // What reads its parts and what shortens its lines, as a manga page's are
+        reader: TranslationEngine? = null,
+        shortens: TranslationEngine? = null,
     ) : TranslationSubject<String, String> {
         val order = ids
         val reads = mutableListOf<List<String>>()
@@ -177,6 +180,8 @@ class TranslationRunTest {
             inReadingLanguage,
             namesApart,
             key = "plan${chapter.chapterId}",
+            reader = reader,
+            shortens = shortens,
         )
         override fun partId(part: String) = part
         override fun follows(before: String, part: String) =
@@ -1081,7 +1086,26 @@ class TranslationRunTest {
         val result = runs().run(subject, tapped())
 
         engine.requests.map { it.first() } shouldBe listOf("a-1", "line a", "b-1")
-        result.parts.getValue("c") shouldBe PartResult.Failed(ErrorCode.CUT_OFF)
+        result.parts.getValue("c") shouldBe PartResult.Failed(ErrorCode.CUT_OFF, paidCutOff = true)
+    }
+
+    // The engine beside it charging says nothing of what a Retry of the part cut off costs
+    @ParameterizedTest(name = "cut off as a line was shortened {0}, reader charges {1}: paid {2}")
+    @CsvSource("true, true, false", "true, false, true", "false, true, true", "false, false, false")
+    fun `a part cut off is paid for where the engine that cut it off charges`(
+        ofText: Boolean,
+        readerCharges: Boolean,
+        paid: Boolean,
+    ) = runTest {
+        val subject = Subject(
+            listOf("a"),
+            applyFailures = mapOf("a" to ErrorCode.CUT_OFF),
+            ofText = ofText,
+            reader = Engine().apply { chargesPerUse = readerCharges },
+            shortens = Engine().apply { chargesPerUse = !readerCharges },
+        )
+
+        runs().run(subject, tapped()).parts.getValue("a").paidCutOff shouldBe paid
     }
 
     // Stopped for its text by another chapter under the same tap, as an export's, the engine still reads images

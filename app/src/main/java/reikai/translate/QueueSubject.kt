@@ -149,18 +149,16 @@ sealed interface ChapterOutcome {
 
 /**
  * How a queued chapter's run ends, one rule for both types: [parts] as the run left them, of the chapter's [expected],
- * with whether its caller still [wanted] it at the end and any engine of its plan [charges].
+ * with whether its caller still [wanted] it at the end.
  */
 fun chapterOutcome(
     parts: Collection<PartResult>,
     expected: Int,
     wanted: Boolean,
-    charges: Boolean = false,
 ): ChapterOutcome {
     // Whole is done whether or not the caller still wants it: a key typed after the last part must not hold a
     // finished chapter as charging
-    val result =
-        chapterResultOf(parts, expected, charges) as? ChapterTranslationResult.Original ?: return ChapterOutcome.Done
+    val result = chapterResultOf(parts, expected) as? ChapterTranslationResult.Original ?: return ChapterOutcome.Done
     return when {
         result.reason == Reason.SETTINGS_CHANGED -> ChapterOutcome.SettingsChanged
         // Not asked means an engine no tap agreed to started charging: planned again, which holds it until a tap

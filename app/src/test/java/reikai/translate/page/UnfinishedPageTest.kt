@@ -178,6 +178,7 @@ class UnfinishedPageTest {
 
     private val engine = Engine()
     private var textEngine = engine
+    private var reader = engine
     private val glossary = FakeGlossaryRepository()
     private val chapter = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
     private val cache = MemoryTranslationCache()
@@ -339,7 +340,7 @@ class UnfinishedPageTest {
         "",
         "decision",
         ChapterJobSpec(chapter, emptyList(), textEngine, picked.lowercase(), "ja", "en").stamped(storage.planStamp()),
-        reader = engine,
+        reader = reader,
         readKey = picked.lowercase() + names,
         checks = true,
         learnNames = true,
@@ -570,9 +571,9 @@ class UnfinishedPageTest {
         pageAnswer = "!CUT_OFF"
         val tap = Tap()
 
-        run(tap = tap) shouldBe PartResult.Failed(ErrorCode.CUT_OFF)
+        run(tap = tap) shouldBe PartResult.Failed(ErrorCode.CUT_OFF, paidCutOff = true)
         asked shouldBe listOf("page")
-        run(tap = tap) shouldBe PartResult.Failed(ErrorCode.CUT_OFF)
+        run(tap = tap) shouldBe PartResult.Failed(ErrorCode.CUT_OFF, paidCutOff = true)
         asked shouldBe emptyList()
     }
 
@@ -1553,7 +1554,7 @@ class UnfinishedPageTest {
                             MangaPart(it, "page", "k$it", "r$it", WIDTH, HEIGHT) { imageOf(it + nth * pages) }
                         }
                     val run = translator.subject(plan, parts.asFlow(), pages, SourceHold {}, { _, _ -> }, {})
-                    chapterOutcome(runs.run(run, caller).parts.values, pages, caller.wanted(), charges)
+                    chapterOutcome(runs.run(run, caller).parts.values, pages, caller.wanted())
                 }
             }
         }
@@ -1627,6 +1628,20 @@ class UnfinishedPageTest {
 
         queue.failed.value.map { it.state } shouldBe listOf(QueueState.Failed.of(ErrorCode.CUT_OFF))
         asked.count { it == "page" } shouldBe 2
+    }
+
+    // Its Retry asks the free reader again for nothing, so the fault is why, though the text engine charges
+    @Test
+    fun `a page a free reader cut off beside one the network failed fails its chapter for the network`() = runTest {
+        online = true
+        reader = Engine(isFree = true)
+        pageAnswers += listOf("!CUT_OFF", "!CUT_OFF", "!NETWORK_ERROR")
+        val queue = queueOf(2)
+        val _ = queue.enqueue(chapter.series, listOf(chapter.chapterId to 1L), tap = true, agreed = payees)
+
+        queue.run()
+
+        queue.failed.value.map { it.state } shouldBe listOf(QueueState.Failed.of(ErrorCode.NETWORK_ERROR))
     }
 
     @Test

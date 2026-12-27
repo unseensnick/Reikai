@@ -180,6 +180,7 @@ internal class MangaSubject(
         key = run.runKey,
         engine = run.engine,
         reader = run.reader,
+        shortens = run.shortens,
     )
 
     // Pages held through the models at once: as many as the heap holds, a tall strip often alone

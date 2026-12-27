@@ -1929,6 +1929,25 @@ class ChapterTranslatorTest {
         result.shouldBeInstanceOf<Original>().error shouldBe named
     }
 
+    // As a part's result, which its chapter's outcome ranks by
+    @ParameterizedTest(name = "main charges {0}, backup {1}: paid {2}")
+    @CsvSource("true, false, true", "false, true, true", "false, false, false")
+    fun `an answer cut off is paid for where the engine it names charges`(
+        mainCharges: Boolean,
+        backupCharges: Boolean,
+        paid: Boolean,
+    ) = runTest {
+        listOf(engine to mainCharges, backupEngine to backupCharges).forEach { (cutOff, charges) ->
+            cutOff.chargesPerUse = charges
+            cutOff.fail = true
+            cutOff.failure = TranslationResult.ErrorCode.CUT_OFF
+        }
+
+        val tapped = agreed(if (backupCharges) backupEngine else engine)
+
+        translator().translate(withBackup(), tapped).toPart().paidCutOff shouldBe paid
+    }
+
     companion object {
         @JvmStatic
         fun consents() = listOf(Consent.FREE, Consent.KeptOnly)
