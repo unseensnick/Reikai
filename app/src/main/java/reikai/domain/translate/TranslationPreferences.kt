@@ -11,7 +11,6 @@ import reikai.translate.mlkit.MlKitBuild
 import reikai.translate.page.RegionKind
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
-import java.util.Locale
 
 /**
  * Translation's settings, manga and novels alike, ported from Tsundoku's `TranslationPreferences` (tsundoku d73638cd0, Apache-2.0).
@@ -20,7 +19,10 @@ import java.util.Locale
  */
 @Inject
 @SingleIn(AppScope::class)
-class TranslationPreferences(private val preferenceStore: PreferenceStore) {
+class TranslationPreferences(
+    private val preferenceStore: PreferenceStore,
+    private val appLanguage: AppLanguage,
+) {
 
     /**
      * Translation as a whole, off by default: while off every translation surface is hidden and nothing is translated,
@@ -96,11 +98,11 @@ class TranslationPreferences(private val preferenceStore: PreferenceStore) {
     /** The engine that takes over a chapter the picked one fails; none by default. */
     fun backupEngineId() = preferenceStore.getLong("translation_backup_engine_id", NO_ENGINE)
 
-    /** Blank means the device's language. */
+    /** Blank means the app's language, which is the device's unless the user picked one for the app. */
     fun targetLanguage() = preferenceStore.getString("translation_target_language", "")
 
-    /** The language translated into, the device's where none is set. */
-    fun targetOrDevice(): String = targetLanguage().get().ifBlank { Locale.getDefault().language }
+    /** The language translated into, the app's where none is set, whether or not a screen was ever opened. */
+    fun targetOrDevice(): String = targetLanguage().get().ifBlank { appLanguage.code() }
 
     /** Translate titles in browse, for display only. */
     fun translateTitles() = preferenceStore.getBoolean("translation_titles", false)

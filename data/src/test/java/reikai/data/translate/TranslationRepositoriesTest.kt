@@ -152,13 +152,39 @@ class TranslationRepositoriesTest {
         runTest {
             val glossary = GlossaryRepositoryImpl(database)
             val learned = listOf(learned("Leon", "en"), learned("León", "es"))
+            addSecondNovel()
             StoredType.entries.forEach { glossary.learn(it, 1, learned) }
+            glossary.learn(StoredType.NOVELS, 2, learned)
 
             write.write(glossary, write.term)
 
             glossary.terms(StoredType.NOVELS, 1) shouldBe listOf(write.term)
             glossary.terms(StoredType.MANGA, 1) shouldBe learned
+            glossary.terms(StoredType.NOVELS, 2) shouldBe learned
         }
+
+    @Test
+    fun `a name of the user's keeps only its own series from learning that name`() = runTest {
+        val glossary = GlossaryRepositoryImpl(database)
+        addSecondNovel()
+        glossary.put(StoredType.NOVELS, 1, USERS)
+        val name = learned("Leon", "en")
+
+        glossary.learn(StoredType.NOVELS, 2, listOf(name))
+        glossary.learn(StoredType.MANGA, 1, listOf(name))
+
+        glossary.terms(StoredType.NOVELS, 2) shouldBe listOf(name)
+        glossary.terms(StoredType.MANGA, 1) shouldBe listOf(name)
+    }
+
+    private suspend fun addSecondNovel() {
+        val _ = driver.execute(
+            null,
+            "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags, favorite_at) " +
+                "VALUES (2, 'src', '/second', 'Second', 0, 0, 0, 0)",
+            0,
+        ).await()
+    }
 
     /** A learned spelling of 레온 written over what is held, and what that leaves. */
     enum class LearnedWrite(
