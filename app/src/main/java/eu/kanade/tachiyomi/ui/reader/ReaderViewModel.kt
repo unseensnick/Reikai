@@ -262,6 +262,23 @@ class ReaderViewModel(
     private val askedChapters =
         AskedChapters(StoredType.MANGA, translationQueue.asked, mangaPageTranslator::payees, translationTaps)
 
+    // Don't start paid work while the activity is still requesting a device.
+    @Volatile
+    private var gpuActive: Boolean? = null
+
+    internal fun rendererInstalled(gpu: Boolean) {
+        val previous = gpuActive
+        if (previous == gpu) return
+        gpuActive = gpu
+        if (previous != null) pageTranslation.reset()
+        followPages(state.value)
+    }
+
+    internal fun onGpuFallback() {
+        state.value.viewerChapters?.currChapter?.let { it.requestedPage = it.pageOnScreen() }
+        rendererInstalled(false)
+    }
+
     val pageTranslation = MangaReaderPages(
         viewModelScope,
         appScope,
@@ -271,7 +288,7 @@ class ReaderViewModel(
         askedChapters,
         chapterTranslation::isSettled,
         devicePages,
-        { basePreferences.highQualityRenderer.get() },
+        { gpuActive == true },
     )
 
     init {
@@ -383,6 +400,7 @@ class ReaderViewModel(
 
     // Followed while translation is off too, so the switch coming on replans them; an Off plan builds no engine
     private fun followPages(now: State) {
+        if (gpuActive == null) return
         val manga = now.manga ?: return
         val chapters = now.viewerChapters ?: return
         val on = listOfNotNull(chapters.currChapter, chapters.nextChapter, chapters.prevChapter)
@@ -1042,7 +1060,7 @@ class ReaderViewModel(
         val loader = loader ?: return chapterSwitches.finish(pageSwitch)
 
         viewModelScope.launchIO {
-            logcat { "Loading ${chapter.chapter.url}" }
+            logcat { "Loading ${chapter.chapter.id}" }
 
             updateHistory()
             restartReadTimer()
@@ -1066,7 +1084,7 @@ class ReaderViewModel(
     private suspend fun loadAdjacent(chapter: ReaderChapter): Boolean { // RK: whether it landed
         val loader = loader ?: return false // RK
 
-        logcat { "Loading adjacent ${chapter.chapter.url}" }
+        logcat { "Loading adjacent ${chapter.chapter.id}" }
 
         // RK -->
         // A pick or a step outranks any switch a page asked for before it, see ChapterSwitches. The read
@@ -1222,7 +1240,7 @@ class ReaderViewModel(
         // RK <--
         val loader = loader ?: return
         try {
-            logcat { "Preloading ${chapter.chapter.url}" }
+            logcat { "Preloading ${chapter.chapter.id}" }
             loader.loadChapter(chapter)
         } catch (e: Throwable) {
             if (e is CancellationException) {
@@ -1276,7 +1294,7 @@ class ReaderViewModel(
 
         // RK: compared with a switch still loading too, not only the active chapter, see ChapterSwitches.
         chapterSwitches.requestFromPage(selectedChapter.chapter.id, getCurrentChapter()?.chapter?.id)?.let {
-            logcat { "Setting ${selectedChapter.chapter.url} as active" }
+            logcat { "Setting ${selectedChapter.chapter.id} as active" }
             loadNewChapter(selectedChapter, it)
         }
 

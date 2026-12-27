@@ -278,6 +278,11 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Keep reading when the high quality renderer is unavailable.** Manga pages, covers and novel pictures switch to the classic viewer without changing your saved choice.
+- **Grayscale, invert and contrast now work in Webtoon and Continuous vertical with the high quality renderer.**
+- **Reordering filters keeps newly imported shaders and your latest settings.** Invalid numbers in restored settings fall back to their defaults.
+- **Selecting a broken image while it loads shows an error instead of crashing the reader.**
+- **Image loading and preview logs leave out page addresses and chapter names.**
 - **Rotating or closing a picture in the high quality viewer frees the previous picture's graphics memory.**
 - **Giving up on a manga chapter whose reload failed now closes the reader instead of leaving an empty page, and Retry reloads it.**
 - **The reader no longer returns extra bytes when reading part of an archived page or book (from Mihon).** Upstream: mihon fb472282a.

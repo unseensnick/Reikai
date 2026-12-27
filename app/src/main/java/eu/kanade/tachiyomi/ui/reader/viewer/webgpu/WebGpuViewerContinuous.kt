@@ -1,14 +1,10 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.webgpu
 
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import ca.mpreg.webgpuviewer.viewer.ImagePage
-import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuous
 import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
-import eu.kanade.tachiyomi.ui.reader.viewer.mouseWheelInput
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -17,7 +13,7 @@ import reikai.presentation.reader.MenuHideOnScroll
 import reikai.presentation.reader.holdsStripAutoScroll
 import kotlin.math.max
 
-class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = false) :
+class WebGpuViewerContinuous(activity: ReaderActivity, override val useGap: Boolean = false) : // RK
     WebGpuViewer(activity, isReversed = false, isVertical = true, viewerState = ImageViewerContinuousState()) {
 
     override val isContinuous: Boolean get() = true
@@ -30,11 +26,6 @@ class WebGpuViewerContinuous(activity: ReaderActivity, val useGap: Boolean = fal
     override val cacheSize get() = 2 + 2 * max(4, state.pagesAbove + state.pagesBelow)
 
     private val state get() = viewerState as ImageViewerContinuousState
-
-    @Composable
-    override fun Content(modifier: Modifier) {
-        ImageViewerContinuous(modifier = modifier.mouseWheelInput(this), state = state)
-    }
 
     // A step of the library's own pinch, which is private: it offsets x like the paged viewer does, but scrolls y
     // from the top of the screen

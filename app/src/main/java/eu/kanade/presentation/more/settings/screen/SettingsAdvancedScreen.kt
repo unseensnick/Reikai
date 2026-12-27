@@ -480,7 +480,7 @@ data object SettingsAdvancedScreen : SearchableSettings {
                 Preference.PreferenceItem.SwitchPreference(
                     preference = basePreferences.highQualityRenderer,
                     title = stringResource(MR.strings.pref_high_quality_renderer),
-                    visible = showsContent(ContentType.MANGA), // RK
+                    subtitle = stringResource(MR.strings.webgpu_viewer), // RK: shared with novel pictures
                 ),
                 // RK -->
                 Preference.PreferenceItem.SwitchPreference(

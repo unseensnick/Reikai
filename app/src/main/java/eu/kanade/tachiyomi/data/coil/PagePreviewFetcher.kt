@@ -190,7 +190,9 @@ class PagePreviewFetcher(
                 null
             }
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e) { "Failed to write snapshot data to page preview cache $diskCacheKey" }
+            logcat(LogPriority.ERROR) {
+                "Failed to write snapshot data to page preview cache (${e.javaClass.simpleName})"
+            }
             null
         }
     }
@@ -207,7 +209,9 @@ class PagePreviewFetcher(
                 null
             }
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e) { "Failed to write response data to page preview cache $diskCacheKey" }
+            logcat(LogPriority.ERROR) {
+                "Failed to write response data to page preview cache (${e.javaClass.simpleName})"
+            }
             null
         }
     }

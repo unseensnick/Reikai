@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import ca.mpreg.webgpuviewer.renderer.ImageFilterWgsl
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuShader
+import eu.kanade.tachiyomi.ui.reader.viewer.webgpu.WebGpuShaders
 import io.kotest.matchers.shouldBe
 import org.junit.Rule
 import org.junit.Test
@@ -29,6 +30,28 @@ class ShaderParamsTest {
     private val pref = ReaderPreferences(InMemoryPreferenceStore()).imageFilters
     private val shader = WebGpuShader(file = "f.wgsl", name = "Filter")
     private val params = ImageFilterWgsl(SOURCE, "Filter").params
+
+    @Test
+    fun `reordering an old list preserves new settings and imports without reviving deleted files`() {
+        val updated = shader.copy(values = mapOf("weight" to 1f))
+        val other = shader.copy(file = "other.wgsl")
+        val imported = shader.copy(file = "new.wgsl")
+        pref.set(listOf(updated, other, imported))
+        WebGpuShaders.reorder(pref, listOf(other, shader, shader.copy(file = "removed.wgsl")))
+        pref.get() shouldBe listOf(other, updated, imported)
+    }
+
+    @Test
+    fun `restored nonfinite overrides leave the default and valid options usable`() {
+        val file = "12345678-abcd-1234-abcd-123456789abc.wgsl"
+        val restored = WebGpuShaders.deserialize(
+            "$file\tFilter\tedge=NaN;flip=1;other=-Infinity;large=1e100",
+        ).single()
+        restored.values shouldBe mapOf("flip" to 1f)
+        pref.set(listOf(restored))
+        compose.setContent { ComposeTestHost { ShaderParams(pref, restored, params) } }
+        compose.onNodeWithText("soft").assertIsDisplayed()
+    }
 
     private fun show() {
         pref.set(listOf(shader))

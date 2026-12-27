@@ -10,10 +10,14 @@ import android.util.Base64
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inspector.WindowInspector
 import androidx.activity.compose.setContent
 import androidx.compose.material3.SnackbarHostState
+import androidx.core.view.allViews
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import ca.mpreg.webgpuviewer.renderer.WebGpuRenderer
+import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import mihon.app.di.appGraph
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -61,6 +65,14 @@ class PictureViewerDialogTest(private val highQuality: Boolean) {
         }
         awaitWhile { colourAcross(0.5f) == null }
         assertEquals("[$name] picture ready before input", Color.RED to Color.BLUE, colourAcross(0.5f))
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            scenario.onActivity {
+                val classic = WindowInspector.getGlobalWindowViews().any { root ->
+                    root.allViews.any { it is ReaderPageImageView }
+                }
+                assertEquals("[$name] expected renderer", !highQuality || !WebGpuRenderer.isAvailable, classic)
+            }
+        }
     }
 
     @After
@@ -100,10 +112,10 @@ class PictureViewerDialogTest(private val highQuality: Boolean) {
     @Test
     fun twoQuickRotatesLeaveThePictureUpright() {
         val rotate = rotateButton()
-        rotate.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        assertTrue("[$name] Rotate did not click", rotate.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         // A frame apart, so each turn reaches its own load, and well inside the time a load takes.
         Thread.sleep(40)
-        rotate.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        assertTrue("[$name] Rotate did not click", rotate.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         Thread.sleep(2_000)
 
         assertEquals("[$name] left then right of the middle row", Color.RED to Color.BLUE, colourAcross(0.5f))

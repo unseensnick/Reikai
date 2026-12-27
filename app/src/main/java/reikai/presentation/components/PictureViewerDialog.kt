@@ -57,6 +57,7 @@ import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.tachiyomi.data.coil.ImageDecoder
 import eu.kanade.tachiyomi.data.coil.newDecoder
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import mihon.app.di.appGraph
@@ -65,6 +66,7 @@ import mihon.icons.materialsymbols.rounded.Close
 import mihon.icons.materialsymbols.rounded.MobileRotate
 import mihon.icons.materialsymbols.rounded.Save
 import mihon.icons.materialsymbols.rounded.Share
+import reikai.presentation.reader.GpuAvailability
 import reikai.presentation.reader.WidePageShape
 import reikai.presentation.reader.reshapePixels
 import reikai.presentation.reader.rotationDegrees
@@ -89,9 +91,13 @@ fun PictureViewerDialog(
     canRotate: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    // Reading the graph in the composable body mirrors upstream's MangaCoverDialog, so this stays
-    // diffable on a sync.
-    val useNewRenderer = LocalContext.current.appGraph.basePreferences.highQualityRenderer.get()
+    val context = LocalContext.current
+    val preference = remember(context) { context.appGraph.basePreferences.highQualityRenderer }
+    var useNewRenderer by remember(picture) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(picture) {
+        useNewRenderer = preference.get() && GpuAvailability.ready()
+        if (useNewRenderer == true) GpuAvailability.lost.collect { if (it) useNewRenderer = false }
+    }
     val view = LocalView.current
     var turned by remember(picture) { mutableStateOf(false) }
 
@@ -146,7 +152,8 @@ fun PictureViewerDialog(
                 }
             },
         ) { contentPadding ->
-            if (useNewRenderer) {
+            if (useNewRenderer == null) return@Scaffold
+            if (useNewRenderer == true) {
                 // The viewer is laid out inside the bars rather than over them, and the page
                 // is fitted to that box whenever it changes, so a fold or a rotation re-fits instead
                 // of keeping a scale measured for the old window. The library has no fit of its own,
@@ -157,7 +164,13 @@ fun PictureViewerDialog(
                 var boxSize by remember { mutableStateOf(IntSize.Zero) }
 
                 DisposableEffect(state) {
-                    onDispose { state.replacePicture(null) }
+                    state.onRenderUnavailable = { reason ->
+                        if (GpuAvailability.shouldFallBack(reason)) useNewRenderer = false
+                    }
+                    onDispose {
+                        state.onRenderUnavailable = null
+                        state.replacePicture(null)
+                    }
                 }
 
                 // The viewer draws on its own surface, which a layout rotation cannot turn, so the pixels turn.
@@ -183,6 +196,11 @@ fun PictureViewerDialog(
                         state.replacePicture(fresh)
                         pending = null
                         state.invalidate()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: IllegalStateException) {
+                        if (GpuAvailability.ready()) throw e
+                        useNewRenderer = false
                     } finally {
                         pending?.cleanup()
                     }
@@ -222,6 +240,10 @@ fun PictureViewerDialog(
                             clipToPadding = false
                             clipChildren = false
                         }
+                    },
+                    onRelease = { view ->
+                        load[0]?.dispose()
+                        view.recycle()
                     },
                     update = { view ->
                         val turn = turned

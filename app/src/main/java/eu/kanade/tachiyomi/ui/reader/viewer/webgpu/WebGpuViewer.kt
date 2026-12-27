@@ -4,8 +4,6 @@ import android.content.Context
 import android.graphics.Rect
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import ca.mpreg.imagedecoder.ImageDecoder
@@ -30,7 +28,6 @@ import ca.mpreg.webgpuviewer.transition.TransitionStackRight
 import ca.mpreg.webgpuviewer.transition.TransitionStackUp
 import ca.mpreg.webgpuviewer.viewer.AnimationFrame
 import ca.mpreg.webgpuviewer.viewer.ImagePage
-import ca.mpreg.webgpuviewer.viewer.ImageViewer
 import ca.mpreg.webgpuviewer.viewer.ImageViewerContinuousState
 import ca.mpreg.webgpuviewer.viewer.ImageViewerState
 import eu.kanade.tachiyomi.source.model.Page
@@ -68,16 +65,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.app.di.appGraph
-import reikai.presentation.reader.LocalPageColorAdjust
+import reikai.presentation.reader.GpuAvailability
 import reikai.presentation.reader.PageId
 import reikai.presentation.reader.ReaderRanges
 import reikai.presentation.reader.TapRetries
+import reikai.presentation.reader.WebGpuReaderSurface
+import reikai.presentation.reader.WebGpuSplitPages
 import reikai.presentation.reader.WidePageShape
 import reikai.presentation.reader.cancelPageJobs
 import reikai.presentation.reader.chapterToRetry
+import reikai.presentation.reader.decodeAnimationFrame
 import reikai.presentation.reader.fitHomeScale
 import reikai.presentation.reader.holdsForRetry
 import reikai.presentation.reader.isCachedPageCurrent
@@ -119,6 +118,7 @@ open class WebGpuViewer(
 ) : Viewer {
 
     open val isContinuous: Boolean = false
+    open val useGap: Boolean get() = false // RK
 
     /** Resolved once: render() asks per frame, and createReaderThemeContext builds a Resources. */
     @Volatile
@@ -224,7 +224,7 @@ open class WebGpuViewer(
 
     // RK --> Split wide pages in a paged viewer: a wide page's second half is an InsertPage, as in the classic
     // pager, keyed apart from its first and reached only from it. Under [lock].
-    private val secondHalves = HashMap<PageKey.Reader, InsertPage>()
+    private val secondHalves = WebGpuSplitPages()
 
     private fun readerKey(page: ReaderPage) = PageKey.Reader(page.chapter.chapter.id, page.index, page is InsertPage)
 
@@ -246,7 +246,7 @@ open class WebGpuViewer(
         if (page is InsertPage || isDualPageMode()) {
             null
         } else {
-            synchronized(lock) { secondHalves[readerKey(page)]?.takeIf { it.parent === page } }
+            synchronized(lock) { secondHalves[page] }
         }
 
     /** The page reading backward lands on: a split page's second half. */
@@ -342,6 +342,13 @@ open class WebGpuViewer(
     // RK <--
 
     init {
+        // RK --> the render dispatcher can report a loss after the activity has switched viewers
+        viewerState.onRenderUnavailable = { reason ->
+            if (GpuAvailability.shouldFallBack(reason)) {
+                activity.runOnUiThread { if (!destroyed) activity.onGpuUnavailable() }
+            }
+        }
+        // RK <--
         scope.launch(decodeDispatcher) {
             try {
                 while (!destroyed) {
@@ -367,7 +374,8 @@ open class WebGpuViewer(
                         throw e
                     } catch (e: Throwable) {
                         if (e !is Exception && e !is OutOfMemoryError) throw e
-                        logcat(LogPriority.ERROR, e) { "decodeReaderPage: ${e.message}" }
+                        // RK: exception messages and causes may contain signed page URLs
+                        logcat(LogPriority.ERROR) { "decodeReaderPage: ${e.javaClass.simpleName}" }
                         synchronized(lock) {
                             if (pageInCache(page) && !page.isDecoded && !page.imagePage.destroyed) {
                                 val oldImagePage = page.imagePage
@@ -387,7 +395,7 @@ open class WebGpuViewer(
             } catch (_: CancellationException) {
                 // Scope cancelled with the viewer.
             } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e) { "Decode worker died" }
+                logcat(LogPriority.ERROR) { "Decode worker died: ${e.javaClass.simpleName}" } // RK
             }
         }
     }
@@ -1208,10 +1216,8 @@ open class WebGpuViewer(
                 // RK: the floor Min width starts at
                 minScale = if (longStrip.zoomOutDisabled) 0f else ReaderPreferences.CONTINUOUS_MIN_WIDTH_MIN / 100f
 
-                (this@WebGpuViewer as? WebGpuViewerContinuous)?.let {
-                    if (this@WebGpuViewer.useGap) {
-                        pageGap = webgpuLongStrip.page.continuousGap / 100f
-                    }
+                if (this@WebGpuViewer.useGap) { // RK
+                    pageGap = webgpuLongStrip.page.continuousGap / 100f
                 }
             }
         }
@@ -1275,7 +1281,7 @@ open class WebGpuViewer(
                         try {
                             WebGpuShaders.loadSampler(activity, it)
                         } catch (e: Exception) {
-                            logcat(LogPriority.ERROR, e) { "sampler ${it.name}" }
+                            logcat(LogPriority.ERROR) { "Sampler failed: ${e.javaClass.simpleName}" } // RK
                             null
                         }
                     }
@@ -1322,7 +1328,7 @@ open class WebGpuViewer(
                 try {
                     shader to WebGpuShaders.load(activity, shader)
                 } catch (e: Exception) {
-                    logcat(LogPriority.ERROR, e) { "filter ${shader.name}" }
+                    logcat(LogPriority.ERROR) { "Filter failed: ${e.javaClass.simpleName}" } // RK
                     null
                 }
             }
@@ -1332,6 +1338,7 @@ open class WebGpuViewer(
     override fun destroy() {
         // Before the interrupt: taken mid-decode, only the flag stops the worker parking.
         destroyed = true
+        viewerState.onRenderUnavailable = null // RK
         scope.cancel()
 
         // shutdownNow interrupts the worker out of lock.wait().
@@ -1350,6 +1357,7 @@ open class WebGpuViewer(
                 it.imagePage.cleanup()
             }
             pageCache.clear()
+            secondHalves.clear() // RK
             deferredCleanup.forEach { it.cleanup() }
             deferredCleanup.clear()
             loneIndices.clear()
@@ -1358,15 +1366,12 @@ open class WebGpuViewer(
         }
     }
 
+    // RK --> keep the colour table and wheel input common to the paged and continuous surfaces
     @Composable
-    override fun Content(modifier: Modifier) {
-        // RK --> grayscale, invert and contrast, as the page table the library applies to page images only
-        val adjust = LocalPageColorAdjust.current
-        val lut = remember(adjust) { adjust.lut() }
-        SideEffect { viewerState.imageLut = lut }
-        // RK <--
-        ImageViewer(modifier = modifier.mouseWheelInput(this), state = viewerState)
+    final override fun Content(modifier: Modifier) {
+        WebGpuReaderSurface(modifier.mouseWheelInput(this), viewerState)
     }
+    // RK <--
 
     // A step of the library's own pinch, which is private: the page moves by the focus' offset from the screen's
     // centre, in screens, times the change in 1 / scale. Unlike a pinch it never zooms out past the fit, as with no
@@ -1406,6 +1411,7 @@ open class WebGpuViewer(
             loadJobs.remove(pageKey(page))?.cancel()
             // Undispatched for the HTTP loader, which queues before suspending, so requests queue in
             // order. Other loaders may work first, which mustn't happen here under the lock.
+            // RK: launchIO has no start argument. The nested withIOContext must run undispatched too.
             val start = if (loader is HttpPageLoader) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT
             loadJobs[pageKey(page)] = scope.launch(Dispatchers.IO, start = start) {
                 loader.loadPage(page.page)
@@ -1479,7 +1485,7 @@ open class WebGpuViewer(
                         }
 
                         is Page.State.Error -> {
-                            logcat(LogPriority.ERROR) { "Page load error: ${state.error}" }
+                            logcat(LogPriority.ERROR) { "Page load error: ${state.error.javaClass.simpleName}" } // RK
                             false
                         }
 
@@ -1515,7 +1521,7 @@ open class WebGpuViewer(
                 // Reset or destroy; whoever cancelled has already put the state right.
                 throw e
             } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e) { "startPageLoad error" }
+                logcat(LogPriority.ERROR) { "startPageLoad error: ${e.javaClass.simpleName}" } // RK
                 synchronized(lock) { if (pageInCache(page)) page.state = PageState.IDLE }
             } finally {
                 val self = coroutineContext[Job]
@@ -1569,12 +1575,8 @@ open class WebGpuViewer(
         if (translation.shown(page.page) !== shown) redrawTranslated(page) // RK
     }
 
-    private fun pageName(page: ViewerReaderPage): String {
-        val p = page.page
-        return p.imageUrl?.takeIf { it.isNotEmpty() }
-            ?: p.url.takeIf { it.isNotEmpty() }
-            ?: "${p.chapter.chapter.name} page ${p.index + 1}"
-    }
+    // RK: a page address can contain credentials, and a chapter title identifies what was read
+    private fun pageName(page: ViewerReaderPage) = "page ${page.page.index + 1}"
 
     /** Decodes [page] while it downloads; on failure the whole-file decode takes over. */
     private fun startStreamDecode(page: ViewerReaderPage, live: DownloadStream) {
@@ -1628,7 +1630,8 @@ open class WebGpuViewer(
                 throw e
             } catch (e: Exception) {
                 logcat(LogPriority.DEBUG) {
-                    "Streaming decode gave up after ${SystemClock.uptimeMillis() - started} ms: ${e.message}"
+                    // RK
+                    "Stream failed after ${SystemClock.uptimeMillis() - started} ms: ${e.javaClass.simpleName}"
                 }
             } catch (e: OutOfMemoryError) {
                 logcat(LogPriority.WARN) { "Streaming decode ran out of memory" }
@@ -1803,7 +1806,7 @@ open class WebGpuViewer(
                     secondFrame = try {
                         nextWhole() ?: return
                     } catch (e: ImageDecoder.DecodeException) {
-                        logcat(LogPriority.DEBUG) { "Treating as a still: ${e.message}" }
+                        logcat(LogPriority.DEBUG) { "Treating as a still: ${e.javaClass.simpleName}" } // RK
                         null
                     }
                 }
@@ -1817,15 +1820,6 @@ open class WebGpuViewer(
                 reshapePixels(firstFrame.image, firstFrame.width, firstFrame.height, if (dec.isHdr) 8 else 4, shape)
             } else {
                 null
-            }
-            if (shape is WidePageShape.Half && reshaped != null && page.page !is InsertPage) {
-                val second = InsertPage(page.page)
-                synchronized(lock) { secondHalves[readerKey(page.page)] = second }
-                // So the second half loads behind its first, as the next page does, or is shown in its place.
-                scope.launch {
-                    landOnSecondHalf(page.page, second)
-                    currentPage?.let { preloadPages(it) }
-                }
             }
             // RK <--
 
@@ -1917,33 +1911,39 @@ open class WebGpuViewer(
                 }
                 if (pageInCache(page)) page.state = PageState.IDLE
                 target?.also { installedPage ->
+                    // RK --> only an installed first half may publish its companion under the same lock
+                    if (shape is WidePageShape.Half && reshaped != null && page.page !is InsertPage) {
+                        val second = secondHalves.split(page.page)
+                        scope.launch {
+                            // A settings reset or reload may have overtaken the queued landing.
+                            if (!synchronized(lock) { pageInCache(page) && secondHalves[page.page] === second }) {
+                                return@launch
+                            }
+                            landOnSecondHalf(page.page, second)
+                            currentPage?.let { preloadPages(it) }
+                        }
+                    }
+                    // RK <--
                     if (animated) {
                         // The page takes the decoder, which loops, and the second frame decoded
                         // to tell it's animated, which goes first: the rest decode as they're due.
                         keep()
                         var ahead = secondFrame
                         secondFrame = null
-                        val name = pageName(page)
                         val release = {
                             ahead?.close()
                             ahead = null
                             dec.close()
                         }
                         installedPage.animate(firstDuration, release) {
-                            withContext(animationDispatcher) {
-                                val f = ahead?.also { ahead = null } ?: if (dec.hasNext) {
-                                    val started = SystemClock.uptimeMillis()
-                                    dec.decodeNext().also {
-                                        logcat(LogPriority.DEBUG) {
-                                            "Decoded frame ${it.index} of $name in " +
-                                                "${SystemClock.uptimeMillis() - started} ms"
-                                        }
-                                    }
-                                } else {
-                                    null
-                                }
-                                f?.let { AnimationFrame(it.image, it.duration) { it.close() } }
-                            }
+                            // RK --> a cancelled return to the player must release the decoded frame
+                            decodeAnimationFrame(
+                                animationDispatcher,
+                                decode = {
+                                    ahead?.also { ahead = null } ?: if (dec.hasNext) dec.decodeNext() else null
+                                },
+                            ) { AnimationFrame(it.image, it.duration) { it.close() } }
+                            // RK <--
                         }
                     }
                     noteIfLone(page)

@@ -134,6 +134,7 @@ import reikai.presentation.reader.EXTRA_LAUNCH_PAGE
 import reikai.presentation.reader.EXTRA_NOVEL_SEARCH_PREVIEW
 import reikai.presentation.reader.EXTRA_NOVEL_START_POSITION
 import reikai.presentation.reader.EXTRA_SOURCE_SCOPED
+import reikai.presentation.reader.GpuAvailability
 import reikai.presentation.reader.LocalPageColorAdjust
 import reikai.presentation.reader.MangaReaderProvider
 import reikai.presentation.reader.MangaViewport
@@ -480,23 +481,29 @@ class ReaderActivity : BaseActivity() {
             .onEach(::setInitialChapterError)
             .launchIn(lifecycleScope)
 
-        // RK: registration order is load-bearing. This collector is what installs the viewer, and
-        // the viewerChapters one below delivers into it. Registered the other way round, setChapters
-        // delivers into a null viewer and the chapter never shows. It also rests on init() setting
-        // manga before viewerChapters, which nothing enforces.
-        viewModel.state
-            .map { it.manga }
-            .distinctUntilChanged()
-            .filterNotNull()
-            .onEach { updateViewer() }
-            .launchIn(lifecycleScope)
-
-        viewModel.state
-            .map { it.viewerChapters }
-            .distinctUntilChanged()
-            .filterNotNull()
-            .onEach(::setChapters)
-            .launchIn(lifecycleScope)
+        // RK --> Adapter discovery may suspend. Deliver chapters after the matching viewer is installed,
+        // even when both arrive in the same state or the device disappears during a load.
+        lifecycleScope.launch {
+            var installed: tachiyomi.domain.manga.model.Manga? = null
+            var delivered: ViewerChapters? = null
+            viewModel.state.map { it.manga to it.viewerChapters }.distinctUntilChanged()
+                .collect { (manga, chapters) ->
+                    if (manga == null) return@collect
+                    if (installed != manga) {
+                        val requested = preferences.highQualityRenderer.get()
+                        if (installed == null) {
+                            useWebGpu = requested && GpuAvailability.ready() && !GpuAvailability.lost.value
+                        }
+                        updateViewer()
+                        installed = manga
+                    }
+                    // A mode change with the same chapters has its own ReloadViewerChapters event.
+                    if (chapters != delivered) chapters?.let(::setChapters)
+                    delivered = chapters
+                }
+        }
+        GpuAvailability.lost.onEach { if (it) onGpuUnavailable() }.launchIn(lifecycleScope)
+        // RK <--
 
         viewModel.eventFlow
             .onEach { event ->
@@ -1340,6 +1347,19 @@ class ReaderActivity : BaseActivity() {
         }
     }
 
+    // RK --> The saved renderer choice survives a transient failure and a process restart.
+    internal var useWebGpu = false
+        private set
+
+    internal fun onGpuUnavailable() {
+        if (!useWebGpu || isFinishing || isDestroyed) return
+        useWebGpu = false
+        viewModel.onGpuFallback()
+        updateViewer()
+        viewModel.state.value.viewerChapters?.let(::setChapters)
+    }
+    // RK <--
+
     /**
      * Called from the presenter when a manga is ready. Used to instantiate the appropriate viewer.
      */
@@ -1348,6 +1368,7 @@ class ReaderActivity : BaseActivity() {
         // one; the engine owns the swap, including destroying the outgoing viewport.
         val newViewport = engine.provider.createViewport(this)
         engine.installViewport(newViewport)
+        viewModel.rendererInstalled(useWebGpu) // RK
         // RK --> manga's zones. Here rather than in onCreate, so a novel session never builds this model.
         settingsViewModel.setViewerReadingMode(
             ReadingMode.fromPreference(viewModel.getMangaReadingMode()),
@@ -1453,8 +1474,7 @@ class ReaderActivity : BaseActivity() {
      */
     @SuppressLint("RestrictedApi") // RK
     private fun setChapters(viewerChapters: ViewerChapters) {
-        // RK: safe only under the collector ordering noted where the two are registered. Chapter delivery
-        // is unwrapped rather than on the neutral contract, because ViewerChapters is manga-shaped.
+        // RK: ViewerChapters belongs to the manga viewport.
         (engine.viewport.value as? MangaViewport)?.setChapters(viewerChapters)
     }
 

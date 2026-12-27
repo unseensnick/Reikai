@@ -1376,6 +1376,34 @@ class MangaReaderPagesTest {
     }
 
     @Test
+    fun `switching to classic cancels pending translation and replans the open chapter`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        val translator = translator()
+        val gate = CompletableDeferred<Unit>()
+        var waiting = false
+        var delivered = false
+        coEvery { translator.part(any(), any(), any(), any(), any()) } coAnswers {
+            waiting = true
+            gate.await()
+            delivered = true
+            MangaPart(secondArg(), "page", "k", "r", 1000, 1400, read = arg(3))
+        }
+        val translation = pages(translator, scope)
+        val open = listOf(chapter(pages = 2))
+        translation.follow(open) { Manga.create() }
+        advanceUntilIdle()
+        waiting shouldBe true
+        highQuality = false
+        translation.reset()
+        translation.follow(open) { Manga.create() }
+        gate.complete(Unit)
+        advanceUntilIdle()
+        delivered shouldBe false
+        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.CLASSIC_RENDERER)
+        scope.cancel()
+    }
+
+    @Test
     fun `on the classic renderer a chapter reads no page and says the high quality renderer shows them`() = runTest {
         val scope = CoroutineScope(coroutineContext + Job())
         highQuality = false
