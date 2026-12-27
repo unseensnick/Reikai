@@ -8,6 +8,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.spyk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -131,7 +132,9 @@ class TranslationActionsTest {
     private val groupChapters = mockk<GetNextNovelChapter> {
         // Series 2 merged with series 3, as the manga below
         coEvery { groupChapters(any()) } answers {
-            if (firstArg<Long>() in setOf(2L, 3L)) {
+            if (firstArg<Long>() == 1L) {
+                NovelGroupChapters(listOf(chapter(12, 1)))
+            } else if (firstArg<Long>() in setOf(2L, 3L)) {
                 val pooled = listOf(chapter(40, 2), chapter(41, 3))
                 NovelGroupChapters(pooled.take(1), listOf(ChapterUnit(40, 0, 0), ChapterUnit(41, 0, 1)), pooled)
             } else {
@@ -160,6 +163,7 @@ class TranslationActionsTest {
     // Series 2 merged with series 3, whose copy of chapter 40 (41) is the one on the device
     private val sibling = Manga.create().copy(id = 3, source = 3, url = "/m3")
     private val mergedRow = Chapter.create().copy(id = 40, mangaId = 2, url = "/c40", name = "Chapter 40")
+    private val unmerged = Chapter.create().copy(id = 12, mangaId = 1, url = "/c12", name = "Chapter 12")
     private val copyOnDevice =
         Chapter.create().copy(id = 41, mangaId = 3, url = "/c41", name = "Chapter 41", sourceOrder = 41)
 
@@ -249,8 +253,20 @@ class TranslationActionsTest {
     // Only chapter 10, and the merged row 40's copy 41, are on the device, and every series' source is there
     private var onDevice = setOf(10L, 41L)
     private var installed = setOf("1", "2", "3")
+
+    // Installed, but its plugin did not load
+    private var failed = emptySet<String>()
+
+    // How often a source was looked up, which waits for the plugins or the extensions, and what one waits for
+    private var sourcesAsked = 0
+    private var sourcesLoading: CompletableDeferred<Unit>? = null
+    private suspend fun askSources() {
+        sourcesAsked++
+        sourcesLoading?.await()
+    }
     private val mangaSources = mockk<SourceManager> {
-        coEvery { getOrStub(any()) } answers {
+        coEvery { getOrStub(any()) } coAnswers {
+            askSources()
             val id = firstArg<Long>()
             if ("$id" in installed) mockk<Source>() else StubSource(id, "", "")
         }
@@ -275,8 +291,14 @@ class TranslationActionsTest {
         groupChapters = groupChapters,
         preferences = preferences,
         sources = mockk {
-            coEvery { this@mockk.get(any()) } answers
-                { mockk<NovelSource>().takeIf { firstArg<String>() in installed } }
+            coEvery { this@mockk.get(any()) } coAnswers {
+                askSources()
+                mockk<NovelSource>().takeIf { firstArg<String>() in installed }
+            }
+            coEvery { hasInstalled(any()) } coAnswers {
+                askSources()
+                firstArg<String>() in installed + failed
+            }
         },
         mergeManager = mockk { coEvery { computeRelatedIds(any()) } returns longArrayOf(2, 3) },
     )
@@ -310,7 +332,9 @@ class TranslationActionsTest {
         preferences = preferences,
         setFlags = SetMangaViewerFlags(mangaRepository),
         mergedChapters = spyk(MergedChapterProvider(mockk(), mockk(), mangaSources, mockk(), mockk())) {
-            coEvery { load(any()) } answers {
+            coEvery { load(match { it.id == 1L }) } returns
+                MergedChapterProvider.Group(mapOf(1L to mangaOff), listOf(unmerged), emptyMap())
+            coEvery { load(match { it.id != 1L }) } answers {
                 MergedChapterProvider.Group(
                     mangaById = listOf(mangaOn, sibling).associateBy { it.id },
                     chapters = listOf(mergedRow),
@@ -761,7 +785,7 @@ class TranslationActionsTest {
         }
 
     /**
-     * A row queued before copies were queued, or whose queued copy left the device while another member's stays, is
+     * Queued as a merged row: one from before copies were queued, or whose queued copy left the device while another member's stays, is
      * read from the copy on the device, which the reader opens and the translation is kept under.
      */
     @ParameterizedTest(name = "{0}")
@@ -773,6 +797,140 @@ class TranslationActionsTest {
         val _ = subject.plan(QueueEntry(1, 2, 40, 40, type))
 
         planned shouldBe listOf(41L)
+    }
+
+    /** A tap under a source chip agreed to pay for that source's copy, so no other copy may be bought in its place. */
+    @ParameterizedTest(name = "{0}, again {1}, on the device as {2}")
+    @CsvSource(
+        "NOVELS, false, 41",
+        "NOVELS, true, 41",
+        "NOVELS, false, ",
+        "MANGA, false, 41",
+        "MANGA, true, 41",
+        "MANGA, false, ",
+    )
+    fun `a row queued under a source chip is planned as itself`(
+        type: StoredType,
+        again: Boolean,
+        copy: Long?,
+    ) = scope.runTest {
+        onDevice = setOfNotNull(copy)
+        installed = setOf("3")
+        engine = engine("Free", charges = false)
+        val picked = listOf(picked(40, 2))
+        val _ = if (again) {
+            actions().translateAgain(type, picked, listOf(2L, 3L), agreed = null, MergeScope.Source)
+        } else {
+            actions().translate(type, picked, listOf(2L, 3L), agreed = null, MergeScope.Source)
+        }
+
+        val _ = (if (type == StoredType.NOVELS) novels else manga).plan(queue.queued.value.single())
+
+        planned shouldBe listOf(40L)
+    }
+
+    // Novels only: a manga chapter is translated from the device alone, so no other source's copy is ever bought
+    @Test
+    fun `a novel row whose source failed to load is queued and planned as itself`() = scope.runTest {
+        onDevice = emptySet()
+        installed = setOf("3")
+        failed = setOf("2")
+        engine = engine("Free", charges = false)
+
+        val _ = actions().translate(StoredType.NOVELS, listOf(picked(40, 2)), listOf(2L, 3L), agreed = null)
+        val _ = novels.plan(queue.queued.value.single())
+
+        planned shouldBe listOf(40L)
+    }
+
+    // Looking a source up waits for every plugin or extension to load, for an answer that could not change
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource("NOVELS, unmerged", "NOVELS, on the device", "MANGA, unmerged", "MANGA, on the device")
+    fun `a row that is read from one place whatever is installed waits for no source`(
+        type: StoredType,
+        case: String,
+    ) = scope.runTest {
+        val row = if (case == "unmerged") picked(12, 1) else picked(40, 2)
+
+        val read = (if (type == StoredType.NOVELS) novels else manga).translatedAs(listOf(row))
+
+        (read.map { it.id } to sourcesAsked) shouldBe (listOf(if (case == "unmerged") 12L else 41L) to 0)
+    }
+
+    // Left queued while the sources load, it would be translated and paid for as it is being deleted
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a deleted chapter is off the queue before its other copies are looked for`(type: StoredType) =
+        scope.runTest {
+            onDevice = emptySet()
+            val _ = actions().translate(type, listOf(picked(40, 2)), listOf(2L, 3L), agreed = null, MergeScope.Source)
+            sourcesLoading = CompletableDeferred()
+
+            val deleting = launch { val _ = actions().delete(type, listOf(picked(40, 2))) }
+            runCurrent()
+
+            queued() shouldBe emptyList()
+            sourcesLoading!!.complete(Unit)
+            deleting.join()
+        }
+
+    /**
+     * With no copy on the device and its own source gone, a row is worked on as the copy a reader opens, the one a
+     * download fetches: it could be read from nowhere else, and what is kept is kept under that copy.
+     */
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a row whose source is gone is queued and planned as the copy a download fetches`(type: StoredType) =
+        scope.runTest {
+            onDevice = emptySet()
+            installed = setOf("3")
+            engine = engine("Free", charges = false)
+            val subject = if (type == StoredType.NOVELS) novels else manga
+
+            val _ = subject.plan(QueueEntry(1, 2, 40, 40, type))
+            val _ = actions().translate(type, listOf(picked(40, 2)), listOf(2L, 3L), agreed = null)
+
+            planned shouldBe listOf(41L)
+            queued() shouldBe listOf(Queued(EntryId.of(type, 3), 41, 40, agreed = null))
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a row whose source is gone is not paid for where the copy a download fetches is translated whole`(
+        type: StoredType,
+    ) = scope.runTest {
+        onDevice = emptySet()
+        installed = setOf("3")
+        engine = engine("Claude", charges = true)
+        folder.whole = setOf(41)
+
+        actions().billing(type, listOf(picked(40, 2)), MergeScope.Group) shouldBe null
+    }
+
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource("NOVELS, AGAIN", "NOVELS, DELETE", "MANGA, AGAIN", "MANGA, DELETE")
+    internal fun `translating again or deleting a row whose source is gone reaches the copy a download fetches`(
+        type: StoredType,
+        verb: Verb,
+    ) = scope.runTest {
+        onDevice = emptySet()
+        installed = setOf("3")
+
+        verb.reach(this@TranslationActionsTest, type, MergeScope.Group) shouldBe listOf("/c40", "/c41")
+    }
+
+    // Its source gone or not, what is on the device is what a reader opens
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a row on the device is planned as itself though its source is gone`(type: StoredType) = scope.runTest {
+        onDevice = setOf(40L)
+        installed = setOf("3")
+        engine = engine("Free", charges = false)
+        val subject = if (type == StoredType.NOVELS) novels else manga
+
+        val _ = subject.plan(QueueEntry(1, 2, 40, 40, type))
+
+        planned shouldBe listOf(40L)
     }
 
     // With no copy on the device a reader opens the one a download fetches, so a run of it is told under that id

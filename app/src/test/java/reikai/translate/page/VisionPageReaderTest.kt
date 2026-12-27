@@ -12,6 +12,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.MemoryTranslationCache
+import reikai.domain.translate.NoPendingCarries
+import reikai.translate.PaidRequests
+import reikai.translate.SpendGate
+import reikai.translate.TranslationStorage
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
@@ -42,17 +47,21 @@ class VisionPageReaderTest {
     private val engine = Engine()
     private val page = Raster(200, 200, IntArray(200 * 200) { -1 })
 
-    private suspend fun read(bubbles: List<Box>): List<String> {
+    private suspend fun read(
+        bubbles: List<Box>,
+        questions: ImageQuestions = engine.questions(),
+        vote: Vote = Vote({ 0 }, isUnheard = true),
+    ): List<String> {
         val names = PageNames(
             listOf("金田" to "Kaneda", "藤原" to "Fujiwara").map { (source, target) ->
                 GlossaryTerm(source, target, learned = true)
             },
         )
         val check = mockk<ReadingCheck> {
-            every { vote(any(), any(), any(), any(), any()) } returns Vote({ 0 }, isUnheard = true)
+            every { vote(any(), any(), any(), any(), any()) } returns vote
         }
         val checking = VisionPageReader(
-            engine.questions(),
+            questions,
             PageMode.RAW,
             "ja",
             "English",
@@ -78,6 +87,43 @@ class VisionPageReaderTest {
 
         engine.prompts.map { listOf("金田 = Kaneda" in it, "藤原 = Fujiwara" in it) } shouldBe
             listOf(listOf(true, true), listOf(true, false))
+    }
+
+    // A line with English keeps it whatever the second look says, so a useless one is not paid for twice; one handed back
+    // as its original has none, so Retry asks for it again
+    @Test
+    fun `a useless second look is asked again on Retry only of a line shown no English`() = runTest {
+        val askedAgain = listOf("Kaneda is here", "金田が来たぞ").map { translation ->
+            val storage = TranslationStorage(MemoryTranslationCache(), mockk(relaxed = true), NoPendingCarries)
+            var looks = 0
+            val engine = object : ReadsImages {
+                override val boxes = BoxStyle.XY_1000
+
+                override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) = when {
+                    prompt.startsWith("This manga page") ->
+                        """{"boxes": [{"n": 1, "kind": "caption", "text": "金田が来たぞ", "translation": "$translation"}]}"""
+                    prompt.startsWith("Transcribe") -> "I cannot read this".also { looks++ }
+                    else -> "I cannot read this"
+                }
+            }
+            repeat(2) {
+                val kept = ImageAnswers(
+                    storage.session(),
+                    IMAGE_CHAPTER,
+                    "en",
+                    Long.MAX_VALUE,
+                    "reader",
+                    null,
+                    PaidRequests(),
+                    { true },
+                ) { true }
+                val gated = GatedImages(engine, SpendGate({ true }) { true }, kept)
+                read(emptyList(), gated, Vote({ 1 })) shouldBe listOf(translation)
+            }
+            looks
+        }
+
+        askedAgain shouldBe listOf(1, 2)
     }
 
     // A sign of three big glyphs, 天魔殿, whose block holds only its top, boxed whole from a wider crop and read from a

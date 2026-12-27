@@ -1876,7 +1876,10 @@ class TranslationRunTest {
         stands: Boolean,
     ) = runTest {
         val runs = runs()
+        val before = Tap.tick()
         val _ = runs.run(Subject(listOf("a"), stamp = storage.planStamp()), always)
+        // Later than what came before it, by which a tap made since is told from one it answered
+        (runs.wholeRun(chapter.key, "en")!!.at > before) shouldBe true
 
         when (since) {
             "given Translate again" -> storage.renew(listOf(chapter), "en") {}

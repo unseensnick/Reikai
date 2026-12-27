@@ -68,8 +68,11 @@ internal class VisionPageReader(
                     votes::getValue,
                     // A drawing read whole was read by the engine twice already, which one blank look does not outweigh
                     mayGo = { it !in wholes.values && ReadingCheck.isOnArt(it, blocks, found.bubbles) },
-                ) { box, first ->
-                    ReadingCheck.retranslate(second, image, box, target, to, names().ofBox(first), instructions)
+                ) { box, region, uses ->
+                    val told = names().ofBox(region.original)
+                    // One handed back as its original is shown no English, so only a look that gives it some is kept
+                    val judge = uses.takeIf { MissedText.unanswered(region, to) }
+                    ReadingCheck.retranslate(second, image, box, target, to, told, instructions, judge)
                 }
                 return PageRead(checked, read.core, cutOff = second.cutOff, refused = second.refused)
             }

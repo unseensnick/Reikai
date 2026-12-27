@@ -1948,6 +1948,264 @@ class PageReaderTest {
         (again.joinToString { it.lettering } to asked) shouldBe (case.lettered to listOf("Read"))
     }
 
+    /** A question that only refines what the page read answered: the start of its [prompt], and a page that asks it. */
+    enum class Refining(val prompt: String, val mode: PageMode, val from: String, val page: String) {
+        LETTERING_BOX(
+            "This crop from a manga page has English lettering drawn over or beside",
+            PageMode.OVERLAID,
+            "ja",
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "english": "BUBBLE. NOTE."}]}""",
+        ),
+        SIDE_NOTE(
+            "This crop from a manga page has English lettering drawn over the original text",
+            PageMode.OVERLAID,
+            "ja",
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "english": "BUBBLE. NOTE."}]}""",
+        ),
+        DRAWING_WHOLE(
+            "This crop from a manga page shows lettering drawn",
+            PageMode.RAW,
+            "zh",
+            """{"boxes": [{"n": 1, "text": "你好", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sign", "text": "中華民國", "translation": "ROC"}]}""",
+        ),
+        OUTSIDE_ANSWERED(
+            "Read the Japanese",
+            PageMode.RAW,
+            "ja",
+            """{"boxes": [{"n": 1, "text": "お前", "translation": "You"}], """ +
+                """"outside": [{"box": [500, 600, 700, 700], "text": "ダメ", "translation": "No"}]}""",
+        ),
+        MARK_ANSWERED(
+            "Read the Japanese",
+            PageMode.RAW,
+            "ko",
+            """{"boxes": [{"n": 1, "text": "안녕하세요", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sound", "text": "느~", "translation": "Chirp"}]}""",
+        ),
+
+        // English still holding a few of the original's letters was paid for and is shown, so it stands too
+        SIDE_NOTE_PART(
+            SIDE_NOTE.prompt,
+            PageMode.OVERLAID,
+            "ja",
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "お前", "english": "BUBBLE. 前 NOTE."}]}""",
+        ),
+        DRAWING_PART(
+            DRAWING_WHOLE.prompt,
+            PageMode.RAW,
+            "zh",
+            """{"boxes": [{"n": 1, "text": "你好", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sign", "text": "中華民國", "translation": "ROC 國"}]}""",
+        ),
+        BLOCK_PART(
+            "Read the Japanese",
+            PageMode.RAW,
+            "ja",
+            """{"boxes": [{"n": 1, "text": "お前", "translation": "You 前"}]}""",
+        ),
+        OUTSIDE_PART(
+            "Read the Japanese",
+            PageMode.RAW,
+            "ja",
+            """{"boxes": [{"n": 1, "text": "お前", "translation": "You"}], """ +
+                """"outside": [{"box": [500, 600, 700, 700], "text": "ダメ", "translation": "No ダメ"}]}""",
+        ),
+    }
+
+    // The page's first reading stands whatever the reply, so a reply paid for is kept until Translate again; one with
+    // nothing in it can be a passing fault, so it is asked again
+    @ParameterizedTest(name = "{0} answered \"{1}\": asked again on Retry {2}")
+    @CsvSource(
+        "LETTERING_BOX, I cannot read this, false",
+        "LETTERING_BOX, '', true",
+        "LETTERING_BOX, '  ', true",
+        "SIDE_NOTE, I cannot read this, false",
+        "SIDE_NOTE, '', true",
+        "DRAWING_WHOLE, I cannot read this, false",
+        "DRAWING_WHOLE, '', true",
+        "OUTSIDE_ANSWERED, I cannot read this, false",
+        "OUTSIDE_ANSWERED, '', true",
+        "OUTSIDE_ANSWERED, '  ', true",
+        "MARK_ANSWERED, I cannot read this, false",
+        "MARK_ANSWERED, '', true",
+        "SIDE_NOTE_PART, I cannot read this, false",
+        "DRAWING_PART, I cannot read this, false",
+        "BLOCK_PART, I cannot read this, false",
+        "BLOCK_PART, '', true",
+        "OUTSIDE_PART, I cannot read this, false",
+    )
+    fun `a question that only refines the page read is paid for again on Retry only where its reply was empty`(
+        case: Refining,
+        reply: String,
+        again: Boolean,
+    ) = runTest {
+        val storage = TranslationStorage(MemoryTranslationCache(), mockk(relaxed = true), NoPendingCarries)
+        var asked = 0
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.XY_1000
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) = when {
+                prompt.startsWith(case.prompt) -> reply.also { asked++ }
+                prompt.startsWith(
+                    Refining.LETTERING_BOX.prompt,
+                ) -> """{"english": "BUBBLE.", "box": [0, 0, 500, 500]}"""
+                else -> case.page
+            }
+        }
+        val speech = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val mark = Box(400, 600, 430, 660)
+        suspend fun run() = read(
+            GatedImages(
+                engine,
+                SpendGate({ true }) { true },
+                ImageAnswers(storage.session(), IMAGE_CHAPTER, "en", Long.MAX_VALUE, "reader", null, PaidRequests(), {
+                    true
+                }) { true },
+            ),
+            case.mode,
+            lines = listOf(Box(200, 280, 440, 310), Box(380, 320, 440, 400)),
+            from = case.from,
+            blocks = listOf(speech, TextBlock(mark, listOf(mark))),
+        ).map { it.lettering }
+        val first = run()
+        (asked > 0) shouldBe true
+        asked = 0
+
+        run() shouldBe first
+
+        (asked > 0) shouldBe again
+    }
+
+    /**
+     * A question about a region the page read gave no English: the start of its [prompt], a page that leaves the region
+     * so, what the question answers in the end, and the English then shown.
+     */
+    enum class Unshown(
+        val prompt: String,
+        val page: String,
+        val answer: String,
+        val shown: String,
+        val mode: PageMode = PageMode.RAW,
+    ) {
+        DRAWING_BOX(
+            "This crop from a manga page shows lettering drawn",
+            DRAWN_PAGE,
+            """{"box": [200, 284, 327, 819], "text": "天魔殿大門", "translation": "Demon Hall Gate"}""",
+            "Demon Hall Gate, Hello",
+        ),
+        DRAWING_ALONE(
+            "Transcribe",
+            DRAWN_PAGE,
+            """{"original": "天魔殿大門", "translation": "Demon Hall Gate"}""",
+            "Demon Hall Gate, Hello",
+        ),
+        TEXT_BOX(
+            "This crop from a manga page shows the text",
+            """{"boxes": [{"n": 1, "kind": "caption", "text": "天魔殿大門前の広場にて候", "translation": ""}, """ +
+                """{"n": 2, "kind": "speech", "text": "こんにちは", "translation": "Hello"}]}""",
+            """{"box": [200, 284, 327, 819]}""",
+            ", Hello",
+        ),
+        SIDE_NOTE(
+            "This crop from a manga page has English lettering drawn over the original text",
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "お前", "english": ""}]}""",
+            """{"red": {"original": true, "english": "NOTE."}, "blue": {"original": true, "english": "BUBBLE."}}""",
+            "BUBBLE., NOTE.",
+            PageMode.OVERLAID,
+        ),
+    }
+
+    // Kept, a reply that gave the region nothing would be replayed on every Retry while the region holds the page back
+    @ParameterizedTest(name = "{0} answered {1}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "DRAWING_BOX | I cannot read this",
+            "DRAWING_BOX | {\"text\": \"天魔殿大門\", \"translation\": \"Demon Hall Gate\"}",
+            // A box that misses the drawing
+            "DRAWING_BOX | {\"box\": [900,900,950,950], \"text\": \"天魔殿大門\", \"translation\": \"Demon Hall Gate\"}",
+            "DRAWING_ALONE | I cannot read this",
+            // Fewer characters than the page read, so it is no reading of the whole drawing
+            "DRAWING_ALONE | {\"original\": \"門\", \"translation\": \"Gate\"}",
+            "DRAWING_ALONE | {\"original\": \"\", \"translation\": \"\"}",
+            "DRAWING_ALONE | {\"original\": \"天魔殿大門\", \"translation\": \"\"}",
+            "TEXT_BOX | I cannot read this",
+            "TEXT_BOX | {\"box\": [900,900,950,950]}",
+            "SIDE_NOTE | I cannot read this",
+            "SIDE_NOTE | {\"red\": {\"original\": true, \"english\": \"\"}, \"blue\": {\"original\": true, \"english\": \"\"}}",
+        ],
+    )
+    fun `a useless reply about a region with no English is asked again on Retry, and a good one shown`(
+        case: Unshown,
+        useless: String,
+    ) = runTest {
+        val storage = TranslationStorage(MemoryTranslationCache(), mockk(relaxed = true), NoPendingCarries)
+        var asked = 0
+        var answers = false
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.XY_1000
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) = when {
+                prompt.startsWith(case.prompt) -> (if (answers) case.answer else useless).also { asked++ }
+                prompt.startsWith("This crop from a manga page shows lettering drawn") ->
+                    """{"box": [200, 284, 327, 819], "text": "天魔殿大門", "translation": ""}"""
+                prompt.startsWith("This manga page has numbered") || case.mode == PageMode.OVERLAID -> case.page
+                // Read alone from its own box, it stays untranslated
+                else -> """{"text": "天魔殿", "translation": ""}"""
+            }
+        }
+        val columns = (0 until 6).map { Box(440 + 30 * it, 910, 452 + 30 * it, 1150) }
+        suspend fun run() = read(
+            GatedImages(
+                engine,
+                SpendGate({ true }) { true },
+                ImageAnswers(storage.session(), IMAGE_CHAPTER, "en", Long.MAX_VALUE, "reader", null, PaidRequests(), {
+                    true
+                }) { true },
+            ),
+            case.mode,
+            lines = listOf(Box(200, 280, 440, 310), Box(380, 320, 440, 400)),
+            blocks = listOf(
+                TextBlock(Box(80, 160, 120, 290), listOf(Box(80, 160, 120, 290))),
+                TextBlock(Box(440, 910, 602, 1150), columns, bubble = Box(420, 890, 622, 1170)),
+            ),
+        ).joinToString { it.lettering }
+        val _ = run()
+        (asked > 0) shouldBe true
+        asked = 0
+        answers = true
+
+        val shown = run()
+
+        (asked > 0) to shown shouldBe (true to case.shown)
+    }
+
+    // The first crop's box is no use itself, but runs to its edge, so the lettering goes on past it
+    @Test
+    fun `a drawing with no English whose box runs to the crop's edge is asked about from a wider one`() = runTest {
+        val found = ArrayDeque(listOf("[900, 900, 1000, 1000]", "[104, 144, 174, 422]"))
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.XY_1000
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) = when {
+                prompt.startsWith("This crop from a manga page shows lettering drawn") ->
+                    """{"box": ${found.removeFirst()}, "text": "天魔殿大門", "translation": "Demon Hall Gate"}"""
+                prompt.startsWith("This manga page has numbered") -> DRAWN_PAGE
+                else -> """{"text": "天魔殿", "translation": ""}"""
+            }
+        }
+        val columns = (0 until 6).map { Box(440 + 30 * it, 910, 452 + 30 * it, 1150) }
+
+        val shown = read(
+            engine.questions(),
+            PageMode.RAW,
+            blocks = listOf(
+                TextBlock(Box(80, 160, 120, 290), listOf(Box(80, 160, 120, 290))),
+                TextBlock(Box(440, 910, 602, 1150), columns, bubble = Box(420, 890, 622, 1170)),
+            ),
+        )
+
+        shown.map { it.lettering } shouldBe listOf("Demon Hall Gate", "Hello")
+    }
+
     // The series' names reach the numbered read and a block read again alone; only a read that learns asks for the
     // names it met, and keeps those whose spelling is in the text it read
     @ParameterizedTest(name = "learns {0}")
@@ -3440,6 +3698,11 @@ class PageReaderTest {
     }
 
     companion object {
+        /** A sign the page read gave no English for, and a bubble it did. */
+        private const val DRAWN_PAGE =
+            """{"boxes": [{"n": 1, "kind": "sign", "text": "天魔殿", "translation": ""}, """ +
+                """{"n": 2, "kind": "speech", "text": "こんにちは", "translation": "Hello"}]}"""
+
         /** The block beside a region holds its English, and its own box none. */
         private const val SAME_LINE =
             """{"red": {"english": "Huh?", "original": true}, "blue": {"english": ""}}"""

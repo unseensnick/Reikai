@@ -345,6 +345,35 @@ class ImageAnswersTest {
         asked.size shouldBe askedTimes
     }
 
+    // Taken only as it is asked for again, by when the reader's model was switched: the answer is the other model's
+    @ParameterizedTest(name = "settings unchanged {0}: asked {1}")
+    @CsvSource("true, 1", "false, 2")
+    fun `an answer replayed in its run after the reader's settings changed is not kept for a later one`(
+        unchanged: Boolean,
+        times: Int,
+    ) = runTest {
+        var stands = true
+        fun answers() = ImageAnswers(
+            storage.session(),
+            IMAGE_CHAPTER,
+            "en",
+            Long.MAX_VALUE,
+            "reader",
+            null,
+            PaidRequests(),
+            { stands },
+        ) { false }
+        val first = answers()
+        val _ = first.of(ByteArray(1), "whole page", { null }) { "answer".also { asked += "q" } }
+        stands = unchanged
+        first.of(ByteArray(1), "whole page", { it }) { error("Paid for already") } shouldBe "answer"
+        stands = true
+
+        val _ = answers().ask("whole page")
+
+        asked.size shouldBe times
+    }
+
     // Cut off at its cap, a reply is one nothing can be read from, so a reader's second ask is its one re-ask
     @Test
     fun `an answer the engine could not read is no answer, and a free engine is asked once more`() = runTest {
