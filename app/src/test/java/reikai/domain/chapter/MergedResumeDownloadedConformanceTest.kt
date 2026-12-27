@@ -60,14 +60,28 @@ class MergedResumeDownloadedConformanceTest {
             case.resume(emptySet(), false) shouldBe 1L
         }
 
+    /** Source 7 leads. The other copy was there when its copy was hidden, so the user could see it. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("cases")
+    fun `continue opens a chapter the user saw though its row leads with a hidden copy`(case: ResumeCase) = runTest {
+        case.resume(setOf("7|u1"), false) shouldBe 1L
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("cases")
+    fun `continue passes over a chapter whose every copy is hidden`(case: ResumeCase) = runTest {
+        case.resume(setOf("7|u1", "8|u21"), false) shouldBe 2L
+    }
+
     companion object {
+        private val HIDDEN_AT = Instant.fromEpochMilliseconds(1L)
         private const val DOWNLOADED_FILTER_FILE = "eu.kanade.domain.manga.model.MangaKt"
 
-        // Chapter 1: leading copy 1 (not on disk), sibling copy 21 (on disk). Chapter 2: leading copy 2 only.
+        // Chapter 1: leading copy 1 (not on disk), sibling copy 21 (on disk). Chapter 2: leading copy 2 only (on disk).
         private val stitch = listOf(ChapterUnit(1L, 0, 0), ChapterUnit(21L, 0, 1), ChapterUnit(2L, 1, 0))
-        private val onDisk = setOf(21L)
+        private val onDisk = setOf(2L, 21L)
 
-        private val manga = ResumeCase("manga") { _, _ ->
+        private val manga = ResumeCase("manga") { hidden, _ ->
             val leading = Manga.create().copy(id = 1L, source = 7L, title = "Leading")
             val other = Manga.create().copy(id = 2L, source = 8L, title = "Other")
             fun chapter(id: Long, owner: Manga, number: Double) = Chapter.create().copy(
@@ -87,7 +101,7 @@ class MergedResumeDownloadedConformanceTest {
                 pooledChapters = pooled,
             )
             // A copy is on disk only in its own source's folder, as the download cache answers it.
-            val folders = mapOf(other to onDisk)
+            val folders = mapOf(leading to onDisk, other to onDisk)
             val downloadManager = mockk<DownloadManager> {
                 every { getDownloadedChapterIds(any(), any()) } answers {
                     val inFolder = folders[secondArg<Manga>()].orEmpty()
@@ -100,11 +114,11 @@ class MergedResumeDownloadedConformanceTest {
                 downloadedOnly = false,
                 downloadManager,
                 group,
-                emptySet(),
+                emptySet<String>().hiding(hidden, HIDDEN_AT),
             )?.id
         }
 
-        private val novel = ResumeCase("novel") { _, _ ->
+        private val novel = ResumeCase("novel") { hidden, _ ->
             fun chapter(id: Long, novelId: Long, number: Double) = NovelChapter(
                 id = id,
                 novelId = novelId,
@@ -126,7 +140,8 @@ class MergedResumeDownloadedConformanceTest {
             val novelRepository = mockk<NovelRepository> {
                 byIdsFromById()
 
-                coEvery { getById(any()) } answers { Novel.create().copy(id = firstArg(), source = "ln-source") }
+                coEvery { getById(any()) } answers
+                    { Novel.create().copy(id = firstArg(), source = "${firstArg<Long>() + 6}") }
             }
             val mergeManager = mockk<NovelMergeManager> {
                 coEvery { computeRelatedIds(any()) } returns
@@ -148,7 +163,17 @@ class MergedResumeDownloadedConformanceTest {
             GetNextNovelChapter(
                 chapterRepository,
                 novelRepository,
-                NovelPreferences(InMemoryPreferenceStore(sequenceOf())),
+                NovelPreferences(
+                    InMemoryPreferenceStore(
+                        sequenceOf(
+                            InMemoryPreferenceStore.InMemoryPreference(
+                                "novel_hidden_chapters",
+                                emptySet<String>().hiding(hidden, HIDDEN_AT),
+                                emptySet(),
+                            ),
+                        ),
+                    ),
+                ),
                 mergeManager,
                 mergedChapterProvider,
                 NovelChapterSettings(novelRepository),

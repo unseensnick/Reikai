@@ -17,6 +17,8 @@ import reikai.domain.merge.GroupChapterFlags
 import reikai.domain.merge.MergeScope
 import reikai.domain.merge.viewedMembers
 import tachiyomi.core.common.util.lang.launchIO
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 /**
  * The shared read side of a merged entry's details screen: the group ids, the selected-source chip,
@@ -44,6 +46,9 @@ class EntryMergeGroupHost(
     data class GroupState(val ids: LongArray, val selected: Long?) {
         /** A source chip shows one source's rows, so its downloads are that source's copies alone. */
         val mergeScope: MergeScope get() = MergeScope.of(selected != null)
+
+        /** What a hide made here is dated: now where it covers every copy, nothing for one source's alone. */
+        fun hideTime(): Instant? = Clock.System.now().takeIf { mergeScope == MergeScope.Group }
 
         /** The flags every row of this view answers by, in [mergeScope]. */
         fun <T> rowFlags(

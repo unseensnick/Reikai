@@ -42,6 +42,7 @@ class GlossaryKeysTest {
         translateMangaPages().set(true)
     }
     private val glossary = FakeGlossaryRepository()
+    private val spellings = FakeSpellings(glossary)
     private val planning = TranslationPlanning(
         preferences,
         object : EngineSelection {
@@ -51,7 +52,7 @@ class GlossaryKeysTest {
         },
         glossary,
         mockk(relaxed = true),
-        FakeSpellings(),
+        spellings,
     )
 
     private val held = listOf(
@@ -129,6 +130,7 @@ class GlossaryKeysTest {
             mockk { coEvery { isGone(any()) } returns false },
             mockk(relaxed = true),
             glossary,
+            spellings,
             PaidRequests(),
         )
         val run = translator.plan(

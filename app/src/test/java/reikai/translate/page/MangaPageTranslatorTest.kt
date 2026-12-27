@@ -577,13 +577,14 @@ class MangaPageTranslatorTest {
         }
         val translator = MangaPageTranslator(
             mockk(),
-            TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), FakeSpellings()),
+            TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), FakeSpellings(glossary)),
             mockk(),
             mockk(),
             mockk(),
             mockk(),
             mockk(),
             glossary,
+            mockk(),
             PaidRequests(),
         )
         val asked = AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), translator::payees, TranslationTaps())
@@ -595,52 +596,6 @@ class MangaPageTranslatorTest {
         asked.restore()
 
         asked.left(series).first() shouldBe 5
-    }
-
-    // What a page is kept and paid under, which a merge may not move
-    @Test
-    fun `a merged series plans its pages under the decisions it had alone`() = runTest {
-        val own = GlossaryTerm("레온", "Leon", learned = true, language = "en")
-        val merged =
-            FakeSpellings(
-                listOf(EntryId.Manga(2) to listOf(own.copy(target = "Reon")), EntryId.Manga(1) to listOf(own)),
-            )
-        suspend fun plan(merged: FakeSpellings) = planned(
-            on = true,
-            mangaDefault = true,
-            own = null,
-            language = "ja",
-            reader = "engine",
-            merged = merged,
-        ) as MangaPageTranslator.Plan.Run
-
-        val alone = plan(FakeSpellings())
-        val inGroup = plan(merged)
-
-        inGroup.spellings.isEmpty shouldBe false
-        listOf(inGroup.decision, inGroup.readDecision, inGroup.text.engineKey, inGroup.legacyDecision) shouldBe
-            listOf(alone.decision, alone.readDecision, alone.text.engineKey, alone.legacyDecision)
-    }
-
-    // Its page holds no original to tell a name by
-    @Test
-    fun `a scanlation only cleaned is drawn with no spelling of its merged series`() = runTest {
-        val merged = FakeSpellings(
-            listOf(2L to "Reon", 1L to "Leon").map { (id, target) ->
-                EntryId.Manga(id) to listOf(GlossaryTerm("레온", target, learned = true))
-            },
-        )
-
-        val plan = planned(
-            on = true,
-            mangaDefault = true,
-            own = true,
-            language = "en",
-            reader = "engine",
-            merged = merged,
-        ) as MangaPageTranslator.Plan.Run
-
-        plan.spellings.isEmpty shouldBe true
     }
 
     private suspend fun planned(
@@ -666,7 +621,6 @@ class MangaPageTranslatorTest {
         fonts: Triple<String, String, String> = Triple("", "", ""),
         fontsGone: Boolean = false,
         recorded: Boolean = true,
-        merged: FakeSpellings = FakeSpellings(),
     ): MangaPageTranslator.Plan {
         val planning = mockk<TranslationPlanning> {
             every { global() } returns
@@ -685,7 +639,6 @@ class MangaPageTranslatorTest {
                     fonts,
                 )
             every { target() } returns "en"
-            every { spellings } returns merged
             coEvery { spec(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
                 val prompt = arg<TranslationPrompt>(7).text
                 val legacy = arg<SeriesEpochs?>(9)?.let {
@@ -723,6 +676,7 @@ class MangaPageTranslatorTest {
             mockk { coEvery { isGone(any()) } returns fontsGone },
             storage,
             glossary,
+            mockk(),
             PaidRequests(),
         )
         val switched = manga.copy(viewerFlags = TranslationSwitch.flagOf(own))
@@ -908,7 +862,18 @@ class MangaPageTranslatorTest {
     }
 
     private fun pagesOver(storage: TranslationStorage) =
-        MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), storage, glossary, PaidRequests())
+        MangaPageTranslator(
+            mockk(),
+            mockk(),
+            mockk(),
+            mockk(),
+            mockk(),
+            mockk(),
+            storage,
+            glossary,
+            mockk(),
+            PaidRequests(),
+        )
 
     // Kept again as the bundled font's, its pictures would be served in the gone one for good once that is picked. Kept
     // before keys were made from what is sent, it was read under another decision than today's too

@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.model.Extension
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeSameInstanceAs
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -13,6 +14,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.novel.LnSourceIdentity
 import reikai.domain.novel.NovelPreferences
 import reikai.novel.install.LnPluginInstaller
@@ -25,13 +28,17 @@ import ireader.core.source.CatalogSource as IReaderCatalogSource
 class NovelSourceManagerTest {
 
     private val loaded = MutableStateFlow<List<Extension.Loaded>>(emptyList())
+    private var notLoaded = emptyList<Extension.NotLoaded>()
     private val seen = mockk<Preference<Map<String, LnSourceIdentity>>>(relaxed = true) {
         every { get() } returns emptyMap()
     }
     private val manager = NovelSourceManager(
         scope = testAppScope(),
         installer = { mockk<LnPluginInstaller>(relaxed = true) },
-        extensionManager = mockk<ExtensionManager> { every { loadedNovelExtensionsFlow } returns loaded },
+        extensionManager = mockk<ExtensionManager> {
+            every { loadedNovelExtensionsFlow } returns loaded
+            coEvery { getNotLoadedNovelExtensions() } answers { notLoaded }
+        },
         prefs = mockk<NovelPreferences> { every { seenNovelSources() } returns seen },
     )
 
@@ -48,6 +55,34 @@ class NovelSourceManagerTest {
         loaded.value = listOf(novelApp(novelCatalogue(7L)))
 
         manager.sources.first { it.isNotEmpty() }.map { it.id } shouldBe listOf("tachiyomi:7")
+    }
+
+    // An app waiting to be trusted names no sources, so the record of the app a source came from answers for it: taken
+    // for installed while any other app waits, a removed source's chapters would fail where the reader opens a copy.
+    // One with no such record may be the waiting app's own
+    @ParameterizedTest(name = "{0} loaded from {1}, {2} not loaded: installed {3}")
+    @CsvSource(
+        "tachiyomi:7, , , true",
+        "tachiyomi:8, , , false",
+        "tachiyomi:8, , app.waiting, true",
+        "tachiyomi:8, app.removed, app.waiting, false",
+        "tachiyomi:8, app.waiting, app.waiting, true",
+        "ireader:8, app.removed, app.waiting, false",
+        "ireader:8, app.waiting, app.waiting, true",
+        "plugin, , app.waiting, false",
+    )
+    fun `a source is installed while the app it came from is`(
+        id: String,
+        origin: String?,
+        waiting: String?,
+        installed: Boolean,
+    ) = runTest {
+        origin?.let { every { seen.get() } returns mapOf(id to LnSourceIdentity(name = "Seen", origin = it)) }
+        loaded.value = listOf(novelApp(novelCatalogue(7L)))
+        manager.sources.first { it.isNotEmpty() }
+        waiting?.let { app -> notLoaded = listOf(mockk { every { pkgName } returns app }) }
+
+        manager.hasInstalled(id) shouldBe installed
     }
 
     @Test
@@ -97,6 +132,7 @@ class NovelSourceManagerTest {
         val written = slot<Map<String, LnSourceIdentity>>()
         verify(timeout = 5_000) { seen.set(capture(written)) }
         written.captured["tachiyomi:7"]?.name shouldBe "App 7"
+        written.captured["tachiyomi:7"]?.origin shouldBe novelApp().pkgName
     }
 
     @Test

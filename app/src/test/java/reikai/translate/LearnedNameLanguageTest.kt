@@ -56,6 +56,7 @@ class LearnedNameLanguageTest {
     }
     private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { enabled().set(true) }
     private val glossary = FakeGlossaryRepository()
+    private val spellings = FakeSpellings(glossary)
     private val planning = TranslationPlanning(
         preferences,
         object : EngineSelection {
@@ -63,7 +64,7 @@ class LearnedNameLanguageTest {
         },
         glossary,
         mockk(relaxed = true),
-        FakeSpellings(),
+        spellings,
     )
     private val storage = TranslationStorage(
         MemoryTranslationCache(),
@@ -91,7 +92,7 @@ class LearnedNameLanguageTest {
             false,
             SeriesEpochs("1"),
         )
-        val _ = ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, PaidRequests())
+        val _ = ChapterTranslator(this, storage, spellings, EchoedAnswers { null }, PaidRequests())
             .translate(spec, TranslationCaller(Consent.FREE) { true })
         return glossary.terms(type, 1).readInto(to).map { it.target }
     }

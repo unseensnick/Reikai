@@ -6,7 +6,6 @@ import kotlinx.coroutines.ensureActive
 import logcat.LogPriority
 import org.jsoup.Jsoup
 import reikai.domain.merge.MergeScope
-import reikai.domain.merge.hiddenAsShown
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.downloadedChapterIds
 import reikai.domain.novel.interactor.GetNextNovelChapter
@@ -51,11 +50,10 @@ class NovelDownloadedTexts(
             sourceScoped,
             isInstalled = { sourceManager.isInstalled(it.source) },
         ) { chapters, owners -> downloadCache.downloadedChapterIds(chapters, owners) }
-        val isHidden = MergeScope.of(sourceScoped).hiddenAsShown(
-            reading.pooled,
+        val isHidden = getNextNovelChapter.hiddenAmong(
+            MergeScope.of(sourceScoped),
+            reading.rows + reading.pooled,
             reading.stitch,
-            { it.id },
-            getNextNovelChapter.hiddenAmong(reading.rows + reading.pooled),
         )
         val shown = reading.rows.filterNot(isHidden).sortedWith(getNextNovelChapter.readingOrder(novelId))
         val onDisk = downloadCache.downloadedChapterIds(shown, novelRepository.ownersOf(shown))

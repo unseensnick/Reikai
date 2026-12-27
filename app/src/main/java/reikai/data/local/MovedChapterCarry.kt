@@ -5,6 +5,7 @@ import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import reikai.domain.chapter.changeHidden
 import reikai.domain.chapter.hiddenChapterKey
+import reikai.domain.chapter.movingHidden
 import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
 import reikai.domain.local.MovedChapterFiles
@@ -30,6 +31,6 @@ class MovedChapterCarry(
         }
         val landing = moved.filter { it.fromUrl != it.toUrl }
             .associate { hiddenChapterKey(source, it.fromUrl) to hiddenChapterKey(source, it.toUrl) }
-        hidden.changeHidden { keys -> keys.mapTo(HashSet()) { landing[it] ?: it } }
+        hidden.changeHidden { it.movingHidden(landing) }
     }
 }

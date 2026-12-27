@@ -7,7 +7,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.CsvSource
 import reikai.data.toDbValue
 import reikai.data.translate.GlossaryRepositoryImpl
 import reikai.domain.library.StoredType
@@ -16,7 +16,7 @@ import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import java.io.File
 
-/** 110.sqm over glossaries written in the schema the real chain from the 43.db snapshot builds before 109.sqm. */
+/** 111.sqm over glossaries written in each schema a device may update from, built by the real chain from the 43.db snapshot. */
 class GlossaryLanguageMigrationTest {
 
     private lateinit var file: File
@@ -35,12 +35,16 @@ class GlossaryLanguageMigrationTest {
         file.delete()
     }
 
-    @ParameterizedTest(name = "{0}")
-    @EnumSource(StoredType::class)
-    fun `every name keeps all it held, for every language, and each language may then learn its own`(type: StoredType) =
+    // What 108.sqm, 109.sqm and 110.sqm leave, so the last one to three migrations run at once
+    @ParameterizedTest(name = "{0} from schema {1}")
+    @CsvSource("MANGA, 109", "MANGA, 110", "MANGA, 111", "NOVELS, 109", "NOVELS, 110", "NOVELS, 111")
+    fun `every name keeps all it held, for every language, and each language may then learn its own`(
+        type: StoredType,
+        before: Long,
+    ) =
         runTest {
             val database = DatabaseBindings.providesDatabase(driver)
-            database.transaction { Database.Schema.migrate(driver, 43, BEFORE).await() }
+            database.transaction { Database.Schema.migrate(driver, 43, before).await() }
             SERIES.forEach { driver.execute(null, it, 0).await() }
             val held = listOf(
                 GlossaryTerm("가온", "Gaon", "character", uses = 3),
@@ -63,7 +67,7 @@ class GlossaryLanguageMigrationTest {
                 }.await()
             }
 
-            database.transaction { Database.Schema.migrate(driver, BEFORE, Database.Schema.version).await() }
+            database.transaction { Database.Schema.migrate(driver, before, Database.Schema.version).await() }
             val glossary = GlossaryRepositoryImpl(database)
             val migrated = glossary.terms(type, 1)
             glossary.stampLearned("en")
@@ -75,9 +79,6 @@ class GlossaryLanguageMigrationTest {
         }
 
     private companion object {
-        /** The schema version 108.sqm leaves, so an update over 109.sqm and 110.sqm at once is what runs. */
-        const val BEFORE = 109L
-
         val SERIES = listOf(
             "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, state_initialized, " +
                 "user_reader_flags, user_chapter_flags, state_cover_last_modified, user_favorite_at, " +

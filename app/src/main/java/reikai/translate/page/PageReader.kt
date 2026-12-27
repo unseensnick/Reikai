@@ -77,6 +77,11 @@ data class PageRegion(
      * place across a page break ([Seams.own]), and its shorter English is the one paid for with it ([ShorterLines]).
      */
     val carried: Boolean = false,
+    /**
+     * The shorter English its engine gave for [lettering], paid for as the page was first drawn, which any later draw
+     * letters where that is cramped. Null is left out of a record.
+     */
+    val shorter: String? = null,
 )
 
 /**
@@ -160,10 +165,10 @@ class PageReader(
     private val textLines: () -> List<Box>,
     /** Those lines grouped into blocks read as one ([TextBlocks]), in reading order; worked out only for a raw page. */
     private val textBlocks: () -> List<TextBlock>,
-    /** The series' names, which a raw page's translations are told to spell as given. */
-    private val names: PageNames = PageNames(emptyList()),
-    /** Where the names a raw page's read meets go, with the texts it answered; null when none are learned. */
-    private val learn: (suspend (List<LearnedName>, List<String>) -> Unit)? = null,
+    /** The series' names as known now, which each of a raw page's questions is told to spell as given. */
+    private val names: suspend () -> PageNames = { PageNames(emptyList()) },
+    /** Where the names a raw page's read meets go, with the texts it answered and the names told; null to learn none. */
+    private val learn: (suspend (List<LearnedName>, List<String>, Set<String>) -> Unit)? = null,
     /** The target language's code, which a region's answer is judged against ([RegionAnswer]). */
     private val to: String,
     /** The user's own instructions for the translations, told with the names in every question that translates. */
@@ -187,6 +192,10 @@ class PageReader(
     // Left without an answer, or with original letters the target is not written in, so worth a read alone
     private fun unanswered(region: PageRegion) =
         RegionAnswer.judge(region.original, region.lettering, to) == RegionAnswer.UNANSWERED
+
+    // Whether [region] is shown whatever a further question replies: English that only holds some original letters still
+    // earns a read alone, but was paid for and is lettered
+    private fun stands(region: PageRegion) = !MissedText.unanswered(region, to)
 
     // A model sampling its answer can garble one; asked again, it usually answers whole. One [read] makes nothing of is
     // not kept, so Retry asks afresh rather than replaying it
@@ -226,11 +235,13 @@ class PageReader(
         } else {
             page.numbered(blocks.map { it.box }, NUMBERED_SIDE, NUMBERED_PIXELS)
         }
-        val answer = readTwice(sent, numberedPrompt(target, sent), ::numberedAnswer)
-        learn?.let { learned ->
+        val listed = names()
+        val learned = learn?.takeIf { listed.learns }
+        val answer = readTwice(sent, numberedPrompt(target, sent, listed, learned != null), ::numberedAnswer)
+        if (learned != null) {
             val texts = ((answer["boxes"] as JsonArray) + (answer["outside"] as? JsonArray).orEmpty())
                 .mapNotNull { (it as? JsonObject)?.text("text")?.takeIf(String::isNotBlank) }
-            learned(AiContract.learnedNames(answer, texts.joinToString("\n")), texts)
+            learned(AiContract.learnedNames(answer, texts.joinToString("\n")), texts, listed.ofPage.toMap().keys)
         }
         val answers = (answer["boxes"] as JsonArray).mapNotNull { it as? JsonObject }
             .mapNotNull { a -> a.number("n")?.let { it - 1 to a } }
@@ -557,49 +568,56 @@ class PageReader(
         val box = region.box.inPixels(w, h)
         if (!holdsLittle(region, glyph, w, h)) return region
         // The wider box first, then the first one, so a wider one over a neighbour leaves a good first one standing
-        val found = boxedWhole(page, region, chars * glyph) { wholeTextPrompt(it, region.original) }.map { it.first }
-            .firstOrNull { found ->
-                found.holdsMost(box) && others.none { it.overlaps(found) }
-            } ?: return region
+        fun fits(found: Box) = found.holdsMost(box) && others.none { it.overlaps(found) }
+        val (found) = boxedWhole(page, region, chars * glyph, ::fits) { wholeTextPrompt(it, region.original) }
+            .firstOrNull() ?: return region
         return region.copy(box = found.onPage(w, h), whole = true)
     }
 
     /**
-     * The boxes the model gives round all of [region]'s text, asked by [prompt] from a crop [reach] wider each way, each
-     * with the answer it came in; asked once more three times as wide where that box runs to an edge of the crop short
-     * of the page's, since the glyph found can be far smaller than the lettering's (a title's stroke), so the text runs
-     * on past the first crop. The wider box comes first; none where the model gives none.
+     * The boxes the model gives round all of [region]'s text that [fits], asked by [prompt] from a crop [reach] wider
+     * each way, each with the answer it came in; asked once more three times as wide where that box runs to an edge of
+     * the crop short of the page's, since the glyph found can be far smaller than the lettering's (a title's stroke), so
+     * the text runs on past the first crop. The wider box comes first; none where the model gives none that fits.
      */
     private suspend fun boxedWhole(
         page: PageImage,
         region: PageRegion,
         reach: Int,
+        fits: (Box) -> Boolean,
         again: Boolean = true,
-        prompt: (EncodedImage) -> String,
+        prompt: suspend (EncodedImage) -> String,
     ): List<Pair<Box, JsonObject>> {
         val w = page.width
         val h = page.height
         val box = region.box.inPixels(w, h)
         val (cx0, cy0, cx1, cy1) = box.grown(reach, within = page.bounds)
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE, outlines = listOf(box))
-        val (inCrop, answer) = second.readAboutImage(crop.jpeg, prompt(crop)) { reply ->
-            AiContract.answerObjectOrNull(reply)?.let { answer -> answer.boxIn(crop)?.let { it to answer } }
-        } ?: return emptyList()
         val cw = cx1 - cx0
         val ch = cy1 - cy0
-        val found = Box(
+        fun onPage(inCrop: PageBox) = Box(
             cx0 + (inCrop.left * cw).toInt(),
             cy0 + (inCrop.top * ch).toInt(),
             cx0 + (inCrop.right * cw).toInt(),
             cy0 + (inCrop.bottom * ch).toInt(),
         )
-        val cut = (cx0 > 0 && found.left <= cx0 + HOLD) || (cy0 > 0 && found.top <= cy0 + HOLD) ||
-            (cx1 < w && found.right >= cx1 - HOLD) || (cy1 < h && found.bottom >= cy1 - HOLD)
-        return if (cut && again) {
-            boxedWhole(page, region, WIDER * reach, again = false, prompt) + (found to answer)
+
+        // Runs to an edge of the crop, so a wider one is asked about, whatever this box is worth itself
+        fun leadsWider(found: Box) = again && (
+            (cx0 > 0 && found.left <= cx0 + HOLD) || (cy0 > 0 && found.top <= cy0 + HOLD) ||
+                (cx1 < w && found.right >= cx1 - HOLD) || (cy1 < h && found.bottom >= cy1 - HOLD)
+            )
+        val own = second.refined(crop.jpeg, prompt(crop), stands(region)) { reply ->
+            AiContract.answerObjectOrNull(reply)
+                ?.let { answer -> answer.boxIn(crop)?.let { onPage(it) to answer } }
+                ?.takeIf { (found) -> fits(found) || leadsWider(found) }
+        } ?: return emptyList()
+        val wider = if (leadsWider(own.first)) {
+            boxedWhole(page, region, WIDER * reach, fits, again = false, prompt)
         } else {
-            listOf(found to answer)
+            emptyList()
         }
+        return wider + listOf(own).filter { (found) -> fits(found) }
     }
 
     /**
@@ -623,20 +641,16 @@ class PageReader(
             if (read.none { it === region }) continue
             val box = region.box.inPixels(w, h)
             val others = read.filter { it !== region }
-            val (whole, parts) = boxedWhole(page, region, 2 * maxOf(box.width, box.height)) {
-                drawnWholePrompt(it, target, region.original)
-            }.firstNotNullOfOrNull { (found, answer) ->
-                // A box partly over another region's text is refused whatever it reads, so that is not paid for
-                val crosses = others.any {
-                    val o = it.box.inPixels(w, h)
-                    o.overlaps(found) && o.shareIn(found) <= MOSTLY
-                }
-                if (!found.holdsMost(box) || crosses) return@firstNotNullOfOrNull null
-                // The wider crop's reading, since the first holds only the part the detector boxed
-                val listed = names.ofBox(answer.text("text"))
-                val accepted = ReadingCheck.retranslate(second, page, found, target, to, listed, instructions)?.answer
-                    ?: AcceptedAnswer.of(answer.text("text").trim(), answer.text("translation").trim(), to)
-                    ?: return@firstNotNullOfOrNull null
+
+            // A box partly over another region's text is refused whatever it reads, so that is not paid for
+            fun fits(found: Box) = found.holdsMost(box) && others.none {
+                val o = it.box.inPixels(w, h)
+                o.overlaps(found) && o.shareIn(found) <= MOSTLY
+            }
+
+            // [region] as [accepted] reads it whole at [found], with the regions that are parts of it; null where that is
+            // no reading of the whole
+            fun wholeBy(accepted: AcceptedAnswer, found: Box): Pair<PageRegion, List<PageRegion>>? {
                 val whole = region.answeredBy(accepted).copy(box = found.onPage(w, h), whole = true)
                 val parts = others.filter {
                     it.box.inPixels(w, h).shareIn(found) > MOSTLY && originals(it.original).all { c ->
@@ -645,7 +659,19 @@ class PageReader(
                 }
                 val kept = (others - parts.toSet()).none { it.box.inPixels(w, h).overlaps(found) } &&
                     characters(whole.original) >= characters(region.original)
-                (whole to parts).takeIf { kept }?.also { wholeBoxes[whole.box] = found }
+                return (whole to parts).takeIf { kept }
+            }
+            val (whole, parts) = boxedWhole(page, region, 2 * maxOf(box.width, box.height), ::fits) {
+                drawnWholePrompt(it, target, region.original)
+            }.firstNotNullOfOrNull { (found, answer) ->
+                // The wider crop's reading, since the first holds only the part the detector boxed
+                val listed = names().ofBox(answer.text("text"))
+                val uses = { look: SecondLook -> look.answer?.let { wholeBy(it, found) } != null }
+                    .takeUnless { stands(region) }
+                val close = ReadingCheck.retranslate(second, page, found, target, to, listed, instructions, uses)
+                val accepted = close?.answer
+                    ?: AcceptedAnswer.of(answer.text("text").trim(), answer.text("translation").trim(), to)
+                accepted?.let { wholeBy(it, found) }?.also { (whole) -> wholeBoxes[whole.box] = found }
             } ?: continue
             read = read.mapNotNull { if (it === region) whole else it.takeUnless { o -> o in parts } }
         }
@@ -678,7 +704,9 @@ class PageReader(
             }
         // A copy, or a region left unanswered, takes only an accepted answer; one that is not leaves the region as it
         // was, unsettled, so Retry asks again rather than replaying it
-        val alone = askAlone(page, region, margin, target) { reply ->
+        val answered = Alone(region).takeIf { keepsOwn && !unanswered(region) }
+        val otherwise = Alone(region).takeIf { keepsOwn && stands(region) }
+        val alone = askAlone(page, region, margin, target, otherwise = { otherwise }) { reply ->
             when {
                 reply == null -> null
                 // Long vowel marks read alone keep a region of marks, lettering with no original to answer; a reading
@@ -691,7 +719,7 @@ class PageReader(
                     )
                 mayBeMark && MissedText.hasOriginal(reply.original) &&
                     !TargetScripts.isWrittenOn(reply.original, scripts) -> Alone(null)
-                keepsOwn && !unanswered(region) -> Alone(region)
+                answered != null -> answered
                 unanswered(region) && isMark(region) && isStroke(reply.original) -> Alone(null)
                 else -> reply.accepted?.let { Alone(region.answeredBy(it)) }
             }
@@ -713,7 +741,9 @@ class PageReader(
         target: String,
     ): PageRegion? {
         // A read that rightly finds nothing is kept, so it is not paid for again
-        val alone = askAlone(page, region, margin, target, missedPrompt(target, region.original, MARKS)) { reply ->
+        val marksAsked = missedPrompt(target, region.original, MARKS)
+        val otherwise = Alone(region).takeIf { stands(region) }
+        val alone = askAlone(page, region, margin, target, marksAsked, { otherwise }) { reply ->
             when {
                 reply == null -> null
                 !MissedText.isLettering(reply.original) -> Alone(null)
@@ -1044,21 +1074,8 @@ class PageReader(
             val boxes = listOf(block, read[near].box.inPixels(w, h))
             val at = Box.around(boxes).grown(margin, within = page.bounds)
             val crop = page.part(at.left, at.top, at.right, at.bottom, CROP_SIDE, outlines = boxes)
-            // The one judge for English lettering: a reply giving either box English in another script is refused whole,
-            // so it is neither lettered nor kept
-            val (red, answer) = second.readAboutImage(crop.jpeg, SIDE_NOTE_PROMPT) { reply ->
-                AiContract.answerObjectOrNull(reply)?.let { answer ->
-                    (answer["red"] as? JsonObject)?.takeIf {
-                        listOf(it, answer["blue"] as? JsonObject).none { box ->
-                            TargetScripts.foreignTo(box?.text("english").orEmpty(), to)
-                        }
-                    }?.let { it to answer }
-                }
-            } ?: continue
-            val english = red.text("english")
-            // English with no original under it is already clean: an English-only bubble beside a region stays
-            if (!red.flag("original") || english.isBlank()) continue
-            val own = (answer["blue"] as? JsonObject)?.text("english").orEmpty()
+            val isShown = read[near].lettering.isNotBlank() && stands(read[near])
+            val (english, own) = second.refined(crop.jpeg, SIDE_NOTE_PROMPT, isShown, ::noteIn) ?: continue
             if (own.isNotBlank()) read[near] = read[near].copy(lettering = own)
             val note =
                 PageRegion(block.onPage(w, h), original = "", lettering = english, letterBox = block.onPage(w, h))
@@ -1071,6 +1088,20 @@ class PageReader(
             if (joined != null) read[near] = joined else added += note
         }
         return read + added
+    }
+
+    // A side note's English and that of the region beside it, blank for none. The one judge of such a reply: one giving
+    // either box English in another script is refused whole, so it is not lettered, and English with no original under it
+    // is already clean, so an English-only bubble beside a region stays
+    private fun noteIn(reply: String): Pair<String, String>? {
+        val answer = AiContract.answerObjectOrNull(reply) ?: return null
+        val red = answer["red"] as? JsonObject ?: return null
+        val english = red.text("english")
+        val own = (answer["blue"] as? JsonObject)?.text("english").orEmpty()
+        return (english to own).takeIf {
+            red.flag("original") && english.isNotBlank() &&
+                listOf(english, own).none { TargetScripts.foreignTo(it, to) }
+        }
     }
 
     private fun isSameLine(region: PageRegion, note: PageRegion) = words(region.lettering).let {
@@ -1122,8 +1153,8 @@ class PageReader(
     /**
      * [region] read again alone in a crop [margin] wider. Only an accepted answer is taken; a region with no original may
      * also rightly read as nothing, and one with its own is left as drawn ([PageRegion.foundEmpty]). Text left
-     * untranslated is asked again on Retry, as is a garbled reply, unless the region is [noise], which nothing but text
-     * of its own makes any. A stroke handed back is no text either, for a region of noise or a blank one ([markChecked]).
+     * untranslated is asked again on Retry, as is a garbled reply, unless the region is lettered already or is [noise],
+     * which nothing but text of its own makes any. A stroke handed back is no text either, for a region of noise or a blank one ([markChecked]).
      */
     private suspend fun reread(
         page: PageImage,
@@ -1133,7 +1164,9 @@ class PageReader(
         noise: Boolean,
     ): Reread {
         var heard: String? = null
-        return askAlone(page, region, margin, target) { reply ->
+        fun unsettled() = Reread(region, settled = false, madeOut = false, heard)
+        val isShown = region.lettering.isNotBlank() && stands(region)
+        return askAlone(page, region, margin, target, otherwise = { unsettled().takeIf { isShown } }) { reply ->
             when {
                 reply == null -> Reread(null, madeOut = false).takeIf { noise }
                 reply.accepted != null -> Reread(region.answeredBy(reply.accepted))
@@ -1147,7 +1180,7 @@ class PageReader(
                     Reread(region.takeIf { it.lettering.isNotBlank() }, heard = reply.original)
                 else -> null.also { heard = reply.original }
             }
-        } ?: Reread(region, settled = false, madeOut = false, heard)
+        } ?: unsettled()
     }
 
     /** [region] as a [reread] of it kept before answered it in words, null where none did: nothing is asked. */
@@ -1159,17 +1192,22 @@ class PageReader(
     /**
      * [region] asked about alone, boxed in a crop [margin] wider, its reply read as every region's is ([RegionReply]);
      * null where [settles] makes nothing of it, and only a reply it settles on is kept for a later run. A garbled one
-     * is read as null.
+     * is read as null. [otherwise] is what any reply but a blank settles as where the region is lettered already, so
+     * Retry does not pay for it again.
      */
     private suspend fun <T : Any> askAlone(
         page: PageImage,
         region: PageRegion,
         margin: Int,
         target: String,
-        prompt: String = missedPrompt(target, region.original),
+        prompt: String? = null,
+        otherwise: () -> T? = { null },
         settles: (RegionReply?) -> T?,
-    ): T? = second.readAboutImage(cropOf(page, region, margin).jpeg, prompt) { reply ->
-        settles(RegionReply.of(reply, to))
+    ): T? {
+        val question = prompt ?: missedPrompt(target, region.original)
+        return second.readAboutImage(cropOf(page, region, margin).jpeg, question) { reply ->
+            settles(RegionReply.of(reply, to)) ?: if (reply.isNotBlank()) otherwise() else null
+        }
     }
 
     private fun cropOf(page: PageImage, region: PageRegion, margin: Int): EncodedImage {
@@ -1196,8 +1234,9 @@ class PageReader(
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE)
         // an unreadable answer costs only the lettering's own box, since the first read's box still serves
         val inCrop =
-            second.readAboutImage(crop.jpeg, closeUpPrompt(crop)) { AiContract.answerObjectOrNull(it)?.boxIn(crop) }
-                ?: return region
+            second.refined(crop.jpeg, closeUpPrompt(crop), stands = true) {
+                AiContract.answerObjectOrNull(it)?.boxIn(crop)
+            } ?: return region
         val cw = (cx1 - cx0).toFloat()
         val ch = (cy1 - cy0).toFloat()
         return region.copy(
@@ -1264,7 +1303,7 @@ class PageReader(
     }
 
     // The labels are named as labels, since a model read a lone number on the page as its text
-    private fun numberedPrompt(target: String, image: EncodedImage): String {
+    private fun numberedPrompt(target: String, image: EncodedImage, listed: PageNames, learns: Boolean): String {
         val (shape, unit) = boxShape(image)
         return "This manga page has numbered red boxes around text found on it. The red numbers are labels added " +
             "for you, not text on the page. For each numbered box, read the text inside that box and translate it " +
@@ -1281,7 +1320,7 @@ class PageReader(
             "\"$NO_TEXT\", \"text\": original text, \"translation\": its translation into $target}], " +
             "\"outside\": [{$shape, \"kind\": \"speech\" | \"caption\" | \"sfx\" | \"$SIGN\", " +
             "\"text\": original text, \"translation\": its translation}]}, each outside " +
-            "$unit." + AiContract.spellings(names.ofPage) + (if (learn != null) AiContract.NAMES else "")
+            "$unit." + AiContract.spellings(listed.ofPage) + (if (learns) AiContract.NAMES else "")
     }
 
     // The text is named, so the box is drawn round that text and not round its neighbours
@@ -1293,13 +1332,13 @@ class PageReader(
     }
 
     // Not given the first read's text: that read saw only the part in the box, and naming it keeps the model to it
-    private fun drawnWholePrompt(image: EncodedImage, target: String, first: String): String {
+    private suspend fun drawnWholePrompt(image: EncodedImage, target: String, first: String): String {
         val (shape, unit) = boxShape(image)
         return "This crop from a manga page shows lettering drawn into the art, such as a sign, a title or the name " +
             "of a technique; only part of it may be inside the red box. Give one box around all of that lettering, " +
             "every character of it and nothing else, read all of it, and translate it into $target, keeping every " +
             "name.$guide Reply with only JSON: {$shape, \"text\": original text, \"translation\": its translation} " +
-            "with $unit." + AiContract.spellings(names.ofBox(first))
+            "with $unit." + AiContract.spellings(names().ofBox(first))
     }
 
     // Asked to transcribe too, since naming the words keeps the box on the right lettering
@@ -1313,11 +1352,11 @@ class PageReader(
     }
 
     // [first] is what the page read answered the box as, which decides the names listed ([PageNames.ofBox])
-    private fun missedPrompt(target: String, first: String, nothing: String = "no such text") =
+    private suspend fun missedPrompt(target: String, first: String, nothing: String = "no such text") =
         "Read the Japanese, Chinese or Korean text inside the red box of this manga crop and translate it into " +
             "$target, keeping every name and form of address. If it holds $nothing, give empty strings. " +
             "${soundEffects(target)}$guide Reply with only JSON: {\"text\": \"...\", \"translation\": \"...\"}." +
-            AiContract.spellings(names.ofBox(first))
+            AiContract.spellings(names().ofBox(first))
 
     companion object {
         // Claude scales a larger image down to these, so the pixels it answers in are the ones sent

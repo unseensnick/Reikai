@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.chapter.hiddenChapterKey
+import reikai.domain.chapter.hiding
 import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
 import reikai.domain.manga.MangaPreferences
@@ -13,6 +14,7 @@ import reikai.domain.novel.NovelPreferences
 import reikai.novel.local.LocalNovelSource
 import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.source.local.LocalSource
+import kotlin.time.Instant
 
 /** A local chapter the user hid stays hidden at the address Organize files, a relink or an Undo moves it to. */
 class MovedChapterCarryTest {
@@ -29,11 +31,12 @@ class MovedChapterCarryTest {
         }
         // Another source's chapter at the same address is a different chapter.
         val elsewhere = hiddenChapterKey("other", "Old/1")
-        hidden.set(setOf(hiddenChapterKey(source, "Old/1"), elsewhere))
+        val before = Instant.fromEpochMilliseconds(5L)
+        hidden.set(setOf(elsewhere).hiding(setOf(hiddenChapterKey(source, "Old/1")), before))
 
         MovedChapterCarry(mockk(), manga, novels).landed(type, listOf(moved("1"), moved("2")))
 
-        hidden.get() shouldBe setOf(hiddenChapterKey(source, "New/1"), elsewhere)
+        hidden.get() shouldBe setOf(elsewhere).hiding(setOf(hiddenChapterKey(source, "New/1")), before)
     }
 
     private fun moved(file: String) = MovedChapter(1L, "Old", "Old/$file", 1L, "New", "New/$file")

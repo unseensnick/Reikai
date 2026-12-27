@@ -72,44 +72,6 @@ class GlossarySwap private constructor(
             of(unit, terms.filter { it.appliesTo(GlossaryUses.SHOWN) }, spaced).text
 
         /**
-         * [unit] with each spelling of [swaps] put as the other, longest first, at word edges outside the kernel's tags.
-         * One that a tag splits, that begins a contraction ("Don't") or ends a stutter ("L-Leon") is left alone.
-         */
-        fun renamed(unit: String, swaps: Map<String, String>): String {
-            val names = swaps.keys.filter { it.length >= GlossaryTerm.MIN_SOURCE }.sortedByDescending { it.length }
-            if (names.isEmpty()) return unit
-            // Matched as it reads, tags aside, or a name across one would be met as the shorter name inside it
-            val tags = TagMarkup.tag.findAll(unit).map { it.range }.toList()
-            val at = unit.indices.filter { i -> tags.none { i in it } }
-            val plain = String(CharArray(at.size) { unit[at[it]] })
-            val pattern = names.joinToString("|") { name ->
-                "(" + atEdges(name.split(SPACE).joinToString(SPACE.pattern) { Regex.escape(it) }, spaced = true) + ")"
-            }
-            val out = StringBuilder()
-            var from = 0
-            Regex(pattern).findAll(plain).forEach { hit ->
-                val name = names[hit.groups.drop(1).indexOfFirst { it != null }]
-                val (start, end) = at[hit.range.first] to at[hit.range.last] + 1
-                val isSplit = end - start != hit.value.length
-                if (swaps[name] == name || isSplit || isPartOfWord(name, plain, hit.range)) return@forEach
-                out.append(unit, from, start).append(swaps[name])
-                from = end
-            }
-            return out.append(unit, from, unit.length).toString()
-        }
-
-        // Whether [name] at [range] begins a contraction, a possessive aside, or ends a stutter
-        private fun isPartOfWord(name: String, text: String, range: IntRange): Boolean {
-            if (CONTRACTED.matchesAt(text, range.last + 1)) return true
-            if (text.getOrNull(range.first - 1) != '-') return false
-            val stutter = text.substring(0, range.first - 1).takeLastWhile(Char::isLetter)
-            return stutter.isNotEmpty() && stutter.length < name.length && name.startsWith(stutter, ignoreCase = true)
-        }
-
-        private val CONTRACTED = Regex("['\u2019](?!s(?!\\p{L}))\\p{L}")
-        private val SPACE = Regex("[\\s\\p{Z}]+")
-
-        /**
          * [html] with [respell] applied to each of its text nodes in place, so its markup (ruby, notes, spacing) is
          * left exactly as it was; a name split across two tags is not matched.
          */
@@ -151,9 +113,9 @@ class GlossarySwap private constructor(
             terms.sortedBy { it.source }.joinToString("\u0001") { it.source + "\u0002" + it.target }
 
         // At word edges in a spaced script, so a term is never matched inside a longer word
-        private fun edged(literal: String, spaced: Boolean) = atEdges(Regex.escape(literal), spaced)
-
-        private fun atEdges(pattern: String, spaced: Boolean) =
-            if (spaced) "(?<![\\p{L}\\p{N}])$pattern(?![\\p{L}\\p{N}])" else pattern
+        private fun edged(literal: String, spaced: Boolean): String {
+            val escaped = Regex.escape(literal)
+            return if (spaced) "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])" else escaped
+        }
     }
 }

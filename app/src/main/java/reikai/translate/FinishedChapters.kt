@@ -23,7 +23,6 @@ import kotlin.time.Duration.Companion.seconds
 class FinishedChapters(
     private val storage: TranslationStorage,
     private val preferences: TranslationPreferences,
-    private val spellings: SeriesSpellings,
 ) {
 
     /**
@@ -55,7 +54,7 @@ class FinishedChapters(
                 val found = storage.finished(list, to)
                 if (found != null) {
                     shownIn = to
-                    emit(respelled(found, list, to))
+                    emit(found)
                     return@transformLatest
                 }
                 if (shownIn != to) {
@@ -68,20 +67,6 @@ class FinishedChapters(
         }
         emitAll(marks)
     }.distinctUntilChanged()
-
-    // The record keeps each name as it was answered
-    private suspend fun respelled(
-        names: Map<Long, String>,
-        of: List<TranslatedChapter>,
-        to: String,
-    ): Map<Long, String> {
-        val spelled = spellings.of(of.mapTo(HashSet()) { it.series }, to).ifEmpty { return names }
-        val chapters = of.associateBy { it.chapterId }
-        return names.mapValues { (id, name) ->
-            val chapter = chapters[id]
-            spelled[chapter?.series]?.respell(name, chapter?.nameLine.orEmpty(), to) ?: name
-        }
-    }
 
     private companion object {
         val RETRY_FIRST = 5.seconds

@@ -20,6 +20,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.domain.chapter.hiding
 import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.renderStoredStitch
@@ -27,6 +28,7 @@ import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 import tachiyomi.domain.chapter.model.Chapter
 import java.io.IOException
+import kotlin.time.Instant
 
 /**
  * Which copy of a merged chapter the reader reads, pinned once over both readers. Each group has two
@@ -66,7 +68,22 @@ class MergedCopyToOpenConformanceTest {
     @MethodSource("probes")
     fun `a hidden chapter is stepped over though its copy on disk is another source's`(probe: MergedCopyProbe) =
         runTest {
-            probe.hiddenNextIsSteppedOver(this) shouldBe true
+            probe.hiddenNextIsSteppedOver(this, at = null) shouldBe true
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `a chapter the user saw is not stepped over though its row leads with a hidden copy`(probe: MergedCopyProbe) =
+        runTest {
+            probe.hiddenNextIsSteppedOver(this, at = Instant.fromEpochMilliseconds(1L)) shouldBe false
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `under one source's chip a hidden copy is stepped over though the user saw another`(probe: MergedCopyProbe) =
+        runTest {
+            val at = Instant.fromEpochMilliseconds(1L)
+            probe.hiddenNextIsSteppedOver(this, at, sourceScoped = true) shouldBe true
         }
 
     @ParameterizedTest(name = "{0}")
@@ -134,9 +151,8 @@ interface MergedCopyProbe {
      *  leading copy of chapter 6 lands on it. */
     suspend fun nextIsTheCopyOnDisk(scope: TestScope, downloadedOnly: Boolean): Boolean
 
-    /** The user hid chapter 7, whose only copy on disk is the second source's: whether the step from
-     *  chapter 6 lands on chapter 8. */
-    suspend fun hiddenNextIsSteppedOver(scope: TestScope): Boolean
+    /** Whether paging passes chapter 7, whose leading copy alone the user hid [at] a time, or with none stored. */
+    suspend fun hiddenNextIsSteppedOver(scope: TestScope, at: Instant?, sourceScoped: Boolean = false): Boolean
 
     /** Chapter 6 has only the second source's copy on disk: whether the chapter sheet, opened on the
      *  leading copy in [sourceScoped], shows that row as downloaded. */
@@ -165,8 +181,13 @@ class MangaCopyProbe : MergedCopyProbe {
         return state.viewerChapters?.nextChapter?.chapter?.id == 23L
     }
 
-    override suspend fun hiddenNextIsSteppedOver(scope: TestScope): Boolean =
-        open(onDisk = setOf(23L), downloadedOnly = false, hidden = setOf("100|/13")) { _, state, _ ->
+    override suspend fun hiddenNextIsSteppedOver(scope: TestScope, at: Instant?, sourceScoped: Boolean): Boolean =
+        open(
+            onDisk = setOf(23L),
+            downloadedOnly = false,
+            sourceScoped = sourceScoped,
+            hidden = emptySet<String>().hiding(setOf("100|/13"), at),
+        ) { _, state, _ ->
             state.viewerChapters?.nextChapter?.chapter?.id == 14L
         }
 
@@ -357,7 +378,7 @@ class NovelCopyProbe : MergedCopyProbe {
             model.chapterNeighbours.value.next == onDisk.id
         }
 
-    override suspend fun hiddenNextIsSteppedOver(scope: TestScope): Boolean =
+    override suspend fun hiddenNextIsSteppedOver(scope: TestScope, at: Instant?, sourceScoped: Boolean): Boolean =
         NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->
             val leading = harness.novel(harness.source("alpha"))
             val other = harness.novel(harness.source("beta"))
@@ -366,8 +387,8 @@ class NovelCopyProbe : MergedCopyProbe {
             val after = harness.chapter(leading, 8.0)
             harness.download(harness.chapter(other, 7.0), "<p>Seven on disk</p>")
             harness.merge(leading, other)
-            harness.novelPreferences.hiddenChapters().set(setOf("alpha|${hidden.url}"))
-            val model = harness.open(leading, opened.id)
+            harness.novelPreferences.hiddenChapters().set(emptySet<String>().hiding(setOf("alpha|${hidden.url}"), at))
+            val model = harness.open(leading, opened.id, sourceScoped = sourceScoped)
             scope.advanceUntilIdle()
 
             model.chapterNeighbours.value.next == after.id

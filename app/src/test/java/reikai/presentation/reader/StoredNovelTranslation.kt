@@ -8,7 +8,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import reikai.domain.novel.model.NovelChapter
-import reikai.domain.translate.FakeGlossaryRepository
 import reikai.novel.content.NovelChapterContent
 import reikai.translate.AskedChapters
 import reikai.translate.Billing
@@ -18,6 +17,7 @@ import reikai.translate.ChapterTranslator
 import reikai.translate.Consent
 import reikai.translate.CountedStorage
 import reikai.translate.EchoedAnswers
+import reikai.translate.FakeSpellings
 import reikai.translate.NovelChapterTranslation
 import reikai.translate.NovelSubject
 import reikai.translate.PaidRequests
@@ -53,7 +53,7 @@ class StoredNovelTranslation(scope: CoroutineScope, private val counted: Counted
     private val charging get() = listOfNotNull(picked, backup).filter { it.chargesPerUse }
     private val storage = counted.storage
     private val translator =
-        ChapterTranslator(scope, storage, FakeGlossaryRepository(), EchoedAnswers { null }, PaidRequests())
+        ChapterTranslator(scope, storage, FakeSpellings(), EchoedAnswers { null }, PaidRequests())
     private val runs = TranslationRun(scope, translator, storage, mockk())
 
     /** The requests whose answer the storage dropped. */

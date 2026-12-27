@@ -9,7 +9,7 @@ import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.TranslationPreferences
 
 /**
- * Gives names learned before 110.sqm kept their language the one read in, which only the app knows. Until it has run,
+ * Gives names learned before 111.sqm kept their language the one read in, which only the app knows. Until it has run,
  * or where it could not, such a name applies to every language, as it always did.
  */
 @Inject

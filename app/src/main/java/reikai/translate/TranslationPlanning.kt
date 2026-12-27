@@ -45,8 +45,7 @@ class TranslationPlanning(
     private val engines: EngineSelection,
     private val glossary: GlossaryRepository,
     private val models: PageModels,
-    /** What a merged series' names are respelled by wherever they show, never where an answer is kept or keyed. */
-    val spellings: SeriesSpellings,
+    private val spellings: SeriesSpellings,
 ) {
 
     /**
@@ -261,7 +260,7 @@ class TranslationPlanning(
         return PageReaderSetup.Engine(SelectedEngine(engine, engine.cacheKey), leads, checks)
     }
 
-    /** The language texts are translated into: the setting, else the device's. */
+    /** The language texts are translated into: the setting, else the app's. */
     fun target(): String = preferences.targetOrDevice()
 
     /**
@@ -286,10 +285,13 @@ class TranslationPlanning(
         // A rewrite's text is already in the reading language, so a name it meets is no source spelling to learn
         val learnOn = own?.learnNames != false && !rewrite
         val legacyEpoch = legacy?.let { SeriesTranslationSettings.legacyEpochOf(it, chapter.chapterUrl) }
-        val terms = glossary.terms(chapter.series.storedType, chapter.series.rawId)
-            .readInto(to)
-            .filter { it.appliesTo(if (rewrite) GlossaryUses.KEEP else GlossaryUses.SWAP) }
-            .let { if (rewrite || it.all(GlossaryTerm::isUsers)) it else preferred(it, chapter.series, to) }
+        val terms = if (rewrite) {
+            glossary.terms(chapter.series.storedType, chapter.series.rawId)
+                .readInto(to)
+                .filter { it.appliesTo(GlossaryUses.KEEP) }
+        } else {
+            namesOf(chapter.series, to)
+        }
         val spec = ChapterJobSpec(
             chapter = chapter,
             units = units,
@@ -316,9 +318,16 @@ class TranslationPlanning(
         return spec.copy(backup = backupOf(spec, global, prompt, rewrite, learnOn))
     }
 
-    // Learned names alone, which are in no key, so a merge or a new order asks nothing again
-    private suspend fun preferred(terms: List<GlossaryTerm>, series: EntryId, to: String) =
-        spellings.of(series, to).let { own -> terms.map(own::listed) }
+    /**
+     * The names a translation of [series]' texts into [to] is told, those only its merged series knows included. The group changes
+     * learned ones alone, which are in no key, so a merge or a new order asks nothing again.
+     */
+    private suspend fun namesOf(series: EntryId, to: String): List<GlossaryTerm> =
+        spellings.listed(series, to).filter { it.appliesTo(GlossaryUses.SWAP) }
+
+    /** Those of [namesOf] no user spelled, for the texts of [series] whose answers any other series shares. */
+    suspend fun learnedNamesOf(series: EntryId, to: String): List<GlossaryTerm> =
+        spellings.learned(series, to).filter { it.appliesTo(GlossaryUses.SWAP) }
 
     /**
      * [spec] for the backup engine, or null where there is none to fall back on: none picked, it is the engine

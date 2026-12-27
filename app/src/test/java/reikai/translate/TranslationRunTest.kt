@@ -256,8 +256,9 @@ class TranslationRunTest {
     private val always = TranslationCaller(Consent.FREE) { true }
 
     private fun TestScope.runs(): TranslationRun {
-        val translator = ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, paid)
-        val planning = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), FakeSpellings())
+        val translator = ChapterTranslator(this, storage, FakeSpellings(glossary), EchoedAnswers { null }, paid)
+        val planning =
+            TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), FakeSpellings(glossary))
         val names = ChapterNameTranslation(
             preferences,
             planning,
@@ -1739,7 +1740,7 @@ class TranslationRunTest {
         val appScope = CoroutineScope(
             StandardTestDispatcher(testScheduler) + SupervisorJob() + CoroutineExceptionHandler { _, _ -> },
         )
-        val translator = ChapterTranslator(appScope, storage, glossary, EchoedAnswers { null }, paid)
+        val translator = ChapterTranslator(appScope, storage, FakeSpellings(glossary), EchoedAnswers { null }, paid)
         val runs = TranslationRun(appScope, translator, storage, mockk())
         val subject = Subject(listOf("a"), readFails = OutOfMemoryError("page"))
 
@@ -1875,7 +1876,10 @@ class TranslationRunTest {
         stands: Boolean,
     ) = runTest {
         val runs = runs()
+        val before = Tap.tick()
         val _ = runs.run(Subject(listOf("a"), stamp = storage.planStamp()), always)
+        // Later than what came before it, by which a tap made since is told from one it answered
+        (runs.wholeRun(chapter.key, "en")!!.at > before) shouldBe true
 
         when (since) {
             "given Translate again" -> storage.renew(listOf(chapter), "en") {}

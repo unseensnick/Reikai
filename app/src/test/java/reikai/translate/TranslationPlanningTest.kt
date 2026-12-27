@@ -1,6 +1,7 @@
 package reikai.translate
 
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.async
@@ -11,12 +12,18 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
+import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPreferences
+import reikai.domain.translate.TranslationPrompt
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.TranslationPlanning.PageReaderSetup
 import reikai.translate.engine.CustomHttpEngine
 import reikai.translate.engine.EngineSelection
+import reikai.translate.engine.Readiness
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationEngines
@@ -198,5 +205,60 @@ class TranslationPlanningTest {
         val answer = planning(imageReader(local = false), null, checksReady = ready).global().manga.reader
 
         (answer as PageReaderSetup.Engine).checks shouldBe expected
+    }
+
+    // Learned names are in no key, so nothing bought is asked for again as another member learns one
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `both engines' requests list what a merged series knows in their language, under the keys of a series alone`(
+        type: StoredType,
+    ) =
+        runTest {
+            val engines = List(2) {
+                mockk<TranslationEngine>(relaxed = true) {
+                    every { takesPrompt } returns true
+                    coEvery { readiness(any(), any()) } returns Readiness.READY
+                }
+            }
+            val group = FakeSpellings()
+            val planning = TranslationPlanning(
+                preferences,
+                object : EngineSelection {
+                    override fun selected() = engines[0]
+
+                    override fun backup() = engines[1]
+                },
+                FakeGlossaryRepository(),
+                mockk(relaxed = true),
+                group,
+            )
+            val chapter = TranslatedSeries(EntryId.of(type, 1), "src", "Series").chapter(3, "Chapter 1", "/c1")
+            suspend fun specs(): List<ChapterJobSpec> {
+                val global = planning.global()
+                val prompt = TranslationPrompt("own", "Own", "text")
+                val spec = planning
+                    .spec(global, global.engine!!, chapter, emptyList(), "ko", "en", null, prompt, false, null)
+                return listOf(spec, spec.backup!!)
+            }
+            fun listedBy(specs: List<ChapterJobSpec>) = specs.map { it.outgoing(listOf(TEXT)).request.terms }
+
+            val alone = specs()
+            group.members = listOf(
+                EntryId.of(type, 2) to listOf(
+                    GlossaryTerm("레온", "Reón", learned = true, language = "es"),
+                    GlossaryTerm("레온", "Reon", learned = true, language = "en"),
+                ),
+                EntryId.of(type, 1) to emptyList(),
+            )
+            val merged = specs()
+
+            (listedBy(alone) to listedBy(merged)) shouldBe
+                (List(2) { emptyList<Pair<String, String>>() } to List(2) { listOf("레온" to "Reon") })
+            merged.map { ChapterTranslator.unitKey(it, TEXT) } shouldBe
+                alone.map { ChapterTranslator.unitKey(it, TEXT) }
+        }
+
+    private companion object {
+        const val TEXT = "나는 레온"
     }
 }

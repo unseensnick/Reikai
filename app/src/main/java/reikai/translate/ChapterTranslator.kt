@@ -22,7 +22,6 @@ import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
-import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.novel.local.LocalNovelSource
 import reikai.translate.engine.ContextUnit
@@ -122,9 +121,6 @@ interface TranslationFiles {
 
     /** A manga chapter's processed page [index] whose pixels [key] decided, in [to]. */
     suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage
-
-    /** The keys page [index]'s processed files are kept under, by the listing at hand; none where it cannot be read. */
-    suspend fun pageKeys(chapter: TranslatedChapter, to: String, index: Int): List<String>
 
     /**
      * Keeps a processed page in place of the page's earlier files, which a change of engine, prompt or language left
@@ -463,7 +459,7 @@ sealed interface ChapterTranslationResult {
 class ChapterTranslator(
     @AppCoroutineScope private val appScope: CoroutineScope,
     private val storage: TranslationStorage,
-    private val glossary: GlossaryRepository,
+    private val spellings: SeriesSpellings,
     private val echoes: EchoedAnswers,
     private val paid: PaidRequests,
 ) {
@@ -1075,6 +1071,9 @@ class ChapterTranslator(
         // The words of a tagged unit whose paid answer lost its tags, to be kept as its plain text's
         private val unformatted = mutableMapOf<String, String>()
 
+        // The names its requests listed, by their original term
+        private val told = HashSet<String>()
+
         /** Why a request failed, which the reader names. */
         var error: TranslationResult.ErrorCode? = null
             private set
@@ -1105,7 +1104,7 @@ class ChapterTranslator(
                 )
             }
             if (spec.learnNames) {
-                glossary.learnFound(spec.chapter.series, spec.terms, asked.names, asks.size, spec.to) { name ->
+                spellings.learnFound(spec.chapter.series, spec.to, spec.terms, asked.names, asks.size, told) { name ->
                     spec.chapter.series !is EntryId.Manga || PageNames.isLearnable(name, asks.map { it.text })
                 }
             }
@@ -1146,7 +1145,17 @@ class ChapterTranslator(
 
         private fun pieces(units: List<String>) = units.flatMap(TranslationSegments::fallbackTexts).distinct()
 
-        private fun requestOf(texts: List<String>) = spec.outgoing(texts, context).request
+        // What an earlier request learned is told to the next. A rewrite's names are the ones it keeps, as planned
+        private suspend fun requestOf(texts: List<String>): TranslationRequest {
+            val request = spec.outgoing(texts, context).request
+            if (!spec.engine.takesPrompt || ChapterTranslationService.sameLanguage(spec.from, spec.to)) return request
+            val series = spec.chapter.series
+            return request.copy(
+                terms = GlossarySwap.listed(texts, spellings.namesNow(series, spec.to, spec.terms))
+                    .onEach { (name) -> told += name },
+                learnNames = request.learnNames && spellings.learns(series),
+            )
+        }
 
         // The glossary's names swapped back, then kept only where it answers its text: its tags whole, words where it
         // has words, and not its text handed back untranslated
@@ -1313,28 +1322,35 @@ internal suspend fun ChapterJobSpec.usable(
 }
 
 /**
- * The names an engine met in [sent] texts put into [to], learned for it into [series]' glossary, insert-if-absent so a
- * user's own entry and an earlier learned one are never changed. None that is a spelling [terms] swapped in, which
- * would come back as a name of its own and shadow the entry, and none at all where more came back than [sent] texts
- * could hold, a model listing everything it saw. Of the rest, only those [holds] takes.
+ * The names an engine met in [sent] texts put into [to], learned for it into [series]' glossary, insert-if-absent so a user's own entry and
+ * an earlier learned one are never changed. None that is a spelling the run [planned] to swap in, which would come back
+ * as a name of its own and shadow the entry, and none the request was [told]: another member may hold it alone, and its
+ * user delete it. One known but not told is learned in the spelling it is known by. None at all where more came back
+ * than [sent] texts could hold, a model listing everything it saw. Of the rest, only those [holds] takes.
  */
-internal suspend fun GlossaryRepository.learnFound(
+internal suspend fun SeriesSpellings.learnFound(
     series: EntryId,
-    terms: List<GlossaryTerm>,
+    to: String,
+    planned: List<GlossaryTerm>,
     found: List<LearnedName>,
     sent: Int,
-    to: String,
+    told: Set<String>,
     holds: (LearnedName) -> Boolean = { true },
 ) {
-    val names = found.filter { name -> terms.none { it.target == name.source } }
-    if (names.isEmpty() || names.size > maxOf(MAX_NAMES, sent)) return
+    if (found.isEmpty() || found.size > maxOf(MAX_NAMES, sent)) return
     // Names are worth less than the text paid for with them, which a failure here would lose
     val _ = runCatchingCancellable {
+        // As known now, another request's or member's included
+        val known = namesNow(series, to, planned)
+        val spelled = known.associate { it.source to it.target.trim() }
+        val names = found.filter { name ->
+            name.source !in told && known.none { it.target == name.source } && holds(name)
+        }
+        if (names.isEmpty()) return
         learn(
-            series.storedType,
-            series.rawId,
-            names.filter(holds).map {
-                GlossaryTerm(it.source, it.target, it.kind, learned = true, language = to)
+            series,
+            names.map {
+                GlossaryTerm(it.source, spelled[it.source] ?: it.target, it.kind, learned = true, language = to)
             },
         )
     }.onFailure { e -> logcat(LogPriority.WARN, e) { "Names met in a translation could not be stored" } }

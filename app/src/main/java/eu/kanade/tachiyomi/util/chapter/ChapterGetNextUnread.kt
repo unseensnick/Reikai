@@ -4,10 +4,10 @@ import eu.kanade.domain.chapter.model.applyFilters
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.ui.manga.ChapterList
 import reikai.domain.chapter.ReadingOrder
-import reikai.domain.chapter.hiddenKey
 import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.manga.downloadedChapterIds
 import reikai.domain.manga.groupFlags
+import reikai.domain.manga.hiddenRows
 import reikai.domain.manga.inReadingOrder
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
@@ -32,8 +32,7 @@ fun List<Chapter>.getNextUnread(
     val shown = applyFilters(manga, downloadedOnly, flags)
     // RK <--
     // RK: the order the reader pages in, asked the question novels resume by, hidden chapters last.
-    val isHidden = { chapter: Chapter -> chapter.hiddenKey(ownerOf(chapter)) in hiddenKeys }
-    return ReadingOrder.resumeAt(shown.inReadingOrder(manga), isHidden) {
+    return ReadingOrder.resumeAt(shown.inReadingOrder(manga), group.hiddenRows(hiddenKeys, manga)) {
         flags.isRead(it) // RK
     }
 }
