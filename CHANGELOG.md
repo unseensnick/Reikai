@@ -653,7 +653,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 ### Other
 
-- Updated Compose (now its stable release), Conscrypt, Firebase, jsoup, Kotlin, kotlinx.serialization, Lifecycle, Metro and the WebGPU manga viewer (from Mihon).
+- Updated AndroidX, Coil, Compose, Conscrypt, Firebase, jsoup, Kotlin, kotlinx.serialization, Lifecycle, Metro, Okio and the WebGPU manga viewer (from Mihon).
 - The launcher icon is now drawn as vector shapes instead of a set of images per screen density.
 - Moved navigation to Navigation 3, the library Mihon now uses (from Mihon). Upstream: mihonapp/mihon#3984.
 - The default user agent now follows the installed WebView's Chrome version (from Mihon). Upstream: mihonapp/mihon#4224.
