@@ -108,7 +108,7 @@ class ReaderGpuFallbackTest(private val mode: ReadingMode) {
         // A surface acquisition can finish as the reader is going into the background.
         assertTrue(instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
         await("Home stopped the reader") { scenario.state == Lifecycle.State.CREATED }
-        unavailable("render surface lost")
+        unavailable("no render surface")
         instrumentation.waitForIdleSync()
         // Home puts the whole task behind the launcher. A lifecycle transition alone cannot raise it.
         task.moveToFront()
