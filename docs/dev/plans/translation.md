@@ -280,3 +280,35 @@ R. **Structure.** `Box` gains overlap, point, gap and page-index members so the 
     - Korean and Chinese test chapters, translated again: every balloon in English, nothing sent on opening. On the Chinese page 1 drawn sound effects are still misread ("Destroy", "That (Na) Town") and some decorated lettering stays Chinese; the balloons are right.
     - Not run on the A22 yet: Retry (also while neighbouring pages translate), Translate while the chapter list loads, an engine or language change under an open ask, a renamed local series, EPUB export, strip seams, furigana pages, a CBZ with an unfinished page, LibreTranslate and Custom HTTP, dialogs over a rotation, shared names in a merged series.
 33. **Design audit and rework (owner's request, 2026-12-27).** Find the root causes of what still goes wrong and what is overbuilt, then one plan the owner approves before anything is built. Established first: translation was never in a published build (`origin/feat/0.6.0` stops at schema 89 and versionCode 213, with no translate file), so code that reads what "builds before this" wrote protects only test phones. Read-only agents, one per area (engines and requests; storage and queue; page pipeline; screens and settings; duplication, dead code, rules and tests), and two on causes (lettering misread on a page; a novel chapter that waits for all of itself). The trial app, `app.reikai.trial`, was built from `8930b32a0c` before any of it.
+
+    **What a first-time user met (trial app on the A22, 2026-12-27, local Qwen3-VL 32B, a real magazine chapter of 83 pages and a web novel).** Manga pages are not ready for use:
+    - Speech balloons mostly read right, but text outside them does not. `(blank)` and `(empty)`, the model saying there is no text, were lettered on most of the pages looked at: only an empty answer counts as "no text" (`PageReader.kt:243`).
+    - The detector took a poster for text. The erase wiped it and repainted the woman's head beside it; a title page's artwork was wiped whole.
+    - Page 10's balloons came back as romaji and were lettered as if translated.
+    - The first pages took minutes (partly shared with an agent's requests), with 94 requests in one minute. A page jumped to waits behind the earlier ones: pages are sent in the order their images load (`MangaReaderPages.feed`), and nothing puts the page on screen first.
+    - Pages stay original until "Use high quality renderer" is on, which only the reader's menu says, with no button, and which the setting itself does not mention.
+
+    Novels are close: 58 paragraphs took about 50 s and read well, and Retry picks up after a lost connection. But nothing shows until the last paragraph is done, failures show only in the menu, and the printed reading over a name is removed before the engine is asked (`TranslationSegments.tagged` skips `rt`), so 向田 with むこうだ printed over it became "Mukata".
+
+    Setup took far too much knowledge: no storage folder means nothing translates; an own server is under "AI model", then "Other", and its address fails without `/v1`; raw manga sources are hidden until their language is switched on in the source filter. The details page mixed "Chapter 5" with "Episode 4" and "Woman" with "Girl" for one title.
+
+    **Root causes (seven reports, their main claims re-read in the code).**
+    1. No stage owns what text is on a page. The detector groups it, the model joins it, the erase groups it again, and rules repair the differences.
+    2. There is no answer for "no text" or "not sure". Two readings that disagree still pick a winner (`PageReader.markChecked`), and the red numbers and outlines are drawn on the art the model is asked to read (`RasterPageImage`).
+    3. An answer is filed by how it was asked, not what was asked, and it lives in both the cache and the folder. Marks, epochs and carries keep the two in step.
+    4. A chapter is all or nothing: the reader cannot change text it already shows.
+    5. "Is it translated" and "show me the original" are one switch, and setup assumes the reader knows the parts.
+    6. The checks were too easy: ten test pages, and tests that pin rules one by one (47,000 lines of tests for 28,000 of code) instead of what a page ends up looking like.
+
+    **The rework, in this order.** Nothing is built before the owner's yes. Formats can still change freely, since no published build has them; after the first nightly they cannot.
+    - **33a, a harder yardstick.** Real pages of several kinds (magazine colour, black and white, webtoon, old print; Japanese, Korean, Chinese), kept on this PC only, each marked with what is text and what is art. Scored on art damaged, wrong text, missed balloons, requests and seconds. Today's code is scored first. Verify: it reports tonight's faults.
+    - **33b, remove what only old test builds need.** Legacy keys, epochs and their carries. Verify: parity and the full suite; a new migration, not an edited one.
+    - **33c, one page map.** Areas are found once, recorded, and used by read, erase and lettering. The model gets a clean page and a numbered sheet of close-ups, and answers text, no text, or not sure. Balloons and caption boxes are lettered. Text outside them only when a second reading agrees; otherwise the art is not touched. An answer still in the original language, romaji included, is not a translation. The page on screen goes first. A spike first, against 33a: on 64 regions the lettering agent measured 26 wrong today and 3 with this, with 36 left alone.
+    - **33d, novels open at once.** The chapter opens and fills in paragraph by paragraph from the reading place. Printed name readings go to the engine and to the name list.
+    - **33e, one record per question.** Chapter files are the truth, the cache can be thrown away, and Translate again writes a draft that replaces the old one when done. Data-loss work: a spike and several skeptics.
+    - **33f, setup and screens.** A short settings screen, an own-server entry that completes and tests its address, the renderer handled by the app itself, the state and failures shown where the text is, and Show original as a view only.
+    - **33g, tests and docs** cut to outcomes, each part with its step above.
+
+    **Rulings needed.** (1) The rework itself. (2) 33c changes the owner's ruling "every read region shows its English" for text outside balloons: the recommendation is to leave the art alone when the readings disagree. The second reading is one more request a page on paid engines, so it belongs in the estimate before the tap. (3) Later, with 33e, both non-blocking: test phones may lose translations made with old keys (recommended yes), and one storage folder shared by two devices is not supported (recommended).
+
+    Reports and page pictures: `.claude/worktrees/_scratch-backup/design/`.
