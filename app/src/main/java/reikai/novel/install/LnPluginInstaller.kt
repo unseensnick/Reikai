@@ -24,7 +24,7 @@ import reikai.network.capRepositoryIndex
 import reikai.network.repositoryIndexRequest
 import reikai.novel.host.LnPluginHost
 import reikai.novel.host.LnPluginLoader
-import reikai.novel.host.loggableUrl
+import reikai.novel.host.pluginLogId
 import reikai.novel.registry.LnRegistry
 import reikai.novel.registry.LnRegistryEntry
 import reikai.novel.registry.LnRegistryFetcher
@@ -37,6 +37,8 @@ import reikai.novel.registry.pluginRepos
 import reikai.novel.source.LnPluginSource
 import reikai.novel.source.NovelChapterStylesheet
 import reikai.novel.source.NovelSourceManager
+import reikai.util.failureDetails
+import reikai.util.logFailure
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
@@ -194,7 +196,7 @@ class LnPluginInstaller(
         rememberSeenSources(listOf(source))
         staleUrls.forEach { val _ = loader.delete(it) }
 
-        logcat(LogPriority.INFO) { "installed plugin ${info.id} from $canonical" }
+        logcat(LogPriority.INFO) { "Installed plugin=${pluginLogId(info.id)}" }
         return source
     }
 
@@ -247,7 +249,11 @@ class LnPluginInstaller(
                 loader.installedStylesheet(url)?.let(::NovelChapterStylesheet)
             }
             LnPluginSource(host, info, stylesheet) to src
-        }.onFailure { logcat(LogPriority.ERROR, it) { "loadInstalled: failed for ${loggableUrl(url)}" } }
+        }.onFailure { error ->
+            logFailure(error) {
+                "Novel plugin=${pluginLogId(metadata?.pluginId ?: url)} method=loadInstalled phase=load"
+            }
+        }
         return registryMutex.withLock {
             if (url !in prefs.installedPluginUrls().get()) return@withLock null
             loaded.map { (source, src) ->
@@ -292,7 +298,9 @@ class LnPluginInstaller(
     private suspend fun refreshStylesheet(pluginUrl: String, cssUrl: String?): NovelChapterStylesheet? {
         val css = cssUrl?.let {
             runCatchingCancellable { loader.download(it) }.getOrElse { e ->
-                logcat(LogPriority.WARN, e) { "plugin stylesheet download failed: $it" }
+                logcat(LogPriority.WARN) {
+                    "Plugin stylesheet download failed for plugin=${pluginLogId(pluginUrl)} ${e.failureDetails()}"
+                }
                 return loader.installedStylesheet(pluginUrl)?.let(::NovelChapterStylesheet)
             }
         }
@@ -431,7 +439,7 @@ class LnPluginInstaller(
             remove.forEach { val _ = loader.delete(it) }
             remove
         }
-        logcat(LogPriority.INFO) { "uninstalled plugin $pluginId (${urlsToRemove.size} url(s))" }
+        logcat(LogPriority.INFO) { "Uninstalled plugin=${pluginLogId(pluginId)} (${urlsToRemove.size} url(s))" }
     }
 
     private fun urlsOf(pluginId: String): Set<String> =

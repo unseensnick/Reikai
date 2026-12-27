@@ -4,6 +4,7 @@ import android.content.Context
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.util.lang.Hash
 import logcat.LogPriority
@@ -27,7 +28,7 @@ class LnPluginLoader(
 ) {
     /** The script [url] serves now. Stores nothing: the caller decides whether it becomes installed. */
     suspend fun download(url: String): String = withIOContext {
-        logcat(LogPriority.INFO) { "downloading plugin from ${loggableUrl(url)}" }
+        logcat(LogPriority.INFO) { "Downloading plugin=${pluginLogId(url)}" }
         val req = Request.Builder()
             .url(url)
             .header("Cache-Control", "no-cache")
@@ -35,7 +36,10 @@ class LnPluginLoader(
             .build()
         networkHelper.client.newCall(req).execute().use { res ->
             if (!res.isSuccessful) {
-                throw LnPluginException("plugin download failed: HTTP ${res.code} from ${loggableUrl(url)}")
+                throw LnPluginException(
+                    "plugin download failed: HTTP ${res.code} from ${loggableUrl(url)}",
+                    HttpException(res.code),
+                )
             }
             val source = res.body.string()
             if (source.isBlank()) {
@@ -56,7 +60,7 @@ class LnPluginLoader(
         // Written whole since scripts left the cache folder, but one adopted from there can be a partial
         // download. The compiled plugin always carries its default export, so without it nothing loads.
         if (!script.contains(PLUGIN_EXPORT_MARKER)) {
-            logcat(LogPriority.WARN) { "installed plugin ${file.name} looks truncated for ${loggableUrl(url)}" }
+            logcat(LogPriority.WARN) { "Installed plugin=${pluginLogId(url)} looks truncated" }
             return@withIOContext null
         }
         script

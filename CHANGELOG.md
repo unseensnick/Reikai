@@ -283,7 +283,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Reordering filters keeps newly imported shaders and your latest settings.** Invalid numbers in restored settings fall back to their defaults.
 - **Selecting a broken image while it loads shows an error instead of crashing the reader.**
 - **Changing reading mode while the reader starts keeps the current chapter on screen.**
-- **Chapter and page loading errors omit names and addresses from logs while keeping details that help diagnose extension failures.**
+- **Reader errors include fewer private details in shared logs.** HTTP status codes and failure locations help diagnose extension problems.
 - **Rotating or closing a picture in the high quality viewer frees the previous picture's graphics memory.**
 - **Giving up on a manga chapter whose reload failed now closes the reader instead of leaving an empty page, and Retry reloads it.**
 - **The reader no longer returns extra bytes when reading part of an archived page or book (from Mihon).** Upstream: mihon fb472282a.

@@ -1,6 +1,7 @@
 package reikai.novel.install
 
 import kotlinx.coroutines.withTimeoutOrNull
+import reikai.novel.host.pluginLogId
 import reikai.util.crashLogNotLoadedEntry
 import reikai.util.runCatchingCancellable
 import kotlin.time.Duration.Companion.seconds
@@ -17,10 +18,12 @@ suspend fun novelPluginCrashLogEntries(installer: LnPluginInstaller): List<Strin
         .sortedBy { it.name }
         .map { plugin ->
             val (reason, stackTrace) = when (val reason = plugin.reason) {
-                is LnPluginLoadFailure.Reason.Missing -> "Script missing (${reason.message})" to null
+                is LnPluginLoadFailure.Reason.Missing -> "Script missing" to null
                 LnPluginLoadFailure.Reason.Malformed -> "Malformed" to null
-                is LnPluginLoadFailure.Reason.Failed -> "Failed (${reason.message})" to reason.stackTrace
+                is LnPluginLoadFailure.Reason.Failed -> "Failed" to reason.stackTrace
             }
-            crashLogNotLoadedEntry("${plugin.name} (novel plugin)", plugin.version ?: "?", reason, stackTrace)
+            // Metadata, including version and file name, is supplied by the plugin or its repository.
+            val id = pluginLogId(plugin.pluginId ?: plugin.url)
+            crashLogNotLoadedEntry("Novel plugin=$id", "?", reason, stackTrace)
         }
 }

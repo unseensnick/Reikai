@@ -12,6 +12,7 @@ import androidx.webkit.WebViewFeature
 import eu.kanade.tachiyomi.util.system.ForegroundActivity
 import logcat.LogPriority
 import org.json.JSONObject
+import reikai.util.failureDetails
 import tachiyomi.core.common.util.system.logcat
 import kotlin.random.Random
 
@@ -214,7 +215,7 @@ object TurnstileSolver {
             // Reporting armed here would suppress the caller's own aborts while nothing was left to
             // release the wait, costing the request its whole timeout rather than failing it.
             solve.cancel()
-            logcat(LogPriority.ERROR, e) { "Turnstile[$host]: failed to arm, leaving the caller in charge" }
+            logcat(LogPriority.ERROR) { "Turnstile setup failed ${e.failureDetails()}" }
             null
         }
     }

@@ -38,7 +38,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -47,10 +46,10 @@ import reikai.novel.source.FetchFailures
 import reikai.novel.source.SETTING_KEY_PREFIX
 import reikai.novel.source.WEB_STORAGE_KEY_PREFIX
 import reikai.quickjs.createQuickJs
+import reikai.util.logFailure
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.lang.withIOContext
-import tachiyomi.core.common.util.system.logcat
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -270,7 +269,7 @@ class LnPluginHost(
         lang: String? = null,
         expectedId: String? = null,
         trustedId: String? = expectedId,
-    ): LnPluginInfo {
+    ): LnPluginInfo = pluginOperation(expectedId ?: trustedId ?: source, "inspectPlugin", { PluginPhase.LOAD }) {
         val info = cachedInfo(source, expectedId, trustedId) {
             inspectPermits.withPermitAndTimeout(LOAD_TIMEOUT_MS, "inspectPlugin") {
                 readInfo(source, expectedId, trustedId)
@@ -282,7 +281,7 @@ class LnPluginHost(
         // The id is the prefix of its storage scope, so `a::b` would hold keys plugin `a`'s scope matches,
         // and the other source kinds' ids are `tachiyomi:` and `ireader:` ones.
         if (':' in info.id) throw LnPluginException("declares the id ${info.id}, which may not hold ':'")
-        return info.copy(
+        info.copy(
             iconUrl = iconUrl?.ifEmpty { null },
             lang = lang?.ifEmpty { null } ?: info.lang,
             supportsLatest = derivesLatestSupport(source),
@@ -344,17 +343,17 @@ class LnPluginHost(
 
     suspend fun popularNovels(pluginId: String, pageNo: Int, optionsJson: String = "{}"): List<NovelItem> {
         val args = listOf<JsonElement>(JsonPrimitive(pageNo), JSON.parseToJsonElement(optionsJson))
-        val raw = callMethod(pluginId, "popularNovels", args)
-        return JSON.decodeFromJsonElement(NovelItemsSerializer, raw)
+        return callMethod(pluginId, "popularNovels", args) { JSON.decodeFromJsonElement(NovelItemsSerializer, it) }
     }
 
     suspend fun parseNovel(pluginId: String, novelPath: String): SourceNovel {
-        val raw = callMethod(pluginId, "parseNovel", listOf(JsonPrimitive(novelPath)))
-        return JSON.decodeFromJsonElement(SourceNovel.serializer(), raw)
+        return callMethod(pluginId, "parseNovel", listOf(JsonPrimitive(novelPath))) {
+            JSON.decodeFromJsonElement(SourceNovel.serializer(), it)
+        }
     }
 
     suspend fun parseChapter(pluginId: String, chapterPath: String): String {
-        return chapterText(callMethod(pluginId, "parseChapter", listOf(JsonPrimitive(chapterPath))))
+        return callMethod(pluginId, "parseChapter", listOf(JsonPrimitive(chapterPath)), ::chapterText)
     }
 
     /**
@@ -363,31 +362,32 @@ class LnPluginHost(
      * offers it again. The plugin returns only `{ chapters }`, so the path comes from the caller.
      */
     suspend fun parsePage(pluginId: String, novelPath: String, page: String): SourceNovel {
-        val raw = callMethod(pluginId, "parsePage", listOf(JsonPrimitive(novelPath), JsonPrimitive(page)))
-        val parsed = JSON.decodeFromJsonElement(SourcePage.serializer(), raw)
-        return SourceNovel(path = novelPath, chapters = parsed.chapters)
+        val args = listOf(JsonPrimitive(novelPath), JsonPrimitive(page))
+        return callMethod(pluginId, "parsePage", args) {
+            val parsed = JSON.decodeFromJsonElement(SourcePage.serializer(), it)
+            SourceNovel(path = novelPath, chapters = parsed.chapters)
+        }
     }
 
     /** Optional lnreader `resolveUrl`; null when the plugin doesn't define it (most don't) or errors,
      *  so callers fall back to the source site. */
     suspend fun resolveUrl(pluginId: String, path: String, isNovel: Boolean): String? = runCatchingCancellable {
-        val raw = callMethod(pluginId, "resolveUrl", listOf(JsonPrimitive(path), JsonPrimitive(isNovel)))
-        raw.jsonPrimitive.contentOrNull
+        val args = listOf(JsonPrimitive(path), JsonPrimitive(isNovel))
+        callMethod(pluginId, "resolveUrl", args) { it.jsonPrimitive.contentOrNull }
     }.getOrNull()
 
     /** Optional lnreader `getFilterSuggestions`, asked only of a plugin whose info says it has one. */
     suspend fun filterSuggestions(pluginId: String, filterKey: String, query: String): List<String> =
-        filterSuggestionsOf(
-            callMethod(pluginId, "getFilterSuggestions", listOf(JsonPrimitive(filterKey), JsonPrimitive(query))),
+        callMethod(
+            pluginId,
+            "getFilterSuggestions",
+            listOf(JsonPrimitive(filterKey), JsonPrimitive(query)),
+            ::filterSuggestionsOf,
         )
 
     suspend fun searchNovels(pluginId: String, query: String, pageNo: Int): List<NovelItem> {
-        val raw = callMethod(
-            pluginId,
-            "searchNovels",
-            listOf(JsonPrimitive(query), JsonPrimitive(pageNo)),
-        )
-        return JSON.decodeFromJsonElement(NovelItemsSerializer, raw)
+        val args = listOf(JsonPrimitive(query), JsonPrimitive(pageNo))
+        return callMethod(pluginId, "searchNovels", args) { JSON.decodeFromJsonElement(NovelItemsSerializer, it) }
     }
 
     /** Per-plugin settings live in the same `storage:` scope a plugin reads via `@libs/storage`, in
@@ -500,25 +500,30 @@ class LnPluginHost(
         }
     }
 
-    private suspend fun callMethod(
+    private suspend fun <T> callMethod(
         pluginId: String,
         method: String,
         args: List<JsonElement>,
-    ): JsonElement {
-        val slot = pluginSlots[pluginId] ?: throw LnPluginException("plugin not loaded: $pluginId")
-        // A call that runs out of time carries its last failed fetch as a rejected one does, so the error can
-        // name the site's answer or the lost connection rather than only the timeout.
-        return slot.mutex.withLockAndTimeout(CALL_TIMEOUT_MS, method, { slot.fetchFailure.get() }) {
-            slot.fetchFailure.set(null)
-            var started = false
-            try {
-                callLocked(slot, method, args) { started = true }
-            } catch (e: CancellationException) {
-                // The library runs a call's fetches in the engine's own scope, so a timed-out or cancelled call
-                // leaves them running, and the next call would wait on them; only closing the engine stops them.
-                if (started) slot.rebuild = true
-                throw e
+        decode: (JsonElement) -> T,
+    ): T {
+        var phase = PluginPhase.LOOKUP
+        return pluginOperation(pluginId, method, { phase }) {
+            val slot = pluginSlots[pluginId] ?: throw LnPluginException("plugin not loaded: $pluginId")
+            phase = PluginPhase.WAIT
+            // Preserve the last failed fetch on timeout as on rejection.
+            val raw = slot.mutex.withLockAndTimeout(CALL_TIMEOUT_MS, method, { slot.fetchFailure.get() }) {
+                slot.fetchFailure.set(null)
+                phase = PluginPhase.LOAD
+                try {
+                    callLocked(slot, method, args) { phase = PluginPhase.CALL }
+                } catch (e: CancellationException) {
+                    // Fetches run in the engine's scope. Close a cancelled call's engine before the next call.
+                    if (phase == PluginPhase.CALL) slot.rebuild = true
+                    throw e
+                }
             }
+            phase = PluginPhase.DECODE
+            decode(raw)
         }
     }
 
@@ -655,7 +660,25 @@ internal class EngineStorage(private val bridge: LnHostBridge, @Volatile var id:
     }
 }
 
-class LnPluginException(message: String, cause: Throwable? = null) : Exception(message, cause)
+class LnPluginException(message: String, cause: Throwable? = null, internal val timedOut: Boolean = false) :
+    Exception(message, cause)
+
+// The id can itself be a private address. A maintainer can match the digest to a known plugin id.
+internal fun pluginLogId(identity: String): String = Hash.sha256(identity).take(16)
+
+internal enum class PluginPhase { LOOKUP, WAIT, LOAD, CALL, DECODE }
+
+internal inline fun <T> Any.pluginOperation(
+    identity: String,
+    method: String,
+    crossinline phase: () -> PluginPhase,
+    block: () -> T,
+): T = runCatchingCancellable(block).onFailure { error ->
+    logFailure(error) {
+        val timeout = if (error is LnPluginException && error.timedOut) " timeout" else ""
+        "Novel plugin=${pluginLogId(identity)} method=$method phase=${phase().name.lowercase()}$timeout"
+    }
+}.getOrThrow()
 
 /** The [live] engines to close to bring them down to [cap], least recently [lastUsed] first. */
 internal fun <T> enginesOverCap(live: List<T>, cap: Int, lastUsed: (T) -> Long): List<T> =
@@ -685,7 +708,7 @@ internal suspend fun <T : Any> withPluginTimeout(
     cause: () -> Throwable? = { null },
     block: suspend CoroutineScope.() -> T,
 ): T = withTimeoutOrNull(timeoutMs, block)
-    ?: throw LnPluginException("$what timed out after ${timeoutMs / 1000}s", cause())
+    ?: throw LnPluginException("$what timed out after ${timeoutMs / 1000}s", cause(), timedOut = true)
 
 /**
  * [block] under one of these permits, timed from when it holds one: a bulk load queues every plugin at
@@ -707,7 +730,9 @@ internal suspend fun <T : Any> Mutex.withLockAndTimeout(
     what: String,
     cause: () -> Throwable? = { null },
     block: suspend CoroutineScope.() -> T,
-): T = withLockWithin(timeoutMs, { LnPluginException("$what waited over ${timeoutMs / 1000}s for its plugin") }) {
+): T = withLockWithin(timeoutMs, {
+    LnPluginException("$what waited over ${timeoutMs / 1000}s for its plugin", timedOut = true)
+}) {
     withPluginTimeout(timeoutMs, what, cause, block)
 }
 

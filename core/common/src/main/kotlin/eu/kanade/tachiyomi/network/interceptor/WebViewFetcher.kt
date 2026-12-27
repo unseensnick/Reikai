@@ -35,6 +35,7 @@ import okio.Buffer
 import reikai.network.MAX_REPOSITORY_INDEX_BYTES
 import reikai.network.RepositoryIndexTooLargeException
 import reikai.network.isRepositoryIndex
+import reikai.util.failureDetails
 import tachiyomi.core.common.util.system.logcat
 import java.io.IOException
 import java.util.Base64
@@ -173,7 +174,7 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
                 // can take it for idle while this one waits for it to be ready.
                 page.set(openPage(origin, userAgent)?.also { it.inboxes[id] = inbox })
             } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e) { "WebView fetch: no WebView for ${request.url.host}" }
+                logcat(LogPriority.ERROR) { "WebView fetch unavailable ${e.failureDetails()}" }
             } finally {
                 opened.countDown()
             }
@@ -307,7 +308,7 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
             pages[origin] = page
             page
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e) { "WebView fetch: could not open a page for ${Uri.parse(origin).host}" }
+            logcat(LogPriority.ERROR) { "WebView page open failed ${e.failureDetails()}" }
             webView.destroy()
             null
         }

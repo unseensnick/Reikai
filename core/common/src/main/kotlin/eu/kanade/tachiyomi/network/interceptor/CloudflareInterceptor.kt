@@ -25,6 +25,7 @@ import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
 import reikai.network.RepositoryIndexTooLargeException
+import reikai.util.failureDetails
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
@@ -229,7 +230,7 @@ class CloudflareInterceptor(
                         is WebViewFetcher.Outcome.Served -> served(chain, outcome.response, since)
                         // As a failed solve, so the caller can still offer the blocked page to open.
                         is WebViewFetcher.Outcome.Failed -> {
-                            logcat(LogPriority.WARN, outcome.error) { "WebView fetch failed for ${request.url.host}" }
+                            logcat(LogPriority.WARN) { "WebView fetch failed ${outcome.error.failureDetails()}" }
                             throw CloudflareBypassException()
                         }
                         // The WebView is challenged now too, so a solve may issue a clearance again.
@@ -277,7 +278,7 @@ class CloudflareInterceptor(
                     val since = solveCount.get()
                     val outcome = webViewFetcher.fetch(chain, fetchRequest)
                     if (outcome is WebViewFetcher.Outcome.Failed) {
-                        logcat(LogPriority.WARN, outcome.error) { "WebView fetch failed for $host" }
+                        logcat(LogPriority.WARN) { "WebView fetch failed ${outcome.error.failureDetails()}" }
                     }
                     if (outcome !is WebViewFetcher.Outcome.Served) {
                         markFailed(challengeUrl.host)
@@ -542,7 +543,7 @@ class CloudflareInterceptor(
                     // Not handling it kills the app, failing the bypass is enough
                     logcat(LogPriority.ERROR) {
                         "WebView renderer gone during Cloudflare bypass: crashed=${detail.didCrash()}, " +
-                            "priority=${detail.rendererPriorityAtExit()}, url=$origRequestUrl"
+                            "priority=${detail.rendererPriorityAtExit()}"
                     }
                     isRenderProcessGone = true
                     solve.get()?.cancel() // RK: the solve's timers would press keys on a dead page

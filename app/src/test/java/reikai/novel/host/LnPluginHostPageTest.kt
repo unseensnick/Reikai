@@ -3,11 +3,14 @@ package reikai.novel.host
 import android.content.Context
 import eu.kanade.tachiyomi.network.NetworkHelper
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import org.junit.jupiter.api.Test
+import reikai.util.messagesLogged
 import reikai.util.testAppScope
 
 /**
@@ -18,7 +21,7 @@ import reikai.util.testAppScope
 class LnPluginHostPageTest {
 
     @Test
-    fun `a page whose call fails throws rather than reading as an empty page`() = runTest {
+    fun `a page whose call fails throws rather than reading as an empty page`() {
         val host = LnPluginHost(
             testAppScope(),
             mockk<Context> { every { applicationContext } returns this },
@@ -26,6 +29,15 @@ class LnPluginHostPageTest {
             mockk(relaxed = true),
         )
 
-        shouldThrow<LnPluginException> { host.parsePage("unloaded", "novel", "2") }
+        val logged = messagesLogged {
+            runTest {
+                shouldThrow<LnPluginException> { host.parsePage("private-id", "https://private-address", "2") }
+            }
+        }.single()
+
+        logged shouldContain "plugin="
+        logged shouldContain "method=parsePage"
+        logged shouldContain "phase=lookup"
+        logged shouldNotContain "private-"
     }
 }
