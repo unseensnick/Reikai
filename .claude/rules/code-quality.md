@@ -15,6 +15,10 @@ paths:
 - **KISS**: Prefer the simplest correct solution. Complexity must be justified by concrete requirements, not elegance or anticipated scale.
 - **Minimal blast radius, measured against the defect and not the diff**: a bug fix changes only what's broken, and it changes it everywhere it is broken, not only at the site that reproduced. Grep for sibling sites before calling a fix done, and name any you deliberately left. A feature adds only what's specified, with one standing exception: a user-visible change specified for one content type is specified for both, per the write-once rule in [content-layer.md](content-layer.md). Leave working surrounding code untouched.
 - **No standalone refactor sprints**: Refactor incrementally alongside the feature or fix that motivated it. Never propose a separate "cleanup pass" unless the user asks. **One standing exemption**, the owner-approved content-layer program (the manga/novel collapse), so work under it needs no motivating feature. Nothing else is exempt, and the exemption does not license cleanup on an adjacent file just because it was open.
+- **Derive, don't refetch**: when an interactor's `Flow` or the screen's state already holds the data, derive from it instead of querying it again by hand.
+- **Behaviour goes through the shared interface**: add it there so every implementation gets it, never by casting to one concrete type to special-case it.
+- **Names a reader can follow**: give the intermediate values of a complex expression a meaningful name, and don't shadow one name with another.
+- **No new warnings**: a change adds none from the compiler or lint. Fix the cause instead of suppressing it, and read the lint report, because only new lint errors fail the build. Warnings that were already there are not part of the change.
 
 ## Anti-defaults
 
@@ -26,6 +30,7 @@ paths:
 - No plan/roadmap codename markers in code comments (`Phase N`, `Stage N`, the `P5 S5` phase/slice shorthand, `Y3` / `Y11` Yōkai-era feature refs, `R3` / `R12` roadmap refs, the `R-feature` / `Y-feature` tags, `Active #N`, or a plan-style `Step 3` reference). They rot as the plan moves on and become noise that has to be stripped later. State the durable fact instead. A colon-led algorithm step (`Step 1:`) is fine. Enforced by the `pre-commit` hook on added lines and by `docs-lint` CI across the whole tree, both from `scripts/lint-docs.sh` so neither can get stricter than the other; both spare `R8` (the code shrinker), `M3` (Material 3) and `Y2K`. The step match is case-insensitive: a lower-case `step 2` reads exactly as a plan reference and used to slip through.
 - No em dashes (—) in prose, comments, commit messages, or PR bodies. Use commas, parentheses, periods, or colons. Em dashes are a Claude stylistic tic that flags writing as AI-generated.
 - No AI-generated watermarks. Don't add "Co-Authored-By: Claude", "Generated with Claude Code", robot emoji footers, or similar tags to commits, PRs, code, or docs.
+- Don't copy substantial code from another project without its credit. The file's header names the source URL, the copyright holders and the licence (`// From <url>` for a verbatim copy, `// Adapted from <url>` otherwise), and an existing header stays. This applies to code ported from now on.
 
 ## Comments (KDoc, docstrings, inline)
 
