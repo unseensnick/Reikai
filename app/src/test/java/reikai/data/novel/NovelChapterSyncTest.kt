@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
@@ -121,7 +122,12 @@ class NovelChapterSyncTest {
                     ),
                 ),
             ),
-            NovelChapterSyncRules(NoChapterNumberOverrides, InMemoryChapterCopyMarks(), NoChapterTombstones),
+            NovelChapterSyncRules(
+                NoChapterNumberOverrides,
+                InMemoryChapterCopyMarks(),
+                NoChapterTombstones,
+                noHiddenCarry(),
+            ),
             novelDownloadManager = downloadManager,
         )
         return Synced(result, inserted, changed)

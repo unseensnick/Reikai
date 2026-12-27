@@ -45,6 +45,7 @@ import reikai.data.rows
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.chapter.SyncedChapter
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.library.StoredType
@@ -180,6 +181,7 @@ class LocalMovesUnderLockTest {
             chapterNumberOverrides = numberOverrides,
             chapterCopyMarks = copyMarks,
             localTombstones = tombstones,
+            hiddenCarry = noHiddenCarry(),
         )
         refresh = UpdateMangaFromRemote(
             sourceManager = mockk<SourceManager> { coEvery { getOrStub(LocalSource.ID) } returns source },
@@ -221,7 +223,7 @@ class LocalMovesUnderLockTest {
             storageManager = storage,
             novelSources = mockk(),
             libraryPreferences = libraryPreferences,
-            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones),
+            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones, noHiddenCarry()),
             tombstones = tombstoneRepository,
             coverCache = mockk(relaxed = true),
             novelDownloadManager = { mockk() },
@@ -247,7 +249,7 @@ class LocalMovesUnderLockTest {
             novelRepository = mockk(),
             novelChapterRepository = mockk(),
             libraryPreferences = libraryPreferences,
-            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones),
+            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones, noHiddenCarry()),
             journal = importJournal,
             novelAdder = mockk(),
             mangaAdder = mangaAdder,

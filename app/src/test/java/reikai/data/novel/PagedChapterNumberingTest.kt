@@ -12,6 +12,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.library.StoredType
 import reikai.novel.host.ChapterItem
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -97,7 +98,7 @@ class PagedChapterNumberingTest {
             NovelChapterRepositoryImpl(database),
             NovelRepositoryImpl(database),
             LibraryPreferences(InMemoryPreferenceStore()),
-            NovelChapterSyncRules(overrides, InMemoryChapterCopyMarks(), NoChapterTombstones),
+            NovelChapterSyncRules(overrides, InMemoryChapterCopyMarks(), NoChapterTombstones, noHiddenCarry()),
             page = page,
             novelDownloadManager = mockk(relaxed = true),
         )

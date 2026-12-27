@@ -177,6 +177,7 @@ class ChapterNumberOverrideConformanceTest {
                     chapterNumberOverrides = ChapterNumberOverrideRepositoryImpl(database),
                     chapterCopyMarks = InMemoryChapterCopyMarks(),
                     localTombstones = NoChapterTombstones,
+                    hiddenCarry = noHiddenCarry(),
                 ).await(
                     chapters.map { (url, number) ->
                         SChapter.create().apply {
@@ -238,6 +239,7 @@ class ChapterNumberOverrideConformanceTest {
                         ChapterNumberOverrideRepositoryImpl(database),
                         InMemoryChapterCopyMarks(),
                         NoChapterTombstones,
+                        noHiddenCarry(),
                     ),
                     novelDownloadManager = mockk(relaxed = true),
                 ).changed

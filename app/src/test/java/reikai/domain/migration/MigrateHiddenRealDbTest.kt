@@ -24,6 +24,7 @@ import reikai.domain.category.GetNovelCategories
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.entry.EntryId
@@ -317,6 +318,7 @@ class MangaHideEngine : HideEngine(StoredType.MANGA) {
                 mockk(),
                 mockk(relaxed = true),
                 InMemoryChapterCopyMarks(),
+                noHiddenCarry(),
             ),
             getHistory = GetHistory(history),
             historyRepository = history,
@@ -376,6 +378,7 @@ class NovelHideEngine : HideEngine(StoredType.NOVELS) {
                 NoChapterNumberOverrides,
                 InMemoryChapterCopyMarks(),
                 NoChapterTombstones,
+                noHiddenCarry(),
             ),
             transactions = SqlDelightTransactions(database),
             swapEffects = MigrationSwapEffects(
@@ -385,6 +388,7 @@ class NovelHideEngine : HideEngine(StoredType.NOVELS) {
                 mergeManager,
                 mockk(relaxed = true),
                 InMemoryChapterCopyMarks(),
+                noHiddenCarry(),
             ),
             novelHistoryRepository = NovelHistoryRepositoryImpl(database),
             readingLog = ReadingLogRepositoryImpl(database),

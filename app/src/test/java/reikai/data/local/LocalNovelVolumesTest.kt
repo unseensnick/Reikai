@@ -40,6 +40,7 @@ import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.novel.refreshNovelFromSource
 import reikai.data.rows
 import reikai.domain.chapter.InMemoryChapterCopyMarks
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.library.StoredType
@@ -128,6 +129,7 @@ class LocalNovelVolumesTest {
             ChapterNumberOverrideRepositoryImpl(database),
             InMemoryChapterCopyMarks(),
             LocalChapterTombstonesImpl(tombstoneRepository, LocalChapterFiles(context, storage), volumes),
+            noHiddenCarry(),
         )
         source = LocalNovelSource(context, storage, Json, mockk(relaxed = true), volumes, locks)
         // Stores the new title as the real manager does around its folder move; nothing is downloaded here.

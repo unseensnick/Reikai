@@ -21,6 +21,7 @@ import reikai.data.novel.NovelRepositoryImpl
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.entry.EntryId
 import reikai.domain.merge.testNewChapterDownloads
 import reikai.domain.novel.NovelChapterRepository
@@ -62,7 +63,12 @@ class NovelPageFetcherTest {
             chapterRepo = mockk<NovelChapterRepository> { coEvery { getByNovelId(1L) } returns storedChapters },
             sourceManager = mockk<NovelSourceManager>().also { coEvery { it.get("src") } returns source },
             libraryPreferences = LibraryPreferences(InMemoryPreferenceStore()),
-            syncRules = NovelChapterSyncRules(mockk(), InMemoryChapterCopyMarks(), NoChapterTombstones),
+            syncRules = NovelChapterSyncRules(
+                mockk(),
+                InMemoryChapterCopyMarks(),
+                NoChapterTombstones,
+                noHiddenCarry(),
+            ),
             coverCache = mockk(relaxed = true),
             saver = mockk(),
             novelDownloadManager = { mockk(relaxed = true) },
@@ -136,6 +142,7 @@ class NovelPageFetcherTest {
             NoChapterNumberOverrides,
             InMemoryChapterCopyMarks(),
             NoChapterTombstones,
+            noHiddenCarry(),
         ),
         coverCache = mockk(relaxed = true),
         saver = mockk(),
@@ -164,7 +171,12 @@ class NovelPageFetcherTest {
             },
             sourceManager = mockk<NovelSourceManager>().also { coEvery { it.get("src") } returns source },
             libraryPreferences = LibraryPreferences(InMemoryPreferenceStore()),
-            syncRules = NovelChapterSyncRules(mockk(), InMemoryChapterCopyMarks(), NoChapterTombstones),
+            syncRules = NovelChapterSyncRules(
+                mockk(),
+                InMemoryChapterCopyMarks(),
+                NoChapterTombstones,
+                noHiddenCarry(),
+            ),
             coverCache = mockk(relaxed = true),
             saver = mockk { coEvery { save(any(), any(), any(), any()) } returns saved },
             novelDownloadManager = { mockk(relaxed = true) },

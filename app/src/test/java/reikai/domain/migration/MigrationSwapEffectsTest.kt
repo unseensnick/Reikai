@@ -21,7 +21,7 @@ class MigrationSwapEffectsTest {
     private val to = EntryId.Manga(2L)
 
     private fun effects(categories: MangaGroupCategories) =
-        MigrationSwapEffects(categories, mockk(), mockk(), mockk(), sourceTracker, mockk())
+        MigrationSwapEffects(categories, mockk(), mockk(), mockk(), sourceTracker, mockk(), mockk())
 
     @Test
     fun `a failed category write neither fails the committed swap nor skips the source tracker`() = runTest {

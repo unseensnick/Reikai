@@ -4,6 +4,7 @@ import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.source.Source
+import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -29,9 +30,13 @@ import reikai.data.novel.PagedSource
 import reikai.domain.category.GetNovelCategories
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.CopyMark
+import reikai.domain.chapter.HiddenChapterCarry
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.hiddenChapterKey
+import reikai.domain.chapter.hiding
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.character.CharacterSheet
 import reikai.domain.character.FakeCharacterRepository
@@ -50,10 +55,12 @@ import reikai.domain.library.HideSeries
 import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaGroupCategories
 import reikai.domain.manga.MangaMergeManager
+import reikai.domain.manga.MangaPreferences
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelGroupCategories
 import reikai.domain.novel.NovelHistoryRepository
 import reikai.domain.novel.NovelMergeManager
+import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.NovelTrackRepository
 import reikai.domain.novel.interactor.GetCustomNovelInfo
@@ -84,6 +91,7 @@ import reikai.domain.translate.TranslationSwitch
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
+import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.Category
@@ -442,6 +450,40 @@ class MigrateEngineConformanceTest {
         )
 
         engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER)).targetMarks shouldBe emptyMap()
+    }
+
+    /** With the old fetch date alone the new copy would read as one the user had seen, and bring the chapter back. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a hidden chapter stays hidden on the target, dated as it was`(engine: MigrateEngine) = runTest {
+        val setup = Setup(
+            sourceChapters = listOf(Ch(1, 1.0), Ch(2, 2.0), Ch(3, 3.0), Ch(4, -1.0)),
+            targetChapters = listOf(Ch(11, 1.0), Ch(12, 2.0), Ch(13, 3.0), Ch(14, -1.0)),
+            hidden = listOf(Hide(1L, at = 5L), Hide(2L, at = null), Hide(4L, at = 5L)),
+        )
+        val from = setOf("at:5|1|u1", "1|u1", "1|u2", "at:5|1|u4", "1|u4")
+
+        listOf(true, false).forEach { replace ->
+            withClue("replace=$replace") {
+                engine.migrate(setup, replace, setOf(Flag.CHAPTER)).hidden shouldBe
+                    from + setOf("at:5|2|u11", "2|u11", "2|u12")
+                engine.migrate(setup, replace).hidden shouldBe from
+            }
+        }
+    }
+
+    /** One left in view says the user still wanted that number, and the target's own hide is not the source's to undo. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a number still in view on the source hides nothing on the target`(engine: MigrateEngine) = runTest {
+        val setup = Setup(
+            sourceChapters = listOf(Ch(1, 1.0), Ch(2, 1.0), Ch(3, 3.0)),
+            targetChapters = listOf(Ch(11, 1.0), Ch(13, 3.0)),
+            hidden = listOf(Hide(1L, at = 5L), Hide(13L, at = 9L)),
+        )
+
+        engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER)).hidden shouldBe
+            setOf("at:5|1|u1", "1|u1", "at:9|2|u13", "2|u13")
     }
 
     // A source's own number is a widened float, one read from a name a double: both are 10.1
@@ -816,6 +858,9 @@ data class Ch(
 /** One history row, keyed by its chapter; [readAt] is epoch millis on both types. */
 data class Hist(val chapterId: Long, val readAt: Long, val duration: Long)
 
+/** A chapter the user hid, on either entry; [at] is null for a hide with no time. */
+data class Hide(val chapterId: Long, val at: Long?)
+
 /** What the stored world looks like before the migration, and which write to break. */
 data class Setup(
     val sourceChapters: List<Ch> = emptyList(),
@@ -848,6 +893,7 @@ data class Setup(
     val rollsBackSilently: Boolean = false,
     /** The user's copy marks on either entry's chapters, by chapter id. */
     val marks: Map<Long, CopyMark> = emptyMap(),
+    val hidden: List<Hide> = emptyList(),
 )
 
 /** The manga source id no installed extension answers for, used by [Setup.sourceUninstalled]. */
@@ -912,6 +958,8 @@ class Outcome(
     val targetHistory: List<Hist>,
     /** The target's copy marks, by chapter url. */
     val targetMarks: Map<String, CopyMark>,
+    /** The hidden set, where source 1 is the source entry's and source 2 the target's. */
+    val hidden: Set<String>,
     /** Every category write, by entry. */
     val categoryWrites: Map<Long, List<Long>>,
     /** The reading-log moves asked for, source chapter id to target chapter id. */
@@ -954,6 +1002,12 @@ private class Recorder(private val type: StoredType) : Transactions {
         }
     }
     val copyMarks = InMemoryChapterCopyMarks()
+    private val preferences = EmittingPreferenceStore()
+    private val hidden = when (type) {
+        StoredType.MANGA -> MangaPreferences(preferences).hiddenChapters()
+        StoredType.NOVELS -> NovelPreferences(preferences).hiddenChapters()
+    }
+    val hiddenCarry = HiddenChapterCarry(MangaPreferences(preferences), NovelPreferences(preferences))
     private val history = mutableMapOf<Long, Hist>()
     val customInfo = CustomInfoStore()
     val characters = FakeCharacterRepository(MigrateEngineConformanceTest.SHEET)
@@ -1010,6 +1064,11 @@ private class Recorder(private val type: StoredType) : Transactions {
     }
 
     suspend fun seedHistory(setup: Setup) {
+        setup.hidden.forEach { hide ->
+            val source = if (setup.sourceChapters.any { it.id == hide.chapterId }) "1" else "2"
+            val key = hiddenChapterKey(source, "u${hide.chapterId}")
+            hidden.set(hidden.get().hiding(setOf(key), hide.at?.let(Instant::fromEpochMilliseconds)))
+        }
         setup.history.forEach { history[it.chapterId] = it }
         copyMarks.set(
             type,
@@ -1044,6 +1103,7 @@ private class Recorder(private val type: StoredType) : Transactions {
         sourceTrackerCalls = sourceTrackerCalls,
         targetHistory = historyOf(targetChapters.map { it.id }).sortedBy { it.chapterId },
         targetMarks = copyMarks.marks(type).value[MigrateEngineConformanceTest.TARGET].orEmpty(),
+        hidden = hidden.get(),
         categoryWrites = categoryWrites,
         sessionMoves = sessionMoves,
         targetCustomInfo = customInfo.of(MigrateEngineConformanceTest.TARGET),
@@ -1213,6 +1273,7 @@ class MangaEngine : MigrateEngine {
                 novelMerge = mockk(),
                 sourceTracker = sourceTracker,
                 copyMarks = rec.copyMarks,
+                hiddenCarry = rec.hiddenCarry,
             ),
             getHistory = getHistory,
             historyRepository = historyRepository,
@@ -1231,7 +1292,7 @@ class MangaEngine : MigrateEngine {
             chapterFlags = setup.chapterFlags,
             viewerFlags = setup.viewerFlags,
         )
-        val target = Manga.create().copy(id = targetId, source = 1L, url = "/$targetId")
+        val target = Manga.create().copy(id = targetId, source = 2L, url = "/$targetId")
         val mangaFlags = flags.map {
             when (it) {
                 Flag.CHAPTER -> MigrationFlag.CHAPTER
@@ -1425,12 +1486,14 @@ class NovelEngine(private val targetSource: NovelSource? = null) : MigrateEngine
                 novelMerge = merge,
                 sourceTracker = sourceTracker,
                 copyMarks = rec.copyMarks,
+                hiddenCarry = rec.hiddenCarry,
             ),
             novelHistoryRepository = history,
             syncRules = NovelChapterSyncRules(
                 NoChapterNumberOverrides,
                 InMemoryChapterCopyMarks(),
                 NoChapterTombstones,
+                noHiddenCarry(),
             ),
             readingLog = rec.readingLog,
             readingPace = NoReadingPace,
@@ -1441,12 +1504,13 @@ class NovelEngine(private val targetSource: NovelSource? = null) : MigrateEngine
         )
         val current = Novel.create().copy(
             id = MigrateEngineConformanceTest.SOURCE,
+            source = "1",
             favoriteAt = Instant.fromEpochMilliseconds(MigrateEngineConformanceTest.SOURCE_ADDED),
             notes = setup.notes,
             chapterFlags = setup.chapterFlags,
             viewerFlags = setup.viewerFlags,
         )
-        val target = Novel.create().copy(id = targetId)
+        val target = Novel.create().copy(id = targetId, source = "2")
         val novelFlags = flags.map {
             when (it) {
                 Flag.CHAPTER -> NovelMigrationFlag.CHAPTER

@@ -2,6 +2,7 @@ package reikai.domain.novel
 
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import kotlin.time.Instant
 
@@ -18,11 +19,6 @@ class NovelHiddenChaptersTest {
 
     @Test
     fun `a chapter is keyed by the source of the novel that owns it`() {
-        chapter(novelId = 2L).hiddenKey(mapOf(1L to "anchor", 2L to "sibling")) shouldBe "sibling|/c1"
-    }
-
-    @Test
-    fun `a chapter whose owner is unknown has no key`() {
-        chapter(novelId = 3L).hiddenKey(mapOf(1L to "anchor")) shouldBe null
+        chapter(novelId = 2L).hiddenKey(Novel.create().copy(id = 2L, source = "sibling")) shouldBe "sibling|/c1"
     }
 }

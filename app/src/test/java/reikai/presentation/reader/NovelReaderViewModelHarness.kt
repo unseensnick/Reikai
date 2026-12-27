@@ -58,6 +58,7 @@ import reikai.domain.chapter.EditChapterNumber
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterTombstones
 import reikai.domain.chapter.NoLocalVolumes
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.download.NovelRemovableDownloads
 import reikai.domain.download.SourceContacts
 import reikai.domain.entry.EntryId
@@ -866,7 +867,7 @@ class NovelReaderViewModelHarness private constructor(
             mergeManager = mergeManager,
             mergedChapterProvider = mergedChapterProvider,
             libraryPreferences = LibraryPreferences(store),
-            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, NoChapterTombstones),
+            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, NoChapterTombstones, noHiddenCarry()),
             localSeriesRelink = localSeriesRelink,
             editChapterNumber = EditChapterNumber(numberOverrides, ReconcileMergedChapters(units, setOf(stitcher))),
             context = mockk(relaxed = true),

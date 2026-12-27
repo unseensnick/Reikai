@@ -16,6 +16,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
@@ -28,6 +29,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.chapter.hiddenChapterKey
 import reikai.domain.chapter.hiding
+import reikai.domain.chapter.launchChangeHidden
 import reikai.domain.library.ContentType
 import reikai.domain.manga.MangaPreferences
 import reikai.domain.merge.ChapterUnit
@@ -95,6 +97,42 @@ class MergedHideConformanceTest {
             else -> onNovels { hidesOwn(this@runTest) }
         }
     }
+
+    /** An earlier change to the hidden set can hold a hide back, and the list may show another chip by then. */
+    @ParameterizedTest
+    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a hide reaches the copies of the list it was asked in, whatever chip is tapped next`(type: ContentType) =
+        runTest {
+            val switches: suspend Page.(TestScope) -> Unit = { scope ->
+                open(scope)
+                val earlier = CompletableDeferred<Unit>()
+                val _ = scope.launchChangeHidden(hidden) { set -> set.also { earlier.await() } }
+                select(scope, listed().single())
+                hide()
+                page.selectSource(owner)
+                earlier.complete(Unit)
+                scope.advanceUntilIdle()
+                withClue("asked under All") {
+                    hidden.get().filterNotTo(HashSet()) { it.startsWith("at:") } shouldBe copies
+                    hidden.get().count { it.startsWith("at:") } shouldBe copies.size
+                }
+
+                hidden.set(emptySet())
+                scope.advanceUntilIdle()
+                val later = CompletableDeferred<Unit>()
+                val _ = scope.launchChangeHidden(hidden) { set -> set.also { later.await() } }
+                select(scope, listed().single())
+                hide()
+                page.selectSource(null)
+                later.complete(Unit)
+                scope.advanceUntilIdle()
+                withClue("asked under a chip") { hidden.get() shouldBe setOf(copies.first()) }
+            }
+            when (type) {
+                ContentType.MANGA -> onManga { switches(this@runTest) }
+                else -> onNovels { switches(this@runTest) }
+            }
+        }
 
     @ParameterizedTest
     @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])

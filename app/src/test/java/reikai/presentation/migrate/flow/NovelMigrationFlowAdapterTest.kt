@@ -11,6 +11,7 @@ import reikai.data.novel.NovelChapterSyncRules
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.entry.EntryId
 import reikai.domain.novel.NovelChapterRepository
@@ -72,7 +73,12 @@ class NovelMigrationFlowAdapterTest {
         mergeManager = mockk(),
         installer = mockk(),
         getEntryCustomInfo = mockk { coEvery { await(any()) } returns null },
-        syncRules = NovelChapterSyncRules(NoChapterNumberOverrides, InMemoryChapterCopyMarks(), NoChapterTombstones),
+        syncRules = NovelChapterSyncRules(
+            NoChapterNumberOverrides,
+            InMemoryChapterCopyMarks(),
+            NoChapterTombstones,
+            noHiddenCarry(),
+        ),
     )
 
     private val adapter = adapter()
