@@ -249,6 +249,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Two-page spreads in novels, and in manga with the high quality renderer, can now have space between the pages, from Space between pages in the reader settings.** Up to 20% of a page's width, and a single page beside a spread stays the same size.
 - **Either reader's Appearance settings can draw the progress and time left under the page up to 2.5× larger, on a strip that hides what is behind them.**
 - **The high quality renderer can crop borders instead of zooming, tune shader settings with switches, lists and numbers, turn tiles off and take your own scaling shaders (from Mihon).** Upstream: mihonapp/mihon#4226, mihonapp/mihon#4242, mihonapp/mihon#4380.
+- **Your own shaders for the high quality renderer can now measure the whole page first, as an automatic levels filter needs.**
 - **Settings -> Manga reader now shows the high quality renderer's own options while it is on, and hides the ones it ignores.** Dual page view, Transition animation, Display cutout mode, Crop instead of zoom and Disable double tap gestures were only in the reader menu.
 - **Either reader's bottom bar can now show a Grayscale button, added from Edit bottom bar.**
 - **Either reader's Edit bottom bar can fill the on/off buttons while they are on, so you can tell they are on with a black-and-white screen.**
@@ -279,12 +280,15 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Keep reading when the high quality renderer can’t start or its device is lost.** Manga pages, covers and novel pictures switch to the classic viewer without changing your saved choice.
+- **The high quality renderer now recovers when Android takes its screen away, as when you leave the app while a page is drawing.**
 - **Grayscale, invert and contrast now work in Webtoon and Continuous vertical with the high quality renderer.**
 - **Reordering filters keeps newly imported shaders and your latest settings.** Invalid numbers in restored settings fall back to their defaults.
 - **Selecting a broken image while it loads shows an error instead of crashing the reader.**
 - **Changing reading mode while the reader starts keeps the current chapter on screen.**
 - **Reader errors include fewer private details in shared logs.** HTTP status codes and failure locations help diagnose extension problems.
 - **Rotating or closing a picture in the high quality viewer frees the previous picture's graphics memory.**
+- **HDR pages in the high quality renderer now use less graphics memory.**
+- **WebP pages now turn the right way up as they load, when the file stores its rotation after the picture.**
 - **Giving up on a manga chapter whose reload failed now closes the reader instead of leaving an empty page, and Retry reloads it.**
 - **The reader no longer returns extra bytes when reading part of an archived page or book (from Mihon).** Upstream: mihon fb472282a.
 - **Zooming a wide page before it finishes loading no longer crashes the reader (from Mihon).** Upstream: mihon 22f2fd926.
@@ -471,6 +475,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Settings -> Advanced -> Novel web page developer tools now takes effect at once on source, sign-in and novel web pages, after a restart too.** It used to wait until a novel was next opened.
 - **TalkBack now says which novel font is selected and whether a novel find-and-replace rule or code snippet is on.**
 - **TalkBack now names the show and hide password button in sign-in dialogs.**
+- **More -> About -> Open source licenses now credits the high quality renderer's library.**
 
 ### Browse
 

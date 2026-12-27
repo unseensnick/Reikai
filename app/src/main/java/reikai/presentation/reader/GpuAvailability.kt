@@ -12,7 +12,7 @@ internal object GpuAvailability {
     val lost = deviceLost.asStateFlow()
 
     // A stopped activity or a rotation can retire a surface while the device stays healthy.
-    fun shouldFallBack(reason: String?) = reason != "no render surface" && reason != "render surface lost"
+    fun shouldFallBack(reason: String?) = reason != "no render surface"
 
     suspend fun ready(): Boolean = withContext(Dispatchers.Default) {
         WebGpuRenderer.onDeviceLost = { deviceLost.value = true }

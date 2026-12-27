@@ -10,7 +10,6 @@ class WebGpuReaderFailureTest {
     @Test
     fun `a detached or lost surface waits for recreation while a device failure switches readers`() {
         GpuAvailability.shouldFallBack("no render surface") shouldBe false
-        GpuAvailability.shouldFallBack("render surface lost") shouldBe false
         GpuAvailability.shouldFallBack("render retries exhausted") shouldBe true
         GpuAvailability.shouldFallBack("device lost") shouldBe true
     }

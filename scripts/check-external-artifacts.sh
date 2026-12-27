@@ -10,11 +10,12 @@
 # restores that cache rather than re-resolving, so the failure only appears on a fresh clone. This
 # asks the repository directly instead.
 #
-# Reikai's fork of the WebGPU viewer is the same risk from another host: settings.gradle.kts resolves
-# it from the fork's GitHub releases, and a deleted release or tag takes the artifact with it.
+# Reikai's forks of the WebGPU viewer and the image decoder are the same risk from another host:
+# settings.gradle.kts resolves them from the forks' GitHub releases, and a deleted release or tag takes
+# the artifact with it.
 #
 # Maven Central and Google artifacts are immutable once published, so only the JitPack coordinates
-# and the fork are checked. Usage: bash scripts/check-external-artifacts.sh
+# and the forks are checked. Usage: bash scripts/check-external-artifacts.sh
 
 set -euo pipefail
 
@@ -36,7 +37,7 @@ for catalog in "${CATALOGS[@]}"; do
             VERSIONS["${BASH_REMATCH[1]}"]="${BASH_REMATCH[2]}"
         elif [ "$section" = libraries ] && [[ "$line" =~ module[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
             module="${BASH_REMATCH[1]}"
-            case "$module" in com.github.*|ca.mpreg:webgpuviewer) ;; *) continue ;; esac
+            case "$module" in com.github.*|ca.mpreg:*) ;; *) continue ;; esac
             if [[ "$line" =~ version\.ref[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
                 version="${VERSIONS[${BASH_REMATCH[1]}]:-}"
             elif [[ "$line" =~ version[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
@@ -70,13 +71,13 @@ for coord in "${COORDS[@]}"; do
     version="${rest#*:}"
     pom="${group//./\/}/$artifact/$version/$artifact-$version.pom"
     # Some com.github.* groups publish to Maven Central, which settings.gradle.kts asks before JitPack.
-    if [ "$group:$artifact" != ca.mpreg:webgpuviewer ] && [ "$(curl -s -o /dev/null -w '%{http_code}' -m 30 \
+    if [ "$group" != ca.mpreg ] && [ "$(curl -s -o /dev/null -w '%{http_code}' -m 30 \
         "https://repo1.maven.org/maven2/$pom" || echo 000)" = 200 ]; then
         printf '  ok (Central)  %s\n' "$coord"
         continue
     fi
-    if [ "$group:$artifact" = ca.mpreg:webgpuviewer ]; then
-        url="https://github.com/unseensnick/webgpuviewer/releases/download/v$version/ivy-$version.xml"
+    if [ "$group" = ca.mpreg ]; then
+        url="https://github.com/unseensnick/$artifact/releases/download/v$version/ivy-$version.xml"
     else
         url="https://jitpack.io/$pom"
     fi

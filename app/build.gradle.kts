@@ -31,6 +31,13 @@ if (Config.includeTelemetry) {
     }
 }
 
+// RK: the licences screen reads a dependency's POM, which the forks' releases have none of
+aboutLibraries {
+    collect {
+        configPath = layout.projectDirectory.dir("aboutlibraries")
+    }
+}
+
 // RK --> AGP-native release signing (adapted from Mihon "Sign APK with AGP", upstream 6552ffe31).
 // The release build is signed with the real key when it's available (CI secrets under unseensnick/*,
 // or a local keystore.properties); see the signingConfigs block in android {}.

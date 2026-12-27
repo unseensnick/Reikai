@@ -22,19 +22,22 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven(url = "https://www.jitpack.io")
-        // RK --> Reikai's fork of the WebGPU viewer, released as GitHub release assets with an ivy descriptor
-        exclusiveContent {
-            forRepository {
-                ivy("https://github.com/unseensnick/webgpuviewer/releases/download") {
-                    name = "webgpuviewer releases"
-                    patternLayout {
-                        artifact("v[revision]/[artifact]-[revision].[ext]")
-                        ivy("v[revision]/ivy-[revision].xml")
+        // RK --> Reikai's forks of the WebGPU viewer and the image decoder, released as GitHub release assets
+        // with an ivy descriptor
+        listOf("webgpuviewer", "imagedecoder").forEach { fork ->
+            exclusiveContent {
+                forRepository {
+                    ivy("https://github.com/unseensnick/$fork/releases/download") {
+                        name = "$fork releases"
+                        patternLayout {
+                            artifact("v[revision]/[artifact]-[revision].[ext]")
+                            ivy("v[revision]/ivy-[revision].xml")
+                        }
+                        metadataSources { ivyDescriptor() }
                     }
-                    metadataSources { ivyDescriptor() }
                 }
+                filter { includeModule("ca.mpreg", fork) }
             }
-            filter { includeModule("ca.mpreg", "webgpuviewer") }
         }
         // RK <--
     }

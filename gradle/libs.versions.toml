@@ -48,7 +48,7 @@ mlkit-translate = "17.0.3" # RK
 mlkit-language-id = "17.0.6" # RK
 mlkit-genai-prompt = "1.0.0-beta5" # RK
 google-services = "4.6.0"
-image-decoder = "19"
+image-decoder = "19.1.0" # RK: Reikai's fork (settings.gradle.kts), upstream 19 plus decoding fixes
 injekt = "1.16.1"
 ireader-sourceApi = "1.5.1" # RK
 ireader-ktor = "3.6.0" # RK
@@ -87,7 +87,7 @@ tapmoc = "0.5.0"
 unifile = "08f224c8f9"
 valkyrie = "0.5.2"
 vico = "3.3.1" # RK
-webgpuviewer = "60.1.0" # RK: Reikai's fork (settings.gradle.kts), upstream 60 plus the spread gap and viewer hooks
+webgpuviewer = "61.1.0" # RK: Reikai's fork (settings.gradle.kts), upstream 61 plus the spread gap and viewer hooks
 xmlutil = "1.0.2"
 
 [libraries]
