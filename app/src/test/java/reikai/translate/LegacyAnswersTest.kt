@@ -23,7 +23,6 @@ import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.translate.EntryTranslationSettingsRepositoryImpl
 import reikai.data.translate.TranslationCacheRepositoryImpl
 import reikai.domain.db.PassThroughTransactions
-import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.NoPendingCarries
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.TagHandling
@@ -126,7 +125,7 @@ class LegacyAnswersTest {
             val result = ChapterTranslator(
                 this,
                 storage,
-                FakeGlossaryRepository(),
+                FakeSpellings(),
                 EchoedAnswers {
                     null
                 },

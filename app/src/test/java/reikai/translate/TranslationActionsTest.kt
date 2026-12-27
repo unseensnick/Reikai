@@ -216,7 +216,8 @@ class TranslationActionsTest {
         mockIoDispatcher(StandardTestDispatcher(scope.testScheduler))
         val settings = FakeEntryTranslationSettings()
         val seriesSettings = SeriesTranslationSettings(settings, FakeEpochFiles(), PassThroughTransactions)
-        val translator = ChapterTranslator(scope, storage, glossary, EchoedAnswers { null }, PaidRequests())
+        val translator =
+            ChapterTranslator(scope, storage, FakeSpellings(glossary), EchoedAnswers { null }, PaidRequests())
         val names = ChapterNameTranslation(preferences, planning(), seriesSettings, translator, storage) { null }
         val unidentified = ChapterLanguage { null }
         ChapterTranslationService(
@@ -369,7 +370,13 @@ class TranslationActionsTest {
 
     private data class Queued(val series: EntryId, val chapterId: Long, val sourceOrder: Long, val agreed: Payees?)
 
-    private fun planning() = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), FakeSpellings())
+    private fun planning() = TranslationPlanning(
+        preferences,
+        engines,
+        glossary,
+        mockk(relaxed = true),
+        FakeSpellings(glossary),
+    )
 
     private fun actions() = TranslationActions(queue, service, planning(), preferences, listOf(novels, manga))
 

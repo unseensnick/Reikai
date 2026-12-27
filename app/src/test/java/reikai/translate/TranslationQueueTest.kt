@@ -42,7 +42,6 @@ import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.merge.EntryMergeManager
-import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
 import reikai.translate.engine.EngineRole
@@ -260,7 +259,7 @@ class TranslationQueueTest {
             ChapterTranslator(
                 scope,
                 counted.storage,
-                FakeGlossaryRepository(),
+                FakeSpellings(),
                 EchoedAnswers {
                     null
                 },

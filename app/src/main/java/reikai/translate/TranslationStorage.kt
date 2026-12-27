@@ -537,9 +537,6 @@ class TranslationStorage(
         ) = files.readPage(chapter, to, index, key)
             .orElse(listOfNotNull(legacy) + gone) { files.readPage(chapter, to, index, it) }
 
-        /** The keys page [index] is kept under ([TranslationFiles.pageKeys]), held from before Translate again too. */
-        suspend fun pageKeys(chapter: TranslatedChapter, to: String, index: Int) = files.pageKeys(chapter, to, index)
-
         /** Page [index]'s read record as [wholePage] finds its file. */
         suspend fun heldRecord(chapter: TranslatedChapter, to: String, index: Int, key: String, legacy: String?) =
             files.readRecord(chapter, to, index, key)
