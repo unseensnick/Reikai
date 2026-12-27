@@ -3,6 +3,7 @@ package reikai.domain.novel.track
 import eu.kanade.tachiyomi.data.database.models.TrackImpl
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.Tracker
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
@@ -81,14 +82,16 @@ class NovelTrackUpdaterTest {
     }
 
     @Test
-    fun `a server tracker is not sent an update for a status change on nothing read`() = runTest {
+    fun `a manga server tracker is rejected before a novel status change is stored or sent`() = runTest {
         val sent = mutableListOf<DbTrack>()
         val server = mockk<Tracker>(relaxed = true, moreInterfaces = arrayOf(EnhancedTracker::class)) {
             coEvery { update(any(), any()) } answers { firstArg<DbTrack>().also(sent::add) }
         }
 
-        updater.setRemoteStatus(server, dbTrack(lastRead = 0.0), reading)
-
+        shouldThrow<IllegalArgumentException> {
+            updater.setRemoteStatus(server, dbTrack(lastRead = 0.0), reading)
+        }
+        inserted shouldBe emptyList()
         sent shouldBe emptyList()
     }
 }
