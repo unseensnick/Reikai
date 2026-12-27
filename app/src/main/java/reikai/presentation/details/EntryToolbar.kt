@@ -201,26 +201,18 @@ fun EntryToolbar(
                                 ),
                             )
                         }
-                        copyMarkActions?.neverSkip?.let {
+                        copyMarkActions?.let {
                             add(
                                 AppBar.OverflowAction(
-                                    title = stringResource(MR.strings.action_never_skip),
-                                    onClick = it,
+                                    title = stringResource(MR.strings.action_show_copies),
+                                    onClick = it.showCopies,
                                 ),
                             )
                         }
-                        copyMarkActions?.markAsCopies?.let {
+                        copyMarkActions?.markSame?.let {
                             add(
                                 AppBar.OverflowAction(
-                                    title = stringResource(MR.strings.action_mark_as_copies),
-                                    onClick = it,
-                                ),
-                            )
-                        }
-                        copyMarkActions?.clear?.let {
-                            add(
-                                AppBar.OverflowAction(
-                                    title = stringResource(MR.strings.action_clear_copy_mark),
+                                    title = stringResource(MR.strings.action_same_chapter),
                                     onClick = it,
                                 ),
                             )
@@ -505,10 +497,9 @@ fun EntryToolbar(
     )
 }
 
-/** The selection's corrections to the duplicate rule; each is null where it would change nothing. */
+/** The selection's corrections to which chapters are copies; [markSame] is null with one chapter selected. */
 @Immutable
 data class CopyMarkActions(
-    val neverSkip: (() -> Unit)?,
-    val markAsCopies: (() -> Unit)?,
-    val clear: (() -> Unit)?,
+    val showCopies: () -> Unit,
+    val markSame: (() -> Unit)?,
 )

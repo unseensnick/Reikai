@@ -1,8 +1,6 @@
 package reikai.presentation.migrate.flow
 
 import io.kotest.matchers.shouldBe
-import io.mockk.unmockkStatic
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -20,6 +18,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
 import reikai.domain.entry.EntryId
 import reikai.presentation.MainDispatcherExtension
+import reikai.util.resetIoDispatcher
 import reikai.util.virtualDispatchers
 import tachiyomi.domain.manga.model.Manga
 import kotlin.time.Duration.Companion.milliseconds
@@ -45,7 +44,7 @@ class EntryMigrationFavoritesViewModelTest {
 
     // Main stays set, so the extension can stop the models on it before it resets Main.
     @AfterEach
-    fun tearDown() = unmockkStatic(Dispatchers::class)
+    fun tearDown() = resetIoDispatcher()
 
     @Test
     fun `clearing the selection leaves nothing selected`() = runTest(dispatcher) {

@@ -22,7 +22,6 @@ import reikai.translate.SeriesRow
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationQueue
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 
 /** The queue screen names each series and chapter through its own type's subject, a manga and a novel of one id apart. */
@@ -94,7 +93,6 @@ class TranslationQueueRowsTest {
                 every { paused } returns MutableStateFlow(false)
                 every { stoppedRunaway } returns MutableStateFlow(false)
             }
-            restubDefaultDispatcher()
             val model = TranslationQueueScreenModel(
                 translationQueue,
                 subjects,

@@ -16,7 +16,6 @@ import io.mockk.mockkStatic
 import io.mockk.runs
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.runTest
@@ -34,6 +33,7 @@ import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.util.byIdsFromById
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import reikai.util.sourceContacts
 import reikai.util.testAppScope
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -126,7 +126,7 @@ class NovelDownloadManagerStorageTest {
 
     @AfterEach
     fun tearDown() {
-        unmockkStatic(Dispatchers::class)
+        resetIoDispatcher()
         unmockkObject(NovelDownloadWorker.Companion)
         unmockkStatic(Context::activeNetworkState)
     }

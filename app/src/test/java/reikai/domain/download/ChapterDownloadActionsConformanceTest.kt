@@ -61,7 +61,6 @@ import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.byIdsFromById
 import reikai.util.emptyFolderFake
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.sourceContacts
 import reikai.util.stubUniFileStatics
 import reikai.util.testAppScope
@@ -109,8 +108,6 @@ class ChapterDownloadActionsConformanceTest {
 
     private fun conformance(half: DownloadActionsHalf, body: suspend TestScope.() -> Unit) = runTest {
         half.open(testScheduler)
-        // Undoes what the halves' coEverys did to Default, as restubDefaultDispatcher says
-        restubDefaultDispatcher()
         try {
             body()
         } finally {

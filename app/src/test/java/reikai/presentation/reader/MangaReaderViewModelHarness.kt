@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel
 import eu.kanade.tachiyomi.ui.reader.loader.ChapterLoader
+import eu.kanade.tachiyomi.ui.reader.loader.PageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
@@ -63,7 +64,6 @@ import reikai.translate.Replan
 import reikai.translate.TranslationStatus
 import reikai.translate.TranslationTaps
 import reikai.translate.page.MangaPageTranslator
-import reikai.util.restubDefaultDispatcher
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.data.Database
@@ -439,8 +439,6 @@ class MangaReaderViewModelHarness private constructor(
             ).also {
                 store.put("reader", it)
                 modelJob = it.viewModelScope.coroutineContext.job
-                // Undoes what the coEverys above did to Default, as restubDefaultDispatcher says
-                restubDefaultDispatcher()
             }
             val state = settled(model) { it.viewerChapters != null || it.initError != null }
                 .also { if (!allowInitError) it.initError?.let { error -> throw error } }
@@ -487,8 +485,11 @@ suspend fun sheetRows(model: ReaderViewModel): List<ReaderChapterRow> {
     return provider.chapterList.rows.first()
 }
 
-/** [chapter] as loaded with [count] pages, which the stubbed page loader never does itself. */
+/** [chapter] as the real loader leaves it, with [count] pages and a page loader, which the stubbed one never does. */
 fun loadedPages(chapter: ReaderChapter, count: Int): List<ReaderPage> =
     List(count) {
         ReaderPage(it)
-    }.onEach { it.chapter = chapter }.also { chapter.state = ReaderChapter.State.Loaded(it) }
+    }.onEach { it.chapter = chapter }.also {
+        if (chapter.pageLoader == null) chapter.pageLoader = mockk<PageLoader>(relaxed = true)
+        chapter.state = ReaderChapter.State.Loaded(it)
+    }

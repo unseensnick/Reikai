@@ -1,6 +1,7 @@
 -- A hand-made correction to the duplicate-chapter rule, one table per content type, keyed by the
 -- chapter's owner and url so a refresh that deletes and re-adds the row keeps it. A null copy_group
--- is Never skip; chapters of one owner sharing a copy_group are copies whatever their numbers.
+-- is Never skip and -1 Keep separate; chapters sharing a copy_group, whatever its sign, are copies of
+-- each other, and a negative one's chapter matches nothing else.
 CREATE TABLE manga_chapter_copy_mark(
     manga_id INTEGER NOT NULL,
     url TEXT NOT NULL,

@@ -28,7 +28,6 @@ import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadProvider
 import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.stubUniFileStatics
 import reikai.util.testAppScope
 import reikai.util.unstubUniFileStatics
@@ -197,7 +196,6 @@ class MangaRecoveryHalf : RecoveryHalf {
             },
             downloadPreferences = DownloadPreferences(InMemoryPreferenceStore()),
         )
-        restubDefaultDispatcher()
         return settled { cache.getDownloadCount(manga) == 1 }.also { scope.cancel() }
     }
 

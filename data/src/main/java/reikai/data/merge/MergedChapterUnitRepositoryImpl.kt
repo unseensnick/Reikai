@@ -208,6 +208,15 @@ class MergedChapterUnitRepositoryImpl(
             }
         }.subscribeToList().map { rows -> rows.groupBy { it.namedId } }
 
+    override suspend fun getReadAsMerged(contentType: ContentType, chapterIds: Collection<Long>): Set<Long> =
+        readInChunks(chapterIds) { ids ->
+            when (contentType) {
+                ContentType.ALL -> error(ALL_UNSUPPORTED)
+                ContentType.NOVELS -> queries.readAsMergedNovel(ids)
+                ContentType.MANGA -> queries.readAsMerged(ids)
+            }.awaitAsList()
+        }.toSet()
+
     override fun getRecognizedChapterCountsAsFlow(): Flow<Map<Long, Long>> =
         combine(
             queries.savedRecognizedCounts().subscribeToList(),
@@ -251,7 +260,15 @@ class MergedChapterUnitRepositoryImpl(
                         it.sourceOrder,
                     )
                 } else {
-                    queries.insert(it.chapterId, groupId, unit, copyOrder, it.chapterNumber, it.sourceOrder)
+                    queries.insert(
+                        it.chapterId,
+                        groupId,
+                        unit,
+                        copyOrder,
+                        it.chapterName,
+                        it.chapterNumber,
+                        it.sourceOrder,
+                    )
                 }
             }
             when {

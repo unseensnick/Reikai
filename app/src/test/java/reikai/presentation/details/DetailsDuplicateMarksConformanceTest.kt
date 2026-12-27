@@ -27,6 +27,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.library.StoredType
+import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.novel.model.NovelChapterFlags
 import reikai.presentation.reader.NovelReaderViewModelHarness
 import reikai.util.resetVirtualDispatchers
@@ -88,6 +89,9 @@ class DetailsDuplicateMarksConformanceTest {
                 store.getBoolean("skip_dupe", true),
                 scope,
                 scope,
+                ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
+                reread = {},
+                offerUndo = { false },
             )
         }
 

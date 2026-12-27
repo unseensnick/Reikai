@@ -126,6 +126,16 @@ open class EntryMergeManager(
     }
 
     /**
+     * Gives [migratedId]'s whole group one set of the settings a merged series keeps once, once it has taken over from
+     * a series that showed [ownerId]'s: that member's while it is in the group, else the ones [migratedId] took over.
+     */
+    suspend fun alignGroup(migratedId: Long, ownerId: Long) {
+        val members = groupLibraryMembers(migratedId)
+        val from = ownerId.takeIf { it in members } ?: migratedId
+        if (members.size > 1) onMerged(listOf(from) + (members - from))
+    }
+
+    /**
      * What an exact undo of a split needs, read before the split runs: a group that shrinks below two
      * members is deleted outright and takes its ranking with it, so the flag cannot be recovered
      * afterwards. Empty for an ungrouped entry.

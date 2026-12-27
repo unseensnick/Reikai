@@ -108,7 +108,12 @@ class NovelLegacyEditsRestoreTest {
         novelChapterRepository = mockk { coEvery { getByNovelId(any()) } returns emptyList() },
         categoryRepository = mockk(relaxed = true),
         novelTrackRepository = mockk(relaxed = true),
-        restoreMergeGroups = RestoreMergeGroups(mockk(relaxed = true), PassThroughTransactions),
+        restoreMergeGroups = RestoreMergeGroups(
+            mockk(relaxed = true),
+            PassThroughTransactions,
+            mockk(relaxed = true),
+            mockk(relaxed = true),
+        ),
         setCustomNovelInfo = customInfo,
         novelHistoryRepository = mockk(relaxed = true),
         chapterNumberOverrides = NoChapterNumberOverrides,

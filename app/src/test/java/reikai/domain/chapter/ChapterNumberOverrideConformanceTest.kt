@@ -12,6 +12,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
@@ -116,6 +117,39 @@ class ChapterNumberOverrideConformanceTest {
         overrides.getByOwner(type.storedType, OWNER) shouldBe emptyMap()
     }
 
+    /** It arrives under the source's number, so it is known by that and not by the user's. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a corrected chapter the source moves to another address stays read`(type: Type) = runTest {
+        corrected(type, 6.0)
+        type.markRead(driver)
+
+        val _ = type.sync(database, MOVED to 5.0)
+
+        type.isRead(database, MOVED) shouldBe true
+    }
+
+    /** A merged novel pairs on the name, so only a stored correction can say the source's number is the right one. */
+    @Test
+    fun `a novel chapter whose name shows another number keeps a correction equal to the source's`() = runTest {
+        Type.NOVEL.seed(database, driver)
+
+        editor.save(editor.edit(StoredType.NOVELS, OWNER, URL, "Chapter 9", 5.0, null), 5.0)
+
+        overrides.getByOwner(StoredType.NOVELS, OWNER).mapValues { it.value.number } shouldBe mapOf(URL to 5.0)
+    }
+
+    @Test
+    fun `a second correction equal to the source's number ends what the first carries on`() = runTest {
+        corrected(Type.NOVEL, 6.0)
+        val _ = Type.NOVEL.sync(database, URL to 5.0, OTHER to 7.0)
+
+        editor.save(editor.edit(StoredType.NOVELS, OWNER, OTHER, "Chapter 7", 7.0, null), 7.0)
+
+        overrides.getByOwner(StoredType.NOVELS, OWNER).mapValues { it.value.number } shouldBe
+            mapOf(URL to 6.0, OTHER to 7.0)
+    }
+
     enum class Type(val storedType: StoredType) {
         MANGA(StoredType.MANGA) {
             override suspend fun seed(database: Database, driver: JdbcSqliteDriver) {
@@ -172,6 +206,13 @@ class ChapterNumberOverrideConformanceTest {
 
             override suspend fun number(database: Database, url: String) =
                 ChapterRepositoryImpl(database).getChapterByMangaId(OWNER).single { it.url == url }.chapterNumber
+
+            override suspend fun markRead(driver: JdbcSqliteDriver) {
+                val _ = driver.execute(null, "UPDATE chapter SET user_read = 1", 0).await()
+            }
+
+            override suspend fun isRead(database: Database, url: String) =
+                ChapterRepositoryImpl(database).getChapterByMangaId(OWNER).single { it.url == url }.read
         },
         NOVEL(StoredType.NOVELS) {
             override suspend fun seed(database: Database, driver: JdbcSqliteDriver) {
@@ -203,6 +244,13 @@ class ChapterNumberOverrideConformanceTest {
 
             override suspend fun number(database: Database, url: String) =
                 NovelChapterRepositoryImpl(database).getByNovelId(OWNER).single { it.url == url }.chapterNumber
+
+            override suspend fun markRead(driver: JdbcSqliteDriver) {
+                val _ = driver.execute(null, "UPDATE novel_chapters SET read = 1", 0).await()
+            }
+
+            override suspend fun isRead(database: Database, url: String) =
+                NovelChapterRepositoryImpl(database).getByNovelId(OWNER).single { it.url == url }.read
         },
         ;
 
@@ -212,11 +260,16 @@ class ChapterNumberOverrideConformanceTest {
         abstract suspend fun sync(database: Database, vararg chapters: Pair<String, Double>): Boolean
 
         abstract suspend fun number(database: Database, url: String): Double
+
+        abstract suspend fun markRead(driver: JdbcSqliteDriver)
+
+        abstract suspend fun isRead(database: Database, url: String): Boolean
     }
 
     private companion object {
         const val OWNER = 1L
         const val URL = "/c5"
         const val OTHER = "/c7"
+        const val MOVED = "/moved"
     }
 }

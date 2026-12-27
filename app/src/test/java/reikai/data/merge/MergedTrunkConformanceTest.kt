@@ -13,8 +13,10 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
+import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.manga.MangaGroupStitcher
@@ -281,6 +283,7 @@ class MergedTrunkConformanceTest {
                 MangaMergeManager(groups, preferences, onMerged = {}) {},
                 sourceManager,
                 preferring("preferred_manga_sources", preferred),
+                InMemoryChapterCopyMarks(),
             )
             return storedLead(stitcher) { chapters.getChapterById(it)!!.mangaId }
         }
@@ -378,6 +381,8 @@ class MergedTrunkConformanceTest {
                 chapters,
                 NovelMergeManager(groups, preferences, onMerged = {}) {},
                 preferring("preferred_novel_sources", preferred.map(Long::toString)),
+                ChapterNumberOverrideRepositoryImpl(database),
+                InMemoryChapterCopyMarks(),
             )
             return storedLead(stitcher) { chapters.getById(it)!!.novelId }
         }

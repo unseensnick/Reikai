@@ -14,8 +14,8 @@ interface MergedGroupStitcher {
     /** [groupId]'s stitch, as rows to store. Empty when the group has nothing left to stitch. */
     suspend fun stitch(groupId: Long): MergedChapterUnitRepository.GroupStitch
 
-    /** The trunk's chapters, id to number, under the same ranking [stitch] walks; empty for no group. */
-    suspend fun trunkNumbers(groupId: Long): Map<Long, Double>
+    /** The numbers [groupId]'s chapters are tracked by; empty for no group. */
+    suspend fun trackedNumbers(groupId: Long): TrackedNumbers
 
     /** The ranking stamp every group of [contentType] would be stitched under now, keyed by group; a
      *  group with no library member is absent. See [rankingStamps]. */
@@ -25,6 +25,12 @@ interface MergedGroupStitcher {
      *  A type whose stamp reads more than the member rows narrows before that read. */
     suspend fun ranking(groupId: Long): String? = rankings()[groupId]
 }
+
+/**
+ * What a group's chapters are tracked by: the [trunk]'s chapters, id to number, under the ranking a stitch walks, and
+ * the numbers of any member's that the user's corrections change without being on the chapter's own row.
+ */
+class TrackedNumbers(val trunk: Map<Long, Double> = emptyMap(), val corrected: Map<Long, Double> = emptyMap())
 
 /**
  * Every chapter that went into a stitch, as a row to store. A chapter the stitch dropped is stored

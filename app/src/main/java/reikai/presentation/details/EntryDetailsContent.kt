@@ -52,7 +52,6 @@ import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.KeyboardArrowDown
 import reikai.data.local.LocalMoveResult
-import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.LooseFiles
 import reikai.domain.chapter.savedVolume
 import reikai.domain.details.ReadButtonSide
@@ -92,6 +91,8 @@ private const val HIDDEN_CHAPTER_ALPHA = 0.4f
 data class EntryDetailsNavigation(
     val navigateUp: () -> Unit,
     val onOpenChapter: (chapterId: Long) -> Unit,
+    /** Opens one source's own copy of a merged chapter, whichever copy the list shows. */
+    val onOpenCopy: (ownerId: Long, chapterId: Long) -> Unit = { _, _ -> },
     /** The Start/Resume button, where resuming opens differently from tapping that chapter (a novel's follows
      *  read aloud); null opens the chapter as a tap does. */
     val onResume: ((chapterId: Long) -> Unit)? = null,
@@ -717,24 +718,8 @@ private fun EntryDetailsToolbar(
         onUnhide = behavior::unhideSelected,
         onToggleShowHidden = behavior::toggleShowHidden,
         onCorrectChapterNumber = { behavior.showChapterNumberDialog() }.takeIf { state.selection.size == 1 },
-        copyMarkActions = state.chapters.duplicates?.let { duplicates ->
-            val selectedMarks = state.selection.map { duplicates.marks[it] }
-
-            // Each closes the selection afterwards, as Hide does.
-            fun onSelected(write: DuplicateMarking.(List<MarkableChapter>) -> Unit) = {
-                behavior.duplicateMarking.write(behavior.selectedMarkable())
-                behavior.clearSelection()
-            }
-            CopyMarkActions(
-                neverSkip = onSelected(DuplicateMarking::neverSkip).takeIf {
-                    selectedMarks.any { it != CopyMark.NeverSkip }
-                },
-                markAsCopies = onSelected(DuplicateMarking::markAsCopies).takeIf {
-                    state.selection.size > 1 && behavior.duplicateMarking.canMarkAsCopies(behavior.selectedMarkable())
-                },
-                clear = onSelected(DuplicateMarking::clear).takeIf { selectedMarks.any { it != null } },
-            )
-        },
+        copyMarkActions = rememberCopyMarkActions(behavior, nav.perType.onOpenCopy, state.selection.size)
+            .takeIf { state.isMerged || state.chapters.duplicates != null },
         showHidden = state.chapters.showHidden,
         hasHiddenChapters = state.chapters.hasHiddenChapters,
         allHiddenSelected = state.chapters.showHidden && state.selection.isNotEmpty() &&
@@ -830,6 +815,11 @@ private fun LazyListScope.mergeSourceChipsItem(
             onSelect = behavior::selectSource,
             onSplitSource = { behavior.mergeActions.splitSources(listOf(it)) },
         )
+    }
+    state.capabilities.mismatchedSourceName?.let { name ->
+        item(key = "rk-mismatched-source") {
+            MismatchedSourceWarning(name, behavior::showManageSourcesDialog, behavior::dismissMismatchedSource)
+        }
     }
 }
 
@@ -1071,11 +1061,7 @@ private fun NovelPageBar(
 /** A row's subtitle with the number of copies skip-duplicate folds it into, when the list shows them. */
 @Composable
 private fun duplicateSubtitle(subtitle: String?, chapterId: Long, duplicates: DuplicateMarks?): String? {
-    val mark = when (duplicates?.marks?.get(chapterId)) {
-        CopyMark.NeverSkip -> stringResource(MR.strings.chapter_never_skip)
-        is CopyMark.Group -> stringResource(MR.strings.chapter_marked_copy)
-        null -> null
-    }
+    val mark = duplicates?.marks?.get(chapterId)?.let { stringResource(it.label) }
     val copies = duplicates?.copies?.get(chapterId)?.let {
         stringResource(MR.strings.chapter_duplicate_copies, it.size)
     }

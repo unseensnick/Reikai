@@ -6,9 +6,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.unmockkStatic
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -30,7 +28,7 @@ import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.presentation.stats.StatsLibrary
 import reikai.presentation.stats.statsLibrary
-import reikai.util.restubDefaultDispatcher
+import reikai.util.resetIoDispatcher
 import reikai.util.virtualDispatchers
 import tachiyomi.domain.history.interactor.GetTotalReadDuration
 import tachiyomi.domain.library.model.LibraryManga
@@ -53,7 +51,7 @@ class StatsViewModelTest {
 
     // Main stays set, so the extension can stop the models on it before it resets Main.
     @AfterEach
-    fun tearDown() = unmockkStatic(Dispatchers::class)
+    fun tearDown() = resetIoDispatcher()
 
     private val store = EmittingPreferenceStore()
     private var load: suspend () -> StatsLibrary = { library(1) }
@@ -65,7 +63,6 @@ class StatsViewModelTest {
         val totalReadDuration = GetTotalReadDuration(mockk { coEvery { getTotalReadDuration() } returns 0L })
         val novelHistory = mockk<NovelHistoryRepository> { coEvery { getTotalReadDuration() } returns 0L }
         // The coEvery stubs above leave Default answering a bare mock, and the model maps on Default.
-        restubDefaultDispatcher()
         return main.track(
             StatsViewModel(
                 downloadManager = mockk<DownloadManager> { every { getDownloadCount() } returns mangaDownloads },

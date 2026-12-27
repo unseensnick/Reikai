@@ -16,6 +16,9 @@ import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.CopyMarkReport
+import reikai.domain.chapter.copyMarkOf
+import reikai.domain.chapter.loadedMarks
+import reikai.domain.chapter.toStoredValue
 import reikai.domain.library.StoredType
 import tachiyomi.data.Database
 
@@ -50,7 +53,7 @@ class ChapterCopyMarkRepositoryImpl(
     override suspend fun set(type: StoredType, marks: List<ChapterCopyMark>) {
         database.transaction {
             marks.forEach {
-                val group = (it.mark as? CopyMark.Group)?.key
+                val group = groupOf(it.mark)
                 when (type) {
                     StoredType.NOVELS -> queries.upsertNovel(it.ownerId, it.url, group)
                     StoredType.MANGA -> queries.upsertManga(it.ownerId, it.url, group)
@@ -62,7 +65,7 @@ class ChapterCopyMarkRepositoryImpl(
     override suspend fun restore(type: StoredType, marks: List<ChapterCopyMark>) {
         database.transaction {
             marks.forEach {
-                val group = (it.mark as? CopyMark.Group)?.key
+                val group = groupOf(it.mark)
                 when (type) {
                     StoredType.NOVELS -> queries.restoreNovel(it.ownerId, it.url, group)
                     StoredType.MANGA -> queries.restoreManga(it.ownerId, it.url, group)
@@ -95,7 +98,10 @@ class ChapterCopyMarkRepositoryImpl(
 
     private fun row(ownerId: Long, url: String, group: Long?) = ChapterCopyMark(ownerId, url, markOf(group))
 
-    private fun markOf(group: Long?): CopyMark = group?.let(CopyMark::Group) ?: CopyMark.NeverSkip
+    // The column holds null for the one mark that predates a second one naming no group.
+    private fun markOf(group: Long?): CopyMark = group?.let(::copyMarkOf) ?: CopyMark.NeverSkip
+
+    private fun groupOf(mark: CopyMark): Long? = mark.takeUnless { it == CopyMark.NeverSkip }?.toStoredValue()
 
     private fun byOwner(rows: List<ChapterCopyMark>) =
         rows.groupBy { it.ownerId }.mapValues { (_, owned) -> owned.associate { it.url to it.mark } }

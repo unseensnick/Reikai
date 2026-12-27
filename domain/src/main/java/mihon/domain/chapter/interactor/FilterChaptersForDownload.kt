@@ -1,6 +1,9 @@
 package mihon.domain.chapter.interactor
 
 import dev.zacsweers.metro.Inject
+import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.withoutReadCopies
+import reikai.domain.library.StoredType
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
@@ -19,6 +22,7 @@ class FilterChaptersForDownload(
     private val getChaptersByMangaId: GetChaptersByMangaId,
     private val downloadPreferences: DownloadPreferences,
     private val getCategories: GetCategories,
+    private val copyMarks: ChapterCopyMarkRepository, // RK
 ) {
 
     /**
@@ -39,13 +43,19 @@ class FilterChaptersForDownload(
 
         if (!downloadPreferences.downloadNewUnreadChaptersOnly.get()) return newChapters
 
-        val readChapterNumbers = getChaptersByMangaId.await(manga.id)
-            .asSequence()
-            .filter { it.read && it.isRecognizedNumber }
-            .map { it.chapterNumber }
-            .toSet()
-
-        return newChapters.filterNot { it.chapterNumber in readChapterNumbers }
+        // RK --> a copy by the reader's own rule, where upstream goes by the number alone, which a side story shares
+        val marks = copyMarks.loadedMarks(StoredType.MANGA, manga.id)
+        return newChapters.withoutReadCopies(
+            stored = getChaptersByMangaId.await(manga.id),
+            isRead = { it.read },
+            numberOf = { it.chapterNumber },
+            nameOf = { it.name },
+            originOf = { it.scanlator },
+            ownerOf = { it.mangaId },
+            idOf = { it.id },
+            markOf = { marks[it.url] },
+        )
+        // RK <--
     }
 
     /**

@@ -11,6 +11,7 @@ import reikai.domain.category.GetNovelCategories
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.LocalChapterTombstones
+import reikai.domain.chapter.chapterNumberKey
 import reikai.domain.chapter.isRecognizedChapterNumber
 import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.db.Transactions
@@ -147,6 +148,15 @@ class MigrateNovelUseCase(
                 }
                 val matched = matchedSourceChapters(currentChapters, targetChapters)
                 readingLog.move(ContentType.NOVELS, sessionMoves(matched.toList()))
+                // Only where the target takes the entry's place, which the marks are about, as manga.
+                if (replace) {
+                    swapEffects.carryCopyMarks(
+                        EntryId.Novel(current.id),
+                        EntryId.Novel(target.id),
+                        currentChapters.associate { it.url to it.chapterNumber },
+                        targetChapters.associate { it.url to it.chapterNumber },
+                    )
+                }
                 // The listened share of the history time carried above, so a listened chapter stays one.
                 // Word counts stay behind: the target's text is its own, counted when it is next read.
                 val listened = readingPace.novelChapterPace(listOf(current.id))
@@ -229,6 +239,7 @@ class MigrateNovelUseCase(
                 EntryId.Novel(target.id),
                 replace,
                 categoryIds,
+                settingsOwner = group.first(),
                 carriedChapters = NovelMigrationFlag.CHAPTER in flags,
             ) {
                 if (NovelMigrationFlag.REMOVE_DOWNLOAD in flags) {
@@ -271,7 +282,9 @@ internal fun computeChapterMigration(
         // dateFetch carries too (manga parity): without it every migrated chapter reads as
         // freshly fetched and floods recency-ordered surfaces.
         val dateFetch = if (match != null) match.dateFetch else target.dateFetch
-        if (maxReadNumber != null && target.chapterNumber <= maxReadNumber) read = true
+        if (maxReadNumber != null && chapterNumberKey(target.chapterNumber) <= chapterNumberKey(maxReadNumber)) {
+            read = true
+        }
 
         if (read == target.read && bookmark == target.bookmark && progress == target.lastTextProgress &&
             dateFetch == target.dateFetch
@@ -319,4 +332,4 @@ internal fun matchedSourceChapters(
 
 /** The source chapter a recognized [target] carries state from: the one with the same number. */
 private fun List<NovelChapter>.sameNumberAs(target: NovelChapter): NovelChapter? =
-    firstOrNull { it.chapterNumber == target.chapterNumber }
+    firstOrNull { chapterNumberKey(it.chapterNumber) == chapterNumberKey(target.chapterNumber) }

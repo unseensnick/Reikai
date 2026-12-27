@@ -34,6 +34,12 @@ fun interface MovedChapterFiles {
     suspend fun carry(type: StoredType, moved: List<MovedChapter>): Boolean
 
     /**
+     * [moved] has committed, told once and before any [carry]: for what needs no folder, which a carry waiting on one
+     * would bring again over whatever has since taken the old address.
+     */
+    suspend fun landed(type: StoredType, moved: List<MovedChapter>) = Unit
+
+    /**
      * The epoch each chapter of local series row [owner] at [address] had its old answers keyed under, by chapter
      * address, as lookups match the database's and the folder's copies (`RETIRED` where its lookup ended); null where
      * that cannot be read, and the database's alone is taken.

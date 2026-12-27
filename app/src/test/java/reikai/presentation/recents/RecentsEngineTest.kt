@@ -11,7 +11,6 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.unmockkStatic
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -56,6 +55,7 @@ import reikai.presentation.browse.EntryAddDialog
 import reikai.presentation.browse.components.EntryDuplicateCardUi
 import reikai.presentation.browse.components.EntrySourceLabel
 import reikai.presentation.components.DownloadProgress
+import reikai.util.resetIoDispatcher
 import reikai.util.virtualDispatchers
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -97,7 +97,7 @@ class RecentsEngineTest {
 
     // Main stays set, so the extension can stop the engines on it before it resets Main.
     @AfterEach
-    fun tearDown() = unmockkStatic(Dispatchers::class)
+    fun tearDown() = resetIoDispatcher()
 
     private fun engine(
         providers: List<RecentsProvider>,

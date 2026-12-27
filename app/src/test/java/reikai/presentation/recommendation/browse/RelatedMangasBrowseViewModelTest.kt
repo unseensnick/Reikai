@@ -49,7 +49,7 @@ import reikai.domain.recommendation.taste.TasteProfile
 import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.browse.FakeMangaLibrary
 import reikai.presentation.recents.EmittingPreferenceStore
-import reikai.util.restubDefaultDispatcher
+import reikai.util.resetIoDispatcher
 import reikai.util.virtualDispatchers
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.category.model.Category
@@ -79,7 +79,7 @@ class RelatedMangasBrowseViewModelTest {
     fun tearDown() {
         unmockkStatic(LOCALIZE)
         // Main stays set, so the extension can stop the models on it before it resets Main.
-        unmockkStatic(Dispatchers::class)
+        resetIoDispatcher()
     }
 
     /** Tracker-origin, so an add skips it without resolving anything and goes straight to finishing. */
@@ -177,7 +177,7 @@ class RelatedMangasBrowseViewModelTest {
             getCustomMangaInfo = mockk { every { subscribe(MANGA_ID) } returns customInfo },
             appScope = appScope,
         ),
-    ).also { restubDefaultDispatcher() }
+    )
 
     private val titles = MutableStateFlow(Manga.create().copy(id = MANGA_ID, title = "Before"))
 

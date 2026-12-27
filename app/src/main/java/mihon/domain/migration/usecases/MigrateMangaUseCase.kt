@@ -13,6 +13,7 @@ import logcat.LogPriority
 import mihon.domain.migration.models.MigrationFlag
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import reikai.domain.backup.mergedHistory // RK
+import reikai.domain.chapter.chapterNumberKey
 import reikai.domain.character.CarryCharacterSheet // RK
 import reikai.domain.db.Transactions
 import reikai.domain.entry.CarryCustomInfo // RK
@@ -130,8 +131,12 @@ class MigrateMangaUseCase(
                 val chapterUpdates = mangaChapters
                     .filter { it.isRecognizedNumber }
                     .map { mangaChapter ->
-                        val prevChapter = prevMangaChapters
-                            .find { it.isRecognizedNumber && it.chapterNumber == mangaChapter.chapterNumber }
+                        // RK --> as merging compares them: a source's own 10.1 is a widened float, a parsed one a double
+                        val prevChapter = prevMangaChapters.find {
+                            it.isRecognizedNumber &&
+                                chapterNumberKey(it.chapterNumber) == chapterNumberKey(mangaChapter.chapterNumber)
+                        }
+                        // RK <--
 
                         // RK --> each matched chapter takes the source chapter's reading history
                         if (prevChapter != null) sessionSources += mangaChapter.id to prevChapter.id
@@ -158,7 +163,10 @@ class MigrateMangaUseCase(
                                 lastPageRead = maxOf(mangaChapter.lastPageRead, prevChapter.lastPageRead)
                             }
 
-                            if (maxChapterRead != null && mangaChapter.chapterNumber <= maxChapterRead) {
+                            // RK: compared by the key too, so the last chapter read is reached
+                            if (maxChapterRead != null &&
+                                chapterNumberKey(mangaChapter.chapterNumber) <= chapterNumberKey(maxChapterRead)
+                            ) {
                                 read = true
                             }
                         }
@@ -170,6 +178,16 @@ class MigrateMangaUseCase(
                 chapterRepository.updateAll(chapterUpdates)
                 historyRepository.upsertAllHistory(historyUpdates) // RK: one write that throws
                 readingLog.move(ContentType.MANGA, sessionMoves(sessionSources)) // RK
+                // RK --> only where the target takes the entry's place, which the marks are about
+                if (replace) {
+                    swapEffects.carryCopyMarks(
+                        EntryId.Manga(current.id),
+                        EntryId.Manga(target.id),
+                        prevMangaChapters.associate { it.url to it.chapterNumber },
+                        mangaChapters.associate { it.url to it.chapterNumber },
+                    )
+                }
+                // RK <--
             }
 
             // Update categories
@@ -260,6 +278,7 @@ class MigrateMangaUseCase(
                 EntryId.Manga(target.id),
                 replace,
                 categoryIds,
+                settingsOwner = mergeGroup.first(),
                 carriedChapters = MigrationFlag.CHAPTER in flags,
             ) {
                 if (MigrationFlag.REMOVE_DOWNLOAD in flags) {

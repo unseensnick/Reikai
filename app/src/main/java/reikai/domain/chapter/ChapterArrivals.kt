@@ -68,7 +68,7 @@ fun chapterArrivals(
     val read = stored.filter { it.read }
     val readByNumber = read.filter { isRecognizedChapterNumber(it.number) }.groupBy { chapterNumberKey(it.number) }
     // A hand-made group joins its chapters whatever their numbers.
-    val readByGroup = read.filter { it.mark is CopyMark.Group }.groupBy { it.mark }
+    val readByGroup = read.filter { it.mark is CopyMark.Group }.groupBy { (it.mark as CopyMark.Group).key }
     val removedByNumber = removed.groupBy { chapterNumberKey(it.number) }
     // Keeps an older undated chapter from sorting above a newer dated one.
     var maxSeenUploadDate: Instant? = null
@@ -77,7 +77,8 @@ fun chapterArrivals(
             ?.also { maxSeenUploadDate = listOfNotNull(maxSeenUploadDate, it).max() }
             ?: maxSeenUploadDate
             ?: now
-        val candidates = readByNumber[chapterNumberKey(chapter.number)].orEmpty() + readByGroup[chapter.mark].orEmpty()
+        val candidates = readByNumber[chapterNumberKey(chapter.number)].orEmpty() +
+            readByGroup[(chapter.mark as? CopyMark.Group)?.key].orEmpty()
         val duplicate = markDuplicateAsRead && candidates.isNotEmpty() && chapter.isCopyOfAny(candidates)
         val twins = removedByNumber[chapterNumberKey(chapter.number)].takeIf {
             isRecognizedChapterNumber(chapter.number)

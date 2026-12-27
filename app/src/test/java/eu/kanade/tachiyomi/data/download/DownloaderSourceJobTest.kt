@@ -12,7 +12,6 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
-import io.mockk.unmockkStatic
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -31,6 +30,7 @@ import reikai.domain.download.ChapterSaved
 import reikai.domain.manga.MangaPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import reikai.util.sourceContacts
 import reikai.util.stubUniFileStatics
 import reikai.util.testAppScope
@@ -95,7 +95,7 @@ class DownloaderSourceJobTest {
     fun tearDown() {
         unstubUniFileStatics()
         Dispatchers.resetMain()
-        unmockkStatic(Dispatchers::class)
+        resetIoDispatcher()
     }
 
     @Test

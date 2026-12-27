@@ -10,9 +10,7 @@ import io.kotest.matchers.string.shouldContain
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.unmockkStatic
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,6 +69,7 @@ import reikai.translate.engine.TranslationResult
 import reikai.translate.page.RegionKind
 import reikai.translate.page.model.PageModels
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
 import kotlin.time.Instant
@@ -1001,7 +1000,7 @@ class ChapterTranslationServiceTest {
             sentBefore shouldBe 1
             engine.requests.size - sentBefore shouldBe 0
         } finally {
-            unmockkStatic(Dispatchers::class)
+            resetIoDispatcher()
         }
     }
 
@@ -1027,7 +1026,7 @@ class ChapterTranslationServiceTest {
 
             engine.requests.flatten() shouldContain "가"
         } finally {
-            unmockkStatic(Dispatchers::class)
+            resetIoDispatcher()
         }
     }
 
@@ -1229,7 +1228,7 @@ class ChapterTranslationServiceTest {
 
                 service.settingsVersion(EntryId.Novel(1)) shouldBe before + change.moves
             } finally {
-                unmockkStatic(Dispatchers::class)
+                resetIoDispatcher()
             }
         }
 
@@ -1251,7 +1250,7 @@ class ChapterTranslationServiceTest {
 
             replans.toSet() shouldBe change.replans
         } finally {
-            unmockkStatic(Dispatchers::class)
+            resetIoDispatcher()
         }
     }
 
@@ -1323,7 +1322,7 @@ class ChapterTranslationServiceTest {
 
             (menu != null) shouldBe offered
         } finally {
-            unmockkStatic(Dispatchers::class)
+            resetIoDispatcher()
         }
     }
 
@@ -1577,7 +1576,7 @@ class ChapterTranslationServiceTest {
             (service.settingsVersion(EntryId.Novel(1)) to service.settingsVersion(EntryId.Manga(1))) shouldBe
                 (before.first to before.second + 1)
         } finally {
-            unmockkStatic(Dispatchers::class)
+            resetIoDispatcher()
         }
     }
 
@@ -1598,7 +1597,7 @@ class ChapterTranslationServiceTest {
 
                 service.settingsVersion(EntryId.Manga(1)) shouldBe before
             } finally {
-                unmockkStatic(Dispatchers::class)
+                resetIoDispatcher()
             }
         }
 

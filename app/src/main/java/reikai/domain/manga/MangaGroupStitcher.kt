@@ -4,14 +4,21 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.CopyMark
+import reikai.domain.chapter.byChapterId
+import reikai.domain.chapter.loadedMarks
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.domain.library.StoredType
 import reikai.domain.merge.MergeGroupRepository
 import reikai.domain.merge.MergedChapterUnitRepository.GroupStitch
 import reikai.domain.merge.MergedGroupStitcher
 import reikai.domain.merge.RankedMember
+import reikai.domain.merge.TrackedNumbers
 import reikai.domain.merge.rankingStamps
 import reikai.domain.merge.storedUnitsOf
+import reikai.domain.merge.withCopyMarks
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetMangaWithChapters
 import tachiyomi.domain.source.service.SourceManager
@@ -31,6 +38,7 @@ class MangaGroupStitcher(
     private val mergeManager: MangaMergeManager,
     private val sourceManager: SourceManager,
     private val reikaiLibraryPreferences: ReikaiLibraryPreferences,
+    private val copyMarks: ChapterCopyMarkRepository,
 ) : MergedGroupStitcher {
 
     override val contentType = ContentType.MANGA
@@ -51,6 +59,8 @@ class MangaGroupStitcher(
             reikaiLibraryPreferences.preferredMangaSources.get(),
             gallerySourceMangaIds,
             group.memberRanking,
+            copyMarks.loadedMarks(StoredType.MANGA, group.chaptersBySource.keys)
+                .byChapterId(group.chaptersBySource.values.flatten(), { it.mangaId }, { it.url }, { it.id }),
         )
         val units = storedUnitsOf(
             chapters = group.chaptersBySource.values.flatten(),
@@ -67,26 +77,32 @@ class MangaGroupStitcher(
         return GroupStitch(units, counts)
     }
 
-    override suspend fun trunkNumbers(groupId: Long): Map<Long, Double> {
-        val group = load(groupId) ?: return emptyMap()
+    override suspend fun trackedNumbers(groupId: Long): TrackedNumbers {
+        val group = load(groupId) ?: return TrackedNumbers()
         val trunk = ChapterAggregation.ranking.walkOrder(
             group.chaptersBySource,
             group.sourceIdByManga,
             reikaiLibraryPreferences.preferredMangaSources.get(),
             group.memberRanking,
         ).firstOrNull()?.memberId
-        return group.chaptersBySource[trunk].orEmpty().associate { it.id to it.chapterNumber }
+        return TrackedNumbers(group.chaptersBySource[trunk].orEmpty().associate { it.id to it.chapterNumber })
     }
 
     /** The ranking stamps, each also naming the members on a gallery source: whether a source is one decides
      *  which chapters pair, and the answer moves when its extension or the gallery switch comes and goes. */
-    override suspend fun rankings(): Map<Long, String> = stamps(mergeGroupRepository.getRankedMangaMembers())
+    override suspend fun rankings(): Map<Long, String> =
+        stamps(mergeGroupRepository.getRankedMangaMembers(), copyMarks.loadedMarks(StoredType.MANGA))
 
     // Narrowed before the stamps, so one group's check classifies only its own members' sources
-    override suspend fun ranking(groupId: Long): String? =
-        stamps(mergeGroupRepository.getRankedMangaMembers().filter { it.groupId == groupId })[groupId]
+    override suspend fun ranking(groupId: Long): String? {
+        val members = mergeGroupRepository.getRankedMangaMembers(groupId)
+        return stamps(members, copyMarks.loadedMarks(StoredType.MANGA, members.map { it.memberId }))[groupId]
+    }
 
-    private suspend fun stamps(members: List<RankedMember<Long>>): Map<Long, String> {
+    private suspend fun stamps(
+        members: List<RankedMember<Long>>,
+        marks: Map<Long, Map<String, CopyMark>>,
+    ): Map<Long, String> {
         val isGallery = members.map { it.sourceId }.distinct()
             .associateWith { GallerySources.isGallerySource(it, sourceManager) }
         val galleries = members.filter { isGallery.getValue(it.sourceId) }.groupBy({ it.groupId }, { it.memberId })
@@ -95,6 +111,7 @@ class MangaGroupStitcher(
                 galleries[groupId]?.let { "$stamp|${it.sorted().joinToString(",")}" }
                     ?: stamp
             }
+            .withCopyMarks(members, marks)
     }
 
     private class Inputs(

@@ -18,8 +18,6 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.unmockkStatic
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import mihon.app.di.AppGraph
@@ -51,6 +49,7 @@ import reikai.translate.engine.TranslationEngines
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 
 /** The queue, its pace and its parallel chapters are the whole queue's, so they show whatever Show leaves out. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -202,7 +201,7 @@ private fun translationRows(
     try {
         return composedRows(compose, shown, others, indexing, isOn, queue)
     } finally {
-        unmockkStatic(Dispatchers::class)
+        resetIoDispatcher()
     }
 }
 

@@ -21,7 +21,7 @@ class MigrationSwapEffectsTest {
     private val to = EntryId.Manga(2L)
 
     private fun effects(categories: MangaGroupCategories) =
-        MigrationSwapEffects(categories, mockk(), mockk(), mockk(), sourceTracker)
+        MigrationSwapEffects(categories, mockk(), mockk(), mockk(), sourceTracker, mockk())
 
     @Test
     fun `a failed category write neither fails the committed swap nor skips the source tracker`() = runTest {
@@ -29,7 +29,9 @@ class MigrationSwapEffectsTest {
             coEvery { fileMigrationTarget(any(), any(), any()) } throws IllegalStateException("write failed")
         }
 
-        effects(categories).afterSwap(from, to, replace = true, categoryIds = listOf(3L), carriedChapters = false)
+        effects(
+            categories,
+        ).afterSwap(from, to, replace = true, categoryIds = listOf(3L), settingsOwner = 1L, carriedChapters = false)
 
         verify { sourceTracker.migrated(from, to, true, false) }
     }
@@ -45,7 +47,9 @@ class MigrationSwapEffectsTest {
             }
         }
         val run = launch {
-            effects(categories).afterSwap(from, to, replace = true, categoryIds = listOf(3L), carriedChapters = false)
+            effects(
+                categories,
+            ).afterSwap(from, to, replace = true, categoryIds = listOf(3L), settingsOwner = 1L, carriedChapters = false)
         }
         runCurrent()
 
