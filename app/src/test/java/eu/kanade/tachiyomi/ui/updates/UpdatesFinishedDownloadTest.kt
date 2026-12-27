@@ -6,8 +6,6 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.unmockkStatic
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -26,6 +24,7 @@ import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.source.ReikaiSourcePreferences
 import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.util.resetIoDispatcher
 import reikai.util.virtualDispatchers
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -55,7 +54,7 @@ class UpdatesFinishedDownloadTest {
 
     // Main stays set, so the extension can stop the model on it before it resets Main.
     @AfterEach
-    fun tearDown() = unmockkStatic(Dispatchers::class)
+    fun tearDown() = resetIoDispatcher()
 
     private val queue = MutableStateFlow<List<Download>>(emptyList())
     private val ticks = MutableSharedFlow<Download>(extraBufferCapacity = 8)

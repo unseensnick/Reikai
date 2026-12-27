@@ -17,7 +17,6 @@ import org.junit.jupiter.api.Test
 import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.EntryMergeManager
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 
 /**
@@ -164,7 +163,6 @@ class EntryMergeGroupHostTest {
             anchorChanges = MutableStateFlow(1L),
             resolveSources = { ids -> ids.map { EntryMergeSource(it, "src$it") } },
         )
-        restubDefaultDispatcher()
         host.observe(backgroundScope)
         host.chips.first { it.size == 3 }
         return host
@@ -201,7 +199,6 @@ class EntryMergeGroupHostTest {
             anchorChanges = MutableStateFlow(1L),
             resolveSources = { ids -> ids.map { EntryMergeSource(it, "src$it") } },
         )
-        restubDefaultDispatcher()
 
         host.observe(backgroundScope)
 
@@ -223,7 +220,6 @@ class EntryMergeGroupHostTest {
             coEvery { computeRelatedIds(1L) } answers { group.also { reads.value++ } }
         }
         val host = host(manager, anchorChanges = MutableStateFlow(1L))
-        restubDefaultDispatcher()
         host.observe(backgroundScope)
         reads.first { it == 1 }
 

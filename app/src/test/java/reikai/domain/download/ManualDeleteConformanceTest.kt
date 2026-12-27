@@ -32,7 +32,6 @@ import reikai.novel.download.NovelDownloadProvider
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.byIdsFromById
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.sourceContacts
 import reikai.util.testAppScope
 import reikai.util.virtualDispatchers
@@ -136,7 +135,6 @@ class MangaManualDeleteHalf : ManualDeleteHalf {
             getChaptersByMangaId = mockk(),
         )
 
-        restubDefaultDispatcher()
         manager.deleteChapters(
             targets.map {
                 Chapter.create().copy(id = it.id, mangaId = manga.id, read = it.read, bookmark = it.bookmarked)
@@ -197,7 +195,6 @@ class NovelManualDeleteHalf : ManualDeleteHalf {
             chapterSaved = { _, _, _ -> },
         )
 
-        restubDefaultDispatcher()
         manager.deleteChapters(targets.map { chapter(it, novel.id) })
 
         ManualDeleteConformanceTest.awaitDelete(done)

@@ -15,7 +15,6 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
@@ -38,7 +37,6 @@ class MergedChapterLoaderTest {
             gate.await()
             firstArg<ReaderChapter>().state = ReaderChapter.State.Loaded(emptyList())
         }
-        restubDefaultDispatcher()
     }
 
     @AfterEach

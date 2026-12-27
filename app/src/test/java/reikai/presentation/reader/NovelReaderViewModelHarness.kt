@@ -125,7 +125,6 @@ import reikai.translate.TranslationActions
 import reikai.translate.TranslationQueue
 import reikai.translate.TranslationQueueStore
 import reikai.translate.engine.EngineSelection
-import reikai.util.restubDefaultDispatcher
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
@@ -156,8 +155,7 @@ class NovelReaderViewModelHarness private constructor(
         suspend fun create(scheduler: TestCoroutineScheduler): NovelReaderViewModelHarness {
             val driver = SerialSqliteDriver()
             Database.Schema.create(driver).await()
-            // After the harness's own coEverys, as restubDefaultDispatcher says
-            return NovelReaderViewModelHarness(scheduler, driver).also { restubDefaultDispatcher() }
+            return NovelReaderViewModelHarness(scheduler, driver)
         }
     }
 
@@ -791,7 +789,6 @@ class NovelReaderViewModelHarness private constructor(
             io = dispatcher,
         ).also {
             track(it)
-            restubDefaultDispatcher()
         }
     }
 
@@ -827,8 +824,6 @@ class NovelReaderViewModelHarness private constructor(
             every { downloadedOnly } returns this@NovelReaderViewModelHarness.downloadedOnly
         }
         val trackedChapterNumber = ownChapterNumbers()
-        // After the stubs above, each of which can leave Default a bare mock again.
-        defaultFollowsIo()
         return NovelDetailsViewModel(
             appScope = appScope,
             novelId = novelId,
@@ -890,19 +885,8 @@ class NovelReaderViewModelHarness private constructor(
             exportedChapters = exportedChapters,
         ).also { model ->
             track(model)
-            restubDefaultDispatcher()
             if (shown) model.viewModelScope.launch { model.state.collect {} }
         }
-    }
-
-    /**
-     * Points a mocked Dispatchers.Default at IO before a details model is built, since its state chain reads
-     * Default then. A `coEvery` leaves Default a bare mock, and IO need not be the virtual one
-     * [restubDefaultDispatcher] looks for, since a later `mockkStatic` drops that stub. Nothing to do unmocked.
-     */
-    private fun defaultFollowsIo() {
-        val io = Dispatchers.IO
-        val _ = runCatching { every { Dispatchers.Default } returns io }
     }
 
     private fun track(model: ViewModel) {

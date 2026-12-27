@@ -7,8 +7,6 @@ import eu.kanade.tachiyomi.ui.updates.UpdatesViewModel
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.unmockkStatic
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +33,7 @@ import reikai.novel.download.NovelDownloadCache
 import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.history.NovelHistoryViewModel
 import reikai.presentation.updates.NovelUpdatesViewModel
+import reikai.util.resetIoDispatcher
 import reikai.util.testAppScope
 import reikai.util.virtualDispatchers
 import tachiyomi.domain.history.interactor.GetHistory
@@ -74,7 +73,7 @@ class RecentsFeedSurfaceTest {
 
     // Main stays set, so the extension can stop the models on it before it resets Main.
     @AfterEach
-    fun tearDown() = unmockkStatic(Dispatchers::class)
+    fun tearDown() = resetIoDispatcher()
 
     @ParameterizedTest(name = "{0} on {1}")
     @MethodSource("feeds")

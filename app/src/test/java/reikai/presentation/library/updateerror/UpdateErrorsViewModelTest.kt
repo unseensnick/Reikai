@@ -38,7 +38,6 @@ import reikai.domain.novel.updateerror.NovelUpdateError
 import reikai.novel.source.NovelSourceManager
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.testAppScope
 import reikai.util.virtualDispatchers
 import tachiyomi.domain.manga.model.CustomMangaInfo
@@ -232,7 +231,6 @@ class UpdateErrorsViewModelTest {
         appScope: CoroutineScope = testAppScope(),
     ) = run {
         // The tests stub with coEvery, which leaves Default answering a bare mock.
-        restubDefaultDispatcher()
         UpdateErrorsViewModel(
             initialContentType = chip,
             getLibraryUpdateErrors = mockk { every { subscribeAll() } returns flowOf(manga) },

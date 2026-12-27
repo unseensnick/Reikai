@@ -31,7 +31,6 @@ import reikai.presentation.browse.globalsearch.BrowseSearchRow
 import reikai.presentation.browse.globalsearch.EntrySearchState
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
@@ -222,7 +221,7 @@ class FeedViewModelTest {
         networkToLocalManga = mockk(relaxed = true),
         novelSourceManager = probe.novelRegistry,
         getEnabledNovelSources = mockk { coEvery { get() } answers { probe.enabledNovels } },
-    ).also(models::add).also { restubDefaultDispatcher() }
+    ).also(models::add)
 
     companion object {
         const val SOURCE_NAME = "Installed later"

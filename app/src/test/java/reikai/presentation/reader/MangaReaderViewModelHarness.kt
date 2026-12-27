@@ -64,7 +64,6 @@ import reikai.translate.Replan
 import reikai.translate.TranslationStatus
 import reikai.translate.TranslationTaps
 import reikai.translate.page.MangaPageTranslator
-import reikai.util.restubDefaultDispatcher
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.data.Database
@@ -440,8 +439,6 @@ class MangaReaderViewModelHarness private constructor(
             ).also {
                 store.put("reader", it)
                 modelJob = it.viewModelScope.coroutineContext.job
-                // Undoes what the coEverys above did to Default, as restubDefaultDispatcher says
-                restubDefaultDispatcher()
             }
             val state = settled(model) { it.viewerChapters != null || it.initError != null }
                 .also { if (!allowInitError) it.initError?.let { error -> throw error } }

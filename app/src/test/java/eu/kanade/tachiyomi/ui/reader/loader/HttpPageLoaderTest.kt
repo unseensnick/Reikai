@@ -25,7 +25,6 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 import tachiyomi.domain.chapter.model.Chapter
 import java.io.File
@@ -58,7 +57,6 @@ class HttpPageLoaderTest {
     ): HttpPageLoader {
         val readerPreferences = mockk<ReaderPreferences> { every { preloadSize.get() } returns count }
         // The tests stub with coEvery, which leaves Default answering a bare mock.
-        restubDefaultDispatcher()
         val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         return HttpPageLoader(chapter, source, chapterCache, appScope, {
             canLoadAhead

@@ -41,7 +41,6 @@ import reikai.domain.recommendation.RelatedMangaCache
 import reikai.domain.track.EntryTrackPort
 import reikai.domain.track.EntryTrackPorts
 import reikai.domain.track.ownChapterNumbers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.testAppScope
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.PreferenceStore
@@ -58,7 +57,6 @@ import tachiyomi.domain.source.service.SourceManager
 /**
  * A real [MangaViewModel] opened on [mangaId] over [mangas] and [chapters], grouped with [group] in that
  * order, every other dependency inert. A merged list renders [stitch]; empty, it is every member's rows.
- * [beforeModel] runs once every mock is built, just before the model is.
  */
 internal fun mangaDetailsModel(
     mangaId: Long,
@@ -81,9 +79,7 @@ internal fun mangaDetailsModel(
     localSeriesRelink: LocalSeriesRelink = mockk(),
     customInfo: Map<Long, CustomMangaInfo> = emptyMap(),
     newChapterDownloads: NewChapterDownloads = testNewChapterDownloads(),
-    beforeModel: () -> Unit = ::restubDefaultDispatcher,
 ): MangaViewModel {
-    // Built ahead of the hook: recording a coEvery reads Dispatchers.Default, which undoes a static stub of it
     val mergeManager = mockk<MangaMergeManager> {
         coEvery { computeRelatedIds(any()) } returns group
         every { relatedIdsChanges() } returns flowOf(Unit)
@@ -100,7 +96,6 @@ internal fun mangaDetailsModel(
         coEvery { await(any()) } returns null
     }
     val trackedChapterNumber = ownChapterNumbers()
-    beforeModel()
     return MangaViewModel(
         appScope = testAppScope(),
         context = mockk<Context>(relaxed = true),

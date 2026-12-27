@@ -19,7 +19,6 @@ import reikai.domain.library.StoredType
 import reikai.domain.local.VolumeOwner
 import reikai.domain.translate.GlossaryTerm
 import reikai.util.resetVirtualDispatchers
-import reikai.util.restubDefaultDispatcher
 import reikai.util.virtualDispatchers
 
 /**
@@ -40,7 +39,6 @@ class CombineVolumeNotesConformanceTest(private val type: StoredType) {
         virtualDispatchers()
         world = if (type == StoredType.NOVELS) NovelCombineWorld(context) else MangaCombineWorld(context)
         runTest { world.open(tmp, mapOf(KEPT to "Kept", OTHER to "Other", THIRD to "Third")) }
-        restubDefaultDispatcher()
     }
 
     @After

@@ -22,14 +22,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.domain.merge.ChapterUnit
-import reikai.util.mockIoDispatcher
+import reikai.util.resetVirtualDispatchers
+import reikai.util.virtualDispatchers
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
@@ -43,7 +42,7 @@ import tachiyomi.domain.source.service.SourceManager
 /**
  * A merged series' details list follows every member's live downloads, progress outside the state. The subscription window itself is
  * DetailsStateSubscriptionConformanceTest's. The model hard-codes Dispatchers.IO and Default, so both are
- * pointed at the test dispatcher to keep time virtual, Default only once the helper's mocks are built.
+ * pointed at the test scheduler to keep time virtual.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MangaViewModelSubscriptionTest {
@@ -52,8 +51,7 @@ class MangaViewModelSubscriptionTest {
 
     @BeforeEach
     fun setUp() {
-        Dispatchers.setMain(dispatcher)
-        mockIoDispatcher(dispatcher)
+        virtualDispatchers(dispatcher)
         // Both read through Injekt in production; held at their shipped defaults.
         mockkStatic(DOWNLOADED_FILTER_FILE)
         every { any<Manga>().downloadedFilter(any()) } returns TriState.DISABLED
@@ -64,7 +62,7 @@ class MangaViewModelSubscriptionTest {
     @AfterEach
     fun tearDown() {
         unmockkAll()
-        Dispatchers.resetMain()
+        resetVirtualDispatchers()
     }
 
     @Test
@@ -149,9 +147,7 @@ class MangaViewModelSubscriptionTest {
                 downloads,
                 sourceManager = sources,
                 stitch = stitch,
-            ) {
-                every { Dispatchers.Default } returns dispatcher
-            }.also { store.put("manga", it) }
+            ).also { store.put("manga", it) }
             block(model)
         } finally {
             store.clear()

@@ -6,8 +6,6 @@ import eu.kanade.domain.source.service.SourcePreferences
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.mockk
-import io.mockk.unmockkStatic
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -23,7 +21,7 @@ import reikai.novel.host.LnPluginInfo
 import reikai.novel.install.LnPluginHarness
 import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.recents.EmittingPreferenceStore
-import reikai.util.restubDefaultDispatcher
+import reikai.util.resetIoDispatcher
 import reikai.util.virtualDispatchers
 import kotlin.time.Duration.Companion.seconds
 
@@ -36,7 +34,6 @@ class NovelPluginIncognitoTest {
             it.prefs.installedPluginMetadata().set(mapOf(URL to LnInstalledPluginMetadata(pluginId = ID)))
             coEvery { it.host.inspectPlugin(any(), any(), any(), any(), any()) } returns
                 LnPluginInfo(id = ID, name = ID, site = "https://novelbin.test/")
-            restubDefaultDispatcher()
         }
     }
     private val sourcePreferences = SourcePreferences(EmittingPreferenceStore())
@@ -56,7 +53,7 @@ class NovelPluginIncognitoTest {
 
     // Main stays set, so the extension can stop the model on it before it resets Main.
     @AfterEach
-    fun tearDown() = unmockkStatic(Dispatchers::class)
+    fun tearDown() = resetIoDispatcher()
 
     @Test
     fun `switching incognito on shows on the page`() = runTest {

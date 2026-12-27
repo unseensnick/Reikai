@@ -6,8 +6,6 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.unmockkStatic
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -39,6 +37,7 @@ import reikai.translate.TranslationStorage
 import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationResult
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 
 /** A manga page as a part of a run: what it sends the text engine, and which pages are kept. */
 class MangaSubjectTest {
@@ -48,7 +47,7 @@ class MangaSubjectTest {
     fun setUp() = mockIoDispatcher(UnconfinedTestDispatcher())
 
     @AfterEach
-    fun tearDown() = unmockkStatic(Dispatchers::class)
+    fun tearDown() = resetIoDispatcher()
 
     private val chapter = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
     private val engine = mockk<TranslationEngine>(relaxed = true)

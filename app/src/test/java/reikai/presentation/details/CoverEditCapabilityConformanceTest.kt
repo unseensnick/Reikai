@@ -8,7 +8,6 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.unmockkStatic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
@@ -34,6 +33,7 @@ import reikai.domain.novel.model.Novel
 import reikai.novel.local.LocalNovelSource
 import reikai.presentation.novel.details.NovelCoverViewModel
 import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import reikai.util.testAppScope
 import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
 import tachiyomi.domain.manga.interactor.GetManga
@@ -55,7 +55,7 @@ class CoverEditCapabilityConformanceTest {
     @AfterEach
     fun tearDown() {
         Dispatchers.resetMain()
-        unmockkStatic(Dispatchers::class)
+        resetIoDispatcher()
         CoverColors.clear()
     }
 
