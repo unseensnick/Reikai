@@ -398,6 +398,7 @@ dependencies {
     // RK: the instrumented suite under src/androidTest (on-device only).
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.bundles.sqldelight) // RK: isolated reader fixture
 
     // For detecting memory leaks; see https://square.github.io/leakcanary/
     // debugImplementation(libs.leakCanary.android)

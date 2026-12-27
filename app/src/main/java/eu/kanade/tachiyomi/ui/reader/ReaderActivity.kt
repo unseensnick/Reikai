@@ -1482,7 +1482,7 @@ class ReaderActivity : BaseActivity() {
      * Called from the presenter if the initial load couldn't load the pages of the chapter.
      */
     private fun setInitialChapterError(error: Throwable) {
-        logcat(LogPriority.ERROR, error)
+        logcat(LogPriority.ERROR) { "Initial chapter load failed: ${error.javaClass.simpleName}" }
         // RK: reported through the engine's failure dialog, which offers Retry and the chapter's page;
         // its Cancel closes the reader, as this finish did.
     }
@@ -1572,7 +1572,7 @@ class ReaderActivity : BaseActivity() {
                 toast(MR.strings.picture_saved)
             }
             is ReaderViewModel.SaveImageResult.Error -> {
-                logcat(LogPriority.ERROR, result.error)
+                logcat(LogPriority.ERROR) { "Page save failed: ${result.error.javaClass.simpleName}" }
             }
         }
     }

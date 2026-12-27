@@ -11,8 +11,8 @@ internal object GpuAvailability {
     private val deviceLost = MutableStateFlow(false)
     val lost = deviceLost.asStateFlow()
 
-    // A zero-size surface during rotation resumes on the next resize.
-    fun shouldFallBack(reason: String?) = reason != "no render surface"
+    // A stopped activity or a rotation can retire a surface while the device stays healthy.
+    fun shouldFallBack(reason: String?) = reason != "no render surface" && reason != "render surface lost"
 
     suspend fun ready(): Boolean = withContext(Dispatchers.Default) {
         WebGpuRenderer.onDeviceLost = { deviceLost.value = true }

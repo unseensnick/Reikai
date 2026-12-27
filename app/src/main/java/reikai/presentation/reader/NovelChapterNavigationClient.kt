@@ -77,7 +77,7 @@ class NovelChapterNavigationClient(
             }
             WebResourceResponse(type, null, body)
         } catch (e: Exception) {
-            logcat(LogPriority.DEBUG, e) { "Failed to load a chapter image" }
+            logcat(LogPriority.DEBUG) { "Failed to load a chapter image: ${e.javaClass.simpleName}" }
             // Only an error status is accepted here; a redirect or an unknown code throws.
             val code = (e as? HttpException)?.code?.takeIf { it in 400..599 } ?: 502
             WebResourceResponse(null, null, code, "Image unavailable", emptyMap(), ByteArrayInputStream(ByteArray(0)))

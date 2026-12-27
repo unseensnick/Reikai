@@ -5,7 +5,6 @@ import android.text.SpannableStringBuilder
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import logcat.LogPriority
-import logcat.asLog
 import logcat.logcat
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -80,7 +79,7 @@ private fun normalizeHtmlForRendering(html: String, baseUrl: String?, displayWid
     doc.select("a[href]").forEach { it.attr("href", NovelChapterAddress.absolute(baseUrl, it.attr("href"))) }
     doc.body().html()
 } catch (e: Exception) {
-    logcat("NovelTextRenderer", LogPriority.WARN) { "Chapter markup left unprepared\n" + e.asLog() }
+    logcat("NovelTextRenderer", LogPriority.WARN) { "Chapter markup left unprepared: ${e.javaClass.simpleName}" }
     html
 }
 

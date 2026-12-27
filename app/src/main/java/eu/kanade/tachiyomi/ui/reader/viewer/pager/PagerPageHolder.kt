@@ -178,7 +178,7 @@ class PagerPageHolder(
                 removeErrorLayout()
             }
         } catch (e: Throwable) {
-            logcat(LogPriority.ERROR, e)
+            logcat(LogPriority.ERROR) { "Page display failed: ${e.javaClass.simpleName}" }
             withUIContext {
                 setError(e)
             }

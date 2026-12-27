@@ -81,7 +81,7 @@ class ChapterCache(
             json.decodeFromString(withIOContext { input.bufferedReader().use { it.readText() } })
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            logcat(LogPriority.WARN, e) { "Failed to read page list from cache" }
+            logcat(LogPriority.WARN) { "Failed to read page list from cache: ${e.javaClass.simpleName}" } // RK
             pageLists.remove(chapter.key)
             null
         }
@@ -93,7 +93,7 @@ class ChapterCache(
             pageLists.put(chapter.key) { it.write(value) }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            logcat(LogPriority.WARN, e) { "Failed to put page list to cache" }
+            logcat(LogPriority.WARN) { "Failed to put page list to cache: ${e.javaClass.simpleName}" } // RK
         }
     }
 

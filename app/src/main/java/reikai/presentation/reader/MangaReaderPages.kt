@@ -668,7 +668,7 @@ class MangaReaderPages(
                 imageOf(page, read)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                logcat(LogPriority.WARN, e) { "A page to translate could not be read" }
+                logcat(LogPriority.WARN) { "A page to translate could not be read: ${e.javaClass.simpleName}" }
                 if (servesKept != null && current()) notKept(id, page.index)
                 return
             }
@@ -677,7 +677,9 @@ class MangaReaderPages(
                 notes.on(translator.part(plan, page.index, image, read) { below -> neighbour(page, below) })
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                logcat(LogPriority.WARN, e) { "A page beside one to translate could not be read" }
+                logcat(LogPriority.WARN) {
+                    "A page beside one to translate could not be read: ${e.javaClass.simpleName}"
+                }
                 if (servesKept != null && current()) notKept(id, page.index)
                 return
             }

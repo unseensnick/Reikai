@@ -1071,7 +1071,7 @@ class ReaderViewModel(
                 if (e is CancellationException) {
                     throw e
                 }
-                logcat(LogPriority.ERROR, e)
+                logcat(LogPriority.ERROR) { "Chapter load failed: ${e.javaClass.simpleName}" }
             }
             // RK: ended either way, so a failed switch is asked for again by the next page in that chapter.
             withUIContext { chapterSwitches.finish(pageSwitch) }
@@ -1140,7 +1140,7 @@ class ReaderViewModel(
             if (e is CancellationException) {
                 throw e
             }
-            logcat(LogPriority.ERROR, e)
+            logcat(LogPriority.ERROR) { "Adjacent chapter load failed: ${e.javaClass.simpleName}" }
             val failure = AdjacentLoadFailure(
                 chapterId,
                 describeFailure(e),
@@ -1619,7 +1619,7 @@ class ReaderViewModel(
         return try {
             source.getChapterUrl(chapter.toSChapter())
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e)
+            logcat(LogPriority.ERROR) { "Chapter link lookup failed: ${e.javaClass.simpleName}" }
             null
         }
     }
@@ -2068,7 +2068,7 @@ class ReaderViewModel(
                 eventChannel.send(if (copyToClipboard) Event.CopyImage(uri) else Event.ShareImage(uri, page))
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                logcat(LogPriority.ERROR, e)
+                logcat(LogPriority.ERROR) { "Page share failed: ${e.javaClass.simpleName}" }
             }
         }
     }
