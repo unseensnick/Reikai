@@ -17,6 +17,7 @@ import reikai.domain.novel.NovelMergedChapterProvider
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.NameSpellings
+import reikai.domain.translate.TermCounts
 import reikai.domain.translate.groupSpellings
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
@@ -92,14 +93,12 @@ class MergedSpellings(
 }
 
 /**
- * [text], a translation into [to] of a text that [holds] some of the group's terms, as it is shown: its names in the
- * spelling the merged series prefers. Left as it is in a script without spaces, where a name is met inside other words.
+ * [text], a translation into [to] of [original], as it is shown: its names in the spelling the merged series prefers.
+ * The original is a unit or a name as an engine is sent it, or a region of a page ([isPage]).
  */
-fun NameSpellings.respell(text: String, to: String, holds: (term: String) -> Boolean): String =
-    if (isEmpty || !TranslationSegments.isSpaced(to)) text else GlossarySwap.renamed(text, swapsFor(holds))
-
-/** [respell] by the [original] itself, a unit or a name as an engine is sent it. */
-fun NameSpellings.respell(text: String, original: String, to: String): String {
-    val plain = TranslationSegments.plainOf(original)
-    return respell(text, to) { it in plain }
+fun NameSpellings.respell(text: String, original: String, to: String, isPage: Boolean = false): String {
+    if (isEmpty) return text
+    val counts = TermCounts(TranslationSegments.plainOf(original), isPage)
+        .of(names.map { it.source }, TranslationSegments.isSpaced(to))
+    return GlossarySwap.renamed(text, swapsFor(counts), to)
 }

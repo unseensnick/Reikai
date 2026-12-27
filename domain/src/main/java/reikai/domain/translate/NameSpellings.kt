@@ -12,17 +12,20 @@ data class NameSpellings(
     val isEmpty: Boolean get() = names.isEmpty()
 
     /**
-     * What to put for each spelling in a translation whose original [holds] some of the terms, empty where nothing
-     * changes. Only a name the original holds is respelled, as its spelling may be a word or another name anywhere else.
-     * One that stays is given as itself, so a shorter name is not changed inside it.
+     * What to put for each spelling in a translation whose original has the terms as often as [counts] says
+     * ([TermCounts]), empty where nothing changes. Only a name the original has is respelled, as its spelling may be a
+     * word or another name anywhere else. One that stays is given as itself, so a shorter name is not changed inside it.
      */
-    fun swapsFor(holds: (term: String) -> Boolean): Map<String, String> {
-        val held = names.filter { holds(it.source) }
-        val meant = held.flatMap { it.spellings }.distinct().associateWith { held.meantBy(it) }
-        val swaps = meant.mapValues { (spelling, preferred) -> preferred.singleOrNull() ?: spelling }
-        val changes = swaps.filter { (spelling, preferred) -> spelling != preferred }.values
+    fun swapsFor(counts: Map<String, Int>): Map<String, NameSwap> {
+        val held = names.filter { it.source in counts }
+        val named = held.flatMap { it.spellings }.distinct().associateWith { held.namedBy(it) }
+        val meant = named.mapValues { (spelling, names) -> names.mapTo(HashSet()) { it.shownFor(spelling) } }
+        val swaps = named.mapValues { (spelling, names) ->
+            NameSwap(meant.getValue(spelling).singleOrNull() ?: spelling, names.sumOf { counts.getValue(it.source) })
+        }
+        val changes = swaps.filter { (spelling, swap) -> spelling != swap.shown }.values
         // One left standing for two names would read as a third respelled as it
-        return swaps.takeIf { changes.isNotEmpty() && changes.none { meant.getValue(it).size > 1 } }.orEmpty()
+        return swaps.takeIf { changes.isNotEmpty() && changes.none { meant.getValue(it.shown).size > 1 } }.orEmpty()
     }
 
     /** [term] as a request lists it: a learned name in the preferred spelling, the user's own as it is. */
@@ -31,27 +34,41 @@ data class NameSpellings(
 }
 
 /**
+ * A spelling as it is [shown] in a text that has it at most [times] times. In one that has it more often, some are a
+ * word or a name nobody learned, and nothing tells which.
+ */
+data class NameSwap(val shown: String, val times: Int)
+
+/**
  * The name of one original term, [source], in a merged series: every spelling its members give it, the [preferred] one
  * among them, null where each stays as it is, and this member's [own], null where it does not know the name.
  */
 data class SpelledName(val source: String, val spellings: Set<String>, val preferred: String?, val own: String?)
 
-// The preferred spellings [spelling] may stand for among the names an original holds, itself where it is the preferred
-// one with a word more or less ("Mr. Tanaka"), which would double one beside it. This member's own word for one of them
-// is not its word for another it spells otherwise
-private fun List<SpelledName>.meantBy(spelling: String): Set<String> {
+// The names [spelling] may stand for among those an original has. This member's own word for one of them is not its word
+// for another it spells otherwise
+private fun List<SpelledName>.namedBy(spelling: String): List<SpelledName> {
     val spelled = filter { spelling in it.spellings }
     return spelled.filter { it.own == null || it.own == spelling }.ifEmpty { spelled }
-        .mapTo(HashSet()) { name ->
-            name.preferred?.takeUnless { it.isPartOf(spelling) || spelling.isPartOf(it) }
-                ?: spelling
-        }
 }
 
-private fun String.isPartOf(other: String) = " $other ".contains(" $this ", ignoreCase = true)
+// The preferred spelling where it has the shape of [spelling], which the text round it was written for: a surname, a
+// title, an article or an honorific more or less would double one there or lose it
+private fun SpelledName.shownFor(spelling: String): String {
+    val own = spelling.split(SPACES)
+    val its = preferred?.split(SPACES)
+    val isAlike = own.size == its?.size && own.zip(its).none { (a, b) -> a.isPartAdded(b) || b.isPartAdded(a) }
+    return preferred?.takeIf { isAlike } ?: spelling
+}
 
-// Less its article, which the text round it has already where it needs one
-private fun String.asShown() = trim().let { if (it.startsWith("the ", ignoreCase = true)) it.drop(4) else it }
+// Whether this is [word] with a part added ("Tanaka-san", "田中さん"), where a letter more ("Leon", "Leo") is a spelling
+private fun String.isPartAdded(word: String) = length > word.length &&
+    (
+        (startsWith(word, ignoreCase = true) && !this[word.length].isAlphabetic()) ||
+            (endsWith(word, ignoreCase = true) && !this[length - word.length - 1].isAlphabetic())
+        )
+
+private val SPACES = Regex("\\s+")
 
 /**
  * The names of a merged series' [members], best ranked first (`trunkOrder`), by member. Entries of one original term are
@@ -75,13 +92,13 @@ fun <K> groupSpellings(members: List<Pair<K, List<GlossaryTerm>>>): Map<K, NameS
     }
     val settled = preferred.filterNot { (source, target) -> isShared(source, target) }
     val spellings = preferred.mapValues { (source, _) ->
-        glossaries.mapNotNullTo(LinkedHashSet()) { it[source]?.asShown() }
+        glossaries.mapNotNullTo(LinkedHashSet()) { it[source] }
     }
     val respells = settled.keys.any { spellings.getValue(it).size > 1 }
     return members.mapIndexed { i, (member, _) ->
         val own = glossaries[i]
         val names = spellings.map { (source, its) ->
-            SpelledName(source, its, settled[source]?.asShown(), own[source]?.asShown())
+            SpelledName(source, its, settled[source], own[source])
         }
         member to NameSpellings(
             names.takeIf { respells }.orEmpty(),

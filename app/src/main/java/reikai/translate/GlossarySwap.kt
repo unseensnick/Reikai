@@ -3,8 +3,10 @@ package reikai.translate
 import org.jsoup.Jsoup
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
+import reikai.domain.translate.NameSwap
 import reikai.domain.translate.appliesTo
 import reikai.translate.engine.TagMarkup
+import java.util.Locale
 
 /**
  * A glossary applied to a unit for every engine alike: each of the user's own terms (two characters at least,
@@ -72,31 +74,54 @@ class GlossarySwap private constructor(
             of(unit, terms.filter { it.appliesTo(GlossaryUses.SHOWN) }, spaced).text
 
         /**
-         * [unit] with each spelling of [swaps] put as the other, longest first, at word edges outside the kernel's tags.
-         * One that a tag splits, that begins a contraction ("Don't") or ends a stutter ("L-Leon") is left alone.
+         * [unit], a translation into [to], with each spelling of [swaps] put as it is shown, longest first, in capitals
+         * where it is, outside the kernel's tags and, in a spaced script, at word edges. One met more often than its
+         * names account for is left alone throughout, and so is all of [unit] where another would then be put as it.
          */
-        fun renamed(unit: String, swaps: Map<String, String>): String {
+        fun renamed(unit: String, swaps: Map<String, NameSwap>, to: String): String {
             val names = swaps.keys.filter { it.length >= GlossaryTerm.MIN_SOURCE }.sortedByDescending { it.length }
             if (names.isEmpty()) return unit
             // Matched as it reads, tags aside, or a name across one would be met as the shorter name inside it
             val tags = TagMarkup.tag.findAll(unit).map { it.range }.toList()
             val at = unit.indices.filter { i -> tags.none { i in it } }
             val plain = String(CharArray(at.size) { unit[at[it]] })
+            val locale = Locale.forLanguageTag(to)
+            val spaced = TranslationSegments.isSpaced(to)
+            fun literal(name: String) = name.split(SPACE).joinToString(SPACE.pattern) { Regex.escape(it) }
             val pattern = names.joinToString("|") { name ->
-                "(" + atEdges(name.split(SPACE).joinToString(SPACE.pattern) { Regex.escape(it) }, spaced = true) + ")"
+                val forms = setOf(name, name.inCapitals(locale)).joinToString("|", "(?:", ")", transform = ::literal)
+                "(" + atEdges(forms, spaced) + ")"
             }
+            val hits = Regex(pattern).findAll(plain).map { hit ->
+                names[hit.groups.drop(1).indexOfFirst { it != null }] to hit.range
+            }.filter { (name, range) ->
+                val isSplit = at[range.last] - at[range.first] != range.last - range.first
+                swaps.getValue(name).shown != name && !isSplit && !isPartOfWord(name, plain, range) &&
+                    !(to.substringBefore('-') == "en" && isAfterArticle(plain, range.first))
+            }.toList()
+            val counts = hits.groupingBy { it.first }.eachCount()
+            val left = counts.filter { (name, met) -> met > swaps.getValue(name).times }
+            if (hits.any { (name, _) -> name !in left && swaps.getValue(name).shown in left }) return unit
             val out = StringBuilder()
             var from = 0
-            Regex(pattern).findAll(plain).forEach { hit ->
-                val name = names[hit.groups.drop(1).indexOfFirst { it != null }]
-                val (start, end) = at[hit.range.first] to at[hit.range.last] + 1
-                val isSplit = end - start != hit.value.length
-                if (swaps[name] == name || isSplit || isPartOfWord(name, plain, hit.range)) return@forEach
-                out.append(unit, from, start).append(swaps[name])
-                from = end
+            hits.filter { it.first !in left }.forEach { (name, range) ->
+                val isShouted = plain.substring(range).split(SPACE) != name.split(SPACE)
+                val shown = swaps.getValue(name).shown
+                out.append(unit, from, at[range.first]).append(if (isShouted) shown.uppercase(locale) else shown)
+                from = at[range.last] + 1
             }
             return out.append(unit, from, unit.length).toString()
         }
+
+        // Whether "a" or "an" is before [start]: the word there is a common noun, whose article another may not take
+        private fun isAfterArticle(text: String, start: Int): Boolean {
+            val before = text.substring(0, start)
+            val said = before.trimEnd()
+            return said.length < before.length && said.takeLastWhile(Char::isLetterOrDigit).lowercase() in ARTICLES
+        }
+
+        // This in capitals as a shout has it; one letter alone ("J.") is no shout but another initial
+        private fun String.inCapitals(locale: Locale) = if (count(Char::isLetter) > 1) uppercase(locale) else this
 
         // Whether [name] at [range] begins a contraction, a possessive aside, or ends a stutter
         private fun isPartOfWord(name: String, text: String, range: IntRange): Boolean {
@@ -106,7 +131,8 @@ class GlossarySwap private constructor(
             return stutter.isNotEmpty() && stutter.length < name.length && name.startsWith(stutter, ignoreCase = true)
         }
 
-        private val CONTRACTED = Regex("['\u2019](?!s(?!\\p{L}))\\p{L}")
+        private val CONTRACTED = Regex("['\u2019](?![sS](?!\\p{L}))\\p{L}")
+        private val ARTICLES = setOf("a", "an")
         private val SPACE = Regex("[\\s\\p{Z}]+")
 
         /**

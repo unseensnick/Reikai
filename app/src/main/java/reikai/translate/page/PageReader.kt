@@ -76,6 +76,11 @@ data class PageRegion(
      * place across a page break ([Seams.own]), and its shorter English is the one paid for with it ([ShorterLines]).
      */
     val carried: Boolean = false,
+    /**
+     * The shorter English its engine gave for [lettering], paid for as the page was first drawn, which any later draw
+     * letters where that is cramped; in the engine's own spelling, as the rest is. Null is left out of a record.
+     */
+    val shorter: String? = null,
 )
 
 /**

@@ -26,6 +26,7 @@ import reikai.translate.page.letter.DrawnStyle
 import reikai.translate.page.letter.LetterPainter
 import reikai.translate.page.letter.Lettering
 import reikai.translate.page.letter.NoteLayout
+import reikai.translate.page.letter.WordedLetters
 import reikai.translate.page.model.PageModel
 import java.io.File
 
@@ -55,18 +56,19 @@ internal class PagePipeline(
 ) {
 
     /**
-     * One page to draw: its pixels, read again here, its regions with their English, and where its lettering is; a
-     * cramped line of it is asked shorter only where it [shortens].
+     * One page to draw: its pixels, read again here, its regions with their English as answered, each lettered as it is
+     * [spelled], and where its lettering is; a cramped line of it is asked shorter only where it [shortens].
      */
     class Drawing(
         val raster: suspend () -> Raster,
         val regions: List<PageRegion>,
         val core: BooleanArray,
         val shortens: Boolean = true,
+        val spelled: (PageRegion) -> PageRegion = { it },
     )
 
-    /** A page drawn, with its [cramped] lines as they were answered, whether or not a shorter one came for each. */
-    class Lettered(val bitmap: Bitmap, val cramped: Set<String>)
+    /** A page drawn, with each of its lines asked shorter, as it was answered, and what came for it, null for nothing. */
+    class Lettered(val bitmap: Bitmap, val cramped: Map<String, String?> = emptyMap())
 
     // A step on the phone, its sessions closed with it: the only way a read reaches a model, so none loads per page
     private suspend fun <T> run(block: suspend (session: (PageModel) -> OrtSession) -> T): T =
@@ -242,14 +244,12 @@ internal class PagePipeline(
         val split = pages.map { w -> attempt { StripTiles.split(w.raster(), w.regions, w.core) } }
         if (!wanted()) throw Stopped()
         val tiles = split.flatMap { it.getOrNull().orEmpty() }
-        val shortens = split.zip(pages).flatMap { (own, page) ->
-            List(own.getOrNull().orEmpty().size) { page.shortens }
-        }
+        val pageOf = split.zip(pages).flatMap { (own, page) -> List(own.getOrNull().orEmpty().size) { page } }
         val erased = sessions { session ->
             val detector = BubbleDetector(session(PageModel.BUBBLE_DETECTOR))
-            tiles.map { tile ->
+            tiles.zip(pageOf) { tile, page ->
                 currentCoroutineContext().ensureActive()
-                attempt { erase(detector, tile) }
+                attempt { erase(detector, tile, tile.regions.map(page.spelled)) }
             }
         }
         if (!wanted()) throw Stopped()
@@ -263,12 +263,15 @@ internal class PagePipeline(
             }
         }
         val laid = filled.mapIndexed { i, raster ->
-            raster.then { laidOut(it, erased[i].getOrThrow(), tiles[i].regions) }
+            raster.then { laidOut(it, erased[i].getOrThrow(), tiles[i].regions, pageOf[i].spelled) }
         }
-        val asking = laid.filterIndexed { i, _ -> shortens[i] }
+        val asking = laid.filterIndexed { i, _ -> pageOf[i].shortens }
         val shorterOf = shorter?.let { shorterLines(asking, it, held) }.orEmpty()
         val lettered = laid.mapIndexed { i, tile ->
-            tile.then { Lettered(letter(it, if (shortens[i]) shorterOf else emptyMap()), it.cramped.toSet()) }
+            tile.then {
+                if (!pageOf[i].shortens) return@then Lettered(letter(it, emptyMap()))
+                Lettered(letter(it, shorterOf), it.worded.cramped.associateWith(shorterOf::get))
+            }
         }
         var next = 0
         return split.map { page ->
@@ -276,13 +279,14 @@ internal class PagePipeline(
                 val drawn = lettered.subList(next, next + own.size)
                 next += own.size
                 val tiles = drawn.map { it.getOrThrow() }
-                Lettered(stitched(tiles.map { it.bitmap }, own.map { it.rows }), tiles.flatMap { it.cramped }.toSet())
+                val cramped = tiles.flatMap { it.cramped.entries }.associate { it.toPair() }
+                Lettered(stitched(tiles.map { it.bitmap }, own.map { it.rows }), cramped)
             }
         }
     }
 
     // The bubbles are found again here rather than kept with the read, so a page read before still draws (0.7 s a page)
-    private fun erase(detector: BubbleDetector, tile: StripTiles.Tile): Erased {
+    private fun erase(detector: BubbleDetector, tile: StripTiles.Tile, regions: List<PageRegion>): Erased {
         val raster = tile.raster
         val gray = raster.gray()
         val found = detector.detect(raster)
@@ -298,30 +302,27 @@ internal class PagePipeline(
             grow = eraseGrow,
         )
             .run(
-                tile.regions.map {
+                regions.map {
                     eraseRegion(it, leftOut = isLeftOut(it, kinds, found.bubbles, raster.width, raster.height))
                 },
             )
     }
 
     // A filled tile's lettering laid out, before any cramped line is asked to be shorter
-    private class Laid(
-        val raster: Raster,
-        val marks: Erased,
-        val laid: Lettering.Laid,
-        regions: List<PageRegion>,
-    ) {
-        val cramped = Letters.crampedEnglish(marks.letters, laid.cramped, regions)
-    }
+    private class Laid(val raster: Raster, val marks: Erased, val worded: WordedLetters)
 
-    private fun laidOut(raster: Raster, marks: Erased, regions: List<PageRegion>) = Laid(
+    private fun laidOut(
+        raster: Raster,
+        marks: Erased,
+        regions: List<PageRegion>,
+        spelled: (PageRegion) -> PageRegion,
+    ) = Laid(
         raster,
         marks,
-        Lettering(
-            painter,
-            captionPainter,
-        ).laid(marks.letters, marks.labels, marks.drawings, raster.gray(), raster.width, raster.height),
-        regions,
+        WordedLetters(marks.letters, regions, spelled) { letters ->
+            Lettering(painter, captionPainter)
+                .laid(letters, marks.labels, marks.drawings, raster.gray(), raster.width, raster.height)
+        },
     )
 
     // Each cramped line's shorter English, asked once for the batch with the phone let go while the request is out
@@ -330,7 +331,7 @@ internal class PagePipeline(
         shorter: suspend (List<String>) -> List<String?>,
         held: PhoneLock.Held,
     ): Map<String, String> {
-        val lines = laid.mapNotNull { it.getOrNull() }.flatMap { it.cramped }.distinct()
+        val lines = laid.mapNotNull { it.getOrNull() }.flatMap { it.worded.cramped }.distinct()
         if (lines.isEmpty()) return emptyMap()
         val answers = held.away { shorter(lines) }
         return lines.zip(answers).mapNotNull { (line, short) -> short?.let { line to it } }.toMap()
@@ -340,16 +341,7 @@ internal class PagePipeline(
     private fun letter(tile: Laid, shorter: Map<String, String>): Bitmap {
         val raster = tile.raster
         val marks = tile.marks
-        val letters = Letters.shortened(marks.letters, tile.laid.cramped, shorter)
-        val gray = raster.gray()
-        val lines = if (letters == marks.letters) {
-            tile.laid.lines
-        } else {
-            Lettering(
-                painter,
-                captionPainter,
-            ).lay(letters, marks.labels, marks.drawings, gray, raster.width, raster.height)
-        }
+        val lines = tile.worded.lines(shorter)
         // Made mutable at once rather than copied from an immutable one, which would be a second full page left to GC
         val bitmap = Bitmap.createBitmap(raster.width, raster.height, Bitmap.Config.ARGB_8888).apply {
             setPixels(raster.argb, 0, raster.width, 0, 0, raster.width, raster.height)
@@ -372,7 +364,7 @@ internal class PagePipeline(
                     (line.top + line.size * Lettering.LINE_HEIGHT).toInt() + line.outline + 1,
                 )
             }
-            val borders = Lines.panelBorders(gray, raster.width, raster.height)
+            val borders = Lines.panelBorders(raster.gray(), raster.width, raster.height)
             val notes = NoteLayout(
                 notePainter,
             ).place(marks.drawn, borders, marks.labels, set, raster.width, raster.height)

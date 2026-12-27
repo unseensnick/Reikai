@@ -22,8 +22,14 @@ class GroupSpellingsTest {
 
     // What changes in a text of the last member's whose original is [original]
     private fun changed(members: String, original: String) =
-        last(members).swapsFor { it in original }.filter { it.key != it.value }.entries.sortedBy { it.key }
+        swaps(members, original).filter { it.key != it.value }.entries.sortedBy { it.key }
             .joinToString { "${it.key}>${it.value}" }
+
+    private fun swaps(members: String, original: String): Map<String, String> {
+        val spellings = last(members)
+        val counts = TermCounts(original, isPage = false).of(spellings.names.map { it.source }, spaced = true)
+        return spellings.swapsFor(counts).mapValues { it.value.shown }
+    }
 
     @ParameterizedTest(name = "{0}")
     @CsvSource(
@@ -39,6 +45,12 @@ class GroupSpellingsTest {
             "one with a title more                   | 레온=Mr. Leon / 레온=Leon | 레온 | ''",
             "one with a title less                   | 레온=Leon / 레온=mr. leon | 레온 | ''",
             "one with an article more                | 레온=the Lion / 레온=Lion | 레온 | ''",
+            "one with an honorific more, else alike  | 레온=Leon-nim / 레온=leon | 레온 | ''",
+            "one with an honorific less              | 레온=Leon / 레온=Leon-nim | 레온 | ''",
+            "one with a hyphenated part before       | 레온=Al-Leon / 레온=Leon | 레온 | ''",
+            "one with a letter more                  | 레온=Leona / 레온=Leon | 레온 | Leon>Leona",
+            "two hyphenated names                    | 레온=Le-on / 레온=Re-on | 레온 | Re-on>Le-on",
+            "one of a longer name with a part more   | 레온=Kim Leon-nim / 레온=Kim Leon | 레온 | ''",
             "one the user keeps out of translations  | 레온=Leon!- / 레온=Reon | 레온 | ''",
             "a member that never learned the name    | 레온=Leon / 레온=Reon / 미라=Mira | 레온 | Reon>Leon",
             "one the first member does not know      | 미라=Mira / 레온=Leon / 레온=Reon | 레온 | Reon>Leon",
@@ -63,7 +75,7 @@ class GroupSpellingsTest {
 
     @Test
     fun `a longer name there is given as itself, so nothing in it changes`() {
-        last("레온=Leon / 레온=Reon, 하트=Reon Hart").swapsFor { it in "레온 하트" } shouldBe
+        swaps("레온=Leon / 레온=Reon, 하트=Reon Hart", "레온 하트") shouldBe
             mapOf("Leon" to "Leon", "Reon" to "Leon", "Reon Hart" to "Reon Hart")
     }
 
