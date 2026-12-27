@@ -14,6 +14,7 @@ import androidx.work.workDataOf
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.source.nHentaiDelegatedSourceIds
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.isRunning
@@ -260,6 +261,14 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         val currentlyUpdatingManga = CopyOnWriteArrayList<Manga>()
         val failedUpdates = CopyOnWriteArrayList<Pair<Manga, String>>() // RK: the message is never null now
         val trackErrors = reikaiLibraryPreferences.trackUpdateErrors.get() // RK: read once per run
+        val updateDetails = libraryPreferences.autoUpdateMetadata.get()
+        // RK: a 1.4 source makes an independent details request that can fail a working chapter list.
+        val legacySources = if (updateDetails) {
+            emptySet()
+        } else {
+            context.appGraph.extensionManager
+                .getLoadedExtensions().legacySourceIds()
+        }
         val timeZone = TimeZone.currentSystemDefault()
         val fetchWindow = fetchInterval.getWindow(Clock.System.now().toLocalDateTime(timeZone).date, timeZone)
 
@@ -275,7 +284,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                 recordError = { upsertLibraryUpdateError.await(manga.id, it) },
                 failureMessage = { with(context) { it.updateFailureMessage() } },
             ) {
-                val newChapters = updateManga(manga, fetchWindow)
+                val newChapters = updateManga(manga, manga.source !in legacySources, updateDetails, fetchWindow)
                     .sortedByDescending { it.sourceOrder }
 
                 if (newChapters.isNotEmpty()) {
@@ -325,13 +334,19 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
      * @param manga the manga to update.
      * @return a pair of the inserted and removed chapters.
      */
-    private suspend fun updateManga(manga: Manga, fetchWindow: ClosedRange<Instant>): List<Chapter> {
+    private suspend fun updateManga(
+        manga: Manga,
+        fetchDetails: Boolean, // RK
+        updateDetails: Boolean,
+        fetchWindow: ClosedRange<Instant>,
+    ): List<Chapter> {
         val source = sourceManager.getOrStub(manga.source)
 
         val update = updateMangaFromRemote(
             source = source,
             manga = manga,
-            fetchDetails = libraryPreferences.autoUpdateMetadata.get(),
+            fetchDetails = fetchDetails, // RK
+            updateDetails = updateDetails,
             fetchChapters = true,
             fetchWindow = fetchWindow,
         )
@@ -455,3 +470,11 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         ) = stopLibraryUpdate(context.workManager, TAG, WORK_NAME_AUTO) { setupTask(context) }
     }
 }
+
+// RK --> snapshot once per run, not once per library row
+internal fun List<Extension.Loaded>.legacySourceIds(): Set<Long> = buildSet {
+    for (extension in this@legacySourceIds) {
+        if (extension.libVersion == 1.4) extension.sources.mapTo(this) { it.id }
+    }
+}
+// RK <--

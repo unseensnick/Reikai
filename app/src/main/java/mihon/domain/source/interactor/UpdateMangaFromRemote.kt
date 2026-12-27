@@ -59,6 +59,7 @@ class UpdateMangaFromRemote(
             fetchDetails = fetchDetails,
             fetchChapters = fetchChapters,
             manualFetch = manualFetch,
+            fetchWindow = fetchWindow,
         )
     }
 
@@ -69,11 +70,12 @@ class UpdateMangaFromRemote(
         fetchChapters: Boolean = false,
         manualFetch: Boolean = false,
         fetchWindow: ClosedRange<Instant>? = null,
+        updateDetails: Boolean = fetchDetails, // RK: migration probes still fetch only chapters
         // RK --> a local series' listing and its row sync run under the series' lock as one, so a move of its
         // files cannot land between them and have the sync write rows for files that moved; the body below is
         // upstream's but for its own islands
     ): Result<RemoteMangaUpdate> = underSeriesLock(source, manga) { current ->
-        refresh(source, current, fetchDetails, fetchChapters, manualFetch, fetchWindow)
+        refresh(source, current, fetchDetails, fetchChapters, manualFetch, fetchWindow, updateDetails)
     }
 
     private suspend fun refresh(
@@ -83,10 +85,10 @@ class UpdateMangaFromRemote(
         fetchChapters: Boolean,
         manualFetch: Boolean,
         fetchWindow: ClosedRange<Instant>?,
+        updateDetails: Boolean,
     ): Result<RemoteMangaUpdate> = withIOContext {
         try {
-            // As stored now: a source asked for chapters alone hands the manga back with the details it was given, and
-            // a library update may hold a row read long before
+            // A library update may hold an old row. Keep the latest stored details when only chapters should change.
             val manga = mangaRepository.getMangaById(given.id)
             // RK <--
             val chapters = chapterRepository.getChapterByMangaId(manga.id)
@@ -97,7 +99,13 @@ class UpdateMangaFromRemote(
                 fetchDetails = fetchDetails,
                 fetchChapters = fetchChapters,
             )
-            awaitUpdateFromSource(manga, update.manga, fetchDetails, manualFetch) // RK
+            // RK --> a manual refresh can save newer details while the chapter request is in flight
+            if (updateDetails) {
+                awaitUpdateFromSource(manga, update.manga, manualFetch)
+            } else if (update.manga.memo != manga.memo) {
+                mangaRepository.updateRemoteMemo(manga.id, update.manga.memo)
+            }
+            // RK <--
             // RK --> chapters nobody asked for are the stored rows handed back, or none at all: synced, they
             // record a corrected number as the source's own, or fail the details just saved
             val newChapters = if (fetchChapters) {
@@ -158,14 +166,9 @@ class UpdateMangaFromRemote(
     private suspend fun awaitUpdateFromSource(
         localManga: Manga,
         remoteManga: SManga,
-        fetchDetails: Boolean, // RK
         manualFetch: Boolean,
     ): Boolean {
-        val remoteTitle = try {
-            remoteManga.title
-        } catch (_: UninitializedPropertyAccessException) {
-            ""
-        }
+        val remoteTitle = remoteManga.title
 
         // if the manga isn't a favorite (or 'update titles' preference is enabled), set its title from source and update in db
         // RK: the rule is shared with the novel refresh
@@ -195,9 +198,7 @@ class UpdateMangaFromRemote(
                 status = keptStatus(localManga.status, remoteManga.status.toLong()),
                 // RK <--
                 updateStrategy = remoteManga.update_strategy,
-                // RK: a chapters-only fetch brings no details, and the details page fetches them only while
-                // this is unset, so it leaves the stored flag alone; upstream sets it on every fetch
-                initialized = true.takeIf { fetchDetails },
+                initialized = true,
                 memo = remoteManga.memo,
             ),
         )

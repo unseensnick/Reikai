@@ -175,6 +175,7 @@ suspend fun refreshNovelFromSource(
     fetchWindow: ClosedRange<Instant>? = null,
     details: StoredDetails = StoredDetails.KEPT,
     viewedPage: Long? = null,
+    updateDetails: Boolean = true,
 ): NovelRefreshResult = source.seriesLocked(novel, novelRepository) { current ->
     // The parse and every row write under one hold of a local series' lock, so a move of its files cannot
     // land between them; any other source runs this at once.
@@ -197,16 +198,25 @@ suspend fun refreshNovelFromSource(
     val dropsPages = rowsPastLast && !disproved
     val sourcePages = sentPages?.takeUnless { disproved } ?: current.totalPages
     // A grown page count is stored by the walk as far as it got, never before it.
-    var merged = storeRefreshedNovel(
-        current,
-        parsed.copy(totalPages = minOf(sourcePages, current.totalPages)),
-        novelRepository,
-        libraryPreferences,
-        novelDownloadManager,
-        coverCache,
-        manualFetch,
-        details,
-    )
+    val pageCount = minOf(sourcePages, current.totalPages)
+    var merged = when {
+        updateDetails -> storeRefreshedNovel(
+            current,
+            parsed.copy(totalPages = pageCount),
+            novelRepository,
+            libraryPreferences,
+            novelDownloadManager,
+            coverCache,
+            manualFetch,
+            details,
+        )
+        // A confirmed shrink changes chapter pagination even when the user keeps the old details.
+        pageCount != current.totalPages -> {
+            val _ = novelRepository.update(NovelUpdate(current.id) { totalPages = pageCount })
+            current.copy(totalPages = pageCount)
+        }
+        else -> current
+    }
 
     // After the details are stored, as manga's sync throws after its details write.
     if (sourceNovel.chapters.isNullOrEmpty() && sourcePages <= 1L) throw NoChaptersException()

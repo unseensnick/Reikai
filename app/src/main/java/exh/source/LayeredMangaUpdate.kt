@@ -36,11 +36,7 @@ suspend fun DelegatedHttpSource.layeredMangaUpdate(
     // and copies the title, so both fall back to the stored entry.
     val base = own.manga.also {
         it.url = manga.url
-        try {
-            val _ = it.title
-        } catch (_: UninitializedPropertyAccessException) {
-            it.title = manga.title
-        }
+        if (it.title.isBlank()) it.title = manga.title
     }
     return runCatchingCancellable {
         SMangaUpdate(parseOver(base, client.newCall(detailsRequest(manga)).awaitSuccess()), ownChapters)

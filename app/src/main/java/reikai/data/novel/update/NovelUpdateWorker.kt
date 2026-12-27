@@ -174,6 +174,7 @@ class NovelUpdateWorker(
 
         // Smart-update restrictions apply to a manual update of one category too, matching manga.
         val trackErrors = reikaiLibraryPreferences.trackNovelUpdateErrors.get()
+        val updateDetails = libraryPreferences.autoUpdateMetadata.get()
         val timeZone = TimeZone.currentSystemDefault()
         val fetchWindow = ReleaseInterval.window(Clock.System.now().toLocalDateTime(timeZone).date, timeZone)
         val restrictions = preferences.novelUpdateRestrictions().get()
@@ -210,7 +211,12 @@ class NovelUpdateWorker(
                     ?: throw installer.failures.value.unreachable(novel.source, context)
                 // As stored now: a detail the source leaves out keeps the stored one, and this row is from the start
                 // of the run
-                val newChapters = checkNovel(novelRepo.getById(novel.id) ?: novel, source, fetchWindow)
+                val newChapters = checkNovel(
+                    novelRepo.getById(novel.id) ?: novel,
+                    source,
+                    updateDetails,
+                    fetchWindow,
+                )
                 if (newChapters.isNotEmpty()) {
                     // Queued after the run rather than here, so a merge group's sources cannot each
                     // fetch the same chapter.
@@ -235,6 +241,7 @@ class NovelUpdateWorker(
     private suspend fun checkNovel(
         novel: Novel,
         source: NovelSource,
+        updateDetails: Boolean,
         fetchWindow: ClosedRange<Instant>,
     ): List<NovelChapter> = refreshNovelFromSource(
         novel,
@@ -246,6 +253,7 @@ class NovelUpdateWorker(
         coverCache,
         novelDownloadManager = downloadManager,
         fetchWindow = fetchWindow,
+        updateDetails = updateDetails,
     ).newChapters
 
     companion object {

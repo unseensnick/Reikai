@@ -67,6 +67,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Updating a paged novel no longer deletes the chapters on its later pages when the source misreports its page count.** Their read state, bookmarks and queued downloads now survive.
+- **Library updates can fetch chapters while keeping your existing manga and novel details when automatic metadata updates are off (from Mihon).** Upstream: mihon 27cee4dfc.
+- **An extension that leaves a title blank no longer interrupts a refresh (from Mihon).** Upstream: mihon 73c521f71.
 - **The bottom bar comes back when a shortcut or notification switches tabs while you are selecting in the library, Updates, History or Recents.**
 - **The library now shows your novels at once on a cold start, without waiting for every novel plugin to load.** Source badges fill in as each plugin finishes.
 - **Edit categories keeps a pending delete and its Undo when the phone rotates or folds, or when Android closes Reikai.** A delete confirmation stays open too, and Undo no longer lingers after a drag has already deleted the category.

@@ -1,6 +1,7 @@
 package tachiyomi.domain.manga.repository
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.JsonObject
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaRemoteUpdate
@@ -61,6 +62,8 @@ interface MangaRepository {
     suspend fun update(update: MangaUpdate): Boolean
 
     suspend fun updateRemote(update: MangaRemoteUpdate): Boolean
+
+    suspend fun updateRemoteMemo(id: Long, memo: JsonObject) // RK
 
     // RK: the source cover alone; false when the write failed.
     suspend fun updateRemoteCover(id: Long, cover: String): Boolean

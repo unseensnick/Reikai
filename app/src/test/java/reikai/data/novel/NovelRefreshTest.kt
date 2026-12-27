@@ -124,6 +124,7 @@ class NovelRefreshTest {
         preferences: LibraryPreferences = libraryPreferences,
         downloadManager: NovelDownloadManager = mockk(relaxed = true),
         viewedPage: Long? = null,
+        updateDetails: Boolean = true,
     ) = refreshNovelFromSource(
         novel,
         source,
@@ -136,6 +137,7 @@ class NovelRefreshTest {
         manualFetch = manualFetch,
         fetchWindow = Instant.fromEpochMilliseconds(1_000L)..Instant.fromEpochMilliseconds(2_000L),
         viewedPage = viewedPage,
+        updateDetails = updateDetails,
     )
 
     /** A refresh writes only what the source owns, so a change made to the novel since the job read it stays. */
@@ -174,6 +176,25 @@ class NovelRefreshTest {
         val _ = refresh(novel.copy(url = "/old"), source)
 
         source.parsedPaths shouldBe listOf("/novel")
+    }
+
+    @Test
+    fun `a chapters-only refresh walks new pages without changing the cover or genres`() = runTest {
+        val novel = storedNovel(cover = COVER)
+        val source = PagedSource(
+            oneChapter,
+            mapOf("2" to listOf(chapter("/c/2", 2.0))),
+            genres = "Fantasy",
+            cover = "https://example.org/another.jpg",
+        )
+
+        val result = refresh(novel, source, updateDetails = false)
+
+        result.newChapters.map { it.url } shouldBe listOf("/c/1", "/c/2")
+        val stored = novels.getById(novel.id)!!
+        stored.totalPages shouldBe 2L
+        stored.thumbnailUrl shouldBe COVER
+        stored.genre shouldBe novel.genre
     }
 
     @Test

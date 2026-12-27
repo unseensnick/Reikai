@@ -296,6 +296,10 @@ WHERE id = :id;
 updateRemoteCover:
 UPDATE manga SET remote_cover = :remoteCover WHERE id = :id;
 
+-- RK: a chapter check can finish after a manual refresh has already saved newer details.
+updateRemoteMemo:
+UPDATE manga SET remote_memo = :remoteMemo WHERE id = :id;
+
 insertNetworkManga {
     -- A new entry is inserted as the source reported it. An existing one takes the fresh details
     -- only while it is outside the library, so a library entry keeps what the user already has.

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.json.JsonObject
 import logcat.LogPriority
 import reikai.data.readInChunks
 import tachiyomi.core.common.util.lang.toLong
@@ -276,6 +277,10 @@ class MangaRepositoryImpl(
     }
 
     // RK -->
+    override suspend fun updateRemoteMemo(id: Long, memo: JsonObject) {
+        database.mangaQueries.updateRemoteMemo(remoteMemo = memo, id = id)
+    }
+
     override suspend fun updateRemoteCover(id: Long, cover: String): Boolean = try {
         database.mangaQueries.updateRemoteCover(remoteCover = cover, id = id)
         true
