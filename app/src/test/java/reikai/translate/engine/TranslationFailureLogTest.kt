@@ -23,13 +23,17 @@ class TranslationFailureLogTest {
     // What an engine or OkHttp throws can quote the address it was asked at, and the key in it, in any cause's message
     @Test
     fun `any other failure is logged by its kinds and where it was thrown, never its messages`() {
-        val e = IllegalStateException("at https://mt.example/sk-abc", IllegalArgumentException("Invalid URL: sk-abc"))
+        val cause = IllegalArgumentException("Invalid URL: sk-abc").apply {
+            stackTrace = arrayOf(StackTraceElement("Extension", "parse", "Extension.kt", 42))
+        }
+        val e = IllegalStateException("at https://mt.example/sk-abc", cause)
 
         val logged = messagesLogged { logTranslationFailure(e) { "Page translation failed" } }.single()
 
         logged shouldNotContain "sk-abc"
-        listOf("IllegalStateException", "IllegalArgumentException", "TranslationFailureLogTest").forEach {
-            logged shouldContain it
-        }
+        logged shouldContain "IllegalStateException"
+        logged shouldContain "IllegalArgumentException"
+        logged shouldContain "TranslationFailureLogTest"
+        logged shouldContain "Extension.parse(Extension.kt:42)"
     }
 }

@@ -17,11 +17,10 @@ import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.cacheImageDir
 import eu.kanade.tachiyomi.util.storage.getUriCompat
-import logcat.LogPriority
 import okio.IOException
+import reikai.util.logFailure
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.ImageUtil
-import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -107,7 +106,7 @@ class ImageSaver(
                 }
             }
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e)
+            logFailure(e) { "Picture write failed" } // RK
             throw IOException(context.stringResource(MR.strings.error_saving_picture))
         }
 

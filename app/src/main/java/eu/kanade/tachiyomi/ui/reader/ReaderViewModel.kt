@@ -86,7 +86,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import mihon.data.cache.ChapterCache
 import reikai.data.coil.keptSeedColor
@@ -164,6 +163,7 @@ import reikai.translate.TranslationRun
 import reikai.translate.TranslationTaps
 import reikai.translate.page.DevicePages
 import reikai.translate.page.MangaPageTranslator
+import reikai.util.logFailure // RK
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchUI
@@ -311,12 +311,12 @@ class ReaderViewModel(
                 viewerFlags.write { setMangaViewerFlags.awaitSetTranslation(it, on) }
                 withSeriesViewerFlags(getManga.await(manga.id))
             }
-            // A new manga in state builds a new viewer, which gets its chapters only from the event below
+            // An unchanged manga would never trigger followPages to rebuild the plans cleared below.
+            if (state.value.manga == updated) return@launch
             val currChapters = state.value.viewerChapters ?: return@launch
             currChapters.currChapter.requestedPage = currChapters.currChapter.pageOnScreen()
             pageTranslation.reset()
             mutableState.update { it.copy(manga = updated) }
-            eventChannel.send(Event.ReloadViewerChapters)
         }
     }
 
@@ -410,9 +410,13 @@ class ReaderViewModel(
         }
     }
 
+    internal val viewerChanges = state.distinctUntilChanged { a, b ->
+        a.manga == b.manga && a.viewerChapters == b.viewerChapters
+    }
+
     init {
         // The chapters on hand, each followed once: its plan, and its pages as they load
-        state.distinctUntilChanged { a, b -> a.manga == b.manga && a.viewerChapters == b.viewerChapters }
+        viewerChanges
             .onEach(::followPages)
             .launchIn(viewModelScope)
     }
@@ -1071,7 +1075,7 @@ class ReaderViewModel(
                 if (e is CancellationException) {
                     throw e
                 }
-                logcat(LogPriority.ERROR) { "Chapter load failed: ${e.javaClass.simpleName}" }
+                logFailure(e) { "Chapter load failed" } // RK
             }
             // RK: ended either way, so a failed switch is asked for again by the next page in that chapter.
             withUIContext { chapterSwitches.finish(pageSwitch) }
@@ -1140,7 +1144,7 @@ class ReaderViewModel(
             if (e is CancellationException) {
                 throw e
             }
-            logcat(LogPriority.ERROR) { "Adjacent chapter load failed: ${e.javaClass.simpleName}" }
+            logFailure(e) { "Adjacent chapter load failed" } // RK
             val failure = AdjacentLoadFailure(
                 chapterId,
                 describeFailure(e),
@@ -1619,7 +1623,7 @@ class ReaderViewModel(
         return try {
             source.getChapterUrl(chapter.toSChapter())
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR) { "Chapter link lookup failed: ${e.javaClass.simpleName}" }
+            logFailure(e) { "Chapter link lookup failed" } // RK
             null
         }
     }
@@ -1740,17 +1744,11 @@ class ReaderViewModel(
             val updatedManga = withSeriesViewerFlags(getManga.await(manga.id)) // RK
             val currChapters = state.value.viewerChapters
             if (currChapters != null) {
-                // RK: the update below re-emits this same ViewerChapters instance, which the
-                // distinctUntilChanged in front of both the stamping collector above and the
-                // activity's viewerChapters collector swallows. So the event sent afterwards is the
-                // only thing that reaches the viewer, and the page has to be stamped by hand here
-                // because the collector that normally does it never runs.
-                // Save current page
+                // RK: replacing the viewer reuses the chapter, so stamp the page before publishing the mode.
                 val currChapter = currChapters.currChapter
                 currChapter.requestedPage = currChapter.pageOnScreen() // RK
 
                 mutableState.update { it.copy(manga = updatedManga) }
-                eventChannel.send(Event.ReloadViewerChapters)
             }
         }
     }
@@ -1783,14 +1781,12 @@ class ReaderViewModel(
             val updatedManga = withSeriesViewerFlags(getManga.await(manga.id)) // RK
             val currChapters = state.value.viewerChapters
             if (currChapters != null) {
-                // RK: same re-emit and hand-stamp as setMangaReadingMode, for the same reason.
-                // Save current page
+                // RK: preserve the page on replacement as in setMangaReadingMode.
                 val currChapter = currChapters.currChapter
                 currChapter.requestedPage = currChapter.pageOnScreen() // RK
 
                 mutableState.update { it.copy(manga = updatedManga) }
                 eventChannel.send(Event.SetOrientation(getMangaOrientation()))
-                eventChannel.send(Event.ReloadViewerChapters)
             }
         }
     }
@@ -2068,7 +2064,7 @@ class ReaderViewModel(
                 eventChannel.send(if (copyToClipboard) Event.CopyImage(uri) else Event.ShareImage(uri, page))
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                logcat(LogPriority.ERROR) { "Page share failed: ${e.javaClass.simpleName}" }
+                logFailure(e) { "Page share failed" } // RK
             }
         }
     }

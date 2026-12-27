@@ -162,6 +162,7 @@ import reikai.presentation.reader.ReaderViewport
 import reikai.presentation.reader.TextViewport
 import reikai.presentation.reader.awaitChapterLink // RK
 import reikai.presentation.reader.barIcon
+import reikai.presentation.reader.bindMangaViewer
 import reikai.presentation.reader.brightness
 import reikai.presentation.reader.chapterIntent // RK
 import reikai.presentation.reader.chapterTitleWords
@@ -183,6 +184,7 @@ import reikai.presentation.translate.PassageTranslationDialog
 import reikai.presentation.translate.SpellAsDialog
 import reikai.translate.TranslationStatus
 import reikai.util.MainActivityTarget
+import reikai.util.logFailure // RK
 import reikai.util.runCatchingCancellable // RK
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.toggle
@@ -481,26 +483,16 @@ class ReaderActivity : BaseActivity() {
             .onEach(::setInitialChapterError)
             .launchIn(lifecycleScope)
 
-        // RK --> Adapter discovery may suspend. Deliver chapters after the matching viewer is installed,
-        // even when both arrive in the same state or the device disappears during a load.
+        // RK -->
         lifecycleScope.launch {
-            var installed: tachiyomi.domain.manga.model.Manga? = null
-            var delivered: ViewerChapters? = null
-            viewModel.state.map { it.manga to it.viewerChapters }.distinctUntilChanged()
-                .collect { (manga, chapters) ->
-                    if (manga == null) return@collect
-                    if (installed != manga) {
-                        val requested = preferences.highQualityRenderer.get()
-                        if (installed == null) {
-                            useWebGpu = requested && GpuAvailability.ready() && !GpuAvailability.lost.value
-                        }
-                        updateViewer()
-                        installed = manga
-                    }
-                    // A mode change with the same chapters has its own ReloadViewerChapters event.
-                    if (chapters != delivered) chapters?.let(::setChapters)
-                    delivered = chapters
-                }
+            viewModel.bindMangaViewer(
+                selectRenderer = {
+                    useWebGpu = preferences.highQualityRenderer.get() &&
+                        GpuAvailability.ready() && !GpuAvailability.lost.value
+                },
+                install = ::updateViewer,
+                deliver = ::setChapters,
+            )
         }
         GpuAvailability.lost.onEach { if (it) onGpuUnavailable() }.launchIn(lifecycleScope)
         // RK <--
@@ -1482,7 +1474,7 @@ class ReaderActivity : BaseActivity() {
      * Called from the presenter if the initial load couldn't load the pages of the chapter.
      */
     private fun setInitialChapterError(error: Throwable) {
-        logcat(LogPriority.ERROR) { "Initial chapter load failed: ${error.javaClass.simpleName}" }
+        logFailure(error) { "Initial chapter load failed" } // RK
         // RK: reported through the engine's failure dialog, which offers Retry and the chapter's page;
         // its Cancel closes the reader, as this finish did.
     }
@@ -1572,7 +1564,7 @@ class ReaderActivity : BaseActivity() {
                 toast(MR.strings.picture_saved)
             }
             is ReaderViewModel.SaveImageResult.Error -> {
-                logcat(LogPriority.ERROR) { "Page save failed: ${result.error.javaClass.simpleName}" }
+                logFailure(result.error) { "Page save failed" } // RK
             }
         }
     }

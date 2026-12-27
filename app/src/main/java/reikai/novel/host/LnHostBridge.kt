@@ -18,6 +18,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import reikai.novel.source.httpFailure
 import reikai.novel.source.lnStorageScope
+import reikai.util.logFailure
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.system.logcat
 import java.net.URLDecoder
@@ -115,8 +116,7 @@ class LnHostBridge(
                 FetchResponseDto(res.code, res.message, headers, bodyText, finalUrl, null, bodyBase64),
             )
         } catch (e: Throwable) {
-            // Without the query or fragment: a search's terms or a plugin's token would reach shared crash logs.
-            logcat(LogPriority.ERROR, e) { "fetch(${loggableUrl(url)}) failed" }
+            logFailure(e) { "Novel plugin fetch failed" }
             onFailure(e)
             LnPluginHost.JSON.encodeToString(
                 FetchResponseDto.serializer(),
@@ -143,12 +143,15 @@ class LnHostBridge(
     }
 
     fun log(level: String, message: String) {
-        when (level.lowercase()) {
-            "error" -> logcat(LogPriority.ERROR) { message }
-            "warn" -> logcat(LogPriority.WARN) { message }
-            "debug" -> logcat(LogPriority.DEBUG) { message }
-            else -> logcat(LogPriority.INFO) { message }
+        // Plugin code can print an entire request or chapter to the console, including on a failed fetch.
+        if (message.isEmpty()) return
+        val priority = when (level.lowercase()) {
+            "error" -> LogPriority.ERROR
+            "warn" -> LogPriority.WARN
+            "debug" -> LogPriority.DEBUG
+            else -> LogPriority.INFO
         }
+        logcat(priority) { "Novel plugin console message omitted" }
     }
 
     private fun scopedKey(pluginId: String, key: String): String = "${lnStorageScope(pluginId)}$key"

@@ -69,6 +69,7 @@ import reikai.domain.download.parallelSourcesFor // RK
 import reikai.domain.entry.EntryId
 import reikai.domain.manga.MangaPreferences
 import reikai.domain.source.SourceKey
+import reikai.util.logFailure // RK
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
@@ -423,7 +424,7 @@ class Downloader(
             stopIfFinished(owner)
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
-            logcat(LogPriority.ERROR, e)
+            logFailure(e) { "Chapter download failed" } // RK
             notifier.onError(e.message)
             stopIfCurrent(owner)
         } finally {
@@ -633,7 +634,7 @@ class Downloader(
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             // If the page list threw, it will resume here
-            logcat(LogPriority.ERROR, error)
+            logFailure(error) { "Chapter download failed" } // RK
             fail(download, error.message) // RK
         }
     }

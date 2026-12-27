@@ -28,6 +28,7 @@ import reikai.novel.download.NovelChapterSaver
 import reikai.novel.download.NovelChapterSaver.SaveResult
 import reikai.novel.download.NovelDownloadManager
 import reikai.util.changedKeys
+import reikai.util.logFailure
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
@@ -132,6 +133,6 @@ class NovelPageFetcher(
 
     // A source's parser runs on a page it did not request, so a failure is reported, never thrown.
     private suspend fun <T> attempt(block: suspend () -> T): T? = runCatchingCancellable { withIOContext { block() } }
-        .onFailure { logcat(LogPriority.ERROR, it) { "Could not use the page" } }
+        .onFailure { logFailure(it) { "Could not use the page" } }
         .getOrNull()
 }

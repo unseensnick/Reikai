@@ -89,6 +89,7 @@ import reikai.presentation.reader.reshapePixels
 import reikai.presentation.reader.shouldAutoPreload
 import reikai.presentation.reader.showsTransition
 import reikai.presentation.reader.widePageShape
+import reikai.util.logFailure // RK
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
@@ -1485,7 +1486,7 @@ open class WebGpuViewer(
                         }
 
                         is Page.State.Error -> {
-                            logcat(LogPriority.ERROR) { "Page load error: ${state.error.javaClass.simpleName}" } // RK
+                            logFailure(state.error) { "Page load error" } // RK
                             false
                         }
 
@@ -1521,7 +1522,7 @@ open class WebGpuViewer(
                 // Reset or destroy; whoever cancelled has already put the state right.
                 throw e
             } catch (e: Exception) {
-                logcat(LogPriority.ERROR) { "startPageLoad error: ${e.javaClass.simpleName}" } // RK
+                logFailure(e) { "startPageLoad error" } // RK
                 synchronized(lock) { if (pageInCache(page)) page.state = PageState.IDLE }
             } finally {
                 val self = coroutineContext[Job]

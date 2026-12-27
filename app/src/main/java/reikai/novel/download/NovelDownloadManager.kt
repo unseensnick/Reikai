@@ -61,6 +61,7 @@ import reikai.novel.source.EmptyChapterException
 import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
 import reikai.util.inOrderOf
+import reikai.util.logFailure
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
@@ -621,7 +622,7 @@ class NovelDownloadManager(
                     }
                 }.getOrElse {
                     lastError = it
-                    logcat(LogPriority.ERROR, it) {
+                    logFailure(it) {
                         "Novel chapter download attempt ${attempt + 1} failed: chapter=${next.chapterId}"
                     }
                     false

@@ -5,6 +5,7 @@ package reikai.translate.engine
 import logcat.LogPriority
 import reikai.translate.ChapterTranslationService
 import reikai.translate.TranslationSegments
+import reikai.util.logFailure
 import tachiyomi.core.common.util.system.logcat
 
 /** A translation service. Engines receive plain strings only; the kernel owns what a chapter's markup becomes. */
@@ -203,11 +204,5 @@ class TranslationFailure(message: String, val code: TranslationResult.ErrorCode)
 fun Any.logTranslationFailure(e: Throwable, what: () -> String) = if (e is TranslationFailure) {
     logcat(LogPriority.ERROR) { "${what()} (${e.code})" }
 } else {
-    logcat(LogPriority.ERROR) {
-        val kinds = generateSequence(e) { it.cause }.take(CAUSES).joinToString(" from ") { it.javaClass.name }
-        "${what()} ($kinds)" + e.stackTrace.joinToString("") { "\n\tat $it" }
-    }
+    logFailure(e, what)
 }
-
-// A cause can lead back to itself
-private const val CAUSES = 5

@@ -1,16 +1,19 @@
 package reikai.presentation.reader
 
+import eu.kanade.domain.manga.model.readerOrientation
+import eu.kanade.domain.manga.model.readingMode
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -66,6 +69,30 @@ class MangaRequestedPageTest {
         } shouldBe 0
     }
 
+    @Test
+    fun `changing mode during renderer discovery opens the replacement on the same page`() = runTest {
+        onFinishedChapter { model, _ ->
+            val current = model.state.value.viewerChapters!!.currChapter
+            model.onPageSelected(loadedPages(current, 10)[5])
+            val discovery = CompletableDeferred<Unit>()
+            val opened = mutableListOf<MutableList<Int>>()
+            val binding = backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                model.bindMangaViewer(
+                    selectRenderer = { discovery.await() },
+                    install = { opened += mutableListOf<Int>() },
+                    deliver = { opened.last() += it.currChapter.requestedPage },
+                )
+            }
+
+            model.setMangaReadingMode(ReadingMode.WEBTOON)
+            awaitWebtoon(model)
+            val _ = discovery.complete(Unit)
+            testScheduler.runCurrent()
+            binding.cancel()
+            opened.single()
+        } shouldBe listOf(5)
+    }
+
     // A page turn's save is held back for a moment, so the stored page still lags it here. The reload lands
     // before virtual time moves, so the held save is never skipped forward while they wait.
     @Test
@@ -74,7 +101,7 @@ class MangaRequestedPageTest {
             val current = model.state.value.viewerChapters!!.currChapter
             model.onPageSelected(loadedPages(current, 10)[5])
             model.setMangaReadingMode(ReadingMode.WEBTOON)
-            val _ = reloaded(model)
+            awaitWebtoon(model)
             current.requestedPage
         } shouldBe 5
     }
@@ -84,10 +111,20 @@ class MangaRequestedPageTest {
         onFinishedChapter { model, _ ->
             val current = model.state.value.viewerChapters!!.currChapter
             model.onPageSelected(loadedPages(current, 10)[5])
+            val pages = mutableListOf<Int>()
+            val binding = backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                model.bindMangaViewer(
+                    selectRenderer = {},
+                    install = { pages.clear() },
+                    deliver = { pages += it.currChapter.requestedPage },
+                )
+            }
             model.setMangaOrientationType(ReaderOrientation.PORTRAIT)
-            val _ = reloaded(model)
-            current.requestedPage
-        } shouldBe 5
+            settled(model) { it.manga?.readerOrientation == ReaderOrientation.PORTRAIT.flagValue.toLong() }
+            testScheduler.runCurrent()
+            binding.cancel()
+            pages
+        } shouldBe listOf(5)
     }
 
     // In incognito the stored page never moves, so once the held save settles only the page on screen is left.
@@ -101,14 +138,15 @@ class MangaRequestedPageTest {
                 model.onPageSelected(loadedPages(current, 10)[5])
                 currentCoroutineContext()[TestCoroutineScheduler]!!.advanceUntilIdle()
                 model.setMangaReadingMode(ReadingMode.WEBTOON)
-                val _ = reloaded(model)
+                awaitWebtoon(model)
                 current.requestedPage
             }
         } shouldBe 5
     }
 
-    private suspend fun reloaded(model: ReaderViewModel) =
-        withTimeout(10_000) { model.eventFlow.first { it is ReaderViewModel.Event.ReloadViewerChapters } }
+    private suspend fun awaitWebtoon(model: ReaderViewModel) {
+        settled(model) { it.manga?.readingMode == ReadingMode.WEBTOON.flagValue.toLong() }
+    }
 
     /** Chapter 1 read, opened on chapter 2 with Resume reading position off; [probe] gets chapter 1. */
     private suspend fun <T> onFinishedChapter(probe: suspend (ReaderViewModel, ReaderChapter) -> T): T =

@@ -150,6 +150,7 @@ import reikai.translate.engine.logTranslationFailure
 import reikai.translate.isReplaceable
 import reikai.translate.translatedChapter
 import reikai.translate.waitsForTranslate
+import reikai.util.logFailure
 import reikai.util.runCatchingCancellable
 import reikai.util.snapshotOnChange
 import tachiyomi.core.common.i18n.stringResource
@@ -1825,7 +1826,7 @@ class NovelReaderViewModel(
                 ReaderViewModel.SetAsCoverResult.Success
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                logcat(LogPriority.ERROR, e)
+                logFailure(e) { "Novel cover update failed" }
                 ReaderViewModel.SetAsCoverResult.Error
             }
         }.await()
