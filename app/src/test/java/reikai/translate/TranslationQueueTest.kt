@@ -2039,7 +2039,7 @@ class TranslationQueueTest {
     fun `a chapter whose merged copy a reader finished while the queue failed it is not listed as failed`() = runTest {
         specs.copies = mapOf(10L to 30L)
         val queue = queue()
-        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
+        val _ = queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
         specs.pages = {
             queue.finish(ChapterKey(StoredType.MANGA, 30))
             ChapterOutcome.Failed(TranslationResult.ErrorCode.BAD_ANSWER)
@@ -2055,7 +2055,7 @@ class TranslationQueueTest {
         specs.copies = mapOf(10L to 30L)
         specs.heldFor = setOf(10L)
         val queue = queue()
-        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
+        val _ = queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
 
         queue.finish(ChapterKey(StoredType.NOVELS, 30))
 
@@ -2070,7 +2070,7 @@ class TranslationQueueTest {
         specs.heldFor = setOf(10L)
         val queue = queue()
         endWhole(ChapterKey(StoredType.NOVELS, finished))
-        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
+        val _ = queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
 
         queue.finished(ChapterKey(StoredType.NOVELS, finished))
 
@@ -2084,7 +2084,7 @@ class TranslationQueueTest {
         engine.fail = true
         val queue = queue()
         endWhole(ChapterKey(StoredType.NOVELS, finished))
-        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        val _ = queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
         queue.run()
 
         queue.finished(ChapterKey(StoredType.NOVELS, finished))
