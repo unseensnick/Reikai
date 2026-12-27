@@ -634,6 +634,9 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Changing a tracker's status, score or dates no longer sends an older reading progress back to the tracker.**
+- **CMK tracking keeps fractional scores when you sync progress (from Mihon).** Upstream: mihonapp/mihon#4404.
+- **Large Kitsu syncs now pace requests to avoid rate limits (from Mihon).** Upstream: mihonapp/mihon#4405.
+- **Self-hosted tracking recognizes additional server slots and uses your current Komga address and sign-in (from Mihon).** Upstream: mihonapp/mihon#4314 and mihonapp/mihon#4419.
 - **A change to a manga or novel's tracker is no longer undone by a refresh or a chapter update running at the same time.** Removing a tracker then holds too.
 - **Tracking a manga or novel you have already finished now leaves it completed on the tracker.** The start date sent right after it used to set it back to reading.
 - **Removing a series from the tracker's own list as well now holds when a refresh is under way.**

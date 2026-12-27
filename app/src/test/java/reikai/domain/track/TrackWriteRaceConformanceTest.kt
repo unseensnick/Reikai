@@ -1221,7 +1221,7 @@ class TrackWriteRaceConformanceTest {
     class ServerTracker(service: Service, dependencies: TrackerDependencies) :
         SlowTracker(service, dependencies),
         EnhancedTracker {
-        override fun getAcceptedSources() = emptyList<String>()
+        override fun getAcceptedSources() = emptyList<Long>()
         override fun loginNoop() = Unit
         override suspend fun match(manga: Manga) = null
         override fun isTrackFrom(track: Track, manga: Manga, source: Source?) = true

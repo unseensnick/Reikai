@@ -66,7 +66,7 @@ fun trackerTestManager(dependencies: TrackerDependencies = trackerTestDependenci
         kitsu = Kitsu(dependencies, json, lazy { mockk(relaxed = true) }),
         shikimori = Shikimori(dependencies, json),
         bangumi = Bangumi(dependencies, json),
-        komga = Komga(dependencies, json),
+        komga = Komga(dependencies, json, lazy { mockk(relaxed = true) }, lazy { mockk(relaxed = true) }),
         mangaUpdates = MangaUpdates(dependencies, json),
         kavita = Kavita(dependencies, json, lazy { mockk(relaxed = true) }),
         suwayomi = Suwayomi(dependencies, lazy { mockk(relaxed = true) }),

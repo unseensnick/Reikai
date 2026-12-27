@@ -2,6 +2,7 @@ package reikai.domain.novel.track
 
 import android.content.Context
 import dev.zacsweers.metro.Inject
+import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import kotlinx.coroutines.async
@@ -41,7 +42,7 @@ class TrackNovelChapter(
         read: List<NovelChapter>,
         setupJobOnFailure: Boolean = true,
     ): ChapterPushOutcome = queueThenPush(
-        { trackerManager.signedIn(getNovelTracks.awaitGroup(novelId), NovelTrack::trackerId) },
+        { trackerManager.signedInNovels(getNovelTracks.awaitGroup(novelId)) },
         { it.toDbTrack() },
         chapterNumber,
         delayedTrackingStore,
@@ -52,7 +53,7 @@ class TrackNovelChapter(
 
     /** The delayed-tracking drain's push, of the queued row alone, as `TrackChapter.retry` does. */
     suspend fun retry(track: NovelTrack): ChapterPushOutcome =
-        push(trackerManager.signedIn(listOf(track), NovelTrack::trackerId)) {}
+        push(trackerManager.signedInNovels(listOf(track))) {}
 
     private suspend fun push(tracks: List<Pair<NovelTrack, Tracker>>, onFailure: () -> Unit): ChapterPushOutcome {
         return coroutineScope {
@@ -78,3 +79,7 @@ class TrackNovelChapter(
         }
     }
 }
+
+// A restored novel id can coincide with a manga id. Source-bound trackers look up that manga's credentials.
+internal fun TrackerManager.signedInNovels(tracks: List<NovelTrack>): List<Pair<NovelTrack, Tracker>> =
+    signedIn(tracks, NovelTrack::trackerId).filterNot { (_, tracker) -> tracker is EnhancedTracker }

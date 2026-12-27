@@ -2,6 +2,7 @@ package reikai.domain.novel.track
 
 import android.content.Context
 import dev.zacsweers.metro.Inject
+import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.Tracker
 import reikai.domain.novel.interactor.GetNovelTracks
 import reikai.domain.novel.interactor.UpsertNovelTrack
@@ -60,7 +61,8 @@ class NovelTrackUpdater(
         track: DbTrack,
         replacesWaiting: Boolean = false,
         edit: (DbTrack) -> Unit,
-    ) =
+    ) {
+        require(tracker !is EnhancedTracker)
         tracker.pushTrackEdit(
             context,
             track,
@@ -72,4 +74,5 @@ class NovelTrackUpdater(
             replacesWaiting = replacesWaiting,
             edit = edit,
         )
+    }
 }

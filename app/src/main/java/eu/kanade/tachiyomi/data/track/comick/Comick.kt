@@ -55,7 +55,7 @@ class Comick(
 
     override fun getScoreList(): List<String> = IntRange(0, 10).map(Int::toString).toList()
 
-    override fun displayScore(track: DomainTrack): String = track.score.toInt().toString()
+    override fun displayScore(track: DomainTrack): String = track.score.toString().removeSuffix(".0") // RK
 
     override suspend fun update(
         track: Track,

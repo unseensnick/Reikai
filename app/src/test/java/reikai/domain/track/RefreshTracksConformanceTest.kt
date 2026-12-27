@@ -2,6 +2,7 @@ package reikai.domain.track
 
 import eu.kanade.domain.track.interactor.RefreshTracks
 import eu.kanade.tachiyomi.data.track.BaseTracker
+import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.network.HttpException
@@ -11,6 +12,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.novel.interactor.RefreshNovelTracks
@@ -120,6 +122,20 @@ class RefreshTracksConformanceTest {
         val h = Harness(listOf(FIRST, SECOND), listOf(tracker(SECOND)))
 
         type.refresh(h)() shouldBe emptyList()
+    }
+
+    @Test
+    fun `a restored novel cannot refresh a manga with the same id through its server`() = runTest {
+        val server = mockk<BaseTracker>(moreInterfaces = arrayOf(EnhancedTracker::class)) {
+            every { id } returns FIRST
+            every { isLoggedIn } returns true
+        }
+        val h = Harness(listOf(FIRST, SECOND), listOf(server, tracker(SECOND)))
+
+        Type.NOVEL.refresh(h)() shouldBe emptyList()
+
+        h.stored shouldBe listOf(REMOTE_PROGRESS)
+        coVerify(exactly = 0) { val _ = server.refresh(any()) }
     }
 
     private companion object {
