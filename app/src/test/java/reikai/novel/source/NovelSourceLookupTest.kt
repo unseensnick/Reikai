@@ -61,6 +61,33 @@ class NovelSourceLookupTest {
         manager.hasInstalled(id) shouldBe installed
     }
 
+    // It was loaded from another address than the one that fails, so it is gone rather than perhaps that one
+    @Test
+    fun `a removed plugin is not taken for another that failed with no record of its id`() = runTest {
+        coEvery { harness.host.inspectPlugin(any(), any(), any(), any(), any()) } returns
+            LnPluginHarness.info("removed")
+        manager.ensureLoaded()
+        harness.installer.uninstall("removed")
+        failEveryLoad()
+        harness.prefs.installedPluginUrls().set(setOf("https://repo.test/other.js"))
+        manager.ensureLoaded()
+
+        manager.hasInstalled("removed") to manager.hasInstalled("never seen") shouldBe (false to true)
+    }
+
+    // Its record of the id lost, the plugin that failed is still the one loaded from that address
+    @Test
+    fun `a plugin that fails after it loaded is still installed without a record of its id`() = runTest {
+        coEvery { harness.host.inspectPlugin(any(), any(), any(), any(), any()) } returns LnPluginHarness.info("broken")
+        manager.ensureLoaded()
+        manager.unregister("broken")
+        harness.prefs.installedPluginMetadata().set(emptyMap())
+        failEveryLoad()
+        harness.installer.loadInstalled()
+
+        manager.hasInstalled("broken") shouldBe true
+    }
+
     @Test
     fun `a screen opening a minute later retries a plugin whose first load failed`() = runTest {
         failEveryLoad()

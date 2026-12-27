@@ -147,12 +147,14 @@ class NovelSourceManager(
     /**
      * Whether [id] is installed, loaded or not, where [get] answers only for one that loaded: a plugin whose load
      * failed comes back at its next try, and an app may be waiting to be trusted, so neither is gone. An app that is
-     * not loaded names no sources, so with one on the device no app's source is taken to be gone.
+     * not loaded names no sources, so what the source was last loaded from ([LnSourceIdentity.origin]) says whether it
+     * is that app's; with no such record it may be any's.
      */
-    suspend fun hasInstalled(id: String): Boolean = when {
-        get(id) != null -> true
-        isNovelAppSourceId(id) -> extensionManager.getNotLoadedNovelExtensions().isNotEmpty()
-        else -> installer().hasInstalled(id)
+    suspend fun hasInstalled(id: String): Boolean {
+        if (get(id) != null) return true
+        val origin = prefs.seenNovelSources().get()[id]?.origin
+        if (!isNovelAppSourceId(id)) return installer().hasInstalled(id, origin)
+        return extensionManager.getNotLoadedNovelExtensions().any { origin == null || it.pkgName == origin }
     }
 
     /**
@@ -218,9 +220,11 @@ class NovelSourceManager(
     /** The loaded apps' catalogues replace the ones registered before, keeping any that did not change. */
     private suspend fun registerApps(extensions: List<Extension.Loaded>) {
         val registered = sourcesFlow.value.values.filterIsInstance<AppNovelSource>().associateBy { it.id }
+        val apps = mutableMapOf<String, String>()
         val adapters = extensions.flatMap { extension ->
             extension.sources.mapNotNull { source ->
                 val id = extension.kind.novelSourceId(source.id) ?: return@mapNotNull null
+                apps[id] = extension.pkgName
                 val catalogue = (source as? IReaderSourceHolder)?.source ?: source
                 registered[id]?.takeIf { it.appSource === catalogue }
                     // One catalogue failing to build must not keep the app's others out.
@@ -233,7 +237,11 @@ class NovelSourceManager(
             current.filterValues { it !is AppNovelSource } + adapters.associateBy { it.id }
         }
         // The icon is left out: its address names the app, and dies with it.
-        rememberSeen(adapters.associate { it.id to LnSourceIdentity(name = it.name, lang = it.lang, site = it.site) })
+        rememberSeen(
+            adapters.associate {
+                it.id to LnSourceIdentity(name = it.name, lang = it.lang, site = it.site, origin = apps[it.id])
+            },
+        )
     }
 
     // Each app kind's catalogue in its own adapter; anything else in an app's list is not a novel catalogue.

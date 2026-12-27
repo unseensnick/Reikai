@@ -57,23 +57,30 @@ class NovelSourceManagerTest {
         manager.sources.first { it.isNotEmpty() }.map { it.id } shouldBe listOf("tachiyomi:7")
     }
 
-    // An app waiting to be trusted names no sources, so any app's source may be its own
-    @ParameterizedTest(name = "{0}, an app not loaded {1}: installed {2}")
+    // An app waiting to be trusted names no sources, so the record of the app a source came from answers for it: taken
+    // for installed while any other app waits, a removed source's chapters would fail where the reader opens a copy.
+    // One with no such record may be the waiting app's own
+    @ParameterizedTest(name = "{0} loaded from {1}, {2} not loaded: installed {3}")
     @CsvSource(
-        "tachiyomi:7, false, true",
-        "tachiyomi:8, false, false",
-        "tachiyomi:8, true, true",
-        "ireader:8, true, true",
-        "plugin, true, false",
+        "tachiyomi:7, , , true",
+        "tachiyomi:8, , , false",
+        "tachiyomi:8, , app.waiting, true",
+        "tachiyomi:8, app.removed, app.waiting, false",
+        "tachiyomi:8, app.waiting, app.waiting, true",
+        "ireader:8, app.removed, app.waiting, false",
+        "ireader:8, app.waiting, app.waiting, true",
+        "plugin, , app.waiting, false",
     )
-    fun `an app's source is taken to be gone only with no app left unloaded`(
+    fun `a source is installed while the app it came from is`(
         id: String,
-        waiting: Boolean,
+        origin: String?,
+        waiting: String?,
         installed: Boolean,
     ) = runTest {
+        origin?.let { every { seen.get() } returns mapOf(id to LnSourceIdentity(name = "Seen", origin = it)) }
         loaded.value = listOf(novelApp(novelCatalogue(7L)))
         manager.sources.first { it.isNotEmpty() }
-        if (waiting) notLoaded = listOf(mockk())
+        waiting?.let { app -> notLoaded = listOf(mockk { every { pkgName } returns app }) }
 
         manager.hasInstalled(id) shouldBe installed
     }
@@ -125,6 +132,7 @@ class NovelSourceManagerTest {
         val written = slot<Map<String, LnSourceIdentity>>()
         verify(timeout = 5_000) { seen.set(capture(written)) }
         written.captured["tachiyomi:7"]?.name shouldBe "App 7"
+        written.captured["tachiyomi:7"]?.origin shouldBe novelApp().pkgName
     }
 
     @Test
