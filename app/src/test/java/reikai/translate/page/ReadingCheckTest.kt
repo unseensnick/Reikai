@@ -425,16 +425,21 @@ class ReadingCheckTest {
             listOf(null, "東京駅=Tokyo Station")
     }
 
-    // A refusal or an empty reply reads no original, so the check keeps the first reading, and Retry asks the re-read again
-    @Test
-    fun `a transcription re-read that reads no original is asked again on Retry`() = runTest {
+    // Either reads no original, so the check keeps the first reading. A refusal is kept, or each Retry would pay for it
+    // again; an empty reply can be a passing fault, so Retry asks once more
+    @ParameterizedTest(name = "answered {0}: Retry reads {1}")
+    @CsvSource("I cannot read this, ", "'', 東京駅")
+    fun `a transcription re-read that reads no original is asked again on Retry only where it was empty`(
+        first: String,
+        retried: String?,
+    ) = runTest {
         val rows = mutableMapOf<String, String>()
-        val engine = Turns("I cannot read this", "", "東京駅")
+        val engine = Turns(first, "東京駅")
 
-        val read = listOf(1, 2, 3).map {
+        val read = listOf(1, 2).map {
             gated(engine, rows).let { ReadingCheck.transcribe(SecondReadings(it), Page, Box(40, 40, 120, 80)) }
         }
 
-        read shouldBe listOf(null, null, "東京駅")
+        read shouldBe listOf(null, retried)
     }
 }

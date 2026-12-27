@@ -31,9 +31,10 @@ internal class LedPageReader(
         // A drawing or English the detector took for text reads as nothing, or as no original script
         val texts = blocks.mapNotNull { block ->
             // The prompt answers nothing where the box holds no such text, so a reply that is neither (a refusal, English
-            // or a drawing read out) is asked once more, to a free engine, then kept, or Retry would pay for it again,
-            // and the block is a spot the reader's menu names, as a refusal can be of a real line. A block the engine
-            // declined, or gave no reply for at all (cut off at the cap), is left unanswered, so Retry asks it
+            // or a drawing read out) is asked once more, to a free engine, then kept, or Retry would pay for it again. One
+            // in words is a spot the reader's menu names, as a refusal can be of a real line; marks or digits alone are
+            // read right, with nothing to translate. A block the engine declined, or gave no reply for at all (cut off at
+            // the cap), is left unanswered, so Retry asks it
             val jpeg = crop(image, block.box).jpeg
             var replied: String? = null
             val read = { reply: String ->
@@ -52,8 +53,9 @@ internal class LedPageReader(
                 unread += PageRegion(block.box.onPage(w, h), "", "", letterBox = null, unread = true)
                 return@mapNotNull null
             }
-            if (!isInSpec(text)) {
-                spots += PageRegion(block.box.onPage(w, h), "", "", letterBox = null, foundEmpty = true)
+            if (!isInSpec(text) && text.any(Char::isLetter)) {
+                val kind = RegionKind.at(block.box, found.bubbles)
+                spots += PageRegion(block.box.onPage(w, h), "", "", letterBox = null, kind = kind, foundEmpty = true)
             }
             if (MissedText.isLettering(text)) block to MissedText.oneLine(text) else null
         }

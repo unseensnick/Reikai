@@ -135,9 +135,27 @@ class LedPageReaderTest {
         engine.asked shouldBe 2
     }
 
+    // Marks and digits alone are read right, with nothing to translate, and would bury the refusals the count is for
     @Test
-    fun `a block read as no text is no spot`() = runTest {
-        read(Turns("")) shouldBe emptyList()
+    fun `a block read as no text, or as marks alone, is no spot`() = runTest {
+        // A box of its own size each, or the first reply would be kept and answer them all
+        val regions = listOf("", "！？", "……", "!! 12", "♡").mapIndexed { i, reply ->
+            val block = Detection(found.core, listOf(Box(60, 60, 100 + 10 * i, 80)), emptyList())
+            reader(Turns(reply, reply), checks = false).read(page, block).read.regions
+        }
+
+        regions shouldBe List(5) { emptyList() }
+    }
+
+    @Test
+    fun `a spot is of the kind its place on the page gives it`() = runTest {
+        val inBubble = Detection(found.core, found.lines, listOf(Box(50, 50, 150, 90)))
+
+        val kinds = listOf(found, inBubble).map {
+            reader(Turns("BANG!", "BANG!"), checks = false).read(page, it).read.regions.single().kind
+        }
+
+        kinds shouldBe listOf(RegionKind.SFX, RegionKind.SPEECH)
     }
 
     // Beside a block left unanswered, whose page Retry reads again: not kept, each Retry would pay for the reply again
