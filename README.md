@@ -137,6 +137,7 @@ Reikai is a personal fork and stands on the work of the projects it builds on an
 - [LNReader](https://github.com/LNReader/lnreader): the light-novel plugin format, which Reikai runs on its own host.
 - [Tsundoku](https://github.com/tsundoku-otaku/tsundoku): the novel reader's native text renderer and chapter content pipeline, its novel extension apps and their source-side tracking, novel chapter-date parsing, plugin text sanitizing, and browse paging behaviour.
 - [IReader](https://github.com/IReaderorg/IReader): its novel extensions, through its source API, and their page fetch from the browser.
+- [TachiyomiSY](https://github.com/jobobby04/TachiyomiSY) for manga page previews and account favorites backup checks.
 - [Tachiyomi](https://github.com/tachiyomiorg) and its wider community, where the lineage began.
 
 Thanks to everyone who contributed to those projects.

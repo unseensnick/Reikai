@@ -504,6 +504,9 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **An enhanced manga source's all-languages and 17 other language versions now show their own titles and descriptions, and the all-languages one is no longer treated as an adult gallery.**
+- **More manga covers and page previews load when the site changes its image server (from TachiyomiSY).**
+- **A broken extension can no longer close the app when you open page previews (from Komikku).**
+- **Backing up favorites to a site now stops if your login has expired (from TachiyomiSY).**
 - **When an enhanced source's gallery tags fail to load, its refresh still updates the details and chapters instead of failing.**
 - **Novel plugin sources whose sites block in-app browsers now load instead of failing with HTTP 403.** FlareSolverr could not help with these.
 - **Novel plugins can now report a redirect to an app store as unavailable content instead of asking for a captcha (from LNReader).**

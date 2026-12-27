@@ -589,6 +589,11 @@ class EHentai(
                 exGet(favoriteUrl, next = page, cacheControl = CacheControl.FORCE_NETWORK),
             ).awaitSuccess().asJsoup()
 
+            // An expired login can return HTTP 200 with a blank body. Even an empty account has slots.
+            if (doc.selectFirst(".fp") == null) {
+                throw IOException("Missing favorites slots. Check the account login.")
+            }
+
             val parsed = extendedGenericMangaParse(doc)
             result += parsed.first
 
