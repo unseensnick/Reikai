@@ -99,13 +99,13 @@ class MangaQueueSubjectTest {
     private val translated get() = TranslatedChapter(EntryId.Manga(1), 7, "2", "/m", "C", "/c")
 
     // Named for the network, a Retry would pay for the runaway answer again unsaid; free, the queue tries again itself
-    @ParameterizedTest(name = "charging {0}: {1}")
+    @ParameterizedTest(name = "cut off paid {0}: {1}")
     @CsvSource("true, CUT_OFF", "false, NETWORK_ERROR")
-    fun `a queued chapter whose paid page was cut off fails for that`(charges: Boolean, why: ErrorCode) = runTest {
+    fun `a queued chapter whose paid page was cut off fails for that`(paid: Boolean, why: ErrorCode) = runTest {
         val subject = subject(
-            Payees("engine").takeIf { charges },
+            Payees("engine"),
             PartResult.Failed(ErrorCode.NETWORK_ERROR),
-            PartResult.Failed(ErrorCode.CUT_OFF),
+            PartResult.Failed(ErrorCode.CUT_OFF, paidCutOff = paid),
         )
 
         val plan = subject.plan(QueueEntry(1, 1, 7, 1, StoredType.MANGA)) as QueuePlan.Run

@@ -448,10 +448,7 @@ internal class PagePipeline(
             height: Int,
         ): Boolean {
             if (region.unread || region.foundEmpty) return true
-            val kind = region.kind ?: region.box.inPixels(width, height).let { box ->
-                val inBubble = bubbles.any { it.holds((box.left + box.right) / 2, (box.top + box.bottom) / 2) }
-                if (inBubble) RegionKind.SPEECH else RegionKind.SFX
-            }
+            val kind = region.kind ?: RegionKind.at(region.box.inPixels(width, height), bubbles)
             return kind !in kinds
         }
 

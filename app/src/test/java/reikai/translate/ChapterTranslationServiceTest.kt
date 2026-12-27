@@ -345,6 +345,7 @@ class ChapterTranslationServiceTest {
             downloads = mockk { every { downloadedChapterIds(any<Novel>(), any()) } returns emptySet() },
             groupChapters = mockk { coEvery { groupChapters(1) } returns NovelGroupChapters(emptyList()) },
             preferences = preferences,
+            sources = mockk(relaxed = true),
             mergeManager = mockk(),
         )
         TranslationQueue(
@@ -361,6 +362,7 @@ class ChapterTranslationServiceTest {
             isOn = { true },
             settingsVersion = { 0L },
             parallel = { 1 },
+            wholeRun = { null },
             storage.taps,
             storage::forgetSpent,
         ) {}.run()

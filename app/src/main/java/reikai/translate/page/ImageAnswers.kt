@@ -1,6 +1,8 @@
 package reikai.translate.page
 
 import eu.kanade.tachiyomi.util.lang.Hash
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import reikai.translate.PaidRequests
 import reikai.translate.TranslatedChapter
 import reikai.translate.TranslationRun
@@ -70,7 +72,11 @@ internal class ImageAnswers(
         // was
         if (key in asked && !mayAskAgain()) {
             val last = asked.getValue(key)
-            return read(last.reply ?: throw last.failure ?: unread())
+            val reply = last.reply ?: throw last.failure ?: unread()
+            // Kept now that its asker takes it, where its first reading did not
+            return read(reply)?.also {
+                if (answeredUnder()) withContext(NonCancellable) { val _ = put(key, reply) }
+            }
         }
         asked[key] = Came()
         val answer = try {

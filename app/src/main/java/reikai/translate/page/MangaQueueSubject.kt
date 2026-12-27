@@ -96,13 +96,14 @@ class MangaQueueSubject(
             )
             ?.key
 
-    override suspend fun translatedAs(picked: List<PickedChapter>): List<PickedChapter> {
+    override suspend fun translatedAs(picked: List<PickedChapter>, fetches: Boolean): List<PickedChapter> {
         val copies = mangas.getMangaByIds(picked.map { it.seriesId }.distinct()).flatMap { owner ->
             val group = mergedChapters.load(owner)
             val ids = picked.filter { it.seriesId == owner.id }.mapTo(HashSet()) { it.id }
             val rows = group.pooledChapters.filter { it.id in ids }
             val flags = group.onDevice(rows, owner)
-            rows.mapNotNull { row -> flags.copyOnDisk(row)?.let { row.id to it.toPicked() } }
+            val fetched = if (fetches) mergedChapters.fetchedCopies(group, rows) else emptyMap()
+            rows.mapNotNull { row -> (flags.copyOnDisk(row) ?: fetched[row.id])?.let { row.id to it.toPicked() } }
         }.toMap()
         // Queued in the row's place in the reading order, which the copy's own list numbers differently
         return picked.map { row -> copies[row.id]?.copy(sourceOrder = row.sourceOrder) ?: row }
@@ -149,7 +150,7 @@ class MangaQueueSubject(
         val ran = deviceRuns.run(plan, chapter, manga, caller) ?: return ChapterOutcome.Gone
         if (ran.pages == 0) return ChapterOutcome.Failed(ErrorCode.NO_PAGES)
         // A page the engine left unanswered is not kept, so the chapter is not whole
-        return chapterOutcome(ran.results, ran.pages, caller.wanted(), charges = plan.payees != null)
+        return chapterOutcome(ran.results, ran.pages, caller.wanted())
     }
 }
 

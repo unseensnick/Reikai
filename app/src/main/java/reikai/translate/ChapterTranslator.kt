@@ -440,6 +440,8 @@ sealed interface ChapterTranslationResult {
         /** A fault of its other engine that [error] is named over, which it may carry on from with no tap. */
         val beside: TranslationResult.ErrorCode? = null,
         override val engine: String? = null,
+        /** [PartResult.paidCutOff]. */
+        val paidCutOff: Boolean = false,
     ) : ChapterTranslationResult {
         override val shown: Map<String, String> get() = previous + translations
     }
@@ -524,14 +526,14 @@ class ChapterTranslator(
         spec: ChapterJobSpec,
         caller: TranslationCaller,
     ): ChapterTranslationResult {
-        val result = translateOne(spec, caller, spec.backup)
+        val result = translateOne(spec, caller, spec.backup).by(spec.engine)
         val backup = spec.backup ?: return result
         if (result !is ChapterTranslationResult.Original || result.reason !in FALLS_BACK) return result
         // Refused for want of a tap, it waits for one rather than finishing on the backup
         if (result.reason == ChapterTranslationResult.Reason.NOT_ASKED && caller.canTranslate) return result
         // The backup would meet the same unreadable folder
         if (result.error == TranslationResult.ErrorCode.STORAGE_FAILED) return result
-        val filled = translateOne(backup, caller, spec.copy(backup = null))
+        val filled = translateOne(backup, caller, spec.copy(backup = null)).by(backup.engine)
         // Stopped (its translation deleted or renewed) or replanned, nothing is read back, or the read would file it again
         if (filled is ChapterTranslationResult.Original && filled.reason in ENDED) {
             return filled.copy(translations = result.translations + filled.translations)
@@ -541,20 +543,28 @@ class ChapterTranslator(
         if (both is ChapterTranslationResult.Translated) return both
         val short = filled as? ChapterTranslationResult.Original ?: result
         // Retry would pay the main engine for the same runaway answer, which the backup's own fault must not hide
-        val paidCutOff = result.error.takeIf {
-            it == TranslationResult.ErrorCode.CUT_OFF && spec.engine.chargesPerUse &&
-                short.error !in TranslationRun.FATAL
+        val named = when {
+            result.paidCutOff && short.error !in TranslationRun.FATAL -> result
+            short.error != null -> short
+            else -> result
         }
-        val error = paidCutOff ?: short.error ?: result.error
         return ChapterTranslationResult.Original(
             short.reason,
             both.translations,
-            error,
+            named.error,
             previous = (both as? ChapterTranslationResult.Original)?.previous.orEmpty(),
             beside = listOfNotNull(result.error, short.error).firstOrNull { !it.isReply },
             engine = both.engine,
+            paidCutOff = named.paidCutOff,
         )
     }
+
+    private fun ChapterTranslationResult.by(engine: TranslationEngine) =
+        if (this is ChapterTranslationResult.Original && error == TranslationResult.ErrorCode.CUT_OFF) {
+            copy(paidCutOff = engine.chargesPerUse)
+        } else {
+            this
+        }
 
     /** What is kept of [spec]'s units, its backup's answers included, given the [names] files as read before. */
     internal suspend fun kept(spec: ChapterJobSpec, names: KeptNames): Map<String, String> =
