@@ -187,7 +187,8 @@ internal class ReadingCheck(
 
         /** The engine's second transcription of [box], or null when it reads no original text there ([orNull]). */
         suspend fun transcribe(engine: SecondReadings, image: PageImage, box: Box): String? = orNull {
-            engine.opinion(closeCrop(image, box).jpeg, TRANSCRIBE) { reply ->
+            // The phone's own reading of the block stands
+            engine.opinion(closeCrop(image, box).jpeg, TRANSCRIBE, stands = true) { reply ->
                 MissedText.oneLine(reply).takeIf(MissedText::hasOriginal)
             }
         }
@@ -195,6 +196,7 @@ internal class ReadingCheck(
         /**
          * The engine's second transcription of [box] with its translation into [target] (by its code, [to]), only where
          * it answers the region or reads no text there: null for any other reply, the first reading left to stand.
+         * Without one that [stands] only an answer is one, as finding no text gives the region nothing.
          */
         suspend fun retranslate(
             engine: SecondReadings,
@@ -204,11 +206,12 @@ internal class ReadingCheck(
             to: String,
             terms: List<Pair<String, String>>,
             instructions: String = "",
+            stands: Boolean = true,
         ): SecondLook? = orNull {
             val prompt = retranslate(target, terms, instructions)
-            engine.opinion(closeCrop(image, box).jpeg, prompt) { reply ->
+            engine.opinion(closeCrop(image, box).jpeg, prompt, stands) { reply ->
                 RegionReply.of(reply, to, "original", MissedText::oneLine)
-                    ?.takeIf { it.accepted != null || it.verdict == RegionAnswer.NO_TEXT }
+                    ?.takeIf { it.accepted != null || (stands && it.verdict == RegionAnswer.NO_TEXT) }
                     ?.let { SecondLook(it.accepted, isEmpty = it.isBlank) }
             }
         }

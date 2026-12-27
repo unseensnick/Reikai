@@ -32,15 +32,17 @@ internal class SecondReadings(private val engine: ImageQuestions) : ImageQuestio
     }
 
     /**
-     * [readAboutImage] for a question that only refines what the page is read as, which stands whatever the reply: any
-     * reply is kept, or each Retry would pay for it again, but one with nothing in it, which can be a passing fault.
+     * [readAboutImage] for a question that only refines what the page is read as. Where that [stands] whatever the
+     * reply, as English the region already has does, any reply is kept, or each Retry would pay for it again, but one
+     * with nothing in it, which can be a passing fault. Else only one [read] makes something of: a useless one kept
+     * would be replayed on every Retry while the region, still without English, holds the page back.
      */
-    suspend fun <T : Any> refined(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? =
-        readAboutImage(jpeg, prompt, ::anyReply)?.let(read)
+    suspend fun <T : Any> refined(jpeg: ByteArray, prompt: String, stands: Boolean, read: (String) -> T?): T? =
+        if (stands) readAboutImage(jpeg, prompt, ::anyReply)?.let(read) else readAboutImage(jpeg, prompt, read)
 
-    /** [readAboutImage] for a second opinion (Check readings), which only the network leaves the page short of; kept as [refined]'s. */
-    suspend fun <T : Any> opinion(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? =
-        asked(jpeg, prompt, ::anyReply)?.let(read)
+    /** [refined] for a second opinion (Check readings), which only the network leaves the page short of. */
+    suspend fun <T : Any> opinion(jpeg: ByteArray, prompt: String, stands: Boolean, read: (String) -> T?): T? =
+        if (stands) asked(jpeg, prompt, ::anyReply)?.let(read) else asked(jpeg, prompt, read)
 
     private fun anyReply(reply: String) = reply.takeIf(String::isNotBlank)
 

@@ -582,7 +582,7 @@ class PageReader(
         val box = region.box.inPixels(w, h)
         val (cx0, cy0, cx1, cy1) = box.grown(reach, within = page.bounds)
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE, outlines = listOf(box))
-        val (inCrop, answer) = second.refined(crop.jpeg, prompt(crop)) { reply ->
+        val (inCrop, answer) = second.refined(crop.jpeg, prompt(crop), stands = !unanswered(region)) { reply ->
             AiContract.answerObjectOrNull(reply)?.let { answer -> answer.boxIn(crop)?.let { it to answer } }
         } ?: return emptyList()
         val cw = cx1 - cx0
@@ -634,7 +634,9 @@ class PageReader(
                 if (!found.holdsMost(box) || crosses) return@firstNotNullOfOrNull null
                 // The wider crop's reading, since the first holds only the part the detector boxed
                 val listed = names.ofBox(answer.text("text"))
-                val accepted = ReadingCheck.retranslate(second, page, found, target, to, listed, instructions)?.answer
+                val stands = !unanswered(region)
+                val close = ReadingCheck.retranslate(second, page, found, target, to, listed, instructions, stands)
+                val accepted = close?.answer
                     ?: AcceptedAnswer.of(answer.text("text").trim(), answer.text("translation").trim(), to)
                     ?: return@firstNotNullOfOrNull null
                 val whole = region.answeredBy(accepted).copy(box = found.onPage(w, h), whole = true)
@@ -1049,7 +1051,8 @@ class PageReader(
             val crop = page.part(at.left, at.top, at.right, at.bottom, CROP_SIDE, outlines = boxes)
             // The one judge for English lettering: a reply giving either box English in another script is refused whole,
             // so it is not lettered
-            val (red, answer) = second.refined(crop.jpeg, SIDE_NOTE_PROMPT) { reply ->
+            val stands = read[near].lettering.isNotBlank() && !unanswered(read[near])
+            val (red, answer) = second.refined(crop.jpeg, SIDE_NOTE_PROMPT, stands) { reply ->
                 AiContract.answerObjectOrNull(reply)?.let { answer ->
                     (answer["red"] as? JsonObject)?.takeIf {
                         listOf(it, answer["blue"] as? JsonObject).none { box ->
@@ -1201,8 +1204,9 @@ class PageReader(
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE)
         // an unreadable answer costs only the lettering's own box, since the first read's box still serves
         val inCrop =
-            second.refined(crop.jpeg, closeUpPrompt(crop)) { AiContract.answerObjectOrNull(it)?.boxIn(crop) }
-                ?: return region
+            second.refined(crop.jpeg, closeUpPrompt(crop), stands = true) {
+                AiContract.answerObjectOrNull(it)?.boxIn(crop)
+            } ?: return region
         val cw = (cx1 - cx0).toFloat()
         val ch = (cy1 - cy0).toFloat()
         return region.copy(
