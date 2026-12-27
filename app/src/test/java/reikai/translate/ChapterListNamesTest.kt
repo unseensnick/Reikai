@@ -663,7 +663,7 @@ class ChapterListNamesTest {
         cacheGone: Boolean,
     ) = runTest {
         wall = 9
-        App(this).fromList(chapterOf(type))
+        val _ = App(this).fromList(chapterOf(type))
         if (cacheGone) rows.clear()
         wall = 5
         App(this).storage.renew(listOf(chapterOf(type)), "en") {}
