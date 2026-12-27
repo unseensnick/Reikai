@@ -26,7 +26,6 @@ import reikai.translate.page.letter.DrawnStyle
 import reikai.translate.page.letter.LetterPainter
 import reikai.translate.page.letter.Lettering
 import reikai.translate.page.letter.NoteLayout
-import reikai.translate.page.letter.WordedLetters
 import reikai.translate.page.model.PageModel
 import java.io.File
 
@@ -56,21 +55,18 @@ internal class PagePipeline(
 ) {
 
     /**
-     * One page to draw: its pixels, read again here, its regions with their English as answered, each lettered as it is
-     * [spelled], and where its lettering is; a cramped line of it is asked shorter only where it [shortens],
-     * and of what is kept alone where [keptOnly].
+     * One page to draw: its pixels, read again here, its regions with their English, and where its lettering is; a
+     * cramped line of it is asked shorter only where it [shortens].
      */
     class Drawing(
         val raster: suspend () -> Raster,
         val regions: List<PageRegion>,
         val core: BooleanArray,
         val shortens: Boolean = true,
-        val keptOnly: Boolean = false,
-        val spelled: (PageRegion) -> PageRegion = { it },
     )
 
     /** A page drawn, with each of its lines asked shorter, as it was answered, and what came for it, null for nothing. */
-    class Lettered(val bitmap: Bitmap, val cramped: Map<String, String?> = emptyMap())
+    class Lettered(val bitmap: Bitmap, val cramped: Map<String, String?>)
 
     // A step on the phone, its sessions closed with it: the only way a read reaches a model, so none loads per page
     private suspend fun <T> run(block: suspend (session: (PageModel) -> OrtSession) -> T): T =
@@ -225,21 +221,20 @@ internal class PagePipeline(
     /**
      * Each of [pages] drawn with its English, holding [bytes] of the heap; throws [Stopped] before each model once
      * nobody is [wanted] any more. The English of lines the lettering finds cramped goes to [shorter], once for the
-     * batch's pages that may ask and once for those that are [Drawing.keptOnly], with the phone let go, and is lettered
-     * shorter where it answers so.
+     * batch with the phone let go, and is lettered shorter where it answers so.
      */
     suspend fun draw(
         wanted: () -> Boolean,
         pages: List<Drawing>,
         bytes: Long,
-        shorter: (suspend (lines: List<String>, keptOnly: Boolean) -> List<String?>)? = null,
+        shorter: (suspend (List<String>) -> List<String?>)? = null,
     ): List<Result<Lettered>> = phone.draw(shares, bytes) { held -> drawn(wanted, pages, held, shorter) }
 
     private suspend fun drawn(
         wanted: () -> Boolean,
         pages: List<Drawing>,
         held: PhoneLock.Held,
-        shorter: (suspend (lines: List<String>, keptOnly: Boolean) -> List<String?>)?,
+        shorter: (suspend (List<String>) -> List<String?>)?,
     ): List<Result<Lettered>> {
         // Asked before the pages are decoded, as a draw nobody wants after waiting for the phone decodes nothing
         if (!wanted()) throw Stopped()
@@ -247,12 +242,14 @@ internal class PagePipeline(
         val split = pages.map { w -> attempt { StripTiles.split(w.raster(), w.regions, w.core) } }
         if (!wanted()) throw Stopped()
         val tiles = split.flatMap { it.getOrNull().orEmpty() }
-        val pageOf = split.zip(pages).flatMap { (own, page) -> List(own.getOrNull().orEmpty().size) { page } }
+        val shortens = split.zip(pages).flatMap { (own, page) ->
+            List(own.getOrNull().orEmpty().size) { page.shortens }
+        }
         val erased = sessions { session ->
             val detector = BubbleDetector(session(PageModel.BUBBLE_DETECTOR))
-            tiles.zip(pageOf) { tile, page ->
+            tiles.map { tile ->
                 currentCoroutineContext().ensureActive()
-                attempt { erase(detector, tile, tile.regions.map(page.spelled)) }
+                attempt { erase(detector, tile) }
             }
         }
         if (!wanted()) throw Stopped()
@@ -266,18 +263,13 @@ internal class PagePipeline(
             }
         }
         val laid = filled.mapIndexed { i, raster ->
-            raster.then { laidOut(it, erased[i].getOrThrow(), tiles[i].regions, pageOf[i].spelled) }
+            raster.then { laidOut(it, erased[i].getOrThrow(), tiles[i].regions) }
         }
-        val shorterOf = listOf(false, true).associateWith { keptOnly ->
-            val asking = laid.filterIndexed { i, _ -> pageOf[i].let { it.shortens && it.keptOnly == keptOnly } }
-            shorter?.let { ask -> shorterLines(asking, { ask(it, keptOnly) }, held) }.orEmpty()
-        }
+        val asking = laid.filterIndexed { i, _ -> shortens[i] }
+        val shorterOf = shorter?.let { shorterLines(asking, it, held) }.orEmpty()
         val lettered = laid.mapIndexed { i, tile ->
-            tile.then {
-                if (!pageOf[i].shortens) return@then Lettered(letter(it, emptyMap()))
-                val came = shorterOf.getValue(pageOf[i].keptOnly)
-                Lettered(letter(it, came), it.worded.cramped.associateWith(came::get))
-            }
+            val came = if (shortens[i]) shorterOf else emptyMap()
+            tile.then { Lettered(letter(it, came), it.cramped.associateWith(came::get)) }
         }
         var next = 0
         return split.map { page ->
@@ -292,7 +284,7 @@ internal class PagePipeline(
     }
 
     // The bubbles are found again here rather than kept with the read, so a page read before still draws (0.7 s a page)
-    private fun erase(detector: BubbleDetector, tile: StripTiles.Tile, regions: List<PageRegion>): Erased {
+    private fun erase(detector: BubbleDetector, tile: StripTiles.Tile): Erased {
         val raster = tile.raster
         val gray = raster.gray()
         val found = detector.detect(raster)
@@ -308,27 +300,30 @@ internal class PagePipeline(
             grow = eraseGrow,
         )
             .run(
-                regions.map {
+                tile.regions.map {
                     eraseRegion(it, leftOut = isLeftOut(it, kinds, found.bubbles, raster.width, raster.height))
                 },
             )
     }
 
     // A filled tile's lettering laid out, before any cramped line is asked to be shorter
-    private class Laid(val raster: Raster, val marks: Erased, val worded: WordedLetters)
+    private class Laid(
+        val raster: Raster,
+        val marks: Erased,
+        val laid: Lettering.Laid,
+        val regions: List<PageRegion>,
+    ) {
+        val cramped = Letters.crampedEnglish(marks.letters, laid.cramped, regions)
+    }
 
-    private fun laidOut(
-        raster: Raster,
-        marks: Erased,
-        regions: List<PageRegion>,
-        spelled: (PageRegion) -> PageRegion,
-    ) = Laid(
+    private fun laidOut(raster: Raster, marks: Erased, regions: List<PageRegion>) = Laid(
         raster,
         marks,
-        WordedLetters(marks.letters, regions, spelled) { letters ->
-            Lettering(painter, captionPainter)
-                .laid(letters, marks.labels, marks.drawings, raster.gray(), raster.width, raster.height)
-        },
+        Lettering(
+            painter,
+            captionPainter,
+        ).laid(marks.letters, marks.labels, marks.drawings, raster.gray(), raster.width, raster.height),
+        regions,
     )
 
     // Each cramped line's shorter English, asked once for the batch with the phone let go while the request is out
@@ -337,17 +332,26 @@ internal class PagePipeline(
         shorter: suspend (List<String>) -> List<String?>,
         held: PhoneLock.Held,
     ): Map<String, String> {
-        val lines = laid.mapNotNull { it.getOrNull() }.flatMap { it.worded.cramped }.distinct()
+        val lines = laid.mapNotNull { it.getOrNull() }.flatMap { it.cramped }.distinct()
         if (lines.isEmpty()) return emptyMap()
         val answers = held.away { shorter(lines) }
         return lines.zip(answers).mapNotNull { (line, short) -> short?.let { line to it } }.toMap()
     }
 
-    // A cramped line with nothing in [shorter] is lettered as it was laid
+    // A cramped line with nothing kept or in [shorter] is lettered as it was laid
     private fun letter(tile: Laid, shorter: Map<String, String>): Bitmap {
         val raster = tile.raster
         val marks = tile.marks
-        val lines = tile.worded.lines(shorter)
+        val letters = Letters.shortened(marks.letters, tile.laid.cramped, tile.regions, shorter)
+        val gray = raster.gray()
+        val lines = if (letters == marks.letters) {
+            tile.laid.lines
+        } else {
+            Lettering(
+                painter,
+                captionPainter,
+            ).lay(letters, marks.labels, marks.drawings, gray, raster.width, raster.height)
+        }
         // Made mutable at once rather than copied from an immutable one, which would be a second full page left to GC
         val bitmap = Bitmap.createBitmap(raster.width, raster.height, Bitmap.Config.ARGB_8888).apply {
             setPixels(raster.argb, 0, raster.width, 0, 0, raster.width, raster.height)
@@ -370,7 +374,7 @@ internal class PagePipeline(
                     (line.top + line.size * Lettering.LINE_HEIGHT).toInt() + line.outline + 1,
                 )
             }
-            val borders = Lines.panelBorders(raster.gray(), raster.width, raster.height)
+            val borders = Lines.panelBorders(gray, raster.width, raster.height)
             val notes = NoteLayout(
                 notePainter,
             ).place(marks.drawn, borders, marks.labels, set, raster.width, raster.height)

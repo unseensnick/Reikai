@@ -79,7 +79,7 @@ data class PageRegion(
     val carried: Boolean = false,
     /**
      * The shorter English its engine gave for [lettering], paid for as the page was first drawn, which any later draw
-     * letters where that is cramped; in the engine's own spelling, as the rest is. Null is left out of a record.
+     * letters where that is cramped. Null is left out of a record.
      */
     val shorter: String? = null,
 )
@@ -165,10 +165,10 @@ class PageReader(
     private val textLines: () -> List<Box>,
     /** Those lines grouped into blocks read as one ([TextBlocks]), in reading order; worked out only for a raw page. */
     private val textBlocks: () -> List<TextBlock>,
-    /** The series' names, which a raw page's translations are told to spell as given. */
-    private val names: PageNames = PageNames(emptyList()),
-    /** Where the names a raw page's read meets go, with the texts it answered; null when none are learned. */
-    private val learn: (suspend (List<LearnedName>, List<String>) -> Unit)? = null,
+    /** The series' names as known now, which each of a raw page's questions is told to spell as given. */
+    private val names: suspend () -> PageNames = { PageNames(emptyList()) },
+    /** Where the names a raw page's read meets go, with the texts it answered and the names told; null to learn none. */
+    private val learn: (suspend (List<LearnedName>, List<String>, Set<String>) -> Unit)? = null,
     /** The target language's code, which a region's answer is judged against ([RegionAnswer]). */
     private val to: String,
     /** The user's own instructions for the translations, told with the names in every question that translates. */
@@ -235,11 +235,13 @@ class PageReader(
         } else {
             page.numbered(blocks.map { it.box }, NUMBERED_SIDE, NUMBERED_PIXELS)
         }
-        val answer = readTwice(sent, numberedPrompt(target, sent), ::numberedAnswer)
-        learn?.let { learned ->
+        val listed = names()
+        val learned = learn?.takeIf { listed.learns }
+        val answer = readTwice(sent, numberedPrompt(target, sent, listed, learned != null), ::numberedAnswer)
+        if (learned != null) {
             val texts = ((answer["boxes"] as JsonArray) + (answer["outside"] as? JsonArray).orEmpty())
                 .mapNotNull { (it as? JsonObject)?.text("text")?.takeIf(String::isNotBlank) }
-            learned(AiContract.learnedNames(answer, texts.joinToString("\n")), texts)
+            learned(AiContract.learnedNames(answer, texts.joinToString("\n")), texts, listed.ofPage.toMap().keys)
         }
         val answers = (answer["boxes"] as JsonArray).mapNotNull { it as? JsonObject }
             .mapNotNull { a -> a.number("n")?.let { it - 1 to a } }
@@ -584,7 +586,7 @@ class PageReader(
         reach: Int,
         fits: (Box) -> Boolean,
         again: Boolean = true,
-        prompt: (EncodedImage) -> String,
+        prompt: suspend (EncodedImage) -> String,
     ): List<Pair<Box, JsonObject>> {
         val w = page.width
         val h = page.height
@@ -663,7 +665,7 @@ class PageReader(
                 drawnWholePrompt(it, target, region.original)
             }.firstNotNullOfOrNull { (found, answer) ->
                 // The wider crop's reading, since the first holds only the part the detector boxed
-                val listed = names.ofBox(answer.text("text"))
+                val listed = names().ofBox(answer.text("text"))
                 val uses = { look: SecondLook -> look.answer?.let { wholeBy(it, found) } != null }
                     .takeUnless { stands(region) }
                 val close = ReadingCheck.retranslate(second, page, found, target, to, listed, instructions, uses)
@@ -1198,11 +1200,14 @@ class PageReader(
         region: PageRegion,
         margin: Int,
         target: String,
-        prompt: String = missedPrompt(target, region.original),
+        prompt: String? = null,
         otherwise: () -> T? = { null },
         settles: (RegionReply?) -> T?,
-    ): T? = second.readAboutImage(cropOf(page, region, margin).jpeg, prompt) { reply ->
-        settles(RegionReply.of(reply, to)) ?: if (reply.isNotBlank()) otherwise() else null
+    ): T? {
+        val question = prompt ?: missedPrompt(target, region.original)
+        return second.readAboutImage(cropOf(page, region, margin).jpeg, question) { reply ->
+            settles(RegionReply.of(reply, to)) ?: if (reply.isNotBlank()) otherwise() else null
+        }
     }
 
     private fun cropOf(page: PageImage, region: PageRegion, margin: Int): EncodedImage {
@@ -1298,7 +1303,7 @@ class PageReader(
     }
 
     // The labels are named as labels, since a model read a lone number on the page as its text
-    private fun numberedPrompt(target: String, image: EncodedImage): String {
+    private fun numberedPrompt(target: String, image: EncodedImage, listed: PageNames, learns: Boolean): String {
         val (shape, unit) = boxShape(image)
         return "This manga page has numbered red boxes around text found on it. The red numbers are labels added " +
             "for you, not text on the page. For each numbered box, read the text inside that box and translate it " +
@@ -1315,7 +1320,7 @@ class PageReader(
             "\"$NO_TEXT\", \"text\": original text, \"translation\": its translation into $target}], " +
             "\"outside\": [{$shape, \"kind\": \"speech\" | \"caption\" | \"sfx\" | \"$SIGN\", " +
             "\"text\": original text, \"translation\": its translation}]}, each outside " +
-            "$unit." + AiContract.spellings(names.ofPage) + (if (learn != null) AiContract.NAMES else "")
+            "$unit." + AiContract.spellings(listed.ofPage) + (if (learns) AiContract.NAMES else "")
     }
 
     // The text is named, so the box is drawn round that text and not round its neighbours
@@ -1327,13 +1332,13 @@ class PageReader(
     }
 
     // Not given the first read's text: that read saw only the part in the box, and naming it keeps the model to it
-    private fun drawnWholePrompt(image: EncodedImage, target: String, first: String): String {
+    private suspend fun drawnWholePrompt(image: EncodedImage, target: String, first: String): String {
         val (shape, unit) = boxShape(image)
         return "This crop from a manga page shows lettering drawn into the art, such as a sign, a title or the name " +
             "of a technique; only part of it may be inside the red box. Give one box around all of that lettering, " +
             "every character of it and nothing else, read all of it, and translate it into $target, keeping every " +
             "name.$guide Reply with only JSON: {$shape, \"text\": original text, \"translation\": its translation} " +
-            "with $unit." + AiContract.spellings(names.ofBox(first))
+            "with $unit." + AiContract.spellings(names().ofBox(first))
     }
 
     // Asked to transcribe too, since naming the words keeps the box on the right lettering
@@ -1347,11 +1352,11 @@ class PageReader(
     }
 
     // [first] is what the page read answered the box as, which decides the names listed ([PageNames.ofBox])
-    private fun missedPrompt(target: String, first: String, nothing: String = "no such text") =
+    private suspend fun missedPrompt(target: String, first: String, nothing: String = "no such text") =
         "Read the Japanese, Chinese or Korean text inside the red box of this manga crop and translate it into " +
             "$target, keeping every name and form of address. If it holds $nothing, give empty strings. " +
             "${soundEffects(target)}$guide Reply with only JSON: {\"text\": \"...\", \"translation\": \"...\"}." +
-            AiContract.spellings(names.ofBox(first))
+            AiContract.spellings(names().ofBox(first))
 
     companion object {
         // Claude scales a larger image down to these, so the pixels it answers in are the ones sent

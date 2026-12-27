@@ -411,7 +411,8 @@ class MangaReaderPagesTest {
         queued: StateFlow<Map<ChapterKey, TapAsk>> = queuedAsks,
         appScope: CoroutineScope = this,
     ): MangaReaderPages {
-        val translatorOfUnits = ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, PaidRequests())
+        val translatorOfUnits =
+            ChapterTranslator(this, storage, FakeSpellings(glossary), EchoedAnswers { null }, PaidRequests())
         val names = ChapterNameTranslation(
             preferences,
             TranslationPlanning(

@@ -97,6 +97,7 @@ class ChapterListNamesTest {
         override val tags = TagHandling.AS_WRITTEN
         override val takesPrompt = true
         val requests = mutableListOf<List<String>>()
+        val terms = mutableListOf<List<Pair<String, String>>>()
         var gate: CompletableDeferred<Unit>? = null
         var blanks = emptySet<String>()
         var onRequest: () -> Unit = {}
@@ -118,6 +119,7 @@ class ChapterListNamesTest {
             // As every network engine does once its request is built
             currentCoroutineContext()[SpendGate]?.check(this)
             requests += request.texts
+            terms += request.terms
             onRequest()
             gate?.await()
             val answers = if (request.byName) {
@@ -157,7 +159,7 @@ class ChapterListNamesTest {
         translateNovels().set(true)
         targetLanguage().set("en")
     }
-    private val spellings = FakeSpellings()
+    private val spellings = FakeSpellings(glossary)
     private val planning = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), spellings)
     private var identifiedAs: String? = null
     private var sourceLanguage = "ko"
@@ -191,7 +193,7 @@ class ChapterListNamesTest {
         val storage = TranslationStorage(rows, files, pending)
         private val echoes = EchoedAnswers { null }
         private val seriesSettings = SeriesTranslationSettings(settings, files, PassThroughTransactions)
-        private val translator = ChapterTranslator(scope, storage, glossary, echoes, paid)
+        private val translator = ChapterTranslator(scope, storage, spellings, echoes, paid)
         val names = ChapterNameTranslation(preferences, planning, seriesSettings, translator, storage) { identifiedAs }
         private val novels = mockk<NovelRepository> { coEvery { getById(1L) } returns NOVEL }
         private val languages = SeriesLanguage(
@@ -277,6 +279,7 @@ class ChapterListNamesTest {
         CACHE_GONE(1),
         FILES_GONE(1),
         LEARNED_NAME(1),
+        ANOTHER_MEMBERS_NAME(1),
         ENGINE(1),
         ENGINE_AND_CACHE_GONE(1),
         MODEL(1),
@@ -294,6 +297,10 @@ class ChapterListNamesTest {
             Since.CACHE_GONE -> rows.clear()
             Since.FILES_GONE -> root.listFiles().orEmpty().forEach { it.deleteRecursively() }
             Since.LEARNED_NAME -> glossary.learn(type, 1L, listOf(GlossaryTerm("서윤", "Seoyun", learned = true)))
+            Since.ANOTHER_MEMBERS_NAME -> {
+                val name = GlossaryTerm("서윤", "Seoyun", learned = true)
+                spellings.members = listOf(EntryId.of(type, 2) to listOf(name), EntryId.of(type, 1) to emptyList())
+            }
             Since.GLOSSARY_TERM -> glossary.put(type, 1L, GlossaryTerm("서윤", "Seo-yun"))
             Since.ENGINE -> engine = second
             Since.ENGINE_AND_CACHE_GONE -> {
@@ -330,6 +337,11 @@ class ChapterListNamesTest {
         if (listFirst) after.withChapter(type) else after.fromList(chapterOf(type))
 
         (bought to timesSent) shouldBe (1 to since.times)
+        if (since == Since.ANOTHER_MEMBERS_NAME) {
+            val next = chapterOf(type).copy(chapterId = 11, chapterName = "제2장 서윤", chapterUrl = "/c/2")
+            if (listFirst) after.name(next) else after.fromList(next)
+            first.terms.last() shouldBe listOf("서윤" to "Seoyun")
+        }
     }
 
     // The chapter's text is identified, and the list by its names, so both are read as one language
@@ -1671,27 +1683,6 @@ class ChapterListNamesTest {
         }
 
         override suspend fun chapterAt(type: StoredType, owner: Long, url: String): Long? = null
-    }
-
-    // Told as it lands and read back alike, by either type's list
-    @ParameterizedTest(name = "{0}")
-    @EnumSource(StoredType::class)
-    fun `names show the merged series' spelling and are kept in their own`(type: StoredType) = runTest {
-        val chapter = chapterOf(type)
-        first.listed = { names -> names.map { "the First $it" } }
-        val own = GlossaryTerm("서윤", "First", learned = true)
-        spellings.members = listOf(
-            EntryId.of(type, 2) to listOf(own.copy(target = "Furst")),
-            chapter.series to listOf(own),
-        )
-        val app = App(this)
-
-        val landed = app.fromList(chapter).look.names[chapter.chapterId]
-        val merged = app.kept(chapter)[chapter.chapterId]
-        spellings.members = emptyList()
-        val alone = app.kept(chapter)[chapter.chapterId]
-
-        listOf(landed, merged, alone) shouldBe listOf("the Furst $NAME", "the Furst $NAME", "the First $NAME")
     }
 
     private companion object {

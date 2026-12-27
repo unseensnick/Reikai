@@ -21,7 +21,6 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
-import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.TranslationFilesStub
@@ -119,7 +118,7 @@ class PaidOncePerTapTest {
         private val paid = PaidRequests()
         private val runs = TranslationRun(
             scope,
-            ChapterTranslator(scope, storage, FakeGlossaryRepository(), EchoedAnswers { null }, paid),
+            ChapterTranslator(scope, storage, FakeSpellings(), EchoedAnswers { null }, paid),
             storage,
             mockk { coEvery { translate(any(), any(), any(), any()) } returns null },
         )

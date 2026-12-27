@@ -85,7 +85,7 @@ class PaidRequests {
     suspend fun texts(
         engine: TranslationEngine,
         asks: List<Ask>,
-        request: (List<String>) -> TranslationRequest,
+        request: suspend (List<String>) -> TranslationRequest,
         cached: suspend (List<Ask>) -> Map<Ask, String>,
         judge: suspend (Ask, String) -> String?,
         store: suspend (Map<Ask, String>) -> Boolean,
@@ -198,7 +198,7 @@ class PaidRequests {
 
     private inner class Texts(
         val engine: TranslationEngine,
-        val request: (List<String>) -> TranslationRequest,
+        val request: suspend (List<String>) -> TranslationRequest,
         val cached: suspend (List<Ask>) -> Map<Ask, String>,
         val judge: suspend (Ask, String) -> String?,
         val store: suspend (Map<Ask, String>) -> Boolean,

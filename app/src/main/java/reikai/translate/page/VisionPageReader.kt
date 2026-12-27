@@ -23,8 +23,8 @@ internal class VisionPageReader(
     /** Check readings, on only for a raw page. */
     private val checks: Boolean,
     /** The series' names a raw page's read is told and learns, as [PageReader] takes them. */
-    private val names: PageNames,
-    private val learn: (suspend (List<LearnedName>, List<String>) -> Unit)?,
+    private val names: suspend () -> PageNames,
+    private val learn: (suspend (List<LearnedName>, List<String>, Set<String>) -> Unit)?,
     /** The user's own instructions for the translations, as [PageReader] takes them. */
     private val instructions: String,
 ) : DetectedReading {
@@ -69,7 +69,7 @@ internal class VisionPageReader(
                     // A drawing read whole was read by the engine twice already, which one blank look does not outweigh
                     mayGo = { it !in wholes.values && ReadingCheck.isOnArt(it, blocks, found.bubbles) },
                 ) { box, region, uses ->
-                    val told = names.ofBox(region.original)
+                    val told = names().ofBox(region.original)
                     // One handed back as its original is shown no English, so only a look that gives it some is kept
                     val judge = uses.takeIf { MissedText.unanswered(region, to) }
                     ReadingCheck.retranslate(second, image, box, target, to, told, instructions, judge)

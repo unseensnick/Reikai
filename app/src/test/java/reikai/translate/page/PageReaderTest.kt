@@ -2217,15 +2217,15 @@ class PageReaderTest {
                 """{"source": "철수", "target": "Cheolsu", "kind": "character"}], "text": "", "translation": ""}""",
         )
         var met: Pair<List<String>, List<String>>? = null
-        val learn: (suspend (List<LearnedName>, List<String>) -> Unit)? =
+        val learn: (suspend (List<LearnedName>, List<String>, Set<String>) -> Unit)? =
             if (learns) {
-                { names, texts -> met = names.map { it.source } to texts }
+                { names, texts, _ -> met = names.map { it.source } to texts }
             } else {
                 null
             }
 
         val names = PageNames(listOf(GlossaryTerm("민철", "Mincheol")))
-        PageReader(engine.questions(), { emptyList() }, { BLOCKS.take(1) }, names, learn, "en")
+        PageReader(engine.questions(), { emptyList() }, { BLOCKS.take(1) }, { names }, learn, "en")
             .read(Sheet(), PageMode.RAW, "ko", "English")
 
         val (numbered, alone) = engine.prompts
@@ -2247,7 +2247,7 @@ class PageReaderTest {
         )
         val names = PageNames(listOf("상원" to "Sangwon", "민철" to "Mincheol").map { learned(it.first, it.second) })
 
-        PageReader(engine.questions(), { emptyList() }, { BLOCKS.take(2) }, names, to = "en")
+        PageReader(engine.questions(), { emptyList() }, { BLOCKS.take(2) }, { names }, to = "en")
             .read(Sheet(), PageMode.RAW, "ko", "English")
 
         engine.prompts.map { listOf("상원 = Sangwon" in it, "민철 = Mincheol" in it) } shouldBe
@@ -2269,7 +2269,7 @@ class PageReaderTest {
         )
         val names = PageNames(listOf("상원" to "Sangwon", "민철" to "Mincheol").map { learned(it.first, it.second) })
 
-        PageReader(engine.questions(), { emptyList() }, { blocks }, names, to = "en")
+        PageReader(engine.questions(), { emptyList() }, { blocks }, { names }, to = "en")
             .read(Sheet(), PageMode.RAW, "ko", "English")
 
         engine.prompts.map { listOf("상원 = Sangwon" in it, "민철 = Mincheol" in it) } shouldBe
@@ -2302,7 +2302,7 @@ class PageReaderTest {
                 { true },
             ) { true }
             val asked = GatedImages(engine, SpendGate({ true }) { true }, answers)
-            return PageReader(asked, { emptyList() }, { BLOCKS.take(1) }, PageNames(terms.toList()), to = "en")
+            return PageReader(asked, { emptyList() }, { BLOCKS.take(1) }, { PageNames(terms.toList()) }, to = "en")
                 .read(Sheet(), PageMode.RAW, "ko", "English").map { it.lettering }
         }
 
@@ -3623,7 +3623,7 @@ class PageReaderTest {
         }
         val names = PageNames(listOf("大門", "藤原").map { learned(it, "x") })
 
-        val _ = PageReader(engine.questions(), { emptyList() }, { blocks }, names, to = "en")
+        val _ = PageReader(engine.questions(), { emptyList() }, { blocks }, { names }, to = "en")
             .read(Sheet(), PageMode.RAW, "ja", "English")
 
         prompts.map { prompt -> listOf("大門", "藤原").filter { "$it = x" in prompt } } shouldBe
