@@ -1,5 +1,6 @@
 package mihon.domain.source.interactor
 
+import eu.kanade.tachiyomi.data.library.canFetchDetailsForChapters
 import eu.kanade.tachiyomi.data.library.legacySourceIds
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.source.CatalogueSource
@@ -7,6 +8,7 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
+import eu.kanade.tachiyomi.source.online.MetadataSource
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.coEvery
@@ -24,6 +26,7 @@ import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.source.local.LocalSource
 
 class UpdateMangaFromRemoteTest {
 
@@ -84,10 +87,22 @@ class UpdateMangaFromRemoteTest {
         val skipped = listOf(loaded, current).legacySourceIds()
         skipped shouldBe setOf(7L)
         val manga = SManga.create()
-        val result = legacy.getMangaUpdate(manga, emptyList(), legacy.id !in skipped, true)
+        val fetchDetails = legacy.canFetchDetailsForChapters(skipped)
+        val result = legacy.getMangaUpdate(manga, emptyList(), fetchDetails, true)
         result.chapters.single().url shouldBe "/1"
         val failure = runCatching { legacy.getMangaUpdate(manga, emptyList(), true, true) }.exceptionOrNull()
         failure.shouldBeInstanceOf<IllegalStateException>()
+    }
+
+    @Test
+    fun `sources with their own detail writes keep chapter checks independent`() {
+        val local = mockk<Source> { every { id } returns LocalSource.ID }
+        val enhanced = mockk<MetadataSource<*, *>> { every { id } returns 7L }
+        val combined = mockk<Source> { every { id } returns 8L }
+
+        local.canFetchDetailsForChapters(emptySet()) shouldBe false
+        enhanced.canFetchDetailsForChapters(emptySet()) shouldBe false
+        combined.canFetchDetailsForChapters(emptySet()) shouldBe true
     }
 
     /** A library update may hold an older row when a source sends fresh details along with the chapters. */

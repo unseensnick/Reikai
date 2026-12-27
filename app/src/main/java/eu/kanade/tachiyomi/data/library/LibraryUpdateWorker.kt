@@ -15,12 +15,15 @@ import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.extension.model.Extension
+import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.nHentaiDelegatedSourceIds
+import eu.kanade.tachiyomi.source.online.MetadataSource
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import exh.source.LIBRARY_UPDATE_EXCLUDED_SOURCES
+import exh.source.getMainSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -71,6 +74,7 @@ import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.source.local.isLocal
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.atomics.AtomicInt
@@ -284,7 +288,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                 recordError = { upsertLibraryUpdateError.await(manga.id, it) },
                 failureMessage = { with(context) { it.updateFailureMessage() } },
             ) {
-                val newChapters = updateManga(manga, manga.source !in legacySources, updateDetails, fetchWindow)
+                val newChapters = updateManga(manga, legacySources, updateDetails, fetchWindow)
                     .sortedByDescending { it.sourceOrder }
 
                 if (newChapters.isNotEmpty()) {
@@ -336,7 +340,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
      */
     private suspend fun updateManga(
         manga: Manga,
-        fetchDetails: Boolean, // RK
+        legacySources: Set<Long>, // RK
         updateDetails: Boolean,
         fetchWindow: ClosedRange<Instant>,
     ): List<Chapter> {
@@ -345,7 +349,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         val update = updateMangaFromRemote(
             source = source,
             manga = manga,
-            fetchDetails = fetchDetails, // RK
+            fetchDetails = updateDetails || source.canFetchDetailsForChapters(legacySources), // RK
             updateDetails = updateDetails,
             fetchChapters = true,
             fetchWindow = fetchWindow,
@@ -471,7 +475,11 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
     }
 }
 
-// RK --> snapshot once per run, not once per library row
+// RK --> local and enhanced sources write details themselves before the worker can discard them
+internal fun Source.canFetchDetailsForChapters(legacySources: Set<Long>): Boolean =
+    !isLocal() && id !in legacySources && getMainSource<MetadataSource<*, *>>() == null
+
+// Snapshot once per run, not once per library row
 internal fun List<Extension.Loaded>.legacySourceIds(): Set<Long> = buildSet {
     for (extension in this@legacySourceIds) {
         if (extension.libVersion == 1.4) extension.sources.mapTo(this) { it.id }

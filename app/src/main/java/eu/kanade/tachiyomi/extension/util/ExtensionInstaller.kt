@@ -128,6 +128,14 @@ class ExtensionInstaller(
                     throw Exception("Extension isn't signed with the key of ${extension.store.name}")
                 }
 
+                // RK --> an index can be stale even when its signing key matches
+                if (!ExtensionLoader.supports(extension, packageInfo)) {
+                    val _ = tmpFile.delete()
+                    step.value = InstallStep.Error(context.stringResource(MR.strings.ext_unsupported_message))
+                    return@launch
+                }
+                // RK <--
+
                 // RK: before the last cancellation check, so a cancel after it is kept for the installer to drop
                 Installer.clearCancel(downloadId)
                 ensureActive()

@@ -73,11 +73,18 @@ class ExtensionLibraryVersionTest(
         result.libVersion shouldBe expected
         result.reason shouldBe reason
 
+        val listing = mockk<Extension.Available> {
+            every { this@mockk.kind } returns this@ExtensionLibraryVersionTest.kind
+            every { pkgName } returns info.packageName
+            every { libVersion } returns if (this@ExtensionLibraryVersionTest.kind == Kind.IREADER) 2.0 else 1.6
+        }
+        ExtensionLoader.supports(listing) shouldBe true
+        ExtensionLoader.supports(listing, info) shouldBe (reason == Reason.Unsigned)
+        every { listing.pkgName } returns "other.package"
+        ExtensionLoader.supports(listing, info) shouldBe false
+
         if (reason == Reason.UnsupportedLibVersion) {
-            val listing = mockk<Extension.Available> {
-                every { this@mockk.kind } returns this@ExtensionLibraryVersionTest.kind
-                every { libVersion } returns expected
-            }
+            every { listing.libVersion } returns expected
             val installer = ExtensionInstaller(
                 backgroundScope,
                 ApplicationProvider.getApplicationContext(),

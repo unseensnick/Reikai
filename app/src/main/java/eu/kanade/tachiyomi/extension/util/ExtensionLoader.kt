@@ -61,6 +61,21 @@ internal object ExtensionLoader {
 
     fun supports(extension: Extension.Available): Boolean =
         extension.libVersion in extension.kind.supportedLibVersions()
+
+    fun supports(extension: Extension.Available, archive: PackageInfo): Boolean =
+        archive.packageName == extension.pkgName &&
+            extensionKind(archive) == extension.kind &&
+            archive.extensionLibVersion()?.let { it in extension.kind.supportedLibVersions() } == true
+
+    private fun PackageInfo.extensionLibVersion(): Double? {
+        val metadata = applicationInfo?.metaData ?: return null
+        val version = versionName?.takeIf { it.isNotEmpty() } ?: return null
+        return metadata.getFloat(METADATA_EXTENSION_LIB)
+            .takeUnless { it == 0.0f }
+            ?.toString()
+            ?.toDouble()
+            ?: version.substringBeforeLast('.').toDoubleOrNull()
+    }
     // RK <--
 
     @Suppress("DEPRECATION")
@@ -369,11 +384,7 @@ internal object ExtensionLoader {
         }
 
         // Validate lib version
-        val libVersion = metaData.getFloat(METADATA_EXTENSION_LIB)
-            .takeUnless { it == 0.0f }
-            ?.toString()
-            ?.toDouble()
-            ?: versionName.substringBeforeLast('.').toDoubleOrNull()
+        val libVersion = pkgInfo.extensionLibVersion() // RK: same check before replacing a working APK
         // RK: per kind
         val supportedLibVersions = kind.supportedLibVersions()
         if (libVersion == null || libVersion !in supportedLibVersions) {
