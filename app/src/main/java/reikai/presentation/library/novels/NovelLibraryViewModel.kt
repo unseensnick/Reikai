@@ -34,6 +34,7 @@ import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.manga.AdultContentChecker
 import reikai.domain.merge.MergeGroupRepository
+import reikai.domain.merge.MergeScope
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.merge.reconcileOnStitchInputChanges
 import reikai.domain.novel.NovelChapterRepository
@@ -360,7 +361,7 @@ class NovelLibraryViewModel(
                     copies,
                     group.pooledChapters,
                     { it.id },
-                    getNextNovelChapter.hiddenAmong(group.pooledChapters),
+                    getNextNovelChapter.hiddenAmong(MergeScope.Group, group.pooledChapters, group.stitch),
                 ) { it in queuedIds }
                 if (targets.isNotEmpty()) downloadManager.downloadChapters(targets)
             }

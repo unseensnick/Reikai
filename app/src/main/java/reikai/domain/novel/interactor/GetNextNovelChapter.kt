@@ -15,6 +15,7 @@ import reikai.domain.novel.NovelMergedChapterProvider
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.hiddenKey
+import reikai.domain.novel.hiddenRows
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.readingOrderComparator
@@ -161,7 +162,7 @@ class GetNextNovelChapter(
         val novels = novelRepository.ownersOf(pooled)
         val flags = group.groupFlags { downloadedIds(it, novels) }
         val listed = listedByFilters(novelId, group.chapters, flags, downloadedOnly)
-        return ReadingOrder.resumeAt(listed, hiddenAmong(pooled), flags::isRead)
+        return ReadingOrder.resumeAt(listed, hiddenAmong(MergeScope.Group, pooled, group.stitch), flags::isRead)
     }
 
     /**
@@ -181,12 +182,16 @@ class GetNextNovelChapter(
         return chapters.filter { it.id in kept }
     }
 
-    /** Whether the user hid a chapter of [chapters], each copy keyed by the source of its own novel. */
-    suspend fun hiddenAmong(chapters: List<NovelChapter>): (NovelChapter) -> Boolean {
+    /** What [hiddenRows] hides of [chapters], each copy keyed by the source of its own novel. */
+    suspend fun hiddenAmong(
+        scope: MergeScope,
+        chapters: List<NovelChapter>,
+        stitch: List<ChapterUnit>,
+    ): (NovelChapter) -> Boolean {
         val hidden = novelPreferences.hiddenChapters().get()
         if (hidden.isEmpty()) return { false }
         val sourceOf = novelRepository.ownersOf(chapters).mapValues { it.value.source }
-        return { chapter -> chapter.hiddenKey(sourceOf) in hidden }
+        return hidden.hiddenRows(scope, chapters, stitch) { it.hiddenKey(sourceOf) }
     }
 
     /** [novelId]'s chapter sort, ascending, the order its reader pages in. Falls back to source order

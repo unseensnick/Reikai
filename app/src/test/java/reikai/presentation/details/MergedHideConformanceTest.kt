@@ -27,6 +27,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.chapter.hiddenChapterKey
+import reikai.domain.chapter.hiding
 import reikai.domain.library.ContentType
 import reikai.domain.manga.MangaPreferences
 import reikai.domain.merge.ChapterUnit
@@ -41,10 +42,11 @@ import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.chapter.ChapterRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.domain.manga.model.Manga
+import kotlin.time.Instant
 
 /**
  * Hiding a chapter in a merged series' All list hides every source's copy of it, so it stays hidden when another
- * source comes to lead, and unhiding it there brings every copy back. Through each type's real details model.
+ * source comes to lead, and unhiding it there brings every copy back. Under a source chip it hides that copy. Through each type's real details model.
  */
 class MergedHideConformanceTest {
 
@@ -70,14 +72,74 @@ class MergedHideConformanceTest {
     @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
     fun `hiding under All covers every copy, and unhiding brings them all back`(type: ContentType) = runTest {
         when (type) {
-            ContentType.MANGA -> mangaHides()
-            else -> {
-                val _ = novelHides()
+            ContentType.MANGA -> onManga { hidesBoth(this@runTest, OWNER_COPY) }
+            else -> onNovels { hidesBoth(this@runTest, null) }
+        }
+    }
+
+    /** One source's hide says nothing about the copies the user can still see. */
+    @ParameterizedTest
+    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `hiding under a source chip hides that copy alone, with no time`(type: ContentType) = runTest {
+        val hidesOwn: suspend Page.(TestScope) -> Unit = { scope ->
+            open(scope)
+            page.selectSource(owner)
+            scope.advanceUntilIdle()
+            select(scope, listed().single())
+            hide()
+            scope.advanceUntilIdle()
+            hidden.get() shouldBe setOf(copies.first())
+        }
+        when (type) {
+            ContentType.MANGA -> onManga { hidesOwn(this@runTest) }
+            else -> onNovels { hidesOwn(this@runTest) }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a chapter the user saw stays listed where it joins one they hid`(type: ContentType) = runTest {
+        // Whichever copy leads, one round hides that one.
+        repeat(2) { hiddenCopy ->
+            val stays: suspend Page.(TestScope) -> Unit = { scope ->
+                hidden.set(
+                    emptySet<String>().hiding(setOf(copies.toList()[hiddenCopy]), Instant.fromEpochMilliseconds(1)),
+                )
+                open(scope)
+                withClue("copy $hiddenCopy hidden") { listed().size shouldBe 1 }
+            }
+            when (type) {
+                ContentType.MANGA -> onManga { stays(this@runTest) }
+                else -> onNovels { stays(this@runTest) }
             }
         }
     }
 
-    private suspend fun TestScope.mangaHides() {
+    /** A merged series' page with its All list, [copies] being its one chapter's keys, [owner]'s first. */
+    private class Page(
+        val page: EntryDetailsBehavior,
+        val owner: Long,
+        val hidden: Preference<Set<String>>,
+        val copies: Set<String>,
+        val hide: () -> Unit,
+        val showHidden: () -> Unit,
+        val unhide: () -> Unit,
+    ) {
+        suspend fun open(scope: TestScope) {
+            page.state.first { it is EntryDetailsScreenState.Loaded && it.isMerged }
+            scope.advanceUntilIdle()
+        }
+
+        fun listed() = (page.state.value as EntryDetailsScreenState.Loaded).chapters.items
+            .filterIsInstance<EntryChapterListItem.Chapter>().map { it.id }
+
+        fun select(scope: TestScope, row: Long) {
+            page.toggleSelection(row, fromLongPress = false, shown = listOf(row))
+            scope.advanceUntilIdle()
+        }
+    }
+
+    private suspend fun TestScope.onManga(check: suspend Page.() -> Unit) {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         Database.Schema.create(driver).await()
         val database = DatabaseBindings.providesDatabase(driver)
@@ -94,7 +156,7 @@ class MergedHideConformanceTest {
             prefs = prefs,
         ).also { store.put("manga", it) }
         try {
-            hidesBoth(
+            Page(
                 MangaEntryAdapter(
                     model,
                     mockk(relaxed = true),
@@ -102,7 +164,7 @@ class MergedHideConformanceTest {
                     noVolumePicking(),
                     noTagAliases(),
                 ),
-                OWNER_COPY,
+                OWNER,
                 MangaPreferences(prefs).hiddenChapters(),
                 setOf(
                     hiddenChapterKey(OWNER.toString(), "/$OWNER_COPY"),
@@ -111,7 +173,7 @@ class MergedHideConformanceTest {
                 model::hideSelected,
                 model::toggleShowHidden,
                 model::unhideSelected,
-            )
+            ).check()
         } finally {
             // The model stops reading before the database closes.
             val job = model.viewModelScope.coroutineContext.job
@@ -121,7 +183,7 @@ class MergedHideConformanceTest {
         }
     }
 
-    private suspend fun TestScope.novelHides() =
+    private suspend fun TestScope.onNovels(check: suspend Page.() -> Unit) =
         NovelReaderViewModelHarness.create(testScheduler).use { harness ->
             val owner = harness.novel(harness.source("owner"))
             val sibling = harness.novel(harness.source("sibling"))
@@ -129,7 +191,7 @@ class MergedHideConformanceTest {
             val copy = harness.chapter(sibling, 1.0, name = "First")
             harness.merge(owner, sibling)
             val model = harness.openDetails(owner)
-            hidesBoth(
+            Page(
                 NovelEntryAdapter(
                     model,
                     mockk(relaxed = true),
@@ -137,43 +199,34 @@ class MergedHideConformanceTest {
                     noVolumePicking(),
                     noTagAliases(),
                 ),
-                null,
+                owner,
                 harness.novelPreferences.hiddenChapters(),
                 setOf(hiddenChapterKey("owner", first.url), hiddenChapterKey("sibling", copy.url)),
                 model::hideSelected,
                 model::toggleShowHidden,
                 model::unhideSelected,
-            )
+            ).check()
         }
 
     /** [row] is the listed row's id, null to take the one the stitch shows. */
-    private suspend fun TestScope.hidesBoth(
-        page: EntryDetailsBehavior,
-        row: Long?,
-        hidden: Preference<Set<String>>,
-        copies: Set<String>,
-        hide: () -> Unit,
-        showHidden: () -> Unit,
-        unhide: () -> Unit,
-    ) {
-        page.state.first { it is EntryDetailsScreenState.Loaded && it.isMerged }
-        advanceUntilIdle()
-        val shown = (page.state.value as EntryDetailsScreenState.Loaded).chapters.items
-            .filterIsInstance<EntryChapterListItem.Chapter>().single().id
-        val target = row ?: shown
+    private suspend fun Page.hidesBoth(scope: TestScope, row: Long?) {
+        open(scope)
+        val target = row ?: listed().single()
 
-        page.toggleSelection(target, fromLongPress = false, shown = listOf(target))
-        advanceUntilIdle()
+        select(scope, target)
         hide()
-        advanceUntilIdle()
-        withClue("hidden") { hidden.get() shouldBe copies }
+        scope.advanceUntilIdle()
+        withClue("hidden") {
+            val (times, keys) = hidden.get().partition { it.startsWith("at:") }
+            keys.toSet() shouldBe copies
+            times.map { it.substringAfter('|') }.toSet() shouldBe copies
+        }
 
         showHidden()
-        advanceUntilIdle()
-        page.toggleSelection(target, fromLongPress = false, shown = listOf(target))
-        advanceUntilIdle()
+        scope.advanceUntilIdle()
+        select(scope, target)
         unhide()
-        advanceUntilIdle()
+        scope.advanceUntilIdle()
         withClue("unhidden") { hidden.get() shouldBe emptySet() }
     }
 

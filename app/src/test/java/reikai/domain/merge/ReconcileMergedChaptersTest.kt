@@ -2,7 +2,6 @@ package reikai.domain.merge
 
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
-import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.joinAll
@@ -11,7 +10,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import reikai.domain.library.ContentType
-import tachiyomi.core.common.preference.InMemoryPreferenceStore
 
 class ReconcileMergedChaptersTest {
 
@@ -77,7 +75,6 @@ class ReconcileMergedChaptersTest {
         }
         val stitcher = mockk<MergedGroupStitcher> {
             coEvery { contentType } returns ContentType.MANGA
-            every { hiddenChapters } returns InMemoryPreferenceStore().getStringSet("hidden", emptySet())
             coEvery { rankings() } answers { mapOf(1L to ranking) }
             coEvery { ranking(1L) } answers { ranking }
             coEvery { stitch(1L) } coAnswers {
@@ -100,7 +97,6 @@ class ReconcileMergedChaptersTest {
     /** Throws on group 1, the bad row. */
     private fun stitcher(type: ContentType) = mockk<MergedGroupStitcher> {
         coEvery { contentType } returns type
-        every { hiddenChapters } returns InMemoryPreferenceStore().getStringSet("hidden", emptySet())
         coEvery { rankings() } returns emptyMap()
         coEvery { ranking(any()) } returns null
         coEvery { stitch(1L) } throws IllegalStateException("bad chapter row")

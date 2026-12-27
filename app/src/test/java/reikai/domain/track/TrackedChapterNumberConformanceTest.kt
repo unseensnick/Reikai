@@ -27,11 +27,9 @@ import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaGroupStitcher
 import reikai.domain.manga.MangaMergeManager
-import reikai.domain.manga.MangaPreferences
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.novel.NovelGroupStitcher
 import reikai.domain.novel.NovelMergeManager
-import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.model.NovelTrack
 import reikai.domain.novel.track.NovelDelayedTrackingStore
 import reikai.domain.novel.track.TrackNovelChapter
@@ -363,7 +361,6 @@ class TrackedChapterNumberConformanceTest {
                 mockk<SourceManager> { coEvery { get(any<Long>()) } returns null },
                 preferences,
                 InMemoryChapterCopyMarks(),
-                MangaPreferences(InMemoryPreferenceStore()),
             ),
             NovelGroupStitcher(
                 groups,
@@ -373,7 +370,6 @@ class TrackedChapterNumberConformanceTest {
                 preferences,
                 ChapterNumberOverrideRepositoryImpl(database),
                 InMemoryChapterCopyMarks(),
-                NovelPreferences(InMemoryPreferenceStore()),
             ),
         )
         return TrackedChapterNumber(

@@ -1,6 +1,9 @@
 package reikai.domain.novel
 
 import reikai.domain.chapter.hiddenChapterKey
+import reikai.domain.chapter.hiddenRows
+import reikai.domain.merge.ChapterUnit
+import reikai.domain.merge.MergeScope
 import reikai.domain.novel.model.NovelChapter
 
 /**
@@ -9,3 +12,11 @@ import reikai.domain.novel.model.NovelChapter
  */
 fun NovelChapter.hiddenKey(sourceByNovelId: Map<Long, String?>): String? =
     sourceByNovelId[novelId]?.let { hiddenChapterKey(it, url) }
+
+/** [hiddenRows] of novel chapters, by the [key] each copy is hidden under. */
+fun Set<String>.hiddenRows(
+    scope: MergeScope,
+    listed: List<NovelChapter>,
+    stitch: List<ChapterUnit>,
+    key: (NovelChapter) -> String?,
+): (NovelChapter) -> Boolean = hiddenRows(scope, listed, stitch, { it.id }, key) { it.dateFetch }

@@ -41,12 +41,9 @@ class NovelGroupStitcher(
     private val reikaiLibraryPreferences: ReikaiLibraryPreferences,
     private val chapterNumberOverrides: ChapterNumberOverrideRepository,
     private val copyMarks: ChapterCopyMarkRepository,
-    novelPreferences: NovelPreferences,
 ) : MergedGroupStitcher {
 
     override val contentType = ContentType.NOVELS
-
-    override val hiddenChapters = novelPreferences.hiddenChapters()
 
     override suspend fun stitch(groupId: Long): GroupStitch {
         val group = load(groupId) ?: return GroupStitch(emptyList(), emptyMap())

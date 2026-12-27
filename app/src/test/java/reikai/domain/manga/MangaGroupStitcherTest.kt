@@ -45,7 +45,6 @@ class MangaGroupStitcherTest {
         sourceManager,
         ReikaiLibraryPreferences(InMemoryPreferenceStore()),
         InMemoryChapterCopyMarks(),
-        MangaPreferences(InMemoryPreferenceStore()),
     )
 
     @Test
@@ -93,7 +92,6 @@ class MangaGroupStitcherTest {
             sourceManager,
             ReikaiLibraryPreferences(InMemoryPreferenceStore()),
             InMemoryChapterCopyMarks(),
-            MangaPreferences(InMemoryPreferenceStore()),
         )
 
         stitcher.stitch(GROUP).units.mapNotNull { it.unit }.distinct().size shouldBe 2

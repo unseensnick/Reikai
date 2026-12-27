@@ -9,9 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
-import reikai.domain.chapter.rewriteHidden
 import reikai.domain.library.ContentType
-import reikai.domain.merge.MergedChapterUnitRepository.StoredUnit
 import tachiyomi.core.common.util.system.logcat
 
 /**
@@ -113,21 +111,8 @@ class ReconcileMergedChapters(
             val ranking = stitcher.ranking(groupId)
             val contentType = stitcher.contentType
             if (repository.isStale(contentType, groupId) || repository.getRanking(groupId) != ranking) {
-                val stitch = stitcher.stitch(groupId)
-                unhideJoinedToSeen(stitcher, groupId, stitch.units)
-                repository.replaceGroup(contentType, groupId, stitch, ranking)
+                repository.replaceGroup(contentType, groupId, stitcher.stitch(groupId), ranking)
             }
             repository.releaseClaim(groupId)
         }
-
-    /**
-     * Written before the stitch, which overwrites the rows it is read from. A process that dies in between finds the
-     * group still stale on the next start and restitches it, with nothing left to unhide.
-     */
-    private suspend fun unhideJoinedToSeen(stitcher: MergedGroupStitcher, groupId: Long, units: List<StoredUnit>) {
-        if (stitcher.hiddenChapters.get().isEmpty()) return
-        val stored = repository.getStoredCopies(stitcher.contentType, groupId)
-        if (keysJoinedToSeen(stored, units, stitcher.hiddenChapters.get()).isEmpty()) return
-        stitcher.hiddenChapters.rewriteHidden { it - keysJoinedToSeen(stored, units, it) }
-    }
 }

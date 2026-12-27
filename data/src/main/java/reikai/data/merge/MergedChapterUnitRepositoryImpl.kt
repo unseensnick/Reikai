@@ -23,7 +23,6 @@ import reikai.domain.merge.DownloadUnitRow
 import reikai.domain.merge.MergedChapterUnitRepository
 import reikai.domain.merge.MergedChapterUnitRepository.GroupStitch
 import reikai.domain.merge.MergedGroupCounts
-import reikai.domain.merge.StoredCopy
 import tachiyomi.core.common.util.lang.pausedWhileUnsubscribed
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
@@ -69,24 +68,6 @@ class MergedChapterUnitRepositoryImpl(
             }
             ContentType.MANGA -> queries.stitchOfGroup(groupId) { chapterId, unit, copyOrder ->
                 ChapterUnit(chapterId, unit!!.toInt(), copyOrder.toInt())
-            }
-        }.awaitAsList()
-
-    override suspend fun getStoredCopies(contentType: ContentType, groupId: Long): List<StoredCopy> =
-        when (contentType) {
-            ContentType.ALL -> error(ALL_UNSUPPORTED)
-            ContentType.NOVELS -> queries.storedCopiesOfNovelGroup(groupId) {
-                    id,
-                    unit,
-                    copyOrder,
-                    source,
-                    url,
-                    listed,
-                ->
-                StoredCopy(ChapterUnit(id, unit!!.toInt(), copyOrder.toInt()), source, url, listed)
-            }
-            ContentType.MANGA -> queries.storedCopiesOfGroup(groupId) { id, unit, copyOrder, source, url, listed ->
-                StoredCopy(ChapterUnit(id, unit!!.toInt(), copyOrder.toInt()), source.toString(), url, listed)
             }
         }.awaitAsList()
 

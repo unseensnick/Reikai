@@ -78,7 +78,9 @@ import reikai.domain.chapter.EditChapterNumber
 import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.chapter.ReadingOrder
 import reikai.domain.chapter.hiddenChapterKey
+import reikai.domain.chapter.hiding
 import reikai.domain.chapter.launchChangeHidden
+import reikai.domain.chapter.unhiding
 import reikai.domain.download.SourceContacts
 import reikai.domain.download.downloadStateOf
 import reikai.domain.download.rowDownloadChapters
@@ -95,6 +97,7 @@ import reikai.domain.merge.DetailsRemoval
 import reikai.domain.merge.DownloadTargets
 import reikai.domain.merge.GroupChapterFlags
 import reikai.domain.merge.GroupMarks
+import reikai.domain.merge.MergeScope
 import reikai.domain.merge.NewChapterDownloads
 import reikai.domain.merge.RemovalPrompt
 import reikai.domain.merge.mergeMemberName
@@ -110,6 +113,7 @@ import reikai.domain.novel.buildNovelChapterListEntries
 import reikai.domain.novel.downloadedChapterIds
 import reikai.domain.novel.gapPresent
 import reikai.domain.novel.hiddenKey
+import reikai.domain.novel.hiddenRows
 import reikai.domain.novel.interactor.FilterNovelChaptersForDownload
 import reikai.domain.novel.interactor.GetCustomNovelInfo
 import reikai.domain.novel.interactor.GetNovelTracks
@@ -689,6 +693,7 @@ class NovelDetailsViewModel(
     ): NovelDetailsState.Loaded {
         val ordered = mergedChapterProvider.merged(pooled, stitch)
         val flags = group.novelRowFlags(pooled, ordered, stitch)
+        val isHidden = hiddenAmong(group.mergeScope, pooled, stitch)
         // The chips resolve the plugins before this list is rebuilt for them, so the map is current here.
         val installed = siblingSources.value
         return buildLoaded(
@@ -703,9 +708,10 @@ class NovelDetailsViewModel(
             null,
             flags.marks,
             // Off each source's own list: [ordered] is restamped and keeps one copy per chapter.
-            pooled.numberHints(),
+            pooled.numberHints(isHidden),
             // Off every source's too: a copy joined to another's row is no missing number.
             pooled.gapPresent(),
+            isHidden,
         ).copy(
             downloadTargets = DownloadTargets.of(group.mergeScope, pooled, ordered, stitch, { it.id }) {
                 it.novelId in installed
@@ -785,6 +791,7 @@ class NovelDetailsViewModel(
                 val stitch = mergedChapterProvider.stitchOf(viewNovel.id)
                 suspend {
                     val flags = group.novelRowFlags(chapters + siblings, chapters, stitch)
+                    val isHidden = hiddenAmong(MergeScope.Source, chapters)
                     buildLoaded(
                         group,
                         anchor,
@@ -795,8 +802,9 @@ class NovelDetailsViewModel(
                         flags.downloadedIds,
                         downloadFolderOwnerOf(viewNovel, listOf(viewNovel), anchor),
                         flags.marks,
-                        chapters.numberHints(),
+                        chapters.numberHints(isHidden),
                         gapRows.gapPresent(),
+                        isHidden,
                     ).copy(onDeviceCopies = flags.copiesElsewhere).also { loaded ->
                         // Part of the shown list, so a page is fetched only while the page is on screen.
                         if (pageKey != null && isAnchorView && loaded.storedRows.isEmpty()) {
@@ -842,14 +850,14 @@ class NovelDetailsViewModel(
         numberHints: Map<Long, ChapterNumberHint.Hint>,
         // Every stored chapter of the view, filtered out, hidden or on another page, so none of them is a gap.
         present: ChapterGap.Present,
+        isHidden: (NovelChapter) -> Boolean,
     ): NovelDetailsState.Loaded {
-        val hidden = hiddenChaptersPref.get()
-        val rows = shownRows(anchor, chapters, hidden, downloadedChapterIds, marks)
+        val rows = shownRows(anchor, chapters, isHidden, downloadedChapterIds, marks)
         val view = rows.view
         val display = view.visible
         val sortDescending = anchor.effectiveSortDescending(novelPreferences)
         // When showing hidden, mark which displayed rows are hidden (dimmed + drives Hide/Unhide).
-        val hiddenChapterIds = hiddenChapterIdsIn(display, hidden, view.showHidden, ::hiddenKey) { it.id }
+        val hiddenChapterIds = hiddenChapterIdsIn(display, view.showHidden, isHidden) { it.id }
         val isHiddenRow = { chapter: NovelChapter -> chapter.id in hiddenChapterIds }
         // A paged list holds one page, so its ends border the other pages, not chapters that are missing.
         val paged = pages.isNotEmpty()
@@ -1432,25 +1440,30 @@ class NovelDetailsViewModel(
     private fun hiddenKey(chapter: NovelChapter): String =
         chapter.hiddenKey(memberSources) ?: hiddenChapterKey(anchorSourceId, chapter.url)
 
-    private fun List<NovelChapter>.numberHints(): Map<Long, ChapterNumberHint.Hint> {
-        val hidden = hiddenChaptersPref.get()
-        return numberHintMemo.get(this, hidden) {
-            ChapterNumberHint.forOwners(
-                this,
-                id = { it.id },
-                owner = { it.novelId },
-                sourceOrder = { it.sourceOrder },
-                number = { it.chapterNumber },
-                name = { it.name },
-                dateUpload = { it.dateUpload },
-                isHidden = { hiddenKey(it) in hidden },
-            )
-        }
+    private fun hiddenAmong(scope: MergeScope, listed: List<NovelChapter>, stitch: List<ChapterUnit> = emptyList()) =
+        hiddenChaptersPref.get().hiddenRows(scope, listed, stitch, ::hiddenKey)
+
+    private fun List<NovelChapter>.numberHints(
+        isHidden: (NovelChapter) -> Boolean,
+    ): Map<Long, ChapterNumberHint.Hint> {
+        return numberHintMemo.forOwners(
+            this,
+            id = { it.id },
+            owner = { it.novelId },
+            sourceOrder = { it.sourceOrder },
+            number = { it.chapterNumber },
+            name = { it.name },
+            dateUpload = { it.dateUpload },
+            isHidden = isHidden,
+        )
     }
 
-    fun hideSelected() = changeHidden { hidden, keys -> hidden + keys }
+    fun hideSelected() {
+        val at = mergeGroup.state.value.hideTime()
+        changeHidden { hidden, keys -> hidden.hiding(keys, at) }
+    }
 
-    fun unhideSelected() = changeHidden { hidden, keys -> hidden - keys }
+    fun unhideSelected() = changeHidden { hidden, keys -> hidden.unhiding(keys) }
 
     // Every copy the view's scope reaches, as a delete does, so a chapter hidden under All stays hidden when
     // another source comes to lead. On the app scope, so closing the page right after cannot drop it.
@@ -1458,11 +1471,9 @@ class NovelDetailsViewModel(
         val rows = (state.value as? NovelDetailsState.Loaded)?.selectedRows().orEmpty()
         clearSelection()
         if (rows.isEmpty()) return
-        val _ = appScope.launchChangeHidden(
-            hiddenChaptersPref,
-            keys = { expandForDelete(rows).mapTo(HashSet()) { hiddenKey(it) } },
-            change = change,
-        )
+        val _ = appScope.launchChangeHidden(hiddenChaptersPref) { hidden ->
+            change(hidden, expandForDelete(rows).mapTo(HashSet()) { hiddenKey(it) })
+        }
     }
 
     fun toggleShowHidden() {
@@ -1528,23 +1539,22 @@ class NovelDetailsViewModel(
         val chapters = chapterRepo.getByNovelId(viewNovel.id)
         val siblings = group.ids.filter { it != viewNovel.id }.flatMap { chapterRepo.getByNovelId(it) }
         val flags = group.novelRowFlags(chapters + siblings, chapters, mergedChapterProvider.stitchOf(viewNovel.id))
-        val hidden = hiddenChaptersPref.get()
-        return shownRows(loaded.novel, chapters, hidden, flags.downloadedIds, flags.marks).view.visible
+        val isHidden = hiddenAmong(MergeScope.Source, chapters)
+        return shownRows(loaded.novel, chapters, isHidden, flags.downloadedIds, flags.marks).view.visible
     }
 
     private fun shownRows(
         anchor: Novel,
         chapters: List<NovelChapter>,
-        hidden: Set<String>,
+        isHidden: (NovelChapter) -> Boolean,
         downloadedChapterIds: Set<Long>,
         marks: GroupMarks,
     ) = novelShownRows(
         chapters,
         anchor,
         novelPreferences,
-        hidden,
         showHiddenFlow.value,
-        ::hiddenKey,
+        isHidden,
         downloadedChapterIds,
         marks,
         downloadedOnly = basePreferences.downloadedOnly.get(),
@@ -1683,7 +1693,6 @@ class NovelDetailsViewModel(
             // The view's rows, not the anchor's own: on a merged entry the All chip lists whichever
             // source won the dedup, so downloading the anchor's chapters fetched ones the user was not
             // looking at and left every visible row undownloaded.
-            val hidden = hiddenChaptersPref.get()
             val available = DownloadCandidates.rows(
                 shown = loaded.chapters,
                 stored = storedViewRows(loaded),
@@ -1696,13 +1705,16 @@ class NovelDetailsViewModel(
             val queuedIds = available.mapNotNullTo(HashSet()) { row ->
                 row.id.takeIf { DownloadCandidates.isQueuedCopy(loaded.downloadTargets, row.id, queued::contains) }
             }
+            // Every copy the view's scope reaches, which a merged row is judged by.
+            val copies = expandForDelete(available)
             val targets = selectChaptersForDownloadAction(
                 available,
                 loaded.sortDescending,
                 action,
                 downloadedIds + queuedIds,
                 loaded.marks,
-            ) { hiddenKey(it) in hidden }
+                hiddenAmong(mergeGroup.state.value.mergeScope, copies, groupStitch()),
+            )
             if (targets.isNotEmpty()) {
                 appScope.launch { downloadManager.downloadChapters(downloadCopiesOf(targets)) }.join()
                 clearSelection()

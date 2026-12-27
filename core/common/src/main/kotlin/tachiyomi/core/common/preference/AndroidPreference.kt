@@ -43,12 +43,6 @@ sealed class AndroidPreference<T>(
         preferences.edit(action = write(key, value))
     }
 
-    // RK -->
-    override fun setNow(value: T) {
-        preferences.edit(commit = true, action = write(key, value))
-    }
-    // RK <--
-
     override fun isSet(): Boolean {
         return preferences.contains(key)
     }

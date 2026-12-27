@@ -199,10 +199,7 @@ class DuplicateMarkingTest {
                 emptyList()
             }
         }
-        val stitcher = mockk<MergedGroupStitcher>(relaxed = true) {
-            every { contentType } returns ContentType.MANGA
-            every { hiddenChapters } returns InMemoryPreferenceStore().getStringSet("hidden", emptySet())
-        }
+        val stitcher = mockk<MergedGroupStitcher>(relaxed = true) { every { contentType } returns ContentType.MANGA }
         reconcile = ReconcileMergedChapters(units, setOf(stitcher))
 
         val _ = marksAfter(undo = false, act = DuplicateMarking::keepSeparate)

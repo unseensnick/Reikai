@@ -592,7 +592,6 @@ class NovelReaderViewModelHarness private constructor(
             reikaiPreferences,
             numberOverrides,
             copyMarks,
-            novelPreferences,
         )
         GetNextNovelChapter(
             chapterRepo,
@@ -823,7 +822,6 @@ class NovelReaderViewModelHarness private constructor(
             reikaiLibraryPreferences,
             numberOverrides,
             copyMarks,
-            novelPreferences,
         )
         val mergedChapterProvider =
             NovelMergedChapterProvider(
