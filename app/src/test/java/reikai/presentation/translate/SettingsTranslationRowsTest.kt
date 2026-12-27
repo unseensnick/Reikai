@@ -35,6 +35,7 @@ import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.ComposeTestHost
 import reikai.presentation.components.LocalShownContent
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.FakeSpellings
 import reikai.translate.QueueEntry
 import reikai.translate.QueueSubject
 import reikai.translate.TranslationPlanning
@@ -228,7 +229,8 @@ private fun composedRows(
         every { backup() } returns roles[EngineRole.BACKUP]
         every { imageReader() } returns roles[EngineRole.IMAGE_READER]
     }
-    val planning = TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true))
+    val planning =
+        TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true), FakeSpellings())
     // Each type's queue reads with the roles its own subject names
     val subjects = listOf(
         mockk<QueueSubject> {

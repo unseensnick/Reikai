@@ -16,6 +16,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.FakeSpellings
 import reikai.translate.TranslationPlanning
 import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ListedModel
@@ -128,6 +129,7 @@ internal fun listingModel(): SettingsTranslationModel {
         engines,
         FakeGlossaryRepository(),
         mockk(relaxed = true),
+        FakeSpellings(),
     )
     return SettingsTranslationModel(planning, engines, subjects = emptyList(), queue = mockk(relaxed = true))
 }

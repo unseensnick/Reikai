@@ -129,7 +129,7 @@ class TitleTranslatorTest {
     private fun translatorOver(engines: EngineSelection, novelSources: NovelSourceManager) = TitleTranslator(
         preferences,
         engines,
-        TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true)),
+        TranslationPlanning(preferences, engines, FakeGlossaryRepository(), mockk(relaxed = true), FakeSpellings()),
         TranslationStorage(cache, mockk(), NoPendingCarries),
         languagesOver(novelSources),
         EchoedAnswers { null },
