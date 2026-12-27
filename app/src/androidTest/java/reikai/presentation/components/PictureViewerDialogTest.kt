@@ -60,6 +60,7 @@ class PictureViewerDialogTest(private val highQuality: Boolean) {
             }
         }
         awaitWhile { colourAcross(0.5f) == null }
+        assertEquals("[$name] picture ready before input", Color.RED to Color.BLUE, colourAcross(0.5f))
     }
 
     @After

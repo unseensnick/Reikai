@@ -278,6 +278,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Rotating or closing a picture in the high quality viewer frees the previous picture's graphics memory.**
 - **Giving up on a manga chapter whose reload failed now closes the reader instead of leaving an empty page, and Retry reloads it.**
 - **The reader no longer returns extra bytes when reading part of an archived page or book (from Mihon).** Upstream: mihon fb472282a.
 - **Zooming a wide page before it finishes loading no longer crashes the reader (from Mihon).** Upstream: mihon 22f2fd926.
