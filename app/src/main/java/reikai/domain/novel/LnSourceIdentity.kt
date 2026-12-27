@@ -19,6 +19,11 @@ data class LnSourceIdentity(
     val lang: String? = null,
     val site: String? = null,
     val imageHeaders: Map<String, String> = emptyMap(),
+    /**
+     * What it was last loaded from: its app's package, or a digest of its plugin's address, which a backup without the
+     * plugins must not name. Null in a record written before it was kept.
+     */
+    val origin: String? = null,
 )
 
 /**

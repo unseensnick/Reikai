@@ -26,7 +26,7 @@ import tachiyomi.core.common.util.lang.withIOContext
 /**
  * Titles and descriptions in browse and on a details page, manga and novels alike, translated for display only: the
  * stored title, duplicate checks and tracker search never see them. One request per batch of one source's texts, the
- * answers cached by engine, languages and text, with no glossary and no names learned.
+ * answers cached by engine, languages and text, with no names learned.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -85,13 +85,14 @@ class TitleTranslator(
 
     /**
      * [texts] by [engine], the one a caller already checked, so a batch never asks again per language. A caller that
-     * agreed to pay puts a [SpendGate] in its context; [landed] is given each request's answers, by their text, as they
-     * land, whether or not the cache took them.
+     * agreed to pay puts a [SpendGate] in its context; [names] gives what a request of these texts lists, which is in no
+     * key; [landed] is given its answers, by their text, as they land, whether or not the cache took them.
      */
     suspend fun translate(
         texts: Collection<String>,
         from: String,
         engine: TranslationEngine,
+        names: (List<String>) -> List<Pair<String, String>> = { emptyList() },
         landed: suspend (Map<String, String>) -> Unit = {},
     ): Answers {
         val to = preferences.targetOrDevice()
@@ -105,7 +106,7 @@ class TitleTranslator(
         val asked = paid.texts(
             engine,
             asks,
-            { TranslationRequest(it, from, to) },
+            { TranslationRequest(it, from, to, terms = names(it)) },
             // One cached before echoes were caught reads as unanswered, so the title is asked again
             cached = { asks ->
                 asks.mapNotNull { ask -> echoes.marksIn(ask.text, from, to)?.let { ask to it } }.toMap() +

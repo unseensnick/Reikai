@@ -198,10 +198,11 @@ class TranslationQueueScreenModel(
         asking.value = null
     }
 
-    private fun translate(chapter: ChapterKey, agreed: Payees?) {
+    private fun translate(key: ChapterKey, agreed: Payees?) {
         appScope.launch {
-            val entry = queue.queued.value.firstOrNull { it.key == chapter } ?: return@launch
-            queue.enqueue(entry.series, listOf(entry.chapterId to entry.sourceOrder), tap = true, agreed)
+            val entry = queue.queued.value.firstOrNull { it.key == key } ?: return@launch
+            val chapter = listOf(entry.chapterId to entry.sourceOrder)
+            val _ = queue.enqueue(entry.series, chapter, tap = true, agreed, entry.ownCopy)
         }
     }
 

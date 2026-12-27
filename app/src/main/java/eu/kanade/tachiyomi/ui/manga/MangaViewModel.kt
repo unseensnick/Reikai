@@ -515,7 +515,7 @@ class MangaViewModel(
                     mc.mangaBySource.values.ifEmpty { listOf(mc.manga) },
                 ),
                 group = group,
-                onDeviceCopies = flags.copiesElsewhere,
+                copiesElsewhere = flags.copiesElsewhere(mc.downloadTargets),
                 read = read,
                 mismatchedSource = mc.mismatchedSource?.takeIf { it.warningKey() !in dismissedWarningsPref.get() },
             )
@@ -635,7 +635,7 @@ class MangaViewModel(
             mergeServedManga = mc.servedManga,
             mergeServedSource = mc.servedSource,
             downloadTargets = mc.downloadTargets,
-            onDeviceCopies = view.onDeviceCopies,
+            copiesElsewhere = view.copiesElsewhere,
             mismatchedSource = view.mismatchedSource,
             downloadFolderOwner = view.downloadFolderOwner,
             galleryMetadata = merge.galleryMetadata,
@@ -1157,7 +1157,7 @@ class MangaViewModel(
         val numberHints: Map<Long, ChapterNumberHint.Hint>,
         val downloadFolderOwner: Manga?,
         val group: EntryMergeGroupHost.GroupState,
-        val onDeviceCopies: Map<Long, Chapter>,
+        val copiesElsewhere: Map<Long, Chapter>,
         val read: Int,
         val mismatchedSource: Manga?,
     )
@@ -2221,9 +2221,9 @@ class MangaViewModel(
             val mergeServedSource: Source? = null,
             // RK: the copy each row's download fetches (MergedChapters.downloadTargets)
             val downloadTargets: DownloadTargets = DownloadTargets.OWN,
-            // RK: a row shown from a copy not on the device, to the copy that is, which its translation is kept
-            // under (GroupChapterFlags.copiesElsewhere)
-            val onDeviceCopies: Map<Long, Chapter> = emptyMap(),
+            // RK: a row a reader opens as another source's copy, to that copy, which its translation is kept under
+            // (GroupChapterFlags.copiesElsewhere)
+            val copiesElsewhere: Map<Long, Chapter> = emptyMap(),
             // RK: the merged source the page warns about (mismatchedSource), null once the user closed it
             val mismatchedSource: Manga? = null,
             // RK: whose folder Open folder opens, null hiding it and Clear downloads (downloadFolderOwner).

@@ -30,9 +30,9 @@ sealed interface Replan {
         override fun reaches(series: EntryId) = series.storedType == type
     }
 
-    /** One series' own settings, glossary or epoch; a glossary's change also reaches the [group] its names show in. */
-    data class Series(val series: EntryId, val group: List<EntryId> = listOf(series)) : Replan {
-        override fun reaches(series: EntryId) = series in group
+    /** One series' own settings, glossary or epoch. */
+    data class Series(val series: EntryId) : Replan {
+        override fun reaches(series: EntryId) = this.series == series
     }
 
     /**

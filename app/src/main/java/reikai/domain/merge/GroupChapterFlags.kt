@@ -34,11 +34,12 @@ class GroupChapterFlags<T>(
      *  with none on disk. */
     fun copyOnDisk(chapter: T): T? = if (isDownloaded(chapter)) pooledById[copies.idOf(id(chapter))] else null
 
-    /** Each row of [shown] whose copy on disk is another chapter, by id, to that copy, which its translation is
-     *  queued as and kept under. */
-    val copiesElsewhere: Map<Long, T> by lazy {
-        shown.mapNotNull { row -> copyOnDisk(row)?.takeIf { id(it) != id(row) }?.let { id(row) to it } }.toMap()
-    }
+    /** Each row of [shown] a reader opens as another chapter, by id, to that copy, which its translation is queued as
+     *  and kept under: the one on disk, else the one [fetched] says a download gets. */
+    fun copiesElsewhere(fetched: DownloadTargets = DownloadTargets.OWN): Map<Long, T> = shown.mapNotNull { row ->
+        val copy = copyOnDisk(row) ?: fetched.idOf(id(row))?.let(pooledById::get)
+        copy?.takeIf { id(it) != id(row) }?.let { id(row) to it }
+    }.toMap()
 }
 
 /**

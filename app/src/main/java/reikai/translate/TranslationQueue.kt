@@ -54,6 +54,12 @@ data class QueueEntry(
     val asked: String? = null,
     val state: QueueState = QueueState.Queued,
     /**
+     * Whether it was asked for under a source chip, so this chapter alone is translated and paid for; else a merged row
+     * is translated as the copy its reader opens ([QueueSubject.translatedAs]). Missing from a file saved before, and
+     * passed over by a version that does not know it, which both read the row as the second.
+     */
+    val ownCopy: Boolean = false,
+    /**
      * The tap [asked] is, null with none: one mark for this queue and every reader that runs the chapter under it, so
      * what nothing could store is paid for once between them ([Tap.unstored]). Never saved: a chapter whose tap is spent is saved as asked by none.
      */
@@ -176,8 +182,9 @@ class TranslationQueue(
     // Under [lock]: when each chapter's last run here began, by [Tap.tick], as what it failed of may be finished since
     private val beganAt = mutableMapOf<ChapterKey, Long>()
 
-    // Under [lock]: the merged copy a chapter was last [finished] as, where that is another of its series'
-    private val finishedAs = mutableMapOf<ChapterKey, ChapterKey>()
+    // Under [lock]: the merged copy a chapter was last [finished] as, where that is another of its series', and the run
+    // that finished it
+    private val finishedAs = mutableMapOf<ChapterKey, Pair<ChapterKey, WholeRun>>()
 
     // Under [lock]: what the last [clear] took off, in its order, as [undoClear] puts it back. A chapter then being
     // translated is kept here as its run leaves it, so one that finished meanwhile is not queued to be paid for again
@@ -234,8 +241,8 @@ class TranslationQueue(
         field = MutableStateFlow(0)
 
     /**
-     * [chapter] was translated whole, whoever ran it: a failed entry for it goes, from the last [clear]'s Undo too, and
-     * what a tap agreed to pay for one still queued is over. So for an entry queued as another row of its merged series
+     * [chapter] was translated whole, whoever ran it: a failed or held entry for it goes, from the last [clear]'s Undo
+     * too, and what a tap agreed to pay for one still queued is over. So for an entry queued as another row of its merged series
      * that is read from it. Told late, it settles only what is older than that run, and nothing once it stands no more.
      */
     suspend fun finished(chapter: ChapterKey) {
@@ -243,15 +250,15 @@ class TranslationQueue(
             settleFinished(chapter, all)
             all.values + cleared.values
         }.filter { it.type == chapter.type && it.chapterId != chapter.chapterId }
-        val series = wholeRun(chapter)?.series ?: return
+        val run = wholeRun(chapter) ?: return
         if (others.isEmpty()) return
         // Outside the lock, as it reads the merged series and what is on the device
         val rows = subjects[chapter.type]
-            ?.readFromCopy(chapter.chapterId, series.rawId, others.associate { it.chapterId to it.seriesId })
+            ?.readFromCopy(chapter.chapterId, run.series.rawId, others.associate { it.chapterId to it.seriesId })
         if (rows.isNullOrEmpty()) return
         edit { all ->
             rows.map { ChapterKey(chapter.type, it) }.forEach { row ->
-                finishedAs[row] = chapter
+                finishedAs[row] = chapter to run
                 settleFinished(row, all)
             }
         }
@@ -260,8 +267,8 @@ class TranslationQueue(
     // Under [lock], as is the check it settles by, so a tap or a failure since the run that finished it is never lost
     private fun settleFinished(chapter: ChapterKey, all: MutableMap<ChapterKey, QueueEntry>) {
         fun settled(entry: QueueEntry) = when {
-            entry.state is QueueState.Failed -> entry.takeUnless { isFinishedSince(chapter, beganAt[chapter]) }
-            isFinishedSince(chapter, entry.tap?.tappedAt) -> entry.untapped()
+            isOver(entry, entry.state) -> null
+            isFinishedSince(entry, entry.tap?.tappedAt) -> entry.untapped()
             else -> entry
         }
         all[chapter]?.let { entry ->
@@ -275,9 +282,19 @@ class TranslationQueue(
         }
     }
 
-    // Whether a run that still stands translated [chapter] whole after [moment], null for one before the process began
-    private fun isFinishedSince(chapter: ChapterKey, moment: Long?) =
-        listOfNotNull(chapter, finishedAs[chapter]).any { (wholeRun(it)?.at ?: 0) > (moment ?: 0) }
+    // Under [lock]: whether [entry], left failed or held as [state] by its last run here, was finished since that began,
+    // which leaves it nothing to retry or wait for
+    private fun isOver(entry: QueueEntry, state: QueueState?) =
+        (state is QueueState.Failed || state is QueueState.Held) && isFinishedSince(entry, beganAt[entry.key])
+
+    // Whether a run that still stands translated [entry] whole after [moment], null for one before the process began.
+    // A merged copy counts by the one run it was linked for: the two may be taken apart before its next; and never for
+    // an entry asked for as its own copy
+    private fun isFinishedSince(entry: QueueEntry, moment: Long?): Boolean {
+        val asCopy = finishedAs[entry.key]?.takeUnless { entry.ownCopy }
+            ?.let { (copy, run) -> run.takeIf { wholeRun(copy) == it } }
+        return listOfNotNull(wholeRun(entry.key), asCopy).any { it.at > (moment ?: 0) }
+    }
 
     /** How the last [run] ended for the user, however many chapters were already failed when it began; null for well. */
     suspend fun lastRunEnd(): RunEnd? = lock.withLock {
@@ -317,13 +334,15 @@ class TranslationQueue(
      * Queues [chapters] of [series] (chapter id to source order), skipping any already queued. A [tap] marks each asked
      * for the engine it [agreed] to pay, null when nothing charged, and keeps an earlier agreement it does not replace.
      * Returns how many were added: new, failed before, or taken off while running. A tap fetches a language model
-     * whose download failed again, as [retry] does.
+     * whose download failed again, as [retry] does. [ownCopy] is [QueueEntry.ownCopy], which a queued entry keeps once
+     * it has it: whoever queues it again was shown that chapter too.
      */
     suspend fun enqueue(
         series: EntryId,
         chapters: List<Pair<Long, Long>>,
         tap: Boolean = false,
         agreed: Payees? = null,
+        ownCopy: Boolean = false,
     ): Int = change { all ->
         val asked = agreed?.joined.takeIf { tap }
         if (tap) engines.retryModels()
@@ -333,7 +352,8 @@ class TranslationQueue(
             val held = all[key]
             if (held == null) {
                 nextId++
-                all[key] = QueueEntry(nextId, series.rawId, chapterId, sourceOrder, series.storedType, asked).tapped()
+                val entry = QueueEntry(nextId, series.rawId, chapterId, sourceOrder, series.storedType, asked)
+                all[key] = entry.copy(ownCopy = ownCopy).tapped()
                 return@count true
             }
             val now = when (val state = held.state) {
@@ -343,7 +363,8 @@ class TranslationQueue(
                 is QueueState.Held -> if (tap) QueueState.Queued else null
                 QueueState.Queued -> null
             }
-            all[key] = held.copy(asked = asked ?: held.asked, state = now ?: held.state)
+            val own = held.ownCopy || ownCopy
+            all[key] = held.copy(asked = asked ?: held.asked, state = now ?: held.state, ownCopy = own)
                 .let { if (asked == null) it else it.tapped() }
             now != null && held.state !is QueueState.Held
         }
@@ -516,8 +537,7 @@ class TranslationQueue(
             val settings = settingsVersion(entry.series)
             var standing: Standing? = null
             val planned = taps.now()
-            val began = Tap.tick()
-            lock.withLock { beganAt[entry.key] = began }
+            lock.withLock { beganAt[entry.key] = Tap.tick() }
             var roles = emptySet<EngineRole>()
             var tap = free
             val outcome = try {
@@ -528,7 +548,7 @@ class TranslationQueue(
                     is QueuePlan.Skipped -> return settle(entry, skippedState(plan.status))
                     is QueuePlan.Run -> {
                         roles = plan.roles
-                        val covered = TranslationPlanning.covers(entries.value[entry.key]?.agreed, payees(roles))
+                        val covered = TranslationPlanning.covers(current(entry)?.agreed, payees(roles))
                         // Nothing translates it now, or an engine it uses charges that no tap agreed to
                         if (plan.unready != null || !covered) {
                             val kept = plan.isFinished() && plan.run(keptCaller(entry)) == ChapterOutcome.Done
@@ -548,7 +568,7 @@ class TranslationQueue(
                         // mid-run is refused and the next plan holds the chapter; a tap made since its translation was
                         // deleted pays for the next plan alone
                         val agreed = Consent.Agreed(tap) {
-                            entries.value[entry.key]?.agreed.takeUnless {
+                            current(entry)?.agreed.takeUnless {
                                 tap.unstored || taps.isOverSince(entry.key, planned)
                             }
                         }
@@ -590,10 +610,7 @@ class TranslationQueue(
                     }
                     // The next chapters would each be paid for with nowhere to keep them, one taken as this settles too
                     if (outcome.code == ErrorCode.STORAGE_FAILED && payees(roles) != null) pause()
-                    // Finished meanwhile by a reader, it has nothing left to list
-                    return settle(entry, QueueState.Failed.of(outcome.code.takeUnless { outcome.partlyBlank })) {
-                        isFinishedSince(entry.key, began)
-                    }
+                    return settle(entry, QueueState.Failed.of(outcome.code.takeUnless { outcome.partlyBlank }))
                 }
                 ChapterOutcome.Stopped -> {
                     if (pausedFlag.value) return settle(entry, QueueState.Queued)
@@ -646,20 +663,25 @@ class TranslationQueue(
 
     private fun isPausedFor(tap: Tap) = pausedFlag.value && tap !== ending
 
-    private fun isWanted(entry: QueueEntry) = entries.value[entry.key]?.state == entry.state
+    private fun isWanted(entry: QueueEntry) = current(entry)?.state == entry.state
+
+    // [entry] as it is now; null too once it is asked for as its own copy, which a run planned before may not be reading
+    // and must not pay for
+    private fun current(entry: QueueEntry) = entries.value[entry.key]?.takeIf { it.ownCopy == entry.ownCopy }
 
     // Ends a running chapter's turn in [end], or takes it off when null, counted done when it was [translated]; one
-    // taken off meanwhile, or [gone] as read under the lock, goes whatever its end, uncounted, and one its run already
-    // settled is left as it is
+    // taken off meanwhile, or finished elsewhere ([isOver]), goes whatever its end, uncounted, and one its run already
+    // settled is left as it is. One asked for as its own copy since is queued again, as this run may have read another
     private suspend fun settle(
         entry: QueueEntry,
         end: QueueState?,
         translated: Boolean = false,
-        gone: () -> Boolean = { false },
     ) = edit { all ->
-        val state = end.takeUnless { gone() }
         val key = entry.key
-        val now = all[key]?.state as? QueueState.Running ?: return@edit
+        // Finished meanwhile by a reader, it has nothing left to list
+        val held = all[key]
+        val now = held?.state as? QueueState.Running ?: return@edit
+        val state = if (held.ownCopy != entry.ownCopy) QueueState.Queued else end.takeUnless { isOver(held, it) }
         if (now.run != (entry.state as QueueState.Running).run) return@edit
         if (translated && !now.stopping) doneInRun.value++
         val undoable = cleared[key]
