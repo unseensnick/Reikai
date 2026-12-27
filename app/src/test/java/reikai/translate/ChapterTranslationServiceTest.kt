@@ -212,7 +212,7 @@ class ChapterTranslationServiceTest {
     private val settings = FakeEntryTranslationSettings()
     private val glossary = FakeGlossaryRepository()
 
-    private val spellings = FakeSpellings()
+    private val spellings = FakeSpellings(glossary)
 
     private var novel = Novel.create().copy(id = 1, source = "src", url = "/n", title = "Novel")
     private val chapter = NovelChapter(
@@ -262,7 +262,7 @@ class ChapterTranslationServiceTest {
     private fun TestScope.service() = ChapterTranslator(
         this,
         storage,
-        glossary,
+        spellings,
         EchoedAnswers {
             null
         },
@@ -982,7 +982,7 @@ class ChapterTranslationServiceTest {
         mockIoDispatcher(StandardTestDispatcher(testScheduler))
         try {
             preferences.chunkSize().set(1)
-            val service = service(ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, PaidRequests()))
+            val service = service(ChapterTranslator(this, storage, spellings, EchoedAnswers { null }, PaidRequests()))
             val held = CompletableDeferred<Unit>()
             engine.gate = held
             val export = launch {
@@ -1012,7 +1012,7 @@ class ChapterTranslationServiceTest {
         mockIoDispatcher(StandardTestDispatcher(testScheduler))
         try {
             preferences.chunkSize().set(1)
-            val service = service(ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, PaidRequests()))
+            val service = service(ChapterTranslator(this, storage, spellings, EchoedAnswers { null }, PaidRequests()))
             val held = CompletableDeferred<Unit>()
             engine.stop = { engine.gate = held }
             val first = launch { val _ = service.translate(chapter, html("<p>가</p><p>나</p>"), Consent.FREE) { true } }

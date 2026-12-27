@@ -49,6 +49,7 @@ import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.ChapterTranslator
 import reikai.translate.Consent
 import reikai.translate.EchoedAnswers
+import reikai.translate.FakeSpellings
 import reikai.translate.KeptPage
 import reikai.translate.PageWrite
 import reikai.translate.PaidRequests
@@ -72,6 +73,7 @@ import reikai.translate.TranslationQueueStore
 import reikai.translate.TranslationRun
 import reikai.translate.TranslationStorage
 import reikai.translate.chapterOutcome
+import reikai.translate.engine.AiContract
 import reikai.translate.engine.BoxStyle
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
@@ -131,12 +133,14 @@ class UnfinishedPageTest {
         override suspend fun askAboutImage(jpeg: ByteArray, prompt: String): String {
             if (prompt.startsWith("This manga page has numbered")) {
                 asked += "page"
+                pagePrompts += prompt
                 val answer = pageAnswers.removeFirstOrNull() ?: pageAnswer
                 if (answer.startsWith("!")) throw TranslationFailure("page", ErrorCode.valueOf(answer.drop(1)))
                 return answer
             }
             val crop = crops.getOrPut(jpeg.toList()) { "again ${crops.size + 1}" }
             asked += crop
+            cropPrompts += prompt
             onAsk()
             if (!online && crop == cutCrop) {
                 if (cutAnswer.startsWith("!")) throw TranslationFailure("cut", ErrorCode.valueOf(cutAnswer.drop(1)))
@@ -171,6 +175,8 @@ class UnfinishedPageTest {
     // The text a reading the check doubts holds
     private var doubted = "あ"
     private val lettered = mutableListOf<List<String>>()
+    private val cropPrompts = mutableListOf<String>()
+    private val pagePrompts = mutableListOf<String>()
     private var onAsk: suspend () -> Unit = {}
     private var pageAnswer = """{"boxes": [{"n": 1, "kind": "speech", "text": "あいうえお", "translation": "One"}, """ +
         """{"n": 2, "kind": "speech", "text": "あやゆよわ", "translation": "Two"}]}"""
@@ -185,6 +191,7 @@ class UnfinishedPageTest {
     private var textEngine = engine
     private var reader = engine
     private val glossary = FakeGlossaryRepository()
+    private val spellings = FakeSpellings(glossary)
     private val chapter = TranslatedChapter(EntryId.Manga(1), 7, "2", "T", "C", "/c")
     private val cache = MemoryTranslationCache()
     private var refuses = emptySet<Refused>()
@@ -342,6 +349,7 @@ class UnfinishedPageTest {
         mockk(),
         storage,
         glossary,
+        spellings,
         paid,
     )
 
@@ -363,7 +371,7 @@ class UnfinishedPageTest {
 
     private fun TestScope.runs(paid: PaidRequests) = TranslationRun(
         this,
-        ChapterTranslator(this, storage, FakeGlossaryRepository(), EchoedAnswers { null }, paid),
+        ChapterTranslator(this, storage, spellings, EchoedAnswers { null }, paid),
         storage,
         mockk { coEvery { translate(any(), any(), any(), any()) } returns null },
     )
@@ -425,6 +433,34 @@ class UnfinishedPageTest {
     private suspend fun isFinished() = storage.finished(listOf(chapter), "en")!!.isNotEmpty()
 
     private suspend fun held() = storage.session().previousPage(chapter, "en", 0, "k", null).keptBytes()?.toList()
+
+    // Learned from the page's own read, before its boxes are asked about; the run stops short, then goes on
+    @Test
+    fun `a name a page's read learns is listed after it, and asks for nothing kept again`() = runTest {
+        pageAnswer = pageAnswer.dropLast(1) +
+            """, "names": [{"source": "いうえ", "target": "Iue", "kind": "character"}]}"""
+        val _ = run()
+        val listed = cropPrompts.map { "いうえ = Iue" in it }
+
+        online = true
+        storage = started()
+        val _ = run().shouldBeInstanceOf<PartResult.Whole>()
+
+        (listed to asked) shouldBe (listOf(true, false) to listOf("again 2"))
+    }
+
+    // Its answer, kept, may list names still
+    @Test
+    fun `a page read once learning is switched off is asked for no names and teaches none`() = runTest {
+        pageAnswer = pageAnswer.dropLast(1) +
+            """, "names": [{"source": "いうえ", "target": "Iue", "kind": "character"}]}"""
+        spellings.learns = false
+
+        val _ = run()
+
+        (pagePrompts.map { AiContract.NAMES in it } to glossary.terms(StoredType.MANGA, 1)) shouldBe
+            (listOf(false) to emptyList())
+    }
 
     // A model hands whole balloons back as names, and one learned would be told to every later page
     @Test

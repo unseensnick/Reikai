@@ -58,7 +58,7 @@ class VisionPageReaderTest {
             "English",
             "en",
             checks = true,
-            names,
+            { names },
             learn = null,
             instructions = "",
         ).read(page, Detection(BooleanArray(200 * 200), listOf(Box(60, 60, 140, 80)), bubbles))
@@ -112,7 +112,7 @@ class VisionPageReaderTest {
             "English",
             "en",
             checks = true,
-            PageNames(emptyList()),
+            { PageNames(emptyList()) },
             learn = null,
             instructions = "",
         ).read(

@@ -45,6 +45,7 @@ import reikai.translate.PartRead
 import reikai.translate.PartResult
 import reikai.translate.Payees
 import reikai.translate.SeriesLanguage
+import reikai.translate.SeriesSpellings
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.SoundMarks
 import reikai.translate.SourceHold
@@ -71,6 +72,7 @@ import reikai.translate.engine.answeredUnder
 import reikai.translate.engine.logTranslationFailure
 import reikai.translate.fold
 import reikai.translate.learnFound
+import reikai.translate.namesNow
 import reikai.translate.page.free.Detection
 import reikai.translate.page.free.FreePageReader
 import reikai.translate.page.free.TextDetector
@@ -102,6 +104,7 @@ class MangaPageTranslator(
     private val fonts: NovelFontManager,
     private val storage: TranslationStorage,
     private val glossary: GlossaryRepository,
+    private val spellings: SeriesSpellings,
     private val paid: PaidRequests,
 ) {
 
@@ -1097,10 +1100,16 @@ class MangaPageTranslator(
                 val target = AiContract.languageName(run.to)
                 val raw = run.mode == PageMode.RAW
                 val checks = run.checks && raw
-                val names = PageNames(if (raw) run.text.terms else emptyList())
+                val series = run.text.chapter.series
+                val names: suspend () -> PageNames = {
+                    PageNames(
+                        if (raw) spellings.namesNow(series, run.text.terms) else emptyList(),
+                        learns = run.learnNames && spellings.learns(series),
+                    )
+                }
                 val learn: (suspend (List<LearnedName>, List<String>) -> Unit)? = if (run.learnNames) {
                     { found, texts ->
-                        glossary.learnFound(run.text.chapter.series, run.text.terms, found, texts.size) {
+                        spellings.learnFound(series, run.text.terms, found, texts.size) {
                             PageNames.isLearnable(it, texts)
                         }
                     }

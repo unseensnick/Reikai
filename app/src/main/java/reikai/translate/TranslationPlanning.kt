@@ -320,8 +320,7 @@ class TranslationPlanning(
      * learned ones alone, which are in no key, so a merge or a new order asks nothing again.
      */
     suspend fun namesOf(series: EntryId): List<GlossaryTerm> =
-        spellings.listed(series, glossary.terms(series.storedType, series.rawId))
-            .filter { it.appliesTo(GlossaryUses.SWAP) }
+        spellings.listed(series).filter { it.appliesTo(GlossaryUses.SWAP) }
 
     /**
      * [spec] for the backup engine, or null where there is none to fall back on: none picked, it is the engine

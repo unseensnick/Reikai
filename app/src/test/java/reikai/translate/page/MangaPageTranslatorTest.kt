@@ -577,13 +577,14 @@ class MangaPageTranslatorTest {
         }
         val translator = MangaPageTranslator(
             mockk(),
-            TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), FakeSpellings()),
+            TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), FakeSpellings(glossary)),
             mockk(),
             mockk(),
             mockk(),
             mockk(),
             mockk(),
             glossary,
+            mockk(),
             PaidRequests(),
         )
         val asked = AskedChapters(StoredType.MANGA, MutableStateFlow(emptyMap()), translator::payees, TranslationTaps())
@@ -675,6 +676,7 @@ class MangaPageTranslatorTest {
             mockk { coEvery { isGone(any()) } returns fontsGone },
             storage,
             glossary,
+            mockk(),
             PaidRequests(),
         )
         val switched = manga.copy(viewerFlags = TranslationSwitch.flagOf(own))
@@ -860,7 +862,18 @@ class MangaPageTranslatorTest {
     }
 
     private fun pagesOver(storage: TranslationStorage) =
-        MangaPageTranslator(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), storage, glossary, PaidRequests())
+        MangaPageTranslator(
+            mockk(),
+            mockk(),
+            mockk(),
+            mockk(),
+            mockk(),
+            mockk(),
+            storage,
+            glossary,
+            mockk(),
+            PaidRequests(),
+        )
 
     // Kept again as the bundled font's, its pictures would be served in the gone one for good once that is picked. Kept
     // before keys were made from what is sent, it was read under another decision than today's too

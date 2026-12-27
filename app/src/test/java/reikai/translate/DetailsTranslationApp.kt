@@ -106,7 +106,7 @@ internal class DetailsTranslationApp(
     private val echoes = EchoedAnswers { null }
     private val glossary = FakeGlossaryRepository()
     private val settings = SeriesTranslationSettings(FakeEntryTranslationSettings(), folder, PassThroughTransactions)
-    val spellings = FakeSpellings()
+    val spellings = FakeSpellings(glossary)
     val planning = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), spellings)
     private val identifier = ChapterLanguage { identifiedAs(it) }
     private val languages = SeriesLanguage(
@@ -119,7 +119,7 @@ internal class DetailsTranslationApp(
         mockk(),
         identifier,
     )
-    private val chapterTranslator = ChapterTranslator(scope, storage, glossary, echoes, paid)
+    private val chapterTranslator = ChapterTranslator(scope, storage, spellings, echoes, paid)
     val chapterNames =
         ChapterNameTranslation(preferences, planning, settings, chapterTranslator, storage, identifier)
     val names = ChapterListNames(scope, chapterNames, storage, echoes, paid, languages, planning)

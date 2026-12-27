@@ -4,7 +4,10 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import logcat.LogPriority
+import mihon.core.metro.AppCoroutineScope
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
@@ -13,16 +16,41 @@ import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.merge.EntryMergeManager
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelMergedChapterProvider
+import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.GlossaryUses
+import reikai.domain.translate.appliesTo
 import reikai.domain.translate.listedNames
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
-/** The names a series' requests list, in the spellings its merged series prefers, for either type. */
+/** The names a series' requests list, in the spellings its merged series prefers, and what it learns, for either type. */
 interface SeriesSpellings {
-    /** [own], all of [series]' names, as its requests list them ([listedNames]); as they are where it is not merged. */
-    suspend fun listed(series: EntryId, own: List<GlossaryTerm>): List<GlossaryTerm>
+    /** All of [series]' names as its requests list them ([listedNames]), its group and their order read anew. */
+    suspend fun listed(series: EntryId): List<GlossaryTerm>
+
+    /** [listed] with every name learned or edited since, under the group and order it last read: cheap to ask often. */
+    suspend fun listedNow(series: EntryId): List<GlossaryTerm>
+
+    /** Whether [series] learns the names met in its text, as it is set now. */
+    suspend fun learns(series: EntryId): Boolean
+
+    /** Keeps [names] as learned for [series], never over one it has. */
+    suspend fun learn(series: EntryId, names: List<GlossaryTerm>)
+}
+
+/**
+ * What a request of a run on [series] sent now lists: the user's own terms as [planned], since they are swapped into the
+ * run's text and are in its keys, and every other name as it is known now, as a learned one, which is in no key.
+ */
+suspend fun SeriesSpellings.namesNow(series: EntryId, planned: List<GlossaryTerm>): List<GlossaryTerm> {
+    val users = planned.filter { it.isUsers }
+    val held = users.mapTo(HashSet()) { it.source }
+    return users + listedNow(series).filter { it.source !in held && it.appliesTo(GlossaryUses.SWAP) }
+        .map { it.copy(learned = true, locked = false) }
 }
 
 @Inject
@@ -30,40 +58,77 @@ interface SeriesSpellings {
 @ContributesBinding(AppScope::class)
 class MergedSpellings(
     private val glossary: GlossaryRepository,
+    private val settings: EntryTranslationSettingsRepository,
     private val mangaGroups: MangaMergeManager,
     private val novelGroups: NovelMergeManager,
     private val mangaChapters: MergedChapterProvider,
     private val novelChapters: NovelMergedChapterProvider,
+    @AppCoroutineScope appScope: CoroutineScope,
 ) : SeriesSpellings {
 
-    // A chapter is still translated where the group cannot be read
-    override suspend fun listed(series: EntryId, own: List<GlossaryTerm>): List<GlossaryTerm> =
-        runCatchingCancellable { listedNames(own, membersOf(series)) }.getOrElse {
-            logcat(LogPriority.WARN, it) { "A merged series' names could not be read" }
-            own
-        }
+    // [ranked] once its members disagreed, as ranking reads all their chapters; [names] as of the glossaries' [version]
+    private class Known(
+        val group: List<Long>,
+        val ranked: List<Long>?,
+        val version: Long,
+        val names: List<GlossaryTerm>,
+    )
 
-    // Each member's names, best ranked first where that decides anything, as ranking reads all their chapters
-    private suspend fun membersOf(series: EntryId): List<List<GlossaryTerm>> {
-        val type = series.storedType
-        val manager = managerOf(type)
-        val group = manager.computeRelatedIds(series.rawId).toList()
-        if (group.size < 2) return emptyList()
-        val terms = glossary.termsOf(type, group)
-        if (!disagrees(terms.values)) return terms.values.toList()
-        val order = manager.overrideRankingMemberIds(series.rawId)
-        val ranked = when (type) {
+    private val known = ConcurrentHashMap<EntryId, Known>()
+
+    // Every write of a glossary, whichever series it is of
+    private val version = AtomicLong()
+
+    init {
+        appScope.launch { glossary.userTermsChanged.collect { version.incrementAndGet() } }
+    }
+
+    override suspend fun listed(series: EntryId): List<GlossaryTerm> = read(series, held = null)
+
+    override suspend fun listedNow(series: EntryId): List<GlossaryTerm> {
+        val held = known[series]
+        return if (held?.version == version.get()) held.names else read(series, held)
+    }
+
+    override suspend fun learns(series: EntryId): Boolean =
+        settings.settingsOf(series.storedType, listOf(series.rawId))[series.rawId]?.learnNames != false
+
+    override suspend fun learn(series: EntryId, names: List<GlossaryTerm>) {
+        glossary.learn(series.storedType, series.rawId, names)
+        val _ = version.incrementAndGet()
+    }
+
+    private suspend fun read(series: EntryId, held: Known?): List<GlossaryTerm> {
+        // Before the read, so a write beside it has the next request read again
+        val at = version.get()
+        // A chapter is still translated where the group cannot be read
+        return runCatchingCancellable {
+            val group = held?.group ?: managerOf(series).computeRelatedIds(series.rawId).toList()
+            val terms = glossary.termsOf(series.storedType, group)
+            val ranked = held?.ranked ?: if (disagrees(terms.values)) rankedOf(series, group) else null
+            val own = terms[series.rawId].orEmpty()
+            val names = if (group.size < 2) own else listedNames(own, (ranked ?: group).map { terms[it].orEmpty() })
+            known[series] = Known(group, ranked, at, names)
+            names
+        }.getOrElse {
+            logcat(LogPriority.WARN, it) { "A merged series' names could not be read" }
+            held?.names ?: glossary.terms(series.storedType, series.rawId)
+        }
+    }
+
+    private suspend fun rankedOf(series: EntryId, group: List<Long>): List<Long> {
+        val order = managerOf(series).overrideRankingMemberIds(series.rawId)
+        return when (series.storedType) {
             StoredType.MANGA -> mangaChapters.rankedMemberIds(group, order)
             StoredType.NOVELS -> novelChapters.rankedMemberIds(group, order)
         }
-        return ranked.map { terms[it].orEmpty() }
     }
 
     private fun disagrees(glossaries: Collection<List<GlossaryTerm>>) =
         glossaries.flatten().groupBy { it.source }.values
             .any { entries -> entries.distinctBy { it.target.trim() }.size > 1 }
 
-    private fun managerOf(type: StoredType): EntryMergeManager = when (type) {
+    private fun managerOf(series: EntryId): EntryMergeManager = when (series.storedType) {
         StoredType.MANGA -> mangaGroups
         StoredType.NOVELS -> novelGroups
     }

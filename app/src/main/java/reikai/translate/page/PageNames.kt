@@ -9,8 +9,10 @@ import reikai.translate.page.ReadingVote.bare
  * its read lists them all, and a model copies a listed sentence into boxes it cannot read, where a real name does no
  * such harm: a learned name that reads as a passage is never listed, and stays in the glossary. The lists are in no
  * question's key ([ImageAnswers]), so what they hold asks for nothing again.
+ *
+ * [learns] while the page's read is asked for the names it meets, which is in no key either.
  */
-class PageNames(terms: List<GlossaryTerm>) {
+class PageNames(terms: List<GlossaryTerm>, val learns: Boolean = true) {
 
     // The user's own first, as the cap cuts from the end
     private val usable = terms.filter {

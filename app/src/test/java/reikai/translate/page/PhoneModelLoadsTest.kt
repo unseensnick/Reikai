@@ -226,6 +226,7 @@ class PhoneModelLoadsTest {
         mockk(),
         mockk(),
         mockk(),
+        mockk(),
         PaidRequests(),
     )
 

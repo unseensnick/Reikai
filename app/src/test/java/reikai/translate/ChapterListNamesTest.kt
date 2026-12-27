@@ -157,7 +157,7 @@ class ChapterListNamesTest {
         translateNovels().set(true)
         targetLanguage().set("en")
     }
-    private val spellings = FakeSpellings()
+    private val spellings = FakeSpellings(glossary)
     private val planning = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), spellings)
     private var identifiedAs: String? = null
     private var sourceLanguage = "ko"
@@ -191,7 +191,7 @@ class ChapterListNamesTest {
         val storage = TranslationStorage(rows, files, pending)
         private val echoes = EchoedAnswers { null }
         private val seriesSettings = SeriesTranslationSettings(settings, files, PassThroughTransactions)
-        private val translator = ChapterTranslator(scope, storage, glossary, echoes, paid)
+        private val translator = ChapterTranslator(scope, storage, spellings, echoes, paid)
         val names = ChapterNameTranslation(preferences, planning, seriesSettings, translator, storage) { identifiedAs }
         private val novels = mockk<NovelRepository> { coEvery { getById(1L) } returns NOVEL }
         private val languages = SeriesLanguage(

@@ -22,7 +22,6 @@ import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
-import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.novel.local.LocalNovelSource
 import reikai.translate.engine.ContextUnit
@@ -460,7 +459,7 @@ sealed interface ChapterTranslationResult {
 class ChapterTranslator(
     @AppCoroutineScope private val appScope: CoroutineScope,
     private val storage: TranslationStorage,
-    private val glossary: GlossaryRepository,
+    private val spellings: SeriesSpellings,
     private val echoes: EchoedAnswers,
     private val paid: PaidRequests,
 ) {
@@ -1102,7 +1101,7 @@ class ChapterTranslator(
                 )
             }
             if (spec.learnNames) {
-                glossary.learnFound(spec.chapter.series, spec.terms, asked.names, asks.size) { name ->
+                spellings.learnFound(spec.chapter.series, spec.terms, asked.names, asks.size) { name ->
                     spec.chapter.series !is EntryId.Manga || PageNames.isLearnable(name, asks.map { it.text })
                 }
             }
@@ -1143,7 +1142,16 @@ class ChapterTranslator(
 
         private fun pieces(units: List<String>) = units.flatMap(TranslationSegments::fallbackTexts).distinct()
 
-        private fun requestOf(texts: List<String>) = spec.outgoing(texts, context).request
+        // What an earlier request learned is told to the next. A rewrite's names are the ones it keeps, as planned
+        private suspend fun requestOf(texts: List<String>): TranslationRequest {
+            val request = spec.outgoing(texts, context).request
+            if (!spec.engine.takesPrompt || ChapterTranslationService.sameLanguage(spec.from, spec.to)) return request
+            val series = spec.chapter.series
+            return request.copy(
+                terms = GlossarySwap.listed(texts, spellings.namesNow(series, spec.terms)),
+                learnNames = request.learnNames && spellings.learns(series),
+            )
+        }
 
         // The glossary's names swapped back, then kept only where it answers its text: its tags whole, words where it
         // has words, and not its text handed back untranslated
@@ -1311,27 +1319,28 @@ internal suspend fun ChapterJobSpec.usable(
 
 /**
  * The names an engine met in [sent] texts, learned into [series]' glossary, insert-if-absent so a user's own entry and
- * an earlier learned one are never changed. None that is a spelling [terms] swapped in, which would come back as a
- * name of its own and shadow the entry, and none at all where more came back than [sent] texts could hold, a model
+ * an earlier learned one are never changed. None that is a spelling the run [planned] to swap in, which would come back
+ * as a name of its own and shadow the entry, and none at all where more came back than [sent] texts could hold, a model
  * listing everything it saw. Of the rest, only those [holds] takes.
  */
-internal suspend fun GlossaryRepository.learnFound(
+internal suspend fun SeriesSpellings.learnFound(
     series: EntryId,
-    terms: List<GlossaryTerm>,
+    planned: List<GlossaryTerm>,
     found: List<LearnedName>,
     sent: Int,
     holds: (LearnedName) -> Boolean = { true },
 ) {
-    // Nor one listed in another spelling, which would be one more for a merged series to disagree on
-    val names = found.filter { name ->
-        terms.none { it.target == name.source || (it.source == name.source && it.target.trim() != name.target) }
-    }
-    if (names.isEmpty() || names.size > maxOf(MAX_NAMES, sent)) return
+    if (found.isEmpty()) return
     // Names are worth less than the text paid for with them, which a failure here would lose
     val _ = runCatchingCancellable {
+        // As known now, another request's or member's included: one in another spelling would be one more to disagree on
+        val known = namesNow(series, planned)
+        val names = found.filter { name ->
+            known.none { it.target == name.source || (it.source == name.source && it.target.trim() != name.target) }
+        }
+        if (names.isEmpty() || names.size > maxOf(MAX_NAMES, sent)) return
         learn(
-            series.storedType,
-            series.rawId,
+            series,
             names.filter(holds).map {
                 GlossaryTerm(it.source, it.target, it.kind, learned = true)
             },

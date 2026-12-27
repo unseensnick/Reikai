@@ -256,8 +256,9 @@ class TranslationRunTest {
     private val always = TranslationCaller(Consent.FREE) { true }
 
     private fun TestScope.runs(): TranslationRun {
-        val translator = ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, paid)
-        val planning = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), FakeSpellings())
+        val translator = ChapterTranslator(this, storage, FakeSpellings(glossary), EchoedAnswers { null }, paid)
+        val planning =
+            TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), FakeSpellings(glossary))
         val names = ChapterNameTranslation(
             preferences,
             planning,
@@ -1739,7 +1740,7 @@ class TranslationRunTest {
         val appScope = CoroutineScope(
             StandardTestDispatcher(testScheduler) + SupervisorJob() + CoroutineExceptionHandler { _, _ -> },
         )
-        val translator = ChapterTranslator(appScope, storage, glossary, EchoedAnswers { null }, paid)
+        val translator = ChapterTranslator(appScope, storage, FakeSpellings(glossary), EchoedAnswers { null }, paid)
         val runs = TranslationRun(appScope, translator, storage, mockk())
         val subject = Subject(listOf("a"), readFails = OutOfMemoryError("page"))
 

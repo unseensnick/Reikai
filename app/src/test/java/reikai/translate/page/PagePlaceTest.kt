@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.entry.EntryId
-import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
@@ -22,6 +21,7 @@ import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslator
 import reikai.translate.Consent
 import reikai.translate.EchoedAnswers
+import reikai.translate.FakeSpellings
 import reikai.translate.PaidRequests
 import reikai.translate.PartRead
 import reikai.translate.PartResult
@@ -85,7 +85,7 @@ class PagePlaceTest {
 
     private fun TestScope.runs() = TranslationRun(
         this,
-        ChapterTranslator(this, storage, FakeGlossaryRepository(), EchoedAnswers { null }, PaidRequests()),
+        ChapterTranslator(this, storage, FakeSpellings(), EchoedAnswers { null }, PaidRequests()),
         storage,
         mockk(),
     )

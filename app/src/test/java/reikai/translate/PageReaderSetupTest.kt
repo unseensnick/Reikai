@@ -138,6 +138,7 @@ class PageReaderSetupTest(private val choice: Choice) {
             mockk(),
             mockk(relaxed = true),
             glossary,
+            mockk(),
             PaidRequests(),
         )
         val manga = mockk<QueueSubject> {
