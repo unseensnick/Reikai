@@ -26,6 +26,21 @@ class EntryVolumesTest {
         volumesToDelete(structural, null, listOf(looseKey, "Vol 1")).map { it.key } shouldBe listOf("Vol 1")
     }
 
+    /** One entry's volume headers cannot say which series they are of. */
+    @Test
+    fun `two local series' volumes in one list are not headed`() {
+        val merged = listOf(
+            row(1, volumeOf("X", 1)),
+            row(2, volumeOf("X", 2)),
+            row(3, volumeOf("Y", 3)),
+        )
+
+        merged.inVolumes(null, emptyMap(), emptyList()) shouldBe null
+    }
+
+    private fun volumeOf(series: String, number: Int) =
+        ChapterVolume(series, "Vol 0$number", VolumeLabel.Number(number.toDouble()), "Vol 0$number - ")
+
     @Test
     fun `a collapsed volume keeps its header and folds its rows, up to the next volume`() {
         val vol1 = EntryChapterListItem.Volume("Saga", "Vol 1", VolumeLabel.Number(1.0), listOf(1L, 2L), 0)

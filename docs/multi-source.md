@@ -125,6 +125,8 @@ Sources number and name chapters in their own way, so now and then two different
 
 An **Undo** shows after each change. To drop a fix later, open **Show copies** again and tap **Match automatically**. Read marks and downloads are left as they are.
 
+When a whole source of a merged novel is out of step because it numbers chapters by their place in the list, correct one chapter's number instead (select it, then **Correct chapter number**). The chapters after it follow, up to the next one you correct.
+
 A merged manga also shows a warning above its chapters when its main source numbers many of them in two ways, which often mixes chapters up. Tap **Manage sources** there and drag another source to the top.
 
 From the **All** list, the library and History, and in a reader opened from them, each chapter downloads once: a downloaded copy from any source opens without going online. If its copy comes from a source you have uninstalled, downloading or reading it uses another installed source's copy, when one has that chapter. Under a source chip and in Updates, only that row's own copy counts.

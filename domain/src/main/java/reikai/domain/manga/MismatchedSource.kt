@@ -11,7 +11,7 @@ private const val MIN_SHARE = 0.2
 /**
  * The source of a merged series whose chapters may be paired with others' wrongly, or null. One listing much of
  * itself both whole and in parts (535, 535.1, 535.5) can give the whole number to another chapter than its parts',
- * which nothing in its list shows. Named only while its copies are the ones the unified list shows, since the other
+ * which nothing in its list shows. Named only while the unified list mostly shows its copies, since the other
  * source's copy shown in their place is the answer the warning suggests. A few such chapters are common and mean
  * nothing.
  */
@@ -19,10 +19,12 @@ fun mismatchedSource(numbersByOwner: Map<Long, Map<Long, Double>>, stitch: List<
     val suspects = numbersByOwner.filterValues { listsWholeAndParts(it.values) }.keys
     if (suspects.isEmpty()) return null
     val ownerOf = numbersByOwner.flatMap { (owner, numbers) -> numbers.keys.map { it to owner } }.toMap()
-    val leading = stitch.groupBy { it.unit }.values
-        .filter { copies -> copies.mapNotNullTo(HashSet()) { ownerOf[it.chapterId] }.size > 1 }
-        .mapNotNullTo(HashSet()) { copies -> ownerOf[copies.minBy { it.copyOrder }.chapterId] }
-    return suspects.firstOrNull { it in leading }
+    val shared = stitch.groupBy { it.unit }.values
+        .map { copies -> copies.sortedBy { it.copyOrder }.mapNotNull { ownerOf[it.chapterId] }.distinct() }
+        .filter { it.size > 1 }
+    return suspects.firstOrNull { suspect ->
+        shared.count { it.first() == suspect } > shared.count { suspect in it && it.first() != suspect }
+    }
 }
 
 private fun listsWholeAndParts(numbers: Collection<Double>): Boolean {

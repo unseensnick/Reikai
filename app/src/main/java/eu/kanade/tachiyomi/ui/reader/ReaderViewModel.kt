@@ -719,8 +719,9 @@ class ReaderViewModel(
 
         val selectedChapter = chapters.find { it.id == chapterId }
             ?: error("Requested chapter of id $chapterId not found in chapter list")
-        // RK: before the skip filters and the hidden pass, which drop chapters the series still has
-        val gapPresent = chapters.gapPresent()
+        // RK: before the skip filters and the hidden pass, which drop chapters the series still has, and off every
+        // source's, since a copy joined to another's row is no missing number
+        val gapPresent = (if (sourceScoped) chapters else mergedGroup?.pooledChapters ?: chapters).gapPresent()
 
         // RK: asked once, so the skip filters and the duplicate pass below keep the same copy of a chapter
         val isForwardEligible = forwardEligibility(chapters)

@@ -12,17 +12,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.StringResource
-import kotlinx.coroutines.launch
 import reikai.domain.chapter.CopyMark
-import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
@@ -37,7 +32,7 @@ data class ChapterCopy(
 )
 
 /** A line of the copies dialog: one copy, or with several chapters selected all of one source's. */
-internal data class CopyLine(
+data class CopyLine(
     val copies: List<ChapterCopy>,
     val marks: Set<CopyMark>,
     val canKeepSeparate: Boolean,
@@ -70,46 +65,39 @@ internal val CopyMark.label: StringResource
 internal fun EntryDetailsScreenState.copiesToAdd(withDuplicates: Boolean): Map<Long, List<Long>> =
     (this as? EntryDetailsScreenState.Loaded)?.chapters?.duplicates?.copies?.takeIf { withDuplicates }.orEmpty()
 
-/** The selection's copy actions, and the dialog the first of them opens over what was selected at the tap. */
+/** The selection's copy actions, and the dialog the first of them opens over what was selected at the tap. Both read
+ *  in the model, so neither closing the page nor turning the phone drops one. */
 @Composable
 internal fun rememberCopyMarkActions(
     behavior: EntryDetailsBehavior,
     onOpenCopy: (ownerId: Long, chapterId: Long) -> Unit,
     selected: Int,
 ): CopyMarkActions {
-    val scope = rememberCoroutineScope()
-    var lines by remember { mutableStateOf<List<CopyLine>?>(null) }
+    val marking = behavior.duplicateMarking
+    val lines by marking.openCopies.collectAsState()
     lines?.let { shown ->
         fun finish(write: DuplicateMarking.(List<MarkableChapter>) -> Unit) = { line: CopyLine ->
-            behavior.duplicateMarking.write(line.copies.map { it.chapter })
+            marking.write(line.copies.map { it.chapter })
             behavior.clearSelection()
-            lines = null
+            marking.closeCopies()
         }
         ChapterCopiesDialog(
             lines = shown,
             onOpen = { onOpenCopy(it.chapter.ownerId, it.id) },
             onKeepSeparate = finish(DuplicateMarking::keepSeparate),
             onMatchAutomatically = finish(DuplicateMarking::matchAutomatically),
-            onDismissRequest = { lines = null },
+            onDismissRequest = marking::closeCopies,
         )
     }
     return CopyMarkActions(
         showCopies = {
-            scope.launch {
-                lines = withIOContext {
-                    val copies = behavior.copiesOfSelected(withDuplicates = true)
-                    val marks = behavior.duplicateMarking.marksOf(copies.map { it.chapter })
-                    copyLines(copies, marks, selected, behavior.state.value.copiesToAdd(true).keys)
-                }
-            }
+            val duplicates = behavior.state.value.copiesToAdd(true).keys
+            marking.showCopies(selected, duplicates, behavior.copiesOfSelected(withDuplicates = true))
         },
         markSame = {
-            scope.launch {
-                val copies = withIOContext { behavior.copiesOfSelected(withDuplicates = false).map { it.chapter } }
-                behavior.duplicateMarking.markSame(copies)
-                behavior.clearSelection()
-            }
-            Unit
+            val copies = behavior.copiesOfSelected(withDuplicates = false)
+            marking.markSame { copies().map { it.chapter } }
+            behavior.clearSelection()
         }.takeIf { selected > 1 },
     )
 }

@@ -1,5 +1,6 @@
 package reikai.domain.merge
 
+import reikai.domain.chapter.chapterWords
 import reikai.domain.chapter.isRecognizedChapterNumber
 import tachiyomi.domain.chapter.model.Chapter
 import kotlin.math.floor
@@ -186,7 +187,7 @@ object ChapterGap {
     private fun numberIsTrustworthy(name: String): Boolean {
         val tokens = ChapterLabel.tokens(name)
         val start = ChapterLabel.startOf(tokens)
-        val at = if (tokens.getOrNull(start) in ChapterLabel.labelWords) start + 1 else start
+        val at = if (tokens.getOrNull(start) in chapterWords) start + 1 else start
         val candidate = tokens.getOrNull(at) ?: return false
         if (!ChapterLabel.plainNumber.matches(candidate)) return false
         // Two numbers in the label and there is no telling which is the chapter: "Chapter 523 - 517"

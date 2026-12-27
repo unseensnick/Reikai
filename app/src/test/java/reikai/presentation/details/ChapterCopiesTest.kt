@@ -75,7 +75,7 @@ class ChapterCopiesTest {
             fake.servesThroughVolumeViews(state, noVolumePicking())
             every { fake.downloadProgress(any()) } returns DownloadProgress.Unsupported
             every { fake.duplicateMarking } returns marking
-            coEvery { fake.copiesOfSelected(any()) } returns copies
+            every { fake.copiesOfSelected(any()) } returns { copies }
             every { fake.showManageSourcesDialog() } answers { managed = true }
             every { fake.dismissMismatchedSource() } answers { dismissed = true }
         }

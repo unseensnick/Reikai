@@ -1,5 +1,6 @@
 package reikai.domain.novel
 
+import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -554,9 +555,27 @@ class NovelChapterAggregationTest {
         folded shouldBe mapOf("Chapter 1" to "Chapter 1: Alpha", "Side story" to "Side Story: Dawn")
     }
 
-    /** Each shows the number of a different row, so the user's word has to come before the numbers. */
+    /** Joining a sibling's 5 to its 5.5 says nothing about which row its 5 belongs on. */
     @Test
-    fun `two untitled chapters marked the same fold into one titled row`() {
+    fun `joining two chapters of one source leaves each where its name puts it`() {
+        val trunk = titles(2..6)
+        val same = CopyMark.Group(1L)
+
+        foldedInto(
+            trunk,
+            listOf("Chapter 4", "Chapter 5", "Chapter 5.5", "Chapter 6"),
+            marks = mapOf("Chapter 5" to same, "Chapter 5.5" to same),
+        ) shouldBe mapOf(
+            "Chapter 4" to trunk[2],
+            "Chapter 5" to trunk[3],
+            "Chapter 5.5" to trunk[3],
+            "Chapter 6" to trunk[4],
+        )
+    }
+
+    /** Each shows the number of a different row, and the first one's is where both go. */
+    @Test
+    fun `two untitled chapters marked the same share the row of the first`() {
         val same = CopyMark.Group(1L)
         val trunk = listOf("Start", "Chapter 5: Alpha", "Chapter 6: Bravo", "Chapter 7: Charlie")
 
@@ -1034,6 +1053,106 @@ class NovelChapterAggregationTest {
 
         foldedInto(trunk, plain(1..6)).keys shouldBe emptySet()
         foldedInto(trunk, plain(1..6), mapOf("Chapter 2" to 1.0)) shouldBe plain(2..6).zip(titles(1..5)).toMap()
+    }
+
+    @Test
+    fun `a corrected chapter that shows its volume folds into a list that shows none`() {
+        val volumes = plain(1..3).map { "Vol. 1 $it" } + plain(1..3).map { "Vol. 2 $it" }
+
+        foldedInto(plain(1..6), volumes, mapOf("Vol. 2 Chapter 1" to 4.0))["Vol. 2 Chapter 1"] shouldBe "Chapter 4"
+    }
+
+    /** The other source counts a prologue, so its 4 is the leading source's 3 and not the chapter corrected to 4. */
+    @Test
+    fun `a corrected chapter of the leading source is not another count's chapter of that number`() {
+        val leading =
+            chapters(1L, listOf("Chapter 1: Dawn", "Chapter 2: Rain", "Chapter 3", "Chapter 5", "Chapter 5: End"))
+        val other = chapters(
+            2L,
+            listOf("Chapter 1", "Chapter 2: Dawn", "Chapter 3: Rain", "Chapter 4", "Chapter 5", "Chapter 6: End"),
+        )
+
+        val merged = NovelChapterAggregation.merge(
+            mapOf(1L to leading, 2L to other),
+            memberRanking = listOf(1L, 2L),
+            corrections = mapOf(leading[3].id to 4.0),
+        )
+
+        val unitOf = merged.units.associate { it.chapterId to it.unit }
+        leading.map { unitOf[it.id] } shouldBe other.drop(1).map { unitOf[it.id] }
+    }
+
+    /** The third source has one chapter more, which a row the joined chapter took for itself would pair with. */
+    @Test
+    fun `joining a chapter to one elsewhere leaves its run no longer`() {
+        val sources = listOf(
+            listOf("Chapter 1: Alpha", "Chapter 2", "Chapter 3", "Chapter 4: Omega"),
+            listOf("Chapter 2: Alpha", "Chapter 3", "Chapter 4", "Chapter 5: Omega"),
+            listOf("Alpha", "Beta", "Gamma", "Side tale", "Omega"),
+        ).withIndex().associate { (index, names) -> index + 1L to chapters(index + 1L, names) }
+        val joined = sources.getValue(2L)[1]
+
+        val merged = NovelChapterAggregation.merge(
+            sources,
+            memberRanking = listOf(1L, 2L, 3L),
+            marks = mapOf(joined.id to CopyMark.Group(1L)),
+        )
+
+        merged.chapters.map { it.name } shouldContainAll listOf("Beta", "Gamma", "Side tale")
+    }
+
+    /** An extra keeps the runs from pairing by place, which leaves only the numbers, and they count apart. */
+    @Test
+    fun `a corrected chapter is not another count's chapter of that number beside an extra`() {
+        val leading =
+            chapters(1L, listOf("Chapter 1: Dawn", "Chapter 2: Rain", "Chapter 3", "Chapter 5", "Chapter 5: End"))
+        val other = chapters(
+            2L,
+            listOf(
+                "Chapter 1",
+                "Chapter 2: Dawn",
+                "Chapter 3: Rain",
+                "Chapter 4",
+                "Side story",
+                "Chapter 5",
+                "Chapter 6: End",
+            ),
+        )
+
+        val units = NovelChapterAggregation.merge(
+            mapOf(1L to leading, 2L to other),
+            memberRanking = listOf(1L, 2L),
+            corrections = mapOf(leading[3].id to 4.0),
+        ).units
+
+        val row = units.single { it.chapterId == leading[3].id }.unit
+        units.filter { it.unit == row }.map { it.chapterId } shouldBe listOf(leading[3].id)
+    }
+
+    /** Nothing but their places pairs these chapters, so a joined one must not take up a second place. */
+    @Test
+    fun `joining two rows leaves a third source's chapters beside them paired`() {
+        val sources = listOf(
+            listOf("Chapter 1: Dawn", "Chapter 2", "Chapter 3", "Chapter 4: Dusk", "Chapter 5"),
+            listOf("Dawn", "Papa", "Quebec", "Dusk"),
+            listOf("Dawn", "Romeo", "Sierra", "Dusk"),
+        ).withIndex().associate { (index, names) -> index + 1L to chapters(index + 1L, names) }
+        val joined = setOf("Chapter 2", "Papa", "Romeo", "Chapter 5")
+        val names = sources.values.flatten().associate { it.id to it.name }
+
+        val rows = NovelChapterAggregation.merge(
+            sources,
+            memberRanking = listOf(1L, 2L, 3L),
+            marks = names.filterValues { it in joined }.mapValues { CopyMark.Group(1L) },
+        ).units.groupBy({ it.unit }, { names.getValue(it.chapterId) }).values.map { it.toSet() }
+
+        rows.toSet() shouldBe
+            setOf(
+                setOf("Chapter 1: Dawn", "Dawn"),
+                joined,
+                setOf("Chapter 3", "Quebec", "Sierra"),
+                setOf("Chapter 4: Dusk", "Dusk"),
+            )
     }
 
     @Test

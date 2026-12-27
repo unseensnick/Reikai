@@ -2,6 +2,7 @@ package reikai.domain.chapter
 
 import kotlinx.coroutines.flow.StateFlow
 import reikai.domain.library.StoredType
+import kotlin.math.abs
 
 /**
  * A hand-made answer to whether a chapter is a copy of others, for when a rule folds or misses one: [chapterCopySets]
@@ -15,16 +16,16 @@ sealed interface CopyMark {
     /** A copy of nothing, in its own source or another. */
     data object KeepSeparate : CopyMark
 
-    /** A copy of every chapter carrying the same [key], whatever their numbers and sources. A negative key joins
-     *  chapters the user had kept separate: copies of each other, and still of nothing else. */
-    data class Group(val key: Long) : CopyMark
+    /** A copy of every chapter carrying the same [key], whatever their numbers and sources. [isApart] is one the
+     *  user had kept separate, which no rule may match, so joining it brings back no match it was split from. */
+    data class Group(val key: Long, val isApart: Boolean = false) : CopyMark
 }
 
 /** Whether no rule may match the chapter with one of its own source. */
 val CopyMark?.isApartInSource: Boolean get() = this == CopyMark.NeverSkip || isApart
 
 /** Whether no rule may match the chapter with any other; only the user's own group can. */
-val CopyMark?.isApart: Boolean get() = this == CopyMark.KeepSeparate || (this is CopyMark.Group && key < 0)
+val CopyMark?.isApart: Boolean get() = this == CopyMark.KeepSeparate || (this is CopyMark.Group && isApart)
 
 /** Whether the user has said what the chapter matches, so a merged list shows it even where no rule can name it. */
 val CopyMark?.isMatchedByHand: Boolean get() = this == CopyMark.KeepSeparate || this is CopyMark.Group
@@ -33,17 +34,17 @@ private const val NEVER_SKIP = 0L
 private const val KEEP_SEPARATE = -1L
 
 /** The mark as one number, for storage and a backup field: a fixed value each for the two that name no group,
- *  else the group's key, made from an epoch millisecond and so never either of them. */
+ *  else the group's key, negative for a member kept apart; one is an epoch millisecond, so never either of them. */
 fun CopyMark.toStoredValue(): Long = when (this) {
     CopyMark.NeverSkip -> NEVER_SKIP
     CopyMark.KeepSeparate -> KEEP_SEPARATE
-    is CopyMark.Group -> key
+    is CopyMark.Group -> if (isApart) -key else key
 }
 
 fun copyMarkOf(storedValue: Long): CopyMark = when (storedValue) {
     NEVER_SKIP -> CopyMark.NeverSkip
     KEEP_SEPARATE -> CopyMark.KeepSeparate
-    else -> CopyMark.Group(storedValue)
+    else -> CopyMark.Group(abs(storedValue), isApart = storedValue < 0)
 }
 
 /** The marks a backup's chapters carry, by url. */

@@ -1,6 +1,7 @@
 package reikai.domain.novel
 
 import reikai.domain.chapter.CopyMark
+import reikai.domain.chapter.chapterWords
 import reikai.domain.chapter.eastAsianChapter
 import reikai.domain.chapter.foreignChapterWords
 import reikai.domain.chapter.isMatchedByHand
@@ -84,7 +85,6 @@ object NovelChapterAggregation {
             order.startSource(source.chapters)
             val isTrunk = index == 0
             for (chapter in source.chapters) {
-                if (order.join(chapter)) continue
                 // Keep every trunk chapter: the novel stitch collapses no source's own rows, so two
                 // sharing a title stay two, a multi-branch source's group copies included (parked.md).
                 if (isTrunk) {
@@ -126,7 +126,7 @@ object NovelChapterAggregation {
      * nothing but the user can say so. A chapter corrected to a part ("39.5") takes no number from those after it.
      * Null is a chapter before the first correction whose place a corrected one now has, so it is no such chapter.
      */
-    private fun carriedCorrections(chapters: List<NovelChapter>, corrections: Map<Long, Double>): Map<Long, Double?> {
+    fun carriedCorrections(chapters: List<NovelChapter>, corrections: Map<Long, Double>): Map<Long, Double?> {
         val own = corrections.filterKeys(chapters.mapTo(HashSet()) { it.id }::contains)
         if (own.isEmpty()) return own
         val shown = chapters.map { ChapterLabel.chapterNumber(it.name) }
@@ -174,10 +174,7 @@ object NovelChapterAggregation {
      *  survives two sources counting differently. */
     private const val TITLE_KEY_PREFIX = "t:"
 
-    private val labelWords = setOf(
-        "chapter", "ch", "chap", "episode", "ep", "part", "pt", "vol", "volume", "book", "season", "s",
-    )
-    private val numberToken = Regex("""^[0-9]+(\.[0-9]+)?$""")
+    private val labelWords = chapterWords + setOf("part", "pt", "vol", "volume", "book", "season", "s")
     private val nameNumber = Regex("""[0-9]+(\.[0-9]+)?""")
     private val foreignLabelWords = foreignChapterWords.mapTo(HashSet()) { it.foldDiacritics() }
     private val nonAlphanumeric = Regex("""[^\p{L}\p{M}\p{N}]+""")
@@ -203,7 +200,7 @@ object NovelChapterAggregation {
             when {
                 token.isEmpty() || token in labelWords -> {}
                 !seenWord && (token in foreignLabelWords || volumeNumberIn(token) != null) -> {}
-                numberToken.matches(token) -> if (seenWord) out.add(token)
+                ChapterLabel.plainNumber.matches(token) -> if (seenWord) out.add(token)
                 else -> {
                     out.add(token)
                     seenWord = true

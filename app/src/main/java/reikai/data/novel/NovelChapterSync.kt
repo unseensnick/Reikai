@@ -129,7 +129,8 @@ private suspend fun syncUnlocked(
                 .mapIndexed { i, chapter -> chapter.copy(sourceOrder = i.toLong()) }
     }
     // A number the user corrected replaces the source's, by the rule the manga sync applies too.
-    val overridden = numberOverrides.getByOwner(StoredType.NOVELS, novelId).appliedTo(
+    val overrides = numberOverrides.getByOwner(StoredType.NOVELS, novelId)
+    val overridden = overrides.appliedTo(
         numbered(novel.title, listed),
         urlOf = { it.url },
         numberOf = { it.chapterNumber },
@@ -204,7 +205,8 @@ private suspend fun syncUnlocked(
             ArrivingChapter(it.chapterNumber, it.read, it.bookmark, it.dateUpload, it.name, it.scanlator, marks[it.url])
         },
         stored = dbChapters.map { it.toStoredChapter(sourceNumbers[it.url] ?: it.chapterNumber, marks[it.url]) },
-        removed = toDelete.map { it.toStoredChapter() },
+        // A re-listed chapter arrives under the source's number, not the user's correction of it.
+        removed = toDelete.map { it.toStoredChapter(overrides[it.url]?.sourceNumber ?: it.chapterNumber) },
         markDuplicateAsRead = markDuplicateAsRead,
         now = now,
     ).asReversed()
@@ -303,7 +305,7 @@ private fun numbered(novelTitle: String, chapters: List<NovelChapter>): List<Nov
         withNumber = { chapter, number -> chapter.copy(chapterNumber = number) },
     ).asReversed()
 
-private fun NovelChapter.toStoredChapter(number: Double = chapterNumber, mark: CopyMark? = null) =
+private fun NovelChapter.toStoredChapter(number: Double, mark: CopyMark? = null) =
     StoredChapter(number, read, bookmark, dateFetch, name, scanlator, mark)
 
 private fun NovelChapter.toSyncedChapter() = SyncedChapter(id, url, chapterNumber)

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import dev.icerock.moko.resources.StringResource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -14,7 +15,7 @@ import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.LastAnswer
 import reikai.domain.chapter.duplicateCopies
-import reikai.domain.chapter.isApart
+import reikai.domain.chapter.isApartInSource
 import reikai.domain.chapter.loadedMarks
 import reikai.domain.library.StoredType
 import reikai.domain.merge.ReconcileMergedChapters
@@ -37,7 +38,7 @@ data class MarkableChapter(val ownerId: Long, val url: String)
  * duplicate chapters the reader skips" and [skipDuplicates], the type's own reader switch, are both on
  * (with that off the reader skips nothing), and the writes that change them, on [appScope] so leaving
  * the screen does not cut one off. A merged series' stitch reads the marks too, so each write has [reconcile]
- * rebuild it and [reread] the list, which watches chapters and not marks. [offerUndo] shows the message and answers whether the user took the change back.
+ * rebuild it and [reread] the list. [offerUndo] shows the message and answers whether the user took it back.
  */
 class DuplicateMarking(
     private val type: StoredType,
@@ -60,19 +61,40 @@ class DuplicateMarking(
             repository.marks(type).value.takeIf { show.get() && skipDuplicates.get() },
         )
 
-    fun keepSeparate(chapters: List<MarkableChapter>) =
-        change({ chapters }, MR.strings.chapter_kept_separate) { CopyMark.KeepSeparate }
+    /** The copies dialog's lines while it is open. */
+    val openCopies: StateFlow<List<CopyLine>?>
+        field = MutableStateFlow<List<CopyLine>?>(null)
 
-    /** Makes [chapters], and every chapter joined to one of them earlier, one chapter. Chapters that were all kept
-     *  separate join each other and still nothing else. */
-    fun markSame(chapters: List<MarkableChapter>) =
-        change({ joinedTo(chapters.toSet()) }, MR.strings.chapter_marked_copy) { before ->
-            val key = System.currentTimeMillis()
-            CopyMark.Group(if (before.all { it.isApart }) -key else key)
+    /** Opens the copies dialog over [copies] of [selected] rows, [duplicates] being those shown as copies. */
+    fun showCopies(selected: Int, duplicates: Set<Long>, copies: suspend () -> List<ChapterCopy>) {
+        scope.launchIO {
+            val found = copies()
+            openCopies.value = copyLines(found, marksOf(found.map { it.chapter }), selected, duplicates)
+        }
+    }
+
+    fun closeCopies() {
+        openCopies.value = null
+    }
+
+    fun keepSeparate(chapters: List<MarkableChapter>) =
+        change({ chapters }, MR.strings.chapter_kept_separate) { before ->
+            before.mapValues { CopyMark.KeepSeparate }
         }
 
+    /** Makes [chapters], and every chapter joined to one of them earlier, one chapter. One that was kept separate
+     *  still matches nothing else by itself, or the match the user split it from would come back. A group keeps its
+     *  first key as it grows, or a backup from before would restore as a second one. */
+    fun markSame(chapters: suspend () -> List<MarkableChapter>) {
+        change({ joinedTo(chapters().toSet()) }, MR.strings.chapter_marked_copy) { before ->
+            val key = before.values.filterIsInstance<CopyMark.Group>().minOfOrNull { it.key }
+                ?: System.currentTimeMillis()
+            before.mapValues { (_, own) -> CopyMark.Group(key, isApart = own.isApartInSource) }
+        }
+    }
+
     fun matchAutomatically(chapters: List<MarkableChapter>) =
-        change({ chapters }, MR.strings.chapter_matched_automatically) { null }
+        change({ chapters }, MR.strings.chapter_matched_automatically) { before -> before.mapValues { null } }
 
     suspend fun marksOf(chapters: Collection<MarkableChapter>): Map<MarkableChapter, CopyMark?> {
         val byOwner = repository.loadedMarks(type, chapters.map { it.ownerId })
@@ -83,21 +105,21 @@ class DuplicateMarking(
         val stored = repository.loadedMarks(type).flatMap { (owner, marks) ->
             marks.map { (url, mark) -> MarkableChapter(owner, url) to mark }
         }
-        val groups = stored.filter { (chapter, mark) -> mark is CopyMark.Group && chapter in chapters }
-            .mapTo(HashSet()) { it.second }
-        return chapters + stored.filter { it.second in groups }.map { it.first }
+        val groups = stored.filter { (chapter, _) -> chapter in chapters }
+            .mapNotNullTo(HashSet()) { (_, mark) -> (mark as? CopyMark.Group)?.key }
+        return chapters + stored.filter { (_, mark) -> (mark as? CopyMark.Group)?.key in groups }.map { it.first }
     }
 
     /** Undo leaves a chapter marked again since as it is, since an older message can outlast a newer change. */
     private fun change(
         chapters: suspend () -> Collection<MarkableChapter>,
         message: StringResource,
-        mark: (before: Collection<CopyMark?>) -> CopyMark?,
+        mark: (before: Map<MarkableChapter, CopyMark?>) -> Map<MarkableChapter, CopyMark?>,
     ) {
         val written = appScope.async {
             val before = marksOf(chapters())
-            val new = mark(before.values)
-            write(before.mapValues { new })
+            val new = mark(before)
+            write(new)
             before to new
         }
         scope.launch {
@@ -105,7 +127,7 @@ class DuplicateMarking(
             if (!offerUndo(message)) return@launch
             appScope.launchIO {
                 val now = marksOf(before.keys)
-                write(before.filterKeys { now[it] == new })
+                write(before.filterKeys { now[it] == new[it] })
             }
         }
     }

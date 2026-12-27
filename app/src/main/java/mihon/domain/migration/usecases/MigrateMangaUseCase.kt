@@ -178,6 +178,16 @@ class MigrateMangaUseCase(
                 chapterRepository.updateAll(chapterUpdates)
                 historyRepository.upsertAllHistory(historyUpdates) // RK: one write that throws
                 readingLog.move(ContentType.MANGA, sessionMoves(sessionSources)) // RK
+                // RK --> only where the target takes the entry's place, which the marks are about
+                if (replace) {
+                    swapEffects.carryCopyMarks(
+                        EntryId.Manga(current.id),
+                        EntryId.Manga(target.id),
+                        prevMangaChapters.associate { it.url to it.chapterNumber },
+                        mangaChapters.associate { it.url to it.chapterNumber },
+                    )
+                }
+                // RK <--
             }
 
             // Update categories

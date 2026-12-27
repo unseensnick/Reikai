@@ -148,6 +148,15 @@ class MigrateNovelUseCase(
                 }
                 val matched = matchedSourceChapters(currentChapters, targetChapters)
                 readingLog.move(ContentType.NOVELS, sessionMoves(matched.toList()))
+                // Only where the target takes the entry's place, which the marks are about, as manga.
+                if (replace) {
+                    swapEffects.carryCopyMarks(
+                        EntryId.Novel(current.id),
+                        EntryId.Novel(target.id),
+                        currentChapters.associate { it.url to it.chapterNumber },
+                        targetChapters.associate { it.url to it.chapterNumber },
+                    )
+                }
                 // The listened share of the history time carried above, so a listened chapter stays one.
                 // Word counts stay behind: the target's text is its own, counted when it is next read.
                 val listened = readingPace.novelChapterPace(listOf(current.id))

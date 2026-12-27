@@ -28,12 +28,15 @@ class MangaGroupStitcherTest {
         coEvery { get(any<Long>()) } answers { firstArg<Long>().also { looked += it }.let { loaded[it] } }
     }
     private val repository = mockk<MergeGroupRepository> {
-        coEvery { getRankedMangaMembers() } returns listOf(
+        val members = listOf(
             RankedMember(GROUP, 1L, 100L, false),
             RankedMember(GROUP, 2L, 200L, false),
             RankedMember(OTHER, 3L, 300L, false),
             RankedMember(OTHER, 4L, 400L, false),
         )
+        coEvery { getRankedMangaMembers(any()) } answers {
+            members.filter { it.groupId == (firstArg<Long?>() ?: it.groupId) }
+        }
     }
     private val stitcher = MangaGroupStitcher(
         repository,

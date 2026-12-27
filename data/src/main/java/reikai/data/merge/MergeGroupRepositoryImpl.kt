@@ -98,15 +98,23 @@ class MergeGroupRepositoryImpl(
             ContentType.ALL -> error(ALL_UNSUPPORTED)
         }
 
-    override suspend fun getRankedMangaMembers(): List<RankedMember<Long>> =
-        queries.rankedMangaMembers { groupId, mangaId, source, override ->
-            RankedMember(groupId, mangaId, source, override == 1L)
-        }.awaitAsList()
+    override suspend fun getRankedMangaMembers(groupId: Long?): List<RankedMember<Long>> {
+        val mapper = { group: Long, mangaId: Long, source: Long, override: Long ->
+            RankedMember(group, mangaId, source, override == 1L)
+        }
+        val members =
+            if (groupId == null) queries.rankedMangaMembers(mapper) else queries.rankedMangaMembersOf(groupId, mapper)
+        return members.awaitAsList()
+    }
 
-    override suspend fun getRankedNovelMembers(): List<RankedMember<String>> =
-        queries.rankedNovelMembers { groupId, novelId, source, override ->
-            RankedMember(groupId, novelId, source, override == 1L)
-        }.awaitAsList()
+    override suspend fun getRankedNovelMembers(groupId: Long?): List<RankedMember<String>> {
+        val mapper = { group: Long, novelId: Long, source: String, override: Long ->
+            RankedMember(group, novelId, source, override == 1L)
+        }
+        val members =
+            if (groupId == null) queries.rankedNovelMembers(mapper) else queries.rankedNovelMembersOf(groupId, mapper)
+        return members.awaitAsList()
+    }
 
     override fun getMangaMemberCoversAsFlow(): Flow<List<MemberCover<Long>>> =
         queries.libraryMangaMemberCovers { id, groupId, source, url, lastModified ->

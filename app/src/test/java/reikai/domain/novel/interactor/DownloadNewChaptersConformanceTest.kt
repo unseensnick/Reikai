@@ -8,6 +8,9 @@ import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.category.GetNovelCategories
+import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.CopyMark
+import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.model.Novel
@@ -113,9 +116,30 @@ class DownloadNewChaptersConformanceTest {
         filter.newNumbers(favorite = true, new = listOf(-1.0)) shouldContainExactly listOf(-1.0)
     }
 
-    fun interface Filter {
-        suspend fun newNumbers(favorite: Boolean, new: List<Double>): List<Double>
+    // The reader shows both, so having read the chapter says nothing about the side story.
+    @ParameterizedTest
+    @EnumSource(Side::class)
+    fun `with unread only a side story numbered like a read chapter downloads`(side: Side) = runTest {
+        val filter = side.filter(enabled = true, unreadOnly = true, read = listOf(3.0))
+
+        filter.newNumbers(favorite = true, new = listOf(3.0), name = "Side Story 3") shouldContainExactly listOf(3.0)
     }
+
+    @ParameterizedTest
+    @EnumSource(Side::class)
+    fun `with unread only a chapter kept separate from a read one downloads`(side: Side) = runTest {
+        val filter = side.filter(enabled = true, unreadOnly = true, read = listOf(3.0), mark = CopyMark.KeepSeparate)
+
+        filter.newNumbers(favorite = true, new = listOf(3.0)) shouldContainExactly listOf(3.0)
+    }
+
+    fun interface Filter {
+        /** New chapters numbered [new], each at [NEW_URL] and called [name], or "Chapter" and its number. */
+        suspend fun numbers(favorite: Boolean, new: List<Double>, name: String?): List<Double>
+    }
+
+    private suspend fun Filter.newNumbers(favorite: Boolean, new: List<Double>, name: String? = null) =
+        numbers(favorite, new, name)
 
     enum class Side {
         MANGA {
@@ -126,6 +150,7 @@ class DownloadNewChaptersConformanceTest {
                 unreadOnly: Boolean,
                 read: List<Double>,
                 categorized: Boolean,
+                mark: CopyMark?,
             ): Filter {
                 val prefs = DownloadPreferences(EmittingPreferenceStore())
                 prefs.downloadNewChapters.set(enabled)
@@ -134,15 +159,26 @@ class DownloadNewChaptersConformanceTest {
                 prefs.downloadNewUnreadChaptersOnly.set(unreadOnly)
                 val chapters = mockk<GetChaptersByMangaId> {
                     coEvery { await(any(), any()) } returns
-                        read.map { Chapter.create().copy(read = true, chapterNumber = it) }
+                        read.mapIndexed { index, it ->
+                            Chapter.create()
+                                .copy(id = index + 1L, name = "Chapter $it", read = true, chapterNumber = it)
+                        }
                 }
                 val categories =
                     mockk<GetCategories> { coEvery { await(any<Long>()) } returns categoriesOf(categorized) }
-                val filter = FilterChaptersForDownload(chapters, prefs, categories)
-                return Filter { favorite, new ->
+                val filter = FilterChaptersForDownload(chapters, prefs, categories, marked(StoredType.MANGA, mark))
+                return Filter { favorite, new, name ->
                     filter.await(
                         Manga.create().copy(id = 1, favoriteAt = Instant.fromEpochMilliseconds(0L).takeIf { favorite }),
-                        new.map { Chapter.create().copy(chapterNumber = it) },
+                        new.mapIndexed { index, it ->
+                            Chapter.create().copy(
+                                id = 100L + index,
+                                mangaId = -1,
+                                url = NEW_URL,
+                                name = name ?: "Chapter $it",
+                                chapterNumber = it,
+                            )
+                        },
                     ).map { it.chapterNumber }
                 }
             }
@@ -155,6 +191,7 @@ class DownloadNewChaptersConformanceTest {
                 unreadOnly: Boolean,
                 read: List<Double>,
                 categorized: Boolean,
+                mark: CopyMark?,
             ): Filter {
                 val prefs = NovelPreferences(EmittingPreferenceStore())
                 prefs.downloadNewChapters().set(enabled)
@@ -162,13 +199,15 @@ class DownloadNewChaptersConformanceTest {
                 prefs.downloadNewChapterCategoriesExclude().set(excluded.map { it.toString() }.toSet())
                 prefs.downloadNewUnreadChaptersOnly().set(unreadOnly)
                 val chapters = mockk<NovelChapterRepository> {
-                    coEvery { getByNovelId(any()) } returns read.map { chapter(it).copy(read = true) }
+                    coEvery { getByNovelId(any()) } returns
+                        read.mapIndexed { index, it -> chapter(it).copy(id = index + 1L, read = true) }
                 }
                 val categories = mockk<GetNovelCategories> {
                     coEvery { awaitByNovelId(any()) } returns categoriesOf(categorized)
                 }
-                val filter = FilterNovelChaptersForDownload(chapters, prefs, categories)
-                return Filter { favorite, new ->
+                val filter =
+                    FilterNovelChaptersForDownload(chapters, prefs, categories, marked(StoredType.NOVELS, mark))
+                return Filter { favorite, new, name ->
                     filter.await(
                         Novel.create().copy(
                             id = 1,
@@ -176,7 +215,9 @@ class DownloadNewChaptersConformanceTest {
                                 favorite
                             },
                         ),
-                        new.map(::chapter),
+                        new.mapIndexed { index, it ->
+                            chapter(it).copy(id = 100L + index, url = NEW_URL, name = name ?: "Chapter $it")
+                        },
                     )
                         .map { it.chapterNumber }
                 }
@@ -191,11 +232,17 @@ class DownloadNewChaptersConformanceTest {
             unreadOnly: Boolean = false,
             read: List<Double> = emptyList(),
             categorized: Boolean = true,
+            mark: CopyMark? = null,
         ): Filter
     }
 
     private companion object {
         const val CATEGORY = 5L
+        const val NEW_URL = "/new"
+
+        /** Marks holding [mark] on the new chapter, under every owner the two types' chapters carry here. */
+        fun marked(type: StoredType, mark: CopyMark?): ChapterCopyMarkRepository =
+            mockk { coEvery { loadedMarks(type, any()) } returns listOfNotNull(mark).associateBy { NEW_URL } }
 
         // What both filters file an entry with no category under.
         const val DEFAULT = 0L
@@ -204,7 +251,7 @@ class DownloadNewChaptersConformanceTest {
             if (categorized) listOf(Category(id = CATEGORY, name = "", order = 0, flags = 0)) else emptyList()
 
         fun chapter(number: Double) = NovelChapter(
-            id = number.toLong(), novelId = 1L, url = "", name = "", read = false, bookmark = false,
+            id = number.toLong(), novelId = 1L, url = "", name = "Chapter $number", read = false, bookmark = false,
             lastTextProgress = 0L, chapterNumber = number, sourceOrder = 0L,
             dateFetch = Instant.fromEpochMilliseconds(
                 0L,

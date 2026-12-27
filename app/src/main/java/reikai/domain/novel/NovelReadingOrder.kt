@@ -137,6 +137,6 @@ fun novelReadingOrder(inputs: NovelOrderInputs): NovelReadingOrder = with(inputs
         stitch = stitch,
         copiesToOpen = copies,
         downloadTargets = reading.downloadTargets,
-        gapPresent = sorted.gapPresent(),
+        gapPresent = (if (scope == MergeScope.Group) members else sorted).gapPresent(),
     )
 }

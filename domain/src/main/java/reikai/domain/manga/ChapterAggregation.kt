@@ -64,7 +64,6 @@ object ChapterAggregation {
             val isTrunk = index == 0
             val isGallery = source.memberId in gallerySourceMangaIds
             for (chapter in source.chapters) {
-                if (order.join(chapter)) continue
                 // A gallery source's chapters are each a whole standalone gallery / version, and
                 // every gallery source numbers its primary chapter 1, so cross-source number dedup
                 // would drop one source's gallery. Keep every gallery chapter instead of collapsing.

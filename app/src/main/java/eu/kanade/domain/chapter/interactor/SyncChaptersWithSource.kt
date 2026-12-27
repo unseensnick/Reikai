@@ -73,7 +73,8 @@ class SyncChaptersWithSource(
         // RK --> the prepare hook, both url dedupes and number recognition run in toSourceChapters, the
         // list as a sync stores it, which the migration count peek reads too. A number the user corrected
         // replaces the source's, by the rule the novel sync applies too.
-        val overridden = chapterNumberOverrides.getByOwner(StoredType.MANGA, manga.id).appliedTo(
+        val overrides = chapterNumberOverrides.getByOwner(StoredType.MANGA, manga.id)
+        val overridden = overrides.appliedTo(
             rawSourceChapters.toSourceChapters(manga, source),
             urlOf = { it.url },
             numberOf = { it.chapterNumber },
@@ -186,7 +187,11 @@ class SyncChaptersWithSource(
                     mark = marks[it.url],
                 )
             },
-            removed = removedChapters.map { StoredChapter(it.chapterNumber, it.read, it.bookmark, it.dateFetch) },
+            // A re-listed chapter arrives under the source's number, not the user's correction of it
+            removed = removedChapters.map {
+                val number = overrides[it.url]?.sourceNumber ?: it.chapterNumber
+                StoredChapter(number, it.read, it.bookmark, it.dateFetch)
+            },
             markDuplicateAsRead = markDuplicateAsRead,
             now = nowInstant,
         )

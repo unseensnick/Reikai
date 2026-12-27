@@ -91,6 +91,16 @@ class NovelReadingOrderTest {
         ).orderedIds shouldBe listOf(1L, 3L)
     }
 
+    /** Its row shows another chapter's number, yet the series has it. */
+    @Test
+    fun `a chapter joined to another's row is no missing number`() {
+        val pooled = listOf(chapter(1), chapter(2), chapter(3))
+        val stitch = listOf(ChapterUnit(1, 0, 0), ChapterUnit(2, 0, 1), ChapterUnit(3, 1, 0))
+
+        order(listOf(chapter(1), chapter(3)), current = 1L, scope = MergeScope.Group, pooled = pooled, stitch = stitch)
+            .gapPresent.absentBetween(1, 3) shouldBe 0
+    }
+
     @Test
     fun `the chapter being read stays when it is hidden`() {
         order(listOf(chapter(1), chapter(2)), current = 2L, hidden = setOf(2L)).orderedIds shouldBe listOf(1L, 2L)

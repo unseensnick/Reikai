@@ -503,7 +503,7 @@ class MangaViewModel(
             ChapterView(
                 merged = mc,
                 source = sourceManager.getOrStub(mc.manga.source),
-                hidden = applyHiddenChapters(items, mc.manga, mc.mangaBySource, downloadedOnly),
+                hidden = applyHiddenChapters(items, mc, downloadedOnly),
                 downloadedOnly = downloadedOnly,
                 numberHints = mc.numberHints(),
                 downloadFolderOwner = downloadFolderOwnerOf(
@@ -1197,6 +1197,8 @@ class MangaViewModel(
         // (unifiedViewMember), null otherwise. Downloads, the web page and the interval follow it.
         val servedManga: Manga? = null,
         val servedSource: Source? = null,
+        // RK: whose numbers are never missing, every source's under All: a copy joined to another's row is one
+        val gapPresent: ChapterGap.Present = chapters.gapPresent(),
         // RK: the copy each row's download fetches; only the All view moves one off a missing source
         val downloadTargets: DownloadTargets = DownloadTargets.OWN,
         val mismatchedSource: Manga? = null,
@@ -1326,6 +1328,7 @@ class MangaViewModel(
                 manga = displayManga.withGroupChapterFlags(mangaBySource.values),
                 chapters = merged,
                 mangaBySource = mangaBySource,
+                gapPresent = pooled.gapPresent(),
                 servedManga = mangaBySource[served]?.takeIf { served != displayManga.id },
                 servedSource = sources[served]?.takeIf { served != displayManga.id },
                 downloadTargets = DownloadTargets.of(group.mergeScope, pooled, merged, stitch, { it.id }) {
@@ -1364,19 +1367,20 @@ class MangaViewModel(
 
     /** Drop hidden chapters from [items] unless the user is temporarily showing them, and compute the
      *  hide-related state. "Showing hidden" only holds while hidden chapters still exist, so unhiding
-     *  the last one collapses the mode instead of leaving a stale toggle. The gap numbers are read
+     *  the last one collapses the mode instead of leaving a stale toggle. The gap numbers were read
      *  before the drop, so a hidden chapter's number is never counted missing. */
     private fun applyHiddenChapters(
         items: List<ChapterList.Item>,
-        manga: Manga,
-        mangaBySource: Map<Long, Manga>,
+        merged: MergedChapters,
         downloadedOnly: Boolean,
     ): HiddenChapters {
+        val manga = merged.manga
         val hidden = hiddenChaptersPref.get()
-        val keyOf = { item: ChapterList.Item -> item.chapter.hiddenKey(mangaBySource[item.chapter.mangaId] ?: manga) }
+        val keyOf = { item: ChapterList.Item ->
+            item.chapter.hiddenKey(merged.mangaBySource[item.chapter.mangaId] ?: manga)
+        }
         val view = resolveHiddenChapterView(items, hidden, showHiddenFlow.value, keyOf)
         val hiddenChapterIds = hiddenChapterIdsIn(view.visible, hidden, view.showHidden, keyOf) { it.id }
-        val gapPresent = items.map { it.chapter }.gapPresent()
         // Over every row, hidden ones last, which only this step still has.
         val resumeChapter = items.getNextUnread(manga, downloadedOnly) { keyOf(it) in hidden }
         return HiddenChapters(
@@ -1384,7 +1388,7 @@ class MangaViewModel(
             view.showHidden,
             view.hasHidden,
             hiddenChapterIds,
-            gapPresent,
+            merged.gapPresent,
             resumeChapter,
             items.map { it.chapter },
         )
@@ -1462,7 +1466,10 @@ class MangaViewModel(
     }
 
     fun saveChapterNumber(edit: ChapterNumberEdit, number: Double?) {
-        appScope.launch { editChapterNumber.save(edit, number) }
+        appScope.launch {
+            editChapterNumber.save(edit, number)
+            mergeActions.reread()
+        }
         toggleAllSelection(false)
     }
     // RK <--

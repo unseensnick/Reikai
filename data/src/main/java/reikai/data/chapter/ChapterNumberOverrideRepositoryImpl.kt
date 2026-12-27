@@ -5,6 +5,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import reikai.data.readInChunks
 import reikai.domain.chapter.ChapterNumberOverride
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.library.StoredType
@@ -32,10 +33,12 @@ class ChapterNumberOverrideRepositoryImpl(
         val mapper = { ownerId: Long, url: String, number: Double, sourceNumber: Double ->
             ownerId to ChapterNumberOverride(url, number, sourceNumber)
         }
-        return when (type) {
-            StoredType.NOVELS -> queries.getNovelOverridesOf(ownerIds, mapper)
-            StoredType.MANGA -> queries.getMangaOverridesOf(ownerIds, mapper)
-        }.awaitAsList().groupBy({ it.first }, { it.second }).mapValues { (_, it) -> it.associateBy { it.url } }
+        return readInChunks(ownerIds) { ids ->
+            when (type) {
+                StoredType.NOVELS -> queries.getNovelOverridesOf(ids, mapper)
+                StoredType.MANGA -> queries.getMangaOverridesOf(ids, mapper)
+            }.awaitAsList()
+        }.groupBy({ it.first }, { it.second }).mapValues { (_, it) -> it.associateBy { it.url } }
     }
 
     override suspend fun set(type: StoredType, ownerId: Long, url: String, number: Double) {

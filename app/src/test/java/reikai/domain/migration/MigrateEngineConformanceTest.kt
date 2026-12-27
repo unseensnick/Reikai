@@ -27,6 +27,8 @@ import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.novel.NovelChapterSyncRules
 import reikai.data.novel.PagedSource
 import reikai.domain.category.GetNovelCategories
+import reikai.domain.chapter.ChapterCopyMark
+import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
@@ -401,6 +403,45 @@ class MigrateEngineConformanceTest {
 
         engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER)).targetChapters.filter { it.read }
             .map { it.id } shouldBe listOf(10L, 11L)
+    }
+
+    /** A join was between two exact chapters, and the target's one of that number may be another. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a replace carries what the user split and not what they joined`(engine: MigrateEngine) = runTest {
+        val setup = Setup(
+            sourceChapters = (1L..5L).map { Ch(it, it.toDouble()) },
+            targetChapters = (1L..5L).map { Ch(it + 10, it.toDouble()) },
+            marks = mapOf(
+                1L to CopyMark.Group(7L),
+                2L to CopyMark.KeepSeparate,
+                3L to CopyMark.Group(7L, isApart = true),
+                4L to CopyMark.NeverSkip,
+                5L to CopyMark.KeepSeparate,
+                15L to CopyMark.NeverSkip,
+            ),
+        )
+
+        engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER)).targetMarks shouldBe mapOf(
+            "u12" to CopyMark.KeepSeparate,
+            "u13" to CopyMark.KeepSeparate,
+            "u14" to CopyMark.NeverSkip,
+            "u15" to CopyMark.NeverSkip,
+        )
+        engine.migrate(setup, replace = false, flags = setOf(Flag.CHAPTER)).targetMarks shouldBe
+            mapOf("u15" to CopyMark.NeverSkip)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a number two chapters of either entry share carries no mark`(engine: MigrateEngine) = runTest {
+        val setup = Setup(
+            sourceChapters = listOf(Ch(1, 5.0), Ch(2, 6.0), Ch(3, 6.0)),
+            targetChapters = listOf(Ch(10, 5.0), Ch(11, 5.0), Ch(12, 6.0)),
+            marks = mapOf(1L to CopyMark.KeepSeparate, 2L to CopyMark.KeepSeparate),
+        )
+
+        engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER)).targetMarks shouldBe emptyMap()
     }
 
     // A source's own number is a widened float, one read from a name a double: both are 10.1
@@ -805,6 +846,8 @@ data class Setup(
     val swapFails: Boolean = false,
     /** A write inside the migration's transaction swallows its own failure, which rolls the whole of it back. */
     val rollsBackSilently: Boolean = false,
+    /** The user's copy marks on either entry's chapters, by chapter id. */
+    val marks: Map<Long, CopyMark> = emptyMap(),
 )
 
 /** The manga source id no installed extension answers for, used by [Setup.sourceUninstalled]. */
@@ -867,6 +910,8 @@ class Outcome(
     val sourceTrackerCalls: List<String>,
     /** The target's stored history after the migration, by chapter id. */
     val targetHistory: List<Hist>,
+    /** The target's copy marks, by chapter url. */
+    val targetMarks: Map<String, CopyMark>,
     /** Every category write, by entry. */
     val categoryWrites: Map<Long, List<Long>>,
     /** The reading-log moves asked for, source chapter id to target chapter id. */
@@ -908,6 +953,7 @@ private class Recorder(private val type: StoredType) : Transactions {
             sessionMoves.putAll(targetBySourceChapter)
         }
     }
+    val copyMarks = InMemoryChapterCopyMarks()
     private val history = mutableMapOf<Long, Hist>()
     val customInfo = CustomInfoStore()
     val characters = FakeCharacterRepository(MigrateEngineConformanceTest.SHEET)
@@ -963,7 +1009,17 @@ private class Recorder(private val type: StoredType) : Transactions {
         sourceTrackerCalls += "${from.rawId}->${to.rawId} replace=$replace chapters=$chapters"
     }
 
-    fun seedHistory(setup: Setup) = setup.history.forEach { history[it.chapterId] = it }
+    suspend fun seedHistory(setup: Setup) {
+        setup.history.forEach { history[it.chapterId] = it }
+        copyMarks.set(
+            type,
+            setup.marks.map { (id, mark) ->
+                val ofSource = setup.sourceChapters.any { it.id == id }
+                val owner = MigrateEngineConformanceTest.run { if (ofSource) SOURCE else TARGET }
+                ChapterCopyMark(owner, "u$id", mark)
+            },
+        )
+    }
 
     fun historyOf(chapterIds: Collection<Long>) = history.values.filter { it.chapterId in chapterIds }
 
@@ -987,6 +1043,7 @@ private class Recorder(private val type: StoredType) : Transactions {
         tracksWritten = tracksWritten,
         sourceTrackerCalls = sourceTrackerCalls,
         targetHistory = historyOf(targetChapters.map { it.id }).sortedBy { it.chapterId },
+        targetMarks = copyMarks.marks(type).value[MigrateEngineConformanceTest.TARGET].orEmpty(),
         categoryWrites = categoryWrites,
         sessionMoves = sessionMoves,
         targetCustomInfo = customInfo.of(MigrateEngineConformanceTest.TARGET),
@@ -1155,6 +1212,7 @@ class MangaEngine : MigrateEngine {
                 mangaMerge = merge,
                 novelMerge = mockk(),
                 sourceTracker = sourceTracker,
+                copyMarks = rec.copyMarks,
             ),
             getHistory = getHistory,
             historyRepository = historyRepository,
@@ -1197,6 +1255,7 @@ class MangaEngine : MigrateEngine {
     private fun Ch.toChapter(mangaId: Long) = Chapter.create().copy(
         id = id,
         mangaId = mangaId,
+        url = "u$id",
         chapterNumber = number,
         read = read,
         bookmark = bookmark,
@@ -1365,6 +1424,7 @@ class NovelEngine(private val targetSource: NovelSource? = null) : MigrateEngine
                 mangaMerge = mockk(),
                 novelMerge = merge,
                 sourceTracker = sourceTracker,
+                copyMarks = rec.copyMarks,
             ),
             novelHistoryRepository = history,
             syncRules = NovelChapterSyncRules(

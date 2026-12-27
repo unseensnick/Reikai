@@ -704,7 +704,8 @@ class NovelDetailsViewModel(
             flags.marks,
             // Off each source's own list: [ordered] is restamped and keeps one copy per chapter.
             pooled.numberHints(),
-            ordered.gapPresent(),
+            // Off every source's too: a copy joined to another's row is no missing number.
+            pooled.gapPresent(),
         ).copy(
             downloadTargets = DownloadTargets.of(group.mergeScope, pooled, ordered, stitch, { it.id }) {
                 it.novelId in installed
@@ -1490,7 +1491,11 @@ class NovelDetailsViewModel(
     }
 
     fun saveChapterNumber(edit: ChapterNumberEdit, number: Double?) {
-        appScope.launch { editChapterNumber.save(edit, number) }
+        appScope.launch {
+            editChapterNumber.save(edit, number)
+            // A correction equal to the source's number changes no row, so nothing else re-reads the list.
+            mergeActions.reread()
+        }
         clearSelection()
     }
 

@@ -69,6 +69,7 @@ class MigrateNovelUseCaseTest {
             mangaMerge = mockk(relaxed = true),
             novelMerge = mockk(relaxed = true),
             sourceTracker = mockk(relaxed = true),
+            copyMarks = InMemoryChapterCopyMarks(),
         ),
         novelHistoryRepository = mockk(relaxed = true) { coEvery { upsertAllNovelHistory(any()) } returns true },
         syncRules = NovelChapterSyncRules(NoChapterNumberOverrides, InMemoryChapterCopyMarks(), NoChapterTombstones),

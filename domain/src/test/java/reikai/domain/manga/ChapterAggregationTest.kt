@@ -338,10 +338,89 @@ class ChapterAggregationTest {
         val trunk = listOf(chapter(1L, 1.0))
         val second = listOf(chapter(2L, 1.0))
         val third = listOf(named(3L, 1.0, "Third"))
-        val same = CopyMark.Group(-5L)
+        val same = CopyMark.Group(5L, isApart = true)
 
         merged(trunk, second, third, marks = mapOf(trunk[0] to same, second[0] to same))
             .rows(trunk, second, third).map { it.size }.sorted() shouldBe listOf(1, 2)
+    }
+
+    /** Only the one the user split off may match nothing else; its partner's other copies stay with it. */
+    @Test
+    fun `joining a kept-separate chapter leaves the other one's own copies on its row`() {
+        val trunk = listOf(chapter(1L, 1.0), chapter(1L, 2.0))
+        val second = listOf(named(2L, 1.0, "Split"), chapter(2L, 3.0))
+        val third = listOf(named(3L, 2.0, "Third"))
+        val marks = mapOf(second[0] to CopyMark.Group(5L, isApart = true), trunk[1] to CopyMark.Group(5L))
+
+        merged(trunk, second, third, marks = marks).rows(trunk, second, third).map { it.toSet() }.toSet() shouldBe
+            setOf(setOf("Chapter 1.0"), setOf("Chapter 2.0", "Split", "Third"), setOf("Chapter 3.0"))
+    }
+
+    /** The third source's 5.5 was never marked, but it is the 5.5 the user joined to 5. */
+    @Test
+    fun `a copy the user never marked follows the joined chapter it matches`() {
+        val trunk = listOf(chapter(1L, 5.0))
+        val second = listOf(chapter(2L, 5.0), chapter(2L, 5.5))
+        val third = listOf(named(3L, 5.5, "Third"))
+        val same = CopyMark.Group(5L)
+
+        merged(
+            trunk,
+            second,
+            third,
+            marks = second.associateWith {
+                same
+            },
+        ).rows(trunk, second, third).map { it.size } shouldBe
+            listOf(4)
+    }
+
+    /** The other source counts two ahead, so the user joined its 12 to the 10, before the trunk had a 12 of its own. */
+    @Test
+    fun `a chapter joined to another source's takes no chapter of its own number along`() {
+        val trunk = listOf(chapter(1L, 12.0), chapter(1L, 11.0), chapter(1L, 10.0))
+        val other = listOf(named(2L, 12.0, "Joined"))
+        val same = CopyMark.Group(5L)
+
+        merged(trunk, other, marks = mapOf(trunk[2] to same, other[0] to same)).rows(trunk, other) shouldBe
+            listOf(listOf("Chapter 12.0"), listOf("Chapter 11.0"), listOf("Chapter 10.0", "Joined"))
+    }
+
+    /** The last two sources' 12 is the real one, released after the second's 12 was joined to the 10. */
+    @Test
+    fun `a chapter numbered like a joined one of another source is not hidden with it`() {
+        val trunk = listOf(chapter(1L, 11.0), chapter(1L, 10.0))
+        val second = listOf(named(2L, 12.0, "Joined"))
+        val third = listOf(named(3L, 12.0, "Third 12"), named(3L, 11.0, "Third 11"))
+        val fourth = listOf(named(4L, 12.0, "Fourth 12"))
+        val same = CopyMark.Group(5L)
+
+        merged(trunk, second, third, fourth, marks = mapOf(trunk[1] to same, second[0] to same))
+            .rows(trunk, second, third, fourth).toSet() shouldBe setOf(
+            listOf("Chapter 11.0", "Third 11"),
+            listOf("Chapter 10.0", "Joined"),
+            listOf("Third 12", "Fourth 12"),
+        )
+    }
+
+    /** Each is the copy of a different trunk chapter by its number, and the user joined neither of those. */
+    @Test
+    fun `joining two chapters of one source hides neither chapter they match`() {
+        val trunk = listOf(chapter(1L, 6.0), chapter(1L, 5.0))
+        val other = listOf(named(2L, 6.0, "Six"), named(2L, 5.0, "Five"))
+
+        merged(trunk, other, marks = other.associateWith { CopyMark.Group(5L) }).rows(trunk, other) shouldBe
+            listOf(listOf("Chapter 6.0", "Six", "Five"), listOf("Chapter 5.0"))
+    }
+
+    /** The 5.5 has a row of its own, which may go to one of the trunk's two chapters but not make them one. */
+    @Test
+    fun `joining three chapters of one source hides neither trunk chapter two of them match`() {
+        val trunk = listOf(chapter(1L, 6.0), chapter(1L, 5.0))
+        val other = listOf(named(2L, 6.0, "Six"), named(2L, 5.5, "Half"), named(2L, 5.0, "Five"))
+
+        merged(trunk, other, marks = other.associateWith { CopyMark.Group(5L) }).rows(trunk, other)
+            .map { it.toSet() } shouldBe listOf(setOf("Chapter 6.0", "Six", "Half", "Five"), setOf("Chapter 5.0"))
     }
 
     /** Its number names nothing, and it would leave the list if the mark did not give it a row. */

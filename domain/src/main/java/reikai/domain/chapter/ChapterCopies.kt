@@ -22,9 +22,11 @@ fun <T> List<T>.chapterCopySets(
     val marks = map(markOf)
     val copies = DisjointSet<Int>()
     indices.filterNot { marks[it].isApartInSource }
-        .groupBy { ownerOf(this[it]) to chapterNumberKey(numberOf(this[it])) }.values.forEach { sameNumber ->
-            val number = numberOf(this[sameNumber.first()])
-            if (sameNumber.size == 1 || !isRecognizedChapterNumber(number)) return@forEach
+        .groupBy { ownerOf(this[it]) to chapterNumberKey(numberOf(this[it])) }.values.forEach { numbered ->
+            val number = numberOf(this[numbered.first()])
+            if (numbered.size == 1 || !isRecognizedChapterNumber(number)) return@forEach
+            // Where one chapter could join either of two sets, the names settle it, so every list order agrees.
+            val sameNumber = numbered.sortedWith(compareBy({ nameOf(this[it]) }, { originOf(this[it]).orEmpty() }))
             val written = sameNumber.map { WrittenChapter(nameOf(this[it]), number, originOf(this[it])) }
             // A chapter joins a set only as a copy of every member, or a bare "Chapter 5" would make one of two parts.
             val sets = mutableListOf<MutableList<Int>>()
@@ -39,7 +41,7 @@ fun <T> List<T>.chapterCopySets(
             }
         }
     indices.filter { marks[it] is CopyMark.Group }
-        .groupBy { ownerOf(this[it]) to marks[it] }.values
+        .groupBy { ownerOf(this[it]) to (marks[it] as CopyMark.Group).key }.values
         .forEach { grouped -> grouped.drop(1).forEach { copies.union(grouped.first(), it) } }
     // Grouping by root in index order keeps each set in list order and the sets in first-member order.
     return indices.groupBy(copies::find).values.map { members -> members.map { this[it] } }
@@ -50,7 +52,12 @@ private val extraWord = Regex(
     """\b(?:extra|bonus|omake|special|side ?story|notice|announcement|interlude|afterword|hiatus)\b|番外|外传|외전""",
 )
 private val nonWord = Regex("""[^\p{L}0-9]+""")
-private val markers = setOf("c", "ch", "chap", "chapter", "ep", "episode")
+
+/** "Chapter" as an English name writes it. */
+val chapterWords = setOf("ch", "chap", "chapter", "ep", "episode")
+
+// "C" only among chapters already sharing a number: a title may be the word itself ("Plan C").
+private val markers = chapterWords + "c"
 
 /** "Chapter" as sources in other languages write it before the number. */
 val foreignChapterWords = setOf(
@@ -151,6 +158,23 @@ private class WrittenChapter(name: String, number: Double, origin: String?) {
 
         fun isMarkerTypo(word: String): Boolean = word.length >= 5 && editDistance(word, "chapter") <= 2
     }
+}
+
+/** These new chapters but for the copies, by [chapterCopySets], of one read among the entry's [stored] ones. */
+fun <T> List<T>.withoutReadCopies(
+    stored: List<T>,
+    isRead: (T) -> Boolean,
+    numberOf: (T) -> Double,
+    nameOf: (T) -> String,
+    originOf: (T) -> String?,
+    ownerOf: (T) -> Long,
+    idOf: (T) -> Long,
+    markOf: (T) -> CopyMark?,
+): List<T> {
+    val readCopies = (stored + this).distinctBy(idOf).chapterCopySets(numberOf, nameOf, originOf, ownerOf, markOf)
+        .filter { it.any(isRead) }
+        .flatMapTo(HashSet()) { copies -> copies.map(idOf) }
+    return filterNot { idOf(it) in readCopies }
 }
 
 /** The fewest single-character insertions, deletions and substitutions turning [a] into [b]. */

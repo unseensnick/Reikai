@@ -137,6 +137,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The warning beside a chapter whose number may be wrong is easier to tap without opening the chapter.**
 - **The More info link on a gallery's details page is now easier to tap, and TalkBack announces it as a button.**
 - **TalkBack now says which page a paged novel's page picker is showing.**
+- **A chapter whose number you corrected now stays read when its source moves it to a new address, in manga and novels.** It used to come back unread.
 
 ### Merged series
 
@@ -160,6 +161,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A merged novel whose sources spell chapter titles with and without accents now lists each chapter once.** Existing merged novels rebuild their chapter list once after the update.
 - **With Download new chapters on, a merged series no longer downloads a chapter again when another of its sources already has it on your device, and a refresh queues one copy of each new chapter.** For manga and novels alike.
 - **With Skip downloading duplicate read chapters on, a merged series no longer downloads new chapters you already read on another of its sources.** For manga and novels alike.
+- **With Skip downloading duplicate read chapters on, a new side story or extra now downloads even when you read the chapter with the same number.** For manga and novels alike.
 - **Leaving a merged series while it refreshes no longer loses the automatic downloads of the sources that had finished.**
 - **A source order you set in Manage sources now stays when you add a removed source back.**
 - **A chapter you hid in a merged series now stays hidden from the reader's next and previous when the copy it opens comes from another source.**

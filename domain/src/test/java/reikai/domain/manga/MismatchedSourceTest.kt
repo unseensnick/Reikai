@@ -39,6 +39,17 @@ class MismatchedSourceTest {
         warned(numbers(split = 20, plain = 0), suspectLeads = false) shouldBe null
     }
 
+    /** A third source leading most of what it shares already answers the warning. */
+    @Test
+    fun `a source that leads fewer of the chapters it shares than it trails is not named`() {
+        val suspect = numbers(split = 20, plain = 0).withIndex().associate { (index, number) -> index + 1L to number }
+        val other = mapOf(OTHER_CHAPTER to 1.0, OTHER_CHAPTER + 1 to 2.0, OTHER_CHAPTER + 2 to 3.0)
+        val stitch = listOf(1L, OTHER_CHAPTER, OTHER_CHAPTER + 1, 2L, OTHER_CHAPTER + 2, 3L)
+            .mapIndexed { index, id -> ChapterUnit(id, index / 2, index % 2) }
+
+        mismatchedSource(mapOf(SUSPECT to suspect, OTHER to other), stitch) shouldBe null
+    }
+
     private companion object {
         const val SUSPECT = 1L
         const val OTHER = 2L

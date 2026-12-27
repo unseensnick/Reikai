@@ -15,6 +15,7 @@ import reikai.domain.merge.MergeGroupRepository
 import reikai.domain.merge.MergedChapterUnitRepository.GroupStitch
 import reikai.domain.merge.MergedGroupStitcher
 import reikai.domain.merge.RankedMember
+import reikai.domain.merge.TrackedNumbers
 import reikai.domain.merge.rankingStamps
 import reikai.domain.merge.storedUnitsOf
 import reikai.domain.merge.withCopyMarks
@@ -76,15 +77,15 @@ class MangaGroupStitcher(
         return GroupStitch(units, counts)
     }
 
-    override suspend fun trunkNumbers(groupId: Long): Map<Long, Double> {
-        val group = load(groupId) ?: return emptyMap()
+    override suspend fun trackedNumbers(groupId: Long): TrackedNumbers {
+        val group = load(groupId) ?: return TrackedNumbers()
         val trunk = ChapterAggregation.ranking.walkOrder(
             group.chaptersBySource,
             group.sourceIdByManga,
             reikaiLibraryPreferences.preferredMangaSources.get(),
             group.memberRanking,
         ).firstOrNull()?.memberId
-        return group.chaptersBySource[trunk].orEmpty().associate { it.id to it.chapterNumber }
+        return TrackedNumbers(group.chaptersBySource[trunk].orEmpty().associate { it.id to it.chapterNumber })
     }
 
     /** The ranking stamps, each also naming the members on a gallery source: whether a source is one decides
@@ -94,7 +95,7 @@ class MangaGroupStitcher(
 
     // Narrowed before the stamps, so one group's check classifies only its own members' sources
     override suspend fun ranking(groupId: Long): String? {
-        val members = mergeGroupRepository.getRankedMangaMembers().filter { it.groupId == groupId }
+        val members = mergeGroupRepository.getRankedMangaMembers(groupId)
         return stamps(members, copyMarks.loadedMarks(StoredType.MANGA, members.map { it.memberId }))[groupId]
     }
 

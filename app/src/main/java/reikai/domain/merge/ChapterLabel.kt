@@ -1,5 +1,6 @@
 package reikai.domain.merge
 
+import reikai.domain.chapter.chapterWords
 import reikai.domain.chapter.eastAsianChapter
 import reikai.domain.chapter.foreignChapterWords
 import reikai.domain.chapter.volumeNumberIn
@@ -7,7 +8,6 @@ import reikai.domain.chapter.volumeNumberIn
 /** Reads the label a chapter name opens with: "Chapter 12: Title", "Vol.1 Ch.14", "685 Chapter 685". */
 internal object ChapterLabel {
 
-    val labelWords = setOf("chapter", "ch", "chap", "episode", "ep")
     val plainNumber = Regex("""^[0-9]+(\.[0-9]+)?$""")
 
     private val partWords = setOf("part", "pt")
@@ -51,8 +51,8 @@ internal object ChapterLabel {
     fun chapterNumber(name: String): Double? {
         val tokens = tokens(inEnglish(name) ?: return null)
         val rest = tokens.drop(startOf(tokens))
-        val label = rest.takeWhile { it in labelWords || plainNumber.matches(it) }
-        if (label.none { it in labelWords } || rest.getOrNull(label.size) in partWords) return null
+        val label = rest.takeWhile { it in chapterWords || plainNumber.matches(it) }
+        if (label.none { it in chapterWords } || rest.getOrNull(label.size) in partWords) return null
         if (label.size == rest.size && partNumber.containsMatchIn(name)) return null
         return label.filter(plainNumber::matches).map(String::toDouble).distinct().singleOrNull()
     }

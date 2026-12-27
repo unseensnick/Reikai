@@ -281,10 +281,14 @@ class MangaEntryAdapter(
 
     private fun selectedChapters(): List<Chapter> = selectedItems().map { it.chapter }
 
-    override suspend fun copiesOfSelected(withDuplicates: Boolean): List<ChapterCopy> {
+    override fun copiesOfSelected(withDuplicates: Boolean): suspend () -> List<ChapterCopy> {
         val names = successState()?.chapterSourceNames().orEmpty()
-        return model.copiesOf(selectedChapters(), state.value.copiesToAdd(withDuplicates)).map {
-            ChapterCopy(it.id, MarkableChapter(it.mangaId, it.url), it.name, names[it.mangaId], it.scanlator)
+        val selected = selectedChapters()
+        val duplicates = state.value.copiesToAdd(withDuplicates)
+        return {
+            model.copiesOf(selected, duplicates).map {
+                ChapterCopy(it.id, MarkableChapter(it.mangaId, it.url), it.name, names[it.mangaId], it.scanlator)
+            }
         }
     }
 

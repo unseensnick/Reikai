@@ -17,6 +17,7 @@ import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.CopyMarkReport
 import reikai.domain.chapter.copyMarkOf
+import reikai.domain.chapter.loadedMarks
 import reikai.domain.chapter.toStoredValue
 import reikai.domain.library.StoredType
 import tachiyomi.data.Database

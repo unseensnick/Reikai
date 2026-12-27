@@ -59,12 +59,13 @@ interface MergeGroupRepository {
     /**
      * Every library member of every manga group with what ranks it before chapters are counted, each
      * group's rows in its own member order. What the stored stitch's staleness check reads, so a reorder
-     * or a preferred-source change is caught without loading any group's chapters.
+     * or a preferred-source change is caught without loading any group's chapters. Only [groupId]'s when
+     * one is given, since a rebuild checks its own group each time.
      */
-    suspend fun getRankedMangaMembers(): List<RankedMember<Long>>
+    suspend fun getRankedMangaMembers(groupId: Long? = null): List<RankedMember<Long>>
 
     /** [getRankedMangaMembers] for novel groups, whose source ids are strings. */
-    suspend fun getRankedNovelMembers(): List<RankedMember<String>>
+    suspend fun getRankedNovelMembers(groupId: Long? = null): List<RankedMember<String>>
 
     /** Every library member of every manga group with its cover, by group then in member order. */
     fun getMangaMemberCoversAsFlow(): Flow<List<MemberCover<Long>>>

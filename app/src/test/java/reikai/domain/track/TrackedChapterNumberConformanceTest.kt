@@ -145,6 +145,34 @@ class TrackedChapterNumberConformanceTest {
         Side.NOVELS.tracked(this@TrackedChapterNumberConformanceTest, copy.id) shouldBe 13.0
     }
 
+    /** The chapters after a corrected one pair on what it carries on to, so a push has to send that too. */
+    @Test
+    fun `a trunk chapter after a corrected one pushes the number carried on to it`() = runTest {
+        Side.NOVELS.entry(this@TrackedChapterNumberConformanceTest, TRUNK, plainRows(TRUNK, 1..5, 0))
+        Side.NOVELS.entry(this@TrackedChapterNumberConformanceTest, SIBLING, plainRows(SIBLING, 1..2, 0))
+        val _ = groups.createGroup(ContentType.NOVELS, listOf(TRUNK, SIBLING))
+        val chapters = NovelChapterRepositoryImpl(database)
+
+        ChapterNumberOverrideRepositoryImpl(database)
+            .set(StoredType.NOVELS, TRUNK, chapters.getById(chapterId(TRUNK, 2))!!.url, 1.0)
+
+        Side.NOVELS.tracked(this@TrackedChapterNumberConformanceTest, TRUNK_COPY) shouldBe 2.0
+    }
+
+    /** The trunk ends at 5, and correcting the sibling's 3 to 8 makes its 4 a 9 its name does not show. */
+    @Test
+    fun `a chapter the trunk lacks pushes the number a correction before it carried on to it`() = runTest {
+        Side.NOVELS.entry(this@TrackedChapterNumberConformanceTest, TRUNK, plainRows(TRUNK, 1..5, 0))
+        Side.NOVELS.entry(this@TrackedChapterNumberConformanceTest, SIBLING, plainRows(SIBLING, 1..4, 0))
+        val _ = groups.createGroup(ContentType.NOVELS, listOf(TRUNK, SIBLING))
+        val chapters = NovelChapterRepositoryImpl(database)
+
+        ChapterNumberOverrideRepositoryImpl(database)
+            .set(StoredType.NOVELS, SIBLING, chapters.getById(SIBLING_COPY)!!.url, 8.0)
+
+        Side.NOVELS.tracked(this@TrackedChapterNumberConformanceTest, chapterId(SIBLING, 4)) shouldBe 9.0
+    }
+
     private fun plainRows(entry: Long, numbers: Iterable<Int>, storedAhead: Int) =
         numbers.map { Row(chapterId(entry, it), "Chapter $it", (it + storedAhead).toDouble()) }
 

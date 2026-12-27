@@ -339,12 +339,15 @@ class NovelEntryAdapter(
 
     override fun markChaptersRead(chapterIds: List<Long>, read: Boolean) = model.markChaptersRead(chapterIds, read)
 
-    override suspend fun copiesOfSelected(withDuplicates: Boolean): List<ChapterCopy> {
-        val loaded = loadedState() ?: return emptyList()
+    override fun copiesOfSelected(withDuplicates: Boolean): suspend () -> List<ChapterCopy> {
+        val loaded = loadedState() ?: return { emptyList() }
         val names = mergeSourceLabels(loaded.mergeSources.associate { it.id to it.sourceName })
         val selected = loaded.chapters.filter { it.id in loaded.selection }
-        return model.copiesOf(selected, state.value.copiesToAdd(withDuplicates)).map {
-            ChapterCopy(it.id, MarkableChapter(it.novelId, it.url), it.name, names[it.novelId], it.scanlator)
+        val duplicates = state.value.copiesToAdd(withDuplicates)
+        return {
+            model.copiesOf(selected, duplicates).map {
+                ChapterCopy(it.id, MarkableChapter(it.novelId, it.url), it.name, names[it.novelId], it.scanlator)
+            }
         }
     }
 

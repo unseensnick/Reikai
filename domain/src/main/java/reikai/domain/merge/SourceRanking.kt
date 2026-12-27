@@ -1,5 +1,6 @@
 package reikai.domain.merge
 
+import reikai.domain.chapter.ChapterNumberOverride
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.toStoredValue
 
@@ -139,13 +140,26 @@ fun <S> rankingStamps(members: List<RankedMember<S>>, preferredSourceIds: List<S
 fun Map<Long, String>.withCopyMarks(
     members: List<RankedMember<*>>,
     marks: Map<Long, Map<String, CopyMark>>,
+): Map<Long, String> =
+    withInputs("#", members, marks) { (url, mark) -> "${mark.toStoredValue()} $url" }
+
+/** [withCopyMarks] for a novel's corrected numbers: one equal to the source's own, or carried on from a chapter
+ *  before, changes the stitch and no chapter row. */
+fun Map<Long, String>.withCorrections(
+    members: List<RankedMember<*>>,
+    corrections: Map<Long, Map<String, ChapterNumberOverride>>,
+): Map<Long, String> = withInputs("~", members, corrections) { (url, override) -> "${override.number} $url" }
+
+private fun <T> Map<Long, String>.withInputs(
+    separator: String,
+    members: List<RankedMember<*>>,
+    byOwner: Map<Long, Map<String, T>>,
+    describe: (Map.Entry<String, T>) -> String,
 ): Map<Long, String> {
-    val marked = members.filter { !marks[it.memberId].isNullOrEmpty() }.groupBy({ it.groupId }, { it.memberId })
+    val owners = members.filter { !byOwner[it.memberId].isNullOrEmpty() }.groupBy({ it.groupId }, { it.memberId })
     return mapValues { (groupId, stamp) ->
-        val owners = marked[groupId] ?: return@mapValues stamp
-        val listed = owners.flatMap { owner ->
-            marks.getValue(owner).map { (url, mark) -> "$owner ${mark.toStoredValue()} $url" }
-        }
-        "$stamp#${listed.sorted().hashCode()}"
+        val listed = owners[groupId]?.flatMap { owner -> byOwner.getValue(owner).map { "$owner ${describe(it)}" } }
+            ?: return@mapValues stamp
+        "$stamp$separator${listed.sorted().hashCode()}"
     }
 }

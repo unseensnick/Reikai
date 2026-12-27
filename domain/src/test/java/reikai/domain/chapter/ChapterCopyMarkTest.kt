@@ -14,7 +14,7 @@ class ChapterCopyMarkTest {
             "/a" to CopyMark.NeverSkip,
             "/b" to CopyMark.KeepSeparate,
             "/c" to CopyMark.Group(1_700_000_000_000L),
-            "/d" to CopyMark.Group(-1_700_000_000_000L),
+            "/d" to CopyMark.Group(1_700_000_000_000L, isApart = true),
         )
         val rows = marks.map { (url, mark) -> Row(url, mark.toStoredValue()) } + Row("/e", null)
 
