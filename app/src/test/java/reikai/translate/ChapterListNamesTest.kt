@@ -97,6 +97,7 @@ class ChapterListNamesTest {
         override val tags = TagHandling.AS_WRITTEN
         override val takesPrompt = true
         val requests = mutableListOf<List<String>>()
+        val terms = mutableListOf<List<Pair<String, String>>>()
         var gate: CompletableDeferred<Unit>? = null
         var blanks = emptySet<String>()
         var onRequest: () -> Unit = {}
@@ -118,6 +119,7 @@ class ChapterListNamesTest {
             // As every network engine does once its request is built
             currentCoroutineContext()[SpendGate]?.check(this)
             requests += request.texts
+            terms += request.terms
             onRequest()
             gate?.await()
             val answers = if (request.byName) {
@@ -335,6 +337,11 @@ class ChapterListNamesTest {
         if (listFirst) after.withChapter(type) else after.fromList(chapterOf(type))
 
         (bought to timesSent) shouldBe (1 to since.times)
+        if (since == Since.ANOTHER_MEMBERS_NAME) {
+            val next = chapterOf(type).copy(chapterId = 11, chapterName = "제2장 서윤", chapterUrl = "/c/2")
+            if (listFirst) after.name(next) else after.fromList(next)
+            first.terms.last() shouldBe listOf("서윤" to "Seoyun")
+        }
     }
 
     // The chapter's text is identified, and the list by its names, so both are read as one language

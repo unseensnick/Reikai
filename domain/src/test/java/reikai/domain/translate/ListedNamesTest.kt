@@ -6,11 +6,12 @@ import org.junit.jupiter.params.provider.CsvSource
 
 class ListedNamesTest {
 
-    // A member as `term=Spelling` entries, a user's own marked with `!`, one not for translations with `-`
+    // A member as `term=Spelling` entries, a user's own marked with `!`, one not for translations with `-`, one only for
+    // text already in the reading language with `~`
     private fun names(entries: String) = entries.split(",").filter { it.isNotBlank() }.map {
         val (source, target) = it.trim().split("=")
-        val uses = GlossaryUses.KEEP.takeIf { target.endsWith("-") }
-        GlossaryTerm(source, target.trimEnd('!', '-'), learned = '!' !in target, uses = uses)
+        val uses = mapOf('-' to GlossaryUses.KEEP, '~' to GlossaryUses.SHOWN)[target.last()]
+        GlossaryTerm(source, target.trimEnd('!', '-', '~'), learned = '!' !in target, uses = uses)
     }
 
     // Members separated by `/`, best ranked first, the last one's requests listing [listed]
@@ -34,6 +35,9 @@ class ListedNamesTest {
             "one the user keeps out of translations here  | 하나=Hana / 하나=One!- | 하나=One!-",
             "one the user keeps out of translations there | 하나=Hana!- / 레온=Reon | 레온=Reon",
             "another's in a spelling given here           | 하나=Reon / 레온=Reon | 레온=Reon",
+            "another's in a spelling only shown text takes | 레온=Leon / Reon=Leon!~ | Reon=Leon!~, 레온=Leon",
+            "another's in a spelling for every use here    | 레온=Leon / Reon=Leon! | Reon=Leon!",
+            "one name in two scripts, a member each        | 田中=Tanaka / タナカ=Tanaka / 레온=Reon | 레온=Reon",
             "two others' in one spelling                  | 하나=Hana / 두리=Hana / 레온=Reon | 레온=Reon",
             "two others' one member spells alike          | 하나=Hana, 두리=Hana / 레온=Reon | 레온=Reon, 두리=Hana, 하나=Hana",
         ],

@@ -115,6 +115,17 @@ class MergedSpellingsTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(StoredType::class)
+    fun `the learned names leave out every one a user spelled, in any member`(type: StoredType) = runTest {
+        glossary.learn(type, 1, listOf(name("Reon"), GlossaryTerm("하나", "Hana", learned = true)))
+        glossary.put(type, 1, GlossaryTerm("나라", "Nara"))
+        glossary.put(type, 2, name("Leon").copy(learned = false))
+        glossary.put(type, 2, GlossaryTerm("두리", "Duri"))
+
+        merged(type, listOf(1, 2)).learned(EntryId.of(type, 1)).map { it.source } shouldBe listOf("하나")
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
     fun `members that agree are not ranked, which reads all their chapters`(type: StoredType) = runTest {
         (listed(type, "Leon", "Leon", listOf(1, 2)) to ranked) shouldBe (listOf("Leon") to emptyList<List<Long>>())
     }

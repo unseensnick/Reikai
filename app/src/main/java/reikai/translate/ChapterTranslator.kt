@@ -1320,7 +1320,8 @@ internal suspend fun ChapterJobSpec.usable(
 /**
  * The names an engine met in [sent] texts, learned into [series]' glossary, insert-if-absent so a user's own entry and
  * an earlier learned one are never changed. None that is a spelling the run [planned] to swap in, which would come back
- * as a name of its own and shadow the entry, and none at all where more came back than [sent] texts could hold, a model
+ * as a name of its own and shadow the entry, none listed for it, which another member may hold alone and its user
+ * delete, and none at all where more came back than [sent] texts could hold, a model
  * listing everything it saw. Of the rest, only those [holds] takes.
  */
 internal suspend fun SeriesSpellings.learnFound(
@@ -1333,11 +1334,9 @@ internal suspend fun SeriesSpellings.learnFound(
     if (found.isEmpty()) return
     // Names are worth less than the text paid for with them, which a failure here would lose
     val _ = runCatchingCancellable {
-        // As known now, another request's or member's included: one in another spelling would be one more to disagree on
+        // As known now, another request's or member's included
         val known = namesNow(series, planned)
-        val names = found.filter { name ->
-            known.none { it.target == name.source || (it.source == name.source && it.target.trim() != name.target) }
-        }
+        val names = found.filter { name -> known.none { it.target == name.source || it.source == name.source } }
         if (names.isEmpty() || names.size > maxOf(MAX_NAMES, sent)) return
         learn(
             series,

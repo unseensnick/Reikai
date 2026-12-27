@@ -24,6 +24,12 @@ class FakeSpellings(
         return listedNames(own, members.map { (id, names) -> if (id == series) own else names })
     }
 
+    override suspend fun learned(series: EntryId): List<GlossaryTerm> {
+        val own = glossary.terms(series.storedType, series.rawId)
+        val users = (own + members.flatMap { (_, names) -> names }).filter { it.isUsers }.map { it.source }
+        return listed(series).filter { it.source !in users }
+    }
+
     override suspend fun listedNow(series: EntryId) = listed(series)
 
     override suspend fun learns(series: EntryId) = learns

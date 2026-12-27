@@ -104,7 +104,7 @@ internal class DetailsTranslationApp(
     val storage = TranslationStorage(cache, folder, NoPendingCarries)
     private val paid = PaidRequests()
     private val echoes = EchoedAnswers { null }
-    private val glossary = FakeGlossaryRepository()
+    val glossary = FakeGlossaryRepository()
     private val settings = SeriesTranslationSettings(FakeEntryTranslationSettings(), folder, PassThroughTransactions)
     val spellings = FakeSpellings(glossary)
     val planning = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), spellings)
@@ -133,9 +133,9 @@ internal class DetailsTranslationApp(
     fun restarted(with: CountingEngine = engine) = DetailsTranslationApp(scope, root, with, cache, preferences)
 
     companion object {
-        fun seriesOf(type: StoredType) = when (type) {
-            StoredType.MANGA -> TranslatedSeries.manga(1, 7, "/s")
-            StoredType.NOVELS -> TranslatedSeries.novel(1, "src", "/s")
+        fun seriesOf(type: StoredType, id: Long = 1) = when (type) {
+            StoredType.MANGA -> TranslatedSeries.manga(id, 7, if (id == 1L) "/s" else "/s$id")
+            StoredType.NOVELS -> TranslatedSeries.novel(id, "src", if (id == 1L) "/s" else "/s$id")
         }
     }
 }

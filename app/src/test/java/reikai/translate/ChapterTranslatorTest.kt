@@ -1799,13 +1799,12 @@ class ChapterTranslatorTest {
                 )
         }
 
-    // Kept, it would be one more spelling for the series to disagree on
-    @ParameterizedTest(name = "{0}, answered {1}: {2} learned")
-    @CsvSource("MANGA, Dara, 1", "NOVELS, Dara, 1", "MANGA, Dala, 0", "NOVELS, Dala, 0")
-    fun `a listed name is learned only in the spelling it was listed in`(
+    // Kept, a name deleted from its own series would come back from this one
+    @ParameterizedTest(name = "{0}, answered {1}")
+    @CsvSource("MANGA, Dara", "NOVELS, Dara", "MANGA, Dala", "NOVELS, Dala")
+    fun `another member's name handed back is not learned, in its spelling or a new one`(
         type: StoredType,
         answer: String,
-        learned: Int,
     ) =
         runTest {
             engine.takesPrompt = true
@@ -1822,7 +1821,8 @@ class ChapterTranslatorTest {
 
             val _ = translator().translate(asked, always)
 
-            glossary.terms(type, 1).size shouldBe learned
+            engine.listed shouldBe listOf(listOf("다라" to "Dara"))
+            glossary.terms(type, 1) shouldBe emptyList()
         }
 
     // One text a request, each as [type] of series 1 asks it
@@ -1887,20 +1887,38 @@ class ChapterTranslatorTest {
         engine.listed shouldBe listOf(emptyList())
     }
 
-    // By another series of the merge, while this one's request was out
+    // Its names are those it leaves as they stand; one of a translation would be told as a spelling to change
     @ParameterizedTest(name = "{0}")
     @EnumSource(StoredType::class)
-    fun `a name learned elsewhere while a request is out is not learned in its answer's spelling`(type: StoredType) =
+    fun `a rewrite in one language lists the names it was planned with alone`(type: StoredType) = runTest {
+        engine.takesPrompt = true
+        val kept = GlossaryTerm("Reon", "Reon", learned = true, uses = GlossaryUses.KEEP)
+        glossary.learn(type, 1, listOf(kept, GlossaryTerm("Kail", "Kyle", learned = true)))
+        val asked = oneByOne(type, "Reon met Kail").copy(from = "en", to = "en", terms = listOf(kept))
+
+        val _ = translator().translate(asked, always)
+
+        engine.listed shouldBe listOf(listOf("Reon" to "Reon"))
+    }
+
+    // By another series of the merge, while this one's request was out
+    @ParameterizedTest(name = "{0}, answered {1}")
+    @CsvSource("MANGA, Dara", "NOVELS, Dara", "MANGA, Dala", "NOVELS, Dala")
+    fun `a name learned elsewhere while a request is out is not learned from its answer or a later one`(
+        type: StoredType,
+        answer: String,
+    ) =
         runTest {
             engine.takesPrompt = true
-            engine.names = listOf(LearnedName("다라", "Dala", "place"))
+            engine.names = listOf(LearnedName("다라", answer, "place"))
             engine.onRequest = {
                 val name = GlossaryTerm("다라", "Dara", learned = true)
                 spellings.members = listOf(EntryId.of(type, 2) to listOf(name), EntryId.of(type, 1) to emptyList())
             }
 
-            val _ = translator().translate(oneByOne(type, "다라 왔다"), always)
+            val _ = translator().translate(oneByOne(type, "다라 왔다", "다라 갔다"), always)
 
+            engine.listed shouldBe listOf(emptyList(), listOf("다라" to "Dara"))
             glossary.terms(type, 1) shouldBe emptyList()
         }
 

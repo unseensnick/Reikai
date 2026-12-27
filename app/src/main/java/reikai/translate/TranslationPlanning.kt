@@ -319,8 +319,12 @@ class TranslationPlanning(
      * The names a translation of [series]' texts is told, those only its merged series knows included. The group changes
      * learned ones alone, which are in no key, so a merge or a new order asks nothing again.
      */
-    suspend fun namesOf(series: EntryId): List<GlossaryTerm> =
+    private suspend fun namesOf(series: EntryId): List<GlossaryTerm> =
         spellings.listed(series).filter { it.appliesTo(GlossaryUses.SWAP) }
+
+    /** Those of [namesOf] no user spelled, for the texts of [series] whose answers any other series shares. */
+    suspend fun learnedNamesOf(series: EntryId): List<GlossaryTerm> =
+        spellings.learned(series).filter { it.appliesTo(GlossaryUses.SWAP) }
 
     /**
      * [spec] for the backup engine, or null where there is none to fall back on: none picked, it is the engine

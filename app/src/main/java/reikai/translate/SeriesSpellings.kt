@@ -32,6 +32,12 @@ interface SeriesSpellings {
     /** All of [series]' names as its requests list them ([listedNames]), its group and their order read anew. */
     suspend fun listed(series: EntryId): List<GlossaryTerm>
 
+    /**
+     * Those of [listed] no user spelled, in any member: all a text may be told whose answer series outside the merge
+     * share.
+     */
+    suspend fun learned(series: EntryId): List<GlossaryTerm>
+
     /** [listed] with every name learned or edited since, under the group and order it last read: cheap to ask often. */
     suspend fun listedNow(series: EntryId): List<GlossaryTerm>
 
@@ -66,12 +72,14 @@ class MergedSpellings(
     @AppCoroutineScope appScope: CoroutineScope,
 ) : SeriesSpellings {
 
-    // [ranked] once its members disagreed, as ranking reads all their chapters; [names] as of the glossaries' [version]
+    // [ranked] once its members disagreed, as ranking reads all their chapters; [names], and the
+    // terms of [users]' own entries in any member, as of the glossaries' [version]
     private class Known(
         val group: List<Long>,
         val ranked: List<Long>?,
         val version: Long,
         val names: List<GlossaryTerm>,
+        val users: Set<String>,
     )
 
     private val known = ConcurrentHashMap<EntryId, Known>()
@@ -83,11 +91,14 @@ class MergedSpellings(
         appScope.launch { glossary.userTermsChanged.collect { version.incrementAndGet() } }
     }
 
-    override suspend fun listed(series: EntryId): List<GlossaryTerm> = read(series, held = null)
+    override suspend fun listed(series: EntryId): List<GlossaryTerm> = read(series, held = null).names
+
+    override suspend fun learned(series: EntryId): List<GlossaryTerm> = read(series, held = null)
+        .let { known -> known.names.filter { it.source !in known.users } }
 
     override suspend fun listedNow(series: EntryId): List<GlossaryTerm> {
         val held = known[series]
-        return if (held?.version == version.get()) held.names else read(series, held)
+        return if (held?.version == version.get()) held.names else read(series, held).names
     }
 
     override suspend fun learns(series: EntryId): Boolean =
@@ -98,7 +109,7 @@ class MergedSpellings(
         val _ = version.incrementAndGet()
     }
 
-    private suspend fun read(series: EntryId, held: Known?): List<GlossaryTerm> {
+    private suspend fun read(series: EntryId, held: Known?): Known {
         // Before the read, so a write beside it has the next request read again
         val at = version.get()
         // A chapter is still translated where the group cannot be read
@@ -108,13 +119,15 @@ class MergedSpellings(
             val ranked = held?.ranked ?: if (disagrees(terms.values)) rankedOf(series, group) else null
             val own = terms[series.rawId].orEmpty()
             val names = if (group.size < 2) own else listedNames(own, (ranked ?: group).map { terms[it].orEmpty() })
-            known[series] = Known(group, ranked, at, names)
-            names
+            Known(group, ranked, at, names, usersOf(terms.values.flatten())).also { known[series] = it }
         }.getOrElse {
             logcat(LogPriority.WARN, it) { "A merged series' names could not be read" }
-            held?.names ?: glossary.terms(series.storedType, series.rawId)
+            held ?: glossary.terms(series.storedType, series.rawId)
+                .let { own -> Known(listOf(series.rawId), null, at, own, usersOf(own)) }
         }
     }
+
+    private fun usersOf(terms: List<GlossaryTerm>) = terms.filter { it.isUsers }.mapTo(HashSet()) { it.source }
 
     private suspend fun rankedOf(series: EntryId, group: List<Long>): List<Long> {
         val order = managerOf(series).overrideRankingMemberIds(series.rawId)

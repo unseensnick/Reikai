@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import reikai.domain.source.SourceKey
-import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationPreferences
 import reikai.translate.ChapterTranslationService.Companion.AUTO
 import reikai.translate.ChapterTranslationService.Companion.sameLanguage
@@ -86,15 +85,14 @@ class TitleTranslator(
 
     /**
      * [texts] by [engine], the one a caller already checked, so a batch never asks again per language. A caller that
-     * agreed to pay puts a [SpendGate] in its context; each request lists those of [names] standing
-     * in its texts, which are in no key; [landed] is given its answers, by their text, as they land, whether or not
-     * the cache took them.
+     * agreed to pay puts a [SpendGate] in its context; [names] gives what a request of these texts lists, which is in no
+     * key; [landed] is given its answers, by their text, as they land, whether or not the cache took them.
      */
     suspend fun translate(
         texts: Collection<String>,
         from: String,
         engine: TranslationEngine,
-        names: List<GlossaryTerm> = emptyList(),
+        names: (List<String>) -> List<Pair<String, String>> = { emptyList() },
         landed: suspend (Map<String, String>) -> Unit = {},
     ): Answers {
         val to = preferences.targetOrDevice()
@@ -108,7 +106,7 @@ class TitleTranslator(
         val asked = paid.texts(
             engine,
             asks,
-            { TranslationRequest(it, from, to, terms = GlossarySwap.listed(it, names)) },
+            { TranslationRequest(it, from, to, terms = names(it)) },
             // One cached before echoes were caught reads as unanswered, so the title is asked again
             cached = { asks ->
                 asks.mapNotNull { ask -> echoes.marksIn(ask.text, from, to)?.let { ask to it } }.toMap() +

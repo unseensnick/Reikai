@@ -26,7 +26,7 @@ fun listedNames(own: List<GlossaryTerm>, members: List<List<GlossaryTerm>>): Lis
         own.map { term -> if (term.isUsers) term else listed[term.source]?.let { term.copy(target = it) } ?: term }
     val others = (listed.keys - own.mapTo(HashSet()) { it.source }).sorted()
         .map { GlossaryTerm(it, listed.getValue(it), learned = true) }
-    val spelledAlike = (mineListed + others).groupBy { it.target.trim() }
+    val spelledAlike = (usable(mineListed) + others).groupBy { it.target.trim() }
     return mineListed + others.filter { (source, target) ->
         spelledAlike.getValue(target).all { (other) ->
             other == source || glossaries.any { it[source] == target && it[other] == target }
