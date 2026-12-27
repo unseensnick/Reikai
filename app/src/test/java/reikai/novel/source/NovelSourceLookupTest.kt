@@ -5,6 +5,9 @@ import io.mockk.coEvery
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.novel.host.LnPluginException
 import reikai.novel.install.LnPluginHarness
 
@@ -17,7 +20,7 @@ class NovelSourceLookupTest {
 
     private var loads = 0
 
-    private val harness = LnPluginHarness(setOf("https://repo.test/broken.js"))
+    private val harness = LnPluginHarness(setOf(URL))
     private val manager = harness.manager
 
     private fun failEveryLoad() {
@@ -35,6 +38,27 @@ class NovelSourceLookupTest {
         val _ = manager.get("broken")
 
         loads shouldBe 1
+    }
+
+    // Taken for gone, its chapters would be paid for at another source. One that failed with no record of its id may be any
+    @ParameterizedTest(name = "recorded as {0}, uninstalled {1}: {2} is installed {3}")
+    @CsvSource(
+        "broken, false, broken, true",
+        "broken, false, other, false",
+        "broken, true, broken, false",
+        ", false, other, true",
+    )
+    fun `a plugin that failed to load is installed until it is uninstalled`(
+        recorded: String?,
+        uninstalled: Boolean,
+        id: String,
+        installed: Boolean,
+    ) = runTest {
+        failEveryLoad()
+        recorded?.let { harness.prefs.installedPluginMetadata().set(mapOf(URL to LnInstalledPluginMetadata(it))) }
+        if (uninstalled) harness.installer.uninstall("broken")
+
+        manager.hasInstalled(id) shouldBe installed
     }
 
     @Test
@@ -57,5 +81,9 @@ class NovelSourceLookupTest {
         coEvery { harness.host.inspectPlugin(any(), any(), any(), any(), any()) } returns LnPluginHarness.info("broken")
 
         manager.loadedSources().first().map { it.id } shouldBe listOf("broken")
+    }
+
+    private companion object {
+        const val URL = "https://repo.test/broken.js"
     }
 }

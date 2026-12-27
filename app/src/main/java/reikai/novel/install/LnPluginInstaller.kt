@@ -434,6 +434,16 @@ class LnPluginInstaller(
         logcat(LogPriority.INFO) { "uninstalled plugin $pluginId (${urlsToRemove.size} url(s))" }
     }
 
+    /**
+     * Whether [pluginId] is installed, loaded or not. A plugin that failed with no record of its id may be any, so it
+     * counts as this one: the caller would otherwise pay for a chapter's copy at another source.
+     */
+    fun hasInstalled(pluginId: String): Boolean {
+        val metadata = prefs.installedPluginMetadata().get()
+        return prefs.installedPluginUrls().get().any { metadata[it]?.pluginId == pluginId } ||
+            failures.value.values.any { it.pluginId == null }
+    }
+
     private fun urlsOf(pluginId: String): Set<String> =
         prefs.installedPluginMetadata().get().filterValues { it.pluginId == pluginId }.keys
 

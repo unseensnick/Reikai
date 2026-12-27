@@ -252,6 +252,7 @@ class NovelReaderViewModelHarness private constructor(
 
     private val installer = mockk<LnPluginInstaller>(relaxed = true) {
         every { failures } returns pluginFailures
+        every { hasInstalled(any()) } answers { pluginFailures.value.values.any { it.pluginId == firstArg<String>() } }
         coEvery { ensureLoaded() } coAnswers {
             pluginLoadGate.await()
             pluginLoads.release()

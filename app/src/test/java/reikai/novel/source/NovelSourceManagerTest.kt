@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.model.Extension
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeSameInstanceAs
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -13,6 +14,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.novel.LnSourceIdentity
 import reikai.domain.novel.NovelPreferences
 import reikai.novel.install.LnPluginInstaller
@@ -25,13 +28,17 @@ import ireader.core.source.CatalogSource as IReaderCatalogSource
 class NovelSourceManagerTest {
 
     private val loaded = MutableStateFlow<List<Extension.Loaded>>(emptyList())
+    private var notLoaded = emptyList<Extension.NotLoaded>()
     private val seen = mockk<Preference<Map<String, LnSourceIdentity>>>(relaxed = true) {
         every { get() } returns emptyMap()
     }
     private val manager = NovelSourceManager(
         scope = testAppScope(),
         installer = { mockk<LnPluginInstaller>(relaxed = true) },
-        extensionManager = mockk<ExtensionManager> { every { loadedNovelExtensionsFlow } returns loaded },
+        extensionManager = mockk<ExtensionManager> {
+            every { loadedNovelExtensionsFlow } returns loaded
+            coEvery { getNotLoadedNovelExtensions() } answers { notLoaded }
+        },
         prefs = mockk<NovelPreferences> { every { seenNovelSources() } returns seen },
     )
 
@@ -48,6 +55,27 @@ class NovelSourceManagerTest {
         loaded.value = listOf(novelApp(novelCatalogue(7L)))
 
         manager.sources.first { it.isNotEmpty() }.map { it.id } shouldBe listOf("tachiyomi:7")
+    }
+
+    // An app waiting to be trusted names no sources, so any app's source may be its own
+    @ParameterizedTest(name = "{0}, an app not loaded {1}: installed {2}")
+    @CsvSource(
+        "tachiyomi:7, false, true",
+        "tachiyomi:8, false, false",
+        "tachiyomi:8, true, true",
+        "ireader:8, true, true",
+        "plugin, true, false",
+    )
+    fun `an app's source is taken to be gone only with no app left unloaded`(
+        id: String,
+        waiting: Boolean,
+        installed: Boolean,
+    ) = runTest {
+        loaded.value = listOf(novelApp(novelCatalogue(7L)))
+        manager.sources.first { it.isNotEmpty() }
+        if (waiting) notLoaded = listOf(mockk())
+
+        manager.hasInstalled(id) shouldBe installed
     }
 
     @Test

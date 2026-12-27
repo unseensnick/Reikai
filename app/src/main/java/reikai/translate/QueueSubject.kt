@@ -90,10 +90,17 @@ data class PickedChapter(val id: Long, val seriesId: Long, val sourceOrder: Long
 class Split(val downloaded: List<PickedChapter>, val notDownloaded: List<PickedChapter>)
 
 /**
- * The chapter a queued [row] is read from: the copy [QueueSubject.translatedAs] names, as a row is
- * queued, loaded by [load]; the row itself when that is it, null when the copy is gone.
+ * The chapter [entry]'s [row] is read from: the copy [QueueSubject.translatedAs] names, as a row is
+ * queued, loaded by [load]; the row itself when that is it or [entry] is for its [QueueEntry.ownCopy] alone, null when
+ * the copy is gone.
  */
-suspend fun <C> QueueSubject.readFrom(row: C, picked: PickedChapter, load: suspend (Long) -> C?): C? {
+suspend fun <C> QueueSubject.readFrom(
+    entry: QueueEntry,
+    row: C,
+    picked: PickedChapter,
+    load: suspend (Long) -> C?,
+): C? {
+    if (entry.ownCopy) return row
     val copy = translatedAs(listOf(picked)).single()
     return if (copy.id == picked.id) row else load(copy.id)
 }

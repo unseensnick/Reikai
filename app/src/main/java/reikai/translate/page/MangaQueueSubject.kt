@@ -65,7 +65,7 @@ class MangaQueueSubject(
         }
         // Read from the copy on the device, as a row is queued: one saved before copies were queued names its row, and
         // the copy queued may have left the device while another stays
-        val chapter = readFrom(row, row.toPicked()) { chapters.getChapterById(it) } ?: return QueuePlan.Gone
+        val chapter = readFrom(entry, row, row.toPicked()) { chapters.getChapterById(it) } ?: return QueuePlan.Gone
         val manga = if (chapter.mangaId == owner.id) owner else mangas.getMangaById(chapter.mangaId)
         val (plan, why) = by(manga, chapter)
         return when (plan) {
@@ -102,8 +102,8 @@ class MangaQueueSubject(
             val ids = picked.filter { it.seriesId == owner.id }.mapTo(HashSet()) { it.id }
             val rows = group.pooledChapters.filter { it.id in ids }
             val flags = group.onDevice(rows, owner)
-            // Asked only of rows with no copy on the device, since it waits for the extensions to load
-            val away = rows.filter { flags.copyOnDisk(it) == null }
+            // Asked only of merged rows with no copy on the device, since it waits for the extensions to load
+            val away = if (group.stitch.isEmpty()) emptyList() else rows.filter { flags.copyOnDisk(it) == null }
             val fetched = if (away.isEmpty()) emptyMap() else mergedChapters.fetchedCopies(group, away)
             rows.mapNotNull { row -> (flags.copyOnDisk(row) ?: fetched[row.id])?.let { row.id to it.toPicked() } }
         }.toMap()

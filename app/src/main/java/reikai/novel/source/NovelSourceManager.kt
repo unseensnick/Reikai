@@ -48,7 +48,7 @@ class NovelSourceManager(
     // Deferred because the installer registers back into this map, so the two are a cycle; Metro cuts
     // it at the deferred parameter, the same way ReikaiBindings cuts the merge managers' propagator edge.
     private val installer: () -> LnPluginInstaller,
-    extensionManager: ExtensionManager,
+    private val extensionManager: ExtensionManager,
     private val prefs: NovelPreferences,
     // The graph hands the local source; a test building a manager by hand starts with none.
     builtIn: List<NovelSource> = emptyList(),
@@ -142,6 +142,17 @@ class NovelSourceManager(
     suspend fun get(id: String): NovelSource? {
         awaitFirstLoad()
         return sourcesFlow.value[id]
+    }
+
+    /**
+     * Whether [id] is installed, loaded or not, where [get] answers only for one that loaded: a plugin whose load
+     * failed comes back at its next try, and an app may be waiting to be trusted, so neither is gone. An app that is
+     * not loaded names no sources, so with one on the device no app's source is taken to be gone.
+     */
+    suspend fun hasInstalled(id: String): Boolean = when {
+        get(id) != null -> true
+        isNovelAppSourceId(id) -> extensionManager.getNotLoadedNovelExtensions().isNotEmpty()
+        else -> installer().hasInstalled(id)
     }
 
     /**

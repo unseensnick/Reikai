@@ -18,7 +18,6 @@ import reikai.domain.novel.interactor.NovelGroupChapters
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.ownersOf
-import reikai.domain.source.isInstalled
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.content.NovelChapterContent
 import reikai.novel.download.NovelDownloadCache
@@ -55,7 +54,7 @@ class NovelQueueSubject(
         if (offByDefault(owner.viewerFlags)) return QueuePlan.Held(HoldReason.OFF)
         // Translated as the copy the reader opens, as a row is queued: one saved before copies were queued names its
         // row, and the copy queued may have left the device while another stays
-        val chapter = readFrom(row, row.toPicked()) { chapters.getById(it) } ?: return QueuePlan.Gone
+        val chapter = readFrom(entry, row, row.toPicked()) { chapters.getById(it) } ?: return QueuePlan.Gone
         val novel = if (chapter.novelId == owner.id) owner else novels.getById(chapter.novelId) ?: return QueuePlan.Gone
         // As its plan would end, but before its text is prepared, which every wake of a held chapter would do again; one
         // recorded translated whole is read, as what is kept may still make it so
@@ -111,9 +110,10 @@ class NovelQueueSubject(
         return group.groupFlags { downloads.downloadedChapterIds(it, owners) }
     }
 
-    // The copy a download of each of [rows] fetches, by row id
+    // The copy a download of each of [rows] fetches, by row id. A source that is installed but did not load keeps its
+    // rows, whose run then loads it or fails for it: the copy at another source is another chapter to pay for
     private suspend fun NovelGroupChapters.fetched(rows: List<NovelChapter>): Map<Long, NovelChapter> {
-        val installed = novels.ownersOf(pooledChapters).filterValues { sources.isInstalled(it.source) }.keys
+        val installed = novels.ownersOf(pooledChapters).filterValues { sources.hasInstalled(it.source) }.keys
         return DownloadTargets.of(MergeScope.Group, pooledChapters, rows, stitch, { it.id }) { it.novelId in installed }
             .byRow(rows, pooledChapters) { it.id }
     }
@@ -124,8 +124,8 @@ class NovelQueueSubject(
             val flags = onDevice(group)
             val ids = picked.mapTo(HashSet()) { it.id }
             val rows = group.pooledChapters.filter { it.id in ids }
-            // Asked only of rows with no copy on the device, since it waits for the plugins to load
-            val away = rows.filter { flags.copyOnDisk(it) == null }
+            // Asked only of merged rows with no copy on the device, since it waits for the plugins to load
+            val away = if (group.stitch.isEmpty()) emptyList() else rows.filter { flags.copyOnDisk(it) == null }
             val fetched = if (away.isEmpty()) emptyMap() else group.fetched(away)
             rows.mapNotNull { row -> (flags.copyOnDisk(row) ?: fetched[row.id])?.let { row.id to it.toPicked() } }
         }.toMap()
