@@ -1215,6 +1215,13 @@ class NovelChapterAggregationTest {
         listed(storyAbc, other) shouldBe storyAbc + "Chapter 4: Quiet Harbour"
     }
 
+    @Test
+    fun `a title used again later does not take the copy of an earlier one spelled differently`() {
+        val trunk = listOf(storyAbc[0], "Chapter 2: Quite Harbour", storyAbc[2], "Chapter 4: Quiet Harbour")
+
+        foldedInto(trunk, storyAbc) shouldBe storyAbc.zip(trunk).toMap()
+    }
+
     /** The second source lacks 3 and counts on without it, so its 3 is another chapter than the first one's. */
     @Test
     fun `another spelling joins nothing where the sources count one apart`() {

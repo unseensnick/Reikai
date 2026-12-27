@@ -189,7 +189,8 @@ class MergedChapterOrder<T>(
     }
 
     /**
-     * Where an already-placed chapter shares [item]'s identity, or -1 when none does. One identity
+     * Where an already-placed chapter shares [item]'s identity, or -1 when none does or
+     * [isRespelledBefore] says the copy is one that shares only its title. One identity
      * can sit in the order several times (a per-volume "Afterword" normalizes to one title), so the
      * copy this source means is the first one past its cursor; only when none lies ahead, or
      * [laterNamesakeTakes] it, is it the nearest one behind. Taking the first in the whole order
@@ -202,6 +203,7 @@ class MergedChapterOrder<T>(
         val ahead = (cursor + 1 until order.size).firstOrNull {
             order[it].isNamed(key) && mayName(key, item, order[it])
         }
+        if (ahead != null && isRespelledBefore(item, ahead)) return -1
         if (ahead != null && !laterNamesakeTakes(item, ahead)) return ahead
         val behind =
             (cursor downTo 0).firstOrNull { order[it].isNamed(key) && mayName(key, item, order[it]) } ?: return -1
@@ -219,6 +221,15 @@ class MergedChapterOrder<T>(
         val key = keyOf(item) ?: return false
         return abs(cursor + gap - ahead) < ahead - cursor &&
             (ahead + 1 until order.size).none { order[it].isNamed(key) }
+    }
+
+    /**
+     * Whether the order holds [item]'s title in another spelling before [ahead], at the number [item] shows and
+     * [ahead] does not. A title used again far down the list otherwise takes the copy of its earlier namesake.
+     */
+    private fun isRespelledBefore(item: T, ahead: Int): Boolean {
+        val number = numberOf(item)?.takeIf { it != order[ahead].number } ?: return false
+        return (cursor + 1 until ahead).any { order[it].number == number && hasTitleOf(item, order[it]) }
     }
 
     private fun addCopy(item: T, row: Placed<T>) {
