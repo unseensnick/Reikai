@@ -316,9 +316,10 @@ class TranslationRun(
     /**
      * Each chapter a run ended whole, with the language it was translated into, new to the record or not, unless its
      * translation was deleted or renewed meanwhile: for the queue, whose failed entry for it is then done with. A
-     * rewrite records nothing, so [finished] misses it.
+     * rewrite records nothing, so [finished] misses it. All since the process began, as an export can end one before
+     * anything made the queue.
      */
-    val whole: Flow<Pair<ChapterKey, String>> = wholes.changedKeys()
+    val whole: Flow<Pair<ChapterKey, String>> = wholes.changedKeys(since = emptyMap())
 
     // [session] is the storage's as it began, and [by] the run that began it: once Clear translations ended the one or a
     // verb the other, a run starts a part of its own. A part outlives its run's callers, so [stop] may not find [by].

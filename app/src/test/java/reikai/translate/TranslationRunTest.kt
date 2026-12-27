@@ -1867,6 +1867,19 @@ class TranslationRunTest {
         told shouldBe List(times) { chapter.key to "en" }
     }
 
+    // The queue is made with the first screen that shows it, which a chapter an export finished can come before
+    @Test
+    fun `a run that ended whole before anyone listened is told to who does`() = runTest {
+        val runs = runs()
+        val _ = runs.run(Subject(listOf("a"), stamp = storage.planStamp()), always)
+        val told = mutableListOf<Pair<ChapterKey, String>>()
+
+        backgroundScope.launch { runs.whole.collect { told += it } }
+        runCurrent()
+
+        told shouldBe listOf(chapter.key to "en")
+    }
+
     // "Chapter 1" of a Korean series read in English has nothing of Korean to translate, though a paid engine would be asked
     @ParameterizedTest(name = "{0} from {1}: asked {2}")
     @CsvSource(
