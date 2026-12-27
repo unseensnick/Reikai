@@ -70,15 +70,15 @@ class MergedSpellingsTest {
 
     @Test
     fun `a series whose group cannot be read lists its names as they are`() = runTest {
-        val own = listOf(name("Leon"))
-        glossary.learn(StoredType.MANGA, 1, own)
+        val own = listOf(name("Leon").copy(language = "en"))
+        glossary.learn(StoredType.MANGA, 1, own + name("León").copy(language = "es"))
 
-        broken(IllegalStateException("disk")).listed(EntryId.Manga(1)) shouldBe own
+        broken(IllegalStateException("disk")).listed(EntryId.Manga(1), "en") shouldBe own
     }
 
     @Test
     fun `a stopped read of the names stops its caller`() = runTest {
-        shouldThrow<CancellationException> { broken(CancellationException()).listed(EntryId.Manga(1)) }
+        shouldThrow<CancellationException> { broken(CancellationException()).listed(EntryId.Manga(1), "en") }
     }
 
     private fun name(target: String) = GlossaryTerm("레온", target, learned = true)
@@ -92,7 +92,7 @@ class MergedSpellingsTest {
     ): List<String> {
         glossary.learn(type, 1, listOf(name(own)))
         glossary.learn(type, 2, listOf(name(other)))
-        return merged(type, *groups).listed(EntryId.of(type, 1)).map { it.target }
+        return merged(type, *groups).listed(EntryId.of(type, 1), "en").map { it.target }
     }
 
     @ParameterizedTest(name = "{0}")
@@ -108,7 +108,7 @@ class MergedSpellingsTest {
     ) = runTest {
         glossary.learn(type, 2, listOf(name("Reon")))
 
-        val lists = listOf(merged(type, listOf(1, 2)), merged(type)).map { it.listed(EntryId.of(type, 1)) }
+        val lists = listOf(merged(type, listOf(1, 2)), merged(type)).map { it.listed(EntryId.of(type, 1), "en") }
 
         lists shouldBe listOf(listOf(name("Reon")), emptyList())
     }
@@ -121,7 +121,7 @@ class MergedSpellingsTest {
         glossary.put(type, 2, name("Leon").copy(learned = false))
         glossary.put(type, 2, GlossaryTerm("두리", "Duri"))
 
-        merged(type, listOf(1, 2)).learned(EntryId.of(type, 1)).map { it.source } shouldBe listOf("하나")
+        merged(type, listOf(1, 2)).learned(EntryId.of(type, 1), "en").map { it.source } shouldBe listOf("하나")
     }
 
     @ParameterizedTest(name = "{0}")
@@ -146,14 +146,14 @@ class MergedSpellingsTest {
             glossary.learn(type, 2, listOf(name("Reon")))
             val spellings = merged(type, listOf(1, 2))
             runCurrent()
-            suspend fun targets() = spellings.listedNow(series).map { it.target }
+            suspend fun targets() = spellings.listedNow(series, "en").map { it.target }
 
-            val planned = spellings.listed(series).map { it.target }
+            val planned = spellings.listed(series, "en").map { it.target }
             val unchanged = List(5) { targets() }.distinct()
             val readsBefore = glossaryReads.size
             spellings.learn(EntryId.of(type, 2), listOf(GlossaryTerm("나라", "Nara", learned = true)))
             val learned = List(5) { targets() }.distinct()
-            val _ = glossary.edit(type, 2, listOf("레온"), emptyList())
+            val _ = glossary.edit(type, 2, listOf("레온"), emptyList(), "en")
             runCurrent()
             val deleted = targets()
 
@@ -162,6 +162,69 @@ class MergedSpellingsTest {
             (readsBefore to glossaryReads.size) shouldBe (1 to 3)
             ranked.size shouldBe 1
         }
+
+    // The user's own and one learned before a language was kept are for every language; the ranked member leads
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a name learned for another language is in no list, nor one a user spelled in the learned ones`(
+        type: StoredType,
+    ) = runTest {
+        glossary.learn(type, 1, listOf(name("Leon").copy(language = "en"), name("León").copy(language = "es")))
+        glossary.learn(
+            type,
+            2,
+            listOf(
+                name("Léon").copy(language = "fr"),
+                GlossaryTerm("하나", "Janá", learned = true, language = "es"),
+                GlossaryTerm("두리", "Duri", learned = true),
+            ),
+        )
+        glossary.put(type, 2, GlossaryTerm("나라", "Nara"))
+        val spellings = merged(type, listOf(1, 2))
+        val series = EntryId.of(type, 1)
+
+        val lists = listOf("en", "es", "en").map { to ->
+            listOf(spellings.listed(series, to), spellings.learned(series, to), spellings.listedNow(series, to))
+                .map { names -> names.map { it.target } }
+        }
+
+        val english = listOf(listOf("Leon", "Nara", "Duri"), listOf("Leon", "Duri"), listOf("Leon", "Nara", "Duri"))
+        val spanish = listOf(
+            listOf("León", "Nara", "Duri", "Janá"),
+            listOf("León", "Duri", "Janá"),
+            listOf("León", "Nara", "Duri", "Janá"),
+        )
+        lists shouldBe listOf(english, spanish, english)
+    }
+
+    // A series read in two languages at once, as one run ends its language's chapter while another starts
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `names held for one language are not listed for the other, and neither has the other read again`(
+        type: StoredType,
+    ) = runTest {
+        glossary.learn(type, 1, listOf(name("Leon").copy(language = "en"), name("León").copy(language = "es")))
+        val spellings = merged(type)
+        runCurrent()
+
+        val lists = List(2) { listOf("en", "es") }.flatten()
+            .map { to -> spellings.listedNow(EntryId.of(type, 1), to).map { it.target } }
+
+        lists shouldBe listOf(listOf("Leon"), listOf("León"), listOf("Leon"), listOf("León"))
+        glossaryReads.size shouldBe 2
+    }
+
+    // Ranking reads every chapter of every member
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `members that differ only between languages are not ranked`(type: StoredType) = runTest {
+        glossary.learn(type, 1, listOf(name("Leon").copy(language = "en")))
+        glossary.learn(type, 2, listOf(name("León").copy(language = "es")))
+
+        val listed = merged(type, listOf(1, 2)).listed(EntryId.of(type, 1), "en").map { it.target }
+
+        (listed to ranked) shouldBe (listOf("Leon") to emptyList<List<Long>>())
+    }
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(StoredType::class)

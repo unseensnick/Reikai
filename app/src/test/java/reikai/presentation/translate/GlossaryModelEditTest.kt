@@ -201,7 +201,7 @@ class GlossaryModelEditTest {
     fun `a deleted name comes back with each spelling's own kind, uses, lock and learned mark`() = runTest {
         val spellings = listOf(
             GlossaryTerm("레온", "Leon", "character", uses = GlossaryUses.KEEP),
-            GlossaryTerm("레온이", "Leon", learned = true),
+            GlossaryTerm("레온이", "Leon", learned = true, language = "en"),
             GlossaryTerm("리온", "Leon", learned = true, locked = true),
         )
         val glossary = FakeGlossaryRepository().apply { stored[StoredType.MANGA to 1L] = spellings }
@@ -236,6 +236,53 @@ class GlossaryModelEditTest {
             mapOf("레온" to "Lyon", "레온이" to "Leon")
     }
 
+    // The page says which language it lists, and one picked since is not what its names were read for
+    @Test
+    fun `a learned name is listed and deleted for the language the page was read in`() = runTest {
+        val glossary = FakeGlossaryRepository().apply {
+            stored[StoredType.MANGA to 1L] = listOf(learned("Leon", "en"), learned("León", "es"))
+        }
+        val preferences = readIn("en")
+        val model = model(glossary, this, preferences = preferences)
+        advanceUntilIdle()
+        val listed = model.terms.value.orEmpty()
+
+        preferences.targetLanguage().set("es")
+        model.delete(GlossaryName("Leon", listed))
+        advanceUntilIdle()
+
+        listed shouldBe listOf(learned("Leon", "en"))
+        glossary.terms(StoredType.MANGA, 1) shouldBe listOf(learned("León", "es"))
+        model.terms.value shouldBe listOf(learned("León", "es"))
+    }
+
+    @Test
+    fun `a learned name unlocked is learned for the language the page is read in`() = runTest {
+        val locked = learned("Leon", "").copy(locked = true)
+        val glossary = FakeGlossaryRepository().apply { stored[StoredType.MANGA to 1L] = listOf(locked) }
+        val model = model(glossary, this)
+        advanceUntilIdle()
+
+        model.save(GlossaryName("Leon", listOf(locked)), NameDraft("Leon", "", null, listOf("레온"), emptySet()))
+        advanceUntilIdle()
+
+        glossary.terms(StoredType.MANGA, 1) shouldBe listOf(learned("Leon", "en"))
+    }
+
+    @Test
+    fun `an imported name only another language learned is the user's, for every language`() = runTest {
+        val glossary = FakeGlossaryRepository().apply {
+            stored[StoredType.MANGA to 1L] = listOf(learned("Leon", "es"))
+        }
+        val model = model(glossary, this)
+        advanceUntilIdle()
+
+        model.import("Leon = 레온")
+        advanceUntilIdle()
+
+        glossary.terms(StoredType.MANGA, 1) shouldBe listOf(GlossaryTerm("레온", "Leon"))
+    }
+
     @ParameterizedTest(name = "the database full {0}")
     @ValueSource(booleans = [true, false])
     fun `Retranslate this series says whether it could be done`(full: Boolean) = runTest {
@@ -250,7 +297,7 @@ class GlossaryModelEditTest {
         glossary: GlossaryRepository,
         scope: TestScope,
         entry: EntryId = EntryId.Manga(1),
-        preferences: TranslationPreferences = TranslationPreferences(EmittingPreferenceStore()),
+        preferences: TranslationPreferences = readIn("en"),
         characters: CharacterRepository = FakeCharacterRepository(),
         planning: TranslationPlanning = mockk(relaxed = true),
         actions: TranslationActions = mockk(relaxed = true),
@@ -267,6 +314,12 @@ class GlossaryModelEditTest {
     ).also { models += it }
 
     private companion object {
+        fun readIn(language: String) =
+            TranslationPreferences(EmittingPreferenceStore()).apply { targetLanguage().set(language) }
+
+        fun learned(target: String, language: String) =
+            GlossaryTerm("레온", target, learned = true, language = language)
+
         val leon = GlossaryName("Leon", listOf(GlossaryTerm("레온", "Leon"), GlossaryTerm("레온이", "Leon")))
         val reon = GlossaryName("Reon", listOf(GlossaryTerm("리온", "Reon")))
     }

@@ -6,6 +6,7 @@ import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.listedNames
+import reikai.domain.translate.readInto
 
 /**
  * Names held in [glossary] and one merged series of [members], best ranked first, by the real rule; no series is merged
@@ -18,19 +19,19 @@ class FakeSpellings(
 
     var learns = true
 
-    override suspend fun listed(series: EntryId): List<GlossaryTerm> {
-        val own = glossary.terms(series.storedType, series.rawId)
+    override suspend fun listed(series: EntryId, to: String): List<GlossaryTerm> {
+        val own = glossary.terms(series.storedType, series.rawId).readInto(to)
         if (members.none { (id) -> id == series }) return own
-        return listedNames(own, members.map { (id, names) -> if (id == series) own else names })
+        return listedNames(own, members.map { (id, names) -> if (id == series) own else names.readInto(to) })
     }
 
-    override suspend fun learned(series: EntryId): List<GlossaryTerm> {
+    override suspend fun learned(series: EntryId, to: String): List<GlossaryTerm> {
         val own = glossary.terms(series.storedType, series.rawId)
         val users = (own + members.flatMap { (_, names) -> names }).filter { it.isUsers }.map { it.source }
-        return listed(series).filter { it.source !in users }
+        return listed(series, to).filter { it.source !in users }
     }
 
-    override suspend fun listedNow(series: EntryId) = listed(series)
+    override suspend fun listedNow(series: EntryId, to: String) = listed(series, to)
 
     override suspend fun learns(series: EntryId) = learns
 

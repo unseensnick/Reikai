@@ -40,6 +40,7 @@ import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.novel.refreshNovelFromSource
 import reikai.data.rows
 import reikai.domain.chapter.InMemoryChapterCopyMarks
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.library.StoredType
@@ -47,9 +48,7 @@ import reikai.domain.local.LocalSeriesLocks
 import reikai.domain.local.VolumeOwner
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.novel.interactor.RemoveNovelsFromLibrary
-import reikai.domain.translate.CarryTranslation
-import reikai.domain.translate.FakeEntryTranslationSettings
-import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.carryTranslation
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.local.epub.EpubChapterKey
@@ -128,6 +127,7 @@ class LocalNovelVolumesTest {
             ChapterNumberOverrideRepositoryImpl(database),
             InMemoryChapterCopyMarks(),
             LocalChapterTombstonesImpl(tombstoneRepository, LocalChapterFiles(context, storage), volumes),
+            noHiddenCarry(),
         )
         source = LocalNovelSource(context, storage, Json, mockk(relaxed = true), volumes, locks)
         // Stores the new title as the real manager does around its folder move; nothing is downloaded here.
@@ -164,7 +164,7 @@ class LocalNovelVolumesTest {
         val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository) { _, _ -> true }
         combine = CombineLocalVolumes(
             carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
-            carryTranslation = CarryTranslation(FakeGlossaryRepository(), FakeEntryTranslationSettings()),
+            carryTranslation = carryTranslation(),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
             mangaRepository = mockk(),

@@ -16,8 +16,26 @@ object ChapterNumberHint {
     /** [suggestion] is the whole number that fits between the row's neighbours, null when none does. */
     data class Hint(val suggestion: Double?)
 
-    /** The last hints for one screen's rows and hidden set. */
-    class Memo<T> : LastAnswer<List<T>, Set<String>, Map<Long, Hint>>()
+    /** The last hints for one screen's rows and the ids of the hidden ones. */
+    class Memo<T> : LastAnswer<List<T>, Set<Long>, Map<Long, Hint>>() {
+
+        /** [forOwners], kept until the rows or which of them are hidden change. */
+        fun forOwners(
+            rows: List<T>,
+            id: (T) -> Long,
+            owner: (T) -> Long,
+            sourceOrder: (T) -> Long,
+            number: (T) -> Double,
+            name: (T) -> String,
+            dateUpload: (T) -> Instant?,
+            isHidden: (T) -> Boolean,
+        ): Map<Long, Hint> {
+            val hidden = rows.filter(isHidden).mapTo(HashSet(), id)
+            return get(rows, hidden) {
+                ChapterNumberHint.forOwners(rows, id, owner, sourceOrder, number, name, dateUpload) { id(it) in hidden }
+            }
+        }
+    }
 
     /**
      * Hints for [rows] by [id]. Each owner is judged on its own list in [sourceOrder], either direction: a

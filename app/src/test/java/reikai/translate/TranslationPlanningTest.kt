@@ -210,7 +210,9 @@ class TranslationPlanningTest {
     // Learned names are in no key, so nothing bought is asked for again as another member learns one
     @ParameterizedTest(name = "{0}")
     @EnumSource(StoredType::class)
-    fun `both engines' requests list what a merged series knows, under the keys of a series alone`(type: StoredType) =
+    fun `both engines' requests list what a merged series knows in their language, under the keys of a series alone`(
+        type: StoredType,
+    ) =
         runTest {
             val engines = List(2) {
                 mockk<TranslationEngine>(relaxed = true) {
@@ -242,7 +244,10 @@ class TranslationPlanningTest {
 
             val alone = specs()
             group.members = listOf(
-                EntryId.of(type, 2) to listOf(GlossaryTerm("레온", "Reon", learned = true)),
+                EntryId.of(type, 2) to listOf(
+                    GlossaryTerm("레온", "Reón", learned = true, language = "es"),
+                    GlossaryTerm("레온", "Reon", learned = true, language = "en"),
+                ),
                 EntryId.of(type, 1) to emptyList(),
             )
             val merged = specs()

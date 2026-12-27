@@ -334,6 +334,7 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
                     chapterNumberOverrides = ChapterNumberOverrideRepositoryImpl(database),
                     chapterCopyMarks = InMemoryChapterCopyMarks(),
                     localTombstones = tombstones,
+                    hiddenCarry = noHiddenCarry(),
                 ).await(
                     listed.map {
                         SChapter.create().apply {
@@ -439,6 +440,7 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
                         ChapterNumberOverrideRepositoryImpl(database),
                         InMemoryChapterCopyMarks(),
                         tombstones,
+                        noHiddenCarry(),
                     ),
                     novelDownloadManager = mockk(relaxed = true),
                 )

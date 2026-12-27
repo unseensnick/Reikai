@@ -20,6 +20,7 @@ import reikai.domain.entry.CarryCustomInfo // RK
 import reikai.domain.entry.EntryId // RK
 import reikai.domain.library.ContentType // RK
 import reikai.domain.library.HideSeries // RK
+import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.migration.MigrationSwapEffects // RK
 import reikai.domain.readinglog.ReadingLogRepository // RK
@@ -178,13 +179,23 @@ class MigrateMangaUseCase(
                 chapterRepository.updateAll(chapterUpdates)
                 historyRepository.upsertAllHistory(historyUpdates) // RK: one write that throws
                 readingLog.move(ContentType.MANGA, sessionMoves(sessionSources)) // RK
-                // RK --> only where the target takes the entry's place, which the marks are about
+                // RK --> wherever the fetch dates carry, the hidden marks they are read against do too
+                val prevNumbers = prevMangaChapters.associate { it.url to it.chapterNumber }
+                val numbers = mangaChapters.associate { it.url to it.chapterNumber }
+                swapEffects.hiddenCarry.await(
+                    StoredType.MANGA,
+                    current.source.toString(),
+                    prevNumbers,
+                    target.source.toString(),
+                    numbers,
+                )
+                // Only where the target takes the entry's place, which the marks are about
                 if (replace) {
                     swapEffects.carryCopyMarks(
                         EntryId.Manga(current.id),
                         EntryId.Manga(target.id),
-                        prevMangaChapters.associate { it.url to it.chapterNumber },
-                        mangaChapters.associate { it.url to it.chapterNumber },
+                        prevNumbers,
+                        numbers,
                     )
                 }
                 // RK <--

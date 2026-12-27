@@ -468,6 +468,24 @@ class UnfinishedPageTest {
         glossary.terms(StoredType.MANGA, 1).map { it.source to it.target } shouldBe listOf("いうえ" to "Name of いうえ")
     }
 
+    @Test
+    fun `a page is told no name learned for another language, and learns its own beside it`() = runTest {
+        pageAnswer = pageAnswer.dropLast(1) +
+            """, "names": [{"source": "いうえ", "target": "Iue", "kind": "character"}]}"""
+        val spanish = GlossaryTerm("いうえ", "Iué", learned = true, language = "es")
+        glossary.learn(StoredType.MANGA, 1, listOf(spanish))
+        spellings.members = listOf(
+            EntryId.Manga(2) to listOf(spanish.copy(source = "あいう", target = "Aiú")),
+            EntryId.Manga(1) to emptyList(),
+        )
+
+        val _ = run()
+
+        (pagePrompts + cropPrompts).none { "Iué" in it || "Aiú" in it } shouldBe true
+        glossary.terms(StoredType.MANGA, 1).map { it.target to it.language } shouldBe
+            listOf("Iué" to "es", "Iue" to "en")
+    }
+
     // Its answer, kept, may list names still
     @Test
     fun `a page read once learning is switched off is asked for no names and teaches none`() = runTest {
@@ -490,7 +508,7 @@ class UnfinishedPageTest {
 
         val _ = run()
 
-        glossary.terms(StoredType.MANGA, 1).map { it.source } shouldBe listOf("いうえ")
+        glossary.terms(StoredType.MANGA, 1).map { it.source to it.language } shouldBe listOf("いうえ" to "en")
     }
 
     // What the page was paid for is on screen from its first run on: through a restart, for a chapter nobody agreed to pay

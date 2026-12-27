@@ -1103,13 +1103,13 @@ class MangaPageTranslator(
                 val series = run.text.chapter.series
                 val names: suspend () -> PageNames = {
                     PageNames(
-                        if (raw) spellings.namesNow(series, run.text.terms) else emptyList(),
+                        if (raw) spellings.namesNow(series, run.to, run.text.terms) else emptyList(),
                         learns = run.learnNames && spellings.learns(series),
                     )
                 }
                 val learn: (suspend (List<LearnedName>, List<String>, Set<String>) -> Unit)? = if (run.learnNames) {
                     { found, texts, told ->
-                        spellings.learnFound(series, run.text.terms, found, texts.size, told) {
+                        spellings.learnFound(series, run.to, run.text.terms, found, texts.size, told) {
                             PageNames.isLearnable(it, texts)
                         }
                     }

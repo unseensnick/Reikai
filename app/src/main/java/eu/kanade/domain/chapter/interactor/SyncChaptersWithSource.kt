@@ -14,6 +14,7 @@ import reikai.data.manga.toSourceChapters
 import reikai.domain.chapter.ArrivingChapter
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
+import reikai.domain.chapter.HiddenChapterCarry
 import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.chapter.StoredChapter
 import reikai.domain.chapter.SyncedChapter
@@ -45,6 +46,7 @@ class SyncChaptersWithSource(
     private val chapterNumberOverrides: ChapterNumberOverrideRepository, // RK
     private val chapterCopyMarks: ChapterCopyMarkRepository, // RK
     private val localTombstones: LocalChapterTombstones, // RK
+    private val hiddenCarry: HiddenChapterCarry, // RK
 ) {
 
     /**
@@ -165,6 +167,10 @@ class SyncChaptersWithSource(
         } else {
             emptyMap()
         }
+        // A re-listed chapter arrives under the source's number, not the user's correction of it
+        val removedNumbers = removedChapters.associate {
+            it.url to (overrides[it.url]?.sourceNumber ?: it.chapterNumber)
+        }
         // Sources MUST return the chapters from most to less recent, which the fetch dates rely on.
         val arrivals = chapterArrivals(
             added = newChapters.map {
@@ -187,10 +193,8 @@ class SyncChaptersWithSource(
                     mark = marks[it.url],
                 )
             },
-            // A re-listed chapter arrives under the source's number, not the user's correction of it
             removed = removedChapters.map {
-                val number = overrides[it.url]?.sourceNumber ?: it.chapterNumber
-                StoredChapter(number, it.read, it.bookmark, it.dateFetch)
+                StoredChapter(removedNumbers.getValue(it.url), it.read, it.bookmark, it.dateFetch)
             },
             markDuplicateAsRead = markDuplicateAsRead,
             now = nowInstant,
@@ -206,6 +210,14 @@ class SyncChaptersWithSource(
                 bookmark = arrival.bookmark,
             )
         }
+        // A re-listed chapter keeps the fetch date, so it keeps the hidden mark too, before the list can show it
+        hiddenCarry.await(
+            StoredType.MANGA,
+            manga.source.toString(),
+            removedNumbers,
+            manga.source.toString(),
+            newChapters.associate { it.url to it.chapterNumber },
+        )
         // RK <--
 
         // RK --> a local series keeps a removed chapter's reading state and gives it back when the chapter

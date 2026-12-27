@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.noHiddenCarry
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
@@ -52,6 +53,7 @@ class MangaSourceChaptersTest {
             chapterNumberOverrides = NoChapterNumberOverrides,
             chapterCopyMarks = InMemoryChapterCopyMarks(),
             localTombstones = NoChapterTombstones,
+            hiddenCarry = noHiddenCarry(),
         ).await(raw, manga, source)
         return added
     }

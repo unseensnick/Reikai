@@ -1814,7 +1814,7 @@ class ChapterTranslatorTest {
             (engine.askedNames to glossary.terms(StoredType.NOVELS, chapter.series.rawId)) shouldBe (
                 listOf(learn) to listOfNotNull(
                     GlossaryTerm("가나", "Gana"),
-                    GlossaryTerm("다라", "Dara", "place", learned = true).takeIf { learn },
+                    GlossaryTerm("다라", "Dara", "place", learned = true, language = "en").takeIf { learn },
                 )
                 )
         }
@@ -1967,6 +1967,25 @@ class ChapterTranslatorTest {
             engine.listed shouldBe listOf(emptyList(), listOf("다라" to "Dara"), listOf("다라" to "Dala"))
             glossary.terms(type, 1).map { it.target } shouldBe listOf("Dara")
         }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a run is told no name of another language, known before it or learned meanwhile, and learns its own`(
+        type: StoredType,
+    ) = runTest {
+        engine.takesPrompt = true
+        val spanish = GlossaryTerm("다라", "Dará", learned = true, language = "es")
+        spellings.members = listOf(EntryId.of(type, 2) to listOf(spanish), EntryId.of(type, 1) to emptyList())
+        engine.onSend = {
+            if (engine.requests.size == 2) glossary.learn(type, 1, listOf(spanish.copy(source = "나라", target = "Nará")))
+            engine.names = listOf(LearnedName("다라", "Dara", "place")).filter { engine.requests.size == 2 }
+        }
+
+        val _ = translator().translate(oneByOne(type, "다라 왔다", "나라 다라", "나라 다라 갔다"), always)
+
+        engine.listed shouldBe listOf(emptyList(), emptyList(), listOf("다라" to "Dara"))
+        glossary.terms(type, 1).map { it.target to it.language } shouldBe listOf("Nará" to "es", "Dara" to "en")
+    }
 
     // By another series of the merge, while this one's request was out
     @ParameterizedTest(name = "{0}, answered {1}")

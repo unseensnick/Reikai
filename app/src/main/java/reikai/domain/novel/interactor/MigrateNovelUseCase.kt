@@ -19,6 +19,7 @@ import reikai.domain.entry.CarryCustomInfo
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.library.HideSeries
+import reikai.domain.library.StoredType
 import reikai.domain.migration.MigrationSwapEffects
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelHistoryRepository
@@ -148,13 +149,23 @@ class MigrateNovelUseCase(
                 }
                 val matched = matchedSourceChapters(currentChapters, targetChapters)
                 readingLog.move(ContentType.NOVELS, sessionMoves(matched.toList()))
+                // Wherever the fetch dates carry, the hidden marks they are read against do too, as manga.
+                val currentNumbers = currentChapters.associate { it.url to it.chapterNumber }
+                val targetNumbers = targetChapters.associate { it.url to it.chapterNumber }
+                swapEffects.hiddenCarry.await(
+                    StoredType.NOVELS,
+                    current.source,
+                    currentNumbers,
+                    target.source,
+                    targetNumbers,
+                )
                 // Only where the target takes the entry's place, which the marks are about, as manga.
                 if (replace) {
                     swapEffects.carryCopyMarks(
                         EntryId.Novel(current.id),
                         EntryId.Novel(target.id),
-                        currentChapters.associate { it.url to it.chapterNumber },
-                        targetChapters.associate { it.url to it.chapterNumber },
+                        currentNumbers,
+                        targetNumbers,
                     )
                 }
                 // The listened share of the history time carried above, so a listened chapter stays one.

@@ -24,6 +24,7 @@ import reikai.domain.category.GetNovelCategories
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.entry.EntryId
@@ -40,9 +41,7 @@ import reikai.domain.novel.interactor.SetNovelCategories
 import reikai.domain.novel.interactor.UpdateNovel
 import reikai.domain.novel.interactor.UpsertNovelTrack
 import reikai.domain.novel.model.NovelUpdate
-import reikai.domain.translate.CarryTranslation
-import reikai.domain.translate.FakeEntryTranslationSettings
-import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.carryTranslation
 import reikai.novel.source.NovelSourceManager
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.data.Database
@@ -317,6 +316,7 @@ class MangaHideEngine : HideEngine(StoredType.MANGA) {
                 mockk(),
                 mockk(relaxed = true),
                 InMemoryChapterCopyMarks(),
+                noHiddenCarry(),
             ),
             getHistory = GetHistory(history),
             historyRepository = history,
@@ -324,7 +324,7 @@ class MangaHideEngine : HideEngine(StoredType.MANGA) {
             hideSeries = hideSeries,
             carryCustomInfo = mockk(relaxed = true),
             carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
-            carryTranslation = CarryTranslation(FakeGlossaryRepository(), FakeEntryTranslationSettings()),
+            carryTranslation = carryTranslation(),
         )
         val current = checkNotNull(mangas.getMangaById(MigrateHiddenRealDbTest.SOURCE))
         val target = checkNotNull(mangas.getMangaById(MigrateHiddenRealDbTest.TARGET))
@@ -376,6 +376,7 @@ class NovelHideEngine : HideEngine(StoredType.NOVELS) {
                 NoChapterNumberOverrides,
                 InMemoryChapterCopyMarks(),
                 NoChapterTombstones,
+                noHiddenCarry(),
             ),
             transactions = SqlDelightTransactions(database),
             swapEffects = MigrationSwapEffects(
@@ -385,6 +386,7 @@ class NovelHideEngine : HideEngine(StoredType.NOVELS) {
                 mergeManager,
                 mockk(relaxed = true),
                 InMemoryChapterCopyMarks(),
+                noHiddenCarry(),
             ),
             novelHistoryRepository = NovelHistoryRepositoryImpl(database),
             readingLog = ReadingLogRepositoryImpl(database),
@@ -392,7 +394,7 @@ class NovelHideEngine : HideEngine(StoredType.NOVELS) {
             hideSeries = hideSeries,
             carryCustomInfo = mockk(relaxed = true),
             carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
-            carryTranslation = CarryTranslation(FakeGlossaryRepository(), FakeEntryTranslationSettings()),
+            carryTranslation = carryTranslation(),
         )
         val current = checkNotNull(novels.getById(MigrateHiddenRealDbTest.SOURCE))
         val target = checkNotNull(novels.getById(MigrateHiddenRealDbTest.TARGET))

@@ -3,6 +3,7 @@ package reikai.domain.manga
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import reikai.domain.chapter.hiddenRows
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.merge.ChapterUnit
@@ -143,3 +144,13 @@ fun MergedChapterProvider.Group?.groupFlags(
         { it.bookmark },
     ) { onDisk(pooled) }
 }
+
+/** What [hidden] hides of the group's chapters, asked in [scope]; a null group is [anchor]'s own list. */
+fun MergedChapterProvider.Group?.hiddenRows(
+    hidden: Set<String>,
+    anchor: Manga?,
+    scope: MergeScope = MergeScope.Group,
+): (Chapter) -> Boolean =
+    hidden.hiddenRows(scope, this?.pooledChapters.orEmpty(), this?.stitch.orEmpty()) {
+        this?.mangaById?.get(it.mangaId) ?: anchor
+    }

@@ -34,6 +34,7 @@ import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.novel.refreshNovelFromSource
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.LocalVolumeRepository
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.character.CharacterSheet
 import reikai.domain.character.FakeCharacterRepository
@@ -45,10 +46,10 @@ import reikai.domain.manga.RemoveMangaFromLibrary
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.novel.interactor.RemoveNovelsFromLibrary
 import reikai.domain.novel.model.NovelUpdate
-import reikai.domain.translate.CarryTranslation
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.carryTranslation
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.local.epub.opf
@@ -212,6 +213,7 @@ internal class MangaCombineWorld(context: Context) : CombineWorld(StoredType.MAN
                 chapterNumberOverrides = numberOverrides,
                 chapterCopyMarks = copyMarks,
                 localTombstones = tombstones,
+                hiddenCarry = noHiddenCarry(),
             ),
             coverCache = mockk(relaxed = true),
             libraryPreferences = libraryPreferences,
@@ -227,7 +229,7 @@ internal class MangaCombineWorld(context: Context) : CombineWorld(StoredType.MAN
             novelRepository = mockk(),
             novelChapterRepository = mockk(),
             libraryPreferences = libraryPreferences,
-            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones),
+            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones, noHiddenCarry()),
             journal = LocalFileJournalRepositoryImpl(database),
             novelAdder = mockk(),
             mangaAdder = mockk(),
@@ -248,7 +250,7 @@ internal class MangaCombineWorld(context: Context) : CombineWorld(StoredType.MAN
         )
         combine = CombineLocalVolumes(
             carryCharacterSheet = CarryCharacterSheet(characters),
-            carryTranslation = CarryTranslation(glossary, FakeEntryTranslationSettings()),
+            carryTranslation = carryTranslation(glossary, FakeEntryTranslationSettings()),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
             mangaRepository = mangaRepository,
@@ -267,7 +269,7 @@ internal class MangaCombineWorld(context: Context) : CombineWorld(StoredType.MAN
             storageManager = storage,
             novelSources = mockk(),
             libraryPreferences = libraryPreferences,
-            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones),
+            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones, noHiddenCarry()),
             tombstones = tombstoneRepository,
             coverCache = mockk(relaxed = true),
             novelDownloadManager = { mockk() },
@@ -356,6 +358,7 @@ internal class NovelCombineWorld(context: Context) : CombineWorld(StoredType.NOV
             ChapterNumberOverrideRepositoryImpl(database),
             InMemoryChapterCopyMarks(),
             LocalChapterTombstonesImpl(tombstoneRepository, LocalChapterFiles(context, storage), volumes),
+            noHiddenCarry(),
         )
         val source = LocalNovelSource(context, storage, Json, mockk(relaxed = true), volumes, locks)
         val downloads = mockk<NovelDownloadManager>(relaxed = true)
@@ -404,7 +407,7 @@ internal class NovelCombineWorld(context: Context) : CombineWorld(StoredType.NOV
         )
         combine = CombineLocalVolumes(
             carryCharacterSheet = CarryCharacterSheet(characters),
-            carryTranslation = CarryTranslation(glossary, FakeEntryTranslationSettings()),
+            carryTranslation = carryTranslation(glossary, FakeEntryTranslationSettings()),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
             mangaRepository = mockk(),

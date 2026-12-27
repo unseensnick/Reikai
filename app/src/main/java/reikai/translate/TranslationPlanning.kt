@@ -21,6 +21,7 @@ import reikai.domain.translate.PromptStyle
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.appliesTo
+import reikai.domain.translate.readInto
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.NoEngine
@@ -259,7 +260,7 @@ class TranslationPlanning(
         return PageReaderSetup.Engine(SelectedEngine(engine, engine.cacheKey), leads, checks)
     }
 
-    /** The language texts are translated into: the setting, else the device's. */
+    /** The language texts are translated into: the setting, else the app's. */
     fun target(): String = preferences.targetOrDevice()
 
     /**
@@ -285,9 +286,11 @@ class TranslationPlanning(
         val learnOn = own?.learnNames != false && !rewrite
         val legacyEpoch = legacy?.let { SeriesTranslationSettings.legacyEpochOf(it, chapter.chapterUrl) }
         val terms = if (rewrite) {
-            glossary.terms(chapter.series.storedType, chapter.series.rawId).filter { it.appliesTo(GlossaryUses.KEEP) }
+            glossary.terms(chapter.series.storedType, chapter.series.rawId)
+                .readInto(to)
+                .filter { it.appliesTo(GlossaryUses.KEEP) }
         } else {
-            namesOf(chapter.series)
+            namesOf(chapter.series, to)
         }
         val spec = ChapterJobSpec(
             chapter = chapter,
@@ -316,15 +319,15 @@ class TranslationPlanning(
     }
 
     /**
-     * The names a translation of [series]' texts is told, those only its merged series knows included. The group changes
+     * The names a translation of [series]' texts into [to] is told, those only its merged series knows included. The group changes
      * learned ones alone, which are in no key, so a merge or a new order asks nothing again.
      */
-    private suspend fun namesOf(series: EntryId): List<GlossaryTerm> =
-        spellings.listed(series).filter { it.appliesTo(GlossaryUses.SWAP) }
+    private suspend fun namesOf(series: EntryId, to: String): List<GlossaryTerm> =
+        spellings.listed(series, to).filter { it.appliesTo(GlossaryUses.SWAP) }
 
     /** Those of [namesOf] no user spelled, for the texts of [series] whose answers any other series shares. */
-    suspend fun learnedNamesOf(series: EntryId): List<GlossaryTerm> =
-        spellings.learned(series).filter { it.appliesTo(GlossaryUses.SWAP) }
+    suspend fun learnedNamesOf(series: EntryId, to: String): List<GlossaryTerm> =
+        spellings.learned(series, to).filter { it.appliesTo(GlossaryUses.SWAP) }
 
     /**
      * [spec] for the backup engine, or null where there is none to fall back on: none picked, it is the engine

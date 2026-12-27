@@ -10,13 +10,19 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import reikai.domain.chapter.hiding
+import reikai.domain.chapter.launchChangeHidden
+import reikai.domain.chapter.unhiding
 import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.DetailsRemoval
 import reikai.domain.merge.EntryMergeManager
 import reikai.domain.merge.GroupChapterFlags
 import reikai.domain.merge.MergeScope
 import reikai.domain.merge.viewedMembers
+import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.util.lang.launchIO
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 /**
  * The shared read side of a merged entry's details screen: the group ids, the selected-source chip,
@@ -44,6 +50,9 @@ class EntryMergeGroupHost(
     data class GroupState(val ids: LongArray, val selected: Long?) {
         /** A source chip shows one source's rows, so its downloads are that source's copies alone. */
         val mergeScope: MergeScope get() = MergeScope.of(selected != null)
+
+        /** What a hide made here is dated: now where it covers every copy, nothing for one source's alone. */
+        fun hideTime(): Instant? = Clock.System.now().takeIf { mergeScope == MergeScope.Group }
 
         /** The flags every row of this view answers by, in [mergeScope]. */
         fun <T> rowFlags(
@@ -150,7 +159,7 @@ class EntryMergeGroupHost(
         id: (T) -> Long,
         stitch: suspend () -> List<ChapterUnit>,
         load: suspend (Set<Long>) -> List<T>,
-    ): List<T> = expand(MergeScope.Group, chapters, id, stitch, load)
+    ): List<T> = expand(_state.value, MergeScope.Group, chapters, id, stitch, load)
 
     /** [chapters] with every copy of them the group holds, by the stitch, and those [duplicates] names, once each. */
     suspend fun <T> copiesOf(
@@ -166,23 +175,41 @@ class EntryMergeGroupHost(
         return if (missing.isEmpty()) held else held + load(missing)
     }
 
-    /** The copies a delete removes: every source's under All, only the chip's own under a source chip,
-     *  matching what the rows show as downloaded. */
+    /** The copies a delete or a hide reaches: every source's under All, only the chip's own under a source chip,
+     *  matching what the rows show as downloaded. [group] is the view it was asked in, read at the tap. */
     suspend fun <T> expandForDelete(
+        group: GroupState,
         chapters: List<T>,
         id: (T) -> Long,
         stitch: suspend () -> List<ChapterUnit>,
         load: suspend (Set<Long>) -> List<T>,
-    ): List<T> = expand(_state.value.mergeScope, chapters, id, stitch, load)
+    ): List<T> = expand(group, group.mergeScope, chapters, id, stitch, load)
+
+    /** Hides, or shows again, the keys [copies] reads for the view as it is now: a chip tapped before the write
+     *  starts must not change which copies it covers or how it is dated. */
+    fun changeHidden(
+        scope: CoroutineScope,
+        hidden: Preference<Set<String>>,
+        hides: Boolean,
+        copies: suspend (GroupState) -> Set<String>,
+    ) {
+        val group = _state.value
+        val at = group.hideTime()
+        val _ = scope.launchChangeHidden(hidden) { set ->
+            val keys = copies(group)
+            if (hides) set.hiding(keys, at) else set.unhiding(keys)
+        }
+    }
 
     private suspend fun <T> expand(
+        group: GroupState,
         scope: MergeScope,
         chapters: List<T>,
         id: (T) -> Long,
         stitch: suspend () -> List<ChapterUnit>,
         load: suspend (Set<Long>) -> List<T>,
     ): List<T> {
-        if (relatedIds.size <= 1) return chapters
+        if (group.ids.size <= 1) return chapters
         val held = chapters.mapTo(HashSet(), id)
         val wanted = scope.copiesOf(held, stitch()) - held
         return if (wanted.isEmpty()) chapters else chapters + load(wanted)

@@ -22,40 +22,48 @@ import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.appliesTo
 import reikai.domain.translate.listedNames
+import reikai.domain.translate.readInto
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
-/** The names a series' requests list, in the spellings its merged series prefers, and what it learns, for either type. */
+/**
+ * The names a series' requests list, in the spellings its merged series prefers, and what it learns, for either type:
+ * for a translation into one language, whose names alone are listed beside the user's own ([readInto]).
+ */
 interface SeriesSpellings {
     /** All of [series]' names as its requests list them ([listedNames]), its group and their order read anew. */
-    suspend fun listed(series: EntryId): List<GlossaryTerm>
+    suspend fun listed(series: EntryId, to: String): List<GlossaryTerm>
 
     /**
      * Those of [listed] no user spelled, in any member: all a text may be told whose answer series outside the merge
      * share.
      */
-    suspend fun learned(series: EntryId): List<GlossaryTerm>
+    suspend fun learned(series: EntryId, to: String): List<GlossaryTerm>
 
     /** [listed] with every name learned or edited since, under the group and order it last read: cheap to ask often. */
-    suspend fun listedNow(series: EntryId): List<GlossaryTerm>
+    suspend fun listedNow(series: EntryId, to: String): List<GlossaryTerm>
 
     /** Whether [series] learns the names met in its text, as it is set now. */
     suspend fun learns(series: EntryId): Boolean
 
-    /** Keeps [names] as learned for [series], never over one it has. */
+    /** Keeps [names] as learned for [series], each for its own language, never over one it has. */
     suspend fun learn(series: EntryId, names: List<GlossaryTerm>)
 }
 
 /**
- * What a request of a run on [series] sent now lists: the user's own terms as [planned], since they are swapped into the
+ * What a request of a run on [series] into [to] sent now lists: the user's own terms as [planned], since they are swapped into the
  * run's text and are in its keys, and every other name as it is known now, as a learned one, which is in no key.
  */
-suspend fun SeriesSpellings.namesNow(series: EntryId, planned: List<GlossaryTerm>): List<GlossaryTerm> {
+suspend fun SeriesSpellings.namesNow(
+    series: EntryId,
+    to: String,
+    planned: List<GlossaryTerm>,
+): List<GlossaryTerm> {
     val users = planned.filter { it.isUsers }
     val held = users.mapTo(HashSet()) { it.source }
-    return users + listedNow(series).filter { it.source !in held && it.appliesTo(GlossaryUses.SWAP) }
+    return users + listedNow(series, to).filter { it.source !in held && it.appliesTo(GlossaryUses.SWAP) }
         .map { it.copy(learned = true, locked = false) }
 }
 
@@ -82,7 +90,8 @@ class MergedSpellings(
         val users: Set<String>,
     )
 
-    private val known = ConcurrentHashMap<EntryId, Known>()
+    // By the language read into too, as each has its own learned names
+    private val known = ConcurrentHashMap<Pair<EntryId, String>, Known>()
 
     // Every write of a glossary, whichever series it is of
     private val version = AtomicLong()
@@ -91,14 +100,14 @@ class MergedSpellings(
         appScope.launch { glossary.userTermsChanged.collect { version.incrementAndGet() } }
     }
 
-    override suspend fun listed(series: EntryId): List<GlossaryTerm> = read(series, held = null).names
+    override suspend fun listed(series: EntryId, to: String): List<GlossaryTerm> = read(series, to, held = null).names
 
-    override suspend fun learned(series: EntryId): List<GlossaryTerm> = read(series, held = null)
+    override suspend fun learned(series: EntryId, to: String): List<GlossaryTerm> = read(series, to, held = null)
         .let { known -> known.names.filter { it.source !in known.users } }
 
-    override suspend fun listedNow(series: EntryId): List<GlossaryTerm> {
-        val held = known[series]
-        return if (held?.version == version.get()) held.names else read(series, held).names
+    override suspend fun listedNow(series: EntryId, to: String): List<GlossaryTerm> {
+        val held = known[series to to]
+        return if (held?.version == version.get()) held.names else read(series, to, held).names
     }
 
     override suspend fun learns(series: EntryId): Boolean =
@@ -109,20 +118,20 @@ class MergedSpellings(
         val _ = version.incrementAndGet()
     }
 
-    private suspend fun read(series: EntryId, held: Known?): Known {
+    private suspend fun read(series: EntryId, to: String, held: Known?): Known {
         // Before the read, so a write beside it has the next request read again
         val at = version.get()
         // A chapter is still translated where the group cannot be read
         return runCatchingCancellable {
             val group = held?.group ?: managerOf(series).computeRelatedIds(series.rawId).toList()
-            val terms = glossary.termsOf(series.storedType, group)
+            val terms = glossary.termsOf(series.storedType, group).mapValues { (_, terms) -> terms.readInto(to) }
             val ranked = held?.ranked ?: if (disagrees(terms.values)) rankedOf(series, group) else null
             val own = terms[series.rawId].orEmpty()
             val names = if (group.size < 2) own else listedNames(own, (ranked ?: group).map { terms[it].orEmpty() })
-            Known(group, ranked, at, names, usersOf(terms.values.flatten())).also { known[series] = it }
+            Known(group, ranked, at, names, usersOf(terms.values.flatten())).also { known[series to to] = it }
         }.getOrElse {
             logcat(LogPriority.WARN, it) { "A merged series' names could not be read" }
-            held ?: glossary.terms(series.storedType, series.rawId)
+            held ?: glossary.terms(series.storedType, series.rawId).readInto(to)
                 .let { own -> Known(listOf(series.rawId), null, at, own, usersOf(own)) }
         }
     }

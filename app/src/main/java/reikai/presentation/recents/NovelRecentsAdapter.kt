@@ -24,6 +24,7 @@ import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.merge.ChapterCopyRow
 import reikai.domain.merge.MergeGroupRepository
+import reikai.domain.merge.MergeScope
 import reikai.domain.merge.MergedChapterUnitRepository
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelPreferences
@@ -240,7 +241,7 @@ class NovelRecentsAdapter(
             id = { it.id },
             read = { it.read },
             bookmark = { it.bookmark },
-            isHidden = getNextNovelChapter.hiddenAmong(group.pooledChapters),
+            isHidden = getNextNovelChapter.hiddenAmong(MergeScope.Group, group.pooledChapters, group.stitch),
         )
     }
 

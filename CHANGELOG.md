@@ -158,7 +158,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A merged manga now lists side stories and extras as their own chapters instead of hiding them behind the chapter with the same number.** Two sources that number the same side stories differently show them twice.
 - **A merged series now keeps its reading mode, chapter display and rotation whichever source you open it through, and on upgrade takes the settings of the source you read most recently.** Opening it from History, Updates or another source used to drop what you had set.
 - **Downloading a merged manga or novel from the library or the reader, before its combined chapter list is first built, no longer queues chapters from an uninstalled source.** An installed source's chapters still download.
-- **A merged novel whose sources spell chapter titles with and without accents now lists each chapter once.** Existing merged novels rebuild their chapter list once after the update.
+- **A merged novel now lists a numbered chapter once when its sources spell its title a little differently, as long as they number the chapters around it the same.** The newest chapter can still show twice until the sources share a later title. Existing merged novels rebuild their chapter list once after the update.
 - **With Download new chapters on, a merged series no longer downloads a chapter again when another of its sources already has it on your device, and a refresh queues one copy of each new chapter.** For manga and novels alike.
 - **With Skip downloading duplicate read chapters on, a merged series no longer downloads new chapters you already read on another of its sources.** For manga and novels alike.
 - **With Skip downloading duplicate read chapters on, a new side story or extra now downloads even when you read the chapter with the same number.** For manga and novels alike.
@@ -175,6 +175,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A merged novel opened through a second source now shows a new sort or filter right away.**
 - **Correcting a novel chapter's number now also changes which chapter of a merged series it is matched with.** Where a source numbers chapters by their place in the list, one correction fixes the ones after it too.
 - **Hiding a chapter under All in a merged series now hides every source's copy, so it stays hidden when another source takes the lead.** Unhiding it there brings every copy back.
+- **A chapter you could still see when you hid another source's copy of it now stays listed when a merged series joins the two.** This covers chapters you hide from this version on.
+- **Chapters you hid stay hidden when you migrate the series to another source, or when its source gives them a new address, for manga and novels.**
 - **Adding a tracker to a merged series now sends the chapter number the series shows, not the opened source's own.** For manga and novels alike.
 - **An update now announces a merged manga's new chapter when the only other copy is from a scan group you excluded.** Downloading from History or Updates no longer picks such a copy either.
 - **Migrating onto a series that is already merged now gives the whole merged series one set of chapter and reader settings.** They come from the entry you migrated.

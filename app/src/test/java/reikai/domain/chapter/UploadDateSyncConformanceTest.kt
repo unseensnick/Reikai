@@ -109,6 +109,7 @@ class UploadDateSyncConformanceTest {
                     chapterNumberOverrides = ChapterNumberOverrideRepositoryImpl(database),
                     chapterCopyMarks = InMemoryChapterCopyMarks(),
                     localTombstones = NoChapterTombstones,
+                    hiddenCarry = noHiddenCarry(),
                 ).await(
                     listOf(
                         SChapter.create().apply {
@@ -164,6 +165,7 @@ class UploadDateSyncConformanceTest {
                         ChapterNumberOverrideRepositoryImpl(database),
                         InMemoryChapterCopyMarks(),
                         NoChapterTombstones,
+                        noHiddenCarry(),
                     ),
                     novelDownloadManager = mockk(relaxed = true),
                 )

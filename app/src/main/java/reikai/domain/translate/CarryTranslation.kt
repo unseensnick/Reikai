@@ -14,11 +14,12 @@ import reikai.domain.library.StoredType
 class CarryTranslation(
     private val glossary: GlossaryRepository,
     private val settings: EntryTranslationSettingsRepository,
+    private val preferences: TranslationPreferences,
 ) {
     suspend fun await(from: EntryId, to: EntryId) {
         val terms = glossary.terms(from.storedType, from.rawId)
         // carryGlossary keeps what the other series has, as a restore does
-        if (terms.isNotEmpty()) glossary.carry(to.storedType, to.rawId, terms)
+        if (terms.isNotEmpty()) glossary.carry(to.storedType, to.rawId, terms, preferences.targetOrDevice())
         // The series' epoch stays its own, since it keys that series' units; a chapter's own epoch and fix went with it
         // in the regroup
         val own = settings.settingsOf(from.storedType, listOf(from.rawId))[from.rawId] ?: return

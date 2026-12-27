@@ -1104,7 +1104,7 @@ class ChapterTranslator(
                 )
             }
             if (spec.learnNames) {
-                spellings.learnFound(spec.chapter.series, spec.terms, asked.names, asks.size, told) { name ->
+                spellings.learnFound(spec.chapter.series, spec.to, spec.terms, asked.names, asks.size, told) { name ->
                     spec.chapter.series !is EntryId.Manga || PageNames.isLearnable(name, asks.map { it.text })
                 }
             }
@@ -1151,7 +1151,7 @@ class ChapterTranslator(
             if (!spec.engine.takesPrompt || ChapterTranslationService.sameLanguage(spec.from, spec.to)) return request
             val series = spec.chapter.series
             return request.copy(
-                terms = GlossarySwap.listed(texts, spellings.namesNow(series, spec.terms))
+                terms = GlossarySwap.listed(texts, spellings.namesNow(series, spec.to, spec.terms))
                     .onEach { (name) -> told += name },
                 learnNames = request.learnNames && spellings.learns(series),
             )
@@ -1322,7 +1322,7 @@ internal suspend fun ChapterJobSpec.usable(
 }
 
 /**
- * The names an engine met in [sent] texts, learned into [series]' glossary, insert-if-absent so a user's own entry and
+ * The names an engine met in [sent] texts put into [to], learned for it into [series]' glossary, insert-if-absent so a user's own entry and
  * an earlier learned one are never changed. None that is a spelling the run [planned] to swap in, which would come back
  * as a name of its own and shadow the entry, and none the request was [told]: another member may hold it alone, and its
  * user delete it. One known but not told is learned in the spelling it is known by. None at all where more came back
@@ -1330,6 +1330,7 @@ internal suspend fun ChapterJobSpec.usable(
  */
 internal suspend fun SeriesSpellings.learnFound(
     series: EntryId,
+    to: String,
     planned: List<GlossaryTerm>,
     found: List<LearnedName>,
     sent: Int,
@@ -1340,13 +1341,18 @@ internal suspend fun SeriesSpellings.learnFound(
     // Names are worth less than the text paid for with them, which a failure here would lose
     val _ = runCatchingCancellable {
         // As known now, another request's or member's included
-        val known = namesNow(series, planned)
+        val known = namesNow(series, to, planned)
         val spelled = known.associate { it.source to it.target.trim() }
         val names = found.filter { name ->
             name.source !in told && known.none { it.target == name.source } && holds(name)
         }
         if (names.isEmpty()) return
-        learn(series, names.map { GlossaryTerm(it.source, spelled[it.source] ?: it.target, it.kind, learned = true) })
+        learn(
+            series,
+            names.map {
+                GlossaryTerm(it.source, spelled[it.source] ?: it.target, it.kind, learned = true, language = to)
+            },
+        )
     }.onFailure { e -> logcat(LogPriority.WARN, e) { "Names met in a translation could not be stored" } }
 }
 

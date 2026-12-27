@@ -3,6 +3,7 @@ package reikai.data.novel
 import dev.zacsweers.metro.Inject
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
+import reikai.domain.chapter.HiddenChapterCarry
 import reikai.domain.chapter.LocalChapterTombstones
 
 /**
@@ -14,4 +15,5 @@ data class NovelChapterSyncRules(
     val numberOverrides: ChapterNumberOverrideRepository,
     val copyMarks: ChapterCopyMarkRepository,
     val tombstones: LocalChapterTombstones,
+    val hiddenCarry: HiddenChapterCarry,
 )

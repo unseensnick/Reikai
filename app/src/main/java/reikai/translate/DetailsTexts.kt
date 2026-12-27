@@ -188,7 +188,7 @@ class DetailsTexts(
                 unstored = consent::unstored,
                 record = consent.record.ofSideRequests().at(texts.series.address),
             ) { consent.mayPay(it) }
-            val names = planning.learnedNamesOf(texts.series.series)
+            val names = planning.learnedNamesOf(texts.series.series, to)
             var look = held.look
             val ends = mutableListOf<End>()
             for (request in texts.inRequests(asked)) {

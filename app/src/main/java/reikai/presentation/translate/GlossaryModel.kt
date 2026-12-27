@@ -42,6 +42,7 @@ import reikai.domain.translate.glossaryNames
 import reikai.domain.translate.importNames
 import reikai.domain.translate.mergeNames
 import reikai.domain.translate.mergeProposals
+import reikai.domain.translate.readInto
 import reikai.translate.ChapterTranslationService
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TranslationActions
@@ -67,6 +68,9 @@ class GlossaryModel(
     private val type = entry.storedType
     private val entryId = entry.rawId
     private val lane = Mutex()
+
+    // The language whose names [terms] lists, read with them, so an edit is of the list it was made on
+    private var language = preferences.targetOrDevice()
 
     /** Null until the glossary is first read. */
     val terms: StateFlow<List<GlossaryTerm>?>
@@ -189,11 +193,12 @@ class GlossaryModel(
     /** Saves [draft] over [old], or as a new name. */
     fun save(old: GlossaryName?, draft: NameDraft) = write {
         val edit = editName(old, draft.target, draft.kind, draft.uses, draft.sources, draft.locked)
-        glossary.edit(type, entryId, edit.delete, edit.put)
+        glossary.edit(type, entryId, edit.delete, edit.put, language)
     }
 
+    /** Deletes [name] as listed; what another language learned for a spelling stays, as this list never showed it. */
     fun delete(name: GlossaryName) = write {
-        glossary.edit(type, entryId, name.spellings.map { it.source }, emptyList())
+        glossary.edit(type, entryId, name.spellings.map { it.source }, emptyList(), language)
     }
 
     /**
@@ -202,16 +207,16 @@ class GlossaryModel(
      */
     fun undelete(name: GlossaryName) = write {
         val since = glossary.terms(type, entryId).filter { it.isUsers }.mapTo(HashSet()) { it.source }
-        glossary.edit(type, entryId, emptyList(), name.spellings.filterNot { it.source in since })
+        glossary.edit(type, entryId, emptyList(), name.spellings.filterNot { it.source in since }, language)
     }
 
     /** Spells every name of [from] as [into]. */
     fun merge(into: GlossaryName, from: List<GlossaryName>) =
-        write { glossary.edit(type, entryId, emptyList(), mergeNames(into, from)) }
+        write { glossary.edit(type, entryId, emptyList(), mergeNames(into, from), language) }
 
     /** A proposed learned name kept apart: locked, so it is the user's and never proposed again. */
     fun keepApart(name: GlossaryName) =
-        write { glossary.edit(type, entryId, emptyList(), name.spellings.map { it.copy(locked = true) }) }
+        write { glossary.edit(type, entryId, emptyList(), name.spellings.map { it.copy(locked = true) }, language) }
 
     /** Adds [add] to the character sheet and turns the rest of [offered] down, so none is offered again. */
     fun answerCharacterOffers(offered: List<GlossaryName>, add: List<GlossaryName>) {
@@ -224,7 +229,8 @@ class GlossaryModel(
 
     /** Adds the names a text in the export's shape lists. */
     fun import(text: String) = write {
-        glossary.edit(type, entryId, emptyList(), importNames(text, glossary.terms(type, entryId)))
+        val held = glossary.terms(type, entryId).readInto(language)
+        glossary.edit(type, entryId, emptyList(), importNames(text, held), language)
     }
 
     /** The names as text, one a line; empty before the glossary is read. */
@@ -239,7 +245,8 @@ class GlossaryModel(
     }
 
     private suspend fun reload() {
-        terms.value = glossary.terms(type, entryId)
+        language = preferences.targetOrDevice()
+        terms.value = glossary.terms(type, entryId).readInto(language)
     }
 
     @AssistedFactory

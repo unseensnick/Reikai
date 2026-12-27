@@ -114,7 +114,10 @@ class DetailsTextsTest {
     ) = runTest {
         val page = PAGE.copy(series = DetailsTranslationApp.seriesOf(type))
         val app = app()
-        val another = EntryId.of(type, 2) to listOf(GlossaryTerm("서윤", "Seoyun", learned = true))
+        val another = EntryId.of(type, 2) to listOf(
+            GlossaryTerm("서윤", "Seoyún", learned = true, language = "es"),
+            GlossaryTerm("서윤", "Seoyun", learned = true, language = "en"),
+        )
         app.spellings.members = listOf(another, page.series.series to emptyList())
         val _ = app.ask(page)
 

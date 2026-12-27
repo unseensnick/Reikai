@@ -4,6 +4,7 @@ import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.chapter.CopyMark
 import reikai.domain.merge.flaggedOnAnotherSource
@@ -483,12 +484,13 @@ class NovelChapterAggregationTest {
         other: List<String>,
         corrections: Map<String, Double> = emptyMap(),
         marks: Map<String, CopyMark> = emptyMap(),
+        third: List<String> = emptyList(),
     ): Map<String, String> {
         val first = chapters(1L, trunk)
         val second = chapters(2L, other)
         val units = NovelChapterAggregation.merge(
-            mapOf(1L to first, 2L to second),
-            memberRanking = listOf(1L, 2L),
+            mapOf(1L to first, 2L to second, 3L to chapters(3L, third)),
+            memberRanking = listOf(1L, 2L, 3L),
             corrections = second.mapNotNull { held -> corrections[held.name]?.let { held.id to it } }.toMap(),
             marks = (first + second).mapNotNull { held -> marks[held.name]?.let { held.id to it } }.toMap(),
         ).units.associate { it.chapterId to it.unit }
@@ -1175,5 +1177,249 @@ class NovelChapterAggregationTest {
     fun `a corrected chapter folds though its source counts apart`() {
         foldedInto(sixTitled, listOf("Chapter 11: Alpha", "Chapter 3"), mapOf("Chapter 3" to 2.0)) shouldBe
             mapOf("Chapter 11: Alpha" to sixTitled[0], "Chapter 3" to sixTitled[1])
+    }
+
+    private val storyAbc = listOf("Chapter 1: Arrival", "Chapter 2: Quiet Harbour", "Chapter 3: Exile")
+
+    @ParameterizedTest
+    @ValueSource(strings = ["Quite Harbour", "QuietHarbour", "Quiet Harbou", "Quiet Harbour (Edited!)"])
+    fun `a title spelled differently at one number shares the row, which shows the leading source's copy`(
+        title: String,
+    ) {
+        val other = listOf(storyAbc[0], "Chapter 2: $title", storyAbc[2])
+
+        listed(storyAbc, other) shouldBe storyAbc
+        foldedInto(storyAbc, other) shouldBe other.zip(storyAbc).toMap()
+    }
+
+    @Test
+    fun `a chapter read under another spelling is read for the group`() {
+        val trunk = chapters(1L, storyAbc)
+        val other = chapters(2L, listOf(storyAbc[0], "Chapter 2: Quite Harbour", storyAbc[2]))
+            .map { it.copy(read = it.chapterNumber == 2.0) }
+
+        readInOtherSources(mapOf(1L to trunk, 2L to other)) shouldBe setOf(trunk[1].id)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["Chapter 2: Quiet Harbour", "Chapter 2: Quite Harbour", "Chapter 2: Quite Harbou"])
+    fun `a third source joins a row two spellings already share`(third: String) {
+        val sources = arrayOf(storyAbc, listOf(storyAbc[0], "Chapter 2: Quite Harbour", storyAbc[2]))
+
+        listed(*sources, listOf(storyAbc[0], third, storyAbc[2])) shouldBe storyAbc
+    }
+
+    /** The last source counts apart, so only the spelling itself finds the row, not the number. */
+    @Test
+    fun `a row is found by every spelling folded into it`() {
+        val spelled = listOf("Quite Harbour", "Quiet Harbou")
+            .map { listOf(storyAbc[0], "Chapter 2: $it", storyAbc[2]) }
+
+        spelled.forEach { (_, title) ->
+            val apart = listOf("Chapter 11: Arrival", title.replace("2", "12"), "Chapter 13: Exile")
+            listed(storyAbc, *spelled.toTypedArray(), apart) shouldBe storyAbc
+        }
+    }
+
+    /** Left out of the row at 2, its misspelled chapter would leave that row free to take the later namesake. */
+    @Test
+    fun `a title used again later keeps its own row past an earlier one spelled differently`() {
+        fun reusedAfter(places: Int) =
+            listOf(storyAbc[0], "Chapter 2: Quite Harbour", storyAbc[2]) + titles(4..places + 1) +
+                "Chapter ${places + 2}: Quiet Harbour"
+        fun trunk(places: Int) = storyAbc + titles(4..places + 1)
+
+        listed(trunk(41), reusedAfter(41)) shouldBe trunk(41) + "Chapter 43: Quiet Harbour"
+        // Nearer by, the source listing both shows they are two chapters, and the exact title pairs.
+        foldedInto(trunk(40), reusedAfter(40)).getValue("Chapter 42: Quiet Harbour") shouldBe storyAbc[1]
+    }
+
+    /** What a chapter's exact title says outranks how close another one is, and the chapters after it follow. */
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "Sect, Ruined! (Double-Length)|Sect, Ruined!",
+            "Sect, Ruined!|Sect, Ruined! (Combined)",
+            "Sword style|Sword Styles",
+            "Negotiation, Hidden|Negotiations, Hidden",
+            "Alive, Old Friends!|Alive, Old Friend!",
+            "All Gather AtBarren Lands! Ll|All Gather At Barren Lands! II",
+            "The Duel|The Duel (Continued)",
+            "Arven|Arvens",
+        ],
+    )
+    fun `an exact title joins past a close one its source lacks`(close: String, exact: String) {
+        val trunk =
+            listOf(
+                "Chapter 9: Arrival",
+                "Chapter 10: $close",
+                "Chapter 11: $exact",
+                "Chapter 12: Rain",
+                "Chapter 13: Snow",
+            )
+        val titled = listOf("Chapter 9: Arrival", "Chapter 10: $exact", "Chapter 11: Rain", "Chapter 12: Snow")
+
+        foldedInto(trunk, titled) shouldBe titled.zip(trunk - trunk[1]).toMap()
+        // The chapters after it show only a number, which counts apart by then.
+        val numbered = listOf(titled[0], titled[1], "Chapter 11", "Chapter 12")
+        foldedInto(trunk, numbered) shouldBe titled.take(2).zip(trunk - trunk[1]).toMap()
+    }
+
+    /** The second source lacks 3 and counts on without it, so its 3 is another chapter than the first one's. */
+    @Test
+    fun `another spelling joins nothing where the sources count one apart`() {
+        val trunk = listOf(
+            "Chapter 1: Arrival",
+            "Chapter 2: Shelter",
+            "Chapter 3: The Marsh Warden",
+            "Chapter 4: Homecoming",
+            "Chapter 5: Exile",
+        )
+        val other = listOf(
+            "Chapter 1: Arrival",
+            "Chapter 2: Shelter",
+            "Chapter 3: The Marsh Wardens",
+            "Chapter 4: Exile",
+        )
+
+        foldedInto(trunk, other).keys shouldBe other.toSet() - "Chapter 3: The Marsh Wardens"
+    }
+
+    @Test
+    fun `another spelling joins nothing after the last title both sources share`() {
+        val trunk = listOf("Chapter 1: Arrival", "Chapter 2: The Marsh Warden", "Chapter 3: Exile")
+        val other = listOf("Chapter 1: Arrival", "Chapter 2: The Marsh Wardens")
+
+        foldedInto(trunk, other).keys shouldBe setOf("Chapter 1: Arrival")
+        // A shared title listed out of order, behind the run, closes nothing either.
+        foldedInto(listOf("Chapter 0: Prelude") + trunk, listOf("Chapter 1: Arrival", other[1], "Chapter 0: Prelude"))
+            .keys shouldBe setOf("Chapter 1: Arrival", "Chapter 0: Prelude")
+    }
+
+    /** One source may lack a chapter and have another, so both ends agree and its number is still the neighbour's. */
+    @ParameterizedTest
+    @ValueSource(ints = [2, 3, 5, 6])
+    fun `another spelling joins nothing where a chapter up to two places away is as close`(place: Int) {
+        val ends = mapOf(1 to "Arrival", 7 to "Exile")
+        fun list(filler: String, titles: Map<Int, String>) =
+            (1..7).map { "Chapter $it: ${(ends + titles)[it] ?: "$filler $it"}" }
+        val near = list("Rain", mapOf(4 to "The Marsh Warden", place to "The Marsh Wardenn"))
+        val other = list("Snow", mapOf(4 to "The Marsh Wardens"))
+
+        foldedInto(near, other).keys shouldBe setOf(other.first(), other.last())
+        foldedInto(other, near).keys shouldBe setOf(other.first(), other.last())
+    }
+
+    @Test
+    fun `another spelling joins nothing where a source of the group lists both titles`() {
+        val both = listOf("Chapter 1: Arrival", "Chapter 2: The Guard", "Chapter 3: The Guards", "Chapter 4: Exile")
+        val sources = listOf(
+            listOf("Chapter 1: Arrival", "Chapter 2: The Guard", "Chapter 3: Exile"),
+            listOf("Chapter 1: Arrival", "Chapter 2: The Guards", "Chapter 3: Exile"),
+            both,
+        )
+
+        foldedInto(sources[0], sources[1], third = both).keys shouldBe setOf("Chapter 1: Arrival", "Chapter 3: Exile")
+        listed(*sources.toTypedArray()).map { it.substringAfter(": ") }.sorted() shouldBe
+            both.map { it.substringAfter(": ") }.sorted()
+    }
+
+    /** Whether one row holds both copies, each given as its source's place in [sources] and its name. */
+    private fun shareRow(
+        sources: List<List<String>>,
+        ranking: List<Int>,
+        a: IndexedValue<String>,
+        b: IndexedValue<String>,
+    ): Boolean {
+        val lists = sources.mapIndexed { index, names -> chapters(index + 1L, names) }
+        val units = NovelChapterAggregation.merge(
+            lists.withIndex().associate { (index, list) -> index + 1L to list },
+            memberRanking = ranking.map { it + 1L },
+        ).units.associate { it.chapterId to it.unit }
+        fun rowOf(copy: IndexedValue<String>) =
+            units.getValue(lists[copy.index].first { it.name == copy.value }.id)
+        return rowOf(a) == rowOf(b)
+    }
+
+    private fun rankings(sources: List<Int>): List<List<Int>> =
+        if (sources.isEmpty()) {
+            listOf(sources)
+        } else {
+            sources.flatMap { first -> rankings(sources - first).map { listOf(first) + it } }
+        }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Arrival|The Guard|The Guards|Exile",
+            "Vol. 1 Chapter 1: Arrival|Vol. 1 Chapter 2: The Guard|Vol. 1 Chapter 3: Exile|" +
+                "Vol. 2 Chapter 1: Dawn|Vol. 2 Chapter 2: The Guards|Vol. 2 Chapter 3: Dusk",
+        ],
+    )
+    fun `a source listing both titles keeps them apart though it shows no two numbers`(both: String) {
+        val (guard, guards) = listOf("Guard", "Guards")
+            .map { listOf("Chapter 1: Arrival", "Chapter 2: The $it", "Chapter 3: Exile") }
+        val sources = listOf(guard, guards, both.split('|'))
+
+        rankings(sources.indices.toList()).filter {
+            shareRow(sources, it, IndexedValue(0, guard[1]), IndexedValue(1, guards[1]))
+        } shouldBe emptyList()
+    }
+
+    /** The middle spelling is close to both, and only the last source says those are two chapters. */
+    @Test
+    fun `a spelling close to two known chapters does not put them on one row`() {
+        val spelled = listOf("Prince", "Princes", "Princess")
+            .map { listOf("Chapter 1: Arrival", "Chapter 2: The $it", "Chapter 3: Exile") }
+        val both = listOf("Chapter 1: Arrival", "Chapter 2: The Prince", "Chapter 3: The Princess", "Chapter 4: Exile")
+        val sources = spelled + listOf(both)
+
+        rankings(sources.indices.toList()).filter {
+            shareRow(sources, it, IndexedValue(0, spelled[0][1]), IndexedValue(2, spelled[2][1]))
+        } shouldBe emptyList()
+    }
+
+    @Test
+    fun `a source listing a chapter twice in two spellings does not keep them apart`() {
+        val twice = listOf(storyAbc[0], "Chapter 2: Quite Harbour", storyAbc[1], storyAbc[2])
+
+        foldedInto(storyAbc, listOf(storyAbc[0], "Chapter 2: Quite Harbour", storyAbc[2]), third = twice)
+            .getValue("Chapter 2: Quite Harbour") shouldBe storyAbc[1]
+    }
+
+    @Test
+    fun `another spelling joins nothing in another volume`() {
+        val trunk = storyAbc.map { "Volume 1 $it" }
+        val other = listOf("Volume 1 ${storyAbc[0]}", "Volume 2 Chapter 2: Quite Harbour", "Volume 1 ${storyAbc[2]}")
+
+        foldedInto(trunk, other).keys shouldBe setOf(other[0], other[2])
+    }
+
+    @Test
+    fun `a chapter kept separate is not joined under another spelling`() {
+        val other = listOf(storyAbc[0], "Chapter 2: Quite Harbour", storyAbc[2])
+
+        foldedInto(storyAbc, other, marks = mapOf(other[1] to CopyMark.KeepSeparate)).keys shouldBe
+            setOf(other[0], other[2])
+        foldedInto(storyAbc, other, marks = mapOf(storyAbc[1] to CopyMark.KeepSeparate)).keys shouldBe
+            setOf(other[0], other[2])
+    }
+
+    @Test
+    fun `chapters marked the same share a row whatever their spelling is close to`() {
+        val same = CopyMark.Group(1L)
+        val other = listOf(storyAbc[0], "Chapter 2: Quite Harbour", storyAbc[2])
+
+        foldedInto(storyAbc, other, marks = mapOf(other[1] to same, storyAbc[0] to same))
+            .getValue(other[1]) shouldBe storyAbc[0]
+    }
+
+    @Test
+    fun `another spelling is matched at the number the user corrected`() {
+        val other = listOf(storyAbc[0], "Chapter 9: Quite Harbour", storyAbc[2])
+
+        foldedInto(storyAbc, other).keys shouldBe setOf(other[0], other[2])
+        foldedInto(storyAbc, other, corrections = mapOf(other[1] to 2.0)).getValue(other[1]) shouldBe storyAbc[1]
     }
 }
