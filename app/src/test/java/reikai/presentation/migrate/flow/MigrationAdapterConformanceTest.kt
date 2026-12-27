@@ -28,6 +28,7 @@ import reikai.data.novel.NovelChapterSyncRules
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.character.CharacterSheet
 import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.character.SheetCharacter
@@ -46,11 +47,11 @@ import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.repository.CustomNovelInfoRepository
 import reikai.domain.source.CatalogueEnd
-import reikai.domain.translate.CarryTranslation
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.carryTranslation
 import reikai.novel.host.ChapterItem
 import reikai.novel.host.NovelItem
 import reikai.novel.host.SourceNovel
@@ -484,7 +485,7 @@ object MangaProbe : Probe {
         }
         return MangaMigrationFlowAdapter(
             characters = characters,
-            carryTranslation = CarryTranslation(glossary, translation),
+            carryTranslation = carryTranslation(glossary, translation),
             sourceManager = mockk<SourceManager> {
                 coEvery { get(1L) } returns null
                 coEvery { getOrStub(1L) } returns StubSource(1L, "en", MigrationAdapterConformanceTest.OLD_NAME)
@@ -643,7 +644,7 @@ object NovelProbe : Probe {
         ).also { it.register(targetSource) }
         return NovelMigrationFlowAdapter(
             characters = characters,
-            carryTranslation = CarryTranslation(glossary, translation),
+            carryTranslation = carryTranslation(glossary, translation),
             sourceManager = sourceManager,
             getEnabledNovelSources = mockk {
                 coEvery { get() } returns
@@ -690,6 +691,7 @@ object NovelProbe : Probe {
                 NoChapterNumberOverrides,
                 InMemoryChapterCopyMarks(),
                 NoChapterTombstones,
+                noHiddenCarry(),
             ),
         )
     }

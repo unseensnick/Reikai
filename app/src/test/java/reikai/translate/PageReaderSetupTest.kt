@@ -116,7 +116,15 @@ class PageReaderSetupTest(private val choice: Choice) {
         val glossary = FakeGlossaryRepository()
         // Check readings' models are here, so an engine reader runs it
         val planning =
-            TranslationPlanning(preferences, engines, glossary, mockk { every { checksReady() } returns true })
+            TranslationPlanning(
+                preferences,
+                engines,
+                glossary,
+                mockk {
+                    every { checksReady() } returns true
+                },
+                FakeSpellings(),
+            )
         val translator = MangaPageTranslator(
             context,
             planning,
@@ -130,6 +138,7 @@ class PageReaderSetupTest(private val choice: Choice) {
             mockk(),
             mockk(relaxed = true),
             glossary,
+            mockk(),
             PaidRequests(),
         )
         val manga = mockk<QueueSubject> {

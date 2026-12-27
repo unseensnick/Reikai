@@ -45,6 +45,7 @@ import reikai.data.rows
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.chapter.SyncedChapter
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.library.StoredType
@@ -56,9 +57,7 @@ import reikai.domain.local.LocalSeriesLocks
 import reikai.domain.local.VolumeOwner
 import reikai.domain.manga.RemoveMangaFromLibrary
 import reikai.domain.merge.ReconcileMergedChapters
-import reikai.domain.translate.CarryTranslation
-import reikai.domain.translate.FakeEntryTranslationSettings
-import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.carryTranslation
 import reikai.presentation.browse.AddOutcome
 import reikai.presentation.browse.MangaLibraryAdder
 import reikai.storage.FakeSafProvider
@@ -180,6 +179,7 @@ class LocalMovesUnderLockTest {
             chapterNumberOverrides = numberOverrides,
             chapterCopyMarks = copyMarks,
             localTombstones = tombstones,
+            hiddenCarry = noHiddenCarry(),
         )
         refresh = UpdateMangaFromRemote(
             sourceManager = mockk<SourceManager> { coEvery { getOrStub(LocalSource.ID) } returns source },
@@ -207,7 +207,7 @@ class LocalMovesUnderLockTest {
         val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository) { _, _ -> true }
         combine = CombineLocalVolumes(
             carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
-            carryTranslation = CarryTranslation(FakeGlossaryRepository(), FakeEntryTranslationSettings()),
+            carryTranslation = carryTranslation(),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
             mangaRepository = mangaRepository,
@@ -221,7 +221,7 @@ class LocalMovesUnderLockTest {
             storageManager = storage,
             novelSources = mockk(),
             libraryPreferences = libraryPreferences,
-            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones),
+            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones, noHiddenCarry()),
             tombstones = tombstoneRepository,
             coverCache = mockk(relaxed = true),
             novelDownloadManager = { mockk() },
@@ -247,7 +247,7 @@ class LocalMovesUnderLockTest {
             novelRepository = mockk(),
             novelChapterRepository = mockk(),
             libraryPreferences = libraryPreferences,
-            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones),
+            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones, noHiddenCarry()),
             journal = importJournal,
             novelAdder = mockk(),
             mangaAdder = mangaAdder,

@@ -89,8 +89,10 @@ class TranslationActions(
         if (picked.isEmpty()) return 0
         subject(type).switchOn(members)
         val queued = translatedIn(type, picked, scope)
+        // A source chip's tap is for that source's copy, whichever one a merged row is read from when it runs
+        val ownCopy = scope == MergeScope.Source
         return queued.groupBy { it.seriesId }.entries.sumOf { (seriesId, own) ->
-            queue.enqueue(EntryId.of(type, seriesId), own.map { it.id to it.sourceOrder }, tap = true, agreed)
+            queue.enqueue(EntryId.of(type, seriesId), own.map { it.id to it.sourceOrder }, tap = true, agreed, ownCopy)
         }
     }
 
@@ -111,7 +113,7 @@ class TranslationActions(
 
     /** Deletes [picked]'s translations, taking them off the queue too. */
     suspend fun delete(type: StoredType, picked: List<PickedChapter>, scope: MergeScope = MergeScope.Group): Deletion =
-        forget(type) { withCopies(type, picked, scope) }
+        forget(type, picked) { withCopies(type, picked, scope) }
 
     /**
      * Retranslate this series: Translate again for every chapter of [series] under one mark ([TranslationStorage.renew]),
@@ -130,9 +132,17 @@ class TranslationActions(
         if (queue.saveNow()) service.clearTranslated() else null
     }
 
-    private suspend fun forget(type: StoredType, find: suspend () -> List<PickedChapter>): Deletion = deletion {
+    // [known] leave the queue before [find] looks for the rest, which can wait for sources to load, or the queue would
+    // go on paying for a chapter being deleted
+    private suspend fun forget(
+        type: StoredType,
+        known: List<PickedChapter> = emptyList(),
+        find: suspend () -> List<PickedChapter>,
+    ): Deletion = deletion {
+        suspend fun dequeue(chapters: List<PickedChapter>) = queue.dequeue(chapters.map { ChapterKey(type, it.id) })
+        dequeue(known)
         val chapters = find()
-        queue.dequeue(chapters.map { ChapterKey(type, it.id) })
+        dequeue(chapters)
         if (queue.saveNow()) service.forgetTranslated(locate(type, chapters)) else null
     }
 

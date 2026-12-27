@@ -7,6 +7,7 @@ import logcat.LogPriority
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.CopyMark
+import reikai.domain.chapter.HiddenChapterCarry
 import reikai.domain.chapter.chapterNumberKey
 import reikai.domain.chapter.isApart
 import reikai.domain.chapter.isRecognizedChapterNumber
@@ -37,6 +38,7 @@ class MigrationSwapEffects(
     private val novelMerge: NovelMergeManager,
     private val sourceTracker: SourceTrackerDispatcher,
     private val copyMarks: ChapterCopyMarkRepository,
+    val hiddenCarry: HiddenChapterCarry,
 ) {
 
     /**

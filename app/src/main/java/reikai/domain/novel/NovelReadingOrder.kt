@@ -7,7 +7,6 @@ import reikai.domain.merge.CopyToOpen
 import reikai.domain.merge.DownloadTargets
 import reikai.domain.merge.GroupChapterFlags
 import reikai.domain.merge.MergeScope
-import reikai.domain.merge.hiddenAsShown
 import reikai.domain.merge.withOpenedChapter
 import reikai.domain.novel.interactor.NovelReadingRows
 import reikai.domain.novel.model.Novel
@@ -73,7 +72,6 @@ data class NovelReadingOrder(
 fun novelReadingOrder(inputs: NovelOrderInputs): NovelReadingOrder = with(inputs) {
     val pooled = reading.pooled
     val stitch = reading.stitch
-    val isHidden = scope.hiddenAsShown(pooled, stitch, { it.id }, inputs.isHidden)
     val copies = reading.copies.takeIf { scope == MergeScope.Group }
     val current = copies?.idOf(currentId) ?: currentId
     val chapters = if (scope == MergeScope.Source) {

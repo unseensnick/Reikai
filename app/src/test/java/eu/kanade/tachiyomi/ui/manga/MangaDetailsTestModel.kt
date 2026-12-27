@@ -41,6 +41,7 @@ import reikai.domain.recommendation.RelatedMangaCache
 import reikai.domain.track.EntryTrackPort
 import reikai.domain.track.EntryTrackPorts
 import reikai.domain.track.ownChapterNumbers
+import reikai.translate.TranslationActions
 import reikai.util.testAppScope
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.PreferenceStore
@@ -79,6 +80,7 @@ internal fun mangaDetailsModel(
     localSeriesRelink: LocalSeriesRelink = mockk(),
     customInfo: Map<Long, CustomMangaInfo> = emptyMap(),
     newChapterDownloads: NewChapterDownloads = testNewChapterDownloads(),
+    translationActions: TranslationActions = mockk(relaxed = true),
 ): MangaViewModel {
     val mergeManager = mockk<MangaMergeManager> {
         coEvery { computeRelatedIds(any()) } returns group
@@ -163,7 +165,7 @@ internal fun mangaDetailsModel(
         chapterSettings = MangaChapterSettings(mangas),
         sourceContacts = sourceContacts,
         localSeriesRelink = localSeriesRelink,
-        translationActions = mockk(relaxed = true),
+        translationActions = translationActions,
     )
 }
 

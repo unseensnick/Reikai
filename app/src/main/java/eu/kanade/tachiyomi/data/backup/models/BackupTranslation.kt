@@ -15,11 +15,13 @@ class BackupGlossaryTerm(
     @ProtoNumber(4) var learned: Boolean = false,
     @ProtoNumber(5) var locked: Boolean = false,
     @ProtoNumber(6) var uses: Int? = null,
+    // The language a learned name was learned for; blank for the user's own, and in a backup from before it was kept
+    @ProtoNumber(7) var language: String = "",
 ) {
-    fun toTerm() = GlossaryTerm(source, target, kind, learned, locked, uses)
+    fun toTerm() = GlossaryTerm(source, target, kind, learned, locked, uses, language)
 }
 
-fun GlossaryTerm.toBackup() = BackupGlossaryTerm(source, target, kind, learned, locked, uses)
+fun GlossaryTerm.toBackup() = BackupGlossaryTerm(source, target, kind, learned, locked, uses, language)
 
 /** A series' translation glossary (710) and own settings (711), on BackupManga and BackupNovel alike. */
 interface BackupTranslationFields {

@@ -17,6 +17,7 @@ import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterTombstones
 import reikai.domain.chapter.NoLocalVolumes
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.library.StoredType
 import reikai.domain.local.LocalSeriesLocks
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -119,6 +120,7 @@ class DetailsOnlyFetchTest {
             chapterNumberOverrides = ChapterNumberOverrideRepositoryImpl(database),
             chapterCopyMarks = InMemoryChapterCopyMarks(),
             localTombstones = NoChapterTombstones,
+            hiddenCarry = noHiddenCarry(),
         ),
         coverCache = mockk(relaxed = true),
         libraryPreferences = LibraryPreferences(InMemoryPreferenceStore()),

@@ -9,6 +9,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.db.PassThroughTransactions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.SeriesTranslationSettings
 
 /** A migrated or combined series keeps the glossary and translation settings the user gave the one it replaced. */
@@ -16,7 +17,8 @@ class CarryTranslationTest {
 
     private val glossary = FakeGlossaryRepository()
     private val settings = FakeEntryTranslationSettings()
-    private val carry = CarryTranslation(glossary, settings)
+    private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { targetLanguage().set("en") }
+    private val carry = CarryTranslation(glossary, settings, preferences)
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
@@ -46,6 +48,21 @@ class CarryTranslationTest {
                 groupFix = mapOf("g" to true),
                 pageKinds = "SPEECH",
             )
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a series takes what every language learned, one from before that was kept as the one read in's`(
+        type: StoredType,
+    ) = runTest {
+        glossary.stored[type to 1L] = listOf(
+            GlossaryTerm("레온", "León", learned = true, language = "es"),
+            GlossaryTerm("미라", "Mira", learned = true),
+        )
+
+        carry.await(EntryId.of(type, 1), EntryId.of(type, 2))
+
+        glossary.terms(type, 2).associate { it.target to it.language } shouldBe mapOf("León" to "es", "Mira" to "en")
     }
 
     // Asked before a migration offers its notes option, which is what carries these

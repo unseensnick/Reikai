@@ -30,23 +30,27 @@ class LettersTest {
     @CsvSource(
         delimiter = '|',
         textBlock = """
-        cramped, a shorter answer | 4   | 4 | Hi there | Hi there
-        cramped, no answer        | 4   | 4 |          | Hello there, how are you
-        not cramped               | 4   | 3 | Hi there | Hello there, how are you
-        joined from two regions   | 4;5 | 4 | Hi there | Hello there, how are you""",
+        cramped, a shorter answer | 4   | 4 |    | Hi there | Hi there
+        cramped, one kept         | 4   | 4 | Hi |          | Hi
+        cramped, one kept before  | 4   | 4 | Hi | Hi there | Hi
+        cramped, no answer        | 4   | 4 |    |          | Hello there, how are you
+        not cramped               | 4   | 3 | Hi | Hi there | Hello there, how are you
+        joined from two regions   | 4;5 | 4 | Hi | Hi there | Hello there, how are you""",
     )
     fun `only a cramped region's own letter takes its shorter english`(
         case: String,
         from: String,
         cramped: Int,
+        kept: String?,
         answer: String?,
         lettered: String,
     ) {
         val long = "Hello there, how are you"
         val letter = Letter(long, Box(0, 0, 10, 10), 5.0, 5.0, 1, 0, 20.0, from = from.split(';').map(String::toInt))
+        val regions = List(6) { PageRegion(PageBox(0f, 0f, 1f, 1f), "", long, letterBox = null, shorter = kept) }
         val shorter = listOfNotNull(answer?.let { long to it }).toMap()
 
-        Letters.shortened(listOf(letter), listOf(cramped), shorter).single().lettering shouldBe lettered
+        Letters.shortened(listOf(letter), listOf(cramped), regions, shorter).single().lettering shouldBe lettered
     }
 
     @Test
@@ -56,10 +60,19 @@ class LettersTest {
             vararg from: Int,
         ) = Letter(text, Box(0, 0, 10, 10), 5.0, 5.0, 1, 0, 20.0, from = from.toList())
         val letters =
-            listOf(letter("cramped", 1), letter("roomy", 2), letter("joined", 1, 3), letter("kept words", 4))
-        val regions = List(5) { PageRegion(PageBox(0f, 0f, 1f, 1f), "", "", letterBox = null, keptWords = it == 4) }
+            listOf(
+                letter("cramped", 1),
+                letter("roomy", 2),
+                letter("joined", 1, 3),
+                letter("kept words", 4),
+                letter("kept", 5),
+            )
+        val regions = List(6) {
+            val short = "Hi".takeIf { _ -> it == 5 }
+            PageRegion(PageBox(0f, 0f, 1f, 1f), "", "", letterBox = null, keptWords = it == 4, shorter = short)
+        }
 
-        Letters.crampedEnglish(letters, listOf(1, 3, 4), regions) shouldBe listOf("cramped")
+        Letters.crampedEnglish(letters, listOf(1, 3, 4, 5), regions) shouldBe listOf("cramped")
     }
 
     @Test

@@ -71,6 +71,11 @@ object NovelChapterAggregation {
             return unstitchedChapters(trunk.chapters) { it.id }
         }
 
+        val titlePlaces by lazy(LazyThreadSafetyMode.NONE) {
+            TitlePlaces(ranked.map { source -> source.chapters.map { names.getValue(it.id) } }, { it.key }) { a, b ->
+                a.number != null && a.number == b.number && a.volume == b.volume
+            }
+        }
         val order = MergedChapterOrder<NovelChapter>(
             isTitle = { (it as String).startsWith(TITLE_KEY_PREFIX) },
             boundsBackwardMatch = true,
@@ -78,6 +83,8 @@ object NovelChapterAggregation {
             numberOf = { names.getValue(it.id).number },
             volumeOf = { names.getValue(it.id).volume },
             isCorrected = { it.id in corrected },
+            isSameTitle = { a, b -> names.getValue(a.id).spelling.isOneWith(names.getValue(b.id).spelling) },
+            areTwoTitles = { a, b -> titlePlaces.areTwo(names.getValue(a.id), names.getValue(b.id)) },
             markOf = { marks[it.id] },
             keyOf = { names.getValue(it.id).key },
         )
@@ -118,6 +125,7 @@ object NovelChapterAggregation {
             .let { if (isUnnumbered && it?.startsWith(TITLE_KEY_PREFIX) != true) "own:${chapter.id}" else it }
         val number = if (isUnnumbered) null else corrected ?: ChapterLabel.chapterNumber(chapter.name)
         val volume = volumeNumberIn(chapter.name)
+        val spelling by lazy(LazyThreadSafetyMode.NONE) { NovelTitleSpelling(chapter.name) }
     }
 
     /**
@@ -186,15 +194,17 @@ object NovelChapterAggregation {
     // "[IMG]" is a plugin's mark on a chapter that is pictures, which read as a title every such chapter shares.
     private val elided = Regex("""['`\u00B4\u2018\u2019\u201C\u201D\uFFFD\p{Cf}]|\[IMG]""")
 
+    internal fun elide(name: String): String = name.replace(elided, "")
+
     // Drops label words anywhere and only the LEADING chapter-number tokens; a number that follows a
     // title word is kept, so "Pleasureful Repeats 2" stays distinct from "Pleasureful Repeats" (else a
     // sequel-titled sibling chapter collides and gets deduped out of the unified list), while
     // "Chapter 1 - 0 Surviving Just to Die" and "0 Surviving Just to Die" still both reduce to
     // "surviving just to die". A word that also has a meaning ("cap", "v2") is a label only before the title.
-    private fun normalizedTitle(name: String): String {
+    internal fun normalizedTitle(name: String): String {
         val out = mutableListOf<String>()
         var seenWord = false
-        val words = name.replace(elided, "").replace(eastAsianChapter, " $1 ").foldDiacritics().lowercase()
+        val words = elide(name).replace(eastAsianChapter, " $1 ").foldDiacritics().lowercase()
             .replace(nonAlphanumeric, " ")
         for (token in words.trim().split(' ')) {
             when {

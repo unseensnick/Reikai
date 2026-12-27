@@ -34,9 +34,11 @@ import reikai.domain.library.StoredType
 import reikai.domain.local.LocalChapterMoveRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.NovelTranslation
+import reikai.domain.novel.interactor.NovelGroupChapters
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.translate.AppLanguage
 import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository
@@ -49,6 +51,7 @@ import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.RenewedChapter
+import reikai.domain.translate.RisingClock
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
@@ -72,6 +75,7 @@ import reikai.util.mockIoDispatcher
 import reikai.util.resetIoDispatcher
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
+import java.util.Locale
 import kotlin.time.Instant
 
 /** Whether a chapter is translated, from which language, and what the reader is shown. */
@@ -91,6 +95,7 @@ class ChapterTranslationServiceTest {
         val learning = mutableListOf<Boolean>()
         val prompts = mutableListOf<String?>()
         val terms = mutableListOf<List<Pair<String, String>>>()
+        val targets = mutableListOf<String>()
         override var takesPrompt = true
         var stop: () -> Unit = {}
 
@@ -111,6 +116,7 @@ class ChapterTranslationServiceTest {
             learning += request.learnNames
             prompts += request.prompt
             terms += request.terms
+            targets += request.to
             gate?.await()
             stop()
             if (fail) return TranslationResult.Error("down", TranslationResult.ErrorCode.NETWORK_ERROR)
@@ -195,8 +201,11 @@ class ChapterTranslationServiceTest {
     }
     private val folder = Folder()
     private val epochs = FakeEpochFiles()
-    private val storage = TranslationStorage(cache, folder, NoPendingCarries)
-    private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
+
+    // Everything in one millisecond, where an answer and a Translate again are hardest to tell apart
+    private val storage = TranslationStorage(cache, folder, NoPendingCarries, clock = RisingClock { 1 })
+    private var appLanguage = "en"
+    private val preferences = TranslationPreferences(EmittingPreferenceStore(), AppLanguage { appLanguage }).apply {
         enabled().set(true)
         translateNovels().set(true)
         targetLanguage().set("en")
@@ -211,6 +220,8 @@ class ChapterTranslationServiceTest {
     private var identified = 0
     private val settings = FakeEntryTranslationSettings()
     private val glossary = FakeGlossaryRepository()
+
+    private val spellings = FakeSpellings(glossary)
 
     private var novel = Novel.create().copy(id = 1, source = "src", url = "/n", title = "Novel")
     private val chapter = NovelChapter(
@@ -260,7 +271,7 @@ class ChapterTranslationServiceTest {
     private fun TestScope.service() = ChapterTranslator(
         this,
         storage,
-        glossary,
+        spellings,
         EchoedAnswers {
             null
         },
@@ -272,7 +283,7 @@ class ChapterTranslationServiceTest {
     private fun TestScope.service(translator: ChapterTranslator): ChapterTranslationService {
         val names = ChapterNameTranslation(
             preferences,
-            TranslationPlanning(preferences, engines, glossary, models),
+            TranslationPlanning(preferences, engines, glossary, models, spellings),
             SeriesTranslationSettings(settings, epochs, PassThroughTransactions),
             translator,
             storage,
@@ -312,7 +323,7 @@ class ChapterTranslationServiceTest {
             seriesSettings,
             glossary,
             identifier,
-            TranslationPlanning(preferences, engines, glossary, models),
+            TranslationPlanning(preferences, engines, glossary, models, spellings),
             names,
             TranslationRun(this, translator, storage, names),
             moves,
@@ -321,6 +332,59 @@ class ChapterTranslationServiceTest {
     }
 
     private fun html(text: String) = NovelChapterContent(text, isPlainText = false)
+
+    // Chapter 10 as the queue file keeps it, which names no language, run by a job that opened no screen
+    private suspend fun TestScope.runSavedQueue() {
+        val subject = NovelQueueSubject(
+            chapters = mockk { coEvery { getById(10) } returns chapter },
+            prepared = mockk { coEvery { of(chapter) } returns html("<p>가</p>") },
+            service = service(),
+            novels = mockk {
+                coEvery { getById(1) } returns novel
+                coEvery { getByIds(any()) } returns listOf(novel)
+            },
+            setFlags = mockk(),
+            downloads = mockk { every { downloadedChapterIds(any<Novel>(), any()) } returns emptySet() },
+            groupChapters = mockk { coEvery { groupChapters(1) } returns NovelGroupChapters(emptyList()) },
+            preferences = preferences,
+            sources = mockk(relaxed = true),
+            mergeManager = mockk(),
+        )
+        TranslationQueue(
+            listOf(subject),
+            object : TranslationQueueStore {
+                override suspend fun load() = listOf(QueueEntry(id = 1, seriesId = 1, chapterId = 10, sourceOrder = 0))
+                override suspend fun save(entries: List<QueueEntry>) = true
+            },
+            MutableStateFlow(false),
+            MutableStateFlow(false),
+            this,
+            engines,
+            payees = { null },
+            isOn = { true },
+            settingsVersion = { 0L },
+            parallel = { 1 },
+            wholeRun = { null },
+            storage.taps,
+            storage::forgetSpent,
+        ) {}.run()
+    }
+
+    @Test
+    fun `a queued chapter goes in the app's language as it is when it runs, not the phone's`() = runTest {
+        val phone = Locale.getDefault()
+        Locale.setDefault(Locale.FRENCH)
+        preferences.targetLanguage().set("")
+        try {
+            runSavedQueue()
+            appLanguage = "es"
+            runSavedQueue()
+        } finally {
+            Locale.setDefault(phone)
+        }
+
+        engine.targets.distinct() shouldBe listOf("en", "es")
+    }
 
     private suspend fun TestScope.translate(
         content: NovelChapterContent = html(
@@ -980,7 +1044,7 @@ class ChapterTranslationServiceTest {
         mockIoDispatcher(StandardTestDispatcher(testScheduler))
         try {
             preferences.chunkSize().set(1)
-            val service = service(ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, PaidRequests()))
+            val service = service(ChapterTranslator(this, storage, spellings, EchoedAnswers { null }, PaidRequests()))
             val held = CompletableDeferred<Unit>()
             engine.gate = held
             val export = launch {
@@ -1010,7 +1074,7 @@ class ChapterTranslationServiceTest {
         mockIoDispatcher(StandardTestDispatcher(testScheduler))
         try {
             preferences.chunkSize().set(1)
-            val service = service(ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, PaidRequests()))
+            val service = service(ChapterTranslator(this, storage, spellings, EchoedAnswers { null }, PaidRequests()))
             val held = CompletableDeferred<Unit>()
             engine.stop = { engine.gate = held }
             val first = launch { val _ = service.translate(chapter, html("<p>가</p><p>나</p>"), Consent.FREE) { true } }
@@ -1621,6 +1685,34 @@ class ChapterTranslationServiceTest {
         val apply: suspend Changes.() -> Unit,
     ) {
         override fun toString() = name
+    }
+
+    // This novel is the second member, whose own spelling is "Leon"
+    private suspend fun merged(own: GlossaryTerm = learned("Leon")) {
+        glossary.stored[StoredType.NOVELS to 1L] = listOf(own)
+        spellings.members = listOf(
+            EntryId.Novel(2) to listOf(learned("Reon")),
+            EntryId.Novel(1) to listOf(own),
+        )
+    }
+
+    private fun learned(target: String) = GlossaryTerm("레온", target, learned = true, language = "en")
+
+    @ParameterizedTest(name = "the member's own set by the user {0}: listed {1}")
+    @CsvSource("false, Reon", "true, Leon")
+    fun `a request lists a learned name as the series spells it, the user's own as it is`(
+        isUsers: Boolean,
+        listed: String,
+    ) = runTest {
+        merged()
+        if (isUsers) {
+            glossary.stored[StoredType.NOVELS to 1L] =
+                listOf(GlossaryTerm("레온", "Leon", uses = GlossaryUses.KEEP or GlossaryUses.SWAP))
+        }
+
+        val _ = translate(html("<p>나 레온</p>"))
+
+        engine.terms.last().map { it.second } shouldBe listOf(listed)
     }
 
     companion object {

@@ -226,6 +226,7 @@ class PhoneModelLoadsTest {
         mockk(),
         mockk(),
         mockk(),
+        mockk(),
         PaidRequests(),
     )
 
@@ -271,13 +272,14 @@ class PhoneModelLoadsTest {
         }
         coEvery { anyConstructed<PagePipeline>().draw(any(), any(), any(), any()) } coAnswers {
             draws++
+            drawn += arg<List<PagePipeline.Drawing>>(1).flatMap { it.regions }
             shortens += arg<List<PagePipeline.Drawing>>(1).map { it.shortens }
             arg<List<PagePipeline.Drawing>>(1).map { drawing ->
                 val raster = drawing.raster()
                 val bitmap = Bitmap.createBitmap(raster.width, raster.height, Bitmap.Config.ARGB_8888)
                 bitmap.setPixels(raster.argb, 0, raster.width, 0, 0, raster.width, raster.height)
                 bitmap.setPixel(raster.width / 2, raster.height / 2, Color.RED)
-                Result.success(PagePipeline.Lettered(bitmap, emptySet()))
+                Result.success(PagePipeline.Lettered(bitmap, came))
             }
         }
     }
@@ -342,6 +344,12 @@ class PhoneModelLoadsTest {
     }
 
     // The strip's three pages drawn, each with its own line and a bubble across each of its seams, whose reads are kept
+    // Every region handed to a draw
+    private val drawn = mutableListOf<PageRegion>()
+
+    // The shorter English each drawing's lines come back with
+    private var came = emptyMap<String, String?>()
+
     private suspend fun drawStrip(): List<PartResult> {
         val parts = strip()
         // Each seam's read kept, as the pages' read left it: a band of a width from each page
@@ -374,6 +382,39 @@ class PhoneModelLoadsTest {
                 decoded.sorted() shouldBe listOf(0, 1, 2)
             }
         }
+
+    private fun keptRegions(part: MangaPart) =
+        PageRecord.decode(records.getValue(part.index to part.record), part.width, part.height)!!.regions
+
+    // The seam's one patch is drawn from whichever page comes first, so neither may hold words the other lacks
+    @Test
+    fun `shorter English is kept for a page's own lines and not for a balloon over its seam`() = runTest {
+        countPipelineCalls()
+        came = mapOf("Hello" to "Hi")
+
+        val _ = drawStrip()
+
+        keptRegions(strip().first()).map { Seams.isCrossing(it) to it.shorter } shouldBe
+            listOf(true to null, false to "Hi")
+    }
+
+    // A name corrected in the glossary, say: the shorter English was of the words before
+    @Test
+    fun `a line's shorter English is let go of once its answer is another`() = runTest {
+        countPipelineCalls()
+        val part = strip().first().let {
+            MangaPart(0, it.image, it.key, it.record, it.width, it.height, read = it.read)
+        }
+        val line = PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.5f), WORD, "Hello there", null, shorter = "Hi")
+        val page = PageRead(listOf(line), BooleanArray(WIDTH * HEIGHT), recorded = true)
+
+        for (answer in listOf("Hello there", "Hullo there")) {
+            val answered = Answered(part, page, PartResult.Whole(mapOf(WORD to answer), "Engine"))
+            val _ = translator().draw(run, listOf(answered), session, gate, { _, _ -> }) {}
+        }
+
+        drawn.map { it.lettering to it.shorter } shouldBe listOf("Hello there" to "Hi", "Hullo there" to null)
+    }
 
     // A page whose read record the folder would not take is not kept: kept, a chapter given Translate again would end
     // its mark with the old record under the key, which the next draw change would draw from

@@ -46,7 +46,7 @@ internal class ReplayPage(folder: File) {
         engine = answers,
         textLines = { linesOf(found) },
         textBlocks = { blocks(found) },
-        learn = { _, _ -> },
+        learn = { _, _, _ -> },
         to = TARGET,
         bubbles = found.bubbles.map { it.box() },
     ).read(

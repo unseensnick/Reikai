@@ -23,7 +23,10 @@ import reikai.data.novel.NovelChapterSyncRules
 import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.novel.syncChaptersWithNovelSource
 import reikai.domain.library.StoredType
+import reikai.domain.manga.MangaPreferences
+import reikai.domain.novel.NovelPreferences
 import reikai.novel.host.ChapterItem
+import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
 import tachiyomi.data.Database
@@ -145,13 +148,38 @@ class ChapterSyncConformanceTest {
             (type.isRead(database, "/c2-new") to synced.newUrls) shouldBe (true to emptyList())
         }
 
+    /** It keeps the old fetch date, which beside a merged copy would read as one the user had already seen. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter re-listed under a removed number stays hidden, dated as it was`(type: Type) = runTest {
+        type.seed(driver)
+        val _ = type.sync(database, Listed("/c3", 3.0), Listed("/c2", 2.0), Listed("/c1", 1.0))
+        val old = setOf("${type.source}|/c2", "at:5|${type.source}|/c2")
+        val preferences = EmittingPreferenceStore()
+        val hidden = when (type) {
+            Type.MANGA -> MangaPreferences(preferences).hiddenChapters()
+            Type.NOVEL -> NovelPreferences(preferences).hiddenChapters()
+        }
+        hidden.set(old)
+
+        val _ = type.sync(
+            database,
+            Listed("/c3-new", 3.0),
+            Listed("/c2-new", 2.0),
+            Listed("/c1", 1.0),
+            hiddenCarry = HiddenChapterCarry(MangaPreferences(preferences), NovelPreferences(preferences)),
+        )
+
+        hidden.get() shouldBe old + setOf("${type.source}|/c2-new", "at:5|${type.source}|/c2-new")
+    }
+
     data class Listed(val url: String, val number: Double, val scanlator: String? = null)
 
     /** What a sync reports: whether it found a release, and the urls of the chapters it calls new. */
     data class Synced(val foundRelease: Boolean, val newUrls: List<String>)
 
-    enum class Type(val excludesGroups: Boolean, val contentType: StoredType) {
-        MANGA(excludesGroups = true, StoredType.MANGA) {
+    enum class Type(val excludesGroups: Boolean, val contentType: StoredType, val source: String) {
+        MANGA(excludesGroups = true, StoredType.MANGA, "1") {
             override suspend fun seed(driver: JdbcSqliteDriver) {
                 driver.execute(
                     null,
@@ -168,6 +196,7 @@ class ChapterSyncConformanceTest {
                 vararg chapters: Listed,
                 markDuplicates: Boolean,
                 copyMarks: ChapterCopyMarkRepository,
+                hiddenCarry: HiddenChapterCarry,
             ): Synced {
                 val found = slot<Boolean>()
                 val updateManga = mockk<UpdateManga> {
@@ -188,6 +217,7 @@ class ChapterSyncConformanceTest {
                     chapterNumberOverrides = ChapterNumberOverrideRepositoryImpl(database),
                     chapterCopyMarks = copyMarks,
                     localTombstones = NoChapterTombstones,
+                    hiddenCarry = hiddenCarry,
                 ).await(
                     chapters.map { listed ->
                         SChapter.create().apply {
@@ -210,7 +240,7 @@ class ChapterSyncConformanceTest {
             override suspend fun isRead(database: Database, url: String) =
                 ChapterRepositoryImpl(database).getChapterByMangaId(OWNER).single { it.url == url }.read
         },
-        NOVEL(excludesGroups = false, StoredType.NOVELS) {
+        NOVEL(excludesGroups = false, StoredType.NOVELS, "src") {
             override suspend fun seed(driver: JdbcSqliteDriver) {
                 driver.execute(
                     null,
@@ -225,6 +255,7 @@ class ChapterSyncConformanceTest {
                 vararg chapters: Listed,
                 markDuplicates: Boolean,
                 copyMarks: ChapterCopyMarkRepository,
+                hiddenCarry: HiddenChapterCarry,
             ): Synced {
                 val result = syncChaptersWithNovelSource(
                     chapters.map {
@@ -238,6 +269,7 @@ class ChapterSyncConformanceTest {
                         ChapterNumberOverrideRepositoryImpl(database),
                         copyMarks,
                         NoChapterTombstones,
+                        hiddenCarry,
                     ),
                     novelDownloadManager = mockk(relaxed = true),
                 )
@@ -261,6 +293,7 @@ class ChapterSyncConformanceTest {
             vararg chapters: Listed,
             markDuplicates: Boolean = true,
             copyMarks: ChapterCopyMarkRepository = InMemoryChapterCopyMarks(),
+            hiddenCarry: HiddenChapterCarry = noHiddenCarry(),
         ): Synced
 
         abstract suspend fun markRead(driver: JdbcSqliteDriver, url: String)

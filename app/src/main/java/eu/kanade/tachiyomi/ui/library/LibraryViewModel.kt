@@ -40,7 +40,6 @@ import mihon.core.common.utils.mutate
 import mihon.core.metro.AppCoroutineScope
 import mihon.domain.library.model.search.QueryNode
 import reikai.domain.chapter.DownloadCandidates
-import reikai.domain.chapter.hiddenKey
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.library.TagAliases
@@ -53,6 +52,7 @@ import reikai.domain.manga.RemoveMangaFromLibrary
 import reikai.domain.manga.chapterSettingsOf
 import reikai.domain.manga.downloadedChapterIds
 import reikai.domain.manga.groupFlags
+import reikai.domain.manga.hiddenRows
 import reikai.domain.manga.inReadingOrder
 import reikai.domain.merge.DownloadTargets
 import reikai.domain.merge.MergeGroupRepository
@@ -433,7 +433,7 @@ class LibraryViewModel(
             targets,
             group?.pooledChapters ?: chapters,
             { it.id },
-            isHidden = { it.hiddenKey(ownerOf(it)) in hidden },
+            isHidden = group.hiddenRows(hidden, anchor),
             isQueued = { it in queued },
         )
             .groupBy { it.mangaId }

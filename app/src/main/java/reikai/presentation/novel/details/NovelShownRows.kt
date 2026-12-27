@@ -30,9 +30,8 @@ fun novelShownRows(
     chapters: List<NovelChapter>,
     novel: Novel,
     prefs: NovelPreferences,
-    hiddenKeys: Set<String>,
     showHiddenRequested: Boolean,
-    keyOf: (NovelChapter) -> String,
+    isHidden: (NovelChapter) -> Boolean,
     downloadedChapterIds: Set<Long>,
     marks: GroupMarks,
     downloadedOnly: Boolean,
@@ -40,10 +39,10 @@ fun novelShownRows(
     val listed = { rows: List<NovelChapter> ->
         rows.sortedAndFiltered(novel, prefs, downloadedChapterIds, marks, downloadedOnly)
     }
-    val view = resolveHiddenChapterView(chapters, hiddenKeys, showHiddenRequested, keyOf)
+    val view = resolveHiddenChapterView(chapters, showHiddenRequested, isHidden)
     val resume = ReadingOrder.resumeAt(
         ReadingOrder.of(listed(chapters), novel.effectiveSortDescending(prefs)),
-        isHidden = { keyOf(it) in hiddenKeys },
+        isHidden,
     ) { marks.isRead(it.id, it.read) }
     return NovelShownRows(view.copy(visible = listed(view.visible)), resume, view.visible)
 }

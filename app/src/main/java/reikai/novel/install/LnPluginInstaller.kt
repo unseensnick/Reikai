@@ -6,6 +6,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.awaitSuccess
+import eu.kanade.tachiyomi.util.lang.Hash
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -191,7 +192,7 @@ class LnPluginInstaller(
             failures.update { it - stale - canonical }
             stale
         }
-        rememberSeenSources(listOf(source))
+        rememberSeenSources(mapOf(canonical to source))
         staleUrls.forEach { val _ = loader.delete(it) }
 
         logcat(LogPriority.INFO) { "installed plugin ${info.id} from ${loggableUrl(canonical)}" }
@@ -220,9 +221,11 @@ class LnPluginInstaller(
         if (urls.isEmpty()) return
         val metadata = backfillMetadata(urls)
         val loaded = coroutineScope {
-            urls.map { url -> async { withUrlLocks(listOf(url)) { loadUrl(url, metadata[url]) } } }.awaitAll()
+            urls.map { url ->
+                async { withUrlLocks(listOf(url)) { loadUrl(url, metadata[url]) }?.let { url to it } }
+            }.awaitAll()
         }.filterNotNull()
-        rememberSeenSources(loaded)
+        rememberSeenSources(loaded.toMap())
     }
 
     /**
@@ -348,24 +351,27 @@ class LnPluginInstaller(
     }
 
     /**
-     * Cache each loaded source's display identity (name / icon / lang) by plugin id, so the Browse
+     * Cache the display identity (name / icon / lang) of each source, loaded from its URL, by plugin id, so the Browse
      * migration list can render a source even after its plugin is uninstalled. Merged in (an install
      * refreshes a renamed source) and never pruned by [uninstall], which is what makes the stub row
      * survive removal.
      */
-    private suspend fun rememberSeenSources(sources: List<LnPluginSource>) {
+    private suspend fun rememberSeenSources(sources: Map<String, LnPluginSource>) {
         manager.rememberSeen(
-            sources.associate {
-                it.id to LnSourceIdentity(
-                    name = it.name,
-                    iconUrl = it.iconUrl,
-                    lang = it.lang,
-                    site = it.site,
-                    imageHeaders = it.imageHeaders,
+            sources.entries.associate { (url, source) ->
+                source.id to LnSourceIdentity(
+                    name = source.name,
+                    iconUrl = source.iconUrl,
+                    lang = source.lang,
+                    site = source.site,
+                    imageHeaders = source.imageHeaders,
+                    origin = originOf(url),
                 )
             },
         )
     }
+
+    private fun originOf(url: String) = Hash.sha256(url)
 
     /**
      * Returns a metadata map covering [urls], populating any URL whose stored metadata lacks an
@@ -432,6 +438,19 @@ class LnPluginInstaller(
             remove
         }
         logcat(LogPriority.INFO) { "uninstalled plugin $pluginId (${urlsToRemove.size} url(s))" }
+    }
+
+    /**
+     * Whether [pluginId] is installed, loaded or not. One that failed with no record of its id is this one where it is
+     * at the address [pluginId] was last loaded from ([origin]); with no such record it may be any, so it counts as this
+     * one: the caller would otherwise pay for a chapter's copy at another source.
+     */
+    fun hasInstalled(pluginId: String, origin: String?): Boolean {
+        val metadata = prefs.installedPluginMetadata().get()
+        return prefs.installedPluginUrls().get().any { metadata[it]?.pluginId == pluginId } ||
+            failures.value.any { (url, failure) ->
+                failure.pluginId == null && (origin == null || origin == originOf(url))
+            }
     }
 
     private fun urlsOf(pluginId: String): Set<String> =

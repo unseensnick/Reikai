@@ -42,6 +42,9 @@ internal class CountingEngine(override val name: String, var charges: Boolean = 
     override val chargesPerUse get() = charges
     val requests = mutableListOf<List<String>>()
 
+    /** The names listed with each request. */
+    val terms = mutableListOf<List<Pair<String, String>>>()
+
     /** Held here until completed, as a request on its way. */
     var gate: CompletableDeferred<Unit>? = null
     var answer: (String) -> String = { "$name $it" }
@@ -57,6 +60,7 @@ internal class CountingEngine(override val name: String, var charges: Boolean = 
         // As every network engine does once its request is built
         currentCoroutineContext()[SpendGate]?.check(this)
         requests += request.texts
+        terms += request.terms
         gate?.await()
         (error ?: refuses(request.texts))?.let { return TranslationResult.Error("refused", it) }
         return TranslationResult.Success(request.texts.map(answer))
@@ -100,9 +104,10 @@ internal class DetailsTranslationApp(
     val storage = TranslationStorage(cache, folder, NoPendingCarries)
     private val paid = PaidRequests()
     private val echoes = EchoedAnswers { null }
-    private val glossary = FakeGlossaryRepository()
+    val glossary = FakeGlossaryRepository()
     private val settings = SeriesTranslationSettings(FakeEntryTranslationSettings(), folder, PassThroughTransactions)
-    val planning = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true))
+    val spellings = FakeSpellings(glossary)
+    val planning = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), spellings)
     private val identifier = ChapterLanguage { identifiedAs(it) }
     private val languages = SeriesLanguage(
         preferences,
@@ -114,7 +119,7 @@ internal class DetailsTranslationApp(
         mockk(),
         identifier,
     )
-    private val chapterTranslator = ChapterTranslator(scope, storage, glossary, echoes, paid)
+    private val chapterTranslator = ChapterTranslator(scope, storage, spellings, echoes, paid)
     val chapterNames =
         ChapterNameTranslation(preferences, planning, settings, chapterTranslator, storage, identifier)
     val names = ChapterListNames(scope, chapterNames, storage, echoes, paid, languages, planning)
@@ -128,9 +133,9 @@ internal class DetailsTranslationApp(
     fun restarted(with: CountingEngine = engine) = DetailsTranslationApp(scope, root, with, cache, preferences)
 
     companion object {
-        fun seriesOf(type: StoredType) = when (type) {
-            StoredType.MANGA -> TranslatedSeries.manga(1, 7, "/s")
-            StoredType.NOVELS -> TranslatedSeries.novel(1, "src", "/s")
+        fun seriesOf(type: StoredType, id: Long = 1) = when (type) {
+            StoredType.MANGA -> TranslatedSeries.manga(id, 7, if (id == 1L) "/s" else "/s$id")
+            StoredType.NOVELS -> TranslatedSeries.novel(id, "src", if (id == 1L) "/s" else "/s$id")
         }
     }
 }

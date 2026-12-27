@@ -92,7 +92,6 @@ import reikai.data.coil.keptSeedColor
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.LocalVolumeRepository
-import reikai.domain.chapter.hiddenKey
 import reikai.domain.download.MangaChapterDownloadActions
 import reikai.domain.download.rowDownloadChapters
 import reikai.domain.entry.EntryId // RK
@@ -104,6 +103,7 @@ import reikai.domain.manga.MangaPreferences
 import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.manga.chapterSettingsOf
 import reikai.domain.manga.downloadedChapterIds
+import reikai.domain.manga.hiddenRows
 import reikai.domain.manga.inReadingOrder
 import reikai.domain.manga.isOnDevice
 import reikai.domain.merge.CopyToOpen
@@ -113,7 +113,6 @@ import reikai.domain.merge.GroupViewerFlags
 import reikai.domain.merge.MergeScope
 import reikai.domain.merge.expandToUnits
 import reikai.domain.merge.gapPresent
-import reikai.domain.merge.hiddenAsShown
 import reikai.domain.merge.withOpenedChapter
 import reikai.domain.reader.ChapterIncognito // RK
 import reikai.domain.reader.ChapterProgress
@@ -556,18 +555,9 @@ class ReaderViewModel(
         isForwardEligible: (Chapter) -> Boolean,
     ): List<Chapter> {
         val hidden = mangaPreferences.hiddenChapters().get()
-        val isHidden: (Chapter) -> Boolean = if (hidden.isEmpty()) {
-            { false }
-        } else {
-            mergeScope.hiddenAsShown(
-                mergedGroup?.pooledChapters.orEmpty(),
-                mergedGroup?.stitch.orEmpty(),
-                { it.id },
-            ) { it.hiddenKey(mangaForChapterId(it.mangaId)) in hidden }
-        }
         return chapters.navigableChapters(
             current,
-            isHidden = isHidden,
+            isHidden = mergedGroup.hiddenRows(hidden, manga, mergeScope),
             isForwardEligible = isForwardEligible,
             downloadedOnlyIds = { if (basePreferences.downloadedOnly.get()) onDiskIds(chapters) else null },
             skipDuplicates = readerPreferences.skipDupe.get(),

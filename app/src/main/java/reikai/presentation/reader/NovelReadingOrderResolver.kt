@@ -57,7 +57,7 @@ class NovelReadingOrderResolver(
                 reading = reading,
                 opened = opened,
                 readingOrder = getNextNovelChapter.readingOrder(novelId),
-                isHidden = getNextNovelChapter.hiddenAmong(all),
+                isHidden = getNextNovelChapter.hiddenAmong(MergeScope.of(sourceScoped), all, reading.stitch),
                 markOf = { chapter -> marks[chapter.novelId]?.get(chapter.url) },
                 owners = novelRepo.ownersOf(all),
                 onDiskAmong = { chapters, owners -> novelDownloadCache.downloadedChapterIds(chapters, owners) },

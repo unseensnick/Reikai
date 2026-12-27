@@ -22,6 +22,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.signedKey
 import reikai.domain.novel.NovelRepository
@@ -131,7 +132,12 @@ class NovelRefreshTest {
         chapters,
         novels,
         preferences,
-        NovelChapterSyncRules(NoChapterNumberOverrides, InMemoryChapterCopyMarks(), NoChapterTombstones),
+        NovelChapterSyncRules(
+            NoChapterNumberOverrides,
+            InMemoryChapterCopyMarks(),
+            NoChapterTombstones,
+            noHiddenCarry(),
+        ),
         coverCache,
         novelDownloadManager = downloadManager,
         manualFetch = manualFetch,
@@ -429,7 +435,12 @@ class NovelRefreshTest {
         chapters,
         novels,
         libraryPreferences,
-        NovelChapterSyncRules(NoChapterNumberOverrides, InMemoryChapterCopyMarks(), NoChapterTombstones),
+        NovelChapterSyncRules(
+            NoChapterNumberOverrides,
+            InMemoryChapterCopyMarks(),
+            NoChapterTombstones,
+            noHiddenCarry(),
+        ),
         page = page,
         novelDownloadManager = mockk(relaxed = true),
     )
@@ -470,7 +481,12 @@ class NovelRefreshTest {
             novels,
             chapters,
             libraryPreferences,
-            NovelChapterSyncRules(NoChapterNumberOverrides, InMemoryChapterCopyMarks(), NoChapterTombstones),
+            NovelChapterSyncRules(
+                NoChapterNumberOverrides,
+                InMemoryChapterCopyMarks(),
+                NoChapterTombstones,
+                noHiddenCarry(),
+            ),
             novelDownloadManager = mockk(relaxed = true),
         )!!
 

@@ -12,6 +12,7 @@ import reikai.data.novel.NovelChapterSyncRules
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.db.PassThroughTransactions
@@ -28,9 +29,7 @@ import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.readinglog.NovelChapterPace
 import reikai.domain.readinglog.ReadingPaceRepository
-import reikai.domain.translate.CarryTranslation
-import reikai.domain.translate.FakeEntryTranslationSettings
-import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.carryTranslation
 import reikai.novel.download.NovelDownloadManager
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -70,15 +69,21 @@ class MigrateNovelUseCaseTest {
             novelMerge = mockk(relaxed = true),
             sourceTracker = mockk(relaxed = true),
             copyMarks = InMemoryChapterCopyMarks(),
+            hiddenCarry = noHiddenCarry(),
         ),
         novelHistoryRepository = mockk(relaxed = true) { coEvery { upsertAllNovelHistory(any()) } returns true },
-        syncRules = NovelChapterSyncRules(NoChapterNumberOverrides, InMemoryChapterCopyMarks(), NoChapterTombstones),
+        syncRules = NovelChapterSyncRules(
+            NoChapterNumberOverrides,
+            InMemoryChapterCopyMarks(),
+            NoChapterTombstones,
+            noHiddenCarry(),
+        ),
         readingLog = NoReadingLog,
         readingPace = readingPace,
         hideSeries = HideSeries(FakeLibraryHiddenRepository(), mockk(relaxed = true), mockk(relaxed = true)),
         carryCustomInfo = mockk(relaxed = true),
         carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
-        carryTranslation = CarryTranslation(FakeGlossaryRepository(), FakeEntryTranslationSettings()),
+        carryTranslation = carryTranslation(),
     )
 
     @Test

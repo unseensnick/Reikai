@@ -10,15 +10,18 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.GlossaryRepository
+import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.PromptStyle
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.appliesTo
+import reikai.domain.translate.readInto
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.NoEngine
@@ -42,6 +45,7 @@ class TranslationPlanning(
     private val engines: EngineSelection,
     private val glossary: GlossaryRepository,
     private val models: PageModels,
+    private val spellings: SeriesSpellings,
 ) {
 
     /**
@@ -256,7 +260,7 @@ class TranslationPlanning(
         return PageReaderSetup.Engine(SelectedEngine(engine, engine.cacheKey), leads, checks)
     }
 
-    /** The language texts are translated into: the setting, else the device's. */
+    /** The language texts are translated into: the setting, else the app's. */
     fun target(): String = preferences.targetOrDevice()
 
     /**
@@ -281,8 +285,13 @@ class TranslationPlanning(
         // A rewrite's text is already in the reading language, so a name it meets is no source spelling to learn
         val learnOn = own?.learnNames != false && !rewrite
         val legacyEpoch = legacy?.let { SeriesTranslationSettings.legacyEpochOf(it, chapter.chapterUrl) }
-        val terms = glossary.terms(chapter.series.storedType, chapter.series.rawId)
-            .filter { it.appliesTo(if (rewrite) GlossaryUses.KEEP else GlossaryUses.SWAP) }
+        val terms = if (rewrite) {
+            glossary.terms(chapter.series.storedType, chapter.series.rawId)
+                .readInto(to)
+                .filter { it.appliesTo(GlossaryUses.KEEP) }
+        } else {
+            namesOf(chapter.series, to)
+        }
         val spec = ChapterJobSpec(
             chapter = chapter,
             units = units,
@@ -308,6 +317,17 @@ class TranslationPlanning(
         ).askedOf(selected, global, prompt, rewrite, learnOn)
         return spec.copy(backup = backupOf(spec, global, prompt, rewrite, learnOn))
     }
+
+    /**
+     * The names a translation of [series]' texts into [to] is told, those only its merged series knows included. The group changes
+     * learned ones alone, which are in no key, so a merge or a new order asks nothing again.
+     */
+    private suspend fun namesOf(series: EntryId, to: String): List<GlossaryTerm> =
+        spellings.listed(series, to).filter { it.appliesTo(GlossaryUses.SWAP) }
+
+    /** Those of [namesOf] no user spelled, for the texts of [series] whose answers any other series shares. */
+    suspend fun learnedNamesOf(series: EntryId, to: String): List<GlossaryTerm> =
+        spellings.learned(series, to).filter { it.appliesTo(GlossaryUses.SWAP) }
 
     /**
      * [spec] for the backup engine, or null where there is none to fall back on: none picked, it is the engine

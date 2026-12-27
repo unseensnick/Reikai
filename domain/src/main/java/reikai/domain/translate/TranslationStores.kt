@@ -19,6 +19,12 @@ interface TranslationCacheRepository {
     /** Of [keys], the rows an engine was paid for at [since] or later; none in a cache that keeps no such time. */
     suspend fun paidSince(keys: Collection<String>, since: Long): Map<String, String> = emptyMap()
 
+    /** When any row was last paid for, 0 where none was. */
+    suspend fun newestPaid(): Long = 0
+
+    /** When any chapter was last given Translate again, 0 where none is marked. */
+    suspend fun newestRenewal(): Long = 0
+
     /** Removes [keys] and every row last stored for one of [chapters]. */
     suspend fun forget(keys: Collection<String>, chapters: Collection<CachedChapter>)
 
@@ -86,6 +92,11 @@ data class GlossaryTerm(
     val locked: Boolean = false,
     /** Which uses the name applies to, as bits; null applies it to all. */
     val uses: Int? = null,
+    /**
+     * The language a learned name was learned translating into; blank for the user's own, which apply to every one, and
+     * for one learned before this was kept, which still does.
+     */
+    val language: String = "",
 ) {
     val isUsers get() = !learned || locked
 
@@ -100,14 +111,14 @@ data class GlossaryTerm(
 
     /**
      * This entry as the glossary holds it, null when it may not: the user's own takes no bound (ruled), only put on one
-     * line, and is refused only when blank, while one learned is held only if [isStorable]. The one rule every write
-     * applies.
+     * line, and is refused only when blank, while one learned is held only if [isStorable], for its own language or,
+     * where it names none, [readIn]. The one rule every write applies.
      */
-    fun asStored(): GlossaryTerm? = if (isUsers) {
-        copy(source = oneLine(source), target = oneLine(target), kind = oneLine(kind))
+    fun asStored(readIn: String = ""): GlossaryTerm? = if (isUsers) {
+        copy(source = oneLine(source), target = oneLine(target), kind = oneLine(kind), language = "")
             .takeIf { it.source.isNotEmpty() && it.target.isNotEmpty() }
     } else {
-        takeIf { it.isStorable }
+        takeIf { it.isStorable }?.copy(language = language.ifEmpty { readIn })
     }
 
     companion object {
@@ -126,29 +137,49 @@ data class GlossaryTerm(
     }
 }
 
+/** The entries that apply to a text read in [language]: the user's own, and what was learned translating into it. */
+fun List<GlossaryTerm>.readInto(language: String): List<GlossaryTerm> =
+    filter { it.language.isEmpty() || it.language == language }
+
+/**
+ * A source of an entry has either one term of the user's or what each language learned for it, never both, so putting
+ * the user's own removes the learned ones and nothing is learned beside it.
+ */
 interface GlossaryRepository {
     /** The entry whose own terms were put, deleted or carried in; a learned name changes no answer, so never sends. */
     val userTermsChanged: Flow<Pair<StoredType, Long>>
 
+    /** Every language's; what is shown or sent for one is [readInto] it. */
     suspend fun terms(type: StoredType, entryId: Long): List<GlossaryTerm>
 
     suspend fun put(type: StoredType, entryId: Long, term: GlossaryTerm)
 
-    /** Adds [names] as learned entries where the glossary has none for their source, never changing one. */
+    /** Adds [names] as learned entries where the glossary has none for their source and language, changing none. */
     suspend fun learn(type: StoredType, entryId: Long, names: List<GlossaryTerm>)
 
     /**
      * One edit of the user's: [deletes] by source, then [puts], in one transaction announced once, so a save that
      * renames, a merge or an import is never seen half done and readers recompute once. False, and nothing written,
-     * when a put may not be held ([GlossaryTerm.asStored]), so a rename never deletes a name it then refuses.
+     * when a put may not be held ([GlossaryTerm.asStored]), so a rename never deletes a name it then refuses. It is of
+     * the list read in [language]: a delete leaves what other languages learned, which the user was not shown, and a
+     * name put back to learned is that language's.
      */
-    suspend fun edit(type: StoredType, entryId: Long, deletes: Collection<String>, puts: List<GlossaryTerm>): Boolean
+    suspend fun edit(
+        type: StoredType,
+        entryId: Long,
+        deletes: Collection<String>,
+        puts: List<GlossaryTerm>,
+        language: String,
+    ): Boolean
 
     /** Each of [entryIds]' glossary, in one query; an entry with none is absent. */
     suspend fun termsOf(type: StoredType, entryIds: Collection<Long>): Map<Long, List<GlossaryTerm>>
 
     /** Adds [terms] by [carryGlossary], in one transaction. */
-    suspend fun carry(type: StoredType, entryId: Long, terms: List<GlossaryTerm>)
+    suspend fun carry(type: StoredType, entryId: Long, terms: List<GlossaryTerm>, language: String)
+
+    /** Gives every learned name that names no language [language], so a second run changes nothing. */
+    suspend fun stampLearned(language: String)
 }
 
 /** A series' own translation settings, by type and the series' row id. */
@@ -261,15 +292,18 @@ data class EntryTranslationSettings(
 )
 
 /**
- * The one way glossary entries move between entries (restore, migration, a local Combine): an entry [into] lacks
- * by source term is added, one it has is kept, except a learned one the user never touched, which a user's own
- * entry replaces; a learned one it may not hold ([GlossaryTerm.asStored]) is dropped, the user's own never. Returns
- * what to write.
+ * The one way glossary entries move between entries (restore, migration, a local Combine): the user's own is added
+ * where [into] has none of theirs for its source, over anything learned there; a learned one, of [language] where it
+ * names none, only where [into] has neither an entry for every language nor one for its own. What may not be held
+ * ([GlossaryTerm.asStored]) is dropped. Returns what to write.
  */
-fun carryGlossary(from: List<GlossaryTerm>, into: List<GlossaryTerm>): List<GlossaryTerm> {
-    val held = into.associateBy { it.source }
-    return from.mapNotNull { it.asStored() }.filter { term ->
-        val there = held[term.source]
-        there == null || (!there.isUsers && term.isUsers)
-    }.distinctBy { it.source }
+fun carryGlossary(from: List<GlossaryTerm>, into: List<GlossaryTerm>, language: String): List<GlossaryTerm> {
+    val (users, learned) = from.mapNotNull { it.asStored(language) }.partition { it.isUsers }
+    val (usersThere, learnedThere) = into.partition { it.isUsers }
+    val held = usersThere.mapTo(HashSet()) { it.source }
+    val own = users.filter { it.source !in held }.distinctBy { it.source }
+    val everywhere = held + own.map { it.source } + learnedThere.filter { it.language.isEmpty() }.map { it.source }
+    val perLanguage = learnedThere.mapTo(HashSet()) { it.source to it.language }
+    return own + learned.filter { it.source !in everywhere && (it.source to it.language) !in perLanguage }
+        .distinctBy { it.source to it.language }
 }

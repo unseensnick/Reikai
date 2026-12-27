@@ -26,6 +26,7 @@ import reikai.data.novel.NovelChapterSyncRules
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterTombstones
 import reikai.domain.chapter.NoLocalVolumes
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.local.InMemoryLocalFileJournal
@@ -102,7 +103,7 @@ class LocalImportTest(private val type: StoredType) {
         },
         novelChapterRepository = mockk(),
         libraryPreferences = mockk(),
-        syncRules = NovelChapterSyncRules(mockk(), InMemoryChapterCopyMarks(), NoChapterTombstones),
+        syncRules = NovelChapterSyncRules(mockk(), InMemoryChapterCopyMarks(), NoChapterTombstones, noHiddenCarry()),
         journal = journal,
         novelAdder = mockk<NovelLibraryAdder> { coEvery { addToBatch(any(), any(), any()) } returns AddOutcome.Failed },
         mangaAdder = mockk<MangaLibraryAdder> { coEvery { addToBatch(any(), any()) } returns AddOutcome.Failed },

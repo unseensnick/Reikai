@@ -48,6 +48,7 @@ import reikai.domain.chapter.LocalVolume
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.LooseFiles
 import reikai.domain.chapter.NoChapterNumberOverrides
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.download.DownloadIndexRules
@@ -63,9 +64,7 @@ import reikai.domain.local.localGroupUnit
 import reikai.domain.manga.RemoveMangaFromLibrary
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.readinglog.NoReadingLog
-import reikai.domain.translate.CarryTranslation
-import reikai.domain.translate.FakeEntryTranslationSettings
-import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.carryTranslation
 import reikai.domain.translate.noTranslationBackup
 import reikai.presentation.browse.AddOutcome
 import reikai.presentation.browse.MangaLibraryAdder
@@ -308,6 +307,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
                 chapterNumberOverrides = numberOverrides,
                 chapterCopyMarks = copyMarks,
                 localTombstones = tombstones,
+                hiddenCarry = noHiddenCarry(),
             ),
             coverCache = mockk(relaxed = true),
             libraryPreferences = libraryPreferences,
@@ -333,7 +333,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
         val organizer = LocalOrganizer(context, journal, chapterMoves, locks, retryScope)
         val combine = CombineLocalVolumes(
             carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
-            carryTranslation = CarryTranslation(FakeGlossaryRepository(), FakeEntryTranslationSettings()),
+            carryTranslation = carryTranslation(),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
             mangaRepository = mangaRepository,
@@ -347,7 +347,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
             storageManager = storage,
             novelSources = mockk(),
             libraryPreferences = libraryPreferences,
-            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones),
+            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones, noHiddenCarry()),
             tombstones = tombstoneRepository,
             coverCache = mockk(relaxed = true),
             novelDownloadManager = { mockk() },
@@ -370,7 +370,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
             novelRepository = mockk(),
             novelChapterRepository = mockk(),
             libraryPreferences = libraryPreferences,
-            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones),
+            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones, noHiddenCarry()),
             journal = journal,
             novelAdder = mockk(),
             mangaAdder = mangaAdder,

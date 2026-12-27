@@ -21,7 +21,7 @@ import reikai.translate.TranslatedChapter
 import reikai.translate.TranslatedSeries
 import reikai.translate.TranslationFiles
 
-/** Each entry's glossary in memory, through the carry kernel production restores with. */
+/** Each entry's glossary in memory, by the database's rules: one term of the user's a source, or one a language. */
 class FakeGlossaryRepository : GlossaryRepository {
     val stored = mutableMapOf<Pair<StoredType, Long>, List<GlossaryTerm>>()
 
@@ -30,12 +30,11 @@ class FakeGlossaryRepository : GlossaryRepository {
     override suspend fun terms(type: StoredType, entryId: Long) = stored[type to entryId].orEmpty()
 
     override suspend fun put(type: StoredType, entryId: Long, term: GlossaryTerm) {
-        stored[type to entryId] = terms(type, entryId).filter { it.source != term.source } + term
-        userTermsChanged.tryEmit(type to entryId)
+        val _ = write(type, entryId, emptyList(), listOf(term), term.language)
     }
 
     override suspend fun learn(type: StoredType, entryId: Long, names: List<GlossaryTerm>) =
-        names.filter { name -> terms(type, entryId).none { it.source == name.source } }
+        names.filter { name -> terms(type, entryId).none { it.meets(name) } }
             .forEach { name -> stored[type to entryId] = terms(type, entryId) + name.copy(learned = true) }
 
     /** How many times a change was announced, for a test that one edit announces once. */
@@ -46,21 +45,37 @@ class FakeGlossaryRepository : GlossaryRepository {
         entryId: Long,
         deletes: Collection<String>,
         puts: List<GlossaryTerm>,
+        language: String,
+    ): Boolean = write(type, entryId, deletes, puts, language).also { if (it) announced++ }
+
+    private suspend fun write(
+        type: StoredType,
+        entryId: Long,
+        deletes: Collection<String>,
+        puts: List<GlossaryTerm>,
+        language: String,
     ): Boolean {
-        val held = puts.map { it.asStored() ?: return false }
+        val held = puts.map { it.asStored(language) ?: return false }
         if (deletes.isEmpty() && held.isEmpty()) return true
-        val kept = terms(type, entryId).filter { it.source !in deletes }
-        stored[type to entryId] = kept.filter { old -> held.none { it.source == old.source } } + held
-        announced++
+        val kept = terms(type, entryId).filterNot { it.source in deletes && it.language in setOf("", language) }
+        stored[type to entryId] = kept.filter { old -> held.none { it.meets(old) } } + held
         userTermsChanged.tryEmit(type to entryId)
         return true
     }
 
+    // One blank in language applies to every one, so it stands beside no other of its source
+    private fun GlossaryTerm.meets(other: GlossaryTerm) = source == other.source &&
+        (language.isEmpty() || other.language.isEmpty() || language == other.language)
+
     override suspend fun termsOf(type: StoredType, entryIds: Collection<Long>) =
         entryIds.associateWith { terms(type, it) }.filterValues { it.isNotEmpty() }
 
-    override suspend fun carry(type: StoredType, entryId: Long, terms: List<GlossaryTerm>) =
-        carryGlossary(terms, terms(type, entryId)).forEach { put(type, entryId, it) }
+    override suspend fun carry(type: StoredType, entryId: Long, terms: List<GlossaryTerm>, language: String) =
+        carryGlossary(terms, terms(type, entryId), language).forEach { put(type, entryId, it) }
+
+    override suspend fun stampLearned(language: String) = stored.replaceAll { _, terms ->
+        terms.map { if (it.isUsers || it.language.isNotEmpty()) it else it.copy(language = language) }
+    }
 }
 
 class FakeEntryTranslationSettings : EntryTranslationSettingsRepository {
@@ -200,6 +215,10 @@ class MemoryTranslationCache : TranslationCacheRepository {
     override suspend fun paidSince(keys: Collection<String>, since: Long) =
         rows.filterKeys { it in keys && (paid[it] ?: 0) >= since }
 
+    override suspend fun newestPaid() = paid.values.maxOrNull() ?: 0
+
+    override suspend fun newestRenewal() = renewed.values.maxOrNull() ?: 0
+
     override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) = chapters.forEach {
         renewed[it] = at
         renewedIds[it] = mutableSetOf()
@@ -274,6 +293,12 @@ class MemoryTranslationCache : TranslationCacheRepository {
     }
 }
 
+/** A carry over [glossary] and [settings], read in the device's language. */
+fun carryTranslation(
+    glossary: GlossaryRepository = FakeGlossaryRepository(),
+    settings: EntryTranslationSettingsRepository = FakeEntryTranslationSettings(),
+) = CarryTranslation(glossary, settings, TranslationPreferences(EmittingPreferenceStore()))
+
 /** A backup step writing and restoring nothing a test does not seed. */
 fun noTranslationBackup() = translationBackup(FakeGlossaryRepository(), FakeEntryTranslationSettings())
 
@@ -282,11 +307,12 @@ fun translationBackup(
     glossary: GlossaryRepository,
     settings: EntryTranslationSettingsRepository,
     files: TranslationFiles = FakeEpochFiles(),
+    preferences: TranslationPreferences = TranslationPreferences(EmittingPreferenceStore()),
 ) = TranslationBackup(
     glossary,
     settings,
     SeriesTranslationSettings(settings, files, PassThroughTransactions),
-    TranslationPreferences(EmittingPreferenceStore()),
+    preferences,
 )
 
 /**

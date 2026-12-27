@@ -32,6 +32,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.db.PassThroughTransactions
+import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
 import reikai.domain.local.PendingCarries
@@ -45,6 +46,7 @@ import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
+import reikai.domain.translate.RisingClock
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.content.NovelChapterContent
 import reikai.presentation.recents.EmittingPreferenceStore
@@ -96,6 +98,7 @@ class ChapterListNamesTest {
         override val tags = TagHandling.AS_WRITTEN
         override val takesPrompt = true
         val requests = mutableListOf<List<String>>()
+        val terms = mutableListOf<List<Pair<String, String>>>()
         var gate: CompletableDeferred<Unit>? = null
         var blanks = emptySet<String>()
         var onRequest: () -> Unit = {}
@@ -117,6 +120,7 @@ class ChapterListNamesTest {
             // As every network engine does once its request is built
             currentCoroutineContext()[SpendGate]?.check(this)
             requests += request.texts
+            terms += request.terms
             onRequest()
             gate?.await()
             val answers = if (request.byName) {
@@ -148,6 +152,9 @@ class ChapterListNamesTest {
         override fun backup() = spare
     }
     private val rows = MemoryTranslationCache()
+
+    // The phone's clock, still unless a test moves it, so nothing here may hang on time passing
+    private var wall = 1L
     private val glossary = FakeGlossaryRepository()
     private val settings = FakeEntryTranslationSettings()
     private val paid = PaidRequests()
@@ -156,7 +163,8 @@ class ChapterListNamesTest {
         translateNovels().set(true)
         targetLanguage().set("en")
     }
-    private val planning = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true))
+    private val spellings = FakeSpellings(glossary)
+    private val planning = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), spellings)
     private var identifiedAs: String? = null
     private var sourceLanguage = "ko"
 
@@ -186,10 +194,10 @@ class ChapterListNamesTest {
             },
         )
         val files = Refusable(folder)
-        val storage = TranslationStorage(rows, files, pending)
+        val storage = TranslationStorage(rows, files, pending, clock = RisingClock { wall })
         private val echoes = EchoedAnswers { null }
         private val seriesSettings = SeriesTranslationSettings(settings, files, PassThroughTransactions)
-        private val translator = ChapterTranslator(scope, storage, glossary, echoes, paid)
+        private val translator = ChapterTranslator(scope, storage, spellings, echoes, paid)
         val names = ChapterNameTranslation(preferences, planning, seriesSettings, translator, storage) { identifiedAs }
         private val novels = mockk<NovelRepository> { coEvery { getById(1L) } returns NOVEL }
         private val languages = SeriesLanguage(
@@ -275,6 +283,7 @@ class ChapterListNamesTest {
         CACHE_GONE(1),
         FILES_GONE(1),
         LEARNED_NAME(1),
+        ANOTHER_MEMBERS_NAME(1),
         ENGINE(1),
         ENGINE_AND_CACHE_GONE(1),
         MODEL(1),
@@ -292,6 +301,10 @@ class ChapterListNamesTest {
             Since.CACHE_GONE -> rows.clear()
             Since.FILES_GONE -> root.listFiles().orEmpty().forEach { it.deleteRecursively() }
             Since.LEARNED_NAME -> glossary.learn(type, 1L, listOf(GlossaryTerm("서윤", "Seoyun", learned = true)))
+            Since.ANOTHER_MEMBERS_NAME -> {
+                val name = GlossaryTerm("서윤", "Seoyun", learned = true)
+                spellings.members = listOf(EntryId.of(type, 2) to listOf(name), EntryId.of(type, 1) to emptyList())
+            }
             Since.GLOSSARY_TERM -> glossary.put(type, 1L, GlossaryTerm("서윤", "Seo-yun"))
             Since.ENGINE -> engine = second
             Since.ENGINE_AND_CACHE_GONE -> {
@@ -328,6 +341,11 @@ class ChapterListNamesTest {
         if (listFirst) after.withChapter(type) else after.fromList(chapterOf(type))
 
         (bought to timesSent) shouldBe (1 to since.times)
+        if (since == Since.ANOTHER_MEMBERS_NAME) {
+            val next = chapterOf(type).copy(chapterId = 11, chapterName = "제2장 서윤", chapterUrl = "/c/2")
+            if (listFirst) after.name(next) else after.fromList(next)
+            first.terms.last() shouldBe listOf("서윤" to "Seoyun")
+        }
     }
 
     // The chapter's text is identified, and the list by its names, so both are read as one language
@@ -613,17 +631,11 @@ class ChapterListNamesTest {
     fun `Translate again asks for the name anew, over the one the list bought`(type: StoredType) = runTest {
         val app = App(this)
         app.fromList(chapterOf(type))
-        nextMilli()
         app.storage.renew(listOf(chapterOf(type)), "en") {}
 
         App(this).withChapter(type)
 
         timesSent shouldBe 2
-    }
-
-    private fun nextMilli() {
-        val at = System.currentTimeMillis()
-        while (System.currentTimeMillis() == at) Thread.onSpinWait()
     }
 
     @ParameterizedTest(name = "{0}, cache gone {1}")
@@ -634,7 +646,6 @@ class ChapterListNamesTest {
     ) = runTest {
         val app = App(this)
         app.fromList(chapterOf(type))
-        nextMilli()
         app.storage.renew(listOf(chapterOf(type)), "en") {}
         first.version = "2"
         app.withChapter(type)
@@ -644,12 +655,33 @@ class ChapterListNamesTest {
         App(this).kept(chapterOf(type)) shouldBe mapOf(10L to "First2 $NAME")
     }
 
+    // Its old name was bought by a clock running ahead, which the names file alone may still tell
+    @ParameterizedTest(name = "{0}, cache gone {1}")
+    @CsvSource("MANGA, false", "MANGA, true", "NOVELS, false", "NOVELS, true")
+    fun `a clock set back neither shows the old name after Translate again nor buys the new one twice`(
+        type: StoredType,
+        cacheGone: Boolean,
+    ) = runTest {
+        wall = 9
+        val _ = App(this).fromList(chapterOf(type))
+        if (cacheGone) rows.clear()
+        wall = 5
+        App(this).storage.renew(listOf(chapterOf(type)), "en") {}
+        val shown = App(this).kept(chapterOf(type))
+        first.version = "2"
+        wall = 2
+        App(this).withChapter(type)
+        App(this).withChapter(type)
+
+        (shown to App(this).kept(chapterOf(type))) shouldBe (emptyMap<Long, String>() to mapOf(10L to "First2 $NAME"))
+        timesSent shouldBe 2
+    }
+
     @ParameterizedTest(name = "{0}")
     @EnumSource(StoredType::class)
     fun `opening the list after Translate again leaves the name to be asked anew`(type: StoredType) = runTest {
         val app = App(this)
         app.withChapter(type)
-        nextMilli()
         app.storage.renew(listOf(chapterOf(type)), "en") {}
         app.kept(chapterOf(type))
 
@@ -809,7 +841,6 @@ class ChapterListNamesTest {
             preferences.translateChapterNames().set(apart)
             val app = App(this)
             val _ = app.read()
-            nextMilli()
             app.storage.renew(listOf(chapterOf(StoredType.NOVELS)), "en") {}
             first.version = "2"
             app.fromList(chapterOf(StoredType.NOVELS))
@@ -939,9 +970,8 @@ class ChapterListNamesTest {
         val spec = app.names.specs(listOf(chapter), "es", "en")!!.single()
         app.folder.write(chapter, "en", mapOf(ChapterTranslator.unitKey(spec, "Madrid") to "Old")) shouldBe true
         val asked = ChapterNameTranslation.askedOf("Madrid", emptyList())
-        val asItWas = NameAnswer(asked, "Madrid", "x", System.currentTimeMillis(), apart = false)
+        val asItWas = NameAnswer(asked, "Madrid", "x", at = 9, apart = false)
         app.folder.writeNames(mapOf(chapter to listOf(asItWas)), "en") shouldBe true
-        nextMilli()
         // Killed before the folder took the one it paid for
         App(this).run {
             files.refuses = true
@@ -1179,8 +1209,7 @@ class ChapterListNamesTest {
         val app = App(this)
         val _ = app.name(chapter)
         app.storage.renew(listOf(chapter), "en") {}
-        val bought = System.currentTimeMillis() + 1
-        while (System.currentTimeMillis() <= bought) Thread.sleep(1)
+        val bought = rows.newestRenewal() + 1
         val written = if (list) app.fromList(chapter).look.names[2L] else app.name(chapter)
 
         App(this).kept(chapter) shouldBe mapOf(2L to "Episode 2")
@@ -1242,7 +1271,6 @@ class ChapterListNamesTest {
         val a = translatedChapter(NOVEL, novelRow(21))
         val app = App(this)
         app.fromList(a)
-        nextMilli()
         app.storage.renew(listOf(translatedChapter(NOVEL, novelRow(22))), "en") {}
         first.asItWas = setOf(NAME)
         val _ = app.readRow(novelRow(22), TEXT)
@@ -1476,7 +1504,6 @@ class ChapterListNamesTest {
         val spec = app.names.specs(listOf(MANGA), "ko", "en")!!.single()
         app.folder.write(MANGA, "en", mapOf(ChapterTranslator.unitKey(spec, NAME) to "Old")) shouldBe true
         app.storage.renew(listOf(twin), "en") {}
-        nextMilli()
         App(this).fromList(MANGA, twin)
 
         // Asked anew, and once, so no later tap finds it missing
@@ -1557,12 +1584,10 @@ class ChapterListNamesTest {
         app.fromList(chapter)
         preferences.translateChapterNames().set(false)
         val _ = app.readRow(row, TEXT)
-        nextMilli()
         app.storage.renew(listOf(chapter), "en") {}
         first.asItWas = setOf("Madrid")
         val _ = app.readRow(row, TEXT)
         first.requests.clear()
-        nextMilli()
         return chapter
     }
 
@@ -1577,7 +1602,6 @@ class ChapterListNamesTest {
             preferences.translateChapterNames().set(apart)
             app.fromList(chapter)
             val _ = app.readRow(row, TEXT)
-            nextMilli()
             app.storage.renew(listOf(chapter), "en") {}
             first.asItWas = setOf(NAME)
             first.blanks = setOf(NAME)
@@ -1624,10 +1648,8 @@ class ChapterListNamesTest {
         val app = App(this)
         val other = MANGA.copy(chapterId = 11, chapterUrl = "/c/11")
         app.fromList(MANGA, other)
-        nextMilli()
         app.storage.renew(listOf(MANGA, other), "en") {}
         first.requests.clear()
-        nextMilli()
         app.fromList(MANGA, other)
         timesSent shouldBe 1
         app.storage.forget(listOf(other)) {} shouldBe true
@@ -1642,7 +1664,6 @@ class ChapterListNamesTest {
         val a = novelRow(21, "Madrid")
         val b = novelRow(22, "Madrid")
         val _ = app.readRow(a, TEXT)
-        nextMilli()
         app.storage.renew(listOf(translatedChapter(NOVEL, b)), "en") {}
         first.asItWas = setOf("Madrid")
         val _ = app.readRow(b, TEXT)

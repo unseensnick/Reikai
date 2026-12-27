@@ -55,6 +55,7 @@ import reikai.translate.ChapterNameTranslation
 import reikai.translate.ChapterTranslationResult
 import reikai.translate.ChapterTranslator
 import reikai.translate.EchoedAnswers
+import reikai.translate.FakeSpellings
 import reikai.translate.KeptPage
 import reikai.translate.ModelsState
 import reikai.translate.PageWrite
@@ -410,7 +411,8 @@ class MangaReaderPagesTest {
         queued: StateFlow<Map<ChapterKey, TapAsk>> = queuedAsks,
         appScope: CoroutineScope = this,
     ): MangaReaderPages {
-        val translatorOfUnits = ChapterTranslator(this, storage, glossary, EchoedAnswers { null }, PaidRequests())
+        val translatorOfUnits =
+            ChapterTranslator(this, storage, FakeSpellings(glossary), EchoedAnswers { null }, PaidRequests())
         val names = ChapterNameTranslation(
             preferences,
             TranslationPlanning(
@@ -420,6 +422,7 @@ class MangaReaderPagesTest {
                 },
                 glossary,
                 mockk(relaxed = true),
+                FakeSpellings(),
             ),
             SeriesTranslationSettings(FakeEntryTranslationSettings(), FakeEpochFiles(), PassThroughTransactions),
             translatorOfUnits,

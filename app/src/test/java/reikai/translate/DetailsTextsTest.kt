@@ -20,7 +20,9 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.domain.translate.GlossaryTerm
 import reikai.translate.ChapterListNames.End
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationResult.ErrorCode
@@ -102,6 +104,71 @@ class DetailsTextsTest {
         look.translations[TITLE] shouldBe "Example AI $TITLE"
         look.engines shouldBe setOf("Example AI")
         look.missing shouldBe emptyList()
+    }
+
+    // Both types, a request listing only what stands in its texts
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a page's requests list the names its merged series knows, which ask for nothing kept again`(
+        type: StoredType,
+    ) = runTest {
+        val page = PAGE.copy(series = DetailsTranslationApp.seriesOf(type))
+        val app = app()
+        val another = EntryId.of(type, 2) to listOf(
+            GlossaryTerm("서윤", "Seoyún", learned = true, language = "es"),
+            GlossaryTerm("서윤", "Seoyun", learned = true, language = "en"),
+        )
+        app.spellings.members = listOf(another, page.series.series to emptyList())
+        val _ = app.ask(page)
+
+        app.engine.terms shouldBe listOf(listOf("서윤" to "Seoyun"), emptyList())
+        app.spellings.members = emptyList()
+        app.texts.look(page).missing shouldBe emptyList()
+    }
+
+    // As an engine told a name writes it
+    private fun CountingEngine.writesListedNames() {
+        answer = { text -> terms.last().fold("Plain $text") { said, (name, spelling) -> said.replace(name, spelling) } }
+    }
+
+    // One answer serves every series with that text, so the user's word for it in one would show in another
+    @ParameterizedTest(name = "{0}, spelled in series {1}")
+    @CsvSource("MANGA, 1", "MANGA, 2", "NOVELS, 1", "NOVELS, 2")
+    fun `no name of the user's is told, so another series with the tag shows its own answer`(
+        type: StoredType,
+        member: Long,
+    ) = runTest {
+        val app = app().apply { engine.writesListedNames() }
+        val users = listOf(GlossaryTerm("판타지", "MyWord"), GlossaryTerm("서윤", "Mine"))
+        val learned = listOf(GlossaryTerm("서윤", "Seoyun", learned = true))
+        if (member == 1L) users.forEach { app.glossary.put(type, 1, it) } else app.glossary.learn(type, 1, learned)
+        app.spellings.members = listOf(EntryId.of(type, 2) to users, EntryId.of(type, 1) to emptyList())
+        val _ = app.ask(PAGE.copy(series = DetailsTranslationApp.seriesOf(type)))
+        val other = PageTexts(DetailsTranslationApp.seriesOf(type, id = 3), null, null, listOf("판타지"))
+        val shown = app.texts.look(other).translations
+        app.cache.clear()
+
+        val (asked, _) = app.ask(other)
+
+        app.engine.terms shouldBe List(3) { emptyList() }
+        (shown to asked.translations) shouldBe (mapOf("판타지" to "Plain 판타지") to mapOf("판타지" to "Plain 판타지"))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a learned name standing in a tag is not told with it, only where its title goes alone`(
+        type: StoredType,
+    ) = runTest {
+        val app = app().apply { engine.writesListedNames() }
+        val names = listOf(GlossaryTerm("서윤", "Seoyun", learned = true), GlossaryTerm("이야기", "Tale", learned = true))
+        app.glossary.learn(type, 1, names)
+        val page = PageTexts(DetailsTranslationApp.seriesOf(type), TITLE, null, listOf("서윤물"))
+
+        val (look, _) = app.ask(page)
+        val _ = app.ask(page.copy(title = "서윤", tags = emptyList()))
+
+        look.translations["서윤물"] shouldBe "Plain 서윤물"
+        app.engine.terms shouldBe listOf(listOf("이야기" to "Tale"), listOf("서윤" to "Seoyun"))
     }
 
     @Test

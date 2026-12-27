@@ -17,6 +17,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -29,6 +30,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import mihon.app.di.ReikaiBindings
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -40,7 +42,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.merge.EntryMergeManager
-import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.TranslationPreferences
 import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
@@ -51,6 +53,7 @@ import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.TranslationResult.ErrorCode.NETWORK_ERROR
+import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import java.io.File
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.minutes
@@ -128,6 +131,10 @@ class TranslationQueueTest {
         var on = true
         var waiting = false
         var heldFor = emptySet<Long>()
+        var heldAs = HoldReason.MODELS
+
+        /** Each entry planned, as it was then. */
+        val planned = mutableListOf<QueueEntry>()
         var skippedAs: TranslationStatus? = null
         var pages: suspend (TranslationCaller) -> ChapterOutcome = { ChapterOutcome.Done }
         var unitWord = ""
@@ -168,9 +175,11 @@ class TranslationQueueTest {
         fun subject(type: StoredType) = object : QueueSubject {
             override val type = type
             override val roles = EngineRole.TEXT_WITH_BACKUP
-            override suspend fun plan(entry: QueueEntry) = when {
+            override suspend fun plan(entry: QueueEntry) = planOf(entry.also { planned += it })
+
+            private suspend fun planOf(entry: QueueEntry) = when {
                 gone -> QueuePlan.Gone
-                waiting || entry.chapterId in heldFor -> QueuePlan.Held(HoldReason.MODELS)
+                waiting || entry.chapterId in heldFor -> QueuePlan.Held(heldAs)
                 skippedAs != null -> QueuePlan.Skipped(skippedAs!!)
                 type == StoredType.MANGA ->
                     QueuePlan.Run(roles, "pages in $target", { keyNow { "pages in $target" } }, { finished }, unready) {
@@ -202,7 +211,7 @@ class TranslationQueueTest {
             override suspend fun allChapters(seriesIds: Collection<Long>) = lookUp(seriesIds).let {
                 listOf(10L, 20L).map { PickedChapter(it, seriesIds.first(), it, "", "") }
             }
-            override suspend fun translatedAs(picked: List<PickedChapter>, fetches: Boolean) =
+            override suspend fun translatedAs(picked: List<PickedChapter>) =
                 picked.map { row -> copies[row.id]?.let { row.copy(id = it, seriesId = 101) } ?: row }
         }
 
@@ -250,7 +259,7 @@ class TranslationQueueTest {
             ChapterTranslator(
                 scope,
                 counted.storage,
-                FakeGlossaryRepository(),
+                FakeSpellings(),
                 EchoedAnswers {
                     null
                 },
@@ -2128,18 +2137,268 @@ class TranslationQueueTest {
         specs.lookedUp.joinToString() shouldBe read
     }
 
-    // Tapped or waiting, an entry is its own run's to settle
-    @ParameterizedTest(name = "held {0}")
-    @ValueSource(booleans = [true, false])
-    fun `a chapter still to translate stays queued though it was translated whole elsewhere`(held: Boolean) = runTest {
-        if (held) specs.heldFor = setOf(10L)
+    // The queue as the graph wires it, told of [translation]'s events for as long as the app runs
+    private fun TestScope.wired(preferences: TranslationPreferences, translation: ChapterTranslationService) =
+        ReikaiBindings.providesTranslationQueue(
+            subjects = emptyList(),
+            saved,
+            preferences,
+            translation,
+            engines = mockk(relaxed = true),
+            planning = mockk(relaxed = true),
+            taps = TranslationTaps(),
+            context = mockk(relaxed = true),
+            scope = backgroundScope,
+        )
+
+    @Test
+    fun `a finished chapter the queue fails on is passed over, and the next one is settled`() = runTest {
+        val broken = ChapterKey(StoredType.NOVELS, 5)
+        val chapter = ChapterKey(StoredType.NOVELS, 10)
+        val told = MutableSharedFlow<ChapterKey>()
+        val translation = mockk<ChapterTranslationService> {
+            every { replans } returns MutableSharedFlow()
+            every { whole } returns told
+            every { wholeRun(broken) } throws IllegalStateException("database is locked")
+            every { wholeRun(chapter) } answers { WholeRun(EntryId.Novel(1), Tap.tick()) }
+        }
+        saved.tasks = listOf(QueueEntry(1, 1, 10, 1, state = QueueState.Failed.of(NETWORK_ERROR)))
+        val queue = wired(TranslationPreferences(InMemoryPreferenceStore()), translation)
+        queue.restore()
+        runCurrent()
+
+        told.emit(broken)
+        told.emit(chapter)
+        runCurrent()
+
+        queue.failed.value shouldBe emptyList()
+    }
+
+    @Test
+    fun `a change the queue fails on is passed over, and the next one is taken`() = runTest {
+        val changes = MutableSharedFlow<Replan>()
+        val translation = mockk<ChapterTranslationService> {
+            every { replans } returns changes
+            every { whole } returns MutableSharedFlow()
+        }
+        val stored = TranslationPreferences(InMemoryPreferenceStore())
+        var asked = 0
+        val preferences = mockk<TranslationPreferences> {
+            every { queuePaused() } returns stored.queuePaused()
+            every { queueRanAway() } returns stored.queueRanAway()
+            every { enabled() } answers { if (asked++ == 0) error("not read") else stored.enabled() }
+        }
+        val _ = wired(preferences, translation)
+        runCurrent()
+
+        changes.emit(Replan.All)
+        changes.emit(Replan.All)
+        runCurrent()
+
+        (asked > 1) shouldBe true
+    }
+
+    // Asked for under its own source chip, it is not the copy another reader finished
+    @ParameterizedTest(name = "{0}, failed {1}")
+    @CsvSource("NOVELS, true", "NOVELS, false", "MANGA, true", "MANGA, false")
+    fun `a chapter asked for as its own copy is not settled by another copy's translation`(
+        type: StoredType,
+        failed: Boolean,
+    ) = runTest {
+        specs.copies = mapOf(10L to 30L)
+        val state = if (failed) QueueState.Failed.of(NETWORK_ERROR) else QueueState.Queued
+        val entry = QueueEntry(1, 1, 10, 1, type, agreedTo("Fake")!!.joined, state, ownCopy = true)
+        saved.tasks = listOf(entry)
+        paused.value = true
+        val queue = queue()
+        queue.restore()
+
+        queue.finish(ChapterKey(type, 30))
+
+        (queue.failed.value + queue.queued.value).map { it.asked to it.state } shouldBe listOf(entry.asked to state)
+    }
+
+    // Queued as a merged row, it may be running as another source's copy, which the chip's tap did not agree to pay for
+    @ParameterizedTest(name = "{0}, that run {1}")
+    @CsvSource("NOVELS, is still planned", "MANGA, ends whole", "MANGA, fails")
+    fun `a chapter asked for as its own copy while it runs is run again as that`(
+        type: StoredType,
+        that: String,
+    ) = runTest {
+        val series = EntryId.of(type, 1)
+        val chapter = listOf(10L to 1L)
+        val queue = queue()
+        val _ = queue.enqueue(series, chapter)
+        suspend fun tapChip() = queue.enqueue(series, chapter, tap = true, agreedTo("Fake"), ownCopy = true)
+        val planning = CompletableDeferred<Unit>().also { specs.planning = it }
+        var paysOther = false
+        specs.pages = { caller ->
+            if (specs.runs == 1) {
+                val _ = tapChip()
+                engine.charges = true
+                paysOther = caller.wanted() || caller.consent.mayPay(engine)
+            }
+            val fails = specs.runs == 1 && that == "fails"
+            if (fails) ChapterOutcome.Failed(TranslationResult.ErrorCode.BAD_ANSWER) else ChapterOutcome.Done
+        }
+        val run = launch { queue.run() }
+        runCurrent()
+        if (type == StoredType.NOVELS) {
+            val _ = tapChip()
+        }
+        planning.complete(Unit)
+        run.join()
+
+        specs.planned.map { it.ownCopy } shouldBe listOf(false, true)
+        paysOther shouldBe false
+        (queue.queued.value + queue.failed.value) shouldBe emptyList()
+    }
+
+    // Whichever way it is queued again, it stays the copy its tap was for
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["retried", "tapped as a merged row", "cleared and brought back", "saved and loaded"])
+    fun `a chapter asked for as its own copy stays so`(again: String, @TempDir dir: File) = runTest {
+        saved.tasks = listOf(QueueEntry(1, 1, 10, 1, state = QueueState.Failed.of(NETWORK_ERROR), ownCopy = true))
+        if (again == "saved and loaded") {
+            val file = TranslationQueueFile(mockk { every { filesDir } returns dir })
+            val _ = file.save(saved.tasks)
+            saved.tasks = file.load()!!
+        }
+        val queue = queue()
+        queue.restore()
+
+        when (again) {
+            "retried" -> queue.retry()
+            "tapped as a merged row" -> {
+                val _ = queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true)
+            }
+            "cleared and brought back" -> {
+                queue.clear()
+                queue.undoClear()
+            }
+        }
+
+        (queue.queued.value + queue.failed.value).map { it.ownCopy } shouldBe listOf(true)
+    }
+
+    // The queue saved before and after the update reads the same: the field is only written where it says something
+    @Test
+    fun `a merged row is saved as it was before a chapter could be asked for as its own copy`(@TempDir dir: File) =
+        runTest {
+            val _ = TranslationQueueFile(mockk { every { filesDir } returns dir }).save(listOf(QueueEntry(1, 1, 10, 1)))
+
+            File(dir, "translation_queue.json").readText() shouldBe
+                """[{"id":1,"seriesId":1,"chapterId":10,"sourceOrder":1}]"""
+        }
+
+    // The other type's row of the same chapter id, queued after it, is another chapter
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a merged copy finished settles its own type's row, whatever row of the other shares its id`(type: StoredType) =
+        runTest {
+            specs.copies = mapOf(10L to 30L)
+            val other = StoredType.entries.single { it != type }
+            val failed = QueueState.Failed.of(NETWORK_ERROR)
+            saved.tasks = listOf(
+                QueueEntry(1, 1, 10, 1, type, state = failed),
+                QueueEntry(2, 2, 10, 1, other, state = failed),
+            )
+            val queue = queue()
+            queue.restore()
+
+            queue.finish(ChapterKey(type, 30))
+
+            queue.failed.value.map { it.type } shouldBe listOf(other)
+        }
+
+    // Taken apart again (unmerged, or kept separate), a row is another chapter than the copy it was once read from
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a row that fails once taken apart from its copy is listed, though a reader finishes that copy meanwhile`(
+        type: StoredType,
+    ) = runTest {
+        val copy = ChapterKey(type, 30)
+        specs.copies = mapOf(10L to 30L)
+        val queue = queue()
+        val _ = queue.enqueue(EntryId.of(type, 1), listOf(10L to 1L))
+        queue.finish(copy)
+        specs.copies = emptyMap()
+        engine.fail = true
+        engine.onRequest = { endWhole(copy) }
+        specs.pages = {
+            endWhole(copy)
+            ChapterOutcome.Failed(TranslationResult.ErrorCode.BAD_ANSWER)
+        }
+
+        queue.run()
+
+        queue.failed.value.map { it.chapterId } shouldBe listOf(10L)
+    }
+
+    // Not started, an entry is its own run's to settle
+    @Test
+    fun `a chapter still to translate stays queued though it was translated whole elsewhere`() = runTest {
         val queue = queue()
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
-        if (held) queue.run()
 
         queue.finish(ChapterKey(StoredType.NOVELS, 10))
 
         queue.queued.value.map { it.chapterId } shouldBe listOf(10L)
+    }
+
+    // Whatever it waited for, there is nothing left to wait for
+    @ParameterizedTest(name = "{0} held as {1}, finished as {2}, between Clear and Undo {3}")
+    @CsvSource(
+        "NOVELS, CHARGES, 10, false",
+        "MANGA, CHARGES, 10, false",
+        "NOVELS, CHARGES, 30, false",
+        "MANGA, CHARGES, 30, false",
+        "NOVELS, MODELS, 10, false",
+        "MANGA, MODELS, 10, false",
+        "NOVELS, OFF, 10, false",
+        "MANGA, OFF, 10, false",
+        "NOVELS, SETUP, 10, false",
+        "MANGA, SETUP, 10, false",
+        "NOVELS, CHARGES, 10, true",
+        "MANGA, CHARGES, 10, true",
+    )
+    fun `a held chapter leaves the queue once it is translated whole elsewhere`(
+        type: StoredType,
+        reason: HoldReason,
+        finished: Long,
+        cleared: Boolean,
+    ) = runTest {
+        specs.copies = mapOf(10L to 30L)
+        engine.charges = reason == HoldReason.CHARGES
+        if (reason != HoldReason.CHARGES) specs.heldFor = setOf(10L)
+        specs.heldAs = reason
+        val queue = queue()
+        val _ = queue.enqueue(EntryId.of(type, 1), listOf(10L to 1L))
+        queue.run()
+        queue.queued.value.map { it.state } shouldBe listOf(QueueState.Held(reason))
+        if (cleared) queue.clear()
+
+        queue.finish(ChapterKey(type, finished))
+        if (cleared) queue.undoClear()
+
+        queue.queued.value shouldBe emptyList()
+    }
+
+    // Its plan found it short of whole, and a reader finished it before the hold was written down
+    @Test
+    fun `a chapter finished as it is planned is not held`() = runTest {
+        engine.charges = true
+        val planning = CompletableDeferred<Unit>().also { specs.planning = it }
+        val queue = queue()
+        val _ = queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        val run = launch { queue.run() }
+        runCurrent()
+
+        queue.finish(ChapterKey(StoredType.NOVELS, 10))
+        planning.complete(Unit)
+        run.join()
+
+        queue.queued.value shouldBe emptyList()
     }
 
     @ParameterizedTest(name = "a reader finishes it {0}: failed listed {1}")

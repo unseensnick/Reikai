@@ -77,7 +77,11 @@ CREATE TABLE translation_glossary(
     locked INTEGER NOT NULL,
     -- Which uses the name applies to, as bits; null applies it to all
     uses INTEGER,
-    PRIMARY KEY(content_type, entry_id, source)
+    -- The language a learned name was learned translating into, as the translation names it; '' for the user's own,
+    -- which apply to every language, and for one learned before this was kept. A source has one '' row or a row a
+    -- language, never both (putTerm, learnTerm), since a user's term beside a learned one would leave the key.
+    language TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY(content_type, entry_id, source, language)
 );
 
 -- A series' own settings, null following the global one: its translating prompt, whether an AI engine learns names
@@ -222,6 +226,13 @@ SELECT key, translation FROM translation_segment WHERE key IN :keys;
 paidSince:
 SELECT key, translation FROM translation_segment WHERE key IN :keys AND paid_at >= :since;
 
+-- Reads the whole table, as no index holds it: only for Translate again, never for each answer
+newestPaid:
+SELECT coalesce(max(paid_at), 0) FROM translation_segment;
+
+newestUsed:
+SELECT last_used FROM translation_segment ORDER BY last_used DESC LIMIT 1;
+
 touch:
 UPDATE translation_segment SET last_used = :now WHERE key IN :keys;
 
@@ -263,24 +274,41 @@ DELETE FROM translation_segment WHERE key IS NOT NULL;
 
 -- In one order each time, since a page is told only the first names of a long list
 glossaryOf:
-SELECT entry_id, source, target, kind, origin, locked, uses FROM translation_glossary
+SELECT entry_id, source, target, kind, origin, locked, uses, language FROM translation_glossary
 WHERE content_type = :contentType AND entry_id IN :entryIds
-ORDER BY entry_id, source;
+ORDER BY entry_id, source, language;
 
-putTerm:
-INSERT INTO translation_glossary(content_type, entry_id, source, target, kind, origin, locked, uses)
-VALUES (:contentType, :entryId, :source, :target, :kind, :origin, :locked, :uses)
-ON CONFLICT(content_type, entry_id, source) DO UPDATE SET
-    target = excluded.target, kind = excluded.kind, origin = excluded.origin, locked = excluded.locked,
-    uses = excluded.uses;
+-- The user's own ('') replaces what every language learned; a learned one only the '' row it stands in for.
+putTerm {
+    DELETE FROM translation_glossary
+    WHERE content_type = :contentType AND entry_id = :entryId AND source = :source
+        AND (:language = '' OR language = '');
+    INSERT INTO translation_glossary(content_type, entry_id, source, target, kind, origin, locked, uses, language)
+    VALUES (:contentType, :entryId, :source, :target, :kind, :origin, :locked, :uses, :language)
+    ON CONFLICT(content_type, entry_id, source, language) DO UPDATE SET
+        target = excluded.target, kind = excluded.kind, origin = excluded.origin, locked = excluded.locked,
+        uses = excluded.uses;
+}
 
--- A learned name never replaces an entry already there.
+-- A learned name never replaces an entry already there, nor joins one that applies to every language.
 learnTerm:
-INSERT OR IGNORE INTO translation_glossary(content_type, entry_id, source, target, kind, origin, locked)
-VALUES (:contentType, :entryId, :source, :target, :kind, 1, 0);
+INSERT OR IGNORE INTO translation_glossary(content_type, entry_id, source, target, kind, origin, locked, language)
+SELECT :contentType, :entryId, :source, :target, :kind, 1, 0, :language
+WHERE NOT EXISTS (
+    SELECT 1 FROM translation_glossary
+    WHERE content_type = :contentType AND entry_id = :entryId AND source = :source
+        AND (:language = '' OR language = '')
+);
 
+-- What a list read into :language shows for the source; what another language learned stays.
 deleteTerm:
-DELETE FROM translation_glossary WHERE content_type = :contentType AND entry_id = :entryId AND source = :source;
+DELETE FROM translation_glossary
+WHERE content_type = :contentType AND entry_id = :entryId AND source = :source AND language IN ('', :language);
+
+-- Ignored on a conflict, so a row is never lost to it.
+stampLearned:
+UPDATE OR IGNORE translation_glossary SET language = :language
+WHERE origin = 1 AND locked = 0 AND language = '';
 
 ensureSeries:
 INSERT OR IGNORE INTO translation_series(content_type, entry_id) VALUES (:contentType, :entryId);
@@ -396,6 +424,9 @@ renew {
 renewal:
 SELECT renewed_at FROM translation_renewal
 WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url AND language = :language;
+
+newestRenewal:
+SELECT coalesce(max(renewed_at), 0) FROM translation_renewal;
 
 renewedAmong:
 SELECT id FROM translation_renewed

@@ -1,5 +1,6 @@
 package reikai.presentation.details
 
+import android.net.Uri
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
@@ -16,11 +17,14 @@ import eu.kanade.tachiyomi.ui.manga.mangaDetailsModel
 import eu.kanade.tachiyomi.ui.manga.seedManga
 import exh.debug.DebugToggles
 import io.kotest.matchers.shouldBe
+import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.slot
 import io.mockk.unmockkAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -33,14 +37,26 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.domain.chapter.hiddenChapterKey
+import reikai.domain.chapter.hiding
 import reikai.domain.library.ContentType
+import reikai.domain.library.StoredType
+import reikai.domain.manga.MangaPreferences
 import reikai.domain.merge.ChapterUnit
+import reikai.domain.merge.MergeScope
+import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.domain.novel.model.NovelChapter
 import reikai.novel.download.NovelDownload
+import reikai.novel.install.LnPluginLoadFailure
 import reikai.presentation.reader.FakeNovelSource
 import reikai.presentation.reader.NovelReaderViewModelHarness
+import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.PickedChapter
+import reikai.translate.TranslationActions
+import reikai.translate.page.MangaPagesExportWorker
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 import tachiyomi.core.common.preference.TriState
@@ -53,6 +69,7 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Instant
 
 /**
  * Which copy a merged series' All view downloads, through each type's real details model and adapter.
@@ -123,6 +140,16 @@ class MergedDownloadCopyConformanceTest {
                 setOf(Copy.A_ONLY)
         }
 
+    /** The installed source's copy was there to see when the other one was hidden, so the row is listed and fetched. */
+    @ParameterizedTest
+    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a toolbar next-chapters download takes a row the user saw though its shown copy is hidden`(
+        type: ContentType,
+    ) = runTest {
+        group(type, hidden = Copy.M_SHARED) { it.runAction(DownloadAction.NEXT_5_CHAPTERS) } shouldBe
+            setOf(Copy.A_SHARED, Copy.A_ONLY)
+    }
+
     /** Either copy may be the queued one, so a cancel on the row reaches both. */
     @ParameterizedTest
     @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
@@ -142,6 +169,36 @@ class MergedDownloadCopyConformanceTest {
             group(type, onDisk = setOf(Copy.A_SHARED)) { it.translatedName(Copy.M_SHARED) } shouldBe
                 "Opening, translated"
         }
+
+    /** A row whose source is gone is translated as the copy its reader opens, so its finish is recorded on that one. */
+    @ParameterizedTest
+    @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a row on no device whose source is gone shows the fetched copy's translation finished`(type: ContentType) =
+        runTest {
+            group(type) { it.translatedName(Copy.M_SHARED) } shouldBe "Opening, translated"
+        }
+
+    /** The queue leaves a row with a source that is installed and only failed to load, so no other copy speaks for it. */
+    @Test
+    fun `a novel row whose source failed to load does not show another copy's translation`() = runTest {
+        novelGroup(null, emptySet(), emptySet(), sourceFailed = true) { it.translatedName(Copy.M_SHARED) } shouldBe null
+    }
+
+    // Manga only: a novel is exported from its text, not its pages
+    @Test
+    fun `exporting a row on the device only as another copy writes that copy's pages`() = runTest {
+        mockkObject(MangaPagesExportWorker.Companion)
+        val written = slot<List<Long>>()
+        every { MangaPagesExportWorker.start(any(), capture(written), any()) } just Runs
+        val translation = mockk<TranslationActions>(relaxed = true) {
+            coEvery { translatedIn(StoredType.MANGA, any(), MergeScope.Group) } answers
+                { secondArg<List<PickedChapter>>().map { it.copy(id = it.id + 100) } }
+        }
+
+        mangaGroup(null, emptySet(), testScheduler, setOf(Copy.A_SHARED), translation) { it.export(Copy.M_SHARED) }
+
+        written.captured shouldBe listOf(201L)
+    }
 
     /** The menu clears the selection as it opens the dialog, before the copies are read. */
     @ParameterizedTest
@@ -163,6 +220,7 @@ class MergedDownloadCopyConformanceTest {
         private val queued: Set<Long>,
         private val cancelled: Set<Long>,
         private val scheduler: TestCoroutineScheduler,
+        private val exportSelected: (Uri) -> Unit = {},
     ) {
         private val roleOf = ids.entries.associate { (role, id) -> id to role }
         private val rows = loaded.chapters.items.filterIsInstance<EntryChapterListItem.Chapter>()
@@ -179,6 +237,16 @@ class MergedDownloadCopyConformanceTest {
             behavior.toggleChapterBlock(listOf(ids.getValue(copy)))
             scheduler.advanceUntilIdle()
             return read().mapTo(HashSet()) { roleOf.getValue(it.id) }
+        }
+
+        /** Exports [copy]'s row's translated pages, selected alone. */
+        suspend fun export(copy: Copy) {
+            behavior.toggleChapterBlock(listOf(ids.getValue(copy)))
+            withTimeout(30_000) {
+                behavior.state.first { it is EntryDetailsScreenState.Loaded && it.selection.isNotEmpty() }
+            }
+            exportSelected(mockk())
+            scheduler.advanceUntilIdle()
         }
 
         fun offersDownload(copy: Copy): Boolean =
@@ -216,10 +284,18 @@ class MergedDownloadCopyConformanceTest {
         alreadyQueued: Copy? = null,
         cancellable: Set<Copy> = emptySet(),
         onDisk: Set<Copy> = emptySet(),
+        hidden: Copy? = null,
         probe: suspend (Group) -> T,
     ): T = when (type) {
-        ContentType.MANGA -> mangaGroup(alreadyQueued, cancellable, testScheduler, onDisk, probe)
-        else -> novelGroup(alreadyQueued, cancellable, onDisk, probe)
+        ContentType.MANGA -> mangaGroup(
+            alreadyQueued,
+            cancellable,
+            testScheduler,
+            onDisk,
+            hidden = hidden,
+            probe = probe,
+        )
+        else -> novelGroup(alreadyQueued, cancellable, onDisk, hidden = hidden, probe = probe)
     }
 
     // Only the shared chapter's copy on the device was translated whole, and its name with it
@@ -232,6 +308,8 @@ class MergedDownloadCopyConformanceTest {
         cancellable: Set<Copy>,
         scheduler: TestCoroutineScheduler,
         onDisk: Set<Copy> = emptySet(),
+        translation: TranslationActions = mockk(relaxed = true),
+        hidden: Copy? = null,
         probe: suspend (Group) -> T,
     ): T {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
@@ -285,6 +363,8 @@ class MergedDownloadCopyConformanceTest {
                 if (sourceId == A_SOURCE) httpSource(sourceId) else StubSource(sourceId, "en", "gone")
             }
         }
+        val prefs = EmittingPreferenceStore()
+        hidden?.let { MangaPreferences(prefs).hiddenChapters().set(hiddenAlone("$M_SOURCE", "/${ids.getValue(it)}")) }
         val store = ViewModelStore()
         val model = mangaDetailsModel(
             M,
@@ -294,6 +374,8 @@ class MergedDownloadCopyConformanceTest {
             downloadManager = downloads,
             sourceManager = sources,
             stitch = stitch,
+            prefs = prefs,
+            translationActions = translation,
         ).also { store.put("manga", it) }
         try {
             val behavior = MangaEntryAdapter(
@@ -304,7 +386,8 @@ class MergedDownloadCopyConformanceTest {
                 noTagAliases(),
                 finishedOnly(ids.getValue(Copy.A_SHARED)),
             )
-            return probe(Group(behavior, behavior.settled(rows = 4), ids, queued, cancelled, scheduler))
+            val loaded = behavior.settled(rows = 4)
+            return probe(Group(behavior, loaded, ids, queued, cancelled, scheduler, model::exportSelectedPages))
         } finally {
             // The model stops reading before the database closes.
             val job = model.viewModelScope.coroutineContext.job
@@ -318,9 +401,20 @@ class MergedDownloadCopyConformanceTest {
         alreadyQueued: Copy?,
         cancellable: Set<Copy>,
         onDisk: Set<Copy>,
+        sourceFailed: Boolean = false,
+        hidden: Copy? = null,
         probe: suspend (Group) -> T,
     ): T =
         NovelReaderViewModelHarness.create(testScheduler).use { harness ->
+            if (sourceFailed) {
+                val broken = LnPluginLoadFailure.of(
+                    "/gone.js",
+                    Exception("broken"),
+                    LnInstalledPluginMetadata("gone"),
+                    null,
+                )
+                harness.pluginFailures.value = mapOf("/gone.js" to broken)
+            }
             val m = harness.novel(FakeNovelSource("gone", "unregistered"))
             val a = harness.novel(harness.source("alpha"))
             // Titled, so the stitch pairs the two copies of the opening.
@@ -334,6 +428,7 @@ class MergedDownloadCopyConformanceTest {
             val ids = seeded.mapValues { it.value.id }
             onDisk.forEach { harness.download(seeded.getValue(it), "text") }
             harness.merge(m, a)
+            hidden?.let { harness.novelPreferences.hiddenChapters().set(hiddenAlone("gone", seeded.getValue(it).url)) }
             val cancelled = ConcurrentHashMap.newKeySet<Long>()
             every { harness.downloadManager.cancelDownloads(any()) } answers {
                 firstArg<List<Long>>().forEach { cancelled += it }
@@ -367,6 +462,10 @@ class MergedDownloadCopyConformanceTest {
                     it.chapters.items.count { item -> item is EntryChapterListItem.Chapter } == rows
             } as EntryDetailsScreenState.Loaded
         }
+
+    /** One copy hidden as the only one there to see, after every copy here was fetched. */
+    private fun hiddenAlone(source: String, url: String) =
+        emptySet<String>().hiding(setOf(hiddenChapterKey(source, url)), Instant.fromEpochMilliseconds(1L))
 
     private fun httpSource(sourceId: Long) = mockk<HttpSource>(relaxed = true) {
         every { id } returns sourceId

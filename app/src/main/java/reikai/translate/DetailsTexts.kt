@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
+import reikai.domain.translate.GlossaryTerm
 import reikai.translate.ChapterListNames.End
 import reikai.translate.ChapterTranslationService.Companion.sameLanguage
 import reikai.translate.engine.TranslationHttp
@@ -187,13 +188,14 @@ class DetailsTexts(
                 unstored = consent::unstored,
                 record = consent.record.ofSideRequests().at(texts.series.address),
             ) { consent.mayPay(it) }
+            val names = planning.learnedNamesOf(texts.series.series, to)
             var look = held.look
             val ends = mutableListOf<End>()
             for (request in texts.inRequests(asked)) {
                 val answers = try {
                     withContext(gate) {
-                        titles.translate(request, from, by.engine) { landed ->
-                            val at = System.currentTimeMillis()
+                        titles.translate(request, from, by.engine, { listedFor(it, names) }) { landed ->
+                            val at = session.moment()
                             session.writeAnswers(mapOf(own to answersOf(landed, from, to, by, at)), to, stamp)
                         }
                     }
@@ -209,6 +211,11 @@ class DetailsTexts(
             }
             return look to (ends.firstOrNull { it is End.Failed } ?: End.Done.takeIf { it in ends } ?: End.NoneAnswered)
         }
+
+        // A title or description elsewhere is nearly always the same work's, so its answer may take this one's names; a
+        // tag is any series', so its answer must not depend on whose names were told
+        private fun listedFor(sent: List<String>, names: List<GlossaryTerm>): List<Pair<String, String>> =
+            GlossarySwap.listed(sent, names) - GlossarySwap.listed(sent.filter { it in texts.tags }, names).toSet()
 
         private fun endOf(answers: TitleTranslator.Answers): End {
             val end = answers.end

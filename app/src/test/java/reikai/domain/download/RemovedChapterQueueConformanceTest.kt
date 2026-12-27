@@ -23,6 +23,7 @@ import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.novel.syncChaptersWithNovelSource
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.noHiddenCarry
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.host.ChapterItem
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -113,6 +114,7 @@ class RemovedChapterQueueConformanceTest {
                     chapterNumberOverrides = ChapterNumberOverrideRepositoryImpl(database),
                     chapterCopyMarks = InMemoryChapterCopyMarks(),
                     localTombstones = NoChapterTombstones,
+                    hiddenCarry = noHiddenCarry(),
                 ).await(
                     urls.mapIndexed { i, url ->
                         SChapter.create().apply {
@@ -161,6 +163,7 @@ class RemovedChapterQueueConformanceTest {
                         ChapterNumberOverrideRepositoryImpl(database),
                         InMemoryChapterCopyMarks(),
                         NoChapterTombstones,
+                        noHiddenCarry(),
                     ),
                     novelDownloadManager = downloads,
                 )
