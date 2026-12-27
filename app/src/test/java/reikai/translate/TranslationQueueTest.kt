@@ -6,6 +6,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.ints.shouldBeLessThan
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -38,6 +39,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.domain.merge.EntryMergeManager
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
 import reikai.translate.engine.EngineRole
@@ -134,6 +136,9 @@ class TranslationQueueTest {
         var planning: CompletableDeferred<Unit>? = null
         var gone = false
 
+        /** The copy each row's chapter is read from, by id, where it is another of its merged series'. */
+        var copies = emptyMap<Long, Long>()
+
         /** Whether each chapter is recorded translated whole. */
         var finished = false
 
@@ -177,11 +182,16 @@ class TranslationQueueTest {
             override val translatesByDefault get() = error("Not the queue's")
             override suspend fun rows(seriesIds: Collection<Long>) = error("Not the queue's")
             override suspend fun chapterNames(seriesIds: Collection<Long>) = error("Not the queue's")
-            override val mergeManager get() = error("Not the queue's")
+            override val mergeManager = mockk<EntryMergeManager> {
+                coEvery { relatedIdsOf(any()) } answers
+                    { firstArg<List<Long>>().associateWith { listOf(it, it + 100) } }
+            }
             override suspend fun setTranslationOn(seriesId: Long) = error("Not the queue's")
             override suspend fun chapters(seriesIds: Collection<Long>) = error("Not the queue's")
-            override suspend fun allChapters(seriesIds: Collection<Long>) = error("Not the queue's")
-            override suspend fun translatedAs(picked: List<PickedChapter>) = error("Not the queue's")
+            override suspend fun allChapters(seriesIds: Collection<Long>) =
+                listOf(10L, 20L).map { PickedChapter(it, seriesIds.first(), it, "", "") }
+            override suspend fun translatedAs(picked: List<PickedChapter>) =
+                picked.map { row -> copies[row.id]?.let { row.copy(id = it, seriesId = 101) } ?: row }
         }
 
         fun specFor(entry: QueueEntry) = ChapterJobSpec(
@@ -1976,6 +1986,53 @@ class TranslationQueueTest {
 
         queue.failed.value.size shouldBe listed
         saved.tasks.size shouldBe listed
+    }
+
+    // A reader's run is told under the copy it read, where the row names the chapter it was queued as
+    @ParameterizedTest(name = "row read from {0}, {1}: failed listed {2}")
+    @CsvSource("30, finished, 0", "40, finished, 1", "30, finished between Clear and Undo, 0")
+    fun `a failed entry goes once the merged copy its chapter is read from is translated whole`(
+        copy: Long,
+        case: String,
+        listed: Int,
+    ) = runTest {
+        specs.copies = mapOf(10L to copy)
+        saved.tasks = listOf(QueueEntry(1, 1, 10, 1, state = QueueState.Failed.of(NETWORK_ERROR)))
+        val queue = queue()
+        queue.restore()
+        if ("Clear" in case) queue.clear()
+
+        queue.finished(ChapterKey(StoredType.NOVELS, 30))
+        queue.undoClear()
+
+        queue.failed.value.size shouldBe listed
+    }
+
+    @Test
+    fun `a chapter whose merged copy a reader finished while the queue failed it is not listed as failed`() = runTest {
+        specs.copies = mapOf(10L to 30L)
+        val queue = queue()
+        queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
+        specs.pages = {
+            queue.finished(ChapterKey(StoredType.MANGA, 30))
+            ChapterOutcome.Failed(TranslationResult.ErrorCode.BAD_ANSWER)
+        }
+
+        queue.run()
+
+        queue.failed.value shouldBe emptyList()
+    }
+
+    @Test
+    fun `a tap on a queued chapter is over once the merged copy it is read from is translated whole`() = runTest {
+        specs.copies = mapOf(10L to 30L)
+        specs.heldFor = setOf(10L)
+        val queue = queue()
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
+
+        queue.finished(ChapterKey(StoredType.NOVELS, 30))
+
+        queue.queued.value.map { it.asked } shouldBe listOf(null)
     }
 
     // Tapped or waiting, an entry is its own run's to settle

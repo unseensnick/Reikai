@@ -230,9 +230,23 @@ class TranslationQueue(
 
     /**
      * [chapter] was translated whole, whoever ran it: a failed entry for it goes, from the last [clear]'s Undo too, and
-     * what a tap agreed to pay for one still queued is over.
+     * what a tap agreed to pay for one still queued is over. So for an entry queued as another row of its merged series
+     * that is read from it.
      */
-    suspend fun finished(chapter: ChapterKey) = edit { all ->
+    suspend fun finished(chapter: ChapterKey) {
+        val others = edit { all ->
+            finished(chapter, all)
+            all.values + cleared.values
+        }
+            .filter { it.type == chapter.type && it.chapterId != chapter.chapterId }
+            .associate { it.chapterId to it.seriesId }
+        // Outside the lock, as it reads the merged series and what is on the device
+        val rows = subjects[chapter.type]?.takeIf { others.isNotEmpty() }?.readFromCopy(chapter.chapterId, others)
+        if (!rows.isNullOrEmpty()) edit { all -> rows.forEach { finished(ChapterKey(chapter.type, it), all) } }
+    }
+
+    // Under [lock]
+    private fun finished(chapter: ChapterKey, all: MutableMap<ChapterKey, QueueEntry>) {
         wholes.merge(chapter, 1, Int::plus)
         val entry = all[chapter]
         if (entry?.state is QueueState.Failed) {
@@ -241,7 +255,7 @@ class TranslationQueue(
         } else if (entry != null) {
             all[chapter] = entry.untapped()
         }
-        val undoable = cleared[chapter] ?: return@edit
+        val undoable = cleared[chapter] ?: return
         cleared =
             if (undoable.state is QueueState.Failed) cleared - chapter else cleared + (chapter to undoable.untapped())
     }

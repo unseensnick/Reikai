@@ -68,6 +68,16 @@ interface QueueSubject {
      * the device, another source's when a merged row's own is not there; itself when no copy is.
      */
     suspend fun translatedAs(picked: List<PickedChapter>): List<PickedChapter>
+
+    /** Those of [rows], chapter id to series id, that are read from [copyId] now, as only a merged series' can be. */
+    suspend fun readFromCopy(copyId: Long, rows: Map<Long, Long>): Set<Long> {
+        val merged = mergeManager.relatedIdsOf(rows.values.distinct()).filterValues { it.size > 1 }.keys
+        if (merged.isEmpty()) return emptySet()
+        val picked = allChapters(merged).filter { it.id in rows }
+        return picked.zip(translatedAs(picked)).filter { (_, copy) ->
+            copy.id == copyId
+        }.mapTo(HashSet()) { it.first.id }
+    }
 }
 
 /** A chapter a user picked, of the subject's type; [seriesId] is its own series, a merged member's included. */
