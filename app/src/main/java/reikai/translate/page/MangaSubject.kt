@@ -56,8 +56,8 @@ class MangaPart(
     /** This part as kept under [gone] alone where not under its own key. */
     fun goneAs(gone: List<String>) = with(gone, note)
 
-    /** Who answered its page as kept under [key], null where that is not noted. */
-    fun answeredBy(key: String) = note?.takeIf { it.key == key }?.engine
+    /** Who answered its page as kept under [key], in whichever spelling, null where that is not noted. */
+    fun answeredBy(key: String) = note?.takeIf { it.key == plainKeyOf(key) }?.engine
 
     private fun with(gone: List<String>, note: KeptNote?) =
         MangaPart(index, image, key, record, width, height, seams, legacyKey, legacyRecord, gone, note, read)
@@ -190,14 +190,17 @@ internal class MangaSubject(
     // A reader that translates as it reads sends only a cleaned page's rewrite, which goes as before
     override fun follows(before: MangaPart, part: MangaPart) = !run.readsWhole && before.index == part.index - 1
 
-    override fun partId(part: MangaPart) = "${part.index}.${part.key}"
+    // A run spelling its names otherwise draws a page of its own
+    private val spelling = run.spellings.takeUnless { it.isEmpty }?.let { ".${it.names.hashCode()}" }.orEmpty()
+
+    override fun partId(part: MangaPart) = "${part.index}.${part.key}$spelling"
 
     override fun place(part: MangaPart) = "${part.index}"
 
     override fun hold() = source.take()
 
     override suspend fun kept(part: MangaPart): PartResult? {
-        val (kept, key) = keptAt(part)
+        val (kept, key) = pages.keptAt(run, part, session())
         // The page it held before Translate again, or one of a first reading alone, is shown until it is drawn anew, and
         // counts as no page kept
         if (kept == KeptPage.None) {
@@ -210,24 +213,14 @@ internal class MangaSubject(
                 shown(part.index, bytes)
                 val by = part.answeredBy(key)
                 // One an engine since changed kept stays noted as its own
-                if (key == part.key || by == null) note(part, key, by ?: plan.engine)
+                val plain = plainKeyOf(key)
+                if (plain == part.key || by == null) note(part, plain, by ?: plan.engine)
                 PartResult.Whole(emptyMap(), by ?: plan.engine)
             },
             none = { null },
             // Not told to [failed]: a part another run made is asked again only to be shown, and its result stands
             unknown = { PartResult.Failed(ErrorCode.STORAGE_FAILED) },
         )
-    }
-
-    // Its page and the key it is kept under, its own before one of a font or an engine since gone
-    private suspend fun keptAt(part: MangaPart): Pair<KeptPage, String> {
-        val own = pages.kept(run, part.goneAs(emptyList()), session())
-        if (own != KeptPage.None) return own to part.key
-        for (key in part.goneKeys) {
-            val gone = pages.kept(run, part.goneAs(listOf(key)), session())
-            if (gone != KeptPage.None) return gone to key
-        }
-        return own to part.key
     }
 
     override fun handed(part: MangaPart, by: TranslationSubject<*, *>): Boolean {
@@ -284,6 +277,7 @@ internal class MangaSubject(
         }
     }
 
+    // [key] names no spelling, or a run stopped between a page in another and its note would leave that page unfound
     private fun note(part: MangaPart, key: String, engine: String) {
         val note = KeptNote(under, key, engine)
         if (part.note == note) return

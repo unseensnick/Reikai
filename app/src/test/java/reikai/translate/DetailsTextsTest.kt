@@ -20,7 +20,9 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
+import reikai.domain.translate.GlossaryTerm
 import reikai.translate.ChapterListNames.End
 import reikai.translate.engine.Spending
 import reikai.translate.engine.TranslationResult.ErrorCode
@@ -328,6 +330,25 @@ class DetailsTextsTest {
 
         pages.map { it.await().first.translations.size } shouldBe listOf(3, 3)
         app.engine.requests.size shouldBe 2
+    }
+
+    @Test
+    fun `a page's texts show the merged series' spelling and are kept in their own`() = runTest {
+        val app = app()
+        app.engine.answer = { "The tale of Leon" }
+        val own = GlossaryTerm("서윤", "Leon", learned = true)
+        app.spellings.members =
+            listOf(EntryId.Manga(2) to listOf(own.copy(target = "Reon")), PAGE.series.series to listOf(own))
+
+        val texts = listOf(TITLE, DESCRIPTION)
+        val landed = app.ask().first.translations
+        val merged = app.texts.look(PAGE).translations
+        val alone = app.restarted().texts.look(PAGE).translations
+
+        // The description's original does not hold the name
+        listOf(landed, merged, alone).map { texts.map(it::get) } shouldBe
+            listOf("The tale of Reon", "The tale of Reon", "The tale of Leon")
+                .map { listOf(it, "The tale of Leon") }
     }
 
     private companion object {

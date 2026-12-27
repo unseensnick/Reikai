@@ -369,7 +369,7 @@ class TranslationActionsTest {
 
     private data class Queued(val series: EntryId, val chapterId: Long, val sourceOrder: Long, val agreed: Payees?)
 
-    private fun planning() = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true))
+    private fun planning() = TranslationPlanning(preferences, engines, glossary, mockk(relaxed = true), FakeSpellings())
 
     private fun actions() = TranslationActions(queue, service, planning(), preferences, listOf(novels, manga))
 

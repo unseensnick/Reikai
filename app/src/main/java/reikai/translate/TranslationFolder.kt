@@ -133,6 +133,13 @@ class TranslationFolder(
     override suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String) =
         readKept(chapter, to, pageName(index, key))
 
+    override suspend fun pageKeys(chapter: TranslatedChapter, to: String, index: Int) = locked(chapter.owner) {
+        val dir = seriesDir(chapter.owner, make = false).dir ?: return@locked emptyList()
+        val pages = (listedChild(dir, pagesName(chapter, to)) as? Lookup.Found)?.dir ?: return@locked emptyList()
+        namesIn(pages).orEmpty().filter { it.startsWith("$index.") && it.endsWith(PAGE) }
+            .map { it.removePrefix("$index.").removeSuffix(PAGE) }
+    }
+
     override suspend fun readRecord(chapter: TranslatedChapter, to: String, index: Int, key: String) =
         readKept(chapter, to, recordName(index, key))
 
