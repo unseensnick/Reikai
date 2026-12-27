@@ -67,7 +67,7 @@ class MangaMergeRefreshSourceTest {
         driver.seedManga(SIBLING, chapterId = 201L, sourceId = UNINSTALLED)
         val refreshed = ConcurrentHashMap.newKeySet<Long>()
         val update = mockk<UpdateMangaFromRemote> {
-            coEvery { this@mockk.invoke(any<Source>(), any(), any(), any(), any(), any()) } answers {
+            coEvery { this@mockk.invoke(any<Source>(), any(), any(), any(), any(), any(), any()) } answers {
                 val manga = secondArg<Manga>()
                 refreshed += manga.id
                 Result.success(RemoteMangaUpdate(manga, emptyList()))

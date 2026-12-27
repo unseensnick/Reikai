@@ -101,7 +101,7 @@ class RelinkRefreshConformanceTest {
             driver.seedManga(MANGA, chapterId = 101L)
             val release = CompletableDeferred<Unit>()
             val update = mockk<UpdateMangaFromRemote> {
-                coEvery { this@mockk.invoke(any<Source>(), any(), any(), any(), any(), any()) } coAnswers {
+                coEvery { this@mockk.invoke(any<Source>(), any(), any(), any(), any(), any(), any()) } coAnswers {
                     release.await()
                     Result.success(RemoteMangaUpdate(secondArg(), emptyList()))
                 }

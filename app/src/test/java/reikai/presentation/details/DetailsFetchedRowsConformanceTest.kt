@@ -177,7 +177,7 @@ class DetailsFetchedRowsConformanceTest {
             val _ = mangas.update(MangaUpdate(MANGA) { chapterFlags = flags })
             val release = CompletableDeferred<Unit>()
             val update = mockk<UpdateMangaFromRemote> {
-                coEvery { this@mockk.invoke(any<Source>(), any(), any(), any(), any(), any()) } coAnswers {
+                coEvery { this@mockk.invoke(any<Source>(), any(), any(), any(), any(), any(), any()) } coAnswers {
                     release.await()
                     if (names == null) return@coAnswers Result.failure(IOException("offline"))
                     val added = names.mapIndexed { i, name ->
