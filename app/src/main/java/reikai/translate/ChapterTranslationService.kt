@@ -26,6 +26,7 @@ import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryUses
 import reikai.domain.translate.ImproveEnglish
+import reikai.domain.translate.NameSpellings
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationSwitch
 import reikai.domain.translate.appliesTo
@@ -81,9 +82,10 @@ class ChapterTranslationService(
     private val seriesChanges: Flow<EntryId?> = merge(
         seriesChanged,
         seriesSettings.restored,
-        glossary.userTermsChanged.map { (type, id) -> EntryId.of(type, id) },
         TranslationSwitch.switched,
     )
+
+    private val glossaryChanges = glossary.userTermsChanged.map { (type, id) -> EntryId.of(type, id) }
 
     // Only a snapshot that differs is a change, so every setting a plan reads is watched and nothing else is
     private val snapshots = planning.setup
@@ -105,7 +107,8 @@ class ChapterTranslationService(
     override val replans: Flow<Replan> = merge(
         globalChanges.map { Replan.All },
         mangaChanges.map { Replan.Type(StoredType.MANGA) },
-        seriesChanges.map { series -> series?.let(Replan::Series) ?: Replan.All },
+        seriesChanges.map { series -> series?.let { Replan.Series(it) } ?: Replan.All },
+        glossaryChanges.map { Replan.Series(it, planning.spellings.groupOf(it)) },
         engines.modelsChanged.map { Replan.Readiness },
         planning.chargeChanges.map { Replan.Readiness },
         planning.pageModelsChanges.map { Replan.Type(StoredType.MANGA) },
@@ -130,7 +133,7 @@ class ChapterTranslationService(
         appScope.launch { globalChanges.collect { globalVersion.incrementAndGet() } }
         appScope.launch { mangaChanges.collect { mangaVersion.incrementAndGet() } }
         appScope.launch {
-            seriesChanges.collect { series ->
+            merge(seriesChanges, glossaryChanges).collect { series ->
                 if (series == null) globalVersion.incrementAndGet() else seriesVersions.merge(series, 1L, Long::plus)
             }
         }
@@ -324,8 +327,12 @@ class ChapterTranslationService(
                 Translation(prepared, status)
             }
         }
-        val rebuilt = plan.segments.rebuild(result.shown + plan.asWritten.associateWith { it }, plan.spec.to)
+        // By each unit's own original, which a rewrite's units, already in the reading language, are not
+        val spellings = if (plan.rewrite) NameSpellings() else planning.spellings.of(EntryId.Novel(chapter.novelId))
+        val shown = result.shown.mapValues { (unit, answer) -> spellings.respell(answer, unit, plan.spec.to) }
+        val rebuilt = plan.segments.rebuild(shown + plan.asWritten.associateWith { it }, plan.spec.to)
         val title = ChapterNameTranslation.shown(name, result.translations[name])
+            ?.let { spellings.respell(it, name, plan.spec.to) }
         // A rewrite is still text in the reading language, so the names set for such text apply to it as shown
         val html = if (plan.rewrite) {
             GlossarySwap.respellHtml(rebuilt.html, shownNames(chapter), TranslationSegments.isSpaced(to))

@@ -3,8 +3,10 @@ package reikai.translate
 import org.jsoup.Jsoup
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.GlossaryUses
+import reikai.domain.translate.NameSwap
 import reikai.domain.translate.appliesTo
 import reikai.translate.engine.TagMarkup
+import java.util.Locale
 
 /**
  * A glossary applied to a unit for every engine alike: each of the user's own terms (two characters at least,
@@ -72,6 +74,82 @@ class GlossarySwap private constructor(
             of(unit, terms.filter { it.appliesTo(GlossaryUses.SHOWN) }, spaced).text
 
         /**
+         * [unit], a translation into [to], with each spelling of [swaps] put as it is shown, longest first, outside the
+         * kernel's tags, where [unit] shows that it is the name: a capital marks it as one, in a language and a text
+         * whose other words have none ([marksName]), and all the spellings shown as one, that one and any in capitals
+         * included, are met no more often than their names. Otherwise it is left throughout: a name in the engine's
+         * spelling is a small flaw, a word made a name is a wrong translation. So is all of [unit] where another would
+         * then be put as one left.
+         */
+        fun renamed(unit: String, swaps: Map<String, NameSwap>, to: String): String {
+            val names = swaps.keys.filter { it.length >= GlossaryTerm.MIN_SOURCE }.sortedByDescending { it.length }
+            if (names.isEmpty() || to.substringBefore('-') in NOUNS_IN_CAPITALS) return unit
+            // Matched as it reads, tags aside, or a name across one would be met as the shorter name inside it
+            val tags = TagMarkup.tag.findAll(unit).map { it.range }.toList()
+            val at = unit.indices.filter { i -> tags.none { i in it } }
+            val plain = String(CharArray(at.size) { unit[at[it]] })
+            val locale = Locale.forLanguageTag(to)
+            fun literal(name: String) = name.split(SPACE).joinToString(SPACE.pattern) { Regex.escape(it) }
+            val pattern = names.joinToString("|") { name ->
+                val forms = setOf(name, name.uppercase(locale)).joinToString("|", "(?:", ")", transform = ::literal)
+                "(" + atEdges(forms, spaced = true) + NOT_CONTRACTED + ")"
+            }
+            val hits = Regex(pattern).findAll(plain).map { hit ->
+                names[hit.groups.drop(1).indexOfFirst { it != null }] to hit.range
+            }.toList()
+            if (hits.isEmpty()) return unit
+            val isWrittenLow = isWrittenLow(plain, hits.map { it.second })
+            val left = hits.groupBy({ swaps.getValue(it.first) }, { it }).filter { (swap, its) ->
+                its.size > swap.times || its.any { (name, range) ->
+                    val isSplit = at[range.last] - at[range.first] != range.last - range.first
+                    name != swap.shown && (isSplit || !isWrittenLow || !marksName(name, plain, range))
+                }
+            }.keys
+            val put = hits.filter { (name) -> swaps.getValue(name).let { it !in left && it.shown != name } }
+            val shown = put.mapTo(HashSet()) { swaps.getValue(it.first).shown }
+            if (hits.any { (name) -> name in shown && swaps.getValue(name) in left }) return unit
+            val out = StringBuilder()
+            var from = 0
+            put.forEach { (name, range) ->
+                out.append(unit, from, at[range.first]).append(swaps.getValue(name).shown)
+                from = at[range.last] + 1
+            }
+            return out.append(unit, from, unit.length).toString()
+        }
+
+        // Whether [name] at [range] has a capital only a name would: after a word or a comma, or on a later word of it.
+        // One that opens a sentence or a quotation has one whatever it is, and one all in capitals may be a shout
+        private fun marksName(name: String, text: String, range: IntRange): Boolean {
+            val words = name.split(SPACE)
+            if (!name.first().isUpperCase() || text.substring(range).split(SPACE) != words) return false
+            return words.drop(1).any { it.first().isUpperCase() } || isMidSentence(text, range.first)
+        }
+
+        // Whether more words of [text] outside [names] begin low than with a capital, so it is no heading and no shout.
+        // Neither the first word of a sentence nor one of a single letter ("I") tells
+        private fun isWrittenLow(text: String, names: List<IntRange>): Boolean {
+            val words = WORD.findAll(text).filter { word ->
+                names.none { word.range.first <= it.last && it.first <= word.range.last }
+            }
+            val (low, others) = words.partition { it.value.first().isLowerCase() }
+            return low.size > others.count { word ->
+                word.value.first().isUpperCase() && word.value.takeWhile(Char::isLetter).length > 1 &&
+                    isMidSentence(text, word.range.first)
+            }
+        }
+
+        private fun isMidSentence(text: String, start: Int): Boolean {
+            val before = (start - 1 downTo 0).firstOrNull { text[it] != ' ' && text[it] != '\u00a0' } ?: return false
+            return text[before].isLetterOrDigit() || text[before] == ','
+        }
+
+        // Where every noun has a capital, one tells no name
+        private val NOUNS_IN_CAPITALS = setOf("de", "lb")
+        private const val NOT_CONTRACTED = "(?!['\u2019](?![sS](?!\\p{L}))\\p{L})"
+        private val WORD = Regex("\\p{L}[\\p{L}\\p{M}'\u2019]*")
+        private val SPACE = Regex("[\\s\\p{Z}]+")
+
+        /**
          * [html] with [respell] applied to each of its text nodes in place, so its markup (ruby, notes, spacing) is
          * left exactly as it was; a name split across two tags is not matched.
          */
@@ -113,9 +191,9 @@ class GlossarySwap private constructor(
             terms.sortedBy { it.source }.joinToString("\u0001") { it.source + "\u0002" + it.target }
 
         // At word edges in a spaced script, so a term is never matched inside a longer word
-        private fun edged(literal: String, spaced: Boolean): String {
-            val escaped = Regex.escape(literal)
-            return if (spaced) "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])" else escaped
-        }
+        private fun edged(literal: String, spaced: Boolean) = atEdges(Regex.escape(literal), spaced)
+
+        private fun atEdges(pattern: String, spaced: Boolean) =
+            if (spaced) "(?<![\\p{L}\\p{N}])$pattern(?![\\p{L}\\p{N}])" else pattern
     }
 }

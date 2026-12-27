@@ -20,6 +20,8 @@ class PageRecordTest {
         PageRegion(PageBox(0.5f, 0.5f, 0.9f, 0.7f), "", "THUD", letterBox = null, kind = RegionKind.SFX),
         // Asked no shorter line where the page is drawn again from its record either
         PageRegion(PageBox(0.5f, 0.1f, 0.9f, 0.2f), "っ！", "Ngh!", letterBox = null, keptWords = true),
+        // Lettered in what was paid for, asked for again by no later draw
+        PageRegion(PageBox(0.5f, 0.8f, 0.9f, 0.9f), "長い", "Far too long", letterBox = null, shorter = "Long"),
         // Left as drawn where the page is drawn again too, and not asked about
         PageRegion(PageBox(0.1f, 0.6f, 0.2f, 0.7f), "口", "", letterBox = null, foundEmpty = true),
     )

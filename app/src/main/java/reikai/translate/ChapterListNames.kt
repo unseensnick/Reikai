@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import reikai.domain.entry.EntryId
+import reikai.domain.translate.NameSpellings
 import reikai.translate.ChapterTranslationService.Companion.AUTO
 import reikai.translate.ChapterTranslationService.Companion.sameLanguage
 import reikai.translate.engine.Spending
@@ -139,6 +140,8 @@ class ChapterListNames(
         val numbered: List<List<ChapterJobSpec>> = emptyList(),
         val specs: List<ChapterJobSpec> = emptyList(),
         val terms: Terms? = null,
+        // For the names as they show, never those filed
+        val spellings: NameSpellings = NameSpellings(),
     )
 
     private fun List<Series>.sum() = Look(
@@ -194,8 +197,10 @@ class ChapterListNames(
             .partition { ChapterNameTranslation.labelOf(it.first()) != null }
         // One bought may be in the file that cannot be read
         val numbered = labelled.takeIf { kept.isWhole }.orEmpty()
+        val spellings = planning.spellings.of(series)
         val shown = found.mapNotNull { (chapter, answer) ->
-            ChapterNameTranslation.shown(chapter.nameLine, answer)?.let { chapter.chapterId to it }
+            ChapterNameTranslation.shown(chapter.nameLine, answer)
+                ?.let { chapter.chapterId to spellings.respell(it, chapter.nameLine, to) }
         }.toMap()
         val look = Look(
             names = shown,
@@ -212,7 +217,7 @@ class ChapterListNames(
                 NameAnswer(askedOf(spec), cached.getValue(spec.chapter), key, at = 0, apart = true, spec.engine.name)
         }
         val served = held.filter { (chapter, name) -> name.asked !in kept.own[chapter.chapterId].orEmpty() }
-        return Series(look, missing, unfiled, served, numbered, specs, termsOf(specs.first()))
+        return Series(look, missing, unfiled, served, numbered, specs, termsOf(specs.first()), spellings)
     }
 
     // As [ask] sends them: a chunk at a time, each in as many as the engine's limits make of it
@@ -417,7 +422,9 @@ class ChapterListNames(
         private fun idsOf(own: List<ChapterJobSpec>) = own.map { it.chapter.chapterId }
 
         private fun show(own: List<ChapterJobSpec>, answer: String) {
-            val name = ChapterNameTranslation.shown(own.first().chapter.nameLine, answer) ?: return
+            val spec = own.first()
+            val name = ChapterNameTranslation.shown(spec.chapter.nameLine, answer)
+                ?.let { series.spellings.respell(it, spec.chapter.nameLine, spec.to) } ?: return
             val shown = idsOf(own.filter(::isOpen)).associateWith { name }
             run.update { it.copy(look = it.look.copy(names = it.look.names + shown)) }
         }
