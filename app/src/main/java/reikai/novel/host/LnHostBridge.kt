@@ -28,7 +28,7 @@ import java.util.Base64
 /**
  * Engine-agnostic host services for LN plugins: HTTP over OkHttp, per-plugin storage over the shared
  * [PreferenceStore], and logging. [LnPluginHost] binds these to the JS runtime as host functions
- * (`__lnFetch` / `__lnGetStorage` / `__lnSetStorage` / `__lnLog`); nothing here touches a WebView.
+ * (`__lnFetch` / `__lnGetStorage` / `__lnSetStorage` / `__lnLog` / `__lnRuntimeLog`); nothing here touches a WebView.
  * Storage is namespaced keys rather than raw SharedPreferences, which the project forbids, keyed
  * `ln_storage::<pluginId>::<key>`.
  */
@@ -142,16 +142,20 @@ class LnHostBridge(
             .entries.joinToString("\u0000") { (key, value) -> "$key=$value" }
     }
 
+    /** A plugin's console, which can print an entire request or chapter, so only its level is kept. */
     fun log(level: String, message: String) {
-        // Plugin code can print an entire request or chapter to the console, including on a failed fetch.
         if (message.isEmpty()) return
-        val priority = when (level.lowercase()) {
-            "error" -> LogPriority.ERROR
-            "warn" -> LogPriority.WARN
-            "debug" -> LogPriority.DEBUG
-            else -> LogPriority.INFO
-        }
-        logcat(priority) { "Novel plugin console message omitted" }
+        logcat(priorityOf(level)) { "Novel plugin console message omitted" }
+    }
+
+    /** What `headless.js` itself reports, which holds nothing a plugin call was given or read. */
+    fun logRuntime(level: String, message: String) = logcat(priorityOf(level)) { message }
+
+    private fun priorityOf(level: String) = when (level.lowercase()) {
+        "error" -> LogPriority.ERROR
+        "warn" -> LogPriority.WARN
+        "debug" -> LogPriority.DEBUG
+        else -> LogPriority.INFO
     }
 
     private fun scopedKey(pluginId: String, key: String): String = "${lnStorageScope(pluginId)}$key"

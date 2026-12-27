@@ -6,6 +6,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.Test
+import java.io.IOException
 
 class FailureLogTest {
     @Test
@@ -18,6 +19,22 @@ class FailureLogTest {
             text shouldNotContain "private-"
             text shouldNotContain "HTTP 502"
         }
+    }
+
+    // An extension failing inside a library call shows the library first and itself below it.
+    @Test
+    fun `a wrapped crash keeps the extension's frame under the library's`() {
+        val crash = IllegalStateException("private-title").apply {
+            stackTrace = arrayOf(
+                StackTraceElement("org.library.Parser", "read", "Parser.kt", 7),
+                StackTraceElement("Extension", "parse", "Extension.kt", 42),
+            )
+        }
+
+        val text = messagesLogged { logFailure(IOException(crash)) { "Page failed" } }.single()
+
+        text shouldContain "Extension.parse(Extension.kt:42)"
+        text shouldNotContain "private-title"
     }
 
     @Test

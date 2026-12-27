@@ -145,6 +145,12 @@ class LnHostBridgeTest {
         logged.single() shouldNotContain "private-chapter"
     }
 
+    @Test
+    fun `the runtime's own message reaches the log whole`() {
+        messagesLogged { bridge.logRuntime("info", "loaded plugin novelbin v1.2.3") } shouldBe
+            listOf("loaded plugin novelbin v1.2.3")
+    }
+
     /**
      * Resolving the User-Agent loads the WebView provider, which blocks for seconds on a cold device.
      * The host builds this bridge while holding a Metro singleton lock, so doing it at construction

@@ -4,7 +4,6 @@ import eu.kanade.tachiyomi.network.HttpException
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
-import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -15,7 +14,6 @@ import reikai.domain.source.CatalogueEnd
 import reikai.novel.host.LnPluginException
 import reikai.novel.host.PluginPhase
 import reikai.novel.host.SourceNovel
-import reikai.novel.host.pluginLogId
 import reikai.novel.host.pluginOperation
 import reikai.util.messagesLogged
 import java.io.IOException
@@ -28,7 +26,7 @@ class FetchFailuresTest {
         val messages = messagesLogged {
             runTest {
                 suspend fun chapter(body: String) = chapterOrFailedFetch {
-                    pluginOperation("private-id", "parseChapter", { PluginPhase.DECODE }) {
+                    pluginOperation("novelbin", "parseChapter", { PluginPhase.DECODE }) {
                         currentCoroutineContext()[FetchFailures]!!.record(HttpException(429))
                         body
                     }
@@ -38,9 +36,8 @@ class FetchFailuresTest {
             }
         }
         val report = messages.single()
-        report shouldContain "plugin=${pluginLogId("private-id")} method=parseChapter phase=fetch"
+        report shouldContain "plugin=novelbin method=parseChapter phase=fetch"
         report shouldContain "HTTP 429"
-        report shouldNotContain "private-id"
     }
 
     @Test

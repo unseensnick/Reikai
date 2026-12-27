@@ -6,7 +6,6 @@ import kotlinx.serialization.SerializationException
 import reikai.domain.novel.LnInstalledPluginMetadata
 import reikai.domain.novel.LnSourceIdentity
 import reikai.novel.host.loggableUrl
-import reikai.util.failureDetails
 import reikai.util.firstCause
 import reikai.util.rootMessage
 import tachiyomi.core.common.i18n.stringResource
@@ -59,7 +58,7 @@ data class LnPluginLoadFailure(
             } else if (error.firstCause { it as? SerializationException } != null) {
                 Reason.Malformed
             } else {
-                Reason.Failed(message = error.rootMessage, stackTrace = error.failureDetails())
+                Reason.Failed(message = error.rootMessage, stackTrace = error.stackTraceToString())
             }
             return LnPluginLoadFailure(
                 url = url,

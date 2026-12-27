@@ -822,6 +822,22 @@ class HeadlessJsIntegrationTest {
         assertEquals("blocked", host.parseChapter("thief-test", "/c"))
     }
 
+    // Its text is logged whole, so a plugin reaching it could write what it read into a shared crash log.
+    @Test
+    fun aPluginCannotReachTheRuntimesLog() = runBlocking {
+        val host = LnPluginHost(scope, context, Injekt.get<NetworkHelper>(), context.appGraph.preferenceStore)
+        val _ = host.load(
+            """
+            module.exports.default = {
+              id: 'logger-test', name: 'L', site: 'https://a.org', version: '1',
+              parseChapter: async function () { return typeof __lnRuntimeLog; },
+            };
+            """.trimIndent(),
+        )
+
+        assertEquals("undefined", host.parseChapter("logger-test", "/c"))
+    }
+
     /**
      * An id is the prefix of its plugin's storage scope, so `a::b` would hold keys that plugin `a`'s
      * scope also matches, and `tachiyomi:5` would take an APK source's id. Inline plugin: no network.

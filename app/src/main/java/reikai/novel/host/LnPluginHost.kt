@@ -191,6 +191,10 @@ class LnPluginHost(
             bridge.log(args.getOrNull(0) as? String ?: "info", args.getOrNull(1) as? String ?: "")
             null
         }
+        q.function("__lnRuntimeLog") { args ->
+            bridge.logRuntime(args.getOrNull(0) as? String ?: "info", args.getOrNull(1) as? String ?: "")
+            null
+        }
         // Scoped by the slot, never by an id from JS: plugin code can call into the runtime with any id it likes.
         q.function("__lnGetStorage") { args -> storage.get(args[0] as String) }
         q.function("__lnSetStorage") { args ->
@@ -269,7 +273,7 @@ class LnPluginHost(
         lang: String? = null,
         expectedId: String? = null,
         trustedId: String? = expectedId,
-    ): LnPluginInfo = pluginOperation(expectedId ?: trustedId ?: source, "inspectPlugin", { PluginPhase.LOAD }) {
+    ): LnPluginInfo {
         val info = cachedInfo(source, expectedId, trustedId) {
             inspectPermits.withPermitAndTimeout(LOAD_TIMEOUT_MS, "inspectPlugin") {
                 readInfo(source, expectedId, trustedId)
@@ -281,7 +285,7 @@ class LnPluginHost(
         // The id is the prefix of its storage scope, so `a::b` would hold keys plugin `a`'s scope matches,
         // and the other source kinds' ids are `tachiyomi:` and `ireader:` ones.
         if (':' in info.id) throw LnPluginException("declares the id ${info.id}, which may not hold ':'")
-        info.copy(
+        return info.copy(
             iconUrl = iconUrl?.ifEmpty { null },
             lang = lang?.ifEmpty { null } ?: info.lang,
             supportsLatest = derivesLatestSupport(source),
@@ -663,13 +667,15 @@ internal class EngineStorage(private val bridge: LnHostBridge, @Volatile var id:
 class LnPluginException(message: String, cause: Throwable? = null, internal val timedOut: Boolean = false) :
     Exception(message, cause)
 
-// The id can itself be a private address. A maintainer can match the digest to a known plugin id.
-internal fun pluginLogId(identity: String): String = Hash.sha256(identity).take(16)
-
 internal enum class PluginPhase { LOOKUP, WAIT, LOAD, CALL, DECODE }
 
+/**
+ * Runs one call into the plugin [pluginId] and logs its failure. A call works on what the user reads, and a
+ * plugin's error can quote it, so the log takes the plugin, the method and the stack but no message. Loading
+ * a plugin touches none of that, and its caller logs or shows the whole error.
+ */
 internal suspend inline fun <T> Any.pluginOperation(
-    identity: String,
+    pluginId: String,
     method: String,
     crossinline phase: () -> PluginPhase,
     block: () -> T,
@@ -679,7 +685,7 @@ internal suspend inline fun <T> Any.pluginOperation(
         logFailure(error) {
             val timeout = if (error is LnPluginException && error.timedOut) " timeout" else ""
             val stage = if (error === fetches?.last) "fetch" else phase().name.lowercase()
-            "Novel plugin=${pluginLogId(identity)} method=$method phase=$stage$timeout"
+            "Novel plugin=$pluginId method=$method phase=$stage$timeout"
         }
     }
     // Only the source can tell whether an empty answer is a failed fetch or the end of a listing.

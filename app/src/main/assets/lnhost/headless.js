@@ -4,7 +4,8 @@
 // sources work off-thread (background updates / downloads). Provides the `require()` shim lnreader
 // plugins expect (see refs/lnreader-main/src/plugins/pluginManager.ts) and bridges fetch / storage /
 // log to Kotlin through host functions bound by LnPluginHost.kt:
-//   __lnLog(level, message)            -- sync
+//   __lnLog(level, message)            -- sync, the plugin's console; the host keeps only the level
+//   __lnRuntimeLog(level, message)     -- sync, this file's own messages (runtime only, see below)
 //   __lnGetStorage(key)                -- sync, returns string|null (runtime only, see below)
 //   __lnSetStorage(key, val)           -- sync, val null deletes (runtime only, see below)
 //   __lnDelay(ms, id)                  -- async, resolves after ms; the setTimeout shim's clock
@@ -27,6 +28,9 @@
   var hostSetStorage = globalThis.__lnSetStorage;
   delete globalThis.__lnGetStorage;
   delete globalThis.__lnSetStorage;
+  // The host trusts this one to name nothing a plugin call read, which it cannot of the plugin's console.
+  var runtimeLog = globalThis.__lnRuntimeLog;
+  delete globalThis.__lnRuntimeLog;
 
   // QuickJS has no browser globals; plugins (and the vendor bundles) expect a handful. window and self are
   // seeded by the host before the vendors load, since a UMD bundle looks for them as it loads.
@@ -48,7 +52,7 @@
 
   function log(level, message) {
     try {
-      __lnLog(level, String(message));
+      runtimeLog(level, String(message));
     } catch (_) {
       /* ignore */
     }
@@ -583,7 +587,8 @@
           try {
             fn();
           } catch (e) {
-            log("error", "setTimeout cb: " + ((e && e.message) || e));
+            // Runs inside a plugin call, so its message can quote what the call read.
+            log("error", "setTimeout callback failed: " + ((e && e.name) || typeof e));
           }
         }
       });
@@ -1166,7 +1171,8 @@
         filterSuggestions: typeof loaded.getFilterSuggestions === "function",
       };
     } catch (e) {
-      log("error", "loadPlugin failed: " + (e && e.stack ? e.stack : e));
+      // QuickJS leaves the message out of the stack.
+      log("error", "loadPlugin failed: " + e + "\n" + ((e && e.stack) || ""));
       throw e;
     }
   }

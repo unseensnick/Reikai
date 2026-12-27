@@ -23,14 +23,14 @@ class PluginTimeoutTest {
         val logged = messagesLogged {
             runTest {
                 shouldThrow<LnPluginException> {
-                    pluginOperation("private-id", "inspectPlugin", { PluginPhase.LOAD }) {
+                    pluginOperation("novelbin", "parseChapter", { PluginPhase.CALL }) {
                         withPluginTimeout(1_000L, "private-message") { delay(2_000L) }
                     }
                 }
             }
         }.single()
 
-        logged shouldContain "plugin=${pluginLogId("private-id")} method=inspectPlugin phase=load timeout"
+        logged shouldContain "plugin=novelbin method=parseChapter phase=call timeout"
         logged shouldNotContain "private-"
     }
 

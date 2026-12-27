@@ -47,7 +47,7 @@ class ChapterLoader(
 
         chapter.state = ReaderChapter.State.Loading
         withIOContext {
-            logcat { "Loading pages for ${chapter.chapter.id}" }
+            logcat { "Loading pages for ${chapter.chapter.id}" } // RK
             try {
                 val loader = getPageLoader(chapter, fromSource) // RK
                 chapter.pageLoader = loader
