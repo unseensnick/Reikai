@@ -157,6 +157,9 @@ class TranslationRunTest {
         private val applying: suspend (String, SpendGate) -> Unit = { _, _ -> },
         // A part's lines, where another part holds one of them too
         private val lines: Map<String, List<String>> = emptyMap(),
+        // What reads its parts and what shortens its lines, as a manga page's are
+        reader: TranslationEngine? = null,
+        shortens: TranslationEngine? = null,
     ) : TranslationSubject<String, String> {
         val order = ids
         val reads = mutableListOf<List<String>>()
@@ -177,6 +180,8 @@ class TranslationRunTest {
             inReadingLanguage,
             namesApart,
             key = "plan${chapter.chapterId}",
+            reader = reader,
+            shortens = shortens,
         )
         override fun partId(part: String) = part
         override fun follows(before: String, part: String) =
@@ -1081,7 +1086,26 @@ class TranslationRunTest {
         val result = runs().run(subject, tapped())
 
         engine.requests.map { it.first() } shouldBe listOf("a-1", "line a", "b-1")
-        result.parts.getValue("c") shouldBe PartResult.Failed(ErrorCode.CUT_OFF)
+        result.parts.getValue("c") shouldBe PartResult.Failed(ErrorCode.CUT_OFF, paidCutOff = true)
+    }
+
+    // The engine beside it charging says nothing of what a Retry of the part cut off costs
+    @ParameterizedTest(name = "cut off as a line was shortened {0}, reader charges {1}: paid {2}")
+    @CsvSource("true, true, false", "true, false, true", "false, true, true", "false, false, false")
+    fun `a part cut off is paid for where the engine that cut it off charges`(
+        ofText: Boolean,
+        readerCharges: Boolean,
+        paid: Boolean,
+    ) = runTest {
+        val subject = Subject(
+            listOf("a"),
+            applyFailures = mapOf("a" to ErrorCode.CUT_OFF),
+            ofText = ofText,
+            reader = Engine().apply { chargesPerUse = readerCharges },
+            shortens = Engine().apply { chargesPerUse = !readerCharges },
+        )
+
+        runs().run(subject, tapped()).parts.getValue("a").paidCutOff shouldBe paid
     }
 
     // Stopped for its text by another chapter under the same tap, as an export's, the engine still reads images
@@ -1841,6 +1865,39 @@ class TranslationRunTest {
         }
 
         told shouldBe List(times) { chapter.key to "en" }
+    }
+
+    // What the queue settles a chapter's row by, asked as it does so rather than as the run ended
+    @ParameterizedTest(name = "{0}: stands {1}")
+    @CsvSource("left alone, true", "given Translate again, false", "deleted, false", "cleared, false")
+    fun `a run that ended whole stands until its translation is asked for again or gone`(
+        since: String,
+        stands: Boolean,
+    ) = runTest {
+        val runs = runs()
+        val _ = runs.run(Subject(listOf("a"), stamp = storage.planStamp()), always)
+
+        when (since) {
+            "given Translate again" -> storage.renew(listOf(chapter), "en") {}
+            "deleted" -> storage.forget(listOf(chapter)) {} shouldBe true
+            "cleared" -> storage.clear() shouldBe true
+        }
+
+        (runs.wholeRun(chapter.key, "en")?.series == chapter.series) shouldBe stands
+        runs.wholeRun(chapter.key, "es") shouldBe null
+    }
+
+    // The queue is made with the first screen that shows it, which a chapter an export finished can come before
+    @Test
+    fun `a run that ended whole before anyone listened is told to who does`() = runTest {
+        val runs = runs()
+        val _ = runs.run(Subject(listOf("a"), stamp = storage.planStamp()), always)
+        val told = mutableListOf<Pair<ChapterKey, String>>()
+
+        backgroundScope.launch { runs.whole.collect { told += it } }
+        runCurrent()
+
+        told shouldBe listOf(chapter.key to "en")
     }
 
     // "Chapter 1" of a Korean series read in English has nothing of Korean to translate, though a paid engine would be asked

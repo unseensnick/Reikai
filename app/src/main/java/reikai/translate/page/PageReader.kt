@@ -51,9 +51,9 @@ data class PageRegion(
     val drawing: Boolean = false,
     val whole: Boolean = false,
     /**
-     * What the numbered read answered the region as; null where no read answered it (the phone's and the led readers,
-     * text outside every block given no kind, an overlaid page, a record kept before kinds were), which a record leaves
-     * out.
+     * What the numbered read answered the region as; null where no read answered it (the phone's and the led readers
+     * but for a [foundEmpty] spot, text outside every block given no kind, an overlaid page, a record kept before kinds
+     * were), which a record leaves out.
      */
     val kind: RegionKind? = null,
     /**
@@ -69,6 +69,7 @@ data class PageRegion(
     /**
      * Text the page read gave no English, whose own read then answered that its box holds none ([RegionReply.isBlank]):
      * one of the two is wrong, so it is left as drawn, but nothing more is asked about it and it holds no page back.
+     * Also a led block its reader answered in words of no original script, its original then blank.
      */
     val foundEmpty: Boolean = false,
     /**
@@ -95,6 +96,12 @@ enum class RegionKind {
 
         /** [kinds] as a series stores them: their names comma-joined in declaration order, empty for none. */
         fun stored(kinds: Set<RegionKind>): String = entries.filter { it in kinds }.joinToString(",") { it.name }
+
+        /** What a region at [box] no read gave a kind is taken for: speech in one of the detected [bubbles], else a sound. */
+        fun at(box: Box, bubbles: List<Box>): RegionKind {
+            val inBubble = bubbles.any { it.holds((box.left + box.right) / 2, (box.top + box.bottom) / 2) }
+            return if (inBubble) SPEECH else SFX
+        }
 
         fun ofStored(stored: String): Set<RegionKind> = named(stored.split(','))
     }

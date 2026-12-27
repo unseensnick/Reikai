@@ -64,7 +64,7 @@ class LedPageReaderTest {
     private suspend fun read(engine: ReadsImages) = reader(engine, checks = false)
         .read(page, found).read.regions.map { it.original }
 
-    private fun reader(engine: ReadsImages, checks: Boolean) = LedPageReader(
+    private fun reader(engine: ReadsImages, checks: Boolean, charges: Boolean = false) = LedPageReader(
         GatedImages(
             engine,
             SpendGate({
@@ -72,7 +72,7 @@ class LedPageReaderTest {
             }) { true },
             ImageAnswers(storage.session(), IMAGE_CHAPTER, "en", Long.MAX_VALUE, "reader", null, PaidRequests(), {
                 true
-            }) { true },
+            }) { !charges },
         ),
         checks = checks,
     )
@@ -123,16 +123,61 @@ class LedPageReaderTest {
         engine.asked shouldBe 2
     }
 
-    // English lettering, or a drawing, the detector took for text is read twice as no original: the block is dropped and
-    // the page drawn, never failed, or every Retry would pay for the crop again
+    // English lettering, or a drawing, the detector took for text is read twice as no original: the page is drawn, never
+    // failed. The reply can also be a refusal of a real line, so the spot is told of, where one read as no text is not
     @Test
-    fun `a block read twice as no original script is dropped, and the page drawn`() = runTest {
+    fun `a block read twice as no original script is a spot left as drawn`() = runTest {
         val engine = Turns("BANG!", "BANG!")
 
-        val read = read(engine)
+        val regions = reader(engine, checks = false).read(page, found).read.regions
 
-        read shouldBe emptyList()
+        regions.map { it.foundEmpty to it.unread } shouldBe listOf(true to false)
         engine.asked shouldBe 2
+    }
+
+    // Marks and digits alone are read right, with nothing to translate, and would bury the refusals the count is for
+    @Test
+    fun `a block read as no text, or as marks alone, is no spot`() = runTest {
+        // A box of its own size each, or the first reply would be kept and answer them all
+        val regions = listOf("", "！？", "……", "!! 12", "♡").mapIndexed { i, reply ->
+            val block = Detection(found.core, listOf(Box(60, 60, 100 + 10 * i, 80)), emptyList())
+            reader(Turns(reply, reply), checks = false).read(page, block).read.regions
+        }
+
+        regions shouldBe List(5) { emptyList() }
+    }
+
+    @Test
+    fun `a spot is of the kind its place on the page gives it`() = runTest {
+        val inBubble = Detection(found.core, found.lines, listOf(Box(50, 50, 150, 90)))
+
+        val kinds = listOf(found, inBubble).map {
+            reader(Turns("BANG!", "BANG!"), checks = false).read(page, it).read.regions.single().kind
+        }
+
+        kinds shouldBe listOf(RegionKind.SFX, RegionKind.SPEECH)
+    }
+
+    // Beside a block left unanswered, whose page Retry reads again: not kept, each Retry would pay for the reply again
+    private suspend fun askedOnRetry(charges: Boolean, vararg answers: String?): Pair<Int, List<String>> {
+        val two = Detection(found.core, found.lines + Box(60, 160, 140, 180), emptyList())
+        page.argb[60 * 200 + 60] = 0
+        val engine = Turns(*answers, "だれ")
+        suspend fun read() = reader(engine, checks = false, charges).read(page, two).read.regions
+        read().count { it.unread } shouldBe 1
+        val asked = engine.asked
+        val texts = read().map { it.original }.filter { it.isNotEmpty() }
+        return (engine.asked - asked) to texts
+    }
+
+    @Test
+    fun `a block a charging engine answered in Latin letters is not asked again on Retry`() = runTest {
+        askedOnRetry(charges = true, "BANG!", null) shouldBe (1 to listOf("だれ"))
+    }
+
+    @Test
+    fun `a block a free engine answered in Latin letters twice is not asked again on Retry`() = runTest {
+        askedOnRetry(charges = false, "BANG!", "BANG!", null, null) shouldBe (1 to listOf("だれ"))
     }
 
     // A scream drawn as long vowel marks is lettering in the original though no script's, as the page read keeps it

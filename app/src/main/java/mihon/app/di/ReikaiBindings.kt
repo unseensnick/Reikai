@@ -56,6 +56,7 @@ import reikai.translate.engine.TranslationEngines
 import reikai.translate.mlkit.GeminiNano
 import reikai.translate.mlkit.MlKitTranslator
 import reikai.translate.page.MangaQueueSubject
+import reikai.util.collectEach
 
 /**
  * The Reikai-owned bindings that cannot be a plain annotation on the class.
@@ -122,14 +123,17 @@ object ReikaiBindings {
             isOn = { preferences.enabled().get() },
             settingsVersion = translation::settingsVersion,
             parallel = { preferences.parallelChapters().get() },
+            wholeRun = translation::wholeRun,
             taps,
             translation::forgetSpent,
         ) { TranslationJob.start(context) }
         // What a held chapter waits on: a changed setting, any change of where a language model or the page models
         // stand (a failed download too), or an engine starting or stopping to charge with no setting changed; a chapter
         // finishing changes no other chapter's plan
-        scope.launch { translation.replans.filter { it !is Replan.Finished }.collect { queue.wake(it) } }
-        scope.launch { translation.whole.collect { queue.finished(it) } }
+        scope.launch {
+            translation.replans.filter { it !is Replan.Finished }.collectEach("a replan") { queue.wake(it) }
+        }
+        scope.launch { translation.whole.collectEach("a finished chapter") { queue.finished(it) } }
         return queue
     }
 

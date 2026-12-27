@@ -119,6 +119,9 @@ class ChapterTranslationService(
      */
     val whole: Flow<ChapterKey> = runs.whole.filter { it.second == targetLanguage() }.map { it.first }
 
+    /** The run that made [chapter] whole in the language read now, where that still stands ([TranslationRun.wholeRun]). */
+    fun wholeRun(chapter: ChapterKey) = runs.wholeRun(chapter, targetLanguage())
+
     private val globalVersion = AtomicLong()
     private val mangaVersion = AtomicLong()
     private val seriesVersions = ConcurrentHashMap<EntryId, Long>()

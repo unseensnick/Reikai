@@ -244,6 +244,9 @@ class MangaReaderPagesTest {
     // Why each page of this index fails, one run after another
     private var failingAt = emptyMap<Int, ErrorCode>()
 
+    // What reads the pages' images, none unless a test names one
+    private var readsImages: TranslationEngine? = null
+
     // Pages whose kept file the folder cannot read, and pages whose neighbour cannot be read
     private var keptUnreadable = emptySet<Int>()
     private var neighbourUnreadable = emptySet<Int>()
@@ -291,7 +294,13 @@ class MangaReaderPagesTest {
         val failed: (ErrorCode?) -> Unit,
         val shownBefore: (Int, ByteArray) -> Unit,
     ) : TranslationSubject<MangaPart, Int> {
-        override val plan = RunPlan(planned.text, inReadingLanguage = false, namesApart = true, key = planned.decision)
+        override val plan = RunPlan(
+            planned.text,
+            inReadingLanguage = false,
+            namesApart = true,
+            key = planned.decision,
+            reader = readsImages,
+        )
         override fun partId(part: MangaPart) = "${part.index}"
 
         override fun hold() = source.take()
@@ -479,6 +488,7 @@ class MangaReaderPagesTest {
             isOn = { true },
             settingsVersion = { 0L },
             parallel = { 1 },
+            wholeRun = { null },
             taps = storage.taps,
             forgetSpent = storage::forgetSpent,
             startJob = {},
@@ -2412,14 +2422,16 @@ class MangaReaderPagesTest {
         scope.cancel()
     }
 
-    // Retry pays for the page cut off again, so a later page's lost connection does not stand in its place
-    @ParameterizedTest(name = "charging {0}: {1}")
+    // Retry pays for the page cut off again, so a later page's lost connection does not stand in its place. The text
+    // engine charges either way
+    @ParameterizedTest(name = "reader charging {0}: {1}")
     @CsvSource("true, CUT_OFF", "false, NETWORK_ERROR")
     fun `a paid page cut off is why its chapter failed, whatever failed after it`(charges: Boolean, why: ErrorCode) =
         runTest {
             val scope = CoroutineScope(coroutineContext + Job())
             failingAt = mapOf(0 to ErrorCode.CUT_OFF, 1 to ErrorCode.NETWORK_ERROR)
-            val translation = pages(translator(run.copy(payees = chargingPayees.takeIf { charges })), scope)
+            readsImages = mockk { every { chargesPerUse } returns charges }
+            val translation = pages(translator(run.copy(payees = chargingPayees)), scope)
             translation.ask(7)
 
             translation.follow(listOf(chapter(pages = 2))) { Manga.create() }

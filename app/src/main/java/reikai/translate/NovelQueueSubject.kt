@@ -6,7 +6,9 @@ import dev.zacsweers.metro.SingleIn
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.manga.groupFlags
+import reikai.domain.merge.DownloadTargets
 import reikai.domain.merge.GroupChapterFlags
+import reikai.domain.merge.MergeScope
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelRepository
@@ -16,9 +18,11 @@ import reikai.domain.novel.interactor.NovelGroupChapters
 import reikai.domain.novel.interactor.SetNovelViewerFlags
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.ownersOf
+import reikai.domain.source.isInstalled
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.content.NovelChapterContent
 import reikai.novel.download.NovelDownloadCache
+import reikai.novel.source.NovelSourceManager
 import reikai.translate.engine.EngineRole
 
 /** Novel chapters in the queue and the translation actions: each prepared as the reader prepares it ([PreparedChapters]). */
@@ -33,6 +37,7 @@ class NovelQueueSubject(
     private val downloads: NovelDownloadCache,
     private val groupChapters: GetNextNovelChapter,
     private val preferences: TranslationPreferences,
+    private val sources: NovelSourceManager,
     override val mergeManager: NovelMergeManager,
 ) : QueueSubject {
 
@@ -106,13 +111,21 @@ class NovelQueueSubject(
         return group.groupFlags { downloads.downloadedChapterIds(it, owners) }
     }
 
-    override suspend fun translatedAs(picked: List<PickedChapter>): List<PickedChapter> {
+    // The copy a download of each of [rows] fetches, by row id
+    private suspend fun NovelGroupChapters.fetched(rows: List<NovelChapter>): Map<Long, NovelChapter> {
+        val installed = novels.ownersOf(pooledChapters).filterValues { sources.isInstalled(it.source) }.keys
+        return DownloadTargets.of(MergeScope.Group, pooledChapters, rows, stitch, { it.id }) { it.novelId in installed }
+            .byRow(rows, pooledChapters) { it.id }
+    }
+
+    override suspend fun translatedAs(picked: List<PickedChapter>, fetches: Boolean): List<PickedChapter> {
         val copies = picked.map { it.seriesId }.distinct().flatMap { id ->
             val group = groupChapters.groupChapters(id)
             val flags = onDevice(group)
             val ids = picked.mapTo(HashSet()) { it.id }
-            group.pooledChapters.filter { it.id in ids }
-                .mapNotNull { row -> flags.copyOnDisk(row)?.let { row.id to it.toPicked() } }
+            val rows = group.pooledChapters.filter { it.id in ids }
+            val fetched = if (fetches) group.fetched(rows) else emptyMap()
+            rows.mapNotNull { row -> (flags.copyOnDisk(row) ?: fetched[row.id])?.let { row.id to it.toPicked() } }
         }.toMap()
         // Queued in the row's place in the reading order, which the copy's own list numbers differently
         return picked.map { row -> copies[row.id]?.copy(sourceOrder = row.sourceOrder) ?: row }

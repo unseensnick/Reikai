@@ -12,6 +12,7 @@ import reikai.domain.merge.MergeScope
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.merge.mergeMemberName
 import reikai.domain.merge.renderMergedReadingOrder
+import reikai.domain.source.isInstalled
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetMangaWithChapters
 import tachiyomi.domain.manga.model.Manga
@@ -87,6 +88,11 @@ class MergedChapterProvider(
             pooledChapters = pooled,
         )
     }
+
+    /** The copy a download of each of [rows] of [group] fetches, by row id. */
+    suspend fun fetchedCopies(group: Group, rows: List<Chapter>): Map<Long, Chapter> =
+        group.downloadTargets(MergeScope.Group, rows) { sourceManager.isInstalled(it.source) }
+            .byRow(rows, group.pooledChapters) { it.id }
 
     /**
      * The group's stored stitch, rebuilt first when it is stale. Empty when the entry is not in a

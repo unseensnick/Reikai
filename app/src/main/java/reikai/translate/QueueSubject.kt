@@ -65,9 +65,23 @@ interface QueueSubject {
 
     /**
      * Each of [picked] as the reader opens it, which is what is queued and where its translation is kept: the copy on
-     * the device, another source's when a merged row's own is not there; itself when no copy is.
+     * the device, another source's when a merged row's own is not there; itself when no copy is, or, where [fetches], the
+     * copy a download fetches in place of one whose source is gone.
      */
-    suspend fun translatedAs(picked: List<PickedChapter>): List<PickedChapter>
+    suspend fun translatedAs(picked: List<PickedChapter>, fetches: Boolean = false): List<PickedChapter>
+
+    /**
+     * Those of [rows], chapter id to series id, the reader opens as [copyId], a chapter of [seriesId], now. Only a row of
+     * its own merged series can be, so no other is looked up.
+     */
+    suspend fun readFromCopy(copyId: Long, seriesId: Long, rows: Map<Long, Long>): Set<Long> {
+        val members = mergeManager.computeRelatedIds(seriesId)
+        val own = if (members.size > 1) rows.filterValues { it in members } else emptyMap()
+        if (own.isEmpty()) return emptySet()
+        val picked = allChapters(own.values.distinct()).filter { it.id in own }
+        return picked.zip(translatedAs(picked, fetches = true))
+            .mapNotNullTo(HashSet()) { (row, copy) -> row.id.takeIf { copy.id == copyId } }
+    }
 }
 
 /** A chapter a user picked, of the subject's type; [seriesId] is its own series, a merged member's included. */
@@ -149,18 +163,16 @@ sealed interface ChapterOutcome {
 
 /**
  * How a queued chapter's run ends, one rule for both types: [parts] as the run left them, of the chapter's [expected],
- * with whether its caller still [wanted] it at the end and any engine of its plan [charges].
+ * with whether its caller still [wanted] it at the end.
  */
 fun chapterOutcome(
     parts: Collection<PartResult>,
     expected: Int,
     wanted: Boolean,
-    charges: Boolean = false,
 ): ChapterOutcome {
     // Whole is done whether or not the caller still wants it: a key typed after the last part must not hold a
     // finished chapter as charging
-    val result =
-        chapterResultOf(parts, expected, charges) as? ChapterTranslationResult.Original ?: return ChapterOutcome.Done
+    val result = chapterResultOf(parts, expected) as? ChapterTranslationResult.Original ?: return ChapterOutcome.Done
     return when {
         result.reason == Reason.SETTINGS_CHANGED -> ChapterOutcome.SettingsChanged
         // Not asked means an engine no tap agreed to started charging: planned again, which holds it until a tap

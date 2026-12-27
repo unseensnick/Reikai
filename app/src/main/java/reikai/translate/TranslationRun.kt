@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
+import reikai.domain.entry.EntryId
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.engine.ContextUnit
 import reikai.translate.engine.TranslationEngine
@@ -43,6 +44,8 @@ data class RunPlan(
     val engine: String = text.engine.name,
     /** The engine asked to read the parts, null where none is. */
     val reader: TranslationEngine? = null,
+    /** The engine asked for shorter lines as a part is applied, null where none is. */
+    val shortens: TranslationEngine? = null,
 ) {
     /** Whether any engine asked for it charges. */
     val charges get() = listOfNotNull(text.engine, text.backup?.engine, reader).any { it.chargesPerUse }
@@ -123,6 +126,9 @@ sealed interface PartResult {
     /** Why the part was not answered whole, when the engine said. */
     val error: ErrorCode? get() = null
 
+    /** Whether [error] is an answer cut off that its engine charged for, which Retry would pay for again. */
+    val paidCutOff: Boolean get() = false
+
     data class Whole(override val answers: Map<String, String>, val engine: String) : PartResult
 
     data class Partial(
@@ -135,10 +141,15 @@ sealed interface PartResult {
         val beside: ErrorCode? = null,
         /** [ChapterTranslationResult.engine]. */
         val engine: String? = null,
+        override val paidCutOff: Boolean = false,
     ) : PartResult
 
     /** [ofText] where a text engine failed the part though it was read, as asked for a page's shorter lines. */
-    data class Failed(val code: ErrorCode?, val ofText: Boolean = false) : PartResult {
+    data class Failed(
+        val code: ErrorCode?,
+        val ofText: Boolean = false,
+        override val paidCutOff: Boolean = false,
+    ) : PartResult {
         override val answers: Map<String, String> get() = emptyMap()
 
         override val error: ErrorCode? get() = code
@@ -148,19 +159,19 @@ sealed interface PartResult {
 /** A text job's result as one part's. */
 fun ChapterTranslationResult.toPart(): PartResult = when (this) {
     is ChapterTranslationResult.Translated -> PartResult.Whole(translations, engine)
-    is ChapterTranslationResult.Original -> PartResult.Partial(translations, reason, error, previous, beside, engine)
+    is ChapterTranslationResult.Original ->
+        PartResult.Partial(translations, reason, error, previous, beside, engine, paidCutOff)
 }
 
 /**
  * What a chapter's [parts] of its [expected] come to, one rule for the queue's outcome and a reader's status: translated
  * when every part is whole, else its original for the first reason in [SHORTFALLS] a part gives, with the error that
- * ranks first ([rank], by whether any engine of its plan [charges]), of two alike the earlier part's. A part failed
- * outright, or never reached, counts as the engine failing.
+ * ranks first ([rank]), of two alike the earlier part's. A part failed outright, or never reached, counts as the engine
+ * failing.
  */
 fun chapterResultOf(
     parts: Collection<PartResult>,
     expected: Int,
-    charges: Boolean = false,
 ): ChapterTranslationResult {
     val answers = buildMap { parts.forEach { putAll(it.answers) } }
     // Every engine that answered a part, once each, as a part answered by a backup names both
@@ -177,31 +188,36 @@ fun chapterResultOf(
     }
     val reasons = parts.mapNotNullTo(HashSet()) { (it as? PartResult.Partial)?.reason }
     val reason = SHORTFALLS.firstOrNull { it in reasons } ?: Reason.ENGINE_FAILED
+    val named = parts.filter { it.error != null }.minByOrNull { it.rank }
     return ChapterTranslationResult.Original(
         reason,
         answers,
-        parts.mapNotNull { it.error }.minByOrNull { it.rank(charges) },
+        named?.error,
         previous = buildMap {
             parts.forEach { putAll((it as? PartResult.Partial)?.previous.orEmpty()) }
         } - answers.keys,
         engine = engines.ifEmpty { null },
+        paidCutOff = named?.paidCutOff == true,
     )
 }
 
 // One nothing could store before any other, as a caller stops paying on it; then what every later part would meet too,
-// so no retry is spent on it; then an answer cut off where an engine charges, which Retry would pay for again; then what
-// the queue tries again on its own, free, which an answer of no use must not hide
-private fun ErrorCode.rank(charges: Boolean) = when {
-    this == ErrorCode.STORAGE_FAILED -> 0
-    this in TranslationRun.FATAL -> 1
-    charges && this == ErrorCode.CUT_OFF -> 2
-    mayPass -> 3
+// so no retry is spent on it; then an answer cut off that was paid for, which Retry would pay for again; then what the
+// queue tries again on its own, free, which an answer of no use must not hide
+private val PartResult.rank get() = when {
+    error == ErrorCode.STORAGE_FAILED -> 0
+    error in TranslationRun.FATAL -> 1
+    paidCutOff -> 2
+    error?.mayPass == true -> 3
     else -> 4
 }
 
 // Settings changed and stopped say the chapter runs again; a part left partly blank outranks one the engine failed
 private val SHORTFALLS =
     listOf(Reason.SETTINGS_CHANGED, Reason.STOPPED, Reason.NOT_ASKED, Reason.INCOMPLETE, Reason.ENGINE_FAILED)
+
+/** A run that ended a chapter of [series] whole, [at] which moment by [Tap.tick]. */
+data class WholeRun(val series: EntryId, val at: Long)
 
 /**
  * [parts] by part id, in the order the run came to them; [name] is the chapter's name translated, for a chapter recorded
@@ -298,15 +314,25 @@ class TranslationRun(
     /** Each chapter newly recorded translated whole, whichever caller ran it, for a reader showing it short of that. */
     val finished: Flow<ChapterKey> = finishes.changedKeys()
 
-    // Each chapter a run of ended whole and stood since the process began, to how many times one did
-    private val wholes = MutableStateFlow(emptyMap<Pair<ChapterKey, String>, Int>())
+    // Each chapter a run of ended whole and stood since the process began, by its last such run
+    private val wholes = MutableStateFlow(emptyMap<Pair<ChapterKey, String>, StoodWhole>())
 
     /**
      * Each chapter a run ended whole, with the language it was translated into, new to the record or not, unless its
      * translation was deleted or renewed meanwhile: for the queue, whose failed entry for it is then done with. A
-     * rewrite records nothing, so [finished] misses it.
+     * rewrite records nothing, so [finished] misses it. All since the process began, as an export can end one before
+     * anything made the queue. It says when to look, and [wholeRun] whether that still stands.
      */
-    val whole: Flow<Pair<ChapterKey, String>> = wholes.changedKeys()
+    val whole: Flow<Pair<ChapterKey, String>> = wholes.changedKeys(since = emptyMap())
+
+    private class StoodWhole(val chapter: TranslatedChapter, val stamp: Long, val session: Any, val run: WholeRun)
+
+    /**
+     * The last run since the process began that ended [chapter] whole into [to], null where none did or its translation
+     * was deleted or given Translate again since. Read from memory, so a caller may ask it under a lock.
+     */
+    fun wholeRun(chapter: ChapterKey, to: String): WholeRun? = wholes.value[chapter to to]
+        ?.takeIf { it.session === storage.session() && !storage.isEnded(it.chapter, it.stamp) }?.run
 
     // [session] is the storage's as it began, and [by] the run that began it: once Clear translations ended the one or a
     // verb the other, a run starts a part of its own. A part outlives its run's callers, so [stop] may not find [by].
@@ -435,7 +461,8 @@ class TranslationRun(
                     while (next != null) {
                         val ended = fatal.get()
                         when {
-                            ended != null -> results[subject.partId(next)] = PartResult.Failed(ended)
+                            ended != null -> results[subject.partId(next)] =
+                                PartResult.Failed(ended, paidCutOff = ended == ErrorCode.CUT_OFF)
                             group.isEmpty() || subject.joins(group, next) -> group += next
                             else -> {
                                 carried = next
@@ -494,7 +521,7 @@ class TranslationRun(
             val answered = order.size == subject.partCount && ended.values.none { it.mayCarryOn }
             // Nor does one end that only free engines were asked for, which are asked again as it is opened
             if (!whole && answered && plan.charges && caller.wanted()) {
-                val short = chapterResultOf(ended.values, subject.partCount, charges = true)
+                val short = chapterResultOf(ended.values, subject.partCount)
                 val error = (short as? ChapterTranslationResult.Original)?.error
                 agreed?.tap?.let {
                     it.close(place, error)
@@ -515,8 +542,8 @@ class TranslationRun(
     private fun endedWhole(text: ChapterJobSpec, session: TranslationStorage.Session) {
         if (session !== storage.session() || storage.isEnded(text.chapter, text.stamp)) return
         storage.taps.over(listOf(text.chapter.key))
-        val ended = text.chapter.key to text.to
-        wholes.update { it + (ended to (it[ended] ?: 0) + 1) }
+        val run = WholeRun(text.chapter.series, Tap.tick())
+        wholes.update { it + (text.chapter.key to text.to to StoodWhole(text.chapter, text.stamp, session, run)) }
     }
 
     private fun Map<ChapterKey, List<Tally>>.withOwn(key: ChapterKey, owner: Any, change: (Tally) -> Tally?) =
@@ -757,11 +784,17 @@ class TranslationRun(
         val applied = subject.apply(answered, gate.with(gate.record.ofSideRequests())).iterator()
         return reads.map { read ->
             when (read) {
-                is PartRead.Failed -> PartResult.Failed(read.code)
+                is PartRead.Failed -> PartResult.Failed(read.code).by(subject.plan)
                 PartRead.NotAsked -> PartResult.Partial(emptyMap(), Reason.NOT_ASKED)
-                is PartRead.Ok -> applied.next()
+                is PartRead.Ok -> applied.next().by(subject.plan)
             }
         }
+    }
+
+    // This, told whether the engine of [plan] that cut it off charges; a text job's own result says so itself
+    private fun PartResult.by(plan: RunPlan): PartResult {
+        if (this !is PartResult.Failed || code != ErrorCode.CUT_OFF) return this
+        return copy(paidCutOff = (if (ofText) plan.shortens else plan.reader)?.chargesPerUse == true)
     }
 
     // Short for want of a usable answer, which another tap may ask for, rather than for a failure or a stop
