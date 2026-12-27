@@ -55,7 +55,13 @@ internal object ExtensionLoader {
     private const val METADATA_EXTENSION_LIB = "tachiyomix.extensionLib"
     private const val METADATA_CONTENT_WARNING = "tachiyomix.contentWarning"
 
+    // RK --> older extensions still use the legacy manifest and source bridges
     private val SUPPORTED_LIB_VERSIONS = listOf(1.4, 1.6)
+    private val IREADER_LIB_VERSIONS = listOf(2.0)
+
+    fun supports(extension: Extension.Available): Boolean =
+        extension.libVersion in extension.kind.supportedLibVersions()
+    // RK <--
 
     @Suppress("DEPRECATION")
     private val PACKAGE_FLAGS = PackageManager.GET_CONFIGURATIONS or
@@ -516,7 +522,7 @@ internal object ExtensionLoader {
 
     /** IReader's own loader accepts library 2 only; its version name is the library, then the build. */
     private fun Extension.Kind.supportedLibVersions(): List<Double> =
-        if (this == Extension.Kind.IREADER) listOf(2.0) else SUPPORTED_LIB_VERSIONS
+        if (this == Extension.Kind.IREADER) IREADER_LIB_VERSIONS else SUPPORTED_LIB_VERSIONS
 
     /**
      * An IReader class takes the host services it runs on in its constructor, as IReader's own loader

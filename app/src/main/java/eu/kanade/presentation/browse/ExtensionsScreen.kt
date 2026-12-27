@@ -22,6 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,6 +38,7 @@ import eu.kanade.presentation.browse.components.ExtensionPill
 import eu.kanade.presentation.browse.components.label
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
+import eu.kanade.tachiyomi.extension.util.ExtensionLoader
 import eu.kanade.tachiyomi.ui.browse.extension.ExtensionUiModel
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import mihon.domain.extension.model.ExtensionStore
@@ -128,6 +132,25 @@ fun ExtensionItem(
     updateVersion: String?,
 ) {
     val (extension, installStep) = item
+    // RK --> tapping, holding and retrying an available APK all start an install
+    var showUnsupported by remember(extension) { mutableStateOf(false) }
+    fun activate(action: (Extension) -> Unit) {
+        if (extension is Extension.Available && !ExtensionLoader.supports(extension)) {
+            showUnsupported = true
+        } else {
+            action(extension)
+        }
+    }
+    if (showUnsupported) {
+        val dismiss = { showUnsupported = false }
+        AlertDialog(
+            title = { Text(stringResource(MR.strings.ext_unsupported)) },
+            text = { Text(stringResource(MR.strings.ext_unsupported_message)) },
+            confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(MR.strings.action_ok)) } },
+            onDismissRequest = dismiss,
+        )
+    }
+    // RK <--
     val store = when (extension) {
         is Extension.Available -> extension.store
         is Extension.Installed -> extension.store
@@ -135,8 +158,10 @@ fun ExtensionItem(
 
     BaseBrowseItem(
         modifier = modifier,
-        onClickItem = { onClickItem(extension) },
-        onLongClickItem = { onLongClickItem(extension) },
+        // RK -->
+        onClickItem = { activate(onClickItem) },
+        onLongClickItem = { activate(onLongClickItem) },
+        // RK <--
         icon = {
             ExtensionItemIcon(extension = extension, installStep = installStep)
         },
@@ -146,7 +171,7 @@ fun ExtensionItem(
                 installStep = installStep,
                 onClickItemCancel = onClickItemCancel,
                 onClickItemError = onClickItemError, // RK
-                onClickItemAction = onClickItemAction,
+                onClickItemAction = { activate(onClickItemAction) }, // RK
                 onClickItemSecondaryAction = onClickItemSecondaryAction,
             )
         },
@@ -328,6 +353,11 @@ private fun ExtensionItemActions(
 
         val action = when {
             installStep is InstallStep.Error -> retryInstall { onClickItemAction(extension) }
+            extension is Extension.Available && !ExtensionLoader.supports(extension) -> {
+                ExtensionAction(MaterialSymbols.Rounded.Info, MR.strings.ext_unsupported) {
+                    onClickItemAction(extension)
+                }
+            }
             extension is Extension.Available -> {
                 ExtensionAction(MaterialSymbols.Rounded.Download, MR.strings.ext_install) {
                     onClickItemAction(extension)
