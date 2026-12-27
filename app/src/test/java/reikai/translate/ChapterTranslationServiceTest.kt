@@ -3,7 +3,6 @@
 package reikai.translate
 
 import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
-import io.kotest.assertions.assertSoftly
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
@@ -1637,48 +1636,6 @@ class ChapterTranslationServiceTest {
 
     private fun learned(target: String) = GlossaryTerm("레온", target, learned = true)
 
-    private fun NovelChapterTranslation.Translation.shown() = title to Jsoup.parse(content.text).text()
-
-    @Test
-    fun `a chapter kept before a merge shows the series' spelling and its own again after, asking nothing`() = runTest {
-        glossary.stored[StoredType.NOVELS to 1L] = listOf(learned("Leon"))
-        val row = chapter.copy(name = "레온 is Leon")
-        suspend fun read() = service().translate(row, html("<p>나 레온 is Leon</p>"), Consent.FREE) { true }.shown()
-        val before = read()
-        val asked = engine.requests.size
-        val kept = rows.rows.toMap()
-
-        merged()
-        val during = read()
-        spellings.members = emptyList()
-        val after = read()
-
-        assertSoftly {
-            before shouldBe ("EN 레온 is Leon" to "EN 나 레온 is Leon")
-            during shouldBe ("EN 레온 is Reon" to "EN 나 레온 is Reon")
-            after shouldBe before
-            engine.requests.size shouldBe asked
-            rows.rows.toMap() shouldBe kept
-        }
-    }
-
-    @Test
-    fun `a chapter first translated in a merged series is kept as the engine spelled it`() = runTest {
-        merged()
-
-        val shown = translate(html("<p>나 레온 is Leon</p>")).shown().second
-
-        shown shouldBe "EN 나 레온 is Reon"
-        rows.rows.values.filter { "나" in it } shouldBe listOf("EN 나 레온 is Leon")
-    }
-
-    @Test
-    fun `each paragraph is respelled by its own original`() = runTest {
-        merged()
-
-        translate(html("<p>나 레온 is Leon</p><p>다 is Leon</p>")).shown().second shouldBe "EN 나 레온 is Reon EN 다 is Leon"
-    }
-
     @ParameterizedTest(name = "the member's own set by the user {0}: listed {1}")
     @CsvSource("false, Reon", "true, Leon")
     fun `a request lists a learned name as the series spells it, the user's own as it is`(
@@ -1694,26 +1651,6 @@ class ChapterTranslationServiceTest {
         val _ = translate(html("<p>나 레온</p>"))
 
         engine.terms.last().map { it.second } shouldBe listOf(listed)
-    }
-
-    @Test
-    fun `a novel already in the target language keeps its spelling`() = runTest {
-        sourceLanguage = "en"
-        merged()
-
-        translate(html("<p>Leon left.</p>")).shown().second shouldBe "Leon left."
-    }
-
-    @Test
-    fun `a corrected name replans every member of the series`() = runTest {
-        merged()
-        val replans = mutableListOf<Replan>()
-        val service = service()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { service.replans.toList(replans) }
-
-        glossary.put(StoredType.NOVELS, 1, GlossaryTerm("레온", "Leo"))
-
-        replans.single().let { it.reaches(EntryId.Novel(2)) to it.reaches(EntryId.Novel(3)) } shouldBe (true to false)
     }
 
     companion object {

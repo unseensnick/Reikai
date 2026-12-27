@@ -79,7 +79,7 @@ data class PageRegion(
     val carried: Boolean = false,
     /**
      * The shorter English its engine gave for [lettering], paid for as the page was first drawn, which any later draw
-     * letters where that is cramped; in the engine's own spelling, as the rest is. Null is left out of a record.
+     * letters where that is cramped. Null is left out of a record.
      */
     val shorter: String? = null,
 )

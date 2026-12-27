@@ -2,15 +2,11 @@ package reikai.translate
 
 import reikai.domain.entry.EntryId
 import reikai.domain.translate.GlossaryTerm
-import reikai.domain.translate.NameSpellings
-import reikai.domain.translate.groupSpellings
+import reikai.domain.translate.listedNames
 
-/** One merged series of [members], best ranked first, spelled by the real rule; no series is merged while it is empty. */
+/** One merged series of [members], best ranked first, by the real rule; no series is merged while it is empty. */
 class FakeSpellings(var members: List<Pair<EntryId, List<GlossaryTerm>>> = emptyList()) : SeriesSpellings {
 
-    override suspend fun groupOf(series: EntryId): List<EntryId> =
-        members.map { it.first }.takeIf { series in it } ?: listOf(series)
-
-    override suspend fun of(series: Collection<EntryId>): Map<EntryId, NameSpellings> =
-        groupSpellings(members).filterKeys { it in series }
+    override suspend fun listed(series: EntryId, own: List<GlossaryTerm>) =
+        listedNames(own, members.map { it.second }.takeIf { members.any { (id) -> id == series } }.orEmpty())
 }

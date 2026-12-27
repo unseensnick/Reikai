@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
-import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
@@ -44,8 +43,7 @@ class TranslationPlanning(
     private val engines: EngineSelection,
     private val glossary: GlossaryRepository,
     private val models: PageModels,
-    /** What a merged series' names are respelled by wherever they show, never where an answer is kept or keyed. */
-    val spellings: SeriesSpellings,
+    private val spellings: SeriesSpellings,
 ) {
 
     /**
@@ -286,8 +284,9 @@ class TranslationPlanning(
         val learnOn = own?.learnNames != false && !rewrite
         val legacyEpoch = legacy?.let { SeriesTranslationSettings.legacyEpochOf(it, chapter.chapterUrl) }
         val terms = glossary.terms(chapter.series.storedType, chapter.series.rawId)
+            // Learned names alone, which are in no key, so a merge or a new order asks nothing again
+            .let { if (rewrite || it.all(GlossaryTerm::isUsers)) it else spellings.listed(chapter.series, it) }
             .filter { it.appliesTo(if (rewrite) GlossaryUses.KEEP else GlossaryUses.SWAP) }
-            .let { if (rewrite || it.all(GlossaryTerm::isUsers)) it else preferred(it, chapter.series) }
         val spec = ChapterJobSpec(
             chapter = chapter,
             units = units,
@@ -313,10 +312,6 @@ class TranslationPlanning(
         ).askedOf(selected, global, prompt, rewrite, learnOn)
         return spec.copy(backup = backupOf(spec, global, prompt, rewrite, learnOn))
     }
-
-    // Learned names alone, which are in no key, so a merge or a new order asks nothing again
-    private suspend fun preferred(terms: List<GlossaryTerm>, series: EntryId) =
-        spellings.of(series).let { own -> terms.map(own::listed) }
 
     /**
      * [spec] for the backup engine, or null where there is none to fall back on: none picked, it is the engine

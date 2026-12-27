@@ -1,5 +1,6 @@
 package reikai.translate.page.erase
 
+import reikai.translate.page.PageRegion
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Components
 
@@ -28,6 +29,27 @@ internal object Letters {
 
     /** [letters] with one bubble's side-by-side columns joined and a name plate's lines split, as they are lettered. */
     fun arranged(letters: List<Letter>, lines: Components): List<Letter> = split(joined(letters), lines)
+
+    /**
+     * The English of [letters] made of one region each that [cramped] names ([Letter.from]), of [regions], where no
+     * shorter one is kept.
+     */
+    fun crampedEnglish(letters: List<Letter>, cramped: List<Int>, regions: List<PageRegion>): List<String> =
+        letters.filter { l ->
+            l.from.singleOrNull()?.let { it in cramped && !regions[it].keptWords && regions[it].shorter == null } ==
+                true
+        }.map { it.lettering }
+
+    /** [letters] with each cramped one's English swapped for the shorter one its region keeps, or [shorter] holds. */
+    fun shortened(
+        letters: List<Letter>,
+        cramped: List<Int>,
+        regions: List<PageRegion>,
+        shorter: Map<String, String>,
+    ): List<Letter> = letters.map { l ->
+        val region = l.from.singleOrNull()?.takeIf { it in cramped }?.let(regions::get) ?: return@map l
+        (region.shorter ?: shorter[l.lettering])?.let { l.copy(lettering = it) } ?: l
+    }
 
     // A model can list one bubble's vertical text as a region per column: side-by-side columns in one lobe become one,
     // read right to left. Stacked lines (a name over an age) stay apart, as do a joined bubble's lobes

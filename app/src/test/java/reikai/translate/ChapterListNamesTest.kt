@@ -32,7 +32,6 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.db.PassThroughTransactions
-import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
 import reikai.domain.local.PendingCarries
@@ -1671,27 +1670,6 @@ class ChapterListNamesTest {
         }
 
         override suspend fun chapterAt(type: StoredType, owner: Long, url: String): Long? = null
-    }
-
-    // Told as it lands and read back alike, by either type's list
-    @ParameterizedTest(name = "{0}")
-    @EnumSource(StoredType::class)
-    fun `names show the merged series' spelling and are kept in their own`(type: StoredType) = runTest {
-        val chapter = chapterOf(type)
-        first.listed = { names -> names.map { "the First $it" } }
-        val own = GlossaryTerm("서윤", "First", learned = true)
-        spellings.members = listOf(
-            EntryId.of(type, 2) to listOf(own.copy(target = "Furst")),
-            chapter.series to listOf(own),
-        )
-        val app = App(this)
-
-        val landed = app.fromList(chapter).look.names[chapter.chapterId]
-        val merged = app.kept(chapter)[chapter.chapterId]
-        spellings.members = emptyList()
-        val alone = app.kept(chapter)[chapter.chapterId]
-
-        listOf(landed, merged, alone) shouldBe listOf("the Furst $NAME", "the Furst $NAME", "the First $NAME")
     }
 
     private companion object {

@@ -123,9 +123,6 @@ interface TranslationFiles {
     /** A manga chapter's processed page [index] whose pixels [key] decided, in [to]. */
     suspend fun readPage(chapter: TranslatedChapter, to: String, index: Int, key: String): KeptPage
 
-    /** The keys page [index]'s processed files are kept under, by the listing at hand; none where it cannot be read. */
-    suspend fun pageKeys(chapter: TranslatedChapter, to: String, index: Int): List<String>
-
     /**
      * Keeps a processed page in place of the page's earlier files, which a change of engine, prompt or language left
      * under another key; unless [isCurrent] holds, asked under the series' lock, nothing is written or deleted and it

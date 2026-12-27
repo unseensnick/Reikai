@@ -3,15 +3,10 @@
 package reikai.translate.page
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.Typeface
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldThrow
-import io.kotest.assertions.withClue
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
@@ -34,8 +29,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import reikai.domain.entry.EntryId
-import reikai.domain.translate.NameSpellings
-import reikai.domain.translate.SpelledName
 import reikai.translate.Answered
 import reikai.translate.ChapterJobSpec
 import reikai.translate.ChapterTranslationResult.Reason
@@ -53,7 +46,6 @@ import reikai.translate.engine.EngineTransport
 import reikai.translate.engine.ReadsImages
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult.ErrorCode
-import reikai.translate.keptBytes
 import reikai.translate.page.free.Detection
 import reikai.translate.page.image.Box
 import reikai.translate.page.image.Raster
@@ -63,7 +55,6 @@ import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 import java.io.ByteArrayOutputStream
 import java.io.File
-import kotlin.math.abs
 
 /**
  * How often a batch loads the phone's models and decodes its pages: once for the batch, a strip's seams and Check
@@ -191,9 +182,6 @@ class PhoneModelLoadsTest {
             }
             found
         }
-        coEvery { pageKeys(any(), any(), any()) } answers {
-            files.keys.filter { it.first == arg<Int>(2) }.map { it.second }
-        }
         coEvery { writeRecord(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             if (arg<String>(3) == slowKeep) keeping.await()
             if (arg<String>(3) in refusedRecords) return@coAnswers PageWrite.NOT_STORED
@@ -283,38 +271,16 @@ class PhoneModelLoadsTest {
         }
         coEvery { anyConstructed<PagePipeline>().draw(any(), any(), any(), any()) } coAnswers {
             draws++
+            drawn += arg<List<PagePipeline.Drawing>>(1).flatMap { it.regions }
             shortens += arg<List<PagePipeline.Drawing>>(1).map { it.shortens }
             arg<List<PagePipeline.Drawing>>(1).map { drawing ->
                 val raster = drawing.raster()
                 val bitmap = Bitmap.createBitmap(raster.width, raster.height, Bitmap.Config.ARGB_8888)
                 bitmap.setPixels(raster.argb, 0, raster.width, 0, 0, raster.width, raster.height)
                 bitmap.setPixel(raster.width / 2, raster.height / 2, Color.RED)
-                drawing.worded { it in cramped }.lines(emptyMap()).forEachIndexed { i, line ->
-                    val box = drawing.regions[i].box.inPixels(raster.width, raster.height)
-                    val shade = Paint().apply { color = greyOf(line.text).let { Color.rgb(it, it, it) } }
-                    Canvas(bitmap).drawRect(Rect(box.left, box.top, box.right, box.bottom), shade)
-                }
                 Result.success(PagePipeline.Lettered(bitmap, came))
             }
         }
-    }
-
-    // The lines a drawing's lettering finds cramped, and each line's box filled with a grey of its own, far enough from
-    // the next to be told on a page kept as a lossy picture
-    private var cramped = emptySet<String>()
-
-    // The shorter English each drawing's lines come back with
-    private var came = emptyMap<String, String?>()
-    private val said = mutableListOf<String>()
-
-    private fun greyOf(line: String): Int {
-        if (line !in said) said += line
-        return FIRST_GREY + said.indexOf(line) * GREY_STEP
-    }
-
-    private fun lineAt(page: ByteArray, row: Int): String? {
-        val grey = Color.green(BitmapFactory.decodeByteArray(page, 0, page.size).getPixel(WIDTH / 4, row))
-        return said.firstOrNull { abs(greyOf(it) - grey) < GREY_STEP / 2 }
     }
 
     // Three slices of one strip, each 100 x 500, each decode of a page noted by its index
@@ -322,7 +288,7 @@ class PhoneModelLoadsTest {
 
     private val seamRecords by lazy { strip().flatMap { part -> part.seams.map { it.record } }.toSet() }
 
-    private fun strip(decision: String = DECISION): List<MangaPart> {
+    private fun strip(): List<MangaPart> {
         val images = List(3) { i ->
             val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).apply {
                 eraseColor(Color.WHITE)
@@ -341,7 +307,7 @@ class PhoneModelLoadsTest {
         }
         return List(3) { i ->
             MangaPageTranslator.partOf(
-                decision,
+                DECISION,
                 DECISION,
                 i,
                 slices[i],
@@ -376,11 +342,14 @@ class PhoneModelLoadsTest {
         decoded shouldBe listOf(0)
     }
 
-    // What the engine makes of each line of a strip
-    private var answered = "Hello"
-
     // The strip's three pages drawn, each with its own line and a bubble across each of its seams, whose reads are kept
-    private suspend fun drawStrip(run: MangaPageTranslator.Plan.Run = this.run): List<PartResult> {
+    // Every region handed to a draw
+    private val drawn = mutableListOf<PageRegion>()
+
+    // The shorter English each drawing's lines come back with
+    private var came = emptyMap<String, String?>()
+
+    private suspend fun drawStrip(): List<PartResult> {
         val parts = strip()
         // Each seam's read kept, as the pages' read left it: a band of a width from each page
         parts.flatMap { it.seams }.distinctBy { it.record }.forEach { seam ->
@@ -393,7 +362,7 @@ class PhoneModelLoadsTest {
             Answered(
                 part,
                 PageRead(crossing + region(0.4f, 0.5f), BooleanArray(WIDTH * HEIGHT)),
-                PartResult.Whole(mapOf(WORD to answered), "Engine"),
+                PartResult.Whole(mapOf(WORD to "Hello"), "Engine"),
             )
         }
         return translator().draw(run, pages, session, gate, { _, _ -> }, { i, _ -> shownOnly += i }) {}
@@ -412,6 +381,39 @@ class PhoneModelLoadsTest {
                 decoded.sorted() shouldBe listOf(0, 1, 2)
             }
         }
+
+    private fun keptRegions(part: MangaPart) =
+        PageRecord.decode(records.getValue(part.index to part.record), part.width, part.height)!!.regions
+
+    // The seam's one patch is drawn from whichever page comes first, so neither may hold words the other lacks
+    @Test
+    fun `shorter English is kept for a page's own lines and not for a balloon over its seam`() = runTest {
+        countPipelineCalls()
+        came = mapOf("Hello" to "Hi")
+
+        val _ = drawStrip()
+
+        keptRegions(strip().first()).map { Seams.isCrossing(it) to it.shorter } shouldBe
+            listOf(true to null, false to "Hi")
+    }
+
+    // A name corrected in the glossary, say: the shorter English was of the words before
+    @Test
+    fun `a line's shorter English is let go of once its answer is another`() = runTest {
+        countPipelineCalls()
+        val part = strip().first().let {
+            MangaPart(0, it.image, it.key, it.record, it.width, it.height, read = it.read)
+        }
+        val line = PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.5f), WORD, "Hello there", null, shorter = "Hi")
+        val page = PageRead(listOf(line), BooleanArray(WIDTH * HEIGHT), recorded = true)
+
+        for (answer in listOf("Hello there", "Hullo there")) {
+            val answered = Answered(part, page, PartResult.Whole(mapOf(WORD to answer), "Engine"))
+            val _ = translator().draw(run, listOf(answered), session, gate, { _, _ -> }) {}
+        }
+
+        drawn.map { it.lettering to it.shorter } shouldBe listOf("Hello there" to "Hi", "Hullo there" to null)
+    }
 
     // A page whose read record the folder would not take is not kept: kept, a chapter given Translate again would end
     // its mark with the old record under the key, which the next draw change would draw from
@@ -459,121 +461,6 @@ class PhoneModelLoadsTest {
         results.map { (it as? PartResult.Failed)?.code } shouldBe
             listOf(ErrorCode.STORAGE_FAILED, ErrorCode.STORAGE_FAILED, null)
         shownOnly shouldBe listOf(0, 1)
-    }
-
-    // Named by what each page and patch holds, so both pages of a seam find the one patch
-    @Test
-    fun `a strip in another spelling is kept apart from its own, each seam's patch drawn once for both its pages`() =
-        runTest {
-            countPipelineCalls()
-            answered = "say Hello"
-            val _ = drawStrip()
-            val own = files.keys.toSet()
-            shortens.clear()
-
-            val results =
-                drawStrip(
-                    run.copy(
-                        spellings = NameSpellings(listOf(SpelledName(WORD, setOf("Hello", "Hullo"), "Hullo", "Hello"))),
-                    ),
-                )
-
-            results.all { it is PartResult.Whole } shouldBe true
-            assertSoftly {
-                shortens.size shouldBe 5
-                (files.keys - own).map { (index, key) -> index to key.substringBeforeLast("-") }.toSet() shouldBe own
-            }
-        }
-
-    // The strip with a balloon over each seam, kept, or drawn from its records, as [run] and [decision] have it: what
-    // each seam's balloon says on the page above it and on the page below
-    private suspend fun seamsOf(run: MangaPageTranslator.Plan.Run, decision: String): List<Pair<String?, String?>> {
-        val parts = strip(decision)
-        val translator = translator()
-        val missing = parts.filter { translator.kept(run, it, session) == KeptPage.None }
-        val pages = translator.read(run, missing, session, gate) {}.zip(missing) { read, part ->
-            Answered(part, (read as PartRead.Ok).read, PartResult.Whole(emptyMap(), "Engine"))
-        }
-        translator.draw(run, pages, session, gate, { _, _ -> }) {}.all { it is PartResult.Whole } shouldBe true
-        val shown = parts.map { checkNotNull(translator.kept(run, it, session).keptBytes()) }
-        return listOf(0, 1).map { lineAt(shown[it], HEIGHT - 5) to lineAt(shown[it + 1], 5) }
-    }
-
-    @Test
-    fun `a balloon over a seam reads alike on both its pages, whatever spelling and font the strip is drawn in`() =
-        runTest {
-            countPipelineCalls()
-            // The first balloon has no room for the longest spelling
-            cramped = setOf("Is Reioonna here")
-            val answers = mapOf("$WORD 0" to "Is Reon here", "$WORD 1" to "say Reon!")
-            fun balloon(seam: Int, top: Float, bottom: Float) =
-                PageRegion(PageBox(0.2f, top, 0.8f, bottom), "$WORD ${-1 - seam}", "", null)
-            val parts = strip()
-            parts.flatMap { it.seams }.distinctBy { it.record }.forEach { seam ->
-                val line = balloon(seam.index, 0.4f, 0.6f).let { it.copy(lettering = answers.getValue(it.original)) }
-                val band = PageRead(listOf(line), BooleanArray(WIDTH * 2 * WIDTH))
-                records[seam.index to seam.record] = PageRecord.encode(band, WIDTH, 2 * WIDTH)
-            }
-            val pages = parts.map { part ->
-                val over = part.seams.map {
-                    if (it.atFoot) balloon(it.index, 0.96f, 1.04f) else balloon(it.index, -0.04f, 0.04f)
-                }
-                Answered(part, PageRead(over, BooleanArray(WIDTH * HEIGHT)), PartResult.Whole(answers, "Engine"))
-            }
-            val _ = translator().draw(run, pages, session, gate, { _, _ -> }) {}
-            fun ledBy(name: String) =
-                run.copy(spellings = NameSpellings(listOf(SpelledName(WORD, setOf("Reon", name), name, "Reon"))))
-            fun both(first: String?, second: String?) = listOf(first to first, second to second)
-
-            assertSoftly {
-                withClue("alone") { seamsOf(run, DECISION) shouldBe both("Is Reon here", "say Reon!") }
-                withClue("merged") { seamsOf(ledBy("Leon"), DECISION) shouldBe both("Is Leon here", "say Leon!") }
-                withClue("another order, too long") {
-                    seamsOf(ledBy("Reioonna"), DECISION) shouldBe both("Is Reon here", "say Reioonna!")
-                }
-                withClue("another font") {
-                    seamsOf(ledBy("Reioonna"), "font") shouldBe both("Is Reon here", "say Reioonna!")
-                }
-                withClue("unmerged") { seamsOf(run, "font") shouldBe both("Is Reon here", "say Reon!") }
-                reads shouldBe 0
-            }
-        }
-
-    // The seam's one patch is drawn from whichever page comes first, so neither may hold words the other lacks
-    @Test
-    fun `shorter English is kept for a page's own lines and not for a balloon over its seam`() = runTest {
-        countPipelineCalls()
-        came = mapOf("Hello" to "Hi")
-
-        val _ = drawStrip()
-
-        val part = strip().first()
-        val kept = PageRecord.decode(records.getValue(part.index to part.record), WIDTH, HEIGHT)!!.regions
-        kept.map { Seams.isCrossing(it) to it.shorter } shouldBe listOf(true to null, false to "Hi")
-    }
-
-    // A name corrected in the glossary, say: the shorter English was of the words before
-    @Test
-    fun `a line's shorter English is let go of once its answer is another`() = runTest {
-        countPipelineCalls()
-        val drawn = mutableListOf<String?>()
-        val part = strip().first().let {
-            MangaPart(0, it.image, it.key, it.record, it.width, it.height, read = it.read)
-        }
-        for (answer in listOf("Hello there", "Hullo there")) {
-            val line = PageRegion(PageBox(0.2f, 0.4f, 0.8f, 0.5f), WORD, "Hello there", null, shorter = "Hi")
-            val page = PageRead(listOf(line), BooleanArray(WIDTH * HEIGHT), recorded = true)
-            cramped = setOf(answer)
-            val _ = translator().draw(
-                run,
-                listOf(Answered(part, page, PartResult.Whole(mapOf(WORD to answer), "Engine"))),
-                session,
-                gate,
-                { _, bytes -> drawn += lineAt(bytes, 225) },
-            ) {}
-        }
-
-        drawn shouldBe listOf("Hi", "Hullo there")
     }
 
     // A patch letters its crossing English as answered, as it did drawn on its own: a shorter ask refused for it
@@ -1010,7 +897,5 @@ class PhoneModelLoadsTest {
         const val DECISION = "decision"
         const val WIDTH = 100
         const val HEIGHT = 500
-        const val FIRST_GREY = 20
-        const val GREY_STEP = 35
     }
 }

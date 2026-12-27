@@ -6,7 +6,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import logcat.LogPriority
 import reikai.domain.entry.EntryId
-import reikai.domain.entry.idsOf
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaMergeManager
@@ -16,22 +15,15 @@ import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelMergedChapterProvider
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
-import reikai.domain.translate.NameSpellings
-import reikai.domain.translate.groupSpellings
-import reikai.domain.translate.termCounts
+import reikai.domain.translate.listedNames
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 
-/** How each series spells the names the other members of its merged series spell another way, for either type. */
+/** The names a series' requests list, in the spellings its merged series prefers, for either type. */
 interface SeriesSpellings {
-    /** The members of the merged series [series] is shown in, itself among them; itself alone where it is not merged. */
-    suspend fun groupOf(series: EntryId): List<EntryId>
-
-    /** Of [series], those a name is respelled for, in a few reads however many texts they are for. */
-    suspend fun of(series: Collection<EntryId>): Map<EntryId, NameSpellings>
+    /** [own], all of [series]' names, as its requests list them ([listedNames]); as they are where it is not merged. */
+    suspend fun listed(series: EntryId, own: List<GlossaryTerm>): List<GlossaryTerm>
 }
-
-suspend fun SeriesSpellings.of(series: EntryId): NameSpellings = of(listOf(series))[series] ?: NameSpellings()
 
 @Inject
 @SingleIn(AppScope::class)
@@ -44,60 +36,35 @@ class MergedSpellings(
     private val novelChapters: NovelMergedChapterProvider,
 ) : SeriesSpellings {
 
-    override suspend fun groupOf(series: EntryId): List<EntryId> {
+    // A chapter is still translated where the group cannot be read
+    override suspend fun listed(series: EntryId, own: List<GlossaryTerm>): List<GlossaryTerm> =
+        runCatchingCancellable { listedNames(own, membersOf(series)) }.getOrElse {
+            logcat(LogPriority.WARN, it) { "A merged series' names could not be read" }
+            own
+        }
+
+    // Each member's names, best ranked first where that decides anything, as ranking reads all their chapters
+    private suspend fun membersOf(series: EntryId): List<List<GlossaryTerm>> {
         val type = series.storedType
-        return orElse(listOf(series)) {
-            managerOf(type).computeRelatedIds(series.rawId).map { EntryId.of(type, it) }
-        }
-    }
-
-    override suspend fun of(series: Collection<EntryId>): Map<EntryId, NameSpellings> =
-        orElse(emptyMap()) {
-            StoredType.entries.flatMap { of(it, series.idsOf(it).distinct()).entries }.associate { it.toPair() }
-        }
-
-    // A text whose names cannot be settled now is still shown, as it was answered
-    private inline fun <T> orElse(unsettled: T, read: () -> T): T = runCatchingCancellable(read).getOrElse {
-        logcat(LogPriority.WARN, it) { "A merged series' names could not be read" }
-        unsettled
-    }
-
-    private suspend fun of(type: StoredType, ids: List<Long>): Map<EntryId, NameSpellings> {
-        if (ids.isEmpty()) return emptyMap()
         val manager = managerOf(type)
-        // One series alone is asked for by its own row, never by every membership there is
-        val related = ids.singleOrNull()?.let { listOf(manager.computeRelatedIds(it).toList()) }
-            ?: manager.relatedIdsOf(ids).values
-        val groups = related.filter { it.size > 1 }.distinct()
-        if (groups.isEmpty()) return emptyMap()
-        val terms = glossary.termsOf(type, groups.flatten())
-        return groups.filter { group -> disagrees(group.mapNotNull(terms::get)) }.flatMap { group ->
-            // Ranking reads every member's chapters, so only for a group with a name to settle
-            val order = manager.overrideRankingMemberIds(group.first())
-            val ranked = when (type) {
-                StoredType.MANGA -> mangaChapters.rankedMemberIds(group, order)
-                StoredType.NOVELS -> novelChapters.rankedMemberIds(group, order)
-            }
-            groupSpellings(ranked.map { it to terms[it].orEmpty() }).entries
-        }.associate { (id, spellings) -> EntryId.of(type, id) to spellings }
+        val group = manager.computeRelatedIds(series.rawId).toList()
+        if (group.size < 2) return emptyList()
+        val terms = glossary.termsOf(type, group)
+        if (!disagrees(terms.values)) return terms.values.toList()
+        val order = manager.overrideRankingMemberIds(series.rawId)
+        val ranked = when (type) {
+            StoredType.MANGA -> mangaChapters.rankedMemberIds(group, order)
+            StoredType.NOVELS -> novelChapters.rankedMemberIds(group, order)
+        }
+        return ranked.map { terms[it].orEmpty() }
     }
 
-    private fun disagrees(glossaries: List<List<GlossaryTerm>>) =
-        glossaries.size > 1 && glossaries.flatten().groupBy { it.source }.values
-            .any { own -> own.distinctBy { it.target.trim() }.size > 1 }
+    private fun disagrees(glossaries: Collection<List<GlossaryTerm>>) =
+        glossaries.flatten().groupBy { it.source }.values
+            .any { entries -> entries.distinctBy { it.target.trim() }.size > 1 }
 
     private fun managerOf(type: StoredType): EntryMergeManager = when (type) {
         StoredType.MANGA -> mangaGroups
         StoredType.NOVELS -> novelGroups
     }
-}
-
-/**
- * [text], a translation into [to] of [original], as it is shown: its names in the spelling the merged series prefers.
- * The original is a unit or a name as an engine is sent it, or a region of a page ([isPage]).
- */
-fun NameSpellings.respell(text: String, original: String, to: String, isPage: Boolean = false): String {
-    if (isEmpty) return text
-    val counts = termCounts(TranslationSegments.plainOf(original), names.map { it.source }, isPage)
-    return GlossarySwap.renamed(text, swapsFor(counts), to)
 }
