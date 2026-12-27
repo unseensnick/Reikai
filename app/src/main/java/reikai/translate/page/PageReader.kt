@@ -69,6 +69,7 @@ data class PageRegion(
     /**
      * Text the page read gave no English, whose own read then answered that its box holds none ([RegionReply.isBlank]):
      * one of the two is wrong, so it is left as drawn, but nothing more is asked about it and it holds no page back.
+     * Also a led block its reader answered with neither original text nor nothing, its original then blank.
      */
     val foundEmpty: Boolean = false,
     /**
