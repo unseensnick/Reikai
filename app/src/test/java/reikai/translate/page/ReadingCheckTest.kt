@@ -405,24 +405,31 @@ class ReadingCheckTest {
         checked shouldBe listOf(doubted)
     }
 
-    // The same failed answers, paid for, are not kept: Retry asks the re-read again rather than replaying them
+    // Paid for, a failed answer is kept and the first reading stands until Translate again; an empty reply can be a
+    // passing fault, so Retry asks once more
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
         value = [
-            "the original handed back | {\"original\": \"東京駅\", \"translation\": \"東京駅\"}",
-            "a null translation | {\"original\": \"東京駅\", \"translation\": null}",
-            "not JSON | I cannot read this",
+            "the original handed back | {\"original\": \"東京駅\", \"translation\": \"東京駅\"} | 1",
+            "a null translation | {\"original\": \"東京駅\", \"translation\": null} | 1",
+            "not JSON | I cannot read this | 1",
+            "nothing | '' | 2",
         ],
     )
-    fun `a re-read that does not answer is asked again on Retry`(case: String, first: String) = runTest {
+    fun `a re-read that does not answer is paid for again on Retry only where it was empty`(
+        case: String,
+        first: String,
+        asked: Int,
+    ) = runTest {
         val rows = mutableMapOf<String, String>()
         val engine = Turns(first, """{"original": "東京駅", "translation": "Tokyo Station"}""")
 
         val read = listOf(1, 2).map { retranslated(gated(engine, rows), Box(40, 40, 120, 80)) }
 
         read.map { it?.answer?.let { a -> "${a.original}=${a.translation}" } } shouldBe
-            listOf(null, "東京駅=Tokyo Station")
+            listOf(null, "東京駅=Tokyo Station".takeIf { asked == 2 })
+        engine.asked shouldBe asked
     }
 
     // Either reads no original, so the check keeps the first reading. A refusal is kept, or each Retry would pay for it

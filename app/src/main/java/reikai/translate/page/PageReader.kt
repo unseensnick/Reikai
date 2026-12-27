@@ -582,7 +582,7 @@ class PageReader(
         val box = region.box.inPixels(w, h)
         val (cx0, cy0, cx1, cy1) = box.grown(reach, within = page.bounds)
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE, outlines = listOf(box))
-        val (inCrop, answer) = second.readAboutImage(crop.jpeg, prompt(crop)) { reply ->
+        val (inCrop, answer) = second.refined(crop.jpeg, prompt(crop)) { reply ->
             AiContract.answerObjectOrNull(reply)?.let { answer -> answer.boxIn(crop)?.let { it to answer } }
         } ?: return emptyList()
         val cw = cx1 - cx0
@@ -678,7 +678,8 @@ class PageReader(
             }
         // A copy, or a region left unanswered, takes only an accepted answer; one that is not leaves the region as it
         // was, unsettled, so Retry asks again rather than replaying it
-        val alone = askAlone(page, region, margin, target) { reply ->
+        val stands = Alone(region).takeIf { keepsOwn && !unanswered(region) }
+        val alone = askAlone(page, region, margin, target, otherwise = stands) { reply ->
             when {
                 reply == null -> null
                 // Long vowel marks read alone keep a region of marks, lettering with no original to answer; a reading
@@ -691,7 +692,7 @@ class PageReader(
                     )
                 mayBeMark && MissedText.hasOriginal(reply.original) &&
                     !TargetScripts.isWrittenOn(reply.original, scripts) -> Alone(null)
-                keepsOwn && !unanswered(region) -> Alone(region)
+                stands != null -> stands
                 unanswered(region) && isMark(region) && isStroke(reply.original) -> Alone(null)
                 else -> reply.accepted?.let { Alone(region.answeredBy(it)) }
             }
@@ -713,7 +714,9 @@ class PageReader(
         target: String,
     ): PageRegion? {
         // A read that rightly finds nothing is kept, so it is not paid for again
-        val alone = askAlone(page, region, margin, target, missedPrompt(target, region.original, MARKS)) { reply ->
+        val marksAsked = missedPrompt(target, region.original, MARKS)
+        val stands = Alone(region).takeUnless { unanswered(region) }
+        val alone = askAlone(page, region, margin, target, marksAsked, stands) { reply ->
             when {
                 reply == null -> null
                 !MissedText.isLettering(reply.original) -> Alone(null)
@@ -1045,8 +1048,8 @@ class PageReader(
             val at = Box.around(boxes).grown(margin, within = page.bounds)
             val crop = page.part(at.left, at.top, at.right, at.bottom, CROP_SIDE, outlines = boxes)
             // The one judge for English lettering: a reply giving either box English in another script is refused whole,
-            // so it is neither lettered nor kept
-            val (red, answer) = second.readAboutImage(crop.jpeg, SIDE_NOTE_PROMPT) { reply ->
+            // so it is not lettered
+            val (red, answer) = second.refined(crop.jpeg, SIDE_NOTE_PROMPT) { reply ->
                 AiContract.answerObjectOrNull(reply)?.let { answer ->
                     (answer["red"] as? JsonObject)?.takeIf {
                         listOf(it, answer["blue"] as? JsonObject).none { box ->
@@ -1159,7 +1162,8 @@ class PageReader(
     /**
      * [region] asked about alone, boxed in a crop [margin] wider, its reply read as every region's is ([RegionReply]);
      * null where [settles] makes nothing of it, and only a reply it settles on is kept for a later run. A garbled one
-     * is read as null.
+     * is read as null. [otherwise] is what any reply but a blank settles as where the region is answered already, so
+     * Retry does not pay for it again.
      */
     private suspend fun <T : Any> askAlone(
         page: PageImage,
@@ -1167,9 +1171,10 @@ class PageReader(
         margin: Int,
         target: String,
         prompt: String = missedPrompt(target, region.original),
+        otherwise: T? = null,
         settles: (RegionReply?) -> T?,
     ): T? = second.readAboutImage(cropOf(page, region, margin).jpeg, prompt) { reply ->
-        settles(RegionReply.of(reply, to))
+        settles(RegionReply.of(reply, to)) ?: otherwise.takeIf { reply.isNotBlank() }
     }
 
     private fun cropOf(page: PageImage, region: PageRegion, margin: Int): EncodedImage {
@@ -1196,7 +1201,7 @@ class PageReader(
         val crop = page.part(cx0, cy0, cx1, cy1, CROP_SIDE)
         // an unreadable answer costs only the lettering's own box, since the first read's box still serves
         val inCrop =
-            second.readAboutImage(crop.jpeg, closeUpPrompt(crop)) { AiContract.answerObjectOrNull(it)?.boxIn(crop) }
+            second.refined(crop.jpeg, closeUpPrompt(crop)) { AiContract.answerObjectOrNull(it)?.boxIn(crop) }
                 ?: return region
         val cw = (cx1 - cx0).toFloat()
         val ch = (cy1 - cy0).toFloat()

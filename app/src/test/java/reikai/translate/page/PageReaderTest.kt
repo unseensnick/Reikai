@@ -1948,6 +1948,99 @@ class PageReaderTest {
         (again.joinToString { it.lettering } to asked) shouldBe (case.lettered to listOf("Read"))
     }
 
+    /** A question that only refines what the page read answered: the start of its [prompt], and a page that asks it. */
+    enum class Refining(val prompt: String, val mode: PageMode, val from: String, val page: String) {
+        LETTERING_BOX(
+            "This crop from a manga page has English lettering drawn over or beside",
+            PageMode.OVERLAID,
+            "ja",
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "english": "BUBBLE. NOTE."}]}""",
+        ),
+        SIDE_NOTE(
+            "This crop from a manga page has English lettering drawn over the original text",
+            PageMode.OVERLAID,
+            "ja",
+            """{"regions": [{"box": [250, 100, 500, 200], "text": "x", "english": "BUBBLE. NOTE."}]}""",
+        ),
+        DRAWING_WHOLE(
+            "This crop from a manga page shows lettering drawn",
+            PageMode.RAW,
+            "zh",
+            """{"boxes": [{"n": 1, "text": "你好", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sign", "text": "中華民國", "translation": "ROC"}]}""",
+        ),
+        OUTSIDE_ANSWERED(
+            "Read the Japanese",
+            PageMode.RAW,
+            "ja",
+            """{"boxes": [{"n": 1, "text": "お前", "translation": "You"}], """ +
+                """"outside": [{"box": [500, 600, 700, 700], "text": "ダメ", "translation": "No"}]}""",
+        ),
+        MARK_ANSWERED(
+            "Read the Japanese",
+            PageMode.RAW,
+            "ko",
+            """{"boxes": [{"n": 1, "text": "안녕하세요", "translation": "Hello"}, """ +
+                """{"n": 2, "kind": "sound", "text": "느~", "translation": "Chirp"}]}""",
+        ),
+    }
+
+    // The page's first reading stands whatever the reply, so a reply paid for is kept until Translate again; one with
+    // nothing in it can be a passing fault, so it is asked again
+    @ParameterizedTest(name = "{0} answered \"{1}\": asked again on Retry {2}")
+    @CsvSource(
+        "LETTERING_BOX, I cannot read this, false",
+        "LETTERING_BOX, '', true",
+        "SIDE_NOTE, I cannot read this, false",
+        "SIDE_NOTE, '', true",
+        "DRAWING_WHOLE, I cannot read this, false",
+        "DRAWING_WHOLE, '', true",
+        "OUTSIDE_ANSWERED, I cannot read this, false",
+        "OUTSIDE_ANSWERED, '', true",
+        "MARK_ANSWERED, I cannot read this, false",
+        "MARK_ANSWERED, '', true",
+    )
+    fun `a question that only refines the page read is paid for again on Retry only where its reply was empty`(
+        case: Refining,
+        reply: String,
+        again: Boolean,
+    ) = runTest {
+        val storage = TranslationStorage(MemoryTranslationCache(), mockk(relaxed = true), NoPendingCarries)
+        var asked = 0
+        val engine = object : ReadsImages {
+            override val boxes = BoxStyle.XY_1000
+            override suspend fun askAboutImage(jpeg: ByteArray, prompt: String) = when {
+                prompt.startsWith(case.prompt) -> reply.also { asked++ }
+                prompt.startsWith(
+                    Refining.LETTERING_BOX.prompt,
+                ) -> """{"english": "BUBBLE.", "box": [0, 0, 500, 500]}"""
+                else -> case.page
+            }
+        }
+        val speech = TextBlock(Box(100, 100, 160, 400), listOf(Box(100, 100, 160, 400)), bubble = Box(80, 80, 180, 420))
+        val mark = Box(400, 600, 430, 660)
+        suspend fun run() = read(
+            GatedImages(
+                engine,
+                SpendGate({ true }) { true },
+                ImageAnswers(storage.session(), IMAGE_CHAPTER, "en", Long.MAX_VALUE, "reader", null, PaidRequests(), {
+                    true
+                }) { true },
+            ),
+            case.mode,
+            lines = listOf(Box(200, 280, 440, 310), Box(380, 320, 440, 400)),
+            from = case.from,
+            blocks = listOf(speech, TextBlock(mark, listOf(mark))),
+        ).map { it.lettering }
+        val first = run()
+        (asked > 0) shouldBe true
+        asked = 0
+
+        run() shouldBe first
+
+        (asked > 0) shouldBe again
+    }
+
     // The series' names reach the numbered read and a block read again alone; only a read that learns asks for the
     // names it met, and keeps those whose spelling is in the text it read
     @ParameterizedTest(name = "learns {0}")
