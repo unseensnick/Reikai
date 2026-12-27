@@ -17,6 +17,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -29,6 +30,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import mihon.app.di.ReikaiBindings
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -41,6 +43,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.merge.EntryMergeManager
 import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.TranslationPreferences
 import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
@@ -51,6 +54,7 @@ import reikai.translate.engine.TranslationEngine
 import reikai.translate.engine.TranslationRequest
 import reikai.translate.engine.TranslationResult
 import reikai.translate.engine.TranslationResult.ErrorCode.NETWORK_ERROR
+import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import java.io.File
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.minutes
@@ -2126,6 +2130,67 @@ class TranslationQueueTest {
         queue.finished(chapter)
 
         specs.lookedUp.joinToString() shouldBe read
+    }
+
+    // The queue as the graph wires it, told of [translation]'s events for as long as the app runs
+    private fun TestScope.wired(preferences: TranslationPreferences, translation: ChapterTranslationService) =
+        ReikaiBindings.providesTranslationQueue(
+            subjects = emptyList(),
+            saved,
+            preferences,
+            translation,
+            engines = mockk(relaxed = true),
+            planning = mockk(relaxed = true),
+            taps = TranslationTaps(),
+            context = mockk(relaxed = true),
+            scope = backgroundScope,
+        )
+
+    @Test
+    fun `a finished chapter the queue fails on is passed over, and the next one is settled`() = runTest {
+        val broken = ChapterKey(StoredType.NOVELS, 5)
+        val chapter = ChapterKey(StoredType.NOVELS, 10)
+        val told = MutableSharedFlow<ChapterKey>()
+        val translation = mockk<ChapterTranslationService> {
+            every { replans } returns MutableSharedFlow()
+            every { whole } returns told
+            every { wholeRun(broken) } throws IllegalStateException("database is locked")
+            every { wholeRun(chapter) } answers { WholeRun(EntryId.Novel(1), Tap.tick()) }
+        }
+        saved.tasks = listOf(QueueEntry(1, 1, 10, 1, state = QueueState.Failed.of(NETWORK_ERROR)))
+        val queue = wired(TranslationPreferences(InMemoryPreferenceStore()), translation)
+        queue.restore()
+        runCurrent()
+
+        told.emit(broken)
+        told.emit(chapter)
+        runCurrent()
+
+        queue.failed.value shouldBe emptyList()
+    }
+
+    @Test
+    fun `a change the queue fails on is passed over, and the next one is taken`() = runTest {
+        val changes = MutableSharedFlow<Replan>()
+        val translation = mockk<ChapterTranslationService> {
+            every { replans } returns changes
+            every { whole } returns MutableSharedFlow()
+        }
+        val stored = TranslationPreferences(InMemoryPreferenceStore())
+        var asked = 0
+        val preferences = mockk<TranslationPreferences> {
+            every { queuePaused() } returns stored.queuePaused()
+            every { queueRanAway() } returns stored.queueRanAway()
+            every { enabled() } answers { if (asked++ == 0) error("not read") else stored.enabled() }
+        }
+        val _ = wired(preferences, translation)
+        runCurrent()
+
+        changes.emit(Replan.All)
+        changes.emit(Replan.All)
+        runCurrent()
+
+        (asked > 1) shouldBe true
     }
 
     // The other type's row of the same chapter id, queued after it, is another chapter
