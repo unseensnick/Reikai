@@ -215,6 +215,10 @@ class MemoryTranslationCache : TranslationCacheRepository {
     override suspend fun paidSince(keys: Collection<String>, since: Long) =
         rows.filterKeys { it in keys && (paid[it] ?: 0) >= since }
 
+    override suspend fun newestPaid() = paid.values.maxOrNull() ?: 0
+
+    override suspend fun newestRenewal() = renewed.values.maxOrNull() ?: 0
+
     override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) = chapters.forEach {
         renewed[it] = at
         renewedIds[it] = mutableSetOf()

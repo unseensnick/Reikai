@@ -195,7 +195,7 @@ class DetailsTexts(
                 val answers = try {
                     withContext(gate) {
                         titles.translate(request, from, by.engine, { listedFor(it, names) }) { landed ->
-                            val at = System.currentTimeMillis()
+                            val at = session.moment()
                             session.writeAnswers(mapOf(own to answersOf(landed, from, to, by, at)), to, stamp)
                         }
                     }
