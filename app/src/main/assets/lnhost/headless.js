@@ -1177,25 +1177,21 @@
   async function callMethod(method, argsJson) {
     try {
       if (!plugin) throw new Error("plugin not loaded");
-      if (typeof plugin[method] !== "function")
+      var fn = plugin[method];
+      // Without an optional resolver the caller joins the path to the plugin site.
+      if (method === "resolveUrl" && fn == null)
+        return JSON.stringify({ ok: true, value: null });
+      if (typeof fn !== "function")
         throw new Error("method " + method + " missing on " + plugin.id);
       var args = JSON.parse(argsJson || "[]");
-      var result = await plugin[method].apply(plugin, args);
+      var result = await fn.apply(plugin, args);
       return JSON.stringify({
         ok: true,
         value: result === undefined ? null : result,
       });
     } catch (e) {
       var msg = e && e.message ? e.message : String(e);
-      log(
-        "error",
-        "callMethod " +
-          method +
-          " on " +
-          (plugin && plugin.id) +
-          " failed: " +
-          (e && e.stack ? e.stack : msg),
-      );
+      // The host logs the failure after checking for an expected end of listing.
       return JSON.stringify({ ok: false, error: msg });
     }
   }

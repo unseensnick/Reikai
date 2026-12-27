@@ -296,6 +296,36 @@ class HeadlessJsIntegrationTest {
         assertTrue("expected 42, got '$product'", product == "42" || product == "42.0")
     }
 
+    @Test
+    fun onlyAnAbsentOptionalResolverIsASuccessfulFallback() = runBlocking {
+        val q = DokarQuickJs.create(Dispatchers.IO)
+        try {
+            q.function("__lnLog") { null }
+            q.evaluate<Any?>("(function(){globalThis.self=globalThis;globalThis.window=globalThis;})()")
+            LnPluginHost.RUNTIME_ASSETS.forEach { path ->
+                q.evaluate<Any?>(context.assets.open(path).bufferedReader().use { it.readText() })
+            }
+            q.evaluate<Any?>(
+                """
+                (async function () {
+                  globalThis.__lnLoadPlugin("module.exports = globalThis.fixture = {id:'test'}");
+                  var absent = JSON.parse(await __lnCallMethod("resolveUrl", "[]"));
+                  var required = JSON.parse(await __lnCallMethod("parseChapter", "[]"));
+                  fixture.resolveUrl = function () { throw new Error("broken"); };
+                  var broken = JSON.parse(await __lnCallMethod("resolveUrl", "[]"));
+                  fixture.resolveUrl = function () { return this.id; };
+                  var present = JSON.parse(await __lnCallMethod("resolveUrl", "[]"));
+                  return [absent.ok && absent.value === null, required.ok, broken.ok, present.value].join("|");
+                })().then(function (value) { globalThis.answer = value; });
+                void 0;
+                """.trimIndent(),
+            )
+            assertEquals("true|false|false|test", q.evaluate<String>("globalThis.answer"))
+        } finally {
+            q.close()
+        }
+    }
+
     /**
      * fetchProto hands the decoded message over as LNReader does, so an enum stays a number: WuxiaWorld
      * switches on the numeric status and filed every novel as Completed when it arrived as a name.

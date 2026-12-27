@@ -3,6 +3,8 @@ package reikai.novel.source
 import eu.kanade.tachiyomi.network.HttpException
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -11,11 +13,49 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.source.CatalogueEnd
 import reikai.novel.host.LnPluginException
+import reikai.novel.host.PluginPhase
 import reikai.novel.host.SourceNovel
+import reikai.novel.host.pluginLogId
+import reikai.novel.host.pluginOperation
+import reikai.util.messagesLogged
 import java.io.IOException
 
 /** Which results a failed request inside the call stands in for, and which it leaves alone. */
 class FetchFailuresTest {
+
+    @Test
+    fun `only a failed request that leaves the chapter blank reports the plugin and status`() {
+        val messages = messagesLogged {
+            runTest {
+                suspend fun chapter(body: String) = chapterOrFailedFetch {
+                    pluginOperation("private-id", "parseChapter", { PluginPhase.DECODE }) {
+                        currentCoroutineContext()[FetchFailures]!!.record(HttpException(429))
+                        body
+                    }
+                }
+                chapter("text") shouldBe "text"
+                shouldThrow<HttpException> { chapter(" ") }.code shouldBe 429
+            }
+        }
+        val report = messages.single()
+        report shouldContain "plugin=${pluginLogId("private-id")} method=parseChapter phase=fetch"
+        report shouldContain "HTTP 429"
+        report shouldNotContain "private-id"
+    }
+
+    @Test
+    fun `a normal end of listing does not report a broken plugin`() {
+        val messages = messagesLogged {
+            runTest {
+                listingOrFailedFetch(2) {
+                    pluginOperation("id", "popularNovels", { PluginPhase.CALL }) {
+                        throw LnPluginException("not ok", HttpException(404))
+                    }
+                } shouldBe NothingListed
+            }
+        }
+        messages shouldBe emptyList<String>()
+    }
 
     // A paged plugin leaves the chapters to parsePage, so a novel with pages and none listed yet was found.
     @Test

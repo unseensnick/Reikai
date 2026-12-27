@@ -668,17 +668,27 @@ internal fun pluginLogId(identity: String): String = Hash.sha256(identity).take(
 
 internal enum class PluginPhase { LOOKUP, WAIT, LOAD, CALL, DECODE }
 
-internal inline fun <T> Any.pluginOperation(
+internal suspend inline fun <T> Any.pluginOperation(
     identity: String,
     method: String,
     crossinline phase: () -> PluginPhase,
     block: () -> T,
-): T = runCatchingCancellable(block).onFailure { error ->
-    logFailure(error) {
-        val timeout = if (error is LnPluginException && error.timedOut) " timeout" else ""
-        "Novel plugin=${pluginLogId(identity)} method=$method phase=${phase().name.lowercase()}$timeout"
+): T {
+    val fetches = currentCoroutineContext()[FetchFailures]
+    val report: (Throwable) -> Unit = { error ->
+        logFailure(error) {
+            val timeout = if (error is LnPluginException && error.timedOut) " timeout" else ""
+            val stage = if (error === fetches?.last) "fetch" else phase().name.lowercase()
+            "Novel plugin=${pluginLogId(identity)} method=$method phase=$stage$timeout"
+        }
     }
-}.getOrThrow()
+    // Only the source can tell whether an empty answer is a failed fetch or the end of a listing.
+    if (fetches != null) {
+        fetches.report = report
+        return block()
+    }
+    return runCatchingCancellable(block).onFailure(report).getOrThrow()
+}
 
 /** The [live] engines to close to bring them down to [cap], least recently [lastUsed] first. */
 internal fun <T> enginesOverCap(live: List<T>, cap: Int, lastUsed: (T) -> Long): List<T> =

@@ -37,8 +37,12 @@ class PluginTimeoutTest {
     @Test
     fun `cancelling a call does not report a plugin failure`() {
         val logged = messagesLogged {
-            shouldThrow<CancellationException> {
-                pluginOperation("private-id", "parseChapter", { PluginPhase.CALL }) { throw CancellationException() }
+            runTest {
+                shouldThrow<CancellationException> {
+                    pluginOperation("private-id", "parseChapter", {
+                        PluginPhase.CALL
+                    }) { throw CancellationException() }
+                }
             }
         }
 
