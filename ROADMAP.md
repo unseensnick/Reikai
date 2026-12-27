@@ -31,9 +31,9 @@ Backlog, grouped by area. Unordered within an area.
 
 ### Translation
 
-- **Translation UX review** `[M]` - walk every translation surface (settings, reader line and tab, queue, chapter and library actions, glossary) for setup friction and unclear wording, and fix what it finds. [Plan](docs/dev/plans/translation.md).
-- **Manga page quality, the rest** `[M]` _batch_ - text still lost or garbled on some pages (long English in small bubbles, missed sound effects, romanised katakana, lettering crossing a bubble outline, title ink colour) and a device check of the Check page readings vote. [Plan](docs/dev/plans/translation.md).
-- **Translation audit leftovers** `[M]` _batch_ - the low findings the rework did not reach, one session per area: engines and requests, the queue, storage, the reader, glossary and prompts, manga pages, settings and tests. [Plan](docs/dev/plans/translation.md).
+- **Translation rework** `[XL]` _batch_ - one shared record of where text is on a page, so read, erase and lettering agree and art is left alone when a reading is unsure; novels that open at once and fill in; one saved record per translation; a short setup. Scored on real pages first. Awaits the owner's go-ahead, and should land before a nightly carries translation, whose saved formats are hard to change after. [Plan](docs/dev/plans/translation.md).
+- **Translation UX review** `[M]` - what the rework's setup step leaves: walk the queue, chapter and library actions and glossary for friction and unclear wording, and fix what it finds. [Plan](docs/dev/plans/translation.md).
+- **Translation audit leftovers** `[S]` _batch_ - the few fixes and device checks still open in the audit's fix plan, those the rework replaces left out. [Plan](docs/dev/plans/translation-audit.md).
 - **Translation settings from other readers** `[L]` - skip text already in the target language, a large-batch warning, tone and style pickers, read aloud in the translation, lettering style, detection tuning, page export, page prompt instructions, and per-engine batch and pacing defaults. [Plan](docs/dev/plans/translation.md).
 - **Page translation speed: the phone and the model at once** `[L]` _batch_ - a chapter takes tens of minutes on a low-end phone because the model and the phone take turns under one lock; overlap them, keep the models open across groups and cut the erase's cost. [Plan](docs/dev/plans/translation.md).
 
