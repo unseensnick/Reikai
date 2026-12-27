@@ -5,7 +5,7 @@ package reikai.domain.translate
  * among them), as its requests list them: a learned name as the first member with the user's own entry of it spells it,
  * else as the first that knows it, and the user's own as it is. Two names a member tells apart keep their own where
  * both would take one spelling. Then the names [own] holds in no form, as learned ones by their original term, so a new
- * order of the members moves none, but none in a spelling listed for another name.
+ * order of the members moves none; two of them may share a spelling, as one left out would be spelled anew.
  */
 fun listedNames(own: List<GlossaryTerm>, members: List<List<GlossaryTerm>>): List<GlossaryTerm> {
     val known = members.map(::usable)
@@ -24,14 +24,8 @@ fun listedNames(own: List<GlossaryTerm>, members: List<List<GlossaryTerm>>): Lis
     }
     val mineListed =
         own.map { term -> if (term.isUsers) term else listed[term.source]?.let { term.copy(target = it) } ?: term }
-    val others = (listed.keys - own.mapTo(HashSet()) { it.source }).sorted()
-        .map { GlossaryTerm(it, listed.getValue(it), learned = true) }
-    val spelledAlike = (usable(mineListed) + others).groupBy { it.target.trim() }
-    return mineListed + others.filter { (source, target) ->
-        spelledAlike.getValue(target).all { (other) ->
-            other == source || glossaries.any { it[source] == target && it[other] == target }
-        }
-    }
+    return mineListed + (preferred.keys - own.mapTo(HashSet()) { it.source }).sorted()
+        .map { GlossaryTerm(it, preferred.getValue(it), learned = true) }
 }
 
 // As a request takes them: not a name the user keeps out of translations

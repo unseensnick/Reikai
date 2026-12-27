@@ -1959,9 +1959,9 @@ class PageReaderTest {
                 """{"source": "철수", "target": "Cheolsu", "kind": "character"}], "text": "", "translation": ""}""",
         )
         var met: Pair<List<String>, List<String>>? = null
-        val learn: (suspend (List<LearnedName>, List<String>) -> Unit)? =
+        val learn: (suspend (List<LearnedName>, List<String>, Set<String>) -> Unit)? =
             if (learns) {
-                { names, texts -> met = names.map { it.source } to texts }
+                { names, texts, _ -> met = names.map { it.source } to texts }
             } else {
                 null
             }

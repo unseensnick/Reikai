@@ -9,6 +9,8 @@ import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.mockk.coEvery
+import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -25,7 +27,10 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.entry.EntryId
+import reikai.domain.library.ContentType
 import reikai.domain.library.StoredType
+import reikai.domain.merge.TestMergeManagers
+import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
@@ -72,6 +77,7 @@ class ChapterTranslatorTest {
         // Left out of the answer, as a model merging two sentences leaves one
         var gaps = emptySet<String>()
         var onRequest: () -> Unit = {}
+        var onSend: suspend () -> Unit = {}
         override var takesPrompt = false
         override var chargesPerUse = false
 
@@ -91,6 +97,7 @@ class ChapterTranslatorTest {
             askedNames += request.learnNames
             contexts += request.context
             onRequest()
+            onSend()
             gate?.await()
             if (fail || failsFrom in request.texts) return TranslationResult.Error("down", failure)
             val answers = request.texts.map {
@@ -1755,6 +1762,19 @@ class ChapterTranslatorTest {
         glossary.terms(StoredType.NOVELS, chapter.series.rawId) shouldBe emptyList()
     }
 
+    // A model listing everything it saw lists the names it was told among them
+    @Test
+    fun `names already known count towards more than a request could hold`() = runTest {
+        engine.takesPrompt = true
+        engine.names = (10..30).map { LearnedName("가$it", "Ga$it", "character") }
+        val known = (10..14).map { GlossaryTerm("가$it", "Ga$it", learned = true) }
+        glossary.learn(StoredType.NOVELS, chapter.series.rawId, known)
+
+        val _ = translator().translate(spec(units = listOf("가", "나")).copy(learnNames = true), always)
+
+        glossary.terms(StoredType.NOVELS, chapter.series.rawId) shouldBe known
+    }
+
     // A page's units are its balloons, and one handed back whole as a name would be told to every later page
     @Test
     fun `a page's balloon handed back as a name is not learned, where a novel's paragraph is`() = runTest {
@@ -1901,10 +1921,57 @@ class ChapterTranslatorTest {
         engine.listed shouldBe listOf(listOf("Reon" to "Reon"))
     }
 
+    // One person written two ways, or two people the engine spelled alike
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a name is still listed once another is learned in its spelling`(type: StoredType) = runTest {
+        engine.takesPrompt = true
+        val name = GlossaryTerm("다라", "Dara", learned = true)
+        spellings.members = listOf(EntryId.of(type, 2) to listOf(name), EntryId.of(type, 1) to emptyList())
+        engine.onRequest = {
+            engine.names = listOf(LearnedName("따라", "Dara", "person")).filter { engine.requests.size == 2 }
+        }
+
+        val _ = translator().translate(oneByOne(type, "다라 왔다", "따라 왔다", "다라 갔다"), always)
+
+        glossary.terms(type, 1).map { it.source } shouldBe listOf("따라")
+        engine.listed shouldBe listOf(listOf("다라" to "Dara"), emptyList(), listOf("다라" to "Dara"))
+    }
+
+    // The real reader of the glossaries, which reads them again only once one was written
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a run on a merged series is told what it and a better ranked member learn meanwhile`(type: StoredType) =
+        runTest {
+            engine.takesPrompt = true
+            engine.names = listOf(LearnedName("다라", "Dara", "place"))
+            val content = if (type == StoredType.MANGA) ContentType.MANGA else ContentType.NOVELS
+            val managers = TestMergeManagers(mapOf(content to mapOf(1L to 100L, 2L to 100L)), mergingOn = true)
+            val merged = MergedSpellings(
+                glossary,
+                FakeEntryTranslationSettings(),
+                managers.manga,
+                managers.novel,
+                mockk { coEvery { rankedMemberIds(any(), any()) } returns listOf(2L, 1L) },
+                mockk { coEvery { rankedMemberIds(any(), any(), any()) } returns listOf(2L, 1L) },
+                backgroundScope,
+            )
+            engine.onSend = {
+                val better = GlossaryTerm("다라", "Dala", learned = true)
+                if (engine.requests.size == 2) merged.learn(EntryId.of(type, 2), listOf(better))
+            }
+            val translator = ChapterTranslator(this, storage, merged, EchoedAnswers { null }, paid)
+
+            val _ = translator.translate(oneByOne(type, "다라 왔다", "다라 갔다", "다라 산다"), always)
+
+            engine.listed shouldBe listOf(emptyList(), listOf("다라" to "Dara"), listOf("다라" to "Dala"))
+            glossary.terms(type, 1).map { it.target } shouldBe listOf("Dara")
+        }
+
     // By another series of the merge, while this one's request was out
     @ParameterizedTest(name = "{0}, answered {1}")
     @CsvSource("MANGA, Dara", "NOVELS, Dara", "MANGA, Dala", "NOVELS, Dala")
-    fun `a name learned elsewhere while a request is out is not learned from its answer or a later one`(
+    fun `a name learned elsewhere while a request is out is learned in the spelling it has there`(
         type: StoredType,
         answer: String,
     ) =
@@ -1919,7 +1986,7 @@ class ChapterTranslatorTest {
             val _ = translator().translate(oneByOne(type, "다라 왔다", "다라 갔다"), always)
 
             engine.listed shouldBe listOf(emptyList(), listOf("다라" to "Dara"))
-            glossary.terms(type, 1) shouldBe emptyList()
+            glossary.terms(type, 1).map { it.source to it.target } shouldBe listOf("다라" to "Dara")
         }
 
     @ParameterizedTest(name = "{0}")

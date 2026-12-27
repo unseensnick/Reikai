@@ -1071,6 +1071,9 @@ class ChapterTranslator(
         // The words of a tagged unit whose paid answer lost its tags, to be kept as its plain text's
         private val unformatted = mutableMapOf<String, String>()
 
+        // The names its requests listed, by their original term
+        private val told = HashSet<String>()
+
         /** Why a request failed, which the reader names. */
         var error: TranslationResult.ErrorCode? = null
             private set
@@ -1101,7 +1104,7 @@ class ChapterTranslator(
                 )
             }
             if (spec.learnNames) {
-                spellings.learnFound(spec.chapter.series, spec.terms, asked.names, asks.size) { name ->
+                spellings.learnFound(spec.chapter.series, spec.terms, asked.names, asks.size, told) { name ->
                     spec.chapter.series !is EntryId.Manga || PageNames.isLearnable(name, asks.map { it.text })
                 }
             }
@@ -1148,7 +1151,8 @@ class ChapterTranslator(
             if (!spec.engine.takesPrompt || ChapterTranslationService.sameLanguage(spec.from, spec.to)) return request
             val series = spec.chapter.series
             return request.copy(
-                terms = GlossarySwap.listed(texts, spellings.namesNow(series, spec.terms)),
+                terms = GlossarySwap.listed(texts, spellings.namesNow(series, spec.terms))
+                    .onEach { (name) -> told += name },
                 learnNames = request.learnNames && spellings.learns(series),
             )
         }
@@ -1320,30 +1324,29 @@ internal suspend fun ChapterJobSpec.usable(
 /**
  * The names an engine met in [sent] texts, learned into [series]' glossary, insert-if-absent so a user's own entry and
  * an earlier learned one are never changed. None that is a spelling the run [planned] to swap in, which would come back
- * as a name of its own and shadow the entry, none listed for it, which another member may hold alone and its user
- * delete, and none at all where more came back than [sent] texts could hold, a model
- * listing everything it saw. Of the rest, only those [holds] takes.
+ * as a name of its own and shadow the entry, and none the request was [told]: another member may hold it alone, and its
+ * user delete it. One known but not told is learned in the spelling it is known by. None at all where more came back
+ * than [sent] texts could hold, a model listing everything it saw. Of the rest, only those [holds] takes.
  */
 internal suspend fun SeriesSpellings.learnFound(
     series: EntryId,
     planned: List<GlossaryTerm>,
     found: List<LearnedName>,
     sent: Int,
+    told: Set<String>,
     holds: (LearnedName) -> Boolean = { true },
 ) {
-    if (found.isEmpty()) return
+    if (found.isEmpty() || found.size > maxOf(MAX_NAMES, sent)) return
     // Names are worth less than the text paid for with them, which a failure here would lose
     val _ = runCatchingCancellable {
         // As known now, another request's or member's included
         val known = namesNow(series, planned)
-        val names = found.filter { name -> known.none { it.target == name.source || it.source == name.source } }
-        if (names.isEmpty() || names.size > maxOf(MAX_NAMES, sent)) return
-        learn(
-            series,
-            names.filter(holds).map {
-                GlossaryTerm(it.source, it.target, it.kind, learned = true)
-            },
-        )
+        val spelled = known.associate { it.source to it.target.trim() }
+        val names = found.filter { name ->
+            name.source !in told && known.none { it.target == name.source } && holds(name)
+        }
+        if (names.isEmpty()) return
+        learn(series, names.map { GlossaryTerm(it.source, spelled[it.source] ?: it.target, it.kind, learned = true) })
     }.onFailure { e -> logcat(LogPriority.WARN, e) { "Names met in a translation could not be stored" } }
 }
 

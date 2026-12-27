@@ -167,8 +167,8 @@ class PageReader(
     private val textBlocks: () -> List<TextBlock>,
     /** The series' names as known now, which each of a raw page's questions is told to spell as given. */
     private val names: suspend () -> PageNames = { PageNames(emptyList()) },
-    /** Where the names a raw page's read meets go, with the texts it answered; null when none are learned. */
-    private val learn: (suspend (List<LearnedName>, List<String>) -> Unit)? = null,
+    /** Where the names a raw page's read meets go, with the texts it answered and the names told; null to learn none. */
+    private val learn: (suspend (List<LearnedName>, List<String>, Set<String>) -> Unit)? = null,
     /** The target language's code, which a region's answer is judged against ([RegionAnswer]). */
     private val to: String,
     /** The user's own instructions for the translations, told with the names in every question that translates. */
@@ -237,7 +237,7 @@ class PageReader(
         if (learned != null) {
             val texts = ((answer["boxes"] as JsonArray) + (answer["outside"] as? JsonArray).orEmpty())
                 .mapNotNull { (it as? JsonObject)?.text("text")?.takeIf(String::isNotBlank) }
-            learned(AiContract.learnedNames(answer, texts.joinToString("\n")), texts)
+            learned(AiContract.learnedNames(answer, texts.joinToString("\n")), texts, listed.ofPage.toMap().keys)
         }
         val answers = (answer["boxes"] as JsonArray).mapNotNull { it as? JsonObject }
             .mapNotNull { a -> a.number("n")?.let { it - 1 to a } }

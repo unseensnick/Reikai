@@ -40,6 +40,7 @@ import org.robolectric.annotation.GraphicsMode
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType
 import reikai.domain.translate.FakeGlossaryRepository
+import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.translate.Answered
@@ -447,6 +448,24 @@ class UnfinishedPageTest {
         val _ = run().shouldBeInstanceOf<PartResult.Whole>()
 
         (listed to asked) shouldBe (listOf(true, false) to listOf("again 2"))
+    }
+
+    // 119 names sort before it, where one question lists 100
+    @Test
+    fun `a name past those a page is told is learned as its merged series spells it`() = runTest {
+        pageAnswer = pageAnswer.dropLast(1) +
+            """, "names": [{"source": "いうえ", "target": "Iue", "kind": "character"}, """ +
+            """{"source": "あいう", "target": "Aiu", "kind": "character"}]}"""
+        val names = listOf("あいう") + (1..118).map { "あん%03d".format(it) } + "いうえ"
+        spellings.members = listOf(
+            EntryId.Manga(2) to names.map { GlossaryTerm(it, "Name of $it", learned = true) },
+            EntryId.Manga(1) to emptyList(),
+        )
+
+        val _ = run()
+
+        pagePrompts.map { ("あいう = " in it) to ("いうえ = " in it) } shouldBe listOf(true to false)
+        glossary.terms(StoredType.MANGA, 1).map { it.source to it.target } shouldBe listOf("いうえ" to "Name of いうえ")
     }
 
     // Its answer, kept, may list names still

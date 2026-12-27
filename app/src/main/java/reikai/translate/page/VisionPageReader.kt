@@ -24,7 +24,7 @@ internal class VisionPageReader(
     private val checks: Boolean,
     /** The series' names a raw page's read is told and learns, as [PageReader] takes them. */
     private val names: suspend () -> PageNames,
-    private val learn: (suspend (List<LearnedName>, List<String>) -> Unit)?,
+    private val learn: (suspend (List<LearnedName>, List<String>, Set<String>) -> Unit)?,
     /** The user's own instructions for the translations, as [PageReader] takes them. */
     private val instructions: String,
 ) : DetectedReading {
