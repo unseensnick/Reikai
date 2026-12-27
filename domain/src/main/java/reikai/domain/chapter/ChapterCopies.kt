@@ -178,7 +178,7 @@ fun <T> List<T>.withoutReadCopies(
 }
 
 /** The fewest single-character insertions, deletions and substitutions turning [a] into [b]. */
-internal fun editDistance(a: String, b: String): Int {
+fun editDistance(a: String, b: String): Int {
     val row = IntArray(b.length + 1) { it }
     for (i in 1..a.length) {
         var diagonal = row[0]

@@ -36,6 +36,8 @@ fun <T> stampedReadingOrder(merged: List<T>, restamp: (T, Long) -> T): List<T> =
  *   identity or in a run.
  * @property isCorrected whether [numberOf] is the user's own word for a chapter, which holds however its
  *   source counts.
+ * @property isSameTitle whether two titles that differ are one, spelled differently. Manga keys hold no title, so
+ *   only novels answer it. [isRespelled] says when it is asked.
  * @property markOf the user's own word on which chapters are copies, which outranks every rule here.
  */
 class MergedChapterOrder<T>(
@@ -45,6 +47,7 @@ class MergedChapterOrder<T>(
     private val numberOf: (T) -> Double? = { null },
     private val volumeOf: (T) -> Double? = { null },
     private val isCorrected: (T) -> Boolean = { false },
+    private val isSameTitle: (T, T) -> Boolean = { _, _ -> false },
     private val markOf: (T) -> CopyMark? = { null },
     private val keyOf: (T) -> Any?,
 ) {
@@ -65,6 +68,9 @@ class MergedChapterOrder<T>(
         /** The title of a chapter folded into this untitled one by its number, so a later source's copy
          *  finds it by that title rather than by a number that source may count differently. */
         var foldedTitle: Any? = null
+
+        /** The chapter [foldedTitle] is the title of. */
+        var folded: T? = null
 
         fun isNamed(other: Any): Boolean = key == other || foldedTitle == other
     }
@@ -277,7 +283,7 @@ class MergedChapterOrder<T>(
             if (runMatchesByPosition(rows, offset)) {
                 cursor = index + foldRun(rows)
             } else {
-                cursor = index + placeDeferred(rows, numbering)
+                cursor = index + placeDeferred(rows, numbering, closedInStep = numbering == Numbering.SHARED)
             }
             passedPlacedExtra = passedPlacedExtra || match.extra || rows.any { it.extra }
         } else {
@@ -446,10 +452,11 @@ class MergedChapterOrder<T>(
     /**
      * Empties the deferred run into the order past the cursor, where [rows] sit. A chapter showing the
      * number exactly one of [rows] shows is that chapter's copy, as far as [numbering] allows; every
-     * other one is placed after the chapter this source had before it. Returns how many were placed.
+     * other one is placed after the chapter this source had before it. [closedInStep] is whether the chapter
+     * past the run shares its title and number with the order. Returns how many were placed.
      */
-    private fun placeDeferred(rows: List<Placed<T>>, numbering: Numbering): Int {
-        val rowOf = rowsByNumber(rows, numbering)
+    private fun placeDeferred(rows: List<Placed<T>>, numbering: Numbering, closedInStep: Boolean = false): Int {
+        val rowOf = rowsByNumber(rows, numbering, closedInStep)
         val kept = mutableListOf<Pair<Int, T>>()
         var after = 0
         for (held in deferred) {
@@ -478,6 +485,7 @@ class MergedChapterOrder<T>(
     private fun foldTitle(held: T, row: Placed<T>) {
         val title = keyOf(held)?.takeIf(::titled) ?: return
         row.foldedTitle = title
+        row.folded = held
         placedKeys.add(title)
     }
 
@@ -492,7 +500,7 @@ class MergedChapterOrder<T>(
      *  chapter, a number that is only a place in a list pairs only when [numbering] is known to be shared, and
      *  none pairs while the two count apart but one the user corrected: a correction to the other side's chapter
      *  is in that side's count, where this number means another chapter. */
-    private fun rowsByNumber(rows: List<Placed<T>>, numbering: Numbering): Map<T, Int> {
+    private fun rowsByNumber(rows: List<Placed<T>>, numbering: Numbering, closedInStep: Boolean): Map<T, Int> {
         if (numbering == Numbering.APART && deferred.none(isCorrected)) return emptyMap()
         val heldNumbers = deferred.map(numberOf)
         val rowNumbers = rows.map { it.number }
@@ -509,11 +517,28 @@ class MergedChapterOrder<T>(
             val onlyPlaces = (held in numbersByPosition && row > extraRow) || (rows[row].byPosition && at > extraHeld)
             if (((onlyPlaces && !proven) || numbering == Numbering.APART) && !isCorrected(held)) continue
             if (rows[row] in supplied || !marksAllow(held, rows[row])) continue
-            if (!mayPair(held, rows[row]) || !sameCount(held, rows[row])) continue
+            if (!mayPair(held, rows[row]) && !(closedInStep && isRespelled(at, rows, row))) continue
+            if (!sameCount(held, rows[row])) continue
             pairs[held] = row
         }
         return pairs
     }
+
+    /**
+     * Whether the deferred chapter at [at] and [rows]' one at [row] carry one title in two spellings. Refused when a
+     * chapter beside either is as close, since a source that lacks one of two such titles is a place out there. Asked
+     * only of a run a shared title closes in step: past the last one nothing would show the source counting apart.
+     */
+    private fun isRespelled(at: Int, rows: List<Placed<T>>, row: Int): Boolean {
+        if (!sameVolume(deferred[at], rows[row]) || !hasTitleOf(deferred[at], rows[row])) return false
+        return besides.none { step ->
+            rows.getOrNull(row + step)?.let { hasTitleOf(deferred[at], it) } == true ||
+                deferred.getOrNull(at + step)?.let { hasTitleOf(it, rows[row]) } == true
+        }
+    }
+
+    private fun hasTitleOf(held: T, row: Placed<T>): Boolean =
+        isSameTitle(held, row.item) || row.folded?.let { isSameTitle(held, it) } == true
 
     private fun Int.orEnd(): Int = if (this < 0) Int.MAX_VALUE else this
 
@@ -538,6 +563,9 @@ class MergedChapterOrder<T>(
         }
         return false
     }
+
+    /** The places [isRespelled] looks at on either side. */
+    private val besides = listOf(-2, -1, 1, 2)
 
     /** What the titles around a run say about the numbers both sides show: a shared title carries one
      *  number in both, two different ones, or there is no such title. */
