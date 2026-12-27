@@ -388,7 +388,6 @@ class CloudflareInterceptor(
         var challengeFound = false
         var cloudflareBypassed = false
         var challengeFailed = false
-        var isWebViewOutdated = false
         var isRenderProcessGone = false
 
         val origRequestUrl = challengeUrl.toString() // RK: the page the challenge is on, after redirects
@@ -404,9 +403,8 @@ class CloudflareInterceptor(
         val solve = AtomicReference<TurnstileSolver.Solve?>()
         val solverWanted = networkPreferences.enableTurnstileSolver.get()
 
-        executor.execute {
-            webview = createWebView(originalRequest)
-
+        // RK: setup runs after the caller has left this thread. A provider error must release the wait.
+        fun openPage(webview: WebView) {
             fun onChallengeEvent(event: String) {
                 // RK -->
                 // Every event, logged so a stalled solve leaves a trace of what the challenge did.
@@ -555,6 +553,18 @@ class CloudflareInterceptor(
             webview.loadUrl(origRequestUrl, headers) // RK
         }
 
+        // RK -->
+        executor.execute {
+            if (latch.count == 0L) return@execute
+            val opened = webViewStep {
+                val view = createWebView(originalRequest)
+                webview = view
+                openPage(view)
+            }
+            if (!opened) latch.countDown()
+        }
+        // RK <--
+
         // RK: the wait is wrapped so the WebView is torn down even if this thread is interrupted
         //     out of it, since an attached WebView left running keeps a probe ticking on the page.
         try {
@@ -573,31 +583,33 @@ class CloudflareInterceptor(
         } finally {
             val bypassed = cloudflareBypassed
             executor.execute {
-                // Only destroy can be called on a WebView whose renderer is gone
-                if (!bypassed && !isRenderProcessGone) {
-                    isWebViewOutdated = webview?.isOutdated() == true
-                }
-
+                // RK --> Release each resource even if the WebView provider rejects a previous step.
                 webview?.run {
-                    // RK: the solve's timers first. Destroying under them lands a key press on a
-                    //     destroyed WebView, since an undelayed destroy sorts ahead of a delayed key.
-                    solve.get()?.cancel()
-                    TurnstileSolver.detach(this)
+                    webViewStep { solve.get()?.cancel() }
+                    webViewStep { TurnstileSolver.detach(this) }
                     if (!isRenderProcessGone) {
-                        if (useIsolatedWorld) {
-                            WebViewCompat.removeWebMessageListener(
-                                this,
-                                WebViewCompat.getExecutionWorld(this, "mihon"),
-                                "mihon",
-                            )
-                        } else {
-                            removeJavascriptInterface("mihon")
+                        webViewStep {
+                            if (!bypassed && isOutdated()) {
+                                context.toast(MR.strings.information_webview_outdated, Toast.LENGTH_LONG)
+                            }
                         }
-                        listenerScriptHandler?.remove()
-                        stopLoading()
+                        webViewStep {
+                            if (useIsolatedWorld) {
+                                WebViewCompat.removeWebMessageListener(
+                                    this,
+                                    WebViewCompat.getExecutionWorld(this, "mihon"),
+                                    "mihon",
+                                )
+                            } else {
+                                removeJavascriptInterface("mihon")
+                            }
+                        }
+                        webViewStep { listenerScriptHandler?.remove() }
+                        webViewStep { stopLoading() }
                     }
-                    destroy()
+                    webViewStep { destroy() }
                 }
+                // RK <--
             }
         } // RK: closes the try/finally around the wait
 
@@ -605,14 +617,23 @@ class CloudflareInterceptor(
         if (!cloudflareBypassed) {
             // A clearance from a failed challenge would only be rejected again
             clearClearance(originalRequest.url, challengeUrl) // RK: the challenge host too, after a redirect
-            // Prompt user to update WebView if it seems too outdated
-            if (isWebViewOutdated) {
-                context.toast(MR.strings.information_webview_outdated, Toast.LENGTH_LONG)
-            }
-
             throw CloudflareBypassException()
         }
     }
+
+    // RK --> A provider can disappear between probing its features and opening or closing a view.
+    private inline fun webViewStep(action: () -> Unit): Boolean {
+        try {
+            action()
+            return true
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN) { "WebView lifecycle failure ${e.failureDetails()}" }
+        } catch (e: LinkageError) {
+            logcat(LogPriority.WARN) { "WebView provider unavailable ${e.failureDetails()}" }
+        }
+        return false
+    }
+    // RK <--
 }
 
 // RK: origin() is webViewFetchOrigin in WebViewFetch.kt, shared with the WebView fetch

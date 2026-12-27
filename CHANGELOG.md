@@ -504,6 +504,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **An enhanced manga source's all-languages and 17 other language versions now show their own titles and descriptions, and the all-languages one is no longer treated as an adult gallery.**
+- **Failed website checks now close the browser view and warn you if WebView needs updating (from Komikku and Mihon).**
 - **More manga covers and page previews load when the site changes its image server (from TachiyomiSY).**
 - **A broken extension can no longer close the app when you open page previews (from Komikku).**
 - **Backing up favorites to a site now stops if your login has expired (from TachiyomiSY).**
