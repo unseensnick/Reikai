@@ -19,6 +19,7 @@ import reikai.domain.translate.EntryTranslationSettingsRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.RenewedChapter
+import reikai.domain.translate.RisingClock
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.carryGlossary
 import tachiyomi.core.common.util.lang.toLong
@@ -27,14 +28,36 @@ import tachiyomi.data.Database
 @Inject
 @SingleIn(AppScope::class)
 @ContributesBinding(AppScope::class)
-class TranslationCacheRepositoryImpl(private val database: Database) : TranslationCacheRepository {
+class TranslationCacheRepositoryImpl(
+    private val database: Database,
+    private val used: RisingClock = RisingClock(),
+    private val capBytes: Long = CAP_BYTES,
+) : TranslationCacheRepository {
 
     private val queries = database.translationQueries
+
+    @Volatile private var sawUsed = false
+
+    // When a row used now was, later than every use before, or a clock set back would have the cap drop it first. The
+    // newest one stored is read once: every later one is handed out here
+    private suspend fun usedNow(): Long {
+        if (!sawUsed) {
+            used.saw(queries.newestUsed().awaitAsOneOrNull() ?: 0)
+            sawUsed = true
+        }
+        return used.after(0)
+    }
+
+    private suspend fun touch(keys: List<String>) {
+        if (keys.isEmpty()) return
+        val now = usedNow()
+        keys.chunked(MAX_SQL_IDS_PER_QUERY).forEach { queries.touch(now, it) }
+    }
 
     override suspend fun get(keys: Collection<String>): Map<String, String> {
         if (keys.isEmpty()) return emptyMap()
         val found = readInChunks(keys) { queries.segments(it).awaitAsList() }
-        found.map { it.key }.chunked(MAX_SQL_IDS_PER_QUERY).forEach { queries.touch(System.currentTimeMillis(), it) }
+        touch(found.map { it.key })
         return found.associate { it.key to it.translation }
     }
 
@@ -50,6 +73,10 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
     override suspend fun paidSince(keys: Collection<String>, since: Long): Map<String, String> =
         readInChunks(keys) { queries.paidSince(it, since).awaitAsList() }
             .associate { it.key to it.translation }
+
+    override suspend fun newestPaid(): Long = queries.newestPaid().awaitAsOne()
+
+    override suspend fun newestRenewal(): Long = queries.newestRenewal().awaitAsOne()
 
     override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) = database.transaction {
         chapters.forEach { queries.renew(it.type.toDbValue(), it.entryId, it.url, it.language, at).await() }
@@ -95,7 +122,7 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
         if (entries.isEmpty()) return
         database.transaction {
             queries.ensureTotal()
-            val now = System.currentTimeMillis()
+            val now = usedNow()
             entries.forEach { (key, translation) ->
                 queries.putSegment(
                     key,
@@ -108,7 +135,7 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
                     paidAt,
                 )
             }
-            while (queries.total().awaitAsOne() > CAP_BYTES) queries.evictOldest(EVICT_BATCH)
+            while (queries.total().awaitAsOne() > capBytes) queries.evictOldest(EVICT_BATCH)
         }
     }
 
@@ -128,7 +155,7 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
         val found = queries
             .chapterSegments(chapter.type.toDbValue(), chapter.entryId, chapter.chapterId, prefix)
             .awaitAsList()
-        if (found.isNotEmpty()) queries.touch(System.currentTimeMillis(), found.map { it.key })
+        touch(found.map { it.key })
         return found.associate { it.key to it.translation }
     }
 

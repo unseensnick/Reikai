@@ -25,6 +25,7 @@ import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.EntryTranslationSettingsRepository.Companion.RETIRED
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.RenewedChapter
+import reikai.domain.translate.RisingClock
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 
@@ -78,6 +79,19 @@ class TranslationRepositoriesTest {
             cache.renewedAt(kept) shouldBe null
             cache.renewedAmong(kept, listOf("p:0")) shouldBe emptySet()
         }
+
+    // What the next of either is stored later than, whichever chapter it is of
+    @Test
+    fun `the newest paid answer and the newest Translate again are told, and none is no time at all`() = runTest {
+        val cache = TranslationCacheRepositoryImpl(database)
+        val none = cache.newestPaid() to cache.newestRenewal()
+        cache.putPaid(mapOf("a" to "A"), null, 7)
+        cache.putPaid(mapOf("b" to "B"), null, 3)
+        cache.renew(listOf(RenewedChapter(StoredType.MANGA, 1, "/c", "en")), 6)
+        cache.renew(listOf(RenewedChapter(StoredType.NOVELS, 1, "/c", "en")), 4)
+
+        (none to (cache.newestPaid() to cache.newestRenewal())) shouldBe ((0L to 0L) to (7L to 6L))
+    }
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
@@ -547,6 +561,48 @@ class TranslationRepositoriesTest {
         cache.put((0 until 60).associate { "new$it" to unit })
 
         cache.get(listOf("old0", "old1", "new59")).keys shouldBe setOf("old0", "new59")
+    }
+
+    // Novel lines and page answers are rows alike. Used after the clock was set back, one is still the last to go
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource("NOVELS, paid", "NOVELS, read", "NOVELS, listed", "MANGA, paid", "MANGA, read", "MANGA, listed")
+    fun `a full cache keeps a row used after the clock was set back`(type: StoredType, use: String) = runTest {
+        val chapter = CachedChapter(type, 1, 10)
+        val other = chapter.copy(chapterId = 11)
+        TranslationCacheRepositoryImpl(database, RisingClock { 9 }).run {
+            if (use != "paid") put(mapOf("line" to "Kept"), chapter)
+            put((0 until 250).associate { "old$it" to "Old" }, other)
+        }
+        val cap = database.translationQueries.total().awaitAsOne()
+        val cache = TranslationCacheRepositoryImpl(database, RisingClock { 5 }, cap)
+
+        when (use) {
+            "paid" -> cache.putPaid(mapOf("line" to "Kept"), chapter, 1)
+            "read" -> cache.get(listOf("line"))
+            else -> cache.ofChapter(chapter, "line")
+        }
+        cache.put(mapOf("next" to "Next"), other)
+
+        cache.get(listOf("line", "next")).keys shouldBe setOf("line", "next")
+    }
+
+    // Set far ahead once and put right: what is used since still ranks by when, over what was used while it was ahead
+    @Test
+    fun `a clock once far ahead leaves rows ranked by when they were used`() = runTest {
+        var wall = 1_000_000L
+        val far = (0 until 200).map { "far$it" }
+        val since = (0 until 200).map { "since$it" }
+        val filled = TranslationCacheRepositoryImpl(database, RisingClock { wall })
+        filled.put(far.associateWith { "Far" })
+        wall = 5
+        filled.put(since.associateWith { "Since" })
+        val cap = database.translationQueries.total().awaitAsOne()
+        val cache = TranslationCacheRepositoryImpl(database, RisingClock { wall }, cap)
+        cache.get(listOf("far0"))
+
+        cache.put(mapOf("next" to "Next"))
+
+        cache.get(far + since + "next").keys shouldBe (since - "since0" + "far0" + "next").toSet()
     }
 
     private companion object {

@@ -15,6 +15,7 @@ import reikai.domain.local.PendingCarry
 import reikai.domain.local.keptBy
 import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.RenewedChapter
+import reikai.domain.translate.RisingClock
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult
@@ -39,6 +40,7 @@ class TranslationStorage(
     private val pending: PendingCarries,
     /** What was deleted or translated whole and when, by which a reader's earlier taps end. */
     val taps: TranslationTaps = TranslationTaps(),
+    private val clock: RisingClock = RisingClock(),
 ) {
 
     @Volatile private var generation = 0
@@ -142,7 +144,11 @@ class TranslationStorage(
         keys.forEach { renewing[it] = false }
         // Ended before the mark is written, or a run would find nothing kept under it and pay for all of it again
         end(keys)
-        val renewed = runCatching { cache.renew(chapters.map { it.renewedIn(to) }, System.currentTimeMillis()) }
+        val renewed = runCatching {
+            // Their names' times are in files the mark must be later than too
+            chapters.groupBy { it.owner }.values.forEach { val _ = namesIn(it, to) }
+            cache.renew(chapters.map { it.renewedIn(to) }, clock.after(cache.newestPaid()))
+        }
         if (renewed.isFailure) {
             before.forEach { (key, at) -> if (at == null) forgotten -= key else forgotten[key] = at }
         }
@@ -249,6 +255,11 @@ class TranslationStorage(
         ready.keys.forEach { owedNames -= it.key to to }
         return ready.size == due.size
     }
+
+    private suspend fun namesIn(chapters: List<TranslatedChapter>, to: String, afresh: Boolean = false) =
+        files.readNames(chapters, to, afresh)?.also { names ->
+            clock.saw(names.byAsked.values.flatten().maxOfOrNull { it.at } ?: 0)
+        }
 
     // When [chapter] was given Translate again in [to], read from the database each time, so none read before a mark is
     // kept over it; what it was answered since is asked for by id, never loaded whole
@@ -432,7 +443,7 @@ class TranslationStorage(
          */
         suspend fun names(chapters: List<TranslatedChapter>, to: String, afresh: Boolean = false): KeptNames? {
             val series = chapters.firstOrNull()?.series ?: return KeptNames()
-            val kept = files.readNames(chapters, to, afresh) ?: return null
+            val kept = namesIn(chapters, to, afresh) ?: return null
             val again = cache.renewedUrls(series.storedType, series.rawId, to)
             val due = chapters.associateWith { owedNames[it.key to to].orEmpty() }.filterValues { it.isNotEmpty() }
             return (kept + due.values.flatten()).copy(
@@ -445,6 +456,9 @@ class TranslationStorage(
                     .mapNotNull { chapter -> renewedAt(chapter, to)?.let { chapter.chapterId to it } }.toMap(),
             )
         }
+
+        /** When an answer paid for now was, later than every Translate again and every name read. */
+        suspend fun moment(): Long = clock.after(cache.newestRenewal())
 
         /**
          * Keeps [names], what a run planned at [stamp] was answered for chapters of one series, in the names files; one
@@ -577,7 +591,7 @@ class TranslationStorage(
             }
             if (!paid) return@withLock written { cache.put(entries, tag) }
             val whole = written {
-                cache.putPaid(entries, tag, System.currentTimeMillis())
+                cache.putPaid(entries, tag, moment())
                 keepRenewed(chapter, entries.keys.map { PAID + it })
             }
             whole || throw notStored()

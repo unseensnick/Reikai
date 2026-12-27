@@ -222,6 +222,13 @@ SELECT key, translation FROM translation_segment WHERE key IN :keys;
 paidSince:
 SELECT key, translation FROM translation_segment WHERE key IN :keys AND paid_at >= :since;
 
+-- Reads the whole table, as no index holds it: only for Translate again, never for each answer
+newestPaid:
+SELECT coalesce(max(paid_at), 0) FROM translation_segment;
+
+newestUsed:
+SELECT last_used FROM translation_segment ORDER BY last_used DESC LIMIT 1;
+
 touch:
 UPDATE translation_segment SET last_used = :now WHERE key IN :keys;
 
@@ -396,6 +403,9 @@ renew {
 renewal:
 SELECT renewed_at FROM translation_renewal
 WHERE content_type = :contentType AND entry_id = :entryId AND chapter_url = :url AND language = :language;
+
+newestRenewal:
+SELECT coalesce(max(renewed_at), 0) FROM translation_renewal;
 
 renewedAmong:
 SELECT id FROM translation_renewed
