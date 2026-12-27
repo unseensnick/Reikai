@@ -440,6 +440,29 @@ WHERE group_id = :groupId
 AND unit IS NOT NULL
 ORDER BY unit, copy_order;
 
+-- Every copy one group's stitch places, by what a hidden chapter is keyed on, and whether the list may show it.
+storedCopiesOfGroup:
+SELECT U.chapter_id AS chapterId, U.unit, U.copy_order AS copyOrder, M.source_id AS ownerSource, C.remote_url AS url,
+    EXISTS (SELECT 1 FROM mergedCountedUnitView V WHERE V.chapterId = U.chapter_id) AS isListed
+FROM merged_chapter_unit U
+JOIN chapter C
+ON C.id = U.chapter_id
+JOIN manga M
+ON M.id = C.manga_id
+WHERE U.group_id = :groupId
+AND U.unit IS NOT NULL;
+
+storedCopiesOfNovelGroup:
+SELECT U.chapter_id AS chapterId, U.unit, U.copy_order AS copyOrder, N.source AS ownerSource, C.url,
+    EXISTS (SELECT 1 FROM mergedNovelCountedUnitView V WHERE V.chapterId = U.chapter_id) AS isListed
+FROM merged_novel_chapter_unit U
+JOIN novel_chapters C
+ON C._id = U.chapter_id
+JOIN novels N
+ON N._id = C.novel_id
+WHERE U.group_id = :groupId
+AND U.unit IS NOT NULL;
+
 -- Deduplicated chapter counts per merge group, one unit per chapter, read from mergedUnitCopiesView
 -- so they cannot disagree with the chapter list. A unit whose every copy is filtered out drops from both.
 --

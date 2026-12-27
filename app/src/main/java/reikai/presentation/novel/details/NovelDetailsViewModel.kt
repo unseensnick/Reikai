@@ -1458,9 +1458,11 @@ class NovelDetailsViewModel(
         val rows = (state.value as? NovelDetailsState.Loaded)?.selectedRows().orEmpty()
         clearSelection()
         if (rows.isEmpty()) return
-        val _ = appScope.launchChangeHidden(hiddenChaptersPref) { hidden ->
-            change(hidden, expandForDelete(rows).mapTo(HashSet()) { hiddenKey(it) })
-        }
+        val _ = appScope.launchChangeHidden(
+            hiddenChaptersPref,
+            keys = { expandForDelete(rows).mapTo(HashSet()) { hiddenKey(it) } },
+            change = change,
+        )
     }
 
     fun toggleShowHidden() {

@@ -175,6 +175,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A merged novel opened through a second source now shows a new sort or filter right away.**
 - **Correcting a novel chapter's number now also changes which chapter of a merged series it is matched with.** Where a source numbers chapters by their place in the list, one correction fixes the ones after it too.
 - **Hiding a chapter under All in a merged series now hides every source's copy, so it stays hidden when another source takes the lead.** Unhiding it there brings every copy back.
+- **A chapter you can see in a merged series no longer disappears when it's joined to a copy you had hidden.** The joined chapter is shown, and you can hide it again.
 - **Adding a tracker to a merged series now sends the chapter number the series shows, not the opened source's own.** For manga and novels alike.
 - **An update now announces a merged manga's new chapter when the only other copy is from a scan group you excluded.** Downloading from History or Updates no longer picks such a copy either.
 - **Migrating onto a series that is already merged now gives the whole merged series one set of chapter and reader settings.** They come from the entry you migrated.

@@ -21,12 +21,14 @@ import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.manga.MangaGroupStitcher
 import reikai.domain.manga.MangaMergeManager
+import reikai.domain.manga.MangaPreferences
 import reikai.domain.manga.MergedChapterProvider
 import reikai.domain.merge.MergedGroupStitcher
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.novel.NovelGroupStitcher
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelMergedChapterProvider
+import reikai.domain.novel.NovelPreferences
 import reikai.presentation.library.LibraryBadgePrefs
 import reikai.presentation.library.MangaMergeCollapse
 import reikai.presentation.library.novels.NovelMergeCollapse
@@ -284,6 +286,7 @@ class MergedTrunkConformanceTest {
                 sourceManager,
                 preferring("preferred_manga_sources", preferred),
                 InMemoryChapterCopyMarks(),
+                MangaPreferences(InMemoryPreferenceStore()),
             )
             return storedLead(stitcher) { chapters.getChapterById(it)!!.mangaId }
         }
@@ -383,6 +386,7 @@ class MergedTrunkConformanceTest {
                 preferring("preferred_novel_sources", preferred.map(Long::toString)),
                 ChapterNumberOverrideRepositoryImpl(database),
                 InMemoryChapterCopyMarks(),
+                NovelPreferences(InMemoryPreferenceStore()),
             )
             return storedLead(stitcher) { chapters.getById(it)!!.novelId }
         }

@@ -35,10 +35,12 @@ import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.merge.RestoreMergeGroups
 import reikai.domain.novel.NovelGroupStitcher
 import reikai.domain.novel.NovelMergeManager
+import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.translate.noTranslationBackup
+import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
@@ -71,6 +73,19 @@ class NovelRestitchUpgradeTest {
         library.stitched shouldBe listOf(1L, 2L)
         library.lists() shouldBe listOf(LISTED, LISTED)
         library.counts() shouldBe mapOf(1L to COUNTS, 2L to COUNTS)
+    }
+
+    /** The version before let the user hide one of a chapter's two rows and read the other. */
+    @Test
+    fun `a chapter hidden on one of its two rows is listed after the update joins them`() = runTest {
+        val library = stitchedBefore()
+        val hidden = library.novelPreferences.hiddenChapters()
+        hidden.set(setOf("a|/a/2", "a|/a/6", "b|/b/6"))
+
+        library.migrate()
+        library.reconcile()
+
+        hidden.get() shouldBe setOf("a|/a/6", "b|/b/6")
     }
 
     @Test
@@ -145,6 +160,7 @@ class NovelRestitchUpgradeTest {
         private val corrections = ChapterNumberOverrideRepositoryImpl(database)
         private val marks = ChapterCopyMarkRepositoryImpl(database, scope.backgroundScope)
         private val preferences = ReikaiLibraryPreferences(InMemoryPreferenceStore())
+        val novelPreferences = NovelPreferences(EmittingPreferenceStore())
         private val stitcher = NovelGroupStitcher(
             groups,
             novels,
@@ -153,6 +169,7 @@ class NovelRestitchUpgradeTest {
             preferences,
             corrections,
             marks,
+            novelPreferences,
         )
 
         private val counting = object : MergedGroupStitcher by stitcher {

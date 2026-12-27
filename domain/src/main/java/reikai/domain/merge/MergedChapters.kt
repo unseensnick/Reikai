@@ -22,6 +22,12 @@ class MergedChapters<T>(
  */
 class ChapterUnit(val chapterId: Long, val unit: Int, val copyOrder: Int)
 
+/**
+ * One [copy] a group's stored stitch places, with its chapter's source, as text for both types, and url. [isListed] is
+ * whether the merged list may show it: an excluded scanlator's copy, or an entry's off the library, it may not.
+ */
+class StoredCopy(val copy: ChapterUnit, val ownerSource: String, val chapterUrl: String, val isListed: Boolean)
+
 /** A list that needed no stitching, so every chapter is its own merged chapter and order is untouched. */
 fun <T> unstitchedChapters(chapters: List<T>, id: (T) -> Long) = MergedChapters(
     chapters,

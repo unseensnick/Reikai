@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.jupiter.api.Test
 
@@ -21,6 +22,13 @@ class AndroidPreferenceTest {
     @Test
     fun `two preferences on one store and key are equal`() {
         (int("size") to int("size").hashCode()) shouldBe (int("size") to int("size").hashCode())
+    }
+
+    @Test
+    fun `a value set now is on disk when the call returns`() {
+        int("size").setNow(1)
+
+        verify(exactly = 1) { store.edit().commit() }
     }
 
     @Test

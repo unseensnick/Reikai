@@ -35,6 +35,9 @@ interface MergedChapterUnitRepository {
      */
     suspend fun getStitch(contentType: ContentType, groupId: Long): List<ChapterUnit>
 
+    /** Every copy [groupId]'s stored stitch places, listed or not. Empty when the group has never been stitched. */
+    suspend fun getStoredCopies(contentType: ContentType, groupId: Long): List<StoredCopy>
+
     /**
      * Replace [groupId]'s stored stitch with [stitch] and the [ranking] stamp it was built under,
      * clearing what was there first, in one transaction. A stitch with no units clears the group, which

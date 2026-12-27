@@ -24,22 +24,30 @@ import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.InMemoryChapterCopyMarks
+import reikai.domain.chapter.hiddenChapterKey
+import reikai.domain.chapter.launchChangeHidden
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaGroupStitcher
 import reikai.domain.manga.MangaMergeManager
+import reikai.domain.manga.MangaPreferences
+import reikai.domain.merge.MergedChapterUnitRepository
 import reikai.domain.merge.MergedChapterUnitRepository.GroupStitch
 import reikai.domain.merge.MergedGroupStitcher
 import reikai.domain.merge.ReconcileMergedChapters
+import reikai.domain.merge.renderStoredStitch
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelGroupStitcher
 import reikai.domain.novel.NovelMergeManager
+import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
+import tachiyomi.core.common.preference.Preference
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.domain.chapter.model.Chapter
@@ -388,6 +396,184 @@ class MergedStitchReconcileTest {
         units.getStitch(type, group).map { it.unit }.distinct().size shouldBe 3
     }
 
+    /** Untitled, so both types pair the members on numbers alone: the first one's 2 is hidden, the second's 5 seen. */
+    private suspend fun Fixture.hiddenBesideSeen(): Long {
+        val group = group(listOf("" to 1.0, "" to 2.0), listOf("" to 1.0, "" to 5.0))
+        groups.setSourceOrder(type, group, membersOf(group))
+        reconcile().await()
+        hide(chapterIdsOf(membersOf(group).first()).last())
+        return group
+    }
+
+    private suspend fun Fixture.joinRows(group: Long) = renumber(chapterIdsOf(membersOf(group).last()).last(), 2.0)
+
+    @ParameterizedTest
+    @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a chapter the user saw is still listed once a restitch joins it to a hidden one`(type: ContentType) = runTest {
+        val fixture = fixture(type)
+        val group = fixture.hiddenBesideSeen()
+        val listed = fixture.listed(group)
+
+        fixture.reconcile().afterPass { fixture.joinRows(group) }
+
+        listed.size shouldBe 2
+        units.getStitch(type, group).map { it.unit }.distinct().size shouldBe 2
+        fixture.listed(group).size shouldBe 2
+        fixture.hidden.get() shouldBe emptySet()
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a chapter the user marks as the same as a hidden one is still listed`(type: ContentType) = runTest {
+        val fixture = fixture(type)
+        val group = fixture.hiddenBesideSeen()
+        val stored = if (type == ContentType.NOVELS) StoredType.NOVELS else StoredType.MANGA
+
+        marks.set(
+            stored,
+            fixture.membersOf(group).map { owner ->
+                ChapterCopyMark(owner, "/$owner/${fixture.chapterIdsOf(owner).last()}", CopyMark.Group(1L))
+            },
+        )
+        fixture.reconcile().await()
+
+        units.getStitch(type, group).map { it.unit }.distinct().size shouldBe 2
+        fixture.listed(group).size shouldBe 2
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a joined chapter hidden again stays hidden through the restitches after it`(type: ContentType) = runTest {
+        val fixture = fixture(type)
+        val group = fixture.hiddenBesideSeen()
+        val (first, second) = fixture.membersOf(group)
+        fixture.reconcile().afterPass { fixture.joinRows(group) }
+        fixture.hide(fixture.chapterIdsOf(first).last())
+        fixture.hide(fixture.chapterIdsOf(second).last())
+        val hidden = fixture.hidden.get()
+
+        fixture.reconcile().afterPass { val _ = fixture.addChapter(first, name = "", number = 3.0) }
+
+        fixture.hidden.get() shouldBe hidden
+        fixture.listed(group).size shouldBe 2
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `another source's copy of a hidden chapter leaves it hidden`(type: ContentType) = runTest {
+        val fixture = fixture(type)
+        val group = fixture.hiddenBesideSeen()
+        val hidden = fixture.hidden.get()
+
+        fixture.reconcile().afterPass {
+            val _ = fixture.addChapter(fixture.membersOf(group).last(), name = "", number = 2.0)
+        }
+
+        units.getStitch(type, group).map { it.unit }.distinct().size shouldBe 3
+        fixture.hidden.get() shouldBe hidden
+        fixture.listed(group).size shouldBe 2
+    }
+
+    /** As after a restore, or an unmerge and a merge again: neither leaves rows of the group that was. */
+    @ParameterizedTest
+    @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a group merged again leaves the hidden chapters as they were`(type: ContentType) = runTest {
+        val fixture = fixture(type)
+        val group = fixture.hiddenBesideSeen()
+        val hidden = fixture.hidden.get()
+
+        groups.dissolve(type, fixture.membersOf(group).first())
+        fixture.joinRows(group)
+        val again = groups.createGroup(type, fixture.membersOf(group))!!
+        fixture.reconcile().await()
+
+        units.getStitch(type, again).map { it.unit }.distinct().size shouldBe 2
+        fixture.hidden.get() shouldBe hidden
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a restitch cut off before it is stored shows the joined chapter on the next one`(type: ContentType) = runTest {
+        val fixture = fixture(type)
+        val group = fixture.hiddenBesideSeen()
+        val before =
+            units.getStoredCopies(type, group).size to units.getStitch(type, group).map { it.unit }.distinct().size
+        val dying = object : MergedChapterUnitRepository by units {
+            override suspend fun replaceGroup(
+                contentType: ContentType,
+                groupId: Long,
+                stitch: GroupStitch,
+                ranking: String?,
+            ) = error("the process died")
+        }
+        fixture.joinRows(group)
+
+        ReconcileMergedChapters(dying, setOf(fixture.stitcher(emptyList()))).await()
+        fixture.hidden.get() shouldBe emptySet()
+        units.getStoredCopies(type, group).size to units.getStitch(type, group).map { it.unit }.distinct().size shouldBe
+            before
+        fixture.reconcile().await()
+        fixture.reconcile().await()
+
+        units.getStitch(type, group).map { it.unit }.distinct().size shouldBe 2
+        fixture.hidden.get() shouldBe emptySet()
+        fixture.listed(group).size shouldBe 2
+    }
+
+    /** Hiding a chapter looks its copies up, which restitches a stale group: neither may wait for the other. */
+    @ParameterizedTest
+    @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `hiding a chapter of a stale group joins its rows first`(type: ContentType) = runTest {
+        val fixture = fixture(type)
+        val group = fixture.hiddenBesideSeen()
+        fixture.joinRows(group)
+        val first = fixture.chapterIdsOf(fixture.membersOf(group).first()).first()
+
+        launchChangeHidden(
+            fixture.hidden,
+            keys = {
+                val _ = fixture.reconcile().currentStitch(type, group)
+                setOf(fixture.keyOf(first))
+            },
+        ) { hidden, keys -> hidden + keys }.join()
+
+        fixture.hidden.get() shouldBe setOf(fixture.keyOf(first))
+    }
+
+    @Test
+    fun `a manga copy an excluded scanlator keeps out is stored but not listed`() = runTest {
+        val fixture = MangaFixture()
+        val group = fixture.twoSourceGroup()
+        fixture.reconcile().await()
+        val owner = fixture.membersOf(group).first()
+        driver.execute(null, "UPDATE chapter SET remote_scanlator = 'x' WHERE manga_id = $owner", 0).await()
+        driver.execute(null, "INSERT INTO excluded_scanlator(manga_id, scanlator) VALUES ($owner, 'x')", 0).await()
+
+        units.getStoredCopies(ContentType.MANGA, group).filterNot {
+            it.isListed
+        }.map { it.copy.chapterId }.toSet() shouldBe
+            fixture.chapterIdsOf(owner).toSet()
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a copy of an entry taken out of the library is stored but not listed`(type: ContentType) = runTest {
+        val fixture = fixture(type)
+        val group = fixture.twoSourceGroup()
+        fixture.reconcile().await()
+        val owner = fixture.membersOf(group).first()
+        val out = when (type) {
+            ContentType.NOVELS -> "UPDATE novels SET favorite_at = NULL WHERE _id = $owner"
+            else -> "UPDATE manga SET user_favorite_at = NULL WHERE id = $owner"
+        }
+        driver.execute(null, out, 0).await()
+
+        val stored = units.getStoredCopies(type, group)
+
+        stored.size shouldBe 4
+        stored.filterNot { it.isListed }.map { it.copy.chapterId }.toSet() shouldBe fixture.chapterIdsOf(owner).toSet()
+    }
+
     /** Holds its first stitch, already read, until [gate] opens: a rebuild slower than one started after. */
     private class GatedStitcher(
         private val inner: MergedGroupStitcher,
@@ -466,6 +652,21 @@ class MergedStitchReconcileTest {
 
         fun membersOf(group: Long) = members.getValue(group)
 
+        abstract val hidden: Preference<Set<String>>
+
+        fun keyOf(chapterId: Long): String {
+            val owner = ownerOf(chapterId)
+            val source = FIRST_SOURCE + membersOf(1L).indexOf(owner) * (SECOND_SOURCE - FIRST_SOURCE)
+            return hiddenChapterKey(source.toString(), "/$owner/$chapterId")
+        }
+
+        fun hide(chapterId: Long) = hidden.set(hidden.get() + keyOf(chapterId))
+
+        /** The rows the page lists under All: each its best copy, left out where that one is hidden. */
+        suspend fun listed(group: Long): List<Long> =
+            renderStoredStitch(membersOf(group).flatMap { chapterIdsOf(it) }, units.getStitch(type, group)) { it }
+                .filterNot { keyOf(it) in hidden.get() }
+
         suspend fun addChapter(owner: Long, name: String, number: Double): Long {
             val id = nextChapterId++
             insertChapter(id, owner, name, number)
@@ -525,6 +726,9 @@ class MergedStitchReconcileTest {
 
     private inner class MangaFixture : Fixture() {
         private val mangas = mutableMapOf<Long, Manga>()
+        private val mangaPreferences = MangaPreferences(EmittingPreferenceStore())
+
+        override val hidden = mangaPreferences.hiddenChapters()
         private val chapters = mutableListOf<Chapter>()
 
         override val type = ContentType.MANGA
@@ -580,6 +784,7 @@ class MergedStitchReconcileTest {
                 sourceManager,
                 prefs,
                 marks,
+                mangaPreferences,
             )
         }
 
@@ -610,6 +815,9 @@ class MergedStitchReconcileTest {
 
     private inner class NovelFixture : Fixture() {
         private val novels = mutableMapOf<Long, Novel>()
+        private val novelPreferences = NovelPreferences(EmittingPreferenceStore())
+
+        override val hidden = novelPreferences.hiddenChapters()
         private val chapters = mutableListOf<NovelChapter>()
 
         override val type = ContentType.NOVELS
@@ -670,6 +878,7 @@ class MergedStitchReconcileTest {
                 prefs,
                 corrections,
                 marks,
+                novelPreferences,
             )
         }
 

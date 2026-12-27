@@ -12,6 +12,10 @@ interface Preference<T> {
 
     fun set(value: T)
 
+    // RK --> [set], on disk by the time it returns, for a write another store's follows. Not for the main thread
+    fun setNow(value: T) = set(value)
+    // RK <--
+
     fun isSet(): Boolean
 
     fun delete()

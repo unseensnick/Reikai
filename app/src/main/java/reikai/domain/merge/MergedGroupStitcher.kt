@@ -1,6 +1,7 @@
 package reikai.domain.merge
 
 import reikai.domain.library.ContentType
+import tachiyomi.core.common.preference.Preference
 
 /**
  * Stitching one merge group of one content type: loading its library members' chapters and running
@@ -10,6 +11,9 @@ import reikai.domain.library.ContentType
 interface MergedGroupStitcher {
 
     val contentType: ContentType
+
+    /** The chapters of [contentType] the user hid, by [reikai.domain.chapter.hiddenChapterKey]. */
+    val hiddenChapters: Preference<Set<String>>
 
     /** [groupId]'s stitch, as rows to store. Empty when the group has nothing left to stitch. */
     suspend fun stitch(groupId: Long): MergedChapterUnitRepository.GroupStitch

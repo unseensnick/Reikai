@@ -1406,11 +1406,14 @@ class MangaViewModel(
         val rows = state.selectedRows().map { it.chapter }
         if (rows.isEmpty()) return
         toggleAllSelection(false)
-        val _ = appScope.launchChangeHidden(hiddenChaptersPref) { hidden ->
-            val keys = expandForDelete(rows)
-                .mapTo(HashSet()) { it.hiddenKey(state.mergedMangaById[it.mangaId] ?: state.manga) }
-            change(hidden, keys)
-        }
+        val _ = appScope.launchChangeHidden(
+            hiddenChaptersPref,
+            keys = {
+                expandForDelete(rows)
+                    .mapTo(HashSet()) { it.hiddenKey(state.mergedMangaById[it.mangaId] ?: state.manga) }
+            },
+            change = change,
+        )
     }
 
     fun dismissMismatchedSource() {

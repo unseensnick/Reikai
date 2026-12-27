@@ -39,9 +39,12 @@ class MangaGroupStitcher(
     private val sourceManager: SourceManager,
     private val reikaiLibraryPreferences: ReikaiLibraryPreferences,
     private val copyMarks: ChapterCopyMarkRepository,
+    mangaPreferences: MangaPreferences,
 ) : MergedGroupStitcher {
 
     override val contentType = ContentType.MANGA
+
+    override val hiddenChapters = mangaPreferences.hiddenChapters()
 
     override suspend fun stitch(groupId: Long): GroupStitch {
         val group = load(groupId) ?: return GroupStitch(emptyList(), emptyMap())
