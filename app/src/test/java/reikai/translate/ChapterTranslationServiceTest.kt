@@ -49,6 +49,7 @@ import reikai.domain.translate.ImproveEnglish
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.RenewedChapter
+import reikai.domain.translate.RisingClock
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.domain.translate.TranslationPreferences
@@ -197,7 +198,7 @@ class ChapterTranslationServiceTest {
     private val epochs = FakeEpochFiles()
 
     // Everything in one millisecond, where an answer and a Translate again are hardest to tell apart
-    private val storage = TranslationStorage(cache, folder, NoPendingCarries, clock = AnswerClock { 1 })
+    private val storage = TranslationStorage(cache, folder, NoPendingCarries, clock = RisingClock { 1 })
     private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
         enabled().set(true)
         translateNovels().set(true)

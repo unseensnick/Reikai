@@ -226,6 +226,9 @@ SELECT key, translation FROM translation_segment WHERE key IN :keys AND paid_at 
 newestPaid:
 SELECT coalesce(max(paid_at), 0) FROM translation_segment;
 
+newestUsed:
+SELECT last_used FROM translation_segment ORDER BY last_used DESC LIMIT 1;
+
 touch:
 UPDATE translation_segment SET last_used = :now WHERE key IN :keys;
 

@@ -15,6 +15,7 @@ import reikai.domain.local.PendingCarry
 import reikai.domain.local.keptBy
 import reikai.domain.translate.CachedChapter
 import reikai.domain.translate.RenewedChapter
+import reikai.domain.translate.RisingClock
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.translate.engine.TranslationFailure
 import reikai.translate.engine.TranslationResult
@@ -39,7 +40,7 @@ class TranslationStorage(
     private val pending: PendingCarries,
     /** What was deleted or translated whole and when, by which a reader's earlier taps end. */
     val taps: TranslationTaps = TranslationTaps(),
-    private val clock: AnswerClock = AnswerClock(),
+    private val clock: RisingClock = RisingClock(),
 ) {
 
     @Volatile private var generation = 0

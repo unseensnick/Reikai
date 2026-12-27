@@ -21,6 +21,7 @@ import reikai.domain.local.PendingCarry
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
 import reikai.domain.translate.RenewedChapter
+import reikai.domain.translate.RisingClock
 import reikai.domain.translate.TranslationCacheRepository
 import reikai.domain.translate.TranslationFilesStub
 import reikai.translate.engine.TranslationEngine
@@ -574,7 +575,7 @@ class TranslationStorageTest {
         since: Long,
     ) = runTest {
         val cache = MemoryTranslationCache()
-        fun started(at: Long) = TranslationStorage(cache, files, NoPendingCarries, clock = AnswerClock { at })
+        fun started(at: Long) = TranslationStorage(cache, files, NoPendingCarries, clock = RisingClock { at })
         val own = chapter.copy(series = if (type == StoredType.MANGA) EntryId.Manga(1) else EntryId.Novel(1))
         val sibling = own.copy(chapterId = 11, chapterUrl = "/d")
         started(before).run { session().put(mapOf("line" to "Old"), sibling, planStamp()) } shouldBe true

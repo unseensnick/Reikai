@@ -46,6 +46,7 @@ import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.MemoryTranslationCache
 import reikai.domain.translate.NoPendingCarries
+import reikai.domain.translate.RisingClock
 import reikai.domain.translate.TranslationPreferences
 import reikai.novel.content.NovelChapterContent
 import reikai.presentation.recents.EmittingPreferenceStore
@@ -193,7 +194,7 @@ class ChapterListNamesTest {
             },
         )
         val files = Refusable(folder)
-        val storage = TranslationStorage(rows, files, pending, clock = AnswerClock { wall })
+        val storage = TranslationStorage(rows, files, pending, clock = RisingClock { wall })
         private val echoes = EchoedAnswers { null }
         private val seriesSettings = SeriesTranslationSettings(settings, files, PassThroughTransactions)
         private val translator = ChapterTranslator(scope, storage, spellings, echoes, paid)
