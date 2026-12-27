@@ -15,6 +15,7 @@ import reikai.domain.merge.stampedReadingOrder
 import reikai.domain.merge.unstitchedChapters
 import reikai.domain.novel.model.NovelChapter
 import reikai.util.foldDiacritics
+import kotlin.math.abs
 import kotlin.math.floor
 
 /**
@@ -71,6 +72,9 @@ object NovelChapterAggregation {
             return unstitchedChapters(trunk.chapters) { it.id }
         }
 
+        val titlePlaces by lazy(LazyThreadSafetyMode.NONE) {
+            TitlePlaces(ranked.map { source -> source.chapters.map { names.getValue(it.id) } })
+        }
         val order = MergedChapterOrder<NovelChapter>(
             isTitle = { (it as String).startsWith(TITLE_KEY_PREFIX) },
             boundsBackwardMatch = true,
@@ -78,7 +82,10 @@ object NovelChapterAggregation {
             numberOf = { names.getValue(it.id).number },
             volumeOf = { names.getValue(it.id).volume },
             isCorrected = { it.id in corrected },
-            isSameTitle = { held, placed -> NovelTitleSpelling.isOneTitle(held.name, placed.name) },
+            isSameTitle = { held, placed ->
+                val (a, b) = names.getValue(held.id) to names.getValue(placed.id)
+                a.spelling.isOneWith(b.spelling) && !titlePlaces.areTwo(a, b)
+            },
             markOf = { marks[it.id] },
             keyOf = { names.getValue(it.id).key },
         )
@@ -119,6 +126,28 @@ object NovelChapterAggregation {
             .let { if (isUnnumbered && it?.startsWith(TITLE_KEY_PREFIX) != true) "own:${chapter.id}" else it }
         val number = if (isUnnumbered) null else corrected ?: ChapterLabel.chapterNumber(chapter.name)
         val volume = volumeNumberIn(chapter.name)
+        val spelling by lazy(LazyThreadSafetyMode.NONE) { NovelTitleSpelling(chapter.name) }
+    }
+
+    /** Where each title stands in the [lists] of the group's sources. */
+    private class TitlePlaces(lists: List<List<ReadName>>) {
+        private class Place(val source: Int, val at: Int, val number: Double?)
+
+        private val byTitle = lists.flatMapIndexed { source, names ->
+            names.mapIndexed { at, name -> name.key to Place(source, at, name.number) }
+        }.groupBy({ it.first }, { it.second })
+
+        /** Whether one source lists both titles near each other under two numbers, so they are two chapters. Further
+         *  apart one may be reused, misspelled once, and a source may list one chapter twice under its number. */
+        fun areTwo(a: ReadName, b: ReadName): Boolean = byTitle[a.key].orEmpty().any { one ->
+            byTitle[b.key].orEmpty().any {
+                it.source == one.source && it.number != one.number && abs(it.at - one.at) <= NEAR
+            }
+        }
+
+        private companion object {
+            const val NEAR = 40
+        }
     }
 
     /**

@@ -23,8 +23,9 @@ fun <T> stampedReadingOrder(merged: List<T>, restamp: (T, Long) -> T): List<T> =
  * sources are stitched rather than by sorting the pooled result. Each source is walked in its own
  * order: a chapter an earlier one already placed moves the cursor to it, a new one lands after it.
  *
- * @property isTitle whether an identity is a chapter's own title, which no run pairing may fold into a
- *   different title. Only novels key on titles; manga keys numbers only and defers nothing.
+ * @property isTitle whether an identity is a chapter's own title, which a run pairing folds into a
+ *   different one only where [isSameTitle] says the two are one. Only novels key on titles; manga keys
+ *   numbers only and defers nothing.
  * @property boundsBackwardMatch whether a title match behind the cursor that this source already
  *   supplied is refused, as a source repeating a title cannot be a second copy of its own chapter. A
  *   repeated number still collapses, as a manga scanlator variant does.
@@ -65,14 +66,11 @@ class MergedChapterOrder<T>(
         val byPosition: Boolean,
         val ownCount: Boolean,
     ) {
-        /** The title of a chapter folded into this untitled one by its number, so a later source's copy
-         *  finds it by that title rather than by a number that source may count differently. */
-        var foldedTitle: Any? = null
+        /** The titled chapters folded into this one by their number, untitled or spelled differently, by title: a
+         *  later source's copy finds it by any of them rather than by a number that source may count differently. */
+        val folded = HashMap<Any, T>(0)
 
-        /** The chapter [foldedTitle] is the title of. */
-        var folded: T? = null
-
-        fun isNamed(other: Any): Boolean = key == other || foldedTitle == other
+        fun isNamed(other: Any): Boolean = key == other || other in folded
     }
 
     private val order = mutableListOf<Placed<T>>()
@@ -351,7 +349,7 @@ class MergedChapterOrder<T>(
 
     /** Whether nothing in the two names says they are different chapters: two titles, or two volumes. */
     private fun mayPair(held: T, row: Placed<T>): Boolean {
-        if (titled(keyOf(held)) && (titled(row.key) || row.foldedTitle != null)) return false
+        if (titled(keyOf(held)) && (titled(row.key) || row.folded.isNotEmpty())) return false
         return sameVolume(held, row)
     }
 
@@ -484,8 +482,7 @@ class MergedChapterOrder<T>(
 
     private fun foldTitle(held: T, row: Placed<T>) {
         val title = keyOf(held)?.takeIf(::titled) ?: return
-        row.foldedTitle = title
-        row.folded = held
+        row.folded.putIfAbsent(title, held)
         placedKeys.add(title)
     }
 
@@ -496,10 +493,11 @@ class MergedChapterOrder<T>(
     }
 
     /** Which of [rows] each deferred chapter shows the number of. None pair where either side starts
-     *  counting again, nor two [mayPair] refuses, nor a chapter this source already supplied. Past an extra
-     *  chapter, a number that is only a place in a list pairs only when [numbering] is known to be shared, and
-     *  none pairs while the two count apart but one the user corrected: a correction to the other side's chapter
-     *  is in that side's count, where this number means another chapter. */
+     *  counting again, nor a chapter this source already supplied, nor two that [mayPair] refuses, unless a run
+     *  [closedInStep] holds them as one title [isRespelled]. Past an extra chapter, a number that is only a place
+     *  in a list pairs only when [numbering] is known to be shared, and none pairs while the two count apart but
+     *  one the user corrected: a correction to the other side's chapter is in that side's count, where this number
+     *  means another chapter. */
     private fun rowsByNumber(rows: List<Placed<T>>, numbering: Numbering, closedInStep: Boolean): Map<T, Int> {
         if (numbering == Numbering.APART && deferred.none(isCorrected)) return emptyMap()
         val heldNumbers = deferred.map(numberOf)
@@ -538,7 +536,7 @@ class MergedChapterOrder<T>(
     }
 
     private fun hasTitleOf(held: T, row: Placed<T>): Boolean =
-        isSameTitle(held, row.item) || row.folded?.let { isSameTitle(held, it) } == true
+        isSameTitle(held, row.item) || row.folded.values.any { isSameTitle(held, it) }
 
     private fun Int.orEnd(): Int = if (this < 0) Int.MAX_VALUE else this
 
