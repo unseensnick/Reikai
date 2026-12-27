@@ -72,13 +72,13 @@ import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.readinglog.ReadingLogRepository
 import reikai.domain.track.source.SourceTrackerDispatcher
-import reikai.domain.translate.CarryTranslation
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.TranslationSwitch
+import reikai.domain.translate.carryTranslation
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
@@ -882,11 +882,16 @@ private class Recorder(private val type: StoredType) : Transactions {
     private val translationSettings = FakeEntryTranslationSettings().apply {
         stored(type)[MigrateEngineConformanceTest.SOURCE] = MigrateEngineConformanceTest.TRANSLATION
     }
-    val carryTranslation = CarryTranslation(
+    val carryTranslation = carryTranslation(
         object : GlossaryRepository by glossary {
-            override suspend fun carry(type: StoredType, entryId: Long, terms: List<GlossaryTerm>) {
+            override suspend fun carry(
+                type: StoredType,
+                entryId: Long,
+                terms: List<GlossaryTerm>,
+                language: String,
+            ) {
                 writeOrder += if (inside) "glossary in tx" else "glossary"
-                glossary.carry(type, entryId, terms)
+                glossary.carry(type, entryId, terms, language)
             }
         },
         translationSettings,

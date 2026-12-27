@@ -325,7 +325,11 @@ class ChapterTranslationService(
             }
         }
         // By each unit's own original, which a rewrite's units, already in the reading language, are not
-        val spellings = if (plan.rewrite) NameSpellings() else planning.spellings.of(EntryId.Novel(chapter.novelId))
+        val spellings = if (plan.rewrite) {
+            NameSpellings()
+        } else {
+            planning.spellings.of(EntryId.Novel(chapter.novelId), plan.spec.to)
+        }
         val shown = result.shown.mapValues { (unit, answer) -> spellings.respell(answer, unit, plan.spec.to) }
         val rebuilt = plan.segments.rebuild(shown + plan.asWritten.associateWith { it }, plan.spec.to)
         val title = ChapterNameTranslation.shown(name, result.translations[name])

@@ -600,7 +600,7 @@ class MangaPageTranslatorTest {
     // What a page is kept and paid under, which a merge may not move
     @Test
     fun `a merged series plans its pages under the decisions it had alone`() = runTest {
-        val own = GlossaryTerm("레온", "Leon", learned = true)
+        val own = GlossaryTerm("레온", "Leon", learned = true, language = "en")
         val merged =
             FakeSpellings(
                 listOf(EntryId.Manga(2) to listOf(own.copy(target = "Reon")), EntryId.Manga(1) to listOf(own)),

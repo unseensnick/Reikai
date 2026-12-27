@@ -436,7 +436,7 @@ class UnfinishedPageTest {
 
         val _ = run()
 
-        glossary.terms(StoredType.MANGA, 1).map { it.source } shouldBe listOf("いうえ")
+        glossary.terms(StoredType.MANGA, 1).map { it.source to it.language } shouldBe listOf("いうえ" to "en")
     }
 
     // What the page was paid for is on screen from its first run on: through a restart, for a chapter nobody agreed to pay

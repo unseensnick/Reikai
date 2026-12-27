@@ -45,10 +45,10 @@ import reikai.domain.manga.RemoveMangaFromLibrary
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.novel.interactor.RemoveNovelsFromLibrary
 import reikai.domain.novel.model.NovelUpdate
-import reikai.domain.translate.CarryTranslation
 import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.carryTranslation
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.local.epub.opf
@@ -248,7 +248,7 @@ internal class MangaCombineWorld(context: Context) : CombineWorld(StoredType.MAN
         )
         combine = CombineLocalVolumes(
             carryCharacterSheet = CarryCharacterSheet(characters),
-            carryTranslation = CarryTranslation(glossary, FakeEntryTranslationSettings()),
+            carryTranslation = carryTranslation(glossary, FakeEntryTranslationSettings()),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
             mangaRepository = mangaRepository,
@@ -404,7 +404,7 @@ internal class NovelCombineWorld(context: Context) : CombineWorld(StoredType.NOV
         )
         combine = CombineLocalVolumes(
             carryCharacterSheet = CarryCharacterSheet(characters),
-            carryTranslation = CarryTranslation(glossary, FakeEntryTranslationSettings()),
+            carryTranslation = carryTranslation(glossary, FakeEntryTranslationSettings()),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
             context = context,
             mangaRepository = mockk(),

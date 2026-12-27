@@ -197,7 +197,7 @@ class ChapterListNames(
             .partition { ChapterNameTranslation.labelOf(it.first()) != null }
         // One bought may be in the file that cannot be read
         val numbered = labelled.takeIf { kept.isWhole }.orEmpty()
-        val spellings = planning.spellings.of(series)
+        val spellings = planning.spellings.of(series, to)
         val shown = found.mapNotNull { (chapter, answer) ->
             ChapterNameTranslation.shown(chapter.nameLine, answer)
                 ?.let { chapter.chapterId to spellings.respell(it, chapter.nameLine, to) }

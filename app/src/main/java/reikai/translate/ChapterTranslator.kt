@@ -1095,7 +1095,7 @@ class ChapterTranslator(
                 )
             }
             if (spec.learnNames) {
-                glossary.learnFound(spec.chapter.series, spec.terms, asked.names, asks.size) { name ->
+                glossary.learnFound(spec.chapter.series, spec.terms, asked.names, asks.size, spec.to) { name ->
                     spec.chapter.series !is EntryId.Manga || PageNames.isLearnable(name, asks.map { it.text })
                 }
             }
@@ -1303,16 +1303,17 @@ internal suspend fun ChapterJobSpec.usable(
 }
 
 /**
- * The names an engine met in [sent] texts, learned into [series]' glossary, insert-if-absent so a user's own entry and
- * an earlier learned one are never changed. None that is a spelling [terms] swapped in, which would come back as a
- * name of its own and shadow the entry, and none at all where more came back than [sent] texts could hold, a model
- * listing everything it saw. Of the rest, only those [holds] takes.
+ * The names an engine met in [sent] texts put into [to], learned for it into [series]' glossary, insert-if-absent so a
+ * user's own entry and an earlier learned one are never changed. None that is a spelling [terms] swapped in, which
+ * would come back as a name of its own and shadow the entry, and none at all where more came back than [sent] texts
+ * could hold, a model listing everything it saw. Of the rest, only those [holds] takes.
  */
 internal suspend fun GlossaryRepository.learnFound(
     series: EntryId,
     terms: List<GlossaryTerm>,
     found: List<LearnedName>,
     sent: Int,
+    to: String,
     holds: (LearnedName) -> Boolean = { true },
 ) {
     val names = found.filter { name -> terms.none { it.target == name.source } }
@@ -1323,7 +1324,7 @@ internal suspend fun GlossaryRepository.learnFound(
             series.storedType,
             series.rawId,
             names.filter(holds).map {
-                GlossaryTerm(it.source, it.target, it.kind, learned = true)
+                GlossaryTerm(it.source, it.target, it.kind, learned = true, language = to)
             },
         )
     }.onFailure { e -> logcat(LogPriority.WARN, e) { "Names met in a translation could not be stored" } }

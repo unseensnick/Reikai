@@ -119,7 +119,7 @@ class FinishedChaptersTest {
 
     @Test
     fun `a finished name shows the merged series' spelling`() = runTest {
-        val own = GlossaryTerm("레온", "Leon", learned = true)
+        val own = GlossaryTerm("레온", "Leon", learned = true, language = "en")
         val spellings = FakeSpellings(
             listOf(EntryId.Novel(2) to listOf(own.copy(target = "Reon")), chapter.series to listOf(own)),
         )

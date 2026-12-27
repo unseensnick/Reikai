@@ -1678,7 +1678,7 @@ class ChapterListNamesTest {
     @EnumSource(StoredType::class)
     fun `names show the merged series' spelling and are kept in their own`(type: StoredType) = runTest {
         val chapter = chapterOf(type)
-        val own = GlossaryTerm("서윤", "First", learned = true)
+        val own = GlossaryTerm("서윤", "First", learned = true, language = "en")
         spellings.members = listOf(
             EntryId.of(type, 2) to listOf(own.copy(target = "Primo")),
             chapter.series to listOf(own),

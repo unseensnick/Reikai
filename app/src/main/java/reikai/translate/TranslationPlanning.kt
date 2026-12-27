@@ -21,6 +21,7 @@ import reikai.domain.translate.PromptStyle
 import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.appliesTo
+import reikai.domain.translate.readInto
 import reikai.translate.engine.EngineRole
 import reikai.translate.engine.EngineSelection
 import reikai.translate.engine.NoEngine
@@ -286,8 +287,9 @@ class TranslationPlanning(
         val learnOn = own?.learnNames != false && !rewrite
         val legacyEpoch = legacy?.let { SeriesTranslationSettings.legacyEpochOf(it, chapter.chapterUrl) }
         val terms = glossary.terms(chapter.series.storedType, chapter.series.rawId)
+            .readInto(to)
             .filter { it.appliesTo(if (rewrite) GlossaryUses.KEEP else GlossaryUses.SWAP) }
-            .let { if (rewrite || it.all(GlossaryTerm::isUsers)) it else preferred(it, chapter.series) }
+            .let { if (rewrite || it.all(GlossaryTerm::isUsers)) it else preferred(it, chapter.series, to) }
         val spec = ChapterJobSpec(
             chapter = chapter,
             units = units,
@@ -315,8 +317,8 @@ class TranslationPlanning(
     }
 
     // Learned names alone, which are in no key, so a merge or a new order asks nothing again
-    private suspend fun preferred(terms: List<GlossaryTerm>, series: EntryId) =
-        spellings.of(series).let { own -> terms.map(own::listed) }
+    private suspend fun preferred(terms: List<GlossaryTerm>, series: EntryId, to: String) =
+        spellings.of(series, to).let { own -> terms.map(own::listed) }
 
     /**
      * [spec] for the backup engine, or null where there is none to fall back on: none picked, it is the engine

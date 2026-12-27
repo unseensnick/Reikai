@@ -34,7 +34,9 @@ import reikai.domain.entry.storedType
 import reikai.domain.translate.GlossaryName
 import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.glossaryNames
+import reikai.domain.translate.readInto
 import reikai.domain.translate.savedOver
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.RadioItem
@@ -46,6 +48,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 @ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
 class SpellAsModel(
     private val glossary: GlossaryRepository,
+    private val preferences: TranslationPreferences,
     @AppCoroutineScope private val appScope: CoroutineScope,
 ) : ViewModel() {
 
@@ -54,13 +57,13 @@ class SpellAsModel(
         field = MutableStateFlow<List<GlossaryName>?>(null)
 
     suspend fun load(entry: EntryId) {
-        names.value = glossaryNames(glossary.terms(entry.storedType, entry.rawId))
+        names.value = glossaryNames(shown(entry))
     }
 
     /** [spelling] as one of [name]'s spellings, its kind and uses taken; [name] null for a new name, [target]. */
     fun save(entry: EntryId, spelling: String, name: GlossaryName?, target: String) {
         appScope.launch {
-            val held = glossary.terms(entry.storedType, entry.rawId).firstOrNull { it.source == spelling }
+            val held = shown(entry).firstOrNull { it.source == spelling }
             // A name whose spellings share no use still takes this one everywhere, or it would never apply
             val uses = name?.uses?.takeIf { it != 0 }
             val term = GlossaryTerm(spelling, target, name?.kind.orEmpty(), uses = uses).savedOver(held)
@@ -68,6 +71,9 @@ class SpellAsModel(
             glossary.put(entry.storedType, entry.rawId, if (term.learned) term.copy(locked = true) else term)
         }
     }
+
+    private suspend fun shown(entry: EntryId) =
+        glossary.terms(entry.storedType, entry.rawId).readInto(preferences.targetOrDevice())
 }
 
 @Composable

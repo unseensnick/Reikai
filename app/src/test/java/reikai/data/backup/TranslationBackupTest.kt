@@ -21,7 +21,9 @@ import reikai.domain.translate.FakeEntryTranslationSettings
 import reikai.domain.translate.FakeEpochFiles
 import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.GlossaryTerm
+import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.translationBackup
+import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.translate.SeriesEpochs
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TranslatedSeries
@@ -35,7 +37,9 @@ class TranslationBackupTest {
         runTest {
             val written = FakeGlossaryRepository().apply {
                 put(type.stored, 1, GlossaryTerm("레온", "Leon", "character"))
-                put(type.stored, 1, GlossaryTerm("미라", "Mira", learned = true, uses = 2))
+                put(type.stored, 1, GlossaryTerm("미라", "Mira", learned = true, uses = 2, language = "en"))
+                put(type.stored, 1, GlossaryTerm("미라", "Míra", learned = true, language = "es"))
+                put(type.stored, 1, GlossaryTerm("레", "Le", learned = true, locked = true))
                 put(type.stored, 1, GlossaryTerm("카이", "Kai", locked = true))
             }
             val backup = type.backup()
@@ -46,11 +50,49 @@ class TranslationBackupTest {
                 .restore(type.afterTheWire(backup), TranslatedSeries(EntryId.of(type.stored, 9), "src", "/s"))
 
             device.terms(type.stored, 9).sortedBy { it.source } shouldBe listOf(
+                GlossaryTerm("레", "Le", learned = true, locked = true),
                 GlossaryTerm("레온", "Reon"),
-                GlossaryTerm("미라", "Mira", learned = true, uses = 2),
+                GlossaryTerm("미라", "Mira", learned = true, uses = 2, language = "en"),
+                GlossaryTerm("미라", "Míra", learned = true, language = "es"),
                 GlossaryTerm("카이", "Kai", locked = true),
             )
         }
+
+    // Written as an app from before field 7 did: its learned names were for the language that was read in
+    @ParameterizedTest
+    @EnumSource(WireType::class)
+    fun `an older backup's learned names restore for the language read in, the user's own for every one`(
+        type: WireType,
+    ) = runTest {
+        val old = OldEntry(
+            listOf(OldTerm("미라", "Mira", learned = true), OldTerm("카이", "Kai", learned = true, locked = true)),
+        )
+        val device = FakeGlossaryRepository()
+        val preferences = TranslationPreferences(EmittingPreferenceStore()).apply { targetLanguage().set("es") }
+
+        translationBackup(device, FakeEntryTranslationSettings(), preferences = preferences).restore(
+            // One message after another reads as one holding both
+            type.decode(type.encode(type.backup()) + ProtoBuf.encodeToByteArray(OldEntry.serializer(), old)),
+            TranslatedSeries(EntryId.of(type.stored, 9), "src", "/s"),
+        )
+
+        device.terms(type.stored, 9).associate { it.source to it.language } shouldBe mapOf("미라" to "es", "카이" to "")
+    }
+
+    // An app from before field 7 reads the rest and leaves it, so nothing it knew is lost to it
+    @ParameterizedTest
+    @EnumSource(WireType::class)
+    fun `a backup naming languages still reads in an app from before them`(type: WireType) {
+        val written = type.backup().apply {
+            glossary = listOf(
+                BackupGlossaryTerm("미라", "Mira", learned = true, language = "en"),
+                BackupGlossaryTerm("미라", "Míra", learned = true, language = "es"),
+            )
+        }
+
+        ProtoBuf.decodeFromByteArray(OldEntry.serializer(), type.encode(written)).glossary shouldBe
+            listOf(OldTerm("미라", "Mira", learned = true), OldTerm("미라", "Míra", learned = true))
+    }
 
     @ParameterizedTest
     @EnumSource(WireType::class)
@@ -189,7 +231,10 @@ class TranslationBackupTest {
     fun `the glossary and settings fields keep their numbers on the wire`(type: WireType) {
         val written = type.backup().apply {
             glossary =
-                listOf(BackupGlossaryTerm("s", "t", "k", true, false, 3), BackupGlossaryTerm("u", "v", locked = true))
+                listOf(
+                    BackupGlossaryTerm("s", "t", "k", true, false, 3, "es"),
+                    BackupGlossaryTerm("u", "v", locked = true),
+                )
             translationSettings = BackupTranslationSettings(
                 "p", false, "e",
                 mapOf(
@@ -201,7 +246,7 @@ class TranslationBackupTest {
         }
 
         ProtoBuf.decodeFromByteArray(PinnedEntry.serializer(), type.encode(written)) shouldBe PinnedEntry(
-            listOf(PinnedTerm("s", "t", "k", true, false, 3), PinnedTerm("u", "v", locked = true)),
+            listOf(PinnedTerm("s", "t", "k", true, false, 3, "es"), PinnedTerm("u", "v", locked = true)),
             PinnedSettings(
                 "p", false, "e",
                 mapOf(
@@ -222,6 +267,18 @@ class TranslationBackupTest {
         type.afterTheWire(written).translationSettings?.pageKinds shouldBe ""
     }
 
+    /** A series as an app from before a learned name kept its language writes and reads it. */
+    @Serializable
+    private data class OldEntry(@ProtoNumber(710) val glossary: List<OldTerm>)
+
+    @Serializable
+    private data class OldTerm(
+        @ProtoNumber(1) val source: String,
+        @ProtoNumber(2) val target: String,
+        @ProtoNumber(4) val learned: Boolean = false,
+        @ProtoNumber(5) val locked: Boolean = false,
+    )
+
     @Serializable
     private data class PinnedEntry(
         @ProtoNumber(710) val glossary: List<PinnedTerm>,
@@ -237,6 +294,7 @@ class TranslationBackupTest {
         @ProtoNumber(4) val learned: Boolean = false,
         @ProtoNumber(5) val locked: Boolean = false,
         @ProtoNumber(6) val uses: Int? = null,
+        @ProtoNumber(7) val language: String = "",
     )
 
     @Serializable
@@ -260,8 +318,7 @@ class TranslationBackupTest {
         MANGA(StoredType.MANGA) {
             override fun backup() = BackupManga(source = 1L, url = "/m")
 
-            override fun afterTheWire(backup: BackupTranslationFields) =
-                ProtoBuf.decodeFromByteArray(BackupManga.serializer(), encode(backup))
+            override fun decode(bytes: ByteArray) = ProtoBuf.decodeFromByteArray(BackupManga.serializer(), bytes)
 
             override fun encode(backup: BackupTranslationFields) =
                 ProtoBuf.encodeToByteArray(BackupManga.serializer(), backup as BackupManga)
@@ -269,8 +326,7 @@ class TranslationBackupTest {
         NOVEL(StoredType.NOVELS) {
             override fun backup() = BackupNovel(source = "src", url = "/n")
 
-            override fun afterTheWire(backup: BackupTranslationFields) =
-                ProtoBuf.decodeFromByteArray(BackupNovel.serializer(), encode(backup))
+            override fun decode(bytes: ByteArray) = ProtoBuf.decodeFromByteArray(BackupNovel.serializer(), bytes)
 
             override fun encode(backup: BackupTranslationFields) =
                 ProtoBuf.encodeToByteArray(BackupNovel.serializer(), backup as BackupNovel)
@@ -279,7 +335,9 @@ class TranslationBackupTest {
 
         abstract fun backup(): BackupTranslationFields
 
-        abstract fun afterTheWire(backup: BackupTranslationFields): BackupTranslationFields
+        abstract fun decode(bytes: ByteArray): BackupTranslationFields
+
+        fun afterTheWire(backup: BackupTranslationFields) = decode(encode(backup))
 
         abstract fun encode(backup: BackupTranslationFields): ByteArray
     }

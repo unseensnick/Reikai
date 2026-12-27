@@ -18,6 +18,7 @@ import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.GlossaryTerm
 import reikai.domain.translate.NameSpellings
 import reikai.domain.translate.groupSpellings
+import reikai.domain.translate.readInto
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.system.logcat
 
@@ -26,11 +27,12 @@ interface SeriesSpellings {
     /** The members of the merged series [series] is shown in, itself among them; itself alone where it is not merged. */
     suspend fun groupOf(series: EntryId): List<EntryId>
 
-    /** Of [series], those a name is respelled for, in a few reads however many texts they are for. */
-    suspend fun of(series: Collection<EntryId>): Map<EntryId, NameSpellings>
+    /** Of [series], those a name is respelled for in a text read in [to], in a few reads however many texts. */
+    suspend fun of(series: Collection<EntryId>, to: String): Map<EntryId, NameSpellings>
 }
 
-suspend fun SeriesSpellings.of(series: EntryId): NameSpellings = of(listOf(series))[series] ?: NameSpellings()
+suspend fun SeriesSpellings.of(series: EntryId, to: String): NameSpellings =
+    of(listOf(series), to)[series] ?: NameSpellings()
 
 @Inject
 @SingleIn(AppScope::class)
@@ -50,9 +52,9 @@ class MergedSpellings(
         }
     }
 
-    override suspend fun of(series: Collection<EntryId>): Map<EntryId, NameSpellings> =
+    override suspend fun of(series: Collection<EntryId>, to: String): Map<EntryId, NameSpellings> =
         orElse(emptyMap()) {
-            StoredType.entries.flatMap { of(it, series.idsOf(it).distinct()).entries }.associate { it.toPair() }
+            StoredType.entries.flatMap { of(it, series.idsOf(it).distinct(), to).entries }.associate { it.toPair() }
         }
 
     // A text whose names cannot be settled now is still shown, as it was answered
@@ -61,7 +63,7 @@ class MergedSpellings(
         unsettled
     }
 
-    private suspend fun of(type: StoredType, ids: List<Long>): Map<EntryId, NameSpellings> {
+    private suspend fun of(type: StoredType, ids: List<Long>, to: String): Map<EntryId, NameSpellings> {
         if (ids.isEmpty()) return emptyMap()
         val manager = managerOf(type)
         // One series alone is asked for by its own row, never by every membership there is
@@ -69,7 +71,7 @@ class MergedSpellings(
             ?: manager.relatedIdsOf(ids).values
         val groups = related.filter { it.size > 1 }.distinct()
         if (groups.isEmpty()) return emptyMap()
-        val terms = glossary.termsOf(type, groups.flatten())
+        val terms = glossary.termsOf(type, groups.flatten()).mapValues { (_, held) -> held.readInto(to) }
         return groups.filter { group -> disagrees(group.mapNotNull(terms::get)) }.flatMap { group ->
             // Ranking reads every member's chapters, so only for a group with a name to settle
             val order = manager.overrideRankingMemberIds(group.first())

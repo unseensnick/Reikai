@@ -1792,7 +1792,7 @@ class ChapterTranslatorTest {
             (engine.askedNames to glossary.terms(StoredType.NOVELS, chapter.series.rawId)) shouldBe (
                 listOf(learn) to listOfNotNull(
                     GlossaryTerm("가나", "Gana"),
-                    GlossaryTerm("다라", "Dara", "place", learned = true).takeIf { learn },
+                    GlossaryTerm("다라", "Dara", "place", learned = true, language = "en").takeIf { learn },
                 )
                 )
         }

@@ -384,7 +384,7 @@ class MangaPageTranslator(
             spec.legacyEpoch?.let { listOfNotNull(readerKey, it).joinToString("\u0000") },
             gone,
             // A scanlation's English is respelled by the user's own names alone, its page holding no original
-            if (cleans) NameSpellings() else planning.spellings.of(series),
+            if (cleans) NameSpellings() else planning.spellings.of(series, to),
         )
     }
 
@@ -1205,7 +1205,7 @@ class MangaPageTranslator(
                 val names = PageNames(if (raw) run.text.terms else emptyList())
                 val learn: (suspend (List<LearnedName>, List<String>) -> Unit)? = if (run.learnNames) {
                     { found, texts ->
-                        glossary.learnFound(run.text.chapter.series, run.text.terms, found, texts.size) {
+                        glossary.learnFound(run.text.chapter.series, run.text.terms, found, texts.size, run.to) {
                             PageNames.isLearnable(it, texts)
                         }
                     }

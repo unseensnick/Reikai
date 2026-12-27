@@ -75,7 +75,7 @@ class FinishedChapters(
         of: List<TranslatedChapter>,
         to: String,
     ): Map<Long, String> {
-        val spelled = spellings.of(of.mapTo(HashSet()) { it.series }).ifEmpty { return names }
+        val spelled = spellings.of(of.mapTo(HashSet()) { it.series }, to).ifEmpty { return names }
         val chapters = of.associateBy { it.chapterId }
         return names.mapValues { (id, name) ->
             val chapter = chapters[id]

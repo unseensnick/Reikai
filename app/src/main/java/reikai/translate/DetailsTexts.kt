@@ -121,7 +121,7 @@ class DetailsTexts(
         val unready = if (lacked.isEmpty()) null else unready(from, to, isTap)
         val missing = lacked.takeIf { unready == null && kept?.isWhole == true }.orEmpty()
         val shown = found.filter { (text, answer) -> ChapterNameTranslation.shown(text, answer) != null }
-        val spellings = planning.spellings.of(texts.series.series)
+        val spellings = planning.spellings.of(texts.series.series, to)
         val look = Look(
             translations = respelled(shown, spellings, to),
             missing = missing,

@@ -44,7 +44,10 @@ class TranslationBackup(
     suspend fun restore(backup: BackupTranslationFields, owner: TranslatedSeries) {
         val type = owner.series.storedType
         val id = owner.series.rawId
-        if (backup.glossary.isNotEmpty()) glossary.carry(type, id, backup.glossary.map { it.toTerm() })
+        // A learned name of an older backup names no language, so it takes the one read in, the restored setting
+        if (backup.glossary.isNotEmpty()) {
+            glossary.carry(type, id, backup.glossary.map { it.toTerm() }, preferences.targetOrDevice())
+        }
         backup.translationSettings?.let {
             series.restore(owner, withImprovePromptApart(it.toSettings()), folderBehind = it.folderBehind)
         }

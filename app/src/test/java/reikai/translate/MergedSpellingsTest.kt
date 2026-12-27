@@ -65,16 +65,28 @@ class MergedSpellingsTest {
         val series = EntryId.Manga(1)
         val spellings = broken(IllegalStateException("disk"))
 
-        (spellings.of(series) to spellings.groupOf(series)) shouldBe (NameSpellings() to listOf(series))
+        (spellings.of(series, "en") to spellings.groupOf(series)) shouldBe (NameSpellings() to listOf(series))
     }
 
     @Test
     fun `a stopped read of the names stops its caller`() = runTest {
-        shouldThrow<CancellationException> { broken(CancellationException()).of(EntryId.Manga(1)) }
+        shouldThrow<CancellationException> { broken(CancellationException()).of(EntryId.Manga(1), "en") }
     }
 
-    private suspend fun learned(type: StoredType, id: Long, target: String) =
-        glossary.learn(type, id, listOf(GlossaryTerm("레온", target, learned = true)))
+    private suspend fun learned(type: StoredType, id: Long, target: String, language: String = "en") =
+        glossary.learn(type, id, listOf(GlossaryTerm("레온", target, learned = true, language = language)))
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(StoredType::class)
+    fun `a name is settled among what each member learned for the language read in`(type: StoredType) = runTest {
+        learned(type, 1, "Leon")
+        learned(type, 2, "Reon")
+        learned(type, 2, "León", "es")
+        val spellings = merged(type, listOf(1, 2))
+
+        spellings.of(EntryId.of(type, 1), "en").listed shouldBe mapOf("레온" to "Reon")
+        spellings.of(EntryId.of(type, 1), "es") shouldBe NameSpellings()
+    }
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(StoredType::class)
@@ -84,7 +96,7 @@ class MergedSpellingsTest {
 
         val spellings = merged(type, listOf(1, 2))
 
-        spellings.of(EntryId.of(type, 1)).listed shouldBe mapOf("레온" to "Reon")
+        spellings.of(EntryId.of(type, 1), "en").listed shouldBe mapOf("레온" to "Reon")
     }
 
     @ParameterizedTest(name = "{0}")
@@ -93,7 +105,7 @@ class MergedSpellingsTest {
         learned(type, 1, "Leon")
         learned(type, 2, "Leon")
 
-        val found = merged(type, listOf(1, 2)).of(listOf(EntryId.of(type, 1)))
+        val found = merged(type, listOf(1, 2)).of(listOf(EntryId.of(type, 1)), "en")
 
         (found to ranked) shouldBe (emptyMap<EntryId, Any>() to emptyList<List<Long>>())
     }
@@ -104,7 +116,7 @@ class MergedSpellingsTest {
         learned(type, 1, "Leon")
         learned(type, 2, "Reon")
 
-        val found = merged(type).of(listOf(EntryId.of(type, 1)))
+        val found = merged(type).of(listOf(EntryId.of(type, 1)), "en")
 
         (found to glossaryReads) shouldBe (emptyMap<EntryId, Any>() to 0)
     }
@@ -116,7 +128,7 @@ class MergedSpellingsTest {
             learned(type, id, target)
         }
 
-        val found = merged(type, listOf(1, 2), listOf(3, 4)).of((1L..4L).map { EntryId.of(type, it) })
+        val found = merged(type, listOf(1, 2), listOf(3, 4)).of((1L..4L).map { EntryId.of(type, it) }, "en")
 
         found.filterValues { !it.isEmpty }.keys.map { it.rawId }.toSet() shouldBe
             setOf(1L, 2L, 3L, 4L)

@@ -336,7 +336,7 @@ class DetailsTextsTest {
     fun `a page's texts show the merged series' spelling and are kept in their own`() = runTest {
         val app = app()
         app.engine.answer = { "Leon's tale" }
-        val own = GlossaryTerm("서윤", "Leon", learned = true)
+        val own = GlossaryTerm("서윤", "Leon", learned = true, language = "en")
         app.spellings.members =
             listOf(EntryId.Manga(2) to listOf(own.copy(target = "Reon")), PAGE.series.series to listOf(own))
 

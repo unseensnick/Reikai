@@ -1636,7 +1636,7 @@ class ChapterTranslationServiceTest {
         )
     }
 
-    private fun learned(target: String) = GlossaryTerm("레온", target, learned = true)
+    private fun learned(target: String) = GlossaryTerm("레온", target, learned = true, language = "en")
 
     private fun NovelChapterTranslation.Translation.shown() = title to Jsoup.parse(content.text).text()
 
