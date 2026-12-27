@@ -200,6 +200,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Deleting or retitling a series no longer deletes or moves the downloads of another series sharing its download folder.** That happens when titles differ only in capitals or symbols, or, for manga, on two sources of the same name.
+- **A failed CBZ download now explains when Reikai couldn't create the archive (from Mihon).** Upstream: mihon af1cdbeb0.
 - **A storage hiccup while deleting downloads no longer removes the series' or the source's other downloads.** For manga and novels alike.
 - **A manga chapter's downloaded pages are no longer lost when saving it as an archive goes wrong.** The download fails instead, and a retry carries on from the pages it has.
 - **A storage hiccup while downloading no longer starts a second "Title (1)" folder that the app never reads.** For manga and novels alike; the download fails and can be retried instead.
@@ -278,6 +279,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Giving up on a manga chapter whose reload failed now closes the reader instead of leaving an empty page, and Retry reloads it.**
+- **The reader no longer returns extra bytes when reading part of an archived page or book (from Mihon).** Upstream: mihon fb472282a.
+- **Zooming a wide page before it finishes loading no longer crashes the reader (from Mihon).** Upstream: mihon 22f2fd926.
 - **Reading or listening in incognito now stays out of your history and progress after Reikai reopens, for manga and novels.**
 - **The reader's back arrow now opens the series instead of closing the app when the chapter was opened from a notification (from Mihon).**
 - **Marking the chapter you're reading as read from the reader's chapter list no longer deletes its download when Settings -> Downloads -> After manually marked as read is on.**
@@ -610,6 +613,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Restoring a Yōkai backup no longer leaves most of its manga out.** Before, most of them failed to restore and the restore could stop partway.
+- **Automatic backups made within the same minute now have distinct names down to the second (from Mihon).** Upstream: mihonapp/mihon#4403.
 - **Merged series in a TachiyomiSY or Komikku backup now restore as merged series in your library.** Before, each came back broken with its sources hidden, and their saved gallery details were lost.
 - **A backup with App settings now carries the reader fonts you imported or downloaded, so a restore finds them.** Before, the font setting came back and the reader fell back to the default face.
 - **Trusting dozens of a backup's extension repos no longer closes the app when you tap Restore.**
