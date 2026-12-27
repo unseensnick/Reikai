@@ -321,6 +321,10 @@ class NovelDetailsViewModel(
     @Volatile
     private var memberSources: Map<Long, String> = emptyMap()
 
+    /** The grouped members whose source is installed, loaded or not: the queue translates a row from its own copy there. */
+    @Volatile
+    private var heldMembers: Set<Long> = emptySet()
+
     // The chapter multi-select. The state shows it retained to the visible rows; the verbs retain it before
     // they write, so a range anchor the list dropped stays dropped.
     private val chapterSelection = MutableStateFlow(SelectionState<Long>())
@@ -647,6 +651,7 @@ class NovelDetailsViewModel(
     private suspend fun resolveMergeSources(ids: LongArray): List<EntryMergeSource> {
         if (ids.size <= 1) {
             memberSources = emptyMap()
+            heldMembers = emptySet()
             siblingSources.value = emptyMap()
             return emptyList()
         }
@@ -663,6 +668,7 @@ class NovelDetailsViewModel(
             chips +=
                 EntryMergeSource(id, mergeMemberName(sourceName, novel.title, LocalNovelSource.isLocal(novel.source)))
         }
+        heldMembers = memberSources.filterValues { sourceManager.hasInstalled(it) }.keys
         siblingSources.value = resolved
         return chips
     }
@@ -691,6 +697,8 @@ class NovelDetailsViewModel(
         val flags = group.novelRowFlags(pooled, ordered, stitch)
         // The chips resolve the plugins before this list is rebuilt for them, so the map is current here.
         val installed = siblingSources.value
+        fun fetched(isInstalled: (Long) -> Boolean) =
+            DownloadTargets.of(group.mergeScope, pooled, ordered, stitch, { it.id }) { isInstalled(it.novelId) }
         return buildLoaded(
             group,
             anchor,
@@ -707,10 +715,8 @@ class NovelDetailsViewModel(
             // Off every source's too: a copy joined to another's row is no missing number.
             pooled.gapPresent(),
         ).copy(
-            downloadTargets = DownloadTargets.of(group.mergeScope, pooled, ordered, stitch, { it.id }) {
-                it.novelId in installed
-            },
-            onDeviceCopies = flags.copiesElsewhere,
+            downloadTargets = fetched { it in installed },
+            copiesElsewhere = flags.copiesElsewhere(fetched { it in heldMembers }),
         )
     }
 
@@ -797,7 +803,7 @@ class NovelDetailsViewModel(
                         flags.marks,
                         chapters.numberHints(),
                         gapRows.gapPresent(),
-                    ).copy(onDeviceCopies = flags.copiesElsewhere).also { loaded ->
+                    ).copy(copiesElsewhere = flags.copiesElsewhere()).also { loaded ->
                         // Part of the shown list, so a page is fetched only while the page is on screen.
                         if (pageKey != null && isAnchorView && loaded.storedRows.isEmpty()) {
                             maybeFetchPage(viewNovel, pageKey, loaded.chapterFilters)
@@ -2074,9 +2080,9 @@ sealed interface NovelDetailsState {
         val servedNovel: Novel? = null,
         /** The copy each row's download fetches; only the All view moves one off a missing plugin. */
         val downloadTargets: DownloadTargets = DownloadTargets.OWN,
-        /** A row shown from a copy not on the device, to the copy that is, which its translation is kept under
+        /** A row a reader opens as another source's copy, to that copy, which its translation is kept under
          *  ([GroupChapterFlags.copiesElsewhere]). */
-        val onDeviceCopies: Map<Long, NovelChapter> = emptyMap(),
+        val copiesElsewhere: Map<Long, NovelChapter> = emptyMap(),
         /** Every member of a merged series in group order, watched live, on the All view only; empty otherwise. */
         val groupNovels: List<Novel> = emptyList(),
         // Resolved (per-novel or global-default) chapter view settings.

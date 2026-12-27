@@ -21,7 +21,7 @@ internal class SecondReadings(private val engine: ImageQuestions) : ImageQuestio
         private set
 
     override suspend fun <T : Any> readAboutImage(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? = try {
-        opinion(jpeg, prompt, read)
+        asked(jpeg, prompt, read)
     } catch (e: TranslationFailure) {
         if (e.code == ErrorCode.SERVICE_UNAVAILABLE || e.code in TranslationRun.FATAL) {
             cutOff = e
@@ -31,8 +31,23 @@ internal class SecondReadings(private val engine: ImageQuestions) : ImageQuestio
         null
     }
 
-    /** [readAboutImage] for a second opinion (Check readings), which only the network leaves the page short of. */
-    suspend fun <T : Any> opinion(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? {
+    /**
+     * [readAboutImage] for a question that only refines what the page is read as. Where that [stands] whatever the
+     * reply, as English the region already has does, any reply is kept, or each Retry would pay for it again, but one
+     * with nothing in it, which can be a passing fault. Else only one [read] makes something of, so [read] refuses
+     * whatever its asker would not use: kept, that would be replayed on every Retry while the region, still without
+     * English, holds the page back.
+     */
+    suspend fun <T : Any> refined(jpeg: ByteArray, prompt: String, stands: Boolean, read: (String) -> T?): T? =
+        if (stands) readAboutImage(jpeg, prompt, ::anyReply)?.let(read) else readAboutImage(jpeg, prompt, read)
+
+    /** [refined] for a second opinion (Check readings), which only the network leaves the page short of. */
+    suspend fun <T : Any> opinion(jpeg: ByteArray, prompt: String, stands: Boolean, read: (String) -> T?): T? =
+        if (stands) asked(jpeg, prompt, ::anyReply)?.let(read) else asked(jpeg, prompt, read)
+
+    private fun anyReply(reply: String) = reply.takeIf(String::isNotBlank)
+
+    private suspend fun <T : Any> asked(jpeg: ByteArray, prompt: String, read: (String) -> T?): T? {
         if (cutOff != null) return engine.keptAboutImage(jpeg, prompt, read)
         return try {
             engine.readAboutImage(jpeg, prompt, read)

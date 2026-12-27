@@ -81,12 +81,12 @@ class NovelEntryAdapter(
     private val volumeInputs = DetailsVolumeInputs(volumePicking, StoredType.NOVELS)
 
     // Each row to its chapter under its own member of a merged series, where its translations are kept: for a row
-    // shown from a copy not on the device, the copy that is, which the queue translates
+    // a reader opens as another source's copy, that copy, which the queue translates
     private val translated = model.state.map { state ->
         val loaded = state as? NovelDetailsState.Loaded ?: return@map emptyList()
         val owners = (loaded.groupNovels + loaded.novel).associateBy { it.id }
         loaded.chapters.mapNotNull { row ->
-            val chapter = loaded.onDeviceCopies[row.id] ?: row
+            val chapter = loaded.copiesElsewhere[row.id] ?: row
             owners[chapter.novelId]?.let { row.id to translatedChapter(it, chapter) }
         }
     }

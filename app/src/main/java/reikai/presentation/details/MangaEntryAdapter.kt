@@ -66,12 +66,12 @@ class MangaEntryAdapter(
     private val volumeInputs = DetailsVolumeInputs(volumePicking, StoredType.MANGA)
 
     // Each row to its chapter under its own member of a merged series, where its translations are kept: for a row
-    // shown from a copy not on the device, the copy that is, which the queue translates
+    // a reader opens as another source's copy, that copy, which the queue translates
     private val translated = model.state.map { state ->
         val loaded = state as? MangaViewModel.State.Success ?: return@map emptyList()
         val owners = loaded.chapterOwners()
         loaded.chapters.mapNotNull { item ->
-            val chapter = loaded.onDeviceCopies[item.chapter.id] ?: item.chapter
+            val chapter = loaded.copiesElsewhere[item.chapter.id] ?: item.chapter
             owners[chapter.mangaId]?.let { item.chapter.id to translatedChapter(it, chapter) }
         }
     }

@@ -65,7 +65,7 @@ class MangaQueueSubject(
         }
         // Read from the copy on the device, as a row is queued: one saved before copies were queued names its row, and
         // the copy queued may have left the device while another stays
-        val chapter = readFrom(row, row.toPicked()) { chapters.getChapterById(it) } ?: return QueuePlan.Gone
+        val chapter = readFrom(entry, row, row.toPicked()) { chapters.getChapterById(it) } ?: return QueuePlan.Gone
         val manga = if (chapter.mangaId == owner.id) owner else mangas.getMangaById(chapter.mangaId)
         val (plan, why) = by(manga, chapter)
         return when (plan) {
@@ -96,13 +96,15 @@ class MangaQueueSubject(
             )
             ?.key
 
-    override suspend fun translatedAs(picked: List<PickedChapter>, fetches: Boolean): List<PickedChapter> {
+    override suspend fun translatedAs(picked: List<PickedChapter>): List<PickedChapter> {
         val copies = mangas.getMangaByIds(picked.map { it.seriesId }.distinct()).flatMap { owner ->
             val group = mergedChapters.load(owner)
             val ids = picked.filter { it.seriesId == owner.id }.mapTo(HashSet()) { it.id }
             val rows = group.pooledChapters.filter { it.id in ids }
             val flags = group.onDevice(rows, owner)
-            val fetched = if (fetches) mergedChapters.fetchedCopies(group, rows) else emptyMap()
+            // Asked only of merged rows with no copy on the device, since it waits for the extensions to load
+            val away = if (group.stitch.isEmpty()) emptyList() else rows.filter { flags.copyOnDisk(it) == null }
+            val fetched = if (away.isEmpty()) emptyMap() else mergedChapters.fetchedCopies(group, away)
             rows.mapNotNull { row -> (flags.copyOnDisk(row) ?: fetched[row.id])?.let { row.id to it.toPicked() } }
         }.toMap()
         // Queued in the row's place in the reading order, which the copy's own list numbers differently
