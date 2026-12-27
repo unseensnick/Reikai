@@ -1,7 +1,9 @@
 package reikai.domain.manga
 
+import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.chapterNumberKey
 import reikai.domain.chapter.extraLabel
+import reikai.domain.chapter.isMatchedByHand
 import reikai.domain.merge.GroupRanking
 import reikai.domain.merge.MergedChapterOrder
 import reikai.domain.merge.MergedChapters
@@ -32,6 +34,7 @@ object ChapterAggregation {
      *   chapters bypass the number dedup, since every gallery source numbers its first chapter 1.
      * @param memberRanking a per-group override ranking members by position, which ignores
      *   [preferredSourceIds] so two members sharing a source still order distinctly.
+     * @param marks the user's own word on which chapters are copies, by chapter id.
      * @return for 0 or 1 source, the input unchanged.
      */
     fun merge(
@@ -40,6 +43,7 @@ object ChapterAggregation {
         preferredSourceIds: List<Long> = emptyList(),
         gallerySourceMangaIds: Set<Long> = emptySet(),
         memberRanking: List<Long> = emptyList(),
+        marks: Map<Long, CopyMark> = emptyMap(),
     ): MergedChapters<Chapter> {
         if (chaptersBySource.size <= 1) {
             return unstitchedChapters(chaptersBySource.values.firstOrNull().orEmpty()) { it.id }
@@ -48,7 +52,7 @@ object ChapterAggregation {
         val ranked = ranking.walkOrder(chaptersBySource, sourceIdByManga, preferredSourceIds, memberRanking)
 
         val extras = extrasCountedApart(chaptersBySource)
-        val order = MergedChapterOrder<Chapter> { chapter ->
+        val order = MergedChapterOrder<Chapter>(markOf = { marks[it.id] }) { chapter ->
             // Null where nothing was recognized, which matches nothing, and for a gallery chapter, whose
             // number identifies nothing: a later source's chapter 1 would otherwise be taken for a copy
             // of the gallery's work.
@@ -56,10 +60,11 @@ object ChapterAggregation {
                 .takeIf { chapter.isRecognizedNumber && chapter.mangaId !in gallerySourceMangaIds }
         }
         ranked.forEachIndexed { index, source ->
-            order.startSource()
+            order.startSource(source.chapters)
             val isTrunk = index == 0
             val isGallery = source.memberId in gallerySourceMangaIds
             for (chapter in source.chapters) {
+                if (order.join(chapter)) continue
                 // A gallery source's chapters are each a whole standalone gallery / version, and
                 // every gallery source numbers its primary chapter 1, so cross-source number dedup
                 // would drop one source's gallery. Keep every gallery chapter instead of collapsing.
@@ -68,8 +73,8 @@ object ChapterAggregation {
                     continue
                 }
                 if (!chapter.isRecognizedNumber) {
-                    // Unrecognized numbers can't be matched, so keep only the trunk's.
-                    if (isTrunk) order.place(chapter)
+                    // Unrecognized numbers can't be matched, so keep only the trunk's and the ones marked by hand.
+                    if (isTrunk || marks[chapter.id].isMatchedByHand) order.place(chapter)
                     continue
                 }
                 // One row per recognized number across the whole group, collapsing scanlator variants

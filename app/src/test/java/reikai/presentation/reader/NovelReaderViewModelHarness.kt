@@ -583,7 +583,15 @@ class NovelReaderViewModelHarness private constructor(
     private val mergeManager = NovelMergeManager(groups, reikaiPreferences, onMerged = {}) {}
 
     private val getNextNovelChapter by lazy {
-        val stitcher = NovelGroupStitcher(groups, novelRepo, chapterRepo, mergeManager, reikaiPreferences)
+        val stitcher = NovelGroupStitcher(
+            groups,
+            novelRepo,
+            chapterRepo,
+            mergeManager,
+            reikaiPreferences,
+            numberOverrides,
+            copyMarks,
+        )
         GetNextNovelChapter(
             chapterRepo,
             novelRepo,
@@ -805,7 +813,15 @@ class NovelReaderViewModelHarness private constructor(
     fun openDetails(novelId: Long, shown: Boolean = true): NovelDetailsViewModel {
         val reikaiLibraryPreferences = ReikaiLibraryPreferences(store)
         val mergeManager = NovelMergeManager(groups, reikaiLibraryPreferences, onMerged = {}) {}
-        val stitcher = NovelGroupStitcher(groups, novelRepo, chapterRepo, mergeManager, reikaiLibraryPreferences)
+        val stitcher = NovelGroupStitcher(
+            groups,
+            novelRepo,
+            chapterRepo,
+            mergeManager,
+            reikaiLibraryPreferences,
+            numberOverrides,
+            copyMarks,
+        )
         val mergedChapterProvider =
             NovelMergedChapterProvider(
                 mergeManager,

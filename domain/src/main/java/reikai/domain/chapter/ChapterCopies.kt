@@ -9,8 +9,8 @@ import kotlin.math.floor
  * each set's first member. Copies share an entry ([ownerOf]) and a recognised number, write that number
  * as the chapter's own, name the same volume when both name one, and come from different scanlators or
  * carry matching titles. A shared number alone is not enough: "Interlude 1" is no copy of "Chapter 1".
- * [markOf] overrides the rule by hand: [CopyMark.NeverSkip] stands alone, and one entry's chapters in one
- * [CopyMark.Group] are copies whatever their numbers. The rule is in docs/dev/subsystems/reader.md.
+ * [markOf] overrides the rule by hand: one that [isApartInSource] matches nothing by it, and one entry's chapters in
+ * one [CopyMark.Group] are copies whatever their numbers. The rule is in docs/dev/subsystems/reader.md.
  */
 fun <T> List<T>.chapterCopySets(
     numberOf: (T) -> Double,
@@ -21,7 +21,7 @@ fun <T> List<T>.chapterCopySets(
 ): List<List<T>> {
     val marks = map(markOf)
     val copies = DisjointSet<Int>()
-    indices.filter { marks[it] != CopyMark.NeverSkip }
+    indices.filterNot { marks[it].isApartInSource }
         .groupBy { ownerOf(this[it]) to chapterNumberKey(numberOf(this[it])) }.values.forEach { sameNumber ->
             val number = numberOf(this[sameNumber.first()])
             if (sameNumber.size == 1 || !isRecognizedChapterNumber(number)) return@forEach

@@ -3,25 +3,53 @@ package reikai.domain.chapter
 import kotlinx.coroutines.flow.StateFlow
 import reikai.domain.library.StoredType
 
-/** A hand-made correction to [chapterCopySets] for one chapter, for when the rule folds or misses one. */
+/**
+ * A hand-made answer to whether a chapter is a copy of others, for when a rule folds or misses one: [chapterCopySets]
+ * within a source, and the stitch of a merged series across them.
+ */
 sealed interface CopyMark {
-    /** Never folded into another chapter, whatever the rule says. */
+    /** No copy of its own source's other chapters, but matched with other sources' as if unmarked. No longer
+     *  written: it is what a mark made before the two rules shared their marks meant, and still means. */
     data object NeverSkip : CopyMark
 
-    /** A copy of every chapter of its owner carrying the same [key], whatever their numbers. */
+    /** A copy of nothing, in its own source or another. */
+    data object KeepSeparate : CopyMark
+
+    /** A copy of every chapter carrying the same [key], whatever their numbers and sources. A negative key joins
+     *  chapters the user had kept separate: copies of each other, and still of nothing else. */
     data class Group(val key: Long) : CopyMark
 }
 
-/** The mark as a backup field carries it: 0 for Never skip, else the group's key, an epoch millisecond. */
-fun CopyMark.toBackupValue(): Long = when (this) {
-    CopyMark.NeverSkip -> 0L
+/** Whether no rule may match the chapter with one of its own source. */
+val CopyMark?.isApartInSource: Boolean get() = this == CopyMark.NeverSkip || isApart
+
+/** Whether no rule may match the chapter with any other; only the user's own group can. */
+val CopyMark?.isApart: Boolean get() = this == CopyMark.KeepSeparate || (this is CopyMark.Group && key < 0)
+
+/** Whether the user has said what the chapter matches, so a merged list shows it even where no rule can name it. */
+val CopyMark?.isMatchedByHand: Boolean get() = this == CopyMark.KeepSeparate || this is CopyMark.Group
+
+private const val NEVER_SKIP = 0L
+private const val KEEP_SEPARATE = -1L
+
+/** The mark as one number, for storage and a backup field: a fixed value each for the two that name no group,
+ *  else the group's key, made from an epoch millisecond and so never either of them. */
+fun CopyMark.toStoredValue(): Long = when (this) {
+    CopyMark.NeverSkip -> NEVER_SKIP
+    CopyMark.KeepSeparate -> KEEP_SEPARATE
     is CopyMark.Group -> key
+}
+
+fun copyMarkOf(storedValue: Long): CopyMark = when (storedValue) {
+    NEVER_SKIP -> CopyMark.NeverSkip
+    KEEP_SEPARATE -> CopyMark.KeepSeparate
+    else -> CopyMark.Group(storedValue)
 }
 
 /** The marks a backup's chapters carry, by url. */
 fun <T> backedUpCopyMarks(chapters: List<T>, urlOf: (T) -> String, valueOf: (T) -> Long?): Map<String, CopyMark> =
     chapters.mapNotNull { chapter ->
-        valueOf(chapter)?.let { urlOf(chapter) to if (it == 0L) CopyMark.NeverSkip else CopyMark.Group(it) }
+        valueOf(chapter)?.let { urlOf(chapter) to copyMarkOf(it) }
     }.toMap()
 
 /** A chapter's mark, keyed by its owner and url as [ChapterNumberOverride] is, so a refresh keeps it. */
@@ -60,3 +88,18 @@ interface ChapterCopyMarkRepository {
 
     suspend fun report(type: StoredType): List<CopyMarkReport>
 }
+
+/** The marks of [ownerIds] by owner, then url, read as the table stands. */
+suspend fun ChapterCopyMarkRepository.loadedMarks(
+    type: StoredType,
+    ownerIds: Collection<Long>,
+): Map<Long, Map<String, CopyMark>> = ownerIds.toSet().associateWith { loadedMarks(type, it) }
+
+/** These marks, by owner then url, for [chapters] by id. */
+fun <T> Map<Long, Map<String, CopyMark>>.byChapterId(
+    chapters: List<T>,
+    ownerOf: (T) -> Long,
+    urlOf: (T) -> String,
+    idOf: (T) -> Long,
+): Map<Long, CopyMark> =
+    chapters.mapNotNull { chapter -> get(ownerOf(chapter))?.get(urlOf(chapter))?.let { idOf(chapter) to it } }.toMap()

@@ -217,6 +217,9 @@ data class EntryCapabilities(
     // Non-null for every manga (novels have no namespaced tags/gallery), carrying the inputs for the
     // grouped tag chips + the gallery-info card; both render nothing for a normal (non-adult) manga.
     val mangaGallery: MangaGalleryCapability? = null,
+    /** The merged source whose chapter numbers may not match the others', to warn about by name. Null for novels,
+     *  which pair on titles before numbers. */
+    val mismatchedSourceName: String? = null,
 )
 
 /**

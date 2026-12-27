@@ -20,8 +20,13 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.domain.chapter.ChapterCopyMark
+import reikai.domain.chapter.CopyMark
+import reikai.domain.chapter.InMemoryChapterCopyMarks
+import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaGroupStitcher
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.merge.MergedChapterUnitRepository.GroupStitch
@@ -57,6 +62,7 @@ class MergedStitchReconcileTest {
     private lateinit var driver: JdbcSqliteDriver
     private lateinit var groups: MergeGroupRepositoryImpl
     private lateinit var units: MergedChapterUnitRepositoryImpl
+    private val marks = InMemoryChapterCopyMarks()
 
     @BeforeEach
     fun setUp() {
@@ -115,6 +121,24 @@ class MergedStitchReconcileTest {
         fixture.reconcile(preferredSources = listOf(SECOND_SOURCE)).await()
 
         fixture.ownerOfFirstChapter(group) shouldBe SECOND
+    }
+
+    /** The marks are no chapter row, so nothing but the ranking stamp can carry the change. */
+    @ParameterizedTest
+    @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `keeping a copy separate restitches the group`(type: ContentType) = runTest {
+        val fixture = fixture(type)
+        val group = fixture.twoSourceGroup()
+        val reconcile = fixture.reconcile()
+        val before = reconcile.currentStitch(type, group).maxOf { it.unit }
+
+        val owner = fixture.membersOf(group).last()
+        val url = "/$owner/${fixture.chapterIdsOf(owner).first()}"
+        val stored = if (type == ContentType.NOVELS) StoredType.NOVELS else StoredType.MANGA
+        marks.set(stored, listOf(ChapterCopyMark(owner, url, CopyMark.KeepSeparate)))
+        val after = reconcile.currentStitch(type, group).maxOf { it.unit }
+
+        after shouldBe before + 1
     }
 
     @ParameterizedTest
@@ -536,6 +560,7 @@ class MergedStitchReconcileTest {
                 MangaMergeManager(groups, prefs, onMerged = {}) {},
                 sourceManager,
                 prefs,
+                marks,
             )
         }
 
@@ -624,6 +649,8 @@ class MergedStitchReconcileTest {
                 chapterRepository,
                 NovelMergeManager(groups, prefs, onMerged = {}) {},
                 prefs,
+                NoChapterNumberOverrides,
+                marks,
             )
         }
 

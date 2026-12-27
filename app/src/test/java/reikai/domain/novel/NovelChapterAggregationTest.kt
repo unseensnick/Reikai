@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import reikai.domain.chapter.CopyMark
 import reikai.domain.merge.flaggedOnAnotherSource
 import reikai.domain.novel.model.NovelChapter
 import kotlin.time.Instant
@@ -476,13 +477,114 @@ class NovelChapterAggregationTest {
         names.mapIndexed { index, name -> chapter(novelId, index + 1.0, name) }
 
     /** Which trunk chapter each of [other] was folded into, by name, for the ones that were. */
-    private fun foldedInto(trunk: List<String>, other: List<String>): Map<String, String> {
+    private fun foldedInto(
+        trunk: List<String>,
+        other: List<String>,
+        corrections: Map<String, Double> = emptyMap(),
+        marks: Map<String, CopyMark> = emptyMap(),
+    ): Map<String, String> {
         val first = chapters(1L, trunk)
         val second = chapters(2L, other)
-        val units = NovelChapterAggregation.merge(mapOf(1L to first, 2L to second), memberRanking = listOf(1L, 2L))
-            .units.associate { it.chapterId to it.unit }
+        val units = NovelChapterAggregation.merge(
+            mapOf(1L to first, 2L to second),
+            memberRanking = listOf(1L, 2L),
+            corrections = second.mapNotNull { held -> corrections[held.name]?.let { held.id to it } }.toMap(),
+            marks = (first + second).mapNotNull { held -> marks[held.name]?.let { held.id to it } }.toMap(),
+        ).units.associate { it.chapterId to it.unit }
         val trunkOf = first.associate { units.getValue(it.id) to it.name }
         return second.mapNotNull { held -> trunkOf[units[held.id]]?.let { held.name to it } }.toMap()
+    }
+
+    @Test
+    fun `a chapter kept separate stays out of a run and leaves the rest of it paired`() {
+        val folded = foldedInto(titles(1..6), plain(1..6), marks = mapOf("Chapter 3" to CopyMark.KeepSeparate))
+
+        folded shouldBe (plain(1..6).zip(titles(1..6)).toMap() - "Chapter 3")
+    }
+
+    /** The numbers differ, so only the titles around them and their places pair the untitled chapters. */
+    @Test
+    fun `a titled chapter kept separate leaves the untitled ones around it paired`() {
+        val folded = foldedInto(
+            listOf("Start", "Chapter 2", "Alpha", "Chapter 4", "End"),
+            listOf("Start", "Chapter 12", "Alpha", "Chapter 14", "End"),
+            marks = mapOf("Alpha" to CopyMark.KeepSeparate),
+        )
+
+        folded shouldBe
+            mapOf("Start" to "Start", "Chapter 12" to "Chapter 2", "Chapter 14" to "Chapter 4", "End" to "End")
+    }
+
+    @Test
+    fun `chapters marked the same share a row though their names differ`() {
+        val same = CopyMark.Group(1L)
+        val trunk = listOf("Alpha", "Bravo", "Charlie")
+
+        foldedInto(trunk, listOf("Alpha", "Beta", "Charlie"), marks = mapOf("Bravo" to same, "Beta" to same)) shouldBe
+            mapOf("Alpha" to "Alpha", "Beta" to "Bravo", "Charlie" to "Charlie")
+    }
+
+    /** With no title and no number nothing can place it, and it would leave the list if the mark did not. */
+    @Test
+    fun `a nameless chapter kept separate keeps a row`() {
+        val trunk = chapters(1L, listOf("Alpha", "Bravo"))
+        val other = listOf(chapter(2L, 1.0, "Alpha"), chapter(2L, -1.0, "Chapter"))
+
+        val merged = NovelChapterAggregation.merge(
+            mapOf(1L to trunk, 2L to other),
+            memberRanking = listOf(1L, 2L),
+            marks = mapOf(other[1].id to CopyMark.KeepSeparate),
+        )
+
+        merged.chapters.map { it.name }.toSet() shouldBe setOf("Alpha", "Bravo", "Chapter")
+    }
+
+    /** The chapters before a joined one pair only where their numbers line up, which a prologue's cannot. */
+    @Test
+    fun `joining two chapters leaves the one before them to its number`() {
+        val trunk = listOf("Prologue", "Side Story: Dawn", "Chapter 1: Alpha")
+        val same = CopyMark.Group(1L)
+
+        val folded = foldedInto(
+            trunk,
+            listOf("Chapter 1", "Side story"),
+            marks = mapOf("Side Story: Dawn" to same, "Side story" to same),
+        )
+
+        folded shouldBe mapOf("Chapter 1" to "Chapter 1: Alpha", "Side story" to "Side Story: Dawn")
+    }
+
+    /** Each shows the number of a different row, so the user's word has to come before the numbers. */
+    @Test
+    fun `two untitled chapters marked the same fold into one titled row`() {
+        val same = CopyMark.Group(1L)
+        val trunk = listOf("Start", "Chapter 5: Alpha", "Chapter 6: Bravo", "Chapter 7: Charlie")
+
+        foldedInto(
+            trunk,
+            listOf("Start", "Chapter 5", "Chapter 6"),
+            marks = mapOf(
+                "Chapter 5" to same,
+                "Chapter 6" to same,
+            ),
+        )
+            .minus("Start") shouldBe mapOf("Chapter 5" to "Chapter 5: Alpha", "Chapter 6" to "Chapter 5: Alpha")
+    }
+
+    /** Neither has a row yet when its run is compared, so the first one placed has to be found again. */
+    @Test
+    fun `two chapters of one run marked the same share the first one's row`() {
+        val same = CopyMark.Group(1L)
+        val first = chapters(1L, listOf("Alpha", "Delta"))
+        val second = chapters(2L, listOf("Alpha", "Beta", "Gamma", "Delta"))
+
+        val merged = NovelChapterAggregation.merge(
+            mapOf(1L to first, 2L to second),
+            memberRanking = listOf(1L, 2L),
+            marks = mapOf(second[1].id to same, second[2].id to same),
+        )
+
+        merged.chapters.map { it.name } shouldBe listOf("Alpha", "Beta", "Delta")
     }
 
     private fun titles(numbers: Iterable<Int>) = numbers.map { "Chapter $it: Story ${'a' + it % 26}${'a' + it / 26}" }
@@ -923,5 +1025,36 @@ class NovelChapterAggregationTest {
     @Test
     fun `a label word inside a title stays part of it`() {
         listed(listOf("Chapter 1: Red Cap"), listOf("Chapter 7: Red")).size shouldBe 2
+    }
+
+    // It counts the prologue as chapter 1, which its names cannot show, so nothing past it folds unasked.
+    @Test
+    fun `one correction in a source numbering by place moves every chapter after it`() {
+        val trunk = listOf("Prologue") + titles(1..5)
+
+        foldedInto(trunk, plain(1..6)).keys shouldBe emptySet()
+        foldedInto(trunk, plain(1..6), mapOf("Chapter 2" to 1.0)) shouldBe plain(2..6).zip(titles(1..5)).toMap()
+    }
+
+    @Test
+    fun `a second correction in a source numbering by place takes over from the first`() {
+        val trunk = listOf("Prologue") + plain(1..2) + "Interlude" + plain(3..5)
+
+        val corrections = mapOf("Chapter 2" to 1.0, "Chapter 4" to 2.5, "Chapter 5" to 3.0)
+
+        // The prologue and the interlude each stand alone between two pairs, so they fold too.
+        foldedInto(trunk, plain(1..7), corrections) shouldBe plain(1..7).zip(trunk).toMap()
+    }
+
+    @Test
+    fun `a correction in a source showing real numbers moves only its own chapter`() {
+        foldedInto(plain(1..6), listOf("Chapter 1", "Chapter 4", "Chapter 5"), mapOf("Chapter 4" to 3.0)) shouldBe
+            mapOf("Chapter 1" to "Chapter 1", "Chapter 4" to "Chapter 3", "Chapter 5" to "Chapter 5")
+    }
+
+    @Test
+    fun `a corrected chapter folds though its source counts apart`() {
+        foldedInto(sixTitled, listOf("Chapter 11: Alpha", "Chapter 3"), mapOf("Chapter 3" to 2.0)) shouldBe
+            mapOf("Chapter 11: Alpha" to sixTitled[0], "Chapter 3" to sixTitled[1])
     }
 }

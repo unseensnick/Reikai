@@ -1,19 +1,26 @@
 package reikai.presentation.details
 
 import androidx.compose.runtime.Immutable
+import dev.icerock.moko.resources.StringResource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.LastAnswer
 import reikai.domain.chapter.duplicateCopies
+import reikai.domain.chapter.isApart
+import reikai.domain.chapter.loadedMarks
 import reikai.domain.library.StoredType
+import reikai.domain.merge.ReconcileMergedChapters
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.i18n.MR
 
 /** The user's marks of one content type, by owner, then chapter url. */
 typealias CopyMarks = Map<Long, Map<String, CopyMark>>
@@ -29,15 +36,19 @@ data class MarkableChapter(val ownerId: Long, val url: String)
  * The details screen's side of the duplicate rule for one content type: the user's marks while "Show
  * duplicate chapters the reader skips" and [skipDuplicates], the type's own reader switch, are both on
  * (with that off the reader skips nothing), and the writes that change them, on [appScope] so leaving
- * the screen does not cut one off.
+ * the screen does not cut one off. A merged series' stitch reads the marks too, so each write has [reconcile]
+ * rebuild it and [reread] the list, which watches chapters and not marks. [offerUndo] shows the message and answers whether the user took the change back.
  */
 class DuplicateMarking(
     private val type: StoredType,
     private val repository: ChapterCopyMarkRepository,
     show: Preference<Boolean>,
     skipDuplicates: Preference<Boolean>,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val appScope: CoroutineScope,
+    private val reconcile: ReconcileMergedChapters,
+    private val reread: suspend () -> Unit,
+    private val offerUndo: suspend (StringResource) -> Boolean,
 ) {
     val marks: StateFlow<CopyMarks?> =
         combine(show.changes(), skipDuplicates.changes(), repository.marks(type)) { shown, skipping, marks ->
@@ -49,32 +60,67 @@ class DuplicateMarking(
             repository.marks(type).value.takeIf { show.get() && skipDuplicates.get() },
         )
 
-    fun neverSkip(chapters: List<MarkableChapter>) {
-        set(chapters) { CopyMark.NeverSkip }
+    fun keepSeparate(chapters: List<MarkableChapter>) =
+        change({ chapters }, MR.strings.chapter_kept_separate) { CopyMark.KeepSeparate }
+
+    /** Makes [chapters], and every chapter joined to one of them earlier, one chapter. Chapters that were all kept
+     *  separate join each other and still nothing else. */
+    fun markSame(chapters: List<MarkableChapter>) =
+        change({ joinedTo(chapters.toSet()) }, MR.strings.chapter_marked_copy) { before ->
+            val key = System.currentTimeMillis()
+            CopyMark.Group(if (before.all { it.isApart }) -key else key)
+        }
+
+    fun matchAutomatically(chapters: List<MarkableChapter>) =
+        change({ chapters }, MR.strings.chapter_matched_automatically) { null }
+
+    suspend fun marksOf(chapters: Collection<MarkableChapter>): Map<MarkableChapter, CopyMark?> {
+        val byOwner = repository.loadedMarks(type, chapters.map { it.ownerId })
+        return chapters.associateWith { byOwner.getValue(it.ownerId)[it.url] }
     }
 
-    /** One group per owner, since copies never cross entries; an owner with one chapter selected is left. */
-    fun markAsCopies(chapters: List<MarkableChapter>) {
-        val key = System.currentTimeMillis()
-        set(groupable(chapters)) { CopyMark.Group(key) }
+    private suspend fun joinedTo(chapters: Set<MarkableChapter>): Collection<MarkableChapter> {
+        val stored = repository.loadedMarks(type).flatMap { (owner, marks) ->
+            marks.map { (url, mark) -> MarkableChapter(owner, url) to mark }
+        }
+        val groups = stored.filter { (chapter, mark) -> mark is CopyMark.Group && chapter in chapters }
+            .mapTo(HashSet()) { it.second }
+        return chapters + stored.filter { it.second in groups }.map { it.first }
     }
 
-    /** Whether [markAsCopies] would mark anything, so the action is never offered as a no-op. */
-    fun canMarkAsCopies(chapters: List<MarkableChapter>) = groupable(chapters).isNotEmpty()
-
-    private fun groupable(chapters: List<MarkableChapter>) =
-        chapters.groupBy { it.ownerId }.values.filter { it.size > 1 }.flatten()
-
-    fun clear(chapters: List<MarkableChapter>) {
-        appScope.launchIO {
-            chapters.groupBy { it.ownerId }.forEach { (owner, owned) ->
-                repository.clear(type, owner, owned.map { it.url })
+    /** Undo leaves a chapter marked again since as it is, since an older message can outlast a newer change. */
+    private fun change(
+        chapters: suspend () -> Collection<MarkableChapter>,
+        message: StringResource,
+        mark: (before: Collection<CopyMark?>) -> CopyMark?,
+    ) {
+        val written = appScope.async {
+            val before = marksOf(chapters())
+            val new = mark(before.values)
+            write(before.mapValues { new })
+            before to new
+        }
+        scope.launch {
+            val (before, new) = written.await()
+            if (!offerUndo(message)) return@launch
+            appScope.launchIO {
+                val now = marksOf(before.keys)
+                write(before.filterKeys { now[it] == new })
             }
         }
     }
 
-    private fun set(chapters: List<MarkableChapter>, mark: () -> CopyMark) {
-        appScope.launchIO { repository.set(type, chapters.map { ChapterCopyMark(it.ownerId, it.url, mark()) }) }
+    private suspend fun write(marks: Map<MarkableChapter, CopyMark?>) {
+        reconcile.afterPass {
+            repository.set(
+                type,
+                marks.mapNotNull { (chapter, mark) -> mark?.let { ChapterCopyMark(chapter.ownerId, chapter.url, it) } },
+            )
+            marks.filterValues { it == null }.keys.groupBy({ it.ownerId }, { it.url }).forEach { (owner, urls) ->
+                repository.clear(type, owner, urls)
+            }
+        }
+        reread()
     }
 }
 

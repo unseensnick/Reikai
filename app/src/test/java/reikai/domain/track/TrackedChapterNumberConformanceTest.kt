@@ -13,14 +13,18 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.data.merge.MergeGroupRepositoryImpl
 import reikai.data.merge.MergedChapterUnitRepositoryImpl
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
+import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaGroupStitcher
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.merge.ReconcileMergedChapters
@@ -126,6 +130,23 @@ class TrackedChapterNumberConformanceTest {
 
         side.tracked(this@TrackedChapterNumberConformanceTest, SIBLING_COPY) shouldBe side.siblingNumber(3)
     }
+
+    /** Novels only: manga pairs on the stored number a correction writes, a novel on its name, which keeps the old. */
+    @Test
+    fun `a novel chapter the user corrected pushes the number of the chapter it then pairs with`() = runTest {
+        Side.NOVELS.entry(this@TrackedChapterNumberConformanceTest, TRUNK, plainRows(TRUNK, 1..5, 10))
+        Side.NOVELS.entry(this@TrackedChapterNumberConformanceTest, SIBLING, plainRows(SIBLING, listOf(1, 2, 7), 0))
+        val _ = groups.createGroup(ContentType.NOVELS, listOf(TRUNK, SIBLING))
+        val overrides = ChapterNumberOverrideRepositoryImpl(database)
+        val copy = NovelChapterRepositoryImpl(database).getById(chapterId(SIBLING, 7))!!
+
+        overrides.set(StoredType.NOVELS, SIBLING, copy.url, 3.0)
+
+        Side.NOVELS.tracked(this@TrackedChapterNumberConformanceTest, copy.id) shouldBe 13.0
+    }
+
+    private fun plainRows(entry: Long, numbers: Iterable<Int>, storedAhead: Int) =
+        numbers.map { Row(chapterId(entry, it), "Chapter $it", (it + storedAhead).toDouble()) }
 
     /** The delayed queue keeps only a row and a number, so the number has to be converted before it. */
     @ParameterizedTest
@@ -311,6 +332,7 @@ class TrackedChapterNumberConformanceTest {
                 mangaMerge,
                 mockk<SourceManager> { coEvery { get(any<Long>()) } returns null },
                 preferences,
+                InMemoryChapterCopyMarks(),
             ),
             NovelGroupStitcher(
                 groups,
@@ -318,6 +340,8 @@ class TrackedChapterNumberConformanceTest {
                 NovelChapterRepositoryImpl(database),
                 novelMerge,
                 preferences,
+                ChapterNumberOverrideRepositoryImpl(database),
+                InMemoryChapterCopyMarks(),
             ),
         )
         return TrackedChapterNumber(

@@ -113,7 +113,8 @@ app/src/main/java/reikai/data/novel/update/NovelUpdateWorker.kt	app/src/main/jav
 app/src/main/java/reikai/data/track/TrackerRefreshWorker.kt	app/src/main/java/reikai/novel/export/NovelEpubExportWorker.kt	2ec218252f58acee
 app/src/main/java/reikai/domain/library/updateerror/LibraryUpdateErrorInteractors.kt	app/src/main/java/reikai/domain/novel/updateerror/NovelUpdateErrorInteractors.kt	2f49a3018a725c47
 app/src/main/java/reikai/domain/manga/MangaChapterSettings.kt	app/src/main/java/reikai/domain/novel/NovelChapterSettings.kt	e73851b14b57f185
-app/src/main/java/reikai/domain/manga/MangaGroupStitcher.kt	app/src/main/java/reikai/domain/novel/NovelGroupStitcher.kt	dc46ce2e4834625c
+app/src/main/java/reikai/domain/manga/MangaGroupStitcher.kt	app/src/main/java/reikai/domain/novel/NovelGroupStitcher.kt	216643e9a57e9f2e
+app/src/main/java/reikai/domain/manga/MangaGroupStitcher.kt	app/src/main/java/reikai/domain/novel/NovelGroupStitcher.kt	dd701b76fac29aa6
 app/src/main/java/reikai/domain/manga/MergedChapterProvider.kt	app/src/main/java/reikai/domain/novel/NovelMergedChapterProvider.kt	890dd2ee877ab39d
 app/src/main/java/reikai/domain/manga/PropagateTrackerLinks.kt	app/src/main/java/reikai/domain/novel/track/PropagateNovelTrackerLinks.kt	afe756ff48435d32
 app/src/main/java/reikai/domain/manga/RemoveMangaFromLibrary.kt	app/src/main/java/reikai/domain/novel/interactor/RemoveNovelsFromLibrary.kt	273ff696cc3e468a

@@ -22,6 +22,10 @@ class MangaPreferences(
      */
     fun hiddenChapters() = preferenceStore.getStringSet("manga_hidden_chapters", emptySet())
 
+    /** Merged sources whose warning about their chapter numbers ([mismatchedSource]) the user closed, each keyed
+     *  by source and series url as a hidden chapter is. */
+    fun dismissedSourceWarnings() = preferenceStore.getStringSet("manga_dismissed_source_warnings", emptySet())
+
     /** The shortest wait between two downloaded chapters from one source; see `DownloadPacing`. Off by
      *  default, which leaves Mihon's overlapping chapters untouched. */
     fun downloadChapterDelayMs() = preferenceStore.getLong("manga_download_chapter_delay_ms", 0L)

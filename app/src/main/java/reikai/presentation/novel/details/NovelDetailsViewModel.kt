@@ -1559,6 +1559,9 @@ class NovelDetailsViewModel(
     private suspend fun expandToGroup(chapters: List<NovelChapter>): List<NovelChapter> =
         mergeGroup.expandToGroup(chapters, { it.id }, ::groupStitch, ::groupChaptersIn)
 
+    suspend fun copiesOf(chapters: List<NovelChapter>, duplicates: Map<Long, List<Long>>): List<NovelChapter> =
+        mergeGroup.copiesOf(chapters, { it.id }, ::groupStitch, ::groupChaptersIn, duplicates)
+
     private suspend fun expandForDelete(chapters: List<NovelChapter>): List<NovelChapter> =
         mergeGroup.expandForDelete(chapters, { it.id }, ::groupStitch, ::groupChaptersIn)
 

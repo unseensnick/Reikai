@@ -214,6 +214,7 @@ class MangaEntryAdapter(
                 // Always present for manga: the chips render from a namespaced genre even before the
                 // metadata object loads, and return nothing for a normal manga.
                 mangaGallery = gallery,
+                mismatchedSourceName = mismatchedSource?.let { chapterSourceNames()[it.id] },
             ),
             mergeSources = mergeSources,
             selectedSourceId = selectedSourceMangaId,
@@ -280,7 +281,12 @@ class MangaEntryAdapter(
 
     private fun selectedChapters(): List<Chapter> = selectedItems().map { it.chapter }
 
-    override fun selectedMarkable() = selectedChapters().map { MarkableChapter(it.mangaId, it.url) }
+    override suspend fun copiesOfSelected(withDuplicates: Boolean): List<ChapterCopy> {
+        val names = successState()?.chapterSourceNames().orEmpty()
+        return model.copiesOf(selectedChapters(), state.value.copiesToAdd(withDuplicates)).map {
+            ChapterCopy(it.id, MarkableChapter(it.mangaId, it.url), it.name, names[it.mangaId], it.scanlator)
+        }
+    }
 
     override fun toggleChapterBlock(chapterIds: List<Long>) {
         val shown = successState()?.processedChapters?.map { it.id } ?: return
@@ -433,6 +439,7 @@ class MangaEntryAdapter(
     override fun showManageSourcesDialog() {
         model.showManageSourcesDialog()
     }
+    override fun dismissMismatchedSource() = model.dismissMismatchedSource()
     override val mergeActions get() = model.mergeActions
 
     override fun refresh() {

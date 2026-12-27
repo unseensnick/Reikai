@@ -8,6 +8,7 @@ import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.merge.MergeGroupRepository
@@ -40,6 +41,7 @@ class MangaGroupStitcherTest {
         mockk(),
         sourceManager,
         ReikaiLibraryPreferences(InMemoryPreferenceStore()),
+        InMemoryChapterCopyMarks(),
     )
 
     @Test
@@ -86,6 +88,7 @@ class MangaGroupStitcherTest {
             mergeManager,
             sourceManager,
             ReikaiLibraryPreferences(InMemoryPreferenceStore()),
+            InMemoryChapterCopyMarks(),
         )
 
         stitcher.stitch(GROUP).units.mapNotNull { it.unit }.distinct().size shouldBe 2

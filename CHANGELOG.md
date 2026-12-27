@@ -95,7 +95,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Details can jump to the top, the next unread chapter or the bottom of the chapter list (from Tsundoku).** Settings -> Appearance -> Chapter list scroll actions in menu moves them off the top bar.
 - **The Start/Resume button on details can sit on the left (from Komikku).** Drag it sideways, or pick a side in Settings -> Appearance -> Resume button position.
 - **Edit info tags can be dragged into a new order (from TachiyomiSY).** Hold a tag near the top or bottom edge to scroll the form.
-- **While Settings -> Advanced -> Show duplicate chapters the reader skips is on, a chapter the duplicate rule gets wrong can be marked Never skip, or grouped with its copies by hand.** Settings -> Advanced -> Export duplicate marks saves them as a file for a report.
+- **While Settings -> Advanced -> Show duplicate chapters the reader skips is on, a chapter the duplicate rule gets wrong can be kept separate, or marked the same chapter as others.** Settings -> Advanced -> Export duplicate marks saves them as a file for a report.
 - **Edit info on a merged series can collate every source's tags (from TachiyomiSY).**
 
 #### Changed
@@ -140,6 +140,11 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 ### Merged series
 
+#### Added
+
+- **Chapters a merged series matched wrongly can now be split or joined by hand: select them on the series' page and pick Show copies or Same chapter.** For manga and novels, with an Undo, and a refresh or a backup keeps it.
+- **A merged manga now warns when its main source numbers many chapters in two ways, which can mix up chapters.** Putting another source first in Manage sources fixes most of them.
+
 #### Changed
 
 - **Picking a source chip in a merged series now shows and edits that source's own notes, and library search finds the series by any of them.** The All chip keeps the series' main notes.
@@ -166,6 +171,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Local series in a merge are now named by their titles instead of all reading Local source.** It shows on the source chips, in Manage sources and on each chapter, in the details screen and the reader.
 - **Cancelling a merged manga chapter's download from its details page now cancels every queued copy of it, as it does for novels.**
 - **A merged novel opened through a second source now shows a new sort or filter right away.**
+- **Correcting a novel chapter's number now also changes which chapter of a merged series it is matched with.** Where a source numbers chapters by their place in the list, one correction fixes the ones after it too.
 - **Hiding a chapter under All in a merged series now hides every source's copy, so it stays hidden when another source takes the lead.** Unhiding it there brings every copy back.
 - **Adding a tracker to a merged series now sends the chapter number the series shows, not the opened source's own.** For manga and novels alike.
 - **An update now announces a merged manga's new chapter when the only other copy is from a scan group you excluded.** Downloading from History or Updates no longer picks such a copy either.

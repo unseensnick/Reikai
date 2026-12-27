@@ -111,6 +111,9 @@ fun MangaScreen(
                 graph,
                 StoredType.MANGA,
                 graph.readerPreferences.skipDupe,
+                viewModel.mergeActions,
+                viewModel.snackbarHostState,
+                context.applicationContext,
             )
             val aliases = graph.reikaiLibraryPreferences.tagAliasesFlow()
             MangaEntryAdapter(
@@ -177,6 +180,10 @@ fun MangaScreen(
                             openChapter(context, it, live.selectedSourceMangaId != null)
                         }
                     }
+                },
+                // RK: a merged chapter's own copy, scoped to its source so the reader does not swap it for another
+                onOpenCopy = { ownerId, chapterId ->
+                    context.startActivity(ReaderActivity.newIntent(context, ownerId, chapterId, sourceScoped = true))
                 },
                 // The viewed source, since the tags on screen are the selected chip's. A stub has no
                 // catalogue to browse, and a source with no filters searches a genre as text.

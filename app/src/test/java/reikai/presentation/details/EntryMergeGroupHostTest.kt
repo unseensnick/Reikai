@@ -155,6 +155,17 @@ class EntryMergeGroupHostTest {
             setOf(1L, 2L)
     }
 
+    /** Chapter 3 is a row of its own the reader skips as chapter 1's duplicate, so the stitch does not name it. */
+    @Test
+    fun `a chapter's copies are every source's and the duplicates named, once each`() = runTest {
+        val duplicates = mapOf(1L to listOf(1L, 3L))
+
+        mergedHost(selected = null).copiesOf(listOf(1L), {
+            it
+        }, { stitch }, { it.toList() }, duplicates).sorted() shouldBe
+            listOf(1L, 2L, 3L)
+    }
+
     /** A host whose live group has resolved to three sources, each with its chip. */
     private suspend fun TestScope.threeSourceHost(): EntryMergeGroupHost {
         val manager = threeSourceManager()

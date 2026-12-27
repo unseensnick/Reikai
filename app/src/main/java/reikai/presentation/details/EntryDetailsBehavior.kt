@@ -1,6 +1,9 @@
 package reikai.presentation.details
 
+import android.content.Context
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import eu.kanade.presentation.manga.DownloadAction
@@ -21,9 +24,11 @@ import reikai.domain.library.StoredType
 import reikai.domain.library.TagAliases
 import reikai.presentation.components.DownloadProgress
 import reikai.presentation.components.VolumeMoves
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.track.model.Track
+import tachiyomi.i18n.MR
 
 /**
  * [source], [duplicates] and the user's [tagAliases] (which no model state carries) mapped to the neutral state
@@ -73,11 +78,15 @@ internal fun ViewModel.detailsSettings(graph: AppGraph): DetailsSettings = keptF
     DetailsSettings(graph.uiPreferences, graph.reikaiLibraryPreferences, viewModelScope)
 }
 
-/** The duplicate marking of this model's [type] details screen, over that type's reader switch [skipDuplicates]. */
+/** The duplicate marking of this model's [type] details screen, over that type's reader switch [skipDuplicates].
+ *  Kept with the model, so [context] is the application's. */
 internal fun ViewModel.detailsDuplicateMarking(
     graph: AppGraph,
     type: StoredType,
     skipDuplicates: Preference<Boolean>,
+    mergeActions: EntryMergeActionHost,
+    snackbarHostState: SnackbarHostState,
+    context: Context,
 ): DuplicateMarking = DuplicateMarking(
     type,
     graph.chapterCopyMarks,
@@ -85,7 +94,15 @@ internal fun ViewModel.detailsDuplicateMarking(
     skipDuplicates,
     viewModelScope,
     graph.appCoroutineScope,
-)
+    graph.reconcileMergedChapters,
+    mergeActions::reread,
+) { message ->
+    snackbarHostState.showSnackbar(
+        message = context.stringResource(message),
+        actionLabel = context.stringResource(MR.strings.action_undo),
+        duration = SnackbarDuration.Long,
+    ) == SnackbarResult.ActionPerformed
+}
 
 /** The volume moves of this model's details screen, kept with the model so a rotation keeps their Undo. */
 internal fun ViewModel.detailsVolumeMoves(snackbarHostState: SnackbarHostState): VolumeMoves =
@@ -150,11 +167,12 @@ interface EntryDetailsBehavior {
     fun unhideSelected()
     fun toggleShowHidden()
 
-    // Hand-made corrections to the duplicate rule, offered while the list shows duplicates.
+    // The user's own word on which chapters are copies, within a source and across a merged series.
     val duplicateMarking: DuplicateMarking
 
-    /** The selected chapters as a copy mark keys them. */
-    fun selectedMarkable(): List<MarkableChapter>
+    /** The selected chapters and every other source's copy of them. [withDuplicates] adds the copies the reader
+     *  skips within a source, which are rows of their own in the list. */
+    suspend fun copiesOfSelected(withDuplicates: Boolean): List<ChapterCopy>
 
     // A local series split into volumes: the chip it is left on, and a volume header's actions.
     val volumePicking: VolumePicking
@@ -216,6 +234,9 @@ interface EntryDetailsBehavior {
     // selectSource takes a nullable id: null selects the unified ("All") view, non-null a single source.
     fun selectSource(entryId: Long?)
     fun showManageSourcesDialog()
+
+    /** Closes the warning [EntryCapabilities.mismatchedSourceName] draws, for good; never drawn for novels. */
+    fun dismissMismatchedSource() = Unit
 
     /** Manage sources' actions, one shared host over the type's merge manager. */
     val mergeActions: EntryMergeActionHost

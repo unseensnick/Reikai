@@ -1,5 +1,8 @@
 package reikai.domain.merge
 
+import reikai.domain.chapter.CopyMark
+import reikai.domain.chapter.toStoredValue
+
 /**
  * Where a merge group's ranking puts [memberId] before any chapter is counted: its position in the
  * group's own override when there is one, else its source's position in the global preferred list,
@@ -128,3 +131,21 @@ fun <S> rankingStamps(members: List<RankedMember<S>>, preferredSourceIds: List<S
             .values
             .joinToString(";") { tier -> tier.sorted().joinToString(",") }
     }
+
+/**
+ * These [rankingStamps] with each group's copy [marks] in them, by owner then url: the user's word on which
+ * chapters match is an input of the stitch no chapter row records, so a changed mark has to read as stale too.
+ */
+fun Map<Long, String>.withCopyMarks(
+    members: List<RankedMember<*>>,
+    marks: Map<Long, Map<String, CopyMark>>,
+): Map<Long, String> {
+    val marked = members.filter { !marks[it.memberId].isNullOrEmpty() }.groupBy({ it.groupId }, { it.memberId })
+    return mapValues { (groupId, stamp) ->
+        val owners = marked[groupId] ?: return@mapValues stamp
+        val listed = owners.flatMap { owner ->
+            marks.getValue(owner).map { (url, mark) -> "$owner ${mark.toStoredValue()} $url" }
+        }
+        "$stamp#${listed.sorted().hashCode()}"
+    }
+}

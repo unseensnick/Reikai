@@ -46,9 +46,12 @@ class EntryMergeActionHost(
     fun reorderSources(orderedIds: List<Long>) {
         scope.launch {
             lasting { mergeManager.setSourceOrder(orderedIds) }
-            withIOContext { group.refresh(anchorId()) }
+            reread()
         }
     }
+
+    /** Re-reads the group after a change to its stitch that no chapter row shows, so the list renders it. */
+    suspend fun reread() = withIOContext { group.refresh(anchorId()) }
 
     /** Clear the per-group source-order override (back to the global ranking) and re-read the group,
      *  which rebuilds its stitch on the global ranking. */
@@ -56,7 +59,7 @@ class EntryMergeActionHost(
         dismissDialog()
         scope.launch {
             lasting { mergeManager.clearSourceOrder(anchorId()) }
-            withIOContext { group.refresh(anchorId()) }
+            reread()
         }
     }
 

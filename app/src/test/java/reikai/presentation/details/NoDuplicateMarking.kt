@@ -10,6 +10,7 @@ import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
 import reikai.domain.library.StoredType
 import reikai.domain.library.TagAliases
+import reikai.domain.merge.ReconcileMergedChapters
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 
 /** A marking with duplicates switched off, for a details test whose subject is not them. */
@@ -23,6 +24,9 @@ fun noDuplicateMarking(): DuplicateMarking {
         store.getBoolean("skip_dupe", false),
         scope,
         scope,
+        ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
+        reread = {},
+        offerUndo = { false },
     )
 }
 

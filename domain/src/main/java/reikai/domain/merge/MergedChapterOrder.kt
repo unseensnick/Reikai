@@ -1,5 +1,7 @@
 package reikai.domain.merge
 
+import reikai.domain.chapter.CopyMark
+import reikai.domain.chapter.isApart
 import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.math.abs
@@ -31,6 +33,9 @@ fun <T> stampedReadingOrder(merged: List<T>, restamp: (T, Long) -> T): List<T> =
  *   not correspond by position, for as long as nothing says the two sources count differently.
  * @property volumeOf the volume a chapter's own name shows, or null. Two different ones never pair, by
  *   identity or in a run.
+ * @property isCorrected whether [numberOf] is the user's own word for a chapter, which holds however its
+ *   source counts.
+ * @property markOf the user's own word on which chapters are copies, which outranks every rule here.
  */
 class MergedChapterOrder<T>(
     private val isTitle: (key: Any) -> Boolean = { false },
@@ -38,6 +43,8 @@ class MergedChapterOrder<T>(
     private val boundsForwardMatch: Boolean = false,
     private val numberOf: (T) -> Double? = { null },
     private val volumeOf: (T) -> Double? = { null },
+    private val isCorrected: (T) -> Boolean = { false },
+    private val markOf: (T) -> CopyMark? = { null },
     private val keyOf: (T) -> Any?,
 ) {
 
@@ -79,6 +86,12 @@ class MergedChapterOrder<T>(
      *  out: it is a guess from position, which a real title match behind it must still be able to win. */
     private val supplied = HashSet<Placed<T>>()
 
+    /** The chapter each hand-made group sits in, once one of its members is placed or matched. */
+    private val rowOfGroup = HashMap<CopyMark.Group, Placed<T>>()
+
+    /** The placed chapters that hold a [CopyMark.NeverSkip] of this source, which no other chapter of it joins. */
+    private val closedToSource = HashSet<Placed<T>>()
+
     /** How far down this source's own list each of its titled chapters next repeats its title. */
     private val nextNamesake = IdentityHashMap<T, Int>()
 
@@ -93,10 +106,10 @@ class MergedChapterOrder<T>(
      *  no evidence either way, so it does not change this. */
     private var countsApart = false
 
-    /** Whether every name in this source's list shows exactly its place in it. A site that names a
-     *  chapter by its place counts a prologue as "Chapter 1", so past an extra chapter in the other
-     *  list such a number says nothing, until a shared title shows the two still agree. */
-    private var numbersByPosition = false
+    /** This source's chapters when every name in its list shows exactly its place in it, but the [isCorrected]
+     *  ones. A site that names a chapter by its place counts a prologue as "Chapter 1", so past an extra chapter
+     *  in the other list such a number says nothing, until a shared title shows the two still agree. */
+    private val numbersByPosition: MutableSet<T> = Collections.newSetFromMap(IdentityHashMap())
 
     /** This source's chapters that take a place in its list but no whole number of their own. */
     private val extras: MutableSet<T> = Collections.newSetFromMap(IdentityHashMap())
@@ -130,6 +143,7 @@ class MergedChapterOrder<T>(
         passedOwnExtra = false
         readNumbering(chapters)
         supplied.clear()
+        closedToSource.clear()
         nextNamesake.clear()
         if (boundsForwardMatch) {
             val laterIndex = HashMap<Any, Int>()
@@ -139,11 +153,18 @@ class MergedChapterOrder<T>(
                 laterIndex[key] = index
             }
         }
+        // Where a member of a group matches by itself, before the walk places another one ahead of it on its own row.
+        for (chapter in chapters) {
+            val group = markOf(chapter) as? CopyMark.Group ?: continue
+            if (group !in rowOfGroup) positionOf(chapter).takeIf { it >= 0 }?.let { rowOfGroup[group] = order[it] }
+        }
     }
 
     private fun readNumbering(chapters: List<T>) {
         val numbers = chapters.map(numberOf)
-        numbersByPosition = numbers.withIndex().all { (index, number) -> number == index + 1.0 }
+        numbersByPosition.clear()
+        val placed = chapters.filterIndexed { index, chapter -> !isCorrected(chapter) && numbers[index] == index + 1.0 }
+        if (placed.size + chapters.count(isCorrected) == chapters.size) numbersByPosition += placed
         extras.clear()
         val seen = HashSet<Double>()
         chapters.forEachIndexed { index, chapter ->
@@ -169,6 +190,7 @@ class MergedChapterOrder<T>(
      * filed a later volume's copy under the earliest and dragged the cursor back to it.
      */
     fun positionOf(item: T): Int {
+        if (markOf(item).isApart) return -1
         val key = identityOf(item) ?: return -1
         if (key !in placedKeys) return -1
         val ahead = (cursor + 1 until order.size).firstOrNull {
@@ -191,6 +213,72 @@ class MergedChapterOrder<T>(
         val key = keyOf(item) ?: return false
         return abs(cursor + gap - ahead) < ahead - cursor &&
             (ahead + 1 until order.size).none { order[it].isNamed(key) }
+    }
+
+    /**
+     * Folds [item] into the chapter its hand-made group sits in, false when it has none yet. Call it before any other
+     * placing. A joined chapter may be a repost or an extra from anywhere in a list, so it says nothing about how the
+     * two sources count, and closes the run before it only where the two line up.
+     */
+    fun join(item: T): Boolean {
+        val row = groupRow(item) ?: return false
+        val index = order.indexOf(row)
+        if (index > cursor && positionOf(item) == index) {
+            followTo(index, item)
+            return true
+        }
+        addCopy(item, row)
+        supplied += row
+        foldTitle(item, row)
+        if (index > cursor) {
+            val rows = order.subList(cursor + 1, index).toList()
+            if (runCarriesOn(rows)) {
+                anchored = true
+                cursor = index + foldRun(rows)
+                passedPlacedExtra = passedPlacedExtra || row.extra || rows.any { it.extra }
+            }
+        }
+        return true
+    }
+
+    private fun groupRow(item: T): Placed<T>? = (markOf(item) as? CopyMark.Group)?.let(rowOfGroup::get)
+
+    private fun addCopy(item: T, row: Placed<T>) {
+        copies += item to row.item
+        settle(item, row)
+    }
+
+    private fun settle(item: T, row: Placed<T>) {
+        when (val mark = markOf(item)) {
+            is CopyMark.Group -> rowOfGroup.putIfAbsent(mark, row)
+            CopyMark.NeverSkip -> closedToSource += row
+            CopyMark.KeepSeparate, null -> {}
+        }
+    }
+
+    /** Whether the user's marks leave it to the rules here to match [item] with [row]. */
+    private fun marksAllow(item: T, row: Placed<T>): Boolean {
+        val mark = markOf(item)
+        if (mark.isApart || markOf(row.item).isApart) return false
+        return row !in closedToSource && !(mark == CopyMark.NeverSkip && row in supplied)
+    }
+
+    /** Folds the deferred run into [rows], pair by pair, placing after its row a chapter the user keeps from it.
+     *  Returns how many were placed. */
+    private fun foldRun(rows: List<Placed<T>>): Int {
+        val held = deferred.toList()
+        clearDeferred()
+        var placed = 0
+        held.forEachIndexed { position, item ->
+            val row = groupRow(item) ?: rows[position].takeIf { marksAllow(item, it) }
+            if (row != null) {
+                addCopy(item, row)
+            } else {
+                placed += 1
+                placeAt(cursor + 1 + position + placed, item)
+            }
+        }
+        return placed
     }
 
     /**
@@ -219,9 +307,7 @@ class MergedChapterOrder<T>(
         if (index > cursor) {
             val rows = order.subList(cursor + 1, index).toList()
             if (runMatchesByPosition(rows, offset)) {
-                deferred.forEachIndexed { position, held -> copies += held to rows[position].item }
-                clearDeferred()
-                cursor = index
+                cursor = index + foldRun(rows)
             } else {
                 cursor = index + placeDeferred(rows, numbering)
             }
@@ -237,7 +323,7 @@ class MergedChapterOrder<T>(
         } else if (item in extras) {
             passedOwnExtra = true
         }
-        copies += item to match.item
+        addCopy(item, match)
         supplied += match
         anchorOffset = offset
         lastNumber = number ?: lastNumber
@@ -260,14 +346,16 @@ class MergedChapterOrder<T>(
         val placed = Placed(
             key,
             item,
-            numberOf(item).takeUnless { countsApart },
+            numberOf(item).takeUnless { countsApart && !isCorrected(item) },
             item in extras,
-            numbersByPosition,
+            item in numbersByPosition,
             item in countedInVolume,
         )
         order.add(index, placed)
         supplied += placed
-        if (key != null) placedKeys.add(key)
+        // A chapter kept separate is never matched, and naming its key here has every later search scan the whole order
+        if (key != null && !markOf(item).isApart) placedKeys.add(key)
+        settle(item, placed)
     }
 
     /**
@@ -283,8 +371,14 @@ class MergedChapterOrder<T>(
         val offsets = rows.indices.map { offsetOf(numberOf(deferred[it]), rows[it].number) }
         val inStep = (offsets.all { it == 0.0 } && 0.0 in around) ||
             (around + offsets).filterNotNull().distinct().size <= 1
-        return inStep && rows.indices.all { mayPair(deferred[it], rows[it]) }
+        // A chapter the user keeps separate no longer closes the run at its own title, yet still holds its place in it.
+        return inStep && rows.indices.all { mayPair(deferred[it], rows[it]) || !marksAllow(deferred[it], rows[it]) }
     }
+
+    /** [runMatchesByPosition] for a run no match closes: every pair has to show the numbers carrying on as before. */
+    private fun runCarriesOn(rows: List<Placed<T>>): Boolean =
+        runMatchesByPosition(rows, null) &&
+            rows.indices.all { offsetOf(numberOf(deferred[it]), rows[it].number) == (anchorOffset ?: 0.0) }
 
     /** Whether nothing in the two names says they are different chapters: two titles, or two volumes. */
     private fun mayPair(held: T, row: Placed<T>): Boolean {
@@ -299,7 +393,7 @@ class MergedChapterOrder<T>(
     }
 
     private fun mayName(key: Any, item: T, row: Placed<T>): Boolean =
-        sameVolume(item, row) && (titled(key) || sameCount(item, row))
+        marksAllow(item, row) && sameVolume(item, row) && (titled(key) || sameCount(item, row))
 
     /** Whether one number can mean one chapter in both names. "Vol. 2 Chapter 5" of a source that starts over in
      *  each volume is not the "Chapter 5" of one that shows no volume, and may be its chapter 40. */
@@ -310,7 +404,7 @@ class MergedChapterOrder<T>(
         if (number == null || placed == null) null else number - placed
 
     /** What [item] is found by. A number names nothing while this source counts apart from the order. */
-    private fun identityOf(item: T): Any? = keyOf(item)?.takeIf { !countsApart || titled(it) }
+    private fun identityOf(item: T): Any? = keyOf(item)?.takeIf { !countsApart || titled(it) || isCorrected(item) }
 
     private fun titled(key: Any?): Boolean = key != null && isTitle(key)
 
@@ -339,17 +433,17 @@ class MergedChapterOrder<T>(
      * other one is placed after the chapter this source had before it. Returns how many were placed.
      */
     private fun placeDeferred(rows: List<Placed<T>>, numbering: Numbering): Int {
-        val rowOf = if (numbering == Numbering.APART) emptyMap() else rowsByNumber(rows, numbering)
+        val rowOf = rowsByNumber(rows, numbering)
         val kept = mutableListOf<Pair<Int, T>>()
         var after = 0
         for (held in deferred) {
-            val row = rowOf[held]
+            val row = rowOf[held]?.takeIf { groupRow(held) == null }
             if (row == null) {
                 kept += after to held
                 continue
             }
             anchored = true
-            copies += held to rows[row].item
+            addCopy(held, rows[row])
             supplied += rows[row]
             foldTitle(held, rows[row])
             after = row + 1
@@ -357,8 +451,18 @@ class MergedChapterOrder<T>(
         clearDeferred()
         // A source listing two chapters the other way round steps back, and an insert shifts what follows.
         kept.sortBy { it.first }
-        kept.forEachIndexed { placed, (row, held) -> placeAt(cursor + 1 + row + placed, held) }
-        return kept.size
+        var placed = 0
+        for ((row, held) in kept) {
+            // Its group may have been placed earlier in this very run.
+            val joined = groupRow(held)
+            if (joined != null) {
+                addCopy(held, joined)
+            } else {
+                placeAt(cursor + 1 + row + placed, held)
+                placed += 1
+            }
+        }
+        return placed
     }
 
     private fun foldTitle(held: T, row: Placed<T>) {
@@ -375,8 +479,10 @@ class MergedChapterOrder<T>(
 
     /** Which of [rows] each deferred chapter shows the number of. None pair where either side starts
      *  counting again, nor two [mayPair] refuses, nor a chapter this source already supplied. Past an extra
-     *  chapter, a number that is only a place in a list pairs only when [numbering] is known to be shared. */
+     *  chapter, a number that is only a place in a list pairs only when [numbering] is known to be shared, and
+     *  none pairs while the two count apart but one the user corrected. */
     private fun rowsByNumber(rows: List<Placed<T>>, numbering: Numbering): Map<T, Int> {
+        if (numbering == Numbering.APART && deferred.none(isCorrected)) return emptyMap()
         val heldNumbers = deferred.map(numberOf)
         val rowNumbers = rows.map { it.number }
         val from = (cursor downTo 0).firstNotNullOfOrNull { order[it].number }
@@ -389,9 +495,10 @@ class MergedChapterOrder<T>(
         for ((number, at) in shownOnce(heldNumbers)) {
             val row = rowOf[number] ?: continue
             val held = deferred[at]
-            val onlyPlaces = (numbersByPosition && row > extraRow) || (rows[row].byPosition && at > extraHeld)
-            if (onlyPlaces && !proven) continue
-            if (rows[row] in supplied || !mayPair(held, rows[row]) || !sameCount(held, rows[row])) continue
+            val onlyPlaces = (held in numbersByPosition && row > extraRow) || (rows[row].byPosition && at > extraHeld)
+            if (((onlyPlaces && !proven) || numbering == Numbering.APART) && !isCorrected(held)) continue
+            if (rows[row] in supplied || !marksAllow(held, rows[row])) continue
+            if (!mayPair(held, rows[row]) || !sameCount(held, rows[row])) continue
             pairs[held] = row
         }
         return pairs

@@ -3,6 +3,7 @@ package reikai.domain.manga
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import reikai.domain.chapter.CopyMark
 import reikai.domain.merge.MergedChapters
 import tachiyomi.domain.chapter.model.Chapter
 
@@ -233,10 +234,12 @@ class ChapterAggregationTest {
 
     private fun named(mangaId: Long, number: Double, name: String) = chapter(mangaId, number).copy(name = name)
 
-    private fun merged(vararg sources: List<Chapter>) = ChapterAggregation.merge(
-        sources.associateBy { it.first().mangaId },
-        memberRanking = sources.map { it.first().mangaId },
-    )
+    private fun merged(vararg sources: List<Chapter>, marks: Map<Chapter, CopyMark> = emptyMap()) =
+        ChapterAggregation.merge(
+            sources.associateBy { it.first().mangaId },
+            memberRanking = sources.map { it.first().mangaId },
+            marks = marks.mapKeys { it.key.id },
+        )
 
     /** The names that share each row, in list order. */
     private fun MergedChapters<Chapter>.rows(vararg sources: List<Chapter>): List<List<String>> {
@@ -293,6 +296,83 @@ class ChapterAggregationTest {
     @Test
     fun `a float and a double of one chapter number count once`() {
         ChapterAggregation.distinctChapterNumberCount(listOf(1.1f.toDouble(), 1.1, 2.0)) shouldBe 2
+    }
+
+    @Test
+    fun `a chapter kept separate gets a row of its own and leaves its neighbours paired`() {
+        val trunk = listOf(chapter(1L, 1.0), chapter(1L, 2.0), chapter(1L, 3.0))
+        val other = listOf(chapter(2L, 1.0), named(2L, 2.0, "Another 2"), chapter(2L, 3.0))
+
+        merged(trunk, other, marks = mapOf(other[1] to CopyMark.KeepSeparate)).rows(trunk, other) shouldBe listOf(
+            listOf("Chapter 1.0", "Chapter 1.0"),
+            listOf("Another 2"),
+            listOf("Chapter 2.0"),
+            listOf("Chapter 3.0", "Chapter 3.0"),
+        )
+    }
+
+    /** The user joins what the numbers keep apart, as a source's 535.1 with another's 535. */
+    @Test
+    fun `chapters marked the same share a row whatever their numbers`() {
+        val trunk = listOf(chapter(1L, 1.0), chapter(1L, 2.0))
+        val other = listOf(chapter(2L, 1.0), chapter(2L, 2.5))
+        val same = CopyMark.Group(1L)
+
+        merged(trunk, other, marks = mapOf(trunk[1] to same, other[1] to same)).rows(trunk, other) shouldBe
+            listOf(listOf("Chapter 1.0", "Chapter 1.0"), listOf("Chapter 2.0", "Chapter 2.5"))
+    }
+
+    @Test
+    fun `two chapters of one source marked the same share a row`() {
+        val trunk = listOf(chapter(1L, 1.0), chapter(1L, 2.1), chapter(1L, 2.2))
+        val other = listOf(chapter(2L, 1.0))
+        val same = CopyMark.Group(1L)
+
+        merged(trunk, other, marks = mapOf(trunk[1] to same, trunk[2] to same)).rows(trunk, other) shouldBe
+            listOf(listOf("Chapter 1.0", "Chapter 1.0"), listOf("Chapter 2.1", "Chapter 2.2"))
+    }
+
+    /** Or the source whose number wrongly matched them would fold in again. */
+    @Test
+    fun `chapters joined after being kept separate match no third source`() {
+        val trunk = listOf(chapter(1L, 1.0))
+        val second = listOf(chapter(2L, 1.0))
+        val third = listOf(named(3L, 1.0, "Third"))
+        val same = CopyMark.Group(-5L)
+
+        merged(trunk, second, third, marks = mapOf(trunk[0] to same, second[0] to same))
+            .rows(trunk, second, third).map { it.size }.sorted() shouldBe listOf(1, 2)
+    }
+
+    /** Its number names nothing, and it would leave the list if the mark did not give it a row. */
+    @Test
+    fun `an unnumbered chapter kept separate keeps a row`() {
+        val trunk = listOf(chapter(1L, 1.0))
+        val other = listOf(chapter(2L, 1.0), named(2L, -1.0, "Notice"))
+
+        merged(trunk, other, marks = mapOf(other[1] to CopyMark.KeepSeparate)).rows(trunk, other).toSet() shouldBe
+            setOf(listOf("Chapter 1.0", "Chapter 1.0"), listOf("Notice"))
+    }
+
+    /** Listed first, the half would take a row of its own and leave the trunk's chapter unread beside it. */
+    @Test
+    fun `a group lands on the row a later member of it matches`() {
+        val trunk = listOf(chapter(1L, 3.0), chapter(1L, 2.0))
+        val other = listOf(chapter(2L, 2.5), chapter(2L, 2.0))
+        val same = CopyMark.Group(5L)
+
+        merged(trunk, other, marks = other.associateWith { same }).rows(trunk, other).toSet() shouldBe
+            setOf(listOf("Chapter 3.0"), listOf("Chapter 2.0", "Chapter 2.5", "Chapter 2.0"))
+    }
+
+    /** What a mark made before merged lists read them meant: a chapter of its own beside its own source's others. */
+    @Test
+    fun `an older Never skip splits its own source's repeat but still matches another source`() {
+        val trunk = listOf(chapter(1L, 1.0))
+        val other = listOf(chapter(2L, 1.0), named(2L, 1.0, "Again"))
+
+        merged(trunk, other, marks = mapOf(other[0] to CopyMark.NeverSkip)).rows(trunk, other)
+            .sortedBy { it.size } shouldBe listOf(listOf("Again"), listOf("Chapter 1.0", "Chapter 1.0"))
     }
 
     /** Real sources list one scanlator's whole run after another's, so a repeat starts the walk over there. */
