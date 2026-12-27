@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.novel.model.Novel
 import reikai.novel.host.ChapterItem
 import reikai.novel.host.SourceNovel
@@ -39,6 +40,7 @@ class NovelPageWalkTest {
                     NoChapterNumberOverrides,
                     InMemoryChapterCopyMarks(),
                     NoChapterTombstones,
+                    noHiddenCarry(),
                 ),
                 novelDownloadManager = mockk(relaxed = true),
             )
@@ -66,6 +68,7 @@ class NovelPageWalkTest {
                     NoChapterNumberOverrides,
                     InMemoryChapterCopyMarks(),
                     NoChapterTombstones,
+                    noHiddenCarry(),
                 ),
                 novelDownloadManager = mockk(relaxed = true),
             )
@@ -89,6 +92,7 @@ class NovelPageWalkTest {
                 NoChapterNumberOverrides,
                 InMemoryChapterCopyMarks(),
                 NoChapterTombstones,
+                noHiddenCarry(),
             ),
             novelDownloadManager = mockk(relaxed = true),
         )

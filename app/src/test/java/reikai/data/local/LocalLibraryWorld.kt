@@ -48,6 +48,7 @@ import reikai.domain.chapter.LocalVolume
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.LooseFiles
 import reikai.domain.chapter.NoChapterNumberOverrides
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.download.DownloadIndexRules
@@ -306,6 +307,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
                 chapterNumberOverrides = numberOverrides,
                 chapterCopyMarks = copyMarks,
                 localTombstones = tombstones,
+                hiddenCarry = noHiddenCarry(),
             ),
             coverCache = mockk(relaxed = true),
             libraryPreferences = libraryPreferences,
@@ -345,7 +347,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
             storageManager = storage,
             novelSources = mockk(),
             libraryPreferences = libraryPreferences,
-            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones),
+            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones, noHiddenCarry()),
             tombstones = tombstoneRepository,
             coverCache = mockk(relaxed = true),
             novelDownloadManager = { mockk() },
@@ -368,7 +370,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
             novelRepository = mockk(),
             novelChapterRepository = mockk(),
             libraryPreferences = libraryPreferences,
-            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones),
+            syncRules = NovelChapterSyncRules(numberOverrides, copyMarks, tombstones, noHiddenCarry()),
             journal = journal,
             novelAdder = mockk(),
             mangaAdder = mangaAdder,

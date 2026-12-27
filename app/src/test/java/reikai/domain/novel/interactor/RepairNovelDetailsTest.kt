@@ -18,6 +18,7 @@ import reikai.data.novel.NovelRepositoryImpl
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.novel.model.Novel
 import reikai.novel.host.ChapterItem
@@ -213,6 +214,7 @@ class RepairNovelDetailsTest {
                 NoChapterNumberOverrides,
                 InMemoryChapterCopyMarks(),
                 NoChapterTombstones,
+                noHiddenCarry(),
             ),
         )
 

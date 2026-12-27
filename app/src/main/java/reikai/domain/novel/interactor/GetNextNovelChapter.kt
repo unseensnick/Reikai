@@ -14,7 +14,6 @@ import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelMergedChapterProvider
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRepository
-import reikai.domain.novel.hiddenKey
 import reikai.domain.novel.hiddenRows
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
@@ -190,8 +189,8 @@ class GetNextNovelChapter(
     ): (NovelChapter) -> Boolean {
         val hidden = novelPreferences.hiddenChapters().get()
         if (hidden.isEmpty()) return { false }
-        val sourceOf = novelRepository.ownersOf(chapters).mapValues { it.value.source }
-        return hidden.hiddenRows(scope, chapters, stitch) { it.hiddenKey(sourceOf) }
+        val owners = novelRepository.ownersOf(chapters)
+        return hidden.hiddenRows(scope, chapters, stitch) { owners[it.novelId] }
     }
 
     /** [novelId]'s chapter sort, ascending, the order its reader pages in. Falls back to source order

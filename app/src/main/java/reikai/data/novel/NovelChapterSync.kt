@@ -106,7 +106,7 @@ private suspend fun syncUnlocked(
     val novelId = novel.id
     require(novelId > 0L) { "syncChaptersWithNovelSource requires a persisted novel (id > 0)" }
 
-    val (numberOverrides, copyMarks, tombstones) = syncRules
+    val (numberOverrides, copyMarks, tombstones, hiddenCarry) = syncRules
     val dbChapters = novelChapterRepository.getByNovelId(novelId)
 
     val drafts = rawSourceChapters.toDrafts(novelId, novel.title, page)
@@ -198,6 +198,8 @@ private suspend fun syncUnlocked(
         .contains(LibraryPreferences.MARK_DUPLICATE_CHAPTER_READ_NEW)
     // The user's copy marks bend the rule as they do in the reader; read only when the rule runs.
     val marks = if (markDuplicateAsRead) copyMarks.loadedMarks(StoredType.NOVELS, novelId) else emptyMap()
+    // A re-listed chapter arrives under the source's number, not the user's correction of it.
+    val removedNumbers = toDelete.associate { it.url to (overrides[it.url]?.sourceNumber ?: it.chapterNumber) }
     // Plugins list oldest first and the kernel reads newest first, as manga sources list, so the newest
     // arrival takes the latest fetch date.
     val arrivals = chapterArrivals(
@@ -205,8 +207,7 @@ private suspend fun syncUnlocked(
             ArrivingChapter(it.chapterNumber, it.read, it.bookmark, it.dateUpload, it.name, it.scanlator, marks[it.url])
         },
         stored = dbChapters.map { it.toStoredChapter(sourceNumbers[it.url] ?: it.chapterNumber, marks[it.url]) },
-        // A re-listed chapter arrives under the source's number, not the user's correction of it.
-        removed = toDelete.map { it.toStoredChapter(overrides[it.url]?.sourceNumber ?: it.chapterNumber) },
+        removed = toDelete.map { it.toStoredChapter(removedNumbers.getValue(it.url)) },
         markDuplicateAsRead = markDuplicateAsRead,
         now = now,
     ).asReversed()
@@ -221,6 +222,15 @@ private suspend fun syncUnlocked(
             bookmark = arrival.bookmark,
         )
     }
+
+    // A re-listed chapter keeps the fetch date, so it keeps the hidden mark too, before the list can show it.
+    hiddenCarry.await(
+        StoredType.NOVELS,
+        novel.source,
+        removedNumbers,
+        novel.source,
+        toAdd.associate { it.url to it.chapterNumber },
+    )
 
     // A local book keeps a removed chapter's reading state and gives it back when the chapter returns, in
     // the write's own transaction; a chapter that came back is not new.

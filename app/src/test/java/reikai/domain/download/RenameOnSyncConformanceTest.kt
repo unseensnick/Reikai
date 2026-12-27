@@ -27,6 +27,7 @@ import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.novel.syncChaptersWithNovelSource
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.source.ReikaiSourcePreferences
 import reikai.novel.download.FakeSharedPreferences
@@ -144,6 +145,7 @@ class RenameOnSyncConformanceTest {
                     chapterNumberOverrides = ChapterNumberOverrideRepositoryImpl(database),
                     chapterCopyMarks = InMemoryChapterCopyMarks(),
                     localTombstones = NoChapterTombstones,
+                    hiddenCarry = noHiddenCarry(),
                 ).await(
                     listOf(
                         SChapter.create().apply {
@@ -230,6 +232,7 @@ class RenameOnSyncConformanceTest {
                         ChapterNumberOverrideRepositoryImpl(database),
                         InMemoryChapterCopyMarks(),
                         NoChapterTombstones,
+                        noHiddenCarry(),
                     ),
                     novelDownloadManager = downloads,
                 )

@@ -21,6 +21,7 @@ import reikai.data.novel.NovelRepositoryImpl
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.novel.download.NovelDownloadManager
@@ -83,7 +84,12 @@ class ResolveNovelLinkTest {
         novelRepository = novels,
         novelChapterRepository = chapters,
         libraryPreferences = LibraryPreferences(InMemoryPreferenceStore()),
-        syncRules = NovelChapterSyncRules(NoChapterNumberOverrides, InMemoryChapterCopyMarks(), NoChapterTombstones),
+        syncRules = NovelChapterSyncRules(
+            NoChapterNumberOverrides,
+            InMemoryChapterCopyMarks(),
+            NoChapterTombstones,
+            noHiddenCarry(),
+        ),
         coverCache = coverCache,
         novelDownloadManager = { downloads },
     )

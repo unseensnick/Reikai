@@ -7,8 +7,8 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.MergeScope
-import reikai.domain.novel.hiddenKey
 import reikai.domain.novel.hiddenRows
+import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
@@ -18,7 +18,8 @@ import kotlin.time.Instant
 /**
  * What each way of hiding, joining and arriving leaves on the merged list, for both types. A row's copies are listed
  * best first, each with the time it was fetched: "a:1" is a copy the user did not hide, "a:1!5" one hidden under All
- * at 5, "a:1!" one hidden with no time stored, and "-" marks one an excluded scanlator keeps out.
+ * at 5, "a:1!" one hidden with no time stored, "b:1+9" one whose entry joined the library at 9, and "-" marks one an
+ * excluded scanlator keeps out.
  */
 class HiddenRowsTest {
 
@@ -45,7 +46,9 @@ class HiddenRowsTest {
             "the hidden copy is excluded, a later one is left       | -a:1!5 b:9       | shown",
             "a library entry merged in, fetched before the hide     | a:1!5 b:2        | shown",
             "an entry added after the hide, then merged in          | a:1!5 b:8        | hidden",
-            "a site changed the url and kept the number             | a:1!5 c:1        | shown",
+            "an entry fetched before the hide, added after it       | a:1!5 b:2+8      | hidden",
+            "an entry added again before the hide, then merged in   | a:1!5 b:2+4      | shown",
+            "a site replaced a seen copy, keeping its number        | a:1!5 c:1        | shown",
             "a site changed the url and the number                  | a:1!5 c:9        | hidden",
             "an imported copy with no fetch time                    | a:1!5 b:0        | shown",
             "a hide under the leading source's chip                 | a:1! b:1         | hidden",
@@ -125,6 +128,7 @@ class HiddenRowsTest {
 
         sources.filterValues { "hiddenChapters()" in it }.keys shouldBe setOf(
             "GetNextNovelChapter.kt",
+            "HiddenChapterCarry.kt",
             "LibraryViewModel.kt",
             "MangaLibraryRows.kt",
             "MangaPreferences.kt",
@@ -146,7 +150,10 @@ class HiddenRowsTest {
         val id = name.code.toLong()
         val url = "/$name"
         val key = "1|$url"
-        val fetched = at(text.substringAfter(':').substringBefore('!').toLong())
+        val fetched = at(text.substringAfter(':').substringBefore('!').substringBefore('+').toLong())
+
+        /** When its entry joined the library, long before unless the row says. */
+        val added = at(text.substringAfter('+', missingDelimiterValue = "0").toLong())
 
         fun hiddenIn(set: Set<String>) =
             if (hide == "none") set else set.hiding(setOf(key), hide.toLongOrNull()?.let(::at))
@@ -168,18 +175,23 @@ class HiddenRowsTest {
         fun at(millis: Long) = Instant.fromEpochMilliseconds(millis)
 
         val MANGA = Type("manga") { hidden, scope, copies, stitch ->
-            val owner = Manga.create().copy(id = 1L, source = 1L)
-            val rows = copies.map {
-                Chapter.create().copy(id = it.id, mangaId = 1L, url = it.url, dateFetch = it.fetched)
+            val owners = copies.associate {
+                it.id to Manga.create().copy(id = it.id, source = 1L, favoriteAt = it.added)
             }
-            rows.map(hidden.hiddenRows(scope, rows, stitch) { owner })
+            val rows = copies.map {
+                Chapter.create().copy(id = it.id, mangaId = it.id, url = it.url, dateFetch = it.fetched)
+            }
+            rows.map(hidden.hiddenRows(scope, rows, stitch) { owners[it.mangaId] })
         }
 
         val NOVEL = Type("novels") { hidden, scope, copies, stitch ->
+            val owners = copies.associate {
+                it.id to Novel.create().copy(id = it.id, source = "1", favoriteAt = it.added)
+            }
             val rows = copies.map {
                 NovelChapter(
                     id = it.id,
-                    novelId = 1L,
+                    novelId = it.id,
                     url = it.url,
                     name = it.url,
                     read = false,
@@ -192,7 +204,7 @@ class HiddenRowsTest {
                     page = "",
                 )
             }
-            rows.map(hidden.hiddenRows(scope, rows, stitch) { it.hiddenKey(mapOf(1L to "1")) })
+            rows.map(hidden.hiddenRows(scope, rows, stitch) { owners[it.novelId] })
         }
     }
 }

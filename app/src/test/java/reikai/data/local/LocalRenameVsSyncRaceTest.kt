@@ -38,6 +38,7 @@ import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.Revived
 import reikai.domain.chapter.SyncedChapter
+import reikai.domain.chapter.noHiddenCarry
 import reikai.domain.library.StoredType
 import reikai.domain.local.LocalSeriesLocks
 import reikai.domain.local.SeriesRename
@@ -217,6 +218,7 @@ class LocalRenameVsSyncRaceTest {
             chapterNumberOverrides = ChapterNumberOverrideRepositoryImpl(database),
             chapterCopyMarks = InMemoryChapterCopyMarks(),
             localTombstones = rules,
+            hiddenCarry = noHiddenCarry(),
         ).await(
             listed,
             Manga.create().copy(id = OWNER, title = "Series", source = LocalSource.ID, url = "Series"),

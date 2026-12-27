@@ -31,6 +31,13 @@ fun Set<String>.hiding(keys: Set<String>, at: Instant?): Set<String> =
 /** This hidden set without [keys] and their times. */
 fun Set<String>.unhiding(keys: Set<String>): Set<String> = filterNotTo(HashSet()) { it.hiddenEntryKey() in keys }
 
+/** This hidden set with [key] hidden as [others] are, at the latest of their times, when every one of them is. */
+fun Set<String>.hidingAs(key: String, others: Collection<String>): Set<String> {
+    if (!containsAll(others)) return this
+    val times = hiddenTimes()
+    return hiding(setOf(key), others.mapNotNull(times::get).maxOrNull()?.let(Instant::fromEpochMilliseconds))
+}
+
 /** This hidden set with each key in [moved], and its time, under the key it moved to. */
 fun Set<String>.movingHidden(moved: Map<String, String>): Set<String> = mapTo(HashSet()) { entry ->
     val key = entry.hiddenEntryKey()
@@ -46,10 +53,17 @@ private fun Set<String>.hiddenTimes(): Map<String, Long> = asSequence()
     .toMap()
 
 /**
+ * From when a copy could be seen in a merged list: fetched, and its entry in the library. [addedAt] is stored anew
+ * each time an entry is added, so one taken out and added back keeps its chapters' old [fetchedAt] but not this.
+ */
+internal fun seenFrom(fetchedAt: Instant, addedAt: Instant?): Instant = maxOf(fetchedAt, addedAt ?: fetchedAt)
+
+/**
  * Which chapters this hidden set hides, the one rule every surface asks. In source scope, or outside [stitch], a
  * chapter answers for itself. A merged chapter is one row, judged by its copies in [listed], those the caller may
  * show: one hidden under All stays hidden unless a copy the user did not hide was already there, which they could
- * see, so a copy fetched later does not bring it back. With no time to tell by, the copy the list shows decides.
+ * see ([seenFrom]), so a copy that came later does not bring it back. With no time to tell by, the copy the list shows
+ * decides.
  */
 fun <T> Set<String>.hiddenRows(
     scope: MergeScope,
@@ -57,7 +71,7 @@ fun <T> Set<String>.hiddenRows(
     stitch: List<ChapterUnit>,
     id: (T) -> Long,
     key: (T) -> String?,
-    fetchedAt: (T) -> Instant,
+    seenFrom: (T) -> Instant,
 ): (T) -> Boolean {
     if (isEmpty()) return { false }
     val isKeyHidden = { copy: T -> key(copy)?.let { it in this } == true }
@@ -72,7 +86,7 @@ fun <T> Set<String>.hiddenRows(
         if (hiddenAt == null) {
             isKeyHidden(row.first())
         } else {
-            row.all { isKeyHidden(it) || fetchedAt(it).toEpochMilliseconds() > hiddenAt }
+            row.all { isKeyHidden(it) || seenFrom(it).toEpochMilliseconds() > hiddenAt }
         }
     }
     return { chapter -> unitOf[id(chapter)]?.let(hiddenUnits::get) ?: isKeyHidden(chapter) }
@@ -87,4 +101,4 @@ fun Set<String>.hiddenRows(
 ): (Chapter) -> Boolean =
     hiddenRows(scope, listed, stitch, {
         it.id
-    }, { chapter -> ownerOf(chapter)?.let(chapter::hiddenKey) }) { it.dateFetch }
+    }, { chapter -> ownerOf(chapter)?.let(chapter::hiddenKey) }) { seenFrom(it.dateFetch, ownerOf(it)?.favoriteAt) }

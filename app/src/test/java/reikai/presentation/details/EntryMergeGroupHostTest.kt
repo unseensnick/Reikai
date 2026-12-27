@@ -138,15 +138,18 @@ class EntryMergeGroupHostTest {
         rowDownloaded(selected = 1L) shouldBe false
     }
 
+    private suspend fun deleted(from: Long?): List<Long> = mergedHost(selected = from).let { host ->
+        host.expandForDelete(host.state.value, listOf(1L), { it }, { stitch }, { it.toList() })
+    }
+
     @Test
     fun `a delete under All reaches every copy`() = runTest {
-        mergedHost(selected = null).expandForDelete(listOf(1L), { it }, { stitch }, { it.toList() }).toSet() shouldBe
-            setOf(1L, 2L)
+        deleted(from = null).toSet() shouldBe setOf(1L, 2L)
     }
 
     @Test
     fun `a delete under a source chip reaches only the chip's own copy`() = runTest {
-        mergedHost(selected = 1L).expandForDelete(listOf(1L), { it }, { stitch }, { it.toList() }) shouldBe listOf(1L)
+        deleted(from = 1L) shouldBe listOf(1L)
     }
 
     @Test

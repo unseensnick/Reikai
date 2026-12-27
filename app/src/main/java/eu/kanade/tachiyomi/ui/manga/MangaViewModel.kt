@@ -112,7 +112,6 @@ import reikai.domain.chapter.hiddenChapterKey
 import reikai.domain.chapter.hiddenKey
 import reikai.domain.chapter.hiddenRows
 import reikai.domain.chapter.hiding
-import reikai.domain.chapter.launchChangeHidden
 import reikai.domain.chapter.unhiding
 import reikai.domain.download.SourceContacts
 import reikai.domain.download.downloadStateOf
@@ -1283,11 +1282,18 @@ class MangaViewModel(
             duplicates,
         )
 
-    private suspend fun expandForDelete(chapters: List<Chapter>): List<Chapter> =
-        mergeGroup.expandForDelete(chapters, { it.id }, { mergedChapterProvider.stitchOf(mangaId) }, ::groupChaptersIn)
+    private suspend fun expandForDelete(group: EntryMergeGroupHost.GroupState, chapters: List<Chapter>) =
+        mergeGroup.expandForDelete(
+            group,
+            chapters,
+            { it.id },
+            { mergedChapterProvider.stitchOf(mangaId) },
+        ) { groupChaptersIn(it, group.ids) }
 
-    private suspend fun groupChaptersIn(ids: Set<Long>): List<Chapter> =
-        mergeGroup.relatedIds.flatMap { getMangaAndChapters.awaitChapters(it) }.filter { it.id in ids }
+    private suspend fun groupChaptersIn(
+        ids: Set<Long>,
+        members: LongArray = mergeGroup.relatedIds,
+    ): List<Chapter> = members.flatMap { getMangaAndChapters.awaitChapters(it) }.filter { it.id in ids }
 
     /** An unmerged entry's rows, each answering for itself. */
     private fun ownFlags(chapters: List<Chapter>, manga: Manga) =
@@ -1399,25 +1405,21 @@ class MangaViewModel(
         )
     }
 
-    fun hideSelected() {
-        val at = mergeGroup.state.value.hideTime()
-        changeHidden { hidden, keys -> hidden.hiding(keys, at) }
-    }
+    fun hideSelected() = changeHidden(hides = true)
 
     /** Only reachable while hidden chapters are being shown. */
-    fun unhideSelected() = changeHidden { hidden, keys -> hidden.unhiding(keys) }
+    fun unhideSelected() = changeHidden(hides = false)
 
     // Every copy the view's scope reaches, as a delete does, so a chapter hidden under All stays hidden when
     // another source comes to lead. On the app scope, so closing the page right after cannot drop it.
-    private fun changeHidden(change: (hidden: Set<String>, keys: Set<String>) -> Set<String>) {
+    private fun changeHidden(hides: Boolean) {
         val state = successState ?: return
         val rows = state.selectedRows().map { it.chapter }
         if (rows.isEmpty()) return
         toggleAllSelection(false)
-        val _ = appScope.launchChangeHidden(hiddenChaptersPref) { hidden ->
-            val keys = expandForDelete(rows)
+        mergeGroup.changeHidden(appScope, hiddenChaptersPref, hides) { group ->
+            expandForDelete(group, rows)
                 .mapTo(HashSet()) { it.hiddenKey(state.mergedMangaById[it.mangaId] ?: state.manga) }
-            change(hidden, keys)
         }
     }
 
@@ -1704,6 +1706,7 @@ class MangaViewModel(
      */
     fun deleteChapters(chapters: List<Chapter>) {
         val state = successState ?: return
+        val view = mergeGroup.state.value // RK
         // Outlives the screen, which the delete dialog usually closes along with
         appScope.launch {
             try {
@@ -1711,7 +1714,7 @@ class MangaViewModel(
                 // Expanded first: the row is downloaded when ANY copy holds the file, so deleting
                 // only the shown copy would leave the row still reading as downloaded.
                 val sourceManager = sourceManager
-                expandForDelete(chapters).groupBy { it.mangaId }.forEach { (mangaId, group) ->
+                expandForDelete(view, chapters).groupBy { it.mangaId }.forEach { (mangaId, group) ->
                     val owner = ownerOf(mangaId, state)
                     downloadManager.deleteChapters(group, owner, sourceManager.getOrStub(owner.source))
                 }
