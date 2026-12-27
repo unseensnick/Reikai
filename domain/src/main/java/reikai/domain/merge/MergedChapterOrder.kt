@@ -39,6 +39,7 @@ fun <T> stampedReadingOrder(merged: List<T>, restamp: (T, Long) -> T): List<T> =
  *   source counts.
  * @property isSameTitle whether two titles that differ are one, spelled differently. Manga keys hold no title, so
  *   only novels answer it. [isRespelled] says when it is asked.
+ * @property areTwoTitles whether a source of the group shows two titles to be two chapters, however close they are.
  * @property markOf the user's own word on which chapters are copies, which outranks every rule here.
  */
 class MergedChapterOrder<T>(
@@ -49,6 +50,7 @@ class MergedChapterOrder<T>(
     private val volumeOf: (T) -> Double? = { null },
     private val isCorrected: (T) -> Boolean = { false },
     private val isSameTitle: (T, T) -> Boolean = { _, _ -> false },
+    private val areTwoTitles: (T, T) -> Boolean = { _, _ -> false },
     private val markOf: (T) -> CopyMark? = { null },
     private val keyOf: (T) -> Any?,
 ) {
@@ -535,8 +537,11 @@ class MergedChapterOrder<T>(
         }
     }
 
-    private fun hasTitleOf(held: T, row: Placed<T>): Boolean =
-        isSameTitle(held, row.item) || row.folded.values.any { isSameTitle(held, it) }
+    /** By any title on the row, unless another there is a second chapter: a middle spelling can be close to both. */
+    private fun hasTitleOf(held: T, row: Placed<T>): Boolean {
+        val titles = row.folded.values + row.item
+        return titles.any { isSameTitle(held, it) } && titles.none { areTwoTitles(held, it) }
+    }
 
     private fun Int.orEnd(): Int = if (this < 0) Int.MAX_VALUE else this
 

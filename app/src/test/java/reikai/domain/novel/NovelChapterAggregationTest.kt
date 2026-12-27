@@ -1325,6 +1325,61 @@ class NovelChapterAggregationTest {
             both.map { it.substringAfter(": ") }.sorted()
     }
 
+    /** Whether one row holds both copies, each given as its source's place in [sources] and its name. */
+    private fun shareRow(
+        sources: List<List<String>>,
+        ranking: List<Int>,
+        a: IndexedValue<String>,
+        b: IndexedValue<String>,
+    ): Boolean {
+        val lists = sources.mapIndexed { index, names -> chapters(index + 1L, names) }
+        val units = NovelChapterAggregation.merge(
+            lists.withIndex().associate { (index, list) -> index + 1L to list },
+            memberRanking = ranking.map { it + 1L },
+        ).units.associate { it.chapterId to it.unit }
+        fun rowOf(copy: IndexedValue<String>) =
+            units.getValue(lists[copy.index].first { it.name == copy.value }.id)
+        return rowOf(a) == rowOf(b)
+    }
+
+    private fun rankings(sources: List<Int>): List<List<Int>> =
+        if (sources.isEmpty()) {
+            listOf(sources)
+        } else {
+            sources.flatMap { first -> rankings(sources - first).map { listOf(first) + it } }
+        }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "Arrival|The Guard|The Guards|Exile",
+            "Vol. 1 Chapter 1: Arrival|Vol. 1 Chapter 2: The Guard|Vol. 1 Chapter 3: Exile|" +
+                "Vol. 2 Chapter 1: Dawn|Vol. 2 Chapter 2: The Guards|Vol. 2 Chapter 3: Dusk",
+        ],
+    )
+    fun `a source listing both titles keeps them apart though it shows no two numbers`(both: String) {
+        val (guard, guards) = listOf("Guard", "Guards")
+            .map { listOf("Chapter 1: Arrival", "Chapter 2: The $it", "Chapter 3: Exile") }
+        val sources = listOf(guard, guards, both.split('|'))
+
+        rankings(sources.indices.toList()).filter {
+            shareRow(sources, it, IndexedValue(0, guard[1]), IndexedValue(1, guards[1]))
+        } shouldBe emptyList()
+    }
+
+    /** The middle spelling is close to both, and only the last source says those are two chapters. */
+    @Test
+    fun `a spelling close to two known chapters does not put them on one row`() {
+        val spelled = listOf("Prince", "Princes", "Princess")
+            .map { listOf("Chapter 1: Arrival", "Chapter 2: The $it", "Chapter 3: Exile") }
+        val both = listOf("Chapter 1: Arrival", "Chapter 2: The Prince", "Chapter 3: The Princess", "Chapter 4: Exile")
+        val sources = spelled + listOf(both)
+
+        rankings(sources.indices.toList()).filter {
+            shareRow(sources, it, IndexedValue(0, spelled[0][1]), IndexedValue(2, spelled[2][1]))
+        } shouldBe emptyList()
+    }
+
     @Test
     fun `a source listing a chapter twice in two spellings does not keep them apart`() {
         val twice = listOf(storyAbc[0], "Chapter 2: Quite Harbour", storyAbc[1], storyAbc[2])

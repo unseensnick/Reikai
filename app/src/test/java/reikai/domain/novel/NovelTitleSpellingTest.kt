@@ -13,7 +13,6 @@ class NovelTitleSpellingTest {
             // Letters that look alike
             "lsland of Glass|Island of Glass",
             "Hidden Lsland|Hidden Island",
-            "The aIley Cat|The Alley Cat",
             "World War ll|World War II",
             "\u0422h\u0435 T\u043ew\u0435r|The Tower",
             // Spaces

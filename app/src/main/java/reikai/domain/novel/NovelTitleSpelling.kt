@@ -87,23 +87,20 @@ internal class NovelTitleSpelling(name: String) {
 
         // By shape, so case matters: the Cyrillic capital "В" looks like B and the small "в" like nothing.
         val latinDouble = (
-            "АВЕЅІЈКМНОРСТХУҮԚԜ".zip("ABESIJKMHOPCTXYYQW") + "аеѕіјорсухԁһԛԝӏ".zip("aesijopcyxdhqwl") +
-                "ΑΒΕΖΗΙΚΜΝΟΡΤΥΧ".zip("ABEZHIKMNOPTYX") + "ονι".zip("ovi")
+            "АВЕЅІЈКМНОРСТХУҮԚԜ".zip("ABESIJKMHOPCTXYYQW") + "аеѕіјорсухԁһԛԝӏ".zip("aesijopcyxdhqwl")
             ).toMap()
 
-        /** Cyrillic and Greek letters some sites put into English words, back in Latin. */
+        /** Cyrillic letters some sites put into English words, back in Latin. */
         fun withLatinLetters(name: String): String = name.map { latinDouble[it] ?: it }.joinToString("")
 
         val romanWithL = Regex("""[lLIVX]+""")
         val lBeforeConsonant = Regex("""^(?:l(?=[bcdfgkmnprstwxz])|L(?=n$|[bcdfgkmnprstwxz]\p{L}{2}))""")
-        val capitalIInWord = Regex("""(?<=[a-z])I""")
 
-        /** An l where no word or numeral has one, as the capital I it was copied from ("lsland", "World War ll"), and
-         *  the reverse inside a word. "Fail" and "Fall" are both words, so nothing decides between them. */
+        /** An l where no word or numeral has one, as the capital I it was copied from ("lsland", "World War ll"). */
         fun withCapitalI(name: String): String = word.replace(name) { match ->
             val token = match.value
             when {
-                !romanWithL.matches(token) -> token.replace(lBeforeConsonant, "I").replace(capitalIInWord, "l")
+                !romanWithL.matches(token) -> token.replace(lBeforeConsonant, "I")
                 // "XL" is forty, not a misread "XI".
                 romanNumeral.matches(token.lowercase()) -> token
                 else -> token.replace('l', 'I').replace('L', 'I')
