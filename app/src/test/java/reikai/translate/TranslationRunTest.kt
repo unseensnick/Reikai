@@ -1867,6 +1867,26 @@ class TranslationRunTest {
         told shouldBe List(times) { chapter.key to "en" }
     }
 
+    // What the queue settles a chapter's row by, asked as it does so rather than as the run ended
+    @ParameterizedTest(name = "{0}: stands {1}")
+    @CsvSource("left alone, true", "given Translate again, false", "deleted, false", "cleared, false")
+    fun `a run that ended whole stands until its translation is asked for again or gone`(
+        since: String,
+        stands: Boolean,
+    ) = runTest {
+        val runs = runs()
+        val _ = runs.run(Subject(listOf("a"), stamp = storage.planStamp()), always)
+
+        when (since) {
+            "given Translate again" -> storage.renew(listOf(chapter), "en") {}
+            "deleted" -> storage.forget(listOf(chapter)) {} shouldBe true
+            "cleared" -> storage.clear() shouldBe true
+        }
+
+        (runs.wholeRun(chapter.key, "en")?.series == chapter.series) shouldBe stands
+        runs.wholeRun(chapter.key, "es") shouldBe null
+    }
+
     // The queue is made with the first screen that shows it, which a chapter an export finished can come before
     @Test
     fun `a run that ended whole before anyone listened is told to who does`() = runTest {

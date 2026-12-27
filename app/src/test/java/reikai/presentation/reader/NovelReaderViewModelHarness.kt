@@ -198,6 +198,7 @@ class NovelReaderViewModelHarness private constructor(
         isOn = { true },
         settingsVersion = { 0L },
         parallel = { 1 },
+        wholeRun = { null },
         taps = translationTaps,
         forgetSpent = {},
         startJob = {},

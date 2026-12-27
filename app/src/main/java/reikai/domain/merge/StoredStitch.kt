@@ -154,6 +154,12 @@ data class DownloadTargets(
         return rows.mapNotNull { idOf(id(it)) }.distinct().mapNotNull(byId::get)
     }
 
+    /** The copy a download of each of [rows] fetches, by row id, picked out of [copies]; none for a row it cannot. */
+    fun <T> byRow(rows: List<T>, copies: List<T>, id: (T) -> Long): Map<Long, T> {
+        val byId = copies.associateBy(id)
+        return rows.mapNotNull { row -> idOf(id(row))?.let(byId::get)?.let { id(row) to it } }.toMap()
+    }
+
     companion object {
         /** Every row fetches its own copy: a view with nothing to move to. */
         val OWN = DownloadTargets()

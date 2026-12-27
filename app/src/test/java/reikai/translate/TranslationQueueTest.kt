@@ -139,6 +139,15 @@ class TranslationQueueTest {
         /** The copy each row's chapter is read from, by id, where it is another of its merged series'. */
         var copies = emptyMap<Long, Long>()
 
+        /** The series each look up of merged copies read, and what one awaits. */
+        val lookedUp = mutableListOf<Long>()
+        var lookingUp: CompletableDeferred<Unit>? = null
+
+        private suspend fun lookUp(series: Collection<Long>) {
+            lookedUp += series
+            lookingUp?.await()
+        }
+
         /** Whether each chapter is recorded translated whole. */
         var finished = false
 
@@ -183,14 +192,17 @@ class TranslationQueueTest {
             override suspend fun rows(seriesIds: Collection<Long>) = error("Not the queue's")
             override suspend fun chapterNames(seriesIds: Collection<Long>) = error("Not the queue's")
             override val mergeManager = mockk<EntryMergeManager> {
-                coEvery { relatedIdsOf(any()) } answers
-                    { firstArg<List<Long>>().associateWith { listOf(it, it + 100) } }
+                coEvery { computeRelatedIds(any()) } answers {
+                    val id = firstArg<Long>()
+                    if (id == 1L || id == 101L) longArrayOf(1, 101) else longArrayOf(id)
+                }
             }
             override suspend fun setTranslationOn(seriesId: Long) = error("Not the queue's")
             override suspend fun chapters(seriesIds: Collection<Long>) = error("Not the queue's")
-            override suspend fun allChapters(seriesIds: Collection<Long>) =
+            override suspend fun allChapters(seriesIds: Collection<Long>) = lookUp(seriesIds).let {
                 listOf(10L, 20L).map { PickedChapter(it, seriesIds.first(), it, "", "") }
-            override suspend fun translatedAs(picked: List<PickedChapter>) =
+            }
+            override suspend fun translatedAs(picked: List<PickedChapter>, fetches: Boolean) =
                 picked.map { row -> copies[row.id]?.let { row.copy(id = it, seriesId = 101) } ?: row }
         }
 
@@ -259,6 +271,7 @@ class TranslationQueueTest {
             isOn = { specs.on },
             settingsVersion = { specs.version },
             parallel = { parallel },
+            wholeRun = wholes::get,
             counted.storage.taps,
             counted.storage::forgetSpent,
         ) {
@@ -267,6 +280,20 @@ class TranslationQueueTest {
     }
 
     private fun TestScope.queue() = queue(this)
+
+    // The last run of each chapter that ended whole and still stands
+    private val wholes = mutableMapOf<ChapterKey, WholeRun>()
+
+    // A run of [chapter] ends whole now, a merged copy's under its own series
+    private fun endWhole(chapter: ChapterKey) {
+        val series = if (chapter.chapterId >= 30) 101L else 1L
+        wholes[chapter] = WholeRun(EntryId.of(chapter.type, series), Tap.tick())
+    }
+
+    private suspend fun TranslationQueue.finish(chapter: ChapterKey) {
+        endWhole(chapter)
+        finished(chapter)
+    }
 
     /** Counts dispatches, and calls [onLimit] once a busy loop has clearly taken over. */
     private class Counting(val inner: CoroutineDispatcher) : CoroutineDispatcher() {
@@ -787,7 +814,7 @@ class TranslationQueueTest {
         val queue = queue()
         queue.tapOn(type, 10)
         if (undone) queue.clear()
-        queue.finished(ChapterKey(type, 10))
+        queue.finish(ChapterKey(type, 10))
         if (undone) queue.undoClear()
 
         queue.run()
@@ -1980,7 +2007,7 @@ class TranslationQueueTest {
         queue.restore()
         if ("Clear" in case) queue.clear()
 
-        queue.finished(ChapterKey(StoredType.NOVELS, if ("another" in case) 20 else 10))
+        queue.finish(ChapterKey(StoredType.NOVELS, if ("another" in case) 20 else 10))
         queue.undoClear()
         advanceUntilIdle()
 
@@ -2002,7 +2029,7 @@ class TranslationQueueTest {
         queue.restore()
         if ("Clear" in case) queue.clear()
 
-        queue.finished(ChapterKey(StoredType.NOVELS, 30))
+        queue.finish(ChapterKey(StoredType.NOVELS, 30))
         queue.undoClear()
 
         queue.failed.value.size shouldBe listed
@@ -2014,7 +2041,7 @@ class TranslationQueueTest {
         val queue = queue()
         queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
         specs.pages = {
-            queue.finished(ChapterKey(StoredType.MANGA, 30))
+            queue.finish(ChapterKey(StoredType.MANGA, 30))
             ChapterOutcome.Failed(TranslationResult.ErrorCode.BAD_ANSWER)
         }
 
@@ -2030,9 +2057,75 @@ class TranslationQueueTest {
         val queue = queue()
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
 
-        queue.finished(ChapterKey(StoredType.NOVELS, 30))
+        queue.finish(ChapterKey(StoredType.NOVELS, 30))
 
         queue.queued.value.map { it.asked } shouldBe listOf(null)
+    }
+
+    // Told late, as events wait behind a slow look up of merged copies
+    @ParameterizedTest(name = "finished as {0}")
+    @ValueSource(longs = [10, 30])
+    fun `a tap made since the run that finished its chapter still pays`(finished: Long) = runTest {
+        specs.copies = mapOf(10L to 30L)
+        specs.heldFor = setOf(10L)
+        val queue = queue()
+        endWhole(ChapterKey(StoredType.NOVELS, finished))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L), tap = true, agreed = agreedTo("Fake"))
+
+        queue.finished(ChapterKey(StoredType.NOVELS, finished))
+
+        queue.queued.value.map { it.agreed } shouldBe listOf(agreedTo("Fake"))
+    }
+
+    @ParameterizedTest(name = "finished as {0}")
+    @ValueSource(longs = [10, 30])
+    fun `a chapter that failed in a run begun since it was finished stays listed`(finished: Long) = runTest {
+        specs.copies = mapOf(10L to 30L)
+        engine.fail = true
+        val queue = queue()
+        endWhole(ChapterKey(StoredType.NOVELS, finished))
+        queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
+        queue.run()
+
+        queue.finished(ChapterKey(StoredType.NOVELS, finished))
+
+        queue.failed.value.map { it.chapterId } shouldBe listOf(10L)
+    }
+
+    // Deleted or given Translate again before its finish is told, or while its merged copies are looked up
+    @ParameterizedTest(name = "finished as {0}, over {1}")
+    @CsvSource("10, before it is told", "30, before it is told", "30, as copies are looked up")
+    fun `a chapter no longer translated whole settles nothing`(finished: Long, over: String) = runTest {
+        specs.copies = mapOf(10L to 30L)
+        saved.tasks = listOf(QueueEntry(1, 1, 10, 1, state = QueueState.Failed.of(NETWORK_ERROR)))
+        val chapter = ChapterKey(StoredType.NOVELS, finished)
+        val looking = CompletableDeferred<Unit>().also { specs.lookingUp = it }
+        val queue = queue()
+        queue.restore()
+        endWhole(chapter)
+        if ("told" in over) wholes -= chapter
+
+        val told = launch { queue.finished(chapter) }
+        runCurrent()
+        wholes -= chapter
+        looking.complete(Unit)
+        told.join()
+
+        queue.failed.value.size shouldBe 1
+    }
+
+    // One tap can queue a whole library, and every chapter finished asks this
+    @ParameterizedTest(name = "chapter of series {0}: looked up {1}")
+    @CsvSource("101, 1", "50, ''", "2, ''")
+    fun `only rows of the finished chapter's own merged series are looked up`(series: Long, read: String) = runTest {
+        saved.tasks = (1L..5L).map { QueueEntry(it, it, 9 + it, 1, state = QueueState.Failed.of(NETWORK_ERROR)) }
+        val queue = queue()
+        val chapter = ChapterKey(StoredType.NOVELS, 30)
+        wholes[chapter] = WholeRun(EntryId.Novel(series), Tap.tick())
+
+        queue.finished(chapter)
+
+        specs.lookedUp.joinToString() shouldBe read
     }
 
     // Tapped or waiting, an entry is its own run's to settle
@@ -2044,7 +2137,7 @@ class TranslationQueueTest {
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L))
         if (held) queue.run()
 
-        queue.finished(ChapterKey(StoredType.NOVELS, 10))
+        queue.finish(ChapterKey(StoredType.NOVELS, 10))
 
         queue.queued.value.map { it.chapterId } shouldBe listOf(10L)
     }
@@ -2058,7 +2151,7 @@ class TranslationQueueTest {
         val queue = queue()
         queue.enqueue(EntryId.Manga(1), listOf(10L to 1L))
         specs.pages = {
-            if (finishes != "never") queue.finished(ChapterKey(StoredType.MANGA, 10))
+            if (finishes != "never") queue.finish(ChapterKey(StoredType.MANGA, 10))
             ChapterOutcome.Failed(TranslationResult.ErrorCode.BAD_ANSWER)
         }
 
@@ -2076,7 +2169,7 @@ class TranslationQueueTest {
         queue.enqueue(EntryId.Novel(1), listOf(10L to 1L, 20L to 2L))
         queue.run()
 
-        queue.finished(ChapterKey(StoredType.NOVELS, 10))
+        queue.finish(ChapterKey(StoredType.NOVELS, 10))
 
         queue.lastRunEnd() shouldBe RunEnd.Failed(1, canRetry = true)
     }
@@ -2152,7 +2245,7 @@ class TranslationQueueTest {
 
         when (emptied) {
             "each removed" -> both.forEach { queue.dequeue(listOf(it)) }
-            "each finished" -> both.forEach { queue.finished(it) }
+            "each finished" -> both.forEach { queue.finish(it) }
             "one removed" -> queue.dequeue(both.take(1))
             else -> queue.clear()
         }

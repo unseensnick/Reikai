@@ -1574,6 +1574,7 @@ class UnfinishedPageTest {
             isOn = { true },
             settingsVersion = { 0L },
             parallel = { 1 },
+            wholeRun = { null },
             storage.taps,
             storage::forgetSpent,
         ) {}

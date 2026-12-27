@@ -2,6 +2,7 @@ package reikai.translate
 
 import androidx.compose.material3.SnackbarHostState
 import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
+import eu.kanade.tachiyomi.source.Source
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
@@ -48,6 +49,7 @@ import reikai.domain.translate.TranslationPreferences
 import reikai.domain.translate.TranslationPrompt
 import reikai.domain.translate.TranslationSwitch
 import reikai.novel.content.NovelChapterContent
+import reikai.novel.source.NovelSource
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.presentation.translate.ChapterTranslationVerbs
 import reikai.translate.TranslationPlanning.Companion.BILLED_TOGETHER
@@ -64,6 +66,8 @@ import reikai.util.mockIoDispatcher
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.domain.source.model.StubSource
+import tachiyomi.domain.source.service.SourceManager
 import kotlin.time.Instant
 
 /** What the details page's and the library's translation actions do with the chapters a user picked, either type. */
@@ -139,13 +143,23 @@ class TranslationActionsTest {
 
     // Series 1 shown as its original, series 2 translated, of both types
     private val novelOff = Novel.create().copy(id = 1, viewerFlags = NovelTranslation.flagOf(false), url = "/n1")
-    private val novelOn = Novel.create().copy(id = 2, viewerFlags = NovelTranslation.flagOf(true), url = "/n2")
-    private val novelSibling = Novel.create().copy(id = 3, url = "/n3")
+    private val novelOn = Novel.create().copy(
+        id = 2,
+        source = "2",
+        viewerFlags = NovelTranslation.flagOf(true),
+        url = "/n2",
+    )
+    private val novelSibling = Novel.create().copy(id = 3, source = "3", url = "/n3")
     private val mangaOff = Manga.create().copy(id = 1, viewerFlags = TranslationSwitch.flagOf(false), url = "/m1")
-    private val mangaOn = Manga.create().copy(id = 2, viewerFlags = TranslationSwitch.flagOf(true), url = "/m2")
+    private val mangaOn = Manga.create().copy(
+        id = 2,
+        source = 2,
+        viewerFlags = TranslationSwitch.flagOf(true),
+        url = "/m2",
+    )
 
     // Series 2 merged with series 3, whose copy of chapter 40 (41) is the one on the device
-    private val sibling = Manga.create().copy(id = 3, url = "/m3")
+    private val sibling = Manga.create().copy(id = 3, source = 3, url = "/m3")
     private val mergedRow = Chapter.create().copy(id = 40, mangaId = 2, url = "/c40", name = "Chapter 40")
     private val copyOnDevice =
         Chapter.create().copy(id = 41, mangaId = 3, url = "/c41", name = "Chapter 41", sourceOrder = 41)
@@ -232,6 +246,16 @@ class TranslationActionsTest {
         unmockkStatic(Dispatchers::class)
     }
 
+    // Only chapter 10, and the merged row 40's copy 41, are on the device, and every series' source is there
+    private var onDevice = setOf(10L, 41L)
+    private var installed = setOf("1", "2", "3")
+    private val mangaSources = mockk<SourceManager> {
+        coEvery { getOrStub(any()) } answers {
+            val id = firstArg<Long>()
+            if ("$id" in installed) mockk<Source>() else StubSource(id, "", "")
+        }
+    }
+
     private val novels = NovelQueueSubject(
         // Chapter 10 of series 3, which follows its type's default
         chapters = mockk {
@@ -245,13 +269,16 @@ class TranslationActionsTest {
         novels = novelRepository,
         setFlags = SetNovelViewerFlags(novelRepository),
         downloads = mockk {
-            // Only chapter 10, and the merged row 40's copy 41, are on the device
             every { downloadedChapterIds(any<Novel>(), any()) } answers
-                { secondArg<List<NovelChapter>>().map { it.id }.filter { it == 10L || it == 41L }.toSet() }
+                { secondArg<List<NovelChapter>>().map { it.id }.filter { it in onDevice }.toSet() }
         },
         groupChapters = groupChapters,
         preferences = preferences,
-        mergeManager = mockk(),
+        sources = mockk {
+            coEvery { this@mockk.get(any()) } answers
+                { mockk<NovelSource>().takeIf { firstArg<String>() in installed } }
+        },
+        mergeManager = mockk { coEvery { computeRelatedIds(any()) } returns longArrayOf(2, 3) },
     )
 
     private var mangaPlan: MangaPageTranslator.Plan = MangaPageTranslator.Plan.Skip(TranslationStatus.Off)
@@ -274,7 +301,7 @@ class TranslationActionsTest {
         },
         downloadManager = mockk {
             every { getDownloadedChapterIds(any(), any()) } answers
-                { firstArg<List<Chapter>>().map { it.id }.filterTo(HashSet()) { it == copyOnDevice.id } }
+                { firstArg<List<Chapter>>().map { it.id }.filterTo(HashSet()) { it in onDevice } }
         },
         deviceRuns = spyk(DeviceChapterRuns(mockk(), pageTranslator, runs)) {
             coEvery { run(any(), any(), any(), any()) } returns DeviceChapterRuns.Ran(emptyList(), 0)
@@ -282,7 +309,7 @@ class TranslationActionsTest {
         translator = pageTranslator,
         preferences = preferences,
         setFlags = SetMangaViewerFlags(mangaRepository),
-        mergedChapters = mockk {
+        mergedChapters = spyk(MergedChapterProvider(mockk(), mockk(), mangaSources, mockk(), mockk())) {
             coEvery { load(any()) } answers {
                 MergedChapterProvider.Group(
                     mangaById = listOf(mangaOn, sibling).associateBy { it.id },
@@ -293,7 +320,7 @@ class TranslationActionsTest {
                 )
             }
         },
-        mergeManager = mockk(),
+        mergeManager = mockk { coEvery { computeRelatedIds(any()) } returns longArrayOf(2, 3) },
     )
 
     // Its job never starts, so what a verb queued stays to be read
@@ -311,6 +338,7 @@ class TranslationActionsTest {
         parallel = { 1 },
         taps = storage.taps,
         forgetSpent = storage::forgetSpent,
+        wholeRun = service::wholeRun,
         startJob = {},
     )
 
@@ -739,6 +767,29 @@ class TranslationActionsTest {
         val _ = subject.plan(QueueEntry(1, 2, 40, 40, type))
 
         planned shouldBe listOf(41L)
+    }
+
+    // With no copy on the device a reader opens the one a download fetches, so a run of it is told under that id
+    @ParameterizedTest(name = "{0}, copy on the device {1}, the row's own source installed {2}: read from it {3}")
+    @CsvSource(
+        "NOVELS, true, true, true",
+        "NOVELS, false, false, true",
+        "NOVELS, false, true, false",
+        "MANGA, true, true, true",
+        "MANGA, false, false, true",
+        "MANGA, false, true, false",
+    )
+    fun `a row is read from the merged copy its reader opens`(
+        type: StoredType,
+        copyOnDevice: Boolean,
+        ownInstalled: Boolean,
+        read: Boolean,
+    ) = scope.runTest {
+        if (!copyOnDevice) onDevice = emptySet()
+        if (!ownInstalled) installed = setOf("3")
+        val subject = if (type == StoredType.NOVELS) novels else manga
+
+        subject.readFromCopy(41, seriesId = 3, rows = mapOf(40L to 2L)) shouldBe setOf(40L).filter { read }.toSet()
     }
 
     /** A verb that reaches what is kept, and the addresses it reached. */

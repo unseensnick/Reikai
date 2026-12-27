@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
+import reikai.domain.entry.EntryId
 import reikai.translate.ChapterTranslationResult.Reason
 import reikai.translate.engine.ContextUnit
 import reikai.translate.engine.TranslationEngine
@@ -215,6 +216,9 @@ private val PartResult.rank get() = when {
 private val SHORTFALLS =
     listOf(Reason.SETTINGS_CHANGED, Reason.STOPPED, Reason.NOT_ASKED, Reason.INCOMPLETE, Reason.ENGINE_FAILED)
 
+/** A run that ended a chapter of [series] whole, [at] which moment by [Tap.tick]. */
+data class WholeRun(val series: EntryId, val at: Long)
+
 /**
  * [parts] by part id, in the order the run came to them; [name] is the chapter's name translated, for a chapter recorded
  * finished only.
@@ -310,16 +314,25 @@ class TranslationRun(
     /** Each chapter newly recorded translated whole, whichever caller ran it, for a reader showing it short of that. */
     val finished: Flow<ChapterKey> = finishes.changedKeys()
 
-    // Each chapter a run of ended whole and stood since the process began, to how many times one did
-    private val wholes = MutableStateFlow(emptyMap<Pair<ChapterKey, String>, Int>())
+    // Each chapter a run of ended whole and stood since the process began, by its last such run
+    private val wholes = MutableStateFlow(emptyMap<Pair<ChapterKey, String>, StoodWhole>())
 
     /**
      * Each chapter a run ended whole, with the language it was translated into, new to the record or not, unless its
      * translation was deleted or renewed meanwhile: for the queue, whose failed entry for it is then done with. A
      * rewrite records nothing, so [finished] misses it. All since the process began, as an export can end one before
-     * anything made the queue.
+     * anything made the queue. It says when to look, and [wholeRun] whether that still stands.
      */
     val whole: Flow<Pair<ChapterKey, String>> = wholes.changedKeys(since = emptyMap())
+
+    private class StoodWhole(val chapter: TranslatedChapter, val stamp: Long, val session: Any, val run: WholeRun)
+
+    /**
+     * The last run since the process began that ended [chapter] whole into [to], null where none did or its translation
+     * was deleted or given Translate again since. Read from memory, so a caller may ask it under a lock.
+     */
+    fun wholeRun(chapter: ChapterKey, to: String): WholeRun? = wholes.value[chapter to to]
+        ?.takeIf { it.session === storage.session() && !storage.isEnded(it.chapter, it.stamp) }?.run
 
     // [session] is the storage's as it began, and [by] the run that began it: once Clear translations ended the one or a
     // verb the other, a run starts a part of its own. A part outlives its run's callers, so [stop] may not find [by].
@@ -529,8 +542,8 @@ class TranslationRun(
     private fun endedWhole(text: ChapterJobSpec, session: TranslationStorage.Session) {
         if (session !== storage.session() || storage.isEnded(text.chapter, text.stamp)) return
         storage.taps.over(listOf(text.chapter.key))
-        val ended = text.chapter.key to text.to
-        wholes.update { it + (ended to (it[ended] ?: 0) + 1) }
+        val run = WholeRun(text.chapter.series, Tap.tick())
+        wholes.update { it + (text.chapter.key to text.to to StoodWhole(text.chapter, text.stamp, session, run)) }
     }
 
     private fun Map<ChapterKey, List<Tally>>.withOwn(key: ChapterKey, owner: Any, change: (Tally) -> Tally?) =

@@ -488,6 +488,7 @@ class MangaReaderPagesTest {
             isOn = { true },
             settingsVersion = { 0L },
             parallel = { 1 },
+            wholeRun = { null },
             taps = storage.taps,
             forgetSpent = storage::forgetSpent,
             startJob = {},
