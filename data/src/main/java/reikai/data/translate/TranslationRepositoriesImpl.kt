@@ -51,6 +51,10 @@ class TranslationCacheRepositoryImpl(private val database: Database) : Translati
         readInChunks(keys) { queries.paidSince(it, since).awaitAsList() }
             .associate { it.key to it.translation }
 
+    override suspend fun newestPaid(): Long = queries.newestPaid().awaitAsOne()
+
+    override suspend fun newestRenewal(): Long = queries.newestRenewal().awaitAsOne()
+
     override suspend fun renew(chapters: Collection<RenewedChapter>, at: Long) = database.transaction {
         chapters.forEach { queries.renew(it.type.toDbValue(), it.entryId, it.url, it.language, at).await() }
     }

@@ -196,7 +196,9 @@ class ChapterTranslationServiceTest {
     }
     private val folder = Folder()
     private val epochs = FakeEpochFiles()
-    private val storage = TranslationStorage(cache, folder, NoPendingCarries)
+
+    // Everything in one millisecond, where an answer and a Translate again are hardest to tell apart
+    private val storage = TranslationStorage(cache, folder, NoPendingCarries, clock = AnswerClock { 1 })
     private val preferences = TranslationPreferences(EmittingPreferenceStore()).apply {
         enabled().set(true)
         translateNovels().set(true)

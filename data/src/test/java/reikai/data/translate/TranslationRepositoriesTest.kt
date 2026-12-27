@@ -79,6 +79,19 @@ class TranslationRepositoriesTest {
             cache.renewedAmong(kept, listOf("p:0")) shouldBe emptySet()
         }
 
+    // What the next of either is stored later than, whichever chapter it is of
+    @Test
+    fun `the newest paid answer and the newest Translate again are told, and none is no time at all`() = runTest {
+        val cache = TranslationCacheRepositoryImpl(database)
+        val none = cache.newestPaid() to cache.newestRenewal()
+        cache.putPaid(mapOf("a" to "A"), null, 7)
+        cache.putPaid(mapOf("b" to "B"), null, 3)
+        cache.renew(listOf(RenewedChapter(StoredType.MANGA, 1, "/c", "en")), 6)
+        cache.renew(listOf(RenewedChapter(StoredType.NOVELS, 1, "/c", "en")), 4)
+
+        (none to (cache.newestPaid() to cache.newestRenewal())) shouldBe ((0L to 0L) to (7L to 6L))
+    }
+
     @ParameterizedTest
     @EnumSource(StoredType::class)
     fun `a series' chapters given Translate again are named for one language and one series`(type: StoredType) =

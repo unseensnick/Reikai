@@ -908,7 +908,7 @@ class ChapterTranslator(
                 }
             }
             if (late == null) return
-            val at = if (over != null || chapter.chapterId in names.since) System.currentTimeMillis() else 0
+            val at = if (over != null || chapter.chapterId in names.since) session.moment() else 0
             val kept = NameAnswer(asked, late.second, late.first, at, apart = spec.isName)
             session.writeNames(mapOf(chapter to kept), spec.to, spec.stamp)
         }
@@ -1192,7 +1192,7 @@ class ChapterTranslator(
             val (ask, answer) = landed.entries.firstOrNull { (ask, answer) ->
                 ask.text == spec.chapter.nameLine && answer != FALLBACK
             } ?: return
-            val at = System.currentTimeMillis()
+            val at = session.moment()
             val name = NameAnswer(asked, answer, ask.key, at, apart = spec.isName, spec.engine.name)
             session.writeNames(mapOf(spec.chapter to name), spec.to, spec.stamp)
         }

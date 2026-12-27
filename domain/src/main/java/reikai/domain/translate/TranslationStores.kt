@@ -19,6 +19,12 @@ interface TranslationCacheRepository {
     /** Of [keys], the rows an engine was paid for at [since] or later; none in a cache that keeps no such time. */
     suspend fun paidSince(keys: Collection<String>, since: Long): Map<String, String> = emptyMap()
 
+    /** When any row was last paid for, 0 where none was. */
+    suspend fun newestPaid(): Long = 0
+
+    /** When any chapter was last given Translate again, 0 where none is marked. */
+    suspend fun newestRenewal(): Long = 0
+
     /** Removes [keys] and every row last stored for one of [chapters]. */
     suspend fun forget(keys: Collection<String>, chapters: Collection<CachedChapter>)
 

@@ -555,6 +555,38 @@ class TranslationStorageTest {
         storage.session().get(listOf("shared"), sibling, "en") shouldBe mapOf("shared" to "New")
     }
 
+    // By what came first alone: in one millisecond, and with the clock set back before or after, the app restarted between
+    @ParameterizedTest(name = "{0}, paid at {1}, again at {2}, paid at {3}")
+    @CsvSource(
+        "MANGA, 5, 5, 5",
+        "MANGA, 9, 5, 5",
+        "MANGA, 5, 9, 3",
+        "MANGA, 9, 5, 3",
+        "NOVELS, 5, 5, 5",
+        "NOVELS, 9, 5, 5",
+        "NOVELS, 5, 9, 3",
+        "NOVELS, 9, 5, 3",
+    )
+    fun `Translate again tells what any chapter paid for before it from what one paid for since`(
+        type: StoredType,
+        before: Long,
+        again: Long,
+        since: Long,
+    ) = runTest {
+        val cache = MemoryTranslationCache()
+        fun started(at: Long) = TranslationStorage(cache, files, NoPendingCarries, clock = AnswerClock { at })
+        val own = chapter.copy(series = if (type == StoredType.MANGA) EntryId.Manga(1) else EntryId.Novel(1))
+        val sibling = own.copy(chapterId = 11, chapterUrl = "/d")
+        started(before).run { session().put(mapOf("line" to "Old"), sibling, planStamp()) } shouldBe true
+        started(again).renew(listOf(own), "en") {}
+        val old = started(since).session().get(listOf("line"), own, "en")
+        started(since).run { session().put(mapOf("line" to "New"), sibling, planStamp()) } shouldBe true
+
+        val new = started(since).session().get(listOf("line"), own, "en")
+
+        (old to new) shouldBe (emptyMap<String, String>() to mapOf("line" to "New"))
+    }
+
     // A local move discards nothing: an answer a run planned before it was paid for is kept for its text, where the run
     // at the new address finds it free, though nothing more is kept at the old address; a delete still ends it
     @ParameterizedTest(name = "{0}: kept {1}")

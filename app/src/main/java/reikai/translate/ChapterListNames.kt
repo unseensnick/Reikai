@@ -440,7 +440,7 @@ class ChapterListNames(
 
         // The names files too where the database takes nothing, which is what tells the tap the phone is full
         private suspend fun store(answers: Map<Ask, String>): Boolean {
-            val at = System.currentTimeMillis()
+            val at = session.moment()
             val names = answers.flatMap { (ask, answer) -> byKey.getValue(ask.key).map { it to answer } }
                 .associate { (spec, answer) ->
                     val key = ChapterTranslator.unitKey(spec, spec.chapter.nameLine)
