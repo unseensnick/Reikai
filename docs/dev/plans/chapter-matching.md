@@ -8,7 +8,7 @@ Keep reading progress, history and downloads safe when sources change. Show conf
 
 A number can repeat across volumes, lose a suffix or represent list position. The old refresh could give a different release a bookmark and then delete the original's history. Rebuild the matching core around the existing reader, source ranking and storage. Series membership and merge suggestions stay out of scope.
 
-**Resume at step 4a on `rework/chapter-matching`**, based on `sync/mihon-2026-12` at `3f899a1ef9`. Steps 1 and 2 and the disposable trials in step 3 are complete. Production recovery and schema changes remain pending. Ask before adding any new migration. Keep work local and coordinate schema numbers with the feature and sync branches.
+**Resume at step 4a, history deletion first, on `rework/chapter-matching`**, based on `sync/mihon-2026-12` at `3f899a1ef9`. Steps 1 and 2 and the disposable trials in step 3 are complete. Production recovery and schema changes remain pending. Ask before adding any new migration. Keep work local and coordinate schema numbers with the feature and sync branches.
 
 ## Approach
 
@@ -98,9 +98,10 @@ Serialize foreground and background opens, migration, recovery and expiry. Recor
 
 ## Open questions
 
-1. **Before adding migrations**, get explicit approval of the proposed layout below. Keep the existing refresh guard until recovery and active-only queries are ready.
-2. **Before snapshot rollout**, validate the app's real foreground and worker startup paths, durable selection after power loss, actual low storage and retention across upgrades. Defer the upgrade if the current build would repeat a known conversion failure.
-3. **Before scheduling changes**, measure repeated complete walks on shrinking novels. Compare normal retries with a delay for that title alone. Keep manual retry available.
+1. **Before recovery**, decide whether an explicit history purge or permanent record deletion should invalidate private recovery copies that could undo it. Recommend invalidation and a warning in the existing confirmation. Keeping an older snapshot risks reviving deleted activity. Leave user-managed backups alone. Treat removal from favorites, unread and bookmark changes as edits.
+2. **Before adding migrations**, get explicit approval of the proposed layout below. Keep the existing refresh guard until recovery and active-only queries are ready.
+3. **Before snapshot rollout**, validate the app's real foreground and worker startup paths, durable selection after power loss, actual low storage and retention across upgrades. Defer the upgrade if the current build would repeat a known conversion failure.
+4. **Before scheduling changes**, measure repeated complete walks on shrinking novels. Compare normal retries with a delay for that title alone. Keep manual retry available.
 
 ## Decisions & tradeoffs
 
@@ -114,6 +115,12 @@ Keep separate per-format release references and field decisions keyed to the sur
 
 For [libraryView.sq](../../../data/src/main/sqldelight/tachiyomi/view/libraryView.sq) (`library`), compute last read in the active count query with a left join on chapter and owner. Skip credit filtering for owners without exclusions. Check for mismatched owners independently of foreign keys. A second chapter scan slowed the A22. The combined query helped dense history but still cost 0.39 ms on two titles with mixed exclusions and no active history. Repeat on realistic libraries before release.
 
+### Pre-implementation checks
+
+- [HistoryRepositoryImpl.kt](../../../data/src/main/java/tachiyomi/data/history/HistoryRepositoryImpl.kt) (`deleteAllHistory`) and [NovelHistoryRepositoryImpl.kt](../../../data/src/main/java/reikai/data/novel/NovelHistoryRepositoryImpl.kt) (`deleteAllNovelHistory`) clear live history. [ChapterTombstoneRepositoryImpl.kt](../../../data/src/main/java/reikai/data/chapter/ChapterTombstoneRepositoryImpl.kt) (`apply`) can restore saved activity on local file return. Clear the corresponding saved history, sessions and listened time in the same operation. Preserve progress, read marks, bookmarks and words. [RecentsEngine.kt](../../../app/src/main/java/reikai/presentation/recents/RecentsEngine.kt) (`clearActiveHistory`) accepts partial success. Report incomplete work accurately.
+- Give arrival, reader skip and unread-only downloads the same label-conflict rule. Pin different translators with equal numeric keys for `1.5a` vs `1.5b` and `19a` vs `19.1`. A manual number correction must survive legitimate renumbering without concealing a conflicting release ID. Test duplicate backup order. Derive logical completion from release state and explicit coverage.
+- Filter both sides of the stale comparisons to active releases. Queue availability transitions independently in both directions, including writes while the previous job is claimed. Test the ranking stamps and real queue worker. Use a single count and history pass for both formats. High retention slowed manga in host trials. Extra covering indexes cost writes and space. Defer those pending device evidence.
+
 ## Steps
 
 1. **Done, pin behavior and performance** (`4da71aa296`, `a53646ed37`). Tested suffixes, volume resets, marks, missing pages and legacy floats. Compared minified builds with three 2,000-chapter sources. Matching on a unique number failed across volumes.
@@ -122,9 +129,11 @@ For [libraryView.sq](../../../data/src/main/sqldelight/tachiyomi/view/libraryVie
    - **3a.** Reused addresses twice in both formats. Original lookups returned three manga rows or the oldest novel release. Inactive rows with active lookups preserved history. Copying archived history IDs collided after a later read. Exercised stale writes, explicit resets and repeated model restores.
    - **3b.** Tested bundled SQLite on an A22 and emulator using synthetic databases. A22 snapshot and verification took a median 510 ms for 100,002 chapters. Replaying existing migrations 112 and 113 including snapshot and checkpoint took 1.366 s and 38.84 MiB extra sampled space for 100,000 rows, 6.849 s and 194.29 MiB for one 500,000-row run. These are historical upgrade costs. Measure the actual rebuild separately.
    - **3c.** Skeptics exposed ambiguous null decisions, stale queues and aggregate checks that missed swapped progress. Retested per-row comparisons, reused IDs, an old WAL, interrupted activation and reopening after expiry. Process kills and injected storage faults leave genuine power loss and full-disk behavior unverified.
-4. **Next, protect the upgrade.**
-   - **4a.** Implement and test recovery on the real startup path before the first qualifying upgrade. Serialize opens, detect intervening commits and validate per-release state within the transaction. Reconcile queues, files and the app version marker before allowing replay. Recover into a separate generation, test a fresh open before expiry and retain the prior database until verified.
-   - **4b.** After explicit approval, add new numbered migrations, indexes separately. Verify SQLDelight migrations, seeded copies of `43.db`, recent populated upgrades, fresh installs, rollback, row identities, history, triggers and foreign keys. Leave existing migrations and the snapshot untouched.
+   - **3d.** Independent review and disposable validation at `a4529afbb3`. Both formats revived cleared history in SQL. Optional duplicate filters suppressed unread suffixes in shared Kotlin probes. The candidate SQLDelight API compiled and ran. Verified the existing chain separately. Direct upstream rebuild lost seven triggers and broke six views with foreign keys off. No production upgrade tested. Active-only mappings left 30,000 stale rows per format until the stale views and triggers changed together.
+4. **Next, protect deletion and the upgrade.**
+   - **4a.** Fix history deletion first. Reproduce removal, clear and return in both formats. Test one provider failing, selected scope, concurrent revival, later backup and incognito. Add shared duplicate counterexamples before changing matching.
+   - **4b.** Implement and test recovery on the real startup path before the first qualifying upgrade. Serialize opens, detect intervening commits and validate per-release state within the transaction. Reconcile queues, files and the app version marker before allowing replay. Recover into a separate generation, test a fresh open before expiry and retain the prior database until verified.
+   - **4c.** After explicit approval, add new numbered migrations, indexes separately. Verify SQLDelight migrations, seeded copies of `43.db`, recent populated upgrades, fresh installs, rollback, row identities, history, triggers and foreign keys. Leave existing migrations and the snapshot untouched.
 5. **Round-trip facts.** Check old Reikai, Yōkai and Mihon backups, repeated restore, portable references, missing fields, aliases and conflicts. Restore a reused address with old and new readers. Test real 1.4, ordinary 1.6 and capability-detecting 1.6 packages in minified builds before exposing fields.
 6. **Recover and relink.** Deliver review, cleanup and undo before activating retention and automatic moves. Test cancellations, missing storage, returning chapters, partial lists, collisions, interrupted file work and offline opening. Ship storage and its recovery controls together.
 7. **Unify matching.** Exercise the example table in both formats, mixed releases, reader switching, merged order and filter changes. Verify promotion, cache invalidation and bounded work. Check hidden keys, migration, download ownership, delayed tracking and remote refresh. Exercise mixed translations, direct jumps, new parts and same-release resume in both readers.
