@@ -7,6 +7,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
 import reikai.domain.backup.MAX_CHAPTER_HISTORY_DURATION_MS
@@ -99,10 +100,16 @@ class HistoryRepositoryImpl(
 
     override suspend fun deleteAllHistory(): Boolean {
         return try {
-            database.historyQueries.removeAllHistory()
-            database.reading_sessionQueries.removeAllManga() // RK: the reading log goes with the time it adds up to
+            // RK -->
+            database.transaction {
+                database.historyQueries.removeAllHistory()
+                database.reading_sessionQueries.removeAllManga()
+                database.chapter_tombstoneQueries.clearMangaHistory().await()
+            }
+            // RK <--
             true
         } catch (e: Exception) {
+            if (e is CancellationException) throw e // RK
             logcat(LogPriority.ERROR, throwable = e)
             false
         }

@@ -116,6 +116,23 @@ FROM novel_reading_session S
 INNER JOIN novel_chapters C ON C._id = S.chapter_id
 WHERE C._id IN :ids;
 
+-- Clear alongside live history so a returning file cannot bring deleted activity back.
+clearMangaHistory {
+UPDATE manga_chapter_tombstone
+SET history_read_at = NULL, history_read_duration = NULL
+WHERE history_read_at IS NOT NULL OR history_read_duration IS NOT NULL;
+DELETE FROM manga_chapter_tombstone_session WHERE EXISTS (SELECT 1 FROM manga WHERE id = manga_id);
+}
+
+-- A non-null listened_ms alone creates a word count row on return, so preserve its absence.
+clearNovelHistory {
+UPDATE novel_chapter_tombstone
+SET history_last_read = NULL, history_time_read = NULL,
+    listened_ms = CASE WHEN listened_ms IS NOT NULL THEN 0 END
+WHERE history_last_read IS NOT NULL OR history_time_read IS NOT NULL OR listened_ms != 0;
+DELETE FROM novel_chapter_tombstone_session WHERE EXISTS (SELECT 1 FROM novels WHERE _id = novel_id);
+}
+
 -- A tombstone from a backup, or from a move, folded onto whatever the key holds.
 foldManga:
 INSERT INTO manga_chapter_tombstone(

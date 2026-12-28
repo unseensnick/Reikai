@@ -1,15 +1,22 @@
 package reikai.data.readinglog
 
+import app.cash.sqldelight.Query
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.data.chapter.ChapterTombstoneRepositoryImpl
 import reikai.data.novel.NovelHistoryRepositoryImpl
+import reikai.domain.chapter.Revival
 import reikai.domain.library.ContentType
+import reikai.domain.library.StoredType
+import reikai.domain.library.contentType
 import reikai.domain.readinglog.EntryReadDuration
 import reikai.domain.readinglog.UrlReadingSession
 import tachiyomi.data.Database
@@ -81,6 +88,180 @@ class ReadingLogRepositoryTest {
         }
 
         (sessionCount(type) to sessionCount(other)) shouldBe (0L to 1L)
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `clearing history keeps a missing chapter's progress but no activity for backup or return`(type: StoredType) =
+        runTest {
+            val other = StoredType.entries.single { it != type }
+            exec("PRAGMA foreign_keys = ON")
+            removeLocalChapter(type)
+            removeLocalChapter(other)
+            val untouched = savedChapter(other)
+
+            clearHistory(type) shouldBe true
+
+            val saved = savedChapter(type)
+            saved.historyReadAt shouldBe null
+            saved.historyDuration shouldBe null
+            saved.sessions.isEmpty() shouldBe true
+            saved.listenedMs shouldBe when (type) {
+                StoredType.MANGA -> null
+                StoredType.NOVELS -> 0L
+            }
+            savedChapter(other) shouldBe untouched
+            returnChapter(type)
+            checkProgress(type)
+            historyCount(type) shouldBe 0L
+            sessionCount(type.contentType) shouldBe 0L
+            historyCount(other) shouldBe 1L
+            sessionCount(other.contentType) shouldBe 1L
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `clearing history after a chapter returns clears its activity too`(type: StoredType) = runTest {
+        exec("PRAGMA foreign_keys = ON")
+        removeLocalChapter(type)
+        returnChapter(type)
+        historyCount(type) shouldBe 2L
+        sessionCount(type.contentType) shouldBe 2L
+
+        clearHistory(type) shouldBe true
+
+        checkProgress(type)
+        historyCount(type) shouldBe 0L
+        sessionCount(type.contentType) shouldBe 0L
+    }
+
+    // Let refresh restore a chapter at the first observable commit. Split writes would let the
+    // saved history return after deleting the live rows but before clearing the missing ones.
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a chapter returning as soon as history changes cannot revive cleared activity`(type: StoredType) = runTest {
+        exec("PRAGMA foreign_keys = ON")
+        removeLocalChapter(type)
+        val table = historyTable(type)
+        lateinit var onCommit: Query.Listener
+        onCommit = Query.Listener {
+            driver.removeListener(table, listener = onCommit)
+            launch(start = CoroutineStart.UNDISPATCHED) { returnChapter(type) }
+        }
+        driver.addListener(table, listener = onCommit)
+
+        clearHistory(type) shouldBe true
+
+        checkProgress(type)
+        historyCount(type) shouldBe 0L
+        sessionCount(type.contentType) shouldBe 0L
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a failed clear rolls back live and saved history together`(type: StoredType) = runTest {
+        exec("PRAGMA foreign_keys = ON")
+        removeLocalChapter(type)
+        val saved = savedChapter(type)
+        val sessions = when (type) {
+            StoredType.MANGA -> "manga_chapter_tombstone_session"
+            StoredType.NOVELS -> "novel_chapter_tombstone_session"
+        }
+        exec("CREATE TRIGGER fail_clear BEFORE DELETE ON $sessions BEGIN SELECT RAISE(ABORT, 'test'); END")
+
+        clearHistory(type) shouldBe false
+
+        savedChapter(type) shouldBe saved
+        historyCount(type) shouldBe 1L
+        sessionCount(type.contentType) shouldBe 1L
+        count("novel_chapter_words WHERE listened_ms = 5000") shouldBe when (type) {
+            StoredType.MANGA -> 0L
+            StoredType.NOVELS -> 1L
+        }
+    }
+
+    @Test
+    fun `clearing saved listening without history leaves uncounted novel chapters uncounted`() = runTest {
+        val type = StoredType.NOVELS
+        exec("PRAGMA foreign_keys = ON")
+        entry(type.contentType, id = 1L, title = "Local")
+        chapter(type.contentType, id = 1L, entryId = 1L, url = "/uncounted")
+        chapter(type.contentType, id = 2L, entryId = 1L, url = "/listened")
+        history(type.contentType, entryId = 1L, chapterId = 1L, duration = 100L, readAt = null)
+        exec("INSERT INTO novel_chapter_words(chapter_id, words, listened_ms) VALUES (2, 50, 5000)")
+        val removed = ChapterTombstoneRepositoryImpl(database)
+        removed.capturing(type, 1L, listOf(1L, 2L), emptyList()) {
+            exec("DELETE FROM novel_chapters WHERE novel_id = 1")
+        }
+
+        clearHistory(type) shouldBe true
+
+        val saved = removed.getByOwners(type, listOf(1L)).getValue(1L).associateBy { it.url }
+        saved.getValue("/uncounted").historyDuration shouldBe null
+        saved.getValue("/uncounted").listenedMs shouldBe null
+        saved.getValue("/listened").listenedMs shouldBe 0L
+        saved.getValue("/listened").length shouldBe 50L
+    }
+
+    private suspend fun clearHistory(type: StoredType) = when (type) {
+        StoredType.MANGA -> HistoryRepositoryImpl(database).deleteAllHistory()
+        StoredType.NOVELS -> NovelHistoryRepositoryImpl(database).deleteAllNovelHistory()
+    }
+
+    private suspend fun removeLocalChapter(type: StoredType) {
+        val content = type.contentType
+        entry(content, id = 1L, title = "Local")
+        chapter(content, id = 1L, entryId = 1L, url = "/missing")
+        chapter(content, id = 2L, entryId = 1L, url = "/live")
+        history(content, entryId = 1L, chapterId = 1L, duration = 60_000L)
+        history(content, entryId = 1L, chapterId = 2L, duration = 60_000L)
+        log.record(content, 1L, Instant.fromEpochMilliseconds(1_000L), 60_000L)
+        log.record(content, 2L, Instant.fromEpochMilliseconds(2_000L), 60_000L)
+        when (type) {
+            StoredType.MANGA ->
+                exec("UPDATE chapter SET user_read = 1, user_bookmark = 1, user_last_page_read = 6, page_count = 20")
+            StoredType.NOVELS -> {
+                exec("UPDATE novel_chapters SET read = 1, bookmark = 1, last_text_progress = 800")
+                exec(
+                    "INSERT INTO novel_chapter_words(chapter_id, words, listened_ms) VALUES (1, 50, 5000), (2, 50, 5000)",
+                )
+            }
+        }
+        ChapterTombstoneRepositoryImpl(database).capturing(type, 1L, listOf(1L), emptyList()) {
+            when (type) {
+                StoredType.MANGA -> exec("DELETE FROM chapter WHERE id = 1")
+                StoredType.NOVELS -> exec("DELETE FROM novel_chapters WHERE _id = 1")
+            }
+        }
+    }
+
+    private suspend fun savedChapter(type: StoredType) =
+        ChapterTombstoneRepositoryImpl(database).getByOwners(type, listOf(1L)).getValue(1L).single()
+
+    private suspend fun returnChapter(type: StoredType) {
+        val restored = Revival("/missing", "/missing")
+        ChapterTombstoneRepositoryImpl(database).capturing(type, 1L, emptyList(), listOf(restored)) {
+            chapter(type.contentType, id = 3L, entryId = 1L, url = "/missing")
+        }
+    }
+
+    private suspend fun checkProgress(type: StoredType) {
+        when (type) {
+            StoredType.MANGA -> count(
+                "chapter WHERE user_read = 1 AND user_bookmark = 1 AND user_last_page_read = 6 AND page_count = 20",
+            ) shouldBe 2L
+            StoredType.NOVELS -> {
+                count("novel_chapters WHERE read = 1 AND bookmark = 1 AND last_text_progress = 800") shouldBe 2L
+                count("novel_chapter_words WHERE words = 50 AND listened_ms = 0") shouldBe 2L
+            }
+        }
+    }
+
+    private suspend fun historyCount(type: StoredType) = count(historyTable(type))
+
+    private fun historyTable(type: StoredType) = when (type) {
+        StoredType.MANGA -> "history"
+        StoredType.NOVELS -> "novel_history"
     }
 
     /** Clear database runs this for both types; a reset row is one History no longer shows. */

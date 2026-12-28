@@ -70,6 +70,7 @@ import reikai.domain.download.whereDownloadOffered
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ChapterSwipeActions
 import reikai.domain.library.ContentType
+import reikai.domain.library.labelRes
 import reikai.presentation.browse.EntryAddDialogs
 import reikai.presentation.components.ContentTypeFilterChips
 import reikai.presentation.components.HeaderTabRow
@@ -173,11 +174,15 @@ fun RecentsScreen(
 
     fun openDetails(entry: EntryId) = navigator.push(entry.detailsRoute())
 
-    // Only announced once it has actually happened: the wipe can fail, and this is the one message
-    // about it the user has no way of checking.
     LaunchedEffect(engine) {
-        engine.historyCleared.collect {
-            snackbarHostState.showSnackbar(context.stringResource(MR.strings.clear_history_completed))
+        engine.historyClearResults.collect { failed ->
+            val message = if (failed.isEmpty()) {
+                context.stringResource(MR.strings.clear_history_completed)
+            } else {
+                val types = failed.joinToString { context.stringResource(it.labelRes) }
+                context.stringResource(MR.strings.clear_history_failed, types)
+            }
+            snackbarHostState.showSnackbar(message)
         }
     }
 
@@ -216,7 +221,7 @@ fun RecentsScreen(
                 showsRefresh = showsUpdated,
                 onRefresh = { scope.launch { val _ = refresh() } },
                 showsClearHistory = showsRead,
-                onClearHistory = { engine.openDialog(RecentsDialog.ClearHistory) },
+                onClearHistory = { engine.openDialog(RecentsDialog.ClearHistory(contentType)) },
                 onStatsClicked = { navigator.push(StatsRoute) }.takeIf { statsInMenus },
             )
         },
@@ -988,13 +993,14 @@ private fun RecentsBottomBar(
 private fun RecentsDialogs(
     engine: RecentsEngine,
     membership: Map<EntryId, Long>,
-    onClearHistory: () -> Unit,
+    onClearHistory: (ContentType) -> Unit,
 ) {
     val dialog by engine.dialog.collectAsState()
     val onDismiss = engine::dismissDialog
     when (val open = dialog) {
         null -> Unit
-        RecentsDialog.ClearHistory -> HistoryDeleteAllDialog(
+        is RecentsDialog.ClearHistory -> HistoryDeleteAllDialog(
+            chip = open.chip,
             onDismissRequest = onDismiss,
             onDelete = onClearHistory,
         )

@@ -529,24 +529,22 @@ class RecentsEngine(
         addFlows.firstOrNull { it.contentType == entry.contentType }?.add(entry)
     }
 
-    /**
-     * One emission per clear that actually happened, so the screen announces only a wipe that did. Not
-     * replayed: a clear finished while nobody was on screen is not announced on the next visit.
-     */
-    val historyCleared: SharedFlow<Unit>
-        field = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Failed content types for each confirmed clear. An empty list means every requested wipe committed. */
+    val historyClearResults: SharedFlow<List<ContentType>>
+        field = MutableSharedFlow<List<ContentType>>(
+            extraBufferCapacity = 1,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        )
 
-    /** Clears the history behind the chip, on the app scope, so leaving the tab cannot drop the wipe. */
-    fun clearHistory() {
-        appScope.launch { if (clearActiveHistory()) historyCleared.tryEmit(Unit) }
+    /** Use the chip named in the prompt even if the preference changes before confirmation. */
+    fun clearHistory(chip: ContentType) {
+        val targets = activeProviders(chip)
+        if (targets.isEmpty()) return
+        appScope.launch {
+            val failed = targets.filterNot { it.clearHistory() }.map { it.contentType }
+            historyClearResults.emit(failed)
+        }
     }
-
-    /**
-     * Clears the history of every content type on screen, which is why it is one confirmation, and
-     * answers whether anything was actually cleared. Mapped before it is reduced, like [refresh], so
-     * one type failing cannot skip the other's wipe.
-     */
-    internal suspend fun clearActiveHistory(): Boolean = activeProviders().map { it.clearHistory() }.any { it }
 
     /**
      * Updates every library on screen, answering whether anything actually started. Mapped before it is
@@ -790,8 +788,8 @@ class RecentsEngine(
         appScope.launch { targets.forEach { action(it) } }
     }
 
-    private fun activeProviders(): List<RecentsProvider> =
-        activeIndices(contentType.value).map { providers[it] }
+    private fun activeProviders(chip: ContentType = contentType.value): List<RecentsProvider> =
+        activeIndices(chip).map { providers[it] }
 
     private val rawChapterFilters: Flow<RecentsChapterFilters> = combine(
         updatesPreferences.filterUnread.changes(),

@@ -591,7 +591,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Bulk actions in Updates and History now close the selection as you tap them, so a second tap no longer runs them twice.**
 - **A merged series' source you removed from the library now shows its own rows in Updates, History and Recents instead of folding into the series.**
 - **Adding a series to the library from Updates or History now says so when the add fails.**
-- **Clear history and the selection actions in Updates and History now finish even if you leave the tab straight away.**
+- **Clear history and the selection actions in Updates and History now finish even if you leave the tab straight away.** Cleared history stays gone when missing local chapters return.
 - **A novel's newest chapters now sit at the top of Updates, as a manga's do.** Before, a batch of new chapters listed oldest first.
 - **Local manga chapters in Updates and History now count as downloaded, with no Download button that did nothing.**
 - **Home-screen update widgets now show the cover set in Edit info and redraw straight away after a cover edit or a merge.**

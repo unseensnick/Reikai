@@ -1749,7 +1749,9 @@
     <string name="recent_manga_time">Ch. %1$s - %2$s</string>
     <string name="pref_clear_history">Clear history</string>
     <string name="clear_history_completed">History deleted</string>
+    <string name="clear_history_failed">Could not delete history for %1$s</string>
     <string name="clear_history_confirmation">Are you sure? All history will be lost.</string>
+    <string name="clear_history_confirmation_for">Delete all history for %1$s?</string>
 
     <!-- Source Screen -->
     <string name="source_empty_screen">No source found</string>

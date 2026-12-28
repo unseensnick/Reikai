@@ -98,6 +98,25 @@ class ChapterTombstoneBackupTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
+    fun `a backup with History after a clear keeps the missing chapter without its activity`(type: Type) = runTest {
+        type.seed(driver)
+        type.tombstone(driver)
+
+        when (type) {
+            Type.MANGA -> HistoryRepositoryImpl(database).deleteAllHistory()
+            Type.NOVEL -> NovelHistoryRepositoryImpl(database).deleteAllNovelHistory()
+        } shouldBe true
+
+        val kept = type.backedUp(database, ChapterTombstoneRepositoryImpl(database)).tombstones.single()
+        kept.progress shouldBe 3L
+        kept.historyReadAt shouldBe 0L
+        kept.historyDuration shouldBe null
+        kept.sessions shouldBe emptyList()
+        kept.listenedMs shouldBe type.clearedListenedMs
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
     fun `a backup without History carries a kept state without its history, sessions or listened time`(type: Type) =
         runTest {
             type.seed(driver)
@@ -260,8 +279,8 @@ class ChapterTombstoneBackupTest {
         ) shouldBe listOf("u", "u")
     }
 
-    enum class Type(val contentType: ContentType) {
-        MANGA(ContentType.MANGA) {
+    enum class Type(val contentType: ContentType, val clearedListenedMs: Long?) {
+        MANGA(ContentType.MANGA, null) {
             override val seedStatement =
                 "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, state_initialized, " +
                     "user_reader_flags, user_chapter_flags, state_cover_last_modified, user_favorite_at, " +
@@ -336,7 +355,7 @@ class ChapterTombstoneBackupTest {
                 )
             }
         },
-        NOVEL(ContentType.NOVELS) {
+        NOVEL(ContentType.NOVELS, 0L) {
             override val seedStatement =
                 "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags, favorite_at) " +
                     "VALUES (1, 'src', 'u', 'T', 0, 0, 0, 0)"

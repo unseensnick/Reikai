@@ -746,60 +746,63 @@ class RecentsEngineTest {
         novel.refreshed shouldBe false
     }
 
+    private fun TestScope.clearHistory(
+        engine: RecentsEngine,
+        chip: ContentType = ContentType.ALL,
+    ): List<ContentType> {
+        val results = mutableListOf<List<ContentType>>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { engine.historyClearResults.toList(results) }
+        engine.clearHistory(chip)
+        return results.single()
+    }
+
     @Test
     fun `clearing history reaches both content types under All`() = runTest {
         val manga = provider(ContentType.MANGA)
         val novel = provider(ContentType.NOVELS)
 
-        val _ = engine(listOf(manga, novel)).clearActiveHistory()
+        clearHistory(engine(listOf(manga, novel))) shouldBe emptyList()
 
         (manga.historyCleared to novel.historyCleared) shouldBe (true to true)
     }
 
     @Test
-    fun `clearing history under one chip spares the other content type`() = runTest {
-        val manga = provider(ContentType.MANGA)
+    fun `clearing under the confirmed chip spares the other type even if the screen now shows All`() = runTest {
+        val manga = provider(ContentType.MANGA, historyClears = false)
         val novel = provider(ContentType.NOVELS)
 
-        val _ = engine(listOf(manga, novel), chip = ContentType.MANGA).clearActiveHistory()
+        clearHistory(engine(listOf(manga, novel)), chip = ContentType.MANGA) shouldBe listOf(ContentType.MANGA)
 
         novel.historyCleared shouldBe false
     }
 
-    /**
-     * The shell announces the wipe, so it is owed the truth about it. A clear that reached nothing used
-     * to report itself as done, which is the one message about a wipe the user cannot check.
-     */
     @Test
-    fun `a clear that nothing managed reports no clear`() = runTest {
+    fun `a failed clear names every content type that could not be cleared`() = runTest {
         val manga = provider(ContentType.MANGA, historyClears = false)
         val novel = provider(ContentType.NOVELS, historyClears = false)
 
-        engine(listOf(manga, novel)).clearActiveHistory() shouldBe false
+        clearHistory(engine(listOf(manga, novel))) shouldBe listOf(ContentType.MANGA, ContentType.NOVELS)
     }
 
     @Test
-    fun `a clear one content type managed is a clear`() = runTest {
+    fun `one failure does not stop the next clear or get hidden by its success`() = runTest {
         val manga = provider(ContentType.MANGA, historyClears = false)
-        val novel = provider(ContentType.NOVELS, historyClears = true)
+        val novel = provider(ContentType.NOVELS)
 
-        engine(listOf(manga, novel)).clearActiveHistory() shouldBe true
+        clearHistory(engine(listOf(manga, novel))) shouldBe listOf(ContentType.MANGA)
+
+        novel.historyCleared shouldBe true
     }
-
-    // The screen's scope is gone the moment the user leaves the tab, so the wipe and its announcement
-    // cannot ride on it.
 
     @Test
     fun `a clear confirmed as the screen closes still wipes and is announced`() = runTest {
         val manga = provider(ContentType.MANGA)
         val engine = engine(listOf(manga))
-        val announced = mutableListOf<Unit>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { engine.historyCleared.toList(announced) }
 
         engine.viewModelScope.cancel()
-        engine.clearHistory()
 
-        (manga.historyCleared to announced.size) shouldBe (true to 1)
+        clearHistory(engine) shouldBe emptyList()
+        manga.historyCleared shouldBe true
     }
 
     @Test

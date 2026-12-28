@@ -7,6 +7,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
 import reikai.data.readInChunks
@@ -63,13 +64,15 @@ class NovelHistoryRepositoryImpl(
 
     override suspend fun deleteAllNovelHistory(): Boolean =
         try {
-            database.novel_historyQueries.removeAll()
-            // The reading log goes with the time it adds up to, as for manga, and so does the part of that
-            // time spent read aloud.
-            database.reading_sessionQueries.removeAllNovel()
-            database.reading_paceQueries.clearNovelListened()
+            database.transaction {
+                database.novel_historyQueries.removeAll()
+                database.reading_sessionQueries.removeAllNovel()
+                database.reading_paceQueries.clearNovelListened()
+                database.chapter_tombstoneQueries.clearNovelHistory().await()
+            }
             true
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             logcat(LogPriority.ERROR, e) { "Failed to clear novel history" }
             false
         }
