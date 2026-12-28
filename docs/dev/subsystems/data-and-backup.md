@@ -32,6 +32,8 @@ A chapter with a null `unavailable_at` is active. Only one active chapter can ow
 
 The refresh guard still defers uncertain replacements. No automated job marks a release unavailable or relinks it. A backup assigns each release a portable key. Restore checks the format and title before accepting that key. The local chapter ID never identifies a release on another device.
 
+After ownership checks, restore writes new Reikai keys in batches of up to 500 per title. Each batch pairs the local chapter ID with the accepted key. Other key formats go through individual inserts. A conflict with a unique constraint aborts the title's transaction, including earlier batches.
+
 The chapter tables still hold reading state. Active number corrections and copy marks still use their original tables. The release decision tables remember which writer changed a field and its revision, including a rewind, unbookmark or clear. A missing decision, a cleared decision and Never skip (a set copy mark with no group) are distinct. Imported decisions keep their original writer and revision. Each installation uses its own writer for new edits.
 
 ### Dates

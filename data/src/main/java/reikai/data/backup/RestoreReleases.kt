@@ -2,6 +2,8 @@ package reikai.data.backup
 
 import app.cash.sqldelight.async.coroutines.awaitAsList
 import app.cash.sqldelight.async.coroutines.awaitAsOne
+import kotlinx.serialization.json.Json
+import reikai.data.MAX_SQL_IDS_PER_QUERY
 import reikai.data.chapterNameFold
 import reikai.data.readInChunks
 import reikai.domain.backup.ReleaseActivity
@@ -53,7 +55,11 @@ class ReleaseSelection internal constructor(
         overrides: ChapterNumberOverrideRepository,
         marks: ChapterCopyMarkRepository,
     ) {
-        val allowed = active.map { (index, url) -> inputs[index].copy(url = url) }
+        val allowed = active.mapNotNull { (index, url) ->
+            val input = inputs[index]
+            if (input.info.sourceNumber == null && input.info.copyMark == null) return@mapNotNull null
+            if (input.url == url) input else input.copy(url = url)
+        }
         overrides.restore(
             type,
             owner,
@@ -161,7 +167,8 @@ private class Ownership(
                 true
             }
         }
-        val protected = active.mapValues { (_, row) -> row.info.decisions.mapTo(mutableSetOf()) { it.field } }
+        val protected = active.filterValues { it.info.decisions.isNotEmpty() }
+            .mapValues { (_, row) -> row.info.decisions.mapTo(mutableSetOf()) { it.field } }
         val selected = matches.filterNot { it.retained }.associate { it.index to it.url }
         selection = ReleaseSelection(selected, disputed, activity.mapTo(mutableSetOf()) { it.url }, protected)
     }
@@ -271,6 +278,7 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
             }
         }
     }
+    writer.flushKeys()
     queries.endRestore()
     val skipped = ownership.selection.skipped.count { it !in ownership.rejectedUrls }
     val conflicts = ownership.conflicts + writer.conflicts + skipped
@@ -283,8 +291,23 @@ private class ReleaseWriter(val db: Database, type: StoredType, val owner: Long)
     private val manga = type == StoredType.MANGA
     var conflicts = 0
 
+    // Only accepted claims reach this buffer. Keep the same uniqueness checks and transaction as single inserts.
+    private val pendingKeys = mutableMapOf<Long, String>()
+
     suspend fun putKey(id: Long, key: String) {
-        if (manga) q.putMangaKey(id, key) else q.putNovelKey(id, key)
+        if (!generatedKey.matches(key)) {
+            if (manga) q.putMangaKey(id, key) else q.putNovelKey(id, key)
+            return
+        }
+        check(pendingKeys.put(id, key) == null)
+        if (pendingKeys.size == MAX_SQL_IDS_PER_QUERY) flushKeys()
+    }
+
+    suspend fun flushKeys() {
+        if (pendingKeys.isEmpty()) return
+        val pairs = Json.encodeToString(pendingKeys)
+        if (manga) q.putMangaKeys(pairs) else q.putNovelKeys(pairs)
+        pendingKeys.clear()
     }
 
     suspend fun alias(id: Long, url: String) {
@@ -314,11 +337,16 @@ private class ReleaseWriter(val db: Database, type: StoredType, val owner: Long)
         val exact = local?.number ?: incoming.number
         val language = local?.language ?: incoming.language
         var source = if (match.retained) local?.sourceNumber ?: incoming.sourceNumber else null
-        if (incoming.key.isNotBlank()) {
+        if (incoming.key.isNotBlank() && (incoming.aliases.isNotEmpty() || match.input.url != row.url)) {
             val aliases = incoming.aliases + match.input.url
             aliases.filter { it.isNotBlank() && it != row.url }.distinct().forEach {
                 alias(id, it)
             }
+        }
+        if (!match.retained && incoming.decisions.isEmpty() && local?.decisions.isNullOrEmpty() &&
+            volume == local?.volume && exact == local?.number && language == local?.language
+        ) {
+            return
         }
         val old = match.device
         var state = if (match.retained) row.state.foldBackup(match.input.state) else row.state

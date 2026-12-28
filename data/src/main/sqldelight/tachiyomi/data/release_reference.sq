@@ -194,6 +194,12 @@ SELECT release_key FROM manga_release_reference WHERE release_key IN :keys;
 putMangaKey:
 INSERT INTO manga_release_reference(chapter_id, release_key) VALUES (?, ?);
 
+putMangaKeys:
+INSERT INTO manga_release_reference(chapter_id, release_key)
+SELECT CAST(P.key AS INTEGER), P.value
+FROM (SELECT CAST(:pairs AS TEXT) AS payload) AS batch
+JOIN json_each(batch.payload) AS P ON 1;
+
 putMangaFacts:
 INSERT INTO manga_release_facts(chapter_id, volume, exact_number, language, source_number)
 VALUES (?, ?, ?, ?, ?)
@@ -266,6 +272,12 @@ SELECT release_key FROM novel_release_reference WHERE release_key IN :keys;
 
 putNovelKey:
 INSERT INTO novel_release_reference(chapter_id, release_key) VALUES (?, ?);
+
+putNovelKeys:
+INSERT INTO novel_release_reference(chapter_id, release_key)
+SELECT CAST(P.key AS INTEGER), P.value
+FROM (SELECT CAST(:pairs AS TEXT) AS payload) AS batch
+JOIN json_each(batch.payload) AS P ON 1;
 
 putNovelFacts:
 INSERT INTO novel_release_facts(chapter_id, volume, exact_number, language, source_number)

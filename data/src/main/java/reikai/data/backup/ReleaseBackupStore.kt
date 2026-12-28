@@ -162,14 +162,17 @@ class ReleaseBackupStore(internal val database: Database) {
                 if (row.info.unavailableAt != null) disputed += row.owner to row.url
                 aliases[row.id]?.forEach { disputed += row.owner to it }
             }
+            if (disputed.isEmpty() && decisions.isEmpty()) return@readInChunks rows
             rows.map { row ->
                 val edits = decisions[row.id].orEmpty()
                 val former = aliases[row.id].orEmpty()
+                val unsafe = former.isNotEmpty() || row.owner to row.url in disputed
+                if (!unsafe && edits.isEmpty()) return@map row
                 val copy = edits.firstOrNull { it.field == "copy" && !it.cleared }
                 val info = row.info.copy(
                     aliases = former,
                     decisions = edits,
-                    unsafe = former.isNotEmpty() || row.owner to row.url in disputed,
+                    unsafe = unsafe,
                     copyMark = if (row.info.unavailableAt == null) {
                         row.info.copyMark
                     } else {

@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.data.backup
 
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlPreparedStatement
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupChapterTombstone
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
@@ -7,6 +10,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelHistory
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.runTest
@@ -25,6 +29,7 @@ import reikai.domain.backup.ReleaseSession
 import reikai.domain.backup.RestoredChapterState
 import reikai.domain.library.StoredType
 import tachiyomi.domain.chapter.model.ChapterUpdate
+import java.sql.SQLException
 
 class ReleaseRestoreTest {
     private val current = ReleaseInfo("new", volume = "2", number = "1.5b", language = "en")
@@ -176,12 +181,12 @@ class ReleaseRestoreTest {
     fun `history alone can reserve one unclaimed row but competing keys cannot`(type: StoredType) =
         checkRestore(type) {
             restore(listOf(Row(null)))
-            val time = oldTime.copy(unsafe = false)
+            val time = oldTime.copy(key = "r:0123456789abcdef0123456789abcdef", unsafe = false)
             restore(emptyList(), listOf(time, time.copy(key = "another")))
             conflicts shouldBe 2
             activity() shouldBe emptyList()
             restore(emptyList(), listOf(time))
-            export().values.single().key shouldBe "old"
+            export().values.single().key shouldBe time.key
             restore(emptyList(), listOf(time.copy(duration = 200L)))
             activity().single().duration shouldBe 200L
         }
@@ -370,6 +375,63 @@ class ReleaseRestoreTest {
             activity().single().duration shouldBe 100L
             conflicts shouldBe 2
         }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `restoring a large title writes portable keys in batches and leaves them alone on repeat`(type: StoredType) =
+        runTest {
+            var writes = 0
+            MangaRestoreHarness.create { driver ->
+                object : SqlDriver by driver {
+                    override fun execute(
+                        identifier: Int?,
+                        sql: String,
+                        parameters: Int,
+                        binders: (SqlPreparedStatement.() -> Unit)?,
+                    ): QueryResult<Long> {
+                        if ("_release_reference" in sql && "INSERT" in sql) writes++
+                        return driver.execute(identifier, sql, parameters, binders)
+                    }
+                }
+            }.use { harness ->
+                val device = Device(type, harness, backgroundScope)
+                val rows = keyedRows()
+                val log = rows.map { ReleaseActivity(checkNotNull(it.info).key, it.url, 300L, 100L) }
+                device.restore(rows, log)
+                val initial = writes
+                initial shouldBe 3
+                device.restore(rows.reversed())
+                writes shouldBe initial
+                device.conflicts shouldBe 0
+                device.activity().associate { it.url to it.key } shouldBe log.associate { it.url to it.key }
+            }
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a failure in the last key batch rolls back chapters and earlier batches`(type: StoredType) =
+        checkRestore(type) {
+            val rows = keyedRows()
+            val table = when (type) {
+                StoredType.MANGA -> "manga_release_reference"
+                StoredType.NOVELS -> "novel_release_reference"
+            }
+            device.driver.execute(
+                null,
+                """
+                CREATE TRIGGER reject_last BEFORE INSERT ON $table
+                WHEN NEW.release_key = '${checkNotNull(rows.last().info).key}'
+                BEGIN SELECT RAISE(ABORT, 'last key'); END
+                """.trimIndent(),
+                0,
+            ).await()
+            shouldThrow<SQLException> { restore(rows) }
+            store.export(type, listOf(1L)).isEmpty() shouldBe true
+        }
+
+    private fun keyedRows() = List(1_003) { index ->
+        Row(ReleaseInfo("r:" + index.toString(16).padStart(32, '0')), url = "chapter/$index")
+    }
 
     private fun edited(set: Boolean, revision: Long, writer: String = "writer"): ReleaseInfo {
         val flag = if (set) "1" else "0"

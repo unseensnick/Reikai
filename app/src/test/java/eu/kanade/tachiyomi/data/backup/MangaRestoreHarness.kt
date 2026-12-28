@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.backup
 
 import app.cash.sqldelight.async.coroutines.awaitAsOne
+import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.NovelRestorer
@@ -203,10 +204,10 @@ class MangaRestoreHarness private constructor(val driver: JdbcSqliteDriver, val 
     override fun close() = driver.close()
 
     companion object {
-        suspend fun create(): MangaRestoreHarness {
+        suspend fun create(wrap: (SqlDriver) -> SqlDriver = { it }): MangaRestoreHarness {
             val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
             Database.Schema.create(driver).await()
-            val database = DatabaseBindings.providesDatabase(driver)
+            val database = DatabaseBindings.providesDatabase(wrap(driver))
             return MangaRestoreHarness(driver, database)
         }
     }
