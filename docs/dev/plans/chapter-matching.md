@@ -80,11 +80,19 @@ Keep manga archives, novel text and illustrations in storage. After a separate f
 
 Designate high-risk upgrades involving identity, ownership, destructive conversion, history or table rebuilds. Skip ordinary additions, indexes and cache rebuilds. Before any entry point migrates, check space for the upgrade and snapshot, create one consistent private SQLite snapshot including committed writes in the write-ahead log, and verify it. Exclude downloads and caches. Discard incomplete output. Keep ordinary successful upgrades silent.
 
-Serialize foreground and background opens, migration, recovery and expiry. Record the snapshot's source version and recovery state outside the upgrading database. Hold expiry during an unresolved failure or recovery. Keep a way to reconcile verified file moves made after the snapshot before resuming queues or cleanup. Test recovery after the original file is gone.
+Serialize foreground and background opens, migration, recovery and expiry. Record the snapshot's source version and recovery state outside the upgrading database. Pause scheduled expiry during an unresolved failure or recovery. Explicit privacy purges take precedence. Keep a way to reconcile verified file moves made after the snapshot before resuming queues or cleanup. Test recovery after the original file is gone.
 
 - Default retention is **7 days**. Offer presets under **More → Settings → Advanced → Database recovery** even before a snapshot exists. Proposed choices are 1, 7 and 30 days. Show size, creation date, expiry, review and deletion only when applicable. Expire automatically. Retain one recovery point. If a second high-risk upgrade arrives before expiry, preserve the current copy pending explicit replacement or a decision to proceed without a new copy. Verify a replacement before retiring its predecessor.
 - If only the copy cannot fit, show required space and offer **Manage storage**, **Retry** or **Continue without recovery copy**. If the upgrade cannot fit, stop safely. Background launches must defer decisions to the user.
 - Verify integrity before committing. If a copy fails for reasons other than space, preserve the original database and offer retry. Provide recovery even if the main database cannot open. Require confirmation and explain later activity at risk. Preserve the current database until recovery succeeds. Prevent rerunning a defective migration on the recovered copy. A snapshot alone cannot undo file moves or guarantee APK downgrade compatibility.
+
+### Intentional deletion overrides snapshot retention
+
+When the reader clears history, permanently deletes stored title data or purges unavailable records, invalidate and remove every private automatic recovery copy that could bring those records back. Explain the loss of the recovery point in the existing confirmation only when it applies. Leave user-managed backups untouched. Removing a favorite, marking unread or removing a bookmark is an edit and keeps the recovery point.
+
+Serialize the purge with snapshot creation, activation and recovery. Before committing the deletion, durably block affected snapshots, pending candidates and obsolete generations from opening. Keep the live database safe. Remove the invalid copies and their SQLite sidecars before reporting success. If interrupted, block stale recovery on restart and finish pending cleanup. Report incomplete deletion and allow retry. Keep no hidden list of deleted titles or chapter URLs.
+
+Test a purge during snapshot creation, a failed removal, a worker opening first after interruption, and a second upgrade before expiry. Verify a user backup survives unchanged, ordinary edits keep the recovery point and a returning local file cannot restore cleared history.
 
 ## Key files
 
@@ -98,10 +106,9 @@ Serialize foreground and background opens, migration, recovery and expiry. Recor
 
 ## Open questions
 
-1. **Before recovery**, decide whether an explicit history purge or permanent record deletion should invalidate private recovery copies that could undo it. Recommend invalidation and a warning in the existing confirmation. Keeping an older snapshot risks reviving deleted activity. Leave user-managed backups alone. Treat removal from favorites, unread and bookmark changes as edits.
-2. **Before adding migrations**, get explicit approval of the proposed layout below. Keep the existing refresh guard until recovery and active-only queries are ready.
-3. **Before snapshot rollout**, validate the app's real foreground and worker startup paths, durable selection after power loss, actual low storage and retention across upgrades. Defer the upgrade if the current build would repeat a known conversion failure.
-4. **Before scheduling changes**, measure repeated complete walks on shrinking novels. Compare normal retries with a delay for that title alone. Keep manual retry available.
+1. **Before adding migrations**, get explicit approval of the proposed layout below. Keep the existing refresh guard until recovery and active-only queries are ready.
+2. **Before snapshot rollout**, validate the app's real foreground and worker startup paths, durable selection after power loss, actual low storage and retention across upgrades. Defer the upgrade if the current build would repeat a known conversion failure.
+3. **Before scheduling changes**, measure repeated complete walks on shrinking novels. Compare normal retries with a delay for that title alone. Keep manual retry available.
 
 ## Decisions & tradeoffs
 
