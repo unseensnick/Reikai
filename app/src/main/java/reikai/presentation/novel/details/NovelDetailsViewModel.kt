@@ -62,12 +62,14 @@ import reikai.data.local.CombineLocalVolumes
 import reikai.data.local.LocalSeriesRelink
 import reikai.data.novel.NovelChapterSyncRules
 import reikai.data.novel.NovelStatusCode
+import reikai.data.novel.StoredDetails
 import reikai.data.novel.refreshNovelFromSource
 import reikai.data.novel.storeRefreshedNovel
 import reikai.data.novel.syncChaptersWithNovelSource
 import reikai.data.novel.syncOpenedChapters
 import reikai.data.novel.toNovel
 import reikai.data.novel.updateNovelFetchInterval
+import reikai.data.novel.withDetails
 import reikai.data.updateerror.refreshFailureMessage
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberEdit
@@ -952,15 +954,22 @@ class NovelDetailsViewModel(
         }
     }
 
-    /** parseNovel + persist the source's metadata + sync the first page's chapters, then
-     *  predict the next update. The reactive flow then re-emits the updated novel/chapter list. Throws
-     *  [NoChaptersException] once stored when an unpaged source lists no chapter, as manga's first fetch
-     *  does. */
+    /** A first fetch checks the listing before a title change can move the download folder. */
     private suspend fun fetchAndSync(src: NovelSource, existing: Novel) {
         val sourceNovel = src.parseNovel(existing.url)
         val parsed = sourceNovel.toNovel(sourceId = src.id, favorite = existing.favorite)
-        val target = storeRefreshedNovel(existing, parsed, novelRepo, libraryPreferences, downloadManager, coverCache)
-        syncOpenedChapters(sourceNovel, target, novelRepo, chapterRepo, libraryPreferences, syncRules, downloadManager)
+        val target = existing.withDetails(parsed, libraryPreferences, StoredDetails.KEPT)
+        syncOpenedChapters(
+            sourceNovel,
+            target,
+            novelRepo,
+            chapterRepo,
+            libraryPreferences,
+            syncRules,
+            downloadManager,
+        ) {
+            val _ = storeRefreshedNovel(existing, parsed, novelRepo, libraryPreferences, downloadManager, coverCache)
+        }
         if (sourceNovel.chapters.isNullOrEmpty() && sourceNovel.totalPages <= 1) throw NoChaptersException()
     }
 

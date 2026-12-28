@@ -50,7 +50,7 @@ class NovelPageWalkTest {
     }
 
     @Test
-    fun `a walk cancelled while it writes a page's chapters stops there`() = runTest {
+    fun `a cancellation while saving the staged pages reaches the caller`() = runTest {
         val source = CancellingSource(cancelOnPage = null)
 
         shouldThrow<CancellationException> {
@@ -74,7 +74,7 @@ class NovelPageWalkTest {
             )
         }
 
-        source.pagesEntered shouldBe listOf("2")
+        source.pagesEntered shouldBe listOf("2", "3", "4", "5")
     }
 
     // A challenge page answers without an error and lists nothing; counting it walked skipped it for good.

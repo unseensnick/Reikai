@@ -2,6 +2,8 @@ package reikai.domain.chapter
 
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 
@@ -11,18 +13,47 @@ class ChapterArrivalsTest {
     private fun arrive(
         added: ArrivingChapter,
         stored: List<StoredChapter> = emptyList(),
-        removed: List<StoredChapter> = emptyList(),
         markDuplicateAsRead: Boolean = true,
-    ) = chapterArrivals(listOf(added), stored, removed, markDuplicateAsRead, now = NOW).single()
+    ) = chapterArrivals(listOf(added), stored, markDuplicateAsRead, now = NOW).single()
 
     @Test
-    fun `a relisted chapter whose stored number was a float keeps its read state`() {
+    fun `a listed chapter from a float backup still matches a decimal copy`() {
         val arrival = arrive(
             ArrivingChapter(10.1, name = "Chapter 10.1"),
-            removed = listOf(StoredChapter(10.1f.toDouble(), read = true, name = "Chapter 10.1")),
+            stored = listOf(StoredChapter(10.1f.toDouble(), read = true, name = "Chapter 10.1")),
         )
 
-        (arrival.isRelisted to arrival.read) shouldBe (true to true)
+        arrival.read shouldBe true
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "1.5, Ch. 1.5a, Ch. 1.5b",
+        "1.5, Ch. 1.5j, Ch. 1.5k",
+        "1.0, Ch. 1.0001, Ch. 1.0002",
+        "19.1, Ch. 19a, Ch. 19.1",
+        "1.0, Vol. 1 Ch. 1, Vol. 2 Ch. 1",
+    )
+    fun `a numeric collision cannot mark another release read`(number: Double, old: String, new: String) {
+        val arrival = arrive(
+            ArrivingChapter(number, name = new, scanlator = "B"),
+            stored = listOf(StoredChapter(number, read = true, name = old, scanlator = "A")),
+        )
+
+        arrival.read shouldBe false
+    }
+
+    @Test
+    fun `an unread volume also rules out marking a bare number read`() {
+        val first = StoredChapter(1.0, read = true, name = "Vol. 1 Ch. 1")
+        val second = StoredChapter(1.0, read = false, name = "Vol. 2 Ch. 1")
+        val bare = ArrivingChapter(1.0, name = "Ch. 1")
+
+        arrive(bare, listOf(first, second)).read shouldBe false
+        arrive(bare, listOf(second, first)).read shouldBe false
+        arrive(bare.copy(name = first.name), listOf(first, second)).read shouldBe true
+        val incoming = bare.copy(name = second.name)
+        chapterArrivals(listOf(bare, incoming), listOf(first), true, NOW).map { it.read } shouldBe listOf(false, false)
     }
 
     @Test
@@ -52,6 +83,15 @@ class ChapterArrivalsTest {
     }
 
     @Test
+    fun `grouping by hand overrides a conflicting written suffix`() {
+        val mark = CopyMark.Group(2L)
+        arrive(
+            ArrivingChapter(1.5, name = "Ch. 1.5b", mark = mark),
+            stored = listOf(StoredChapter(1.5, read = true, name = "Ch. 1.5a", mark = mark)),
+        ).read shouldBe true
+    }
+
+    @Test
     fun `a new chapter grouped by hand with a read one arrives read whatever its number`() {
         val grouped = CopyMark.Group(1L)
 
@@ -73,24 +113,6 @@ class ChapterArrivalsTest {
     }
 
     @Test
-    fun `a re-added chapter takes its removed twin's read, bookmark and earliest fetch date`() {
-        val removed = listOf(
-            StoredChapter(5.0, read = true, bookmark = true, dateFetch = at(3_000L)),
-            StoredChapter(5.0, read = false, bookmark = false, dateFetch = at(1_000L)),
-        )
-
-        arrive(ArrivingChapter(5.0), removed = removed) shouldBe
-            Arrival(
-                read = true,
-                bookmark = true,
-                dateFetch = at(1_000L),
-                dateUpload = NOW,
-                isChangedOrDuplicate = true,
-                isRelisted = true,
-            )
-    }
-
-    @Test
     fun `a first fetch finds no release`() {
         foundRelease(hadChapters = false, listOf(arrive(ArrivingChapter(1.0)))) shouldBe false
     }
@@ -101,29 +123,14 @@ class ChapterArrivalsTest {
     }
 
     @Test
-    fun `a chapter re-listed under a removed number is not a release`() {
-        val relisted = arrive(ArrivingChapter(5.0), removed = listOf(StoredChapter(5.0, read = false)))
-
-        foundRelease(hadChapters = true, listOf(relisted)) shouldBe false
-    }
-
-    @Test
     fun `a sync that added nothing finds no release`() {
         foundRelease(hadChapters = true, emptyList()) shouldBe false
     }
 
     @Test
-    fun `an unnumbered chapter does not inherit an unnumbered removed chapter's state`() {
-        val removed = listOf(StoredChapter(-1.0, read = true, bookmark = true, dateFetch = at(1_000L)))
-
-        arrive(ArrivingChapter(-1.0), removed = removed) shouldBe
-            Arrival(read = false, bookmark = false, dateFetch = NOW + 1.milliseconds, dateUpload = NOW, false, false)
-    }
-
-    @Test
     fun `a genuinely new chapter keeps its own state and is not held back`() {
         arrive(ArrivingChapter(1.0, read = false, bookmark = true)) shouldBe
-            Arrival(read = false, bookmark = true, dateFetch = NOW + 1.milliseconds, dateUpload = NOW, false, false)
+            Arrival(read = false, bookmark = true, dateFetch = NOW + 1.milliseconds, dateUpload = NOW, false)
     }
 
     @Test
@@ -131,7 +138,6 @@ class ChapterArrivalsTest {
         val arrivals = chapterArrivals(
             listOf(ArrivingChapter(3.0), ArrivingChapter(2.0), ArrivingChapter(1.0)),
             stored = emptyList(),
-            removed = emptyList(),
             markDuplicateAsRead = true,
             now = NOW,
         )
@@ -144,7 +150,6 @@ class ChapterArrivalsTest {
         val arrivals = chapterArrivals(
             listOf(ArrivingChapter(4.0), ArrivingChapter(3.0, dateUpload = at(500L)), ArrivingChapter(2.0)),
             stored = emptyList(),
-            removed = emptyList(),
             markDuplicateAsRead = true,
             now = NOW,
         )

@@ -5,6 +5,7 @@ import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coVerify
 import io.mockk.every
@@ -101,7 +102,7 @@ class ChapterNumberOverrideConformanceTest {
     fun `a chapter the source drops and lists again keeps its correction`(type: Type) = runTest {
         corrected(type, 6.0)
 
-        val _ = type.sync(database, OTHER to 7.0)
+        shouldThrow<ChapterRefreshDeferred> { type.sync(database, OTHER to 7.0) }
         val _ = type.sync(database, URL to 5.0, OTHER to 7.0)
 
         type.number(database, URL) shouldBe 6.0
@@ -117,16 +118,18 @@ class ChapterNumberOverrideConformanceTest {
         overrides.getByOwner(type.storedType, OWNER) shouldBe emptyMap()
     }
 
-    /** It arrives under the source's number, so it is known by that and not by the user's. */
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a corrected chapter the source moves to another address stays read`(type: Type) = runTest {
+    fun `a corrected chapter keeps its read state at its original address after an uncertain move`(
+        type: Type,
+    ) = runTest {
         corrected(type, 6.0)
         type.markRead(driver)
 
-        val _ = type.sync(database, MOVED to 5.0)
+        shouldThrow<ChapterRefreshDeferred> { type.sync(database, MOVED to 5.0) }
 
-        type.isRead(database, MOVED) shouldBe true
+        type.isRead(database, URL) shouldBe true
+        type.number(database, URL) shouldBe 6.0
     }
 
     /** A merged novel pairs on the name, so only a stored correction can say the source's number is the right one. */

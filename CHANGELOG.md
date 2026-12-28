@@ -67,6 +67,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **If a full online chapter list drops a link, Reikai pauses that title's refresh to protect progress and bookmarks.** New chapters may be delayed until the list is complete again.
 - **Updating a paged novel no longer deletes the chapters on its later pages when the source misreports its page count.** Their read state, bookmarks and queued downloads now survive.
 - **Library updates can fetch chapters while keeping your existing manga and novel details when automatic metadata updates are off (from Mihon).** Upstream: mihon 27cee4dfc.
 - **An extension that leaves a title blank no longer interrupts a refresh (from Mihon).** Upstream: mihon 73c521f71.

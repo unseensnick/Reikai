@@ -38,7 +38,7 @@ Both readers resolve their list through shared kernels: ordering by `readingOrde
 
 ### Duplicate chapters
 
-What counts as a copy of a chapter is one rule, `chapterCopySets` (`domain/.../reikai/domain/chapter/ChapterCopies.kt`), used by skip duplicate chapters (`removeDuplicateChapters`), mark duplicate read on finishing and the trim behind the reader (`duplicatesOfRead`), and mark new duplicates read when a sync adds a chapter (`chapterArrivals`), for manga and novels. Two chapters of one entry are copies only when all of these hold:
+What counts as a copy of a chapter is one rule, `chapterCopySets` (`domain/.../reikai/domain/chapter/ChapterCopies.kt`), used by skip duplicate chapters (`removeDuplicateChapters`), mark duplicate read on finishing and the trim behind the reader (`duplicatesOfRead`), and mark new duplicates read when a sync adds a chapter (`chapterArrivals`), for manga and novels. Refresh limits the candidates to the current listing and rejects conflicting written numbers or volumes before automatic matching. Two chapters of one entry are copies only when all of these hold:
 
 - they share a recognised chapter number;
 - the name writes that number as the chapter's own: after a chapter word (Chapter, Ch., Ep, Episode, #, a typo within two letters of "chapter", or 第, 章, 話, 화, Глава, Capítulo, Chapitre, Kapitel and the like) or leading the name, and not as a range ("Chapter 16-20", which the recognizer reads as 16.2);

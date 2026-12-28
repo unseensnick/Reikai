@@ -63,11 +63,7 @@ class LocalChapterConfirmOnSafTest(private val type: Type) {
             type.storedType,
             isLocal = true,
             urls.mapIndexed { i, url ->
-                SyncedChapter(
-                    i.toLong(),
-                    url,
-                    i + 1.0,
-                )
+                SyncedChapter(i.toLong(), url)
             },
             listed,
         )

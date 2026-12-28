@@ -99,15 +99,17 @@ class UpdateMangaFromRemote(
                 fetchDetails = fetchDetails,
                 fetchChapters = fetchChapters,
             )
-            // RK --> a manual refresh can save newer details while the chapter request is in flight
-            if (updateDetails) {
-                awaitUpdateFromSource(manga, update.manga, manualFetch)
-            } else if (update.manga.memo != manga.memo) {
-                mangaRepository.updateRemoteMemo(manga.id, update.manga.memo)
+
+            // RK --> Keep details-only and empty-list responses independent. For a real list, check
+            // the chapters before changing a title, moving its folder or advancing the source cursor.
+            suspend fun storeDetails() {
+                if (updateDetails) {
+                    awaitUpdateFromSource(manga, update.manga, manualFetch)
+                } else if (update.manga.memo != manga.memo) {
+                    mangaRepository.updateRemoteMemo(manga.id, update.manga.memo)
+                }
             }
-            // RK <--
-            // RK --> chapters nobody asked for are the stored rows handed back, or none at all: synced, they
-            // record a corrected number as the source's own, or fail the details just saved
+            if (!fetchChapters || update.chapters.isEmpty()) storeDetails()
             val newChapters = if (fetchChapters) {
                 syncChaptersWithSource.await(
                     rawSourceChapters = update.chapters,
@@ -115,6 +117,7 @@ class UpdateMangaFromRemote(
                     source = source,
                     manualFetch = manualFetch,
                     fetchWindow = fetchWindow,
+                    beforeWrite = { if (update.chapters.isNotEmpty()) storeDetails() },
                 )
             } else {
                 emptyList()

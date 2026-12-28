@@ -14,12 +14,15 @@ import reikai.data.manga.toSourceChapters
 import reikai.domain.chapter.ArrivingChapter
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
+import reikai.domain.chapter.ChapterRefreshDeferred
 import reikai.domain.chapter.HiddenChapterCarry
 import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.chapter.StoredChapter
 import reikai.domain.chapter.SyncedChapter
 import reikai.domain.chapter.appliedTo
 import reikai.domain.chapter.chapterArrivals
+import reikai.domain.chapter.chapterNumberKey
+import reikai.domain.chapter.checkChapterRefresh
 import reikai.domain.chapter.foundRelease
 import reikai.domain.chapter.groupsExcluded
 import reikai.domain.library.ReleaseInterval
@@ -64,6 +67,7 @@ class SyncChaptersWithSource(
         source: Source,
         manualFetch: Boolean = false,
         fetchWindow: ClosedRange<Instant>? = null,
+        beforeWrite: suspend () -> Unit = {}, // RK: commit details only after admission
     ): List<Chapter> {
         if (rawSourceChapters.isEmpty() && !source.isLocal()) {
             throw NoChaptersException()
@@ -77,20 +81,34 @@ class SyncChaptersWithSource(
         // list as a sync stores it, which the migration count peek reads too. A number the user corrected
         // replaces the source's, by the rule the novel sync applies too.
         val overrides = chapterNumberOverrides.getByOwner(StoredType.MANGA, manga.id)
+        val dbChapters = chapterRepository.getChapterByMangaId(manga.id)
+        val dbChaptersByUrl = dbChapters.associateBy { it.url }
+        val isLocal = source.isLocal()
+        val listed = rawSourceChapters.toSourceChapters(manga, source) { url, number ->
+            val old = dbChaptersByUrl[url]
+            if (!isLocal && old != null && old.chapterNumber >= 0.0 &&
+                chapterNumberKey(old.chapterNumber) != chapterNumberKey(number) && url !in overrides
+            ) {
+                throw ChapterRefreshDeferred()
+            }
+        }
         val overridden = overrides.appliedTo(
-            rawSourceChapters.toSourceChapters(manga, source),
+            listed,
             urlOf = { it.url },
             numberOf = { it.chapterNumber },
             withNumber = { chapter, number -> chapter.copy(chapterNumber = number) },
         )
-        chapterNumberOverrides.updateSourceNumbers(StoredType.MANGA, manga.id, overridden.moved)
         val sourceChapters = overridden.chapters
         val sourceUrls = sourceChapters.mapTo(mutableSetOf()) { it.url }
-        val sourceNumbers = sourceChapters.associate { it.url to it.chapterNumber }
+        // Local group members whose folder is inaccessible keep their rows.
+        val unlisted = dbChapters.filterNot { it.url in sourceUrls }
+        sourceChapters.checkChapterRefresh(isLocal, unlisted, dbChaptersByUrl, overrides, { it.url }, { it.name })
+        val held = localTombstones.held(StoredType.MANGA, isLocal, manga.url, unlisted.map { it.toSyncedChapter() })
+        val removedChapters = unlisted.filterNot { it.url in held }
+        localTombstones.confirm(StoredType.MANGA, isLocal, removedChapters.map { it.toSyncedChapter() }, sourceUrls)
+        beforeWrite()
+        chapterNumberOverrides.updateSourceNumbers(StoredType.MANGA, manga.id, overridden.moved)
         // RK <--
-
-        val dbChapters = chapterRepository.getChapterByMangaId(manga.id)
-        val dbChaptersByUrl = dbChapters.associateBy { it.url }
 
         val newChapters = mutableListOf<Chapter>()
         val updatedChapters = mutableListOf<ChapterRemoteUpdate>()
@@ -138,16 +156,6 @@ class SyncChaptersWithSource(
             }
         }
 
-        // RK --> a local group member's folder gone from the local folder could not be read, so its rows stay as they
-        // are; a local chapter whose file is still there fails the refresh before anything is cancelled or deleted,
-        // as a local novel's does
-        val isLocal = source.isLocal()
-        val unlisted = dbChapters.filterNot { it.url in sourceUrls }
-        val held = localTombstones.held(StoredType.MANGA, isLocal, manga.url, unlisted.map { it.toSyncedChapter() })
-        val removedChapters = unlisted.filterNot { it.url in held }
-        localTombstones.confirm(StoredType.MANGA, isLocal, removedChapters.map { it.toSyncedChapter() }, sourceUrls)
-        // RK <--
-
         // The source no longer lists these, so their queued downloads could only fail
         removedChapters.mapNotNull { downloadManager.getQueuedDownloadOrNull(it.id) }
             .takeIf { it.isNotEmpty() }
@@ -176,10 +184,6 @@ class SyncChaptersWithSource(
         } else {
             emptyMap()
         }
-        // A re-listed chapter arrives under the source's number, not the user's correction of it
-        val removedNumbers = removedChapters.associate {
-            it.url to (overrides[it.url]?.sourceNumber ?: it.chapterNumber)
-        }
         // Sources MUST return the chapters from most to less recent, which the fetch dates rely on.
         val arrivals = chapterArrivals(
             added = newChapters.map {
@@ -193,17 +197,15 @@ class SyncChaptersWithSource(
                     marks[it.url],
                 )
             },
-            stored = dbChapters.map {
+            stored = sourceChapters.mapNotNull {
+                val existing = dbChaptersByUrl[it.url] ?: return@mapNotNull null
                 StoredChapter(
-                    sourceNumbers[it.url] ?: it.chapterNumber,
-                    it.read,
+                    it.chapterNumber,
+                    existing.read,
                     name = it.name,
-                    scanlator = it.scanlator,
+                    scanlator = it.scanlator ?: existing.scanlator,
                     mark = marks[it.url],
                 )
-            },
-            removed = removedChapters.map {
-                StoredChapter(removedNumbers.getValue(it.url), it.read, it.bookmark, it.dateFetch)
             },
             markDuplicateAsRead = markDuplicateAsRead,
             now = nowInstant,
@@ -219,14 +221,6 @@ class SyncChaptersWithSource(
                 bookmark = arrival.bookmark,
             )
         }
-        // A re-listed chapter keeps the fetch date, so it keeps the hidden mark too, before the list can show it
-        hiddenCarry.await(
-            StoredType.MANGA,
-            manga.source.toString(),
-            removedNumbers,
-            manga.source.toString(),
-            newChapters.associate { it.url to it.chapterNumber },
-        )
         // RK <--
 
         // RK --> a local series keeps a removed chapter's reading state and gives it back when the chapter
@@ -244,6 +238,7 @@ class SyncChaptersWithSource(
                 updated = updatedChapters,
             )
         }
+        hiddenCarry.revived(StoredType.MANGA, manga.source.toString(), revived.origins)
         val added = revived.result
         changedOrDuplicateReadUrls += revived.urls
         // RK <--
@@ -271,5 +266,5 @@ class SyncChaptersWithSource(
         }
     }
 
-    private fun Chapter.toSyncedChapter() = SyncedChapter(id, url, chapterNumber) // RK
+    private fun Chapter.toSyncedChapter() = SyncedChapter(id, url) // RK
 }

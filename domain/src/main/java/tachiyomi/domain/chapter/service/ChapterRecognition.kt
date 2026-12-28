@@ -142,6 +142,12 @@ object ChapterRecognition {
         return if (tenths != null && tenths < 10 && '.' !in number) value + tenths / 10.0 else value
     }
 
+    // RK --> Compare what was written before a legacy numeric value collapses suffixes.
+    fun writtenNumber(name: String): String? = parseName(name.lowercase(), keepSuffix = true)?.let {
+        it.value.toString() + (it.letter?.toString() ?: "")
+    }
+    // RK <--
+
     /**
      * Whether the source gave a number: -1 and below mean it didn't, except -2 which some sources use on purpose.
      */
@@ -286,19 +292,19 @@ object ChapterRecognition {
      * Returns the chapter number in [name], a chapter name with the manga title removed, or `null` if it has none. A
      * part after the chapter number becomes its letter, e.g. Chapter 1.5 Part I -R> 1.5a.
      */
-    private fun parseName(name: String): RecognizedNumber? {
+    private fun parseName(name: String, keepSuffix: Boolean = false): RecognizedNumber? {
         // The volume can't also be the chapter number
         val withoutVolume = volume.replace(name, " ")
         val partMatch = part.find(withoutVolume)
         val partLetter = partMatch?.groupValues?.get(1)?.let(::parsePart)?.takeIf { it in 1..26 }?.let { 'a' + it - 1 }
         if (partMatch != null && partLetter != null) {
-            parseNumber(withoutVolume.removeRange(partMatch.range))?.let { number ->
+            parseNumber(withoutVolume.removeRange(partMatch.range), keepSuffix)?.let { number ->
                 // A letter written in the number is what the source numbers the chapter by
                 return if (number.letter == null) number.copy(letter = partLetter) else number
             }
         }
         // Without another number, e.g. "Part 3", the part is the chapter number
-        return parseNumber(withoutVolume)
+        return parseNumber(withoutVolume, keepSuffix)
     }
 
     private fun parsePart(part: String): Int = part.toIntOrNull() ?: (romanNumerals.indexOf(part) + 1)
@@ -306,7 +312,7 @@ object ChapterRecognition {
     /**
      * Returns the number after "ch." or else the first one, leaving out version tags when there are several.
      */
-    private fun parseNumber(name: String): RecognizedNumber? {
+    private fun parseNumber(name: String, keepSuffix: Boolean): RecognizedNumber? {
         val cleanName = name
             .trim()
             // Some sources write decimals and letters with these, e.g. 300,a and 122-a
@@ -317,23 +323,31 @@ object ChapterRecognition {
         val numbers = number.findAll(cleanName).toList()
         if (numbers.size > 1) {
             val withoutTags = unwanted.replace(cleanName, "")
-            (basic.find(withoutTags) ?: number.find(withoutTags))?.let { return it.toRecognizedNumber() }
+            (basic.find(withoutTags) ?: number.find(withoutTags))?.let {
+                return it.toRecognizedNumber(keepSuffix && withoutTags.getOrNull(it.range.last + 1)?.isDigit() != true)
+            }
         }
-        return numbers.firstOrNull()?.toRecognizedNumber()
+        val first = numbers.firstOrNull() ?: return null
+        return first.toRecognizedNumber(keepSuffix && cleanName.getOrNull(first.range.last + 1)?.isDigit() != true)
     }
 
     /**
      * Example: 12.5 -R> 12.5, 12.extra -R> 12.99, 12.a -R> 12a
      */
-    private fun MatchResult.toRecognizedNumber(): RecognizedNumber {
+    private fun MatchResult.toRecognizedNumber(keepSuffix: Boolean): RecognizedNumber {
         val (whole, decimal, alpha) = destructured
         val value = whole.toDouble() + (decimal.toDoubleOrNull() ?: 0.0)
         return when {
             decimal.isEmpty() && "extra" in alpha -> RecognizedNumber(value + 0.99)
             decimal.isEmpty() && "omake" in alpha -> RecognizedNumber(value + 0.98)
             decimal.isEmpty() && "special" in alpha -> RecognizedNumber(value + 0.97)
-            // Only up to i, like the decimals they used to stand for, since others are rather words like 5v2
-            else -> RecognizedNumber(value, alpha.trimStart('.').singleOrNull()?.takeIf { it in 'a'..'i' })
+            // RK: A written suffix can distinguish releases beyond i. Keep legacy numeric parsing unchanged.
+            else -> RecognizedNumber(
+                value,
+                alpha.trimStart('.').singleOrNull()?.takeIf {
+                    keepSuffix || it in 'a'..'i'
+                },
+            )
         }
     }
 }

@@ -18,15 +18,15 @@ class TombstoneRevivalsTest {
     fun `a chapter folder now read as a volume revives its state onto its Extras chapter`() {
         tombstoneRevivals(
             arriving = listOf(
-                SyncedChapter(0, "s/ch1/", 0.99),
-                SyncedChapter(0, "s/ch1/ch1.cbz", 1.0),
+                SyncedChapter(0, "s/ch1/"),
+                SyncedChapter(0, "s/ch1/ch1.cbz"),
             ),
             tombstoned = emptyList(),
-            removed = listOf(SyncedChapter(1, "s/ch1", 1.0)),
+            removed = listOf(SyncedChapter(1, "s/ch1")),
         ) shouldBe listOf(Revival("s/ch1/", "s/ch1"))
     }
 
-    // A tombstone revives onto one arrival only, so a pair the case or number rung finds twice on either side
+    // A tombstone revives onto one arrival only, so a pair that matches twice on either side
     // takes nothing: its state would otherwise land on whichever copy the write reaches first.
     @ParameterizedTest(name = "{0}")
     @MethodSource("ambiguousPairs")
@@ -39,29 +39,27 @@ class TombstoneRevivalsTest {
     }
 
     private companion object {
-        const val UNRECOGNIZED = -1.0
-
         @JvmStatic
         fun ambiguousPairs() = listOf(
             Arguments.of(
-                "two arrivals share a number",
-                listOf(SyncedChapter(0, "s/2.cbz", 2.0), SyncedChapter(0, "s/2 (alt).cbz", 2.0)),
-                listOf(SyncedChapter(1, "s/old 2.cbz", 2.0)),
+                "two arrivals have filenames with the old number",
+                listOf(SyncedChapter(0, "s/2.cbz"), SyncedChapter(0, "s/2 (alt).cbz")),
+                listOf(SyncedChapter(1, "s/old 2.cbz")),
             ),
             Arguments.of(
-                "two removed chapters share a number",
-                listOf(SyncedChapter(0, "s/2.cbz", 2.0)),
-                listOf(SyncedChapter(1, "s/old 2.cbz", 2.0), SyncedChapter(2, "s/older 2.cbz", 2.0)),
+                "two removed files have the new number",
+                listOf(SyncedChapter(0, "s/2.cbz")),
+                listOf(SyncedChapter(1, "s/old 2.cbz"), SyncedChapter(2, "s/older 2.cbz")),
             ),
             Arguments.of(
                 "two arrivals fold to one address",
-                listOf(SyncedChapter(0, "s/Ch.cbz", UNRECOGNIZED), SyncedChapter(0, "s/CH.cbz", UNRECOGNIZED)),
-                listOf(SyncedChapter(1, "s/ch.cbz", UNRECOGNIZED)),
+                listOf(SyncedChapter(0, "s/Ch.cbz"), SyncedChapter(0, "s/CH.cbz")),
+                listOf(SyncedChapter(1, "s/ch.cbz")),
             ),
             Arguments.of(
                 "two removed chapters fold to one address",
-                listOf(SyncedChapter(0, "s/ch.cbz", UNRECOGNIZED)),
-                listOf(SyncedChapter(1, "s/Ch.cbz", UNRECOGNIZED), SyncedChapter(2, "s/CH.cbz", UNRECOGNIZED)),
+                listOf(SyncedChapter(0, "s/ch.cbz")),
+                listOf(SyncedChapter(1, "s/Ch.cbz"), SyncedChapter(2, "s/CH.cbz")),
             ),
         )
     }

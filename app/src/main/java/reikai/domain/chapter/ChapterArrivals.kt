@@ -17,59 +17,62 @@ data class ArrivingChapter(
     val mark: CopyMark? = null,
 )
 
-/** A chapter already stored, or one the sync is removing. [dateFetch] is read only for a removed one. */
+/** A known chapter. Only one listed in this refresh can supply a read mark. */
 data class StoredChapter(
     val number: Double,
     val read: Boolean,
-    val bookmark: Boolean = false,
-    val dateFetch: Instant = Instant.fromEpochMilliseconds(0),
     val name: String = "Chapter $number",
     val scanlator: String? = null,
     val mark: CopyMark? = null,
 )
 
-/**
- * What an added chapter is stored as. [isChangedOrDuplicate] keeps it out of the new-chapter results;
- * [isRelisted] marks one re-listed under a number the sync removed, which was out already.
- */
+/** A duplicate marked read stays out of the new-chapter results. */
 data class Arrival(
     val read: Boolean,
     val bookmark: Boolean,
     val dateFetch: Instant,
     val dateUpload: Instant,
     val isChangedOrDuplicate: Boolean,
-    val isRelisted: Boolean,
 )
 
 /**
  * Whether a sync's [arrivals] are a release the next update is counted from, upstream
  * `SyncChaptersWithSource`'s rule both syncs call. A first fetch ([hadChapters] false) lists the back
- * catalogue, and a re-listed chapter was out already. The manga sync passes only the arrivals whose
+ * catalogue. The manga sync passes only the arrivals whose
  * scanlator the user has not excluded.
  */
 fun foundRelease(hadChapters: Boolean, arrivals: List<Arrival>): Boolean =
-    hadChapters && arrivals.any { !it.isRelisted }
+    hadChapters && arrivals.isNotEmpty()
 
 /**
  * Upstream `SyncChaptersWithSource`'s rules for the chapters a sync adds, which both syncs call. Fetch
  * dates count down from [now] in source order, and an undated chapter takes the latest date listed before
  * it, or [now]. With [markDuplicateAsRead], a copy of a stored read chapter, by [chapterCopySets] with the
- * user's marks, arrives read, so [stored] carries the numbers this sync leaves them with. One numbered
- * like a [removed] one takes its state and earliest fetch date, so a re-listed chapter is not new. An
- * unnumbered chapter (below zero) matches nothing.
+ * user's marks, arrives read. Only still-listed chapters can be candidates.
  */
 fun chapterArrivals(
     added: List<ArrivingChapter>,
     stored: List<StoredChapter>,
-    removed: List<StoredChapter>,
     markDuplicateAsRead: Boolean,
     now: Instant,
 ): List<Arrival> {
-    val read = stored.filter { it.read }
+    val read = if (markDuplicateAsRead && added.isNotEmpty()) stored.filter { it.read } else emptyList()
     val readByNumber = read.filter { isRecognizedChapterNumber(it.number) }.groupBy { chapterNumberKey(it.number) }
     // A hand-made group joins its chapters whatever their numbers.
     val readByGroup = read.filter { it.mark is CopyMark.Group }.groupBy { (it.mark as CopyMark.Group).key }
-    val removedByNumber = removed.groupBy { chapterNumberKey(it.number) }
+    // A bare number cannot bridge volumes. Include unread and incoming rows before choosing a donor.
+    val volumes = mutableMapOf<Float, MutableSet<Double>>()
+    if (readByNumber.isNotEmpty()) {
+        val matching = added.mapTo(HashSet()) { chapterNumberKey(it.number) }.intersect(readByNumber.keys)
+        fun record(number: Double, name: String) {
+            val key = chapterNumberKey(number)
+            if (key !in matching) return
+            val volume = volumeNumberIn(name) ?: return
+            volumes.getOrPut(key) { mutableSetOf() }.add(volume)
+        }
+        stored.forEach { record(it.number, it.name) }
+        added.forEach { record(it.number, it.name) }
+    }
     // Keeps an older undated chapter from sorting above a newer dated one.
     var maxSeenUploadDate: Instant? = null
     return added.mapIndexed { index, chapter ->
@@ -77,32 +80,24 @@ fun chapterArrivals(
             ?.also { maxSeenUploadDate = listOfNotNull(maxSeenUploadDate, it).max() }
             ?: maxSeenUploadDate
             ?: now
-        val candidates = readByNumber[chapterNumberKey(chapter.number)].orEmpty() +
-            readByGroup[(chapter.mark as? CopyMark.Group)?.key].orEmpty()
-        val duplicate = markDuplicateAsRead && candidates.isNotEmpty() && chapter.isCopyOfAny(candidates)
-        val twins = removedByNumber[chapterNumberKey(chapter.number)].takeIf {
-            isRecognizedChapterNumber(chapter.number)
-        }
-        if (twins == null) {
-            val dateFetch = now + (added.size - index).milliseconds
-            Arrival(chapter.read || duplicate, chapter.bookmark, dateFetch, dateUpload, duplicate, isRelisted = false)
-        } else {
-            Arrival(
-                read = twins.any { it.read },
-                bookmark = twins.any { it.bookmark },
-                dateFetch = twins.minOf { it.dateFetch },
-                dateUpload = dateUpload,
-                isChangedOrDuplicate = true,
-                isRelisted = true,
-            )
-        }
+        val key = chapterNumberKey(chapter.number)
+        val candidates = readByNumber[key].orEmpty() + readByGroup[(chapter.mark as? CopyMark.Group)?.key].orEmpty()
+        val duplicate = candidates.isNotEmpty() && chapter.isCopyOfAny(candidates, volumes[key].orEmpty().size > 1)
+        val dateFetch = now + (added.size - index).milliseconds
+        Arrival(chapter.read || duplicate, chapter.bookmark, dateFetch, dateUpload, duplicate)
     }
 }
 
-private fun ArrivingChapter.isCopyOfAny(reads: List<StoredChapter>): Boolean =
+private fun ArrivingChapter.isCopyOfAny(reads: List<StoredChapter>, requireVolume: Boolean): Boolean =
     (
         listOf(Written(number, name, scanlator, mark)) +
-            reads.distinct().map { Written(it.number, it.name, it.scanlator, it.mark) }
+            reads.distinct().filter {
+                (mark is CopyMark.Group && it.mark == mark) ||
+                    (
+                        (!requireVolume || (volumeNumberIn(name) != null && volumeNumberIn(it.name) != null)) &&
+                            !labelsConflict(name, it.name)
+                        )
+            }.map { Written(it.number, it.name, it.scanlator, it.mark) }
         )
         .chapterCopySets({ it.number }, { it.name }, { it.origin }, { 0L }, { it.mark })
         .first().size > 1

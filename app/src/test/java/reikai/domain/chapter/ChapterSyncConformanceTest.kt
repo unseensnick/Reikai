@@ -6,6 +6,7 @@ import eu.kanade.domain.manga.interactor.GetExcludedScanlators
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
@@ -13,7 +14,6 @@ import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -35,6 +35,7 @@ import tachiyomi.data.chapter.ChapterRepositoryImpl
 import tachiyomi.domain.chapter.interactor.ShouldUpdateDbChapter
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
+import java.sql.SQLException
 
 /**
  * What each type's real sync over a real database reports back: whether it found a release, which the
@@ -51,12 +52,50 @@ class ChapterSyncConformanceTest {
     fun setUp() = runTest {
         driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         Database.Schema.create(driver).await()
+        driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
         database = DatabaseBindings.providesDatabase(driver)
     }
 
     @AfterEach
     fun tearDown() {
         driver.close()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a full link change leaves the last good list readable with duplicate marking off`(type: Type) = runTest {
+        type.seed(driver)
+        val _ = type.sync(database, Listed("/old", 1.0, name = "Vol. 1 Ch. 1"))
+        type.markRead(driver, "/old")
+
+        shouldThrow<ChapterRefreshDeferred> {
+            type.sync(database, Listed("/new", 1.0, name = "Vol. 2 Ch. 1"), markDuplicates = false)
+        }
+
+        type.isRead(database, "/old") shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an interrupted insert rolls back the whole chapter batch and a retry adds both`(type: Type) = runTest {
+        type.seed(driver)
+        val old = Listed("/old", 1.0)
+        val _ = type.sync(database, old)
+        type.markRead(driver, old.url)
+        val table = if (type == Type.MANGA) "chapter" else "novel_chapters"
+        driver.execute(
+            null,
+            "CREATE TEMP TRIGGER interrupt_batch BEFORE INSERT ON $table " +
+                "WHEN (SELECT count(*) FROM $table) = 2 BEGIN SELECT RAISE(ABORT, 'second insert'); END",
+            0,
+        ).await()
+        val listing = arrayOf(Listed("/c3", 3.0), Listed("/c2", 2.0), old)
+
+        shouldThrow<SQLException> { type.sync(database, *listing) }
+
+        type.isRead(database, old.url) shouldBe true
+        driver.execute(null, "DROP TRIGGER interrupt_batch", 0).await()
+        type.sync(database, *listing).newUrls.toSet() shouldBe setOf("/c2", "/c3")
     }
 
     @ParameterizedTest
@@ -78,18 +117,23 @@ class ChapterSyncConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a chapter re-listed under a removed number is not a release`(type: Type) = runTest {
+    fun `an unread chapter missing from a partial link rewrite prevents the whole refresh`(type: Type) = runTest {
         type.seed(driver)
         val _ = type.sync(database, Listed("/c2", 2.0), Listed("/c1", 1.0))
 
-        type.sync(database, Listed("/c2-new", 2.0), Listed("/c1", 1.0)).foundRelease shouldBe false
+        shouldThrow<ChapterRefreshDeferred> {
+            type.sync(database, Listed("/c2-new", 2.0), Listed("/c1", 1.0))
+        }
+        type.isRead(database, "/c2") shouldBe false
     }
 
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a new chapter only from an excluded group is not a release`(type: Type) = runTest {
-        assumeTrue(type.excludesGroups, "novels have no excluded groups")
         type.seed(driver)
+        if (type == Type.NOVEL) {
+            NovelChapterRepositoryImpl(database).setExcludedScanlators(OWNER, setOf(EXCLUDED))
+        }
         val _ = type.sync(database, Listed("/c1", 1.0))
 
         type.sync(database, Listed("/c2", 2.0, EXCLUDED), Listed("/c1", 1.0)).foundRelease shouldBe false
@@ -137,21 +181,94 @@ class ChapterSyncConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a chapter re-listed under a removed number keeps its read state and is not reported new`(type: Type) =
-        runTest {
-            type.seed(driver)
-            val _ = type.sync(database, Listed("/c2", 2.0), Listed("/c1", 1.0))
-            type.markRead(driver, "/c2")
+    fun `a volume supplied during refresh prevents read transfer to another volume`(type: Type) = runTest {
+        type.seed(driver)
+        val _ = type.sync(database, Listed("/old", 1.0))
+        type.markRead(driver, "/old")
 
-            val synced = type.sync(database, Listed("/c2-new", 2.0), Listed("/c1", 1.0))
+        val result = type.sync(
+            database,
+            Listed("/new", 1.0, name = "Vol. 2 Ch. 1"),
+            Listed("/old", 1.0, name = "Vol. 1 Ch. 1"),
+        )
 
-            (type.isRead(database, "/c2-new") to synced.newUrls) shouldBe (true to emptyList())
-        }
+        type.isRead(database, "/new") shouldBe false
+        result.newUrls shouldBe listOf("/new")
+    }
 
-    /** It keeps the old fetch date, which beside a merged copy would read as one the user had already seen. */
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a chapter re-listed under a removed number stays hidden, dated as it was`(type: Type) = runTest {
+    fun `losing a volume cannot erase evidence before another volume arrives`(type: Type) = runTest {
+        type.seed(driver)
+        val first = Listed("/a", 1.0, name = "Vol. 1 Ch. 1")
+        val _ = type.sync(database, first)
+        type.markRead(driver, first.url)
+        val bare = first.copy(name = "Ch. 1")
+        val second = Listed("/b", 1.0, name = "Vol. 2 Ch. 1")
+
+        shouldThrow<ChapterRefreshDeferred> { type.sync(database, bare) }
+        shouldThrow<ChapterRefreshDeferred> { type.sync(database, bare, second) }
+
+        type.sync(database, first, second).newUrls shouldBe listOf(second.url)
+        type.isRead(database, second.url) shouldBe false
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an interlude cannot take the place of a read chapter`(type: Type) = runTest {
+        type.seed(driver)
+        val _ = type.sync(database, Listed("/a", 5.0, name = "Chapter 5"))
+        type.markRead(driver, "/a")
+
+        shouldThrow<ChapterRefreshDeferred> { type.sync(database, Listed("/a", 5.0, name = "Interlude 5")) }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a repeated title does not excuse conflicting source numbers`(type: Type) = runTest {
+        type.seed(driver)
+        val first = Listed("/a", 1.0, name = "Opening")
+        val _ = type.sync(database, first)
+        type.markRead(driver, first.url)
+
+        shouldThrow<ChapterRefreshDeferred> { type.sync(database, first.copy(number = 20.0)) }
+        shouldThrow<ChapterRefreshDeferred> { type.sync(database, first, first.copy(number = 2.0)) }
+        shouldThrow<ChapterRefreshDeferred> { type.sync(database, first.copy(name = "Finale", number = 20.0)) }
+        type.isRead(database, first.url) shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `conflicting releases at one address cannot be discarded by deduplication`(type: Type) = runTest {
+        type.seed(driver)
+        val _ = type.sync(database, Listed("/same", 1.0))
+
+        shouldThrow<ChapterRefreshDeferred> {
+            type.sync(
+                database,
+                Listed("/same", 1.0),
+                Listed("/same", 1.0, name = "Vol. 1 Ch. 1"),
+                Listed("/same", 1.0, name = "Vol. 2 Ch. 1"),
+            )
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a recycled address cannot give another volume a read chapter`(type: Type) = runTest {
+        type.seed(driver)
+        val _ = type.sync(database, Listed("/same", 1.0, name = "Vol. 1 Ch. 1"))
+        type.markRead(driver, "/same")
+
+        shouldThrow<ChapterRefreshDeferred> {
+            type.sync(database, Listed("/same", 1.0, name = "Vol. 2 Ch. 1"))
+        }
+        type.isRead(database, "/same") shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a changed link cannot hide a new chapter with the same number`(type: Type) = runTest {
         type.seed(driver)
         val _ = type.sync(database, Listed("/c3", 3.0), Listed("/c2", 2.0), Listed("/c1", 1.0))
         val old = setOf("${type.source}|/c2", "at:5|${type.source}|/c2")
@@ -162,24 +279,50 @@ class ChapterSyncConformanceTest {
         }
         hidden.set(old)
 
-        val _ = type.sync(
-            database,
-            Listed("/c3-new", 3.0),
-            Listed("/c2-new", 2.0),
-            Listed("/c1", 1.0),
-            hiddenCarry = HiddenChapterCarry(MangaPreferences(preferences), NovelPreferences(preferences)),
-        )
+        shouldThrow<ChapterRefreshDeferred> {
+            type.sync(
+                database,
+                Listed("/c3-new", 3.0),
+                Listed("/c2-new", 2.0),
+                Listed("/c1", 1.0),
+                hiddenCarry = HiddenChapterCarry(MangaPreferences(preferences), NovelPreferences(preferences)),
+            )
+        }
 
-        hidden.get() shouldBe old + setOf("${type.source}|/c2-new", "at:5|${type.source}|/c2-new")
+        hidden.get() shouldBe old
     }
 
-    data class Listed(val url: String, val number: Double, val scanlator: String? = null)
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a confirmed local revival moves only its own hidden mark and timestamp`(type: Type) = runTest {
+        val preferences = EmittingPreferenceStore()
+        val manga = MangaPreferences(preferences)
+        val novels = NovelPreferences(preferences)
+        val hidden = when (type) {
+            Type.MANGA -> manga.hiddenChapters()
+            Type.NOVEL -> novels.hiddenChapters()
+        }
+        val old = "${type.source}|/A"
+        val new = "${type.source}|/a"
+        hidden.set(setOf(old, "at:5|$old", "other|/A"))
+
+        HiddenChapterCarry(manga, novels).revived(type.contentType, type.source, mapOf("/a" to "/A"))
+
+        hidden.get() shouldBe setOf(new, "at:5|$new", "other|/A")
+    }
+
+    data class Listed(
+        val url: String,
+        val number: Double,
+        val scanlator: String? = null,
+        val name: String = "Chapter $number",
+    )
 
     /** What a sync reports: whether it found a release, and the urls of the chapters it calls new. */
     data class Synced(val foundRelease: Boolean, val newUrls: List<String>)
 
-    enum class Type(val excludesGroups: Boolean, val contentType: StoredType, val source: String) {
-        MANGA(excludesGroups = true, StoredType.MANGA, "1") {
+    enum class Type(val contentType: StoredType, val source: String) {
+        MANGA(StoredType.MANGA, "1") {
             override suspend fun seed(driver: JdbcSqliteDriver) {
                 driver.execute(
                     null,
@@ -222,7 +365,7 @@ class ChapterSyncConformanceTest {
                     chapters.map { listed ->
                         SChapter.create().apply {
                             url = listed.url
-                            name = "Chapter ${listed.number}"
+                            name = listed.name
                             chapter_number = listed.number.toFloat()
                             scanlator = listed.scanlator
                         }
@@ -240,7 +383,7 @@ class ChapterSyncConformanceTest {
             override suspend fun isRead(database: Database, url: String) =
                 ChapterRepositoryImpl(database).getChapterByMangaId(OWNER).single { it.url == url }.read
         },
-        NOVEL(excludesGroups = false, StoredType.NOVELS, "src") {
+        NOVEL(StoredType.NOVELS, "src") {
             override suspend fun seed(driver: JdbcSqliteDriver) {
                 driver.execute(
                     null,
@@ -259,7 +402,7 @@ class ChapterSyncConformanceTest {
             ): Synced {
                 val result = syncChaptersWithNovelSource(
                     chapters.map {
-                        ChapterItem(name = "Chapter ${it.number}", path = it.url, chapterNumber = it.number)
+                        ChapterItem(it.name, it.url, chapterNumber = it.number, scanlator = it.scanlator)
                     },
                     NovelRepositoryImpl(database).getById(OWNER)!!,
                     NovelChapterRepositoryImpl(database),

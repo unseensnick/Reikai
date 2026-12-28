@@ -197,7 +197,7 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
     }
 
     @Test
-    fun `the one chapter arriving under a removed chapter's number takes its whole state`() = runTest {
+    fun `a different file with the same number leaves the old state recoverable`() = runTest {
         type.seed(driver, local = true)
         val _ = type.synced(type.listed(1), type.listed(2))
         type.setState(driver, type.url(2))
@@ -205,7 +205,8 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
 
         val _ = type.synced(type.listed(1), Listed(type.url(3), 2.0))
 
-        (type.stateOf(driver, type.url(3)) to type.tombstoneCount(driver)) shouldBe (type.marked to 0L)
+        type.stateOf(driver, type.url(3)) shouldBe UNREAD
+        type.tombstoneCount(driver) shouldBe 1L
     }
 
     @Test
@@ -240,12 +241,16 @@ class ChapterTombstoneConformanceTest(private val type: Type) {
     }
 
     @Test
-    fun `a series that is not local writes no tombstone`() = runTest {
+    fun `a missing remote chapter keeps its row, progress, history and sessions`() = runTest {
         type.seed(driver, local = false)
         val _ = type.synced(type.listed(1), type.listed(2))
 
-        val _ = type.synced(type.listed(1))
+        type.setState(driver, type.url(2))
+        val original = type.chapterId(driver, type.url(2))
+        shouldThrow<ChapterRefreshDeferred> { type.synced(type.listed(1)) }
 
+        type.chapterId(driver, type.url(2)) shouldBe original
+        type.stateOf(driver, type.url(2)) shouldBe type.marked
         type.tombstoneCount(driver) shouldBe 0L
     }
 

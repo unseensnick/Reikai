@@ -51,6 +51,9 @@ fun <T> List<T>.chapterCopySets(
 private val extraWord = Regex(
     """\b(?:extra|bonus|omake|special|side ?story|notice|announcement|interlude|afterword|hiatus)\b|番外|外传|외전""",
 )
+
+fun isExtraChapter(name: String): Boolean = extraWord.containsMatchIn(name.lowercase())
+
 private val nonWord = Regex("""[^\p{L}0-9]+""")
 
 /** "Chapter" as an English name writes it. */
@@ -110,7 +113,7 @@ private class WrittenChapter(name: String, number: Double, origin: String?) {
                 it.isNotEmpty() && it !in markers && it !in stopWords && !isMarkerTypo(it) &&
                     !foreignWord.matches(it)
             }
-        marksExtra = extraWord.containsMatchIn(text)
+        marksExtra = isExtraChapter(text)
     }
 
     fun isCopyOf(other: WrittenChapter): Boolean {
