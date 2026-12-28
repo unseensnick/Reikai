@@ -103,6 +103,7 @@ class BackupTableCoverageTest {
             "reading_session" to on(MANGA, 701),
             "novels" to on(ROOT, 700),
             "novel_chapters" to on(NOVEL, 20),
+            "novel_excluded_scanlator" to on(NOVEL, 108),
             "novel_history" to on(NOVEL, 23),
             "novel_tracks" to on(NOVEL, 22),
             "novels_categories" to on(NOVEL, 21),

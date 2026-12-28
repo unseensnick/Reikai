@@ -29,6 +29,7 @@ import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.merge.MergedChapterUnitRepository.GroupStitch
+import reikai.domain.merge.MergedChapterUnitRepository.StoredUnit
 import reikai.domain.merge.MergedGroupCounts
 import reikai.domain.merge.MergedGroupStitcher
 import reikai.domain.merge.ReconcileMergedChapters
@@ -116,16 +117,14 @@ class NovelRestitchUpgradeTest {
             List(2) { updated.lists() to updated.counts() }
     }
 
-    /** A library as the version before left it: stitched, then its misspelled copies put back on rows of their own. */
+    /** The old reader stored separate rows for the misspelled copies. */
     private suspend fun TestScope.stitchedBefore(): Library {
         val file = File(folder, "library.db")
         File("../data/src/main/sqldelight/43.db").copyTo(file)
         val library = library("jdbc:sqlite:${file.absolutePath}")
         library.database.transaction { Database.Schema.migrate(library.driver, 43, BEFORE).await() }
         library.seed()
-        library.reconcile()
-        MISSPELLED.forEach { library.splitOff(it) }
-        library.stitched.clear()
+        library.seedOldLists()
         return library
     }
 
@@ -172,15 +171,27 @@ class NovelRestitchUpgradeTest {
         // A new one each time, as after a restart
         suspend fun reconcile() = ReconcileMergedChapters(units, setOf(counting)).await()
 
-        suspend fun splitOff(chapterId: Long) {
-            val own = "FROM merged_novel_chapter_unit WHERE chapter_id = $chapterId"
-            driver.exec(
-                "UPDATE merged_novel_chapter_unit SET unit = unit + 1 " +
-                    "WHERE group_id = (SELECT group_id $own) AND unit > (SELECT unit $own)",
-            )
-            driver.exec(
-                "UPDATE merged_novel_chapter_unit SET unit = unit + 1, copy_order = 0 WHERE chapter_id = $chapterId",
-            )
+        // Current chapter queries need columns missing at version 110. Seed the actual old mapping
+        // directly so a failed initial reconcile cannot leave an empty fixture.
+        suspend fun seedOldLists() {
+            stitcher.rankings().forEach { (group, ranking) ->
+                val rows = driver.rows(
+                    "SELECT C._id, C.url, C.name, C.chapter_number, C.source_order FROM novel_chapters C " +
+                        "JOIN merge_group_novel M ON M.novel_id = C.novel_id WHERE M.group_id = $group",
+                ) { row ->
+                    val url = row.getString(1)!!
+                    val unit = LISTED_BEFORE.indexOfFirst { url in it }
+                    StoredUnit(
+                        row.getLong(0)!!,
+                        unit,
+                        LISTED_BEFORE[unit].indexOf(url),
+                        row.getString(2)!!,
+                        row.getDouble(3)!!,
+                        row.getLong(4)!!,
+                    )
+                }
+                units.replaceGroup(ContentType.NOVELS, group, GroupStitch(rows, emptyMap()), ranking)
+            }
         }
 
         /** Each group's rows in order, each as the urls of its copies. */
@@ -274,9 +285,6 @@ class NovelRestitchUpgradeTest {
             15 to "The Silver Gates",
             6 to "Exile",
         )
-
-        /** The copies the version before listed on rows of their own, by chapter id: each group's second source's 2 and 5. */
-        private val MISSPELLED = listOf(202L, 205L, 402L, 405L)
 
         private val LISTED = listOf(
             listOf("/a/1", "/b/1"),
