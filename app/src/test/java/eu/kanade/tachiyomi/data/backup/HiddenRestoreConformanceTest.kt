@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.data.backup.ReleaseBackupStore
 import reikai.data.backup.RestoreHiddenEntries
 import reikai.data.library.LibraryHiddenRepositoryImpl
 import reikai.data.merge.MergeGroupRepositoryImpl
@@ -351,6 +352,7 @@ class NovelHiddenWorld : HiddenWorld(StoredType.NOVELS) {
                     mockk(relaxed = true),
                 ),
                 setCustomNovelInfo = mockk(relaxed = true),
+                releases = ReleaseBackupStore(database),
                 novelHistoryRepository = mockk(relaxed = true),
                 chapterNumberOverrides = NoChapterNumberOverrides,
                 copyMarks = InMemoryChapterCopyMarks(),

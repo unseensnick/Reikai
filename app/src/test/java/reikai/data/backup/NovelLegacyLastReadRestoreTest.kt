@@ -116,6 +116,7 @@ class NovelLegacyLastReadRestoreTest {
         novelTrackRepository = mockk(),
         restoreMergeGroups = mockk(),
         setCustomNovelInfo = mockk(),
+        releases = ReleaseBackupStore(database),
         novelHistoryRepository = NovelHistoryRepositoryImpl(database),
         chapterNumberOverrides = NoChapterNumberOverrides,
         copyMarks = InMemoryChapterCopyMarks(),

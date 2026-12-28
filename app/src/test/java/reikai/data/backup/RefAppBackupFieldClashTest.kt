@@ -18,6 +18,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import org.junit.jupiter.api.Test
+import reikai.domain.backup.ReleaseActivity
+import reikai.domain.backup.ReleaseInfo
 import reikai.domain.category.CategoryContentType
 
 /**
@@ -80,6 +82,8 @@ class RefAppBackupFieldClashTest {
             localVolumes = listOf(BackupLocalVolume("v", 1, "L")),
             chapterTombstones = listOf(BackupChapterTombstone(url = "c", read = true)),
             volumeOwners = listOf(BackupVolumeOwner("f", "v")),
+            separateChapters = listOf(BackupChapter("old", "old", release = ReleaseInfo("key", unavailableAt = 10))),
+            releaseActivity = listOf(ReleaseActivity("key", "old", readAt = 9, duration = 8)),
         )
 
         val foreign = ProtoBuf.decodeFromByteArray(
@@ -113,6 +117,8 @@ class RefAppBackupFieldClashTest {
             ProtoBuf.encodeToByteArray(ForeignManga.serializer(), foreign),
         )
 
+        reikai.separateChapters shouldBe emptyList()
+        reikai.releaseActivity shouldBe emptyList()
         listOf(
             reikai.searchMetadata,
             reikai.readingSessions.size,
@@ -162,10 +168,20 @@ class RefAppBackupFieldClashTest {
             ForeignChapter.serializer(),
             ProtoBuf.encodeToByteArray(
                 BackupChapter.serializer(),
-                BackupChapter(url = "c", name = "n", pageCount = 9, sourceChapterNumber = 2.0, copyMark = 1),
+                BackupChapter(
+                    url = "c",
+                    name = "n",
+                    pageCount = 9,
+                    sourceChapterNumber = 2.0,
+                    copyMark = 1,
+                    release = ReleaseInfo("key"),
+                    preciseChapterNumber = 2.1,
+                ),
             ),
         )
 
+        reikai.release shouldBe null
+        reikai.preciseChapterNumber shouldBe null
         listOf(
             reikai.pageCount,
             reikai.sourceChapterNumber,

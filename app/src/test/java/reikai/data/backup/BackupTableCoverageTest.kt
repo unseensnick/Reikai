@@ -98,6 +98,10 @@ class BackupTableCoverageTest {
             "search_titles" to on(METADATA, 6),
             "manga_chapter_number_override" to on(CHAPTER, 701),
             "manga_chapter_copy_mark" to on(CHAPTER, 702),
+            "manga_release_facts" to on(CHAPTER, 703),
+            "manga_release_alias" to on(CHAPTER, 703),
+            "manga_release_reference" to on(CHAPTER, 703),
+            "manga_release_decision" to on(CHAPTER, 703),
             "manga_chapter_tombstone" to on(MANGA, 704),
             "manga_chapter_tombstone_session" to on(TOMBSTONE, 11),
             "reading_session" to on(MANGA, 701),
@@ -110,6 +114,10 @@ class BackupTableCoverageTest {
             "custom_novel_info" to on(NOVEL, 602, 603, 800, 801, 802, 804, 805, 806),
             "novel_chapter_number_override" to on(NOVEL_CHAPTER, 12),
             "novel_chapter_copy_mark" to on(NOVEL_CHAPTER, 14),
+            "novel_release_facts" to on(NOVEL_CHAPTER, 703),
+            "novel_release_alias" to on(NOVEL_CHAPTER, 703),
+            "novel_release_reference" to on(NOVEL_CHAPTER, 703),
+            "novel_release_decision" to on(NOVEL_CHAPTER, 703),
             "novel_chapter_tombstone" to on(NOVEL, 704),
             "novel_chapter_tombstone_session" to on(TOMBSTONE, 11),
             "novel_reading_session" to on(NOVEL, 28),
@@ -142,10 +150,7 @@ class BackupTableCoverageTest {
         /** Tables a reinstall rebuilds, or that hold nothing a user set up, with why. */
         private val LEFT_OUT: Map<String, String> = mapOf(
             // Reserved storage with no writers. Enable backup alongside the first writes.
-            "manga_release_reference" to "no portable release keys are assigned yet",
-            "novel_release_reference" to "no portable release keys are assigned yet",
-            "manga_release_decision" to "manual edits still use the chapter fields above",
-            "novel_release_decision" to "manual edits still use the chapter fields above",
+            "release_writer" to "local writer identity, never another installation’s revision clock",
             "merged_chapter_unit" to "stitch cache, restitched by ReconcileMergedChapters.afterPass after a restore",
             "merged_novel_chapter_unit" to "stitch cache, as above",
             "merged_group_ranking" to "the ranking the last stitch ran under, rebuilt with it",

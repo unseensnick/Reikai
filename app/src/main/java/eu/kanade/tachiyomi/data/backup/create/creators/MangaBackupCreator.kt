@@ -7,37 +7,33 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSearchMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupSearchTag
 import eu.kanade.tachiyomi.data.backup.models.BackupSearchTitle
 import eu.kanade.tachiyomi.data.backup.models.toBackupChapter
-import eu.kanade.tachiyomi.data.backup.models.toBackupReadingSession
 import eu.kanade.tachiyomi.data.backup.models.toBackupTracking
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import kotlinx.coroutines.flow.first
 import mihon.core.common.extensions.toByteArray
 import mihon.core.common.extensions.toEpochMillisOrZero
 import reikai.data.backup.BackupEntryParts
-import reikai.data.backup.ChapterTombstoneBackupParts
-import reikai.data.backup.ChunkRead
+import reikai.data.backup.ChapterBackupParts
+import reikai.data.backup.ReleaseBackupStore
 import reikai.data.backup.TranslationBackup
 import reikai.data.backup.writeCategories
 import reikai.data.backup.writeCharacters
 import reikai.data.backup.writeCustomInfo
 import reikai.data.backup.writeLocalVolumes
+import reikai.data.backup.writeReleases
 import reikai.data.backup.writeRows
-import reikai.domain.chapter.ChapterCopyMarkRepository
-import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterTombstoneRepository
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.VolumePickRepository
-import reikai.domain.chapter.toStoredValue
 import reikai.domain.character.CharacterRepository
 import reikai.domain.library.ContentType
 import reikai.domain.library.LibraryHiddenRepository
 import reikai.domain.library.LibraryManualOrderRepository
 import reikai.domain.library.StoredType
 import reikai.domain.merge.MergeGroupRepository
-import reikai.domain.readinglog.ReadingLogRepository
 import tachiyomi.domain.category.repository.CategoryRepository
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
-import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.CustomMangaInfo
@@ -53,7 +49,7 @@ class MangaBackupCreator(
     private val mangaRepository: MangaRepository,
     private val chapterRepository: ChapterRepository,
     private val categoryRepository: CategoryRepository,
-    private val historyRepository: HistoryRepository,
+    releases: ReleaseBackupStore, // RK
     private val trackRepository: TrackRepository,
     // RK: source of captured adult/EXH gallery metadata for the backup.
     private val mangaMetadataRepository: MangaMetadataRepository,
@@ -64,20 +60,14 @@ class MangaBackupCreator(
     private val getManga: GetManga,
     // RK: merge group members outside the library are backed up so a restored group keeps them.
     private val mergeGroupRepository: MergeGroupRepository,
-    // RK: chapter numbers the user corrected, carried beside the source's own.
-    private val chapterNumberOverrides: ChapterNumberOverrideRepository,
-    // RK: the user's corrections to the duplicate rule, carried on each chapter.
-    private val copyMarks: ChapterCopyMarkRepository,
     // RK: a local series' volume order and names, carried with it.
     private val localVolumes: LocalVolumeRepository,
     // RK: the volume chip a local series was left on, carried with it.
     private val volumePicks: VolumePickRepository,
-    // RK: the reading log, carried with history.
-    private val readingLog: ReadingLogRepository,
     // RK: each entry's places in Manual library orders, carried with its categories.
     private val manualOrder: LibraryManualOrderRepository,
     // RK: a local series' removed chapters' kept reading state, carried with its chapters.
-    private val tombstones: ChapterTombstoneRepository,
+    tombstones: ChapterTombstoneRepository,
     // RK: whether each entry is hidden from the library view.
     private val libraryHides: LibraryHiddenRepository,
     // RK: each entry's character sheet.
@@ -86,12 +76,16 @@ class MangaBackupCreator(
     private val translationBackup: TranslationBackup,
 ) : BackupEntryParts<Manga, BackupManga> { // RK
 
-    // RK: history keys by chapter url, so it reuses the chapters part's read of the same chunk, as upstream reads once
-    private val chunkChapters = ChunkRead { chapterRepository.getChaptersByMangaIds(it) }
-
     // RK: kept states, with their history only under History too, shared with novels
-    private val keptStates =
-        ChapterTombstoneBackupParts(StoredType.MANGA, tombstones, Manga::id, BackupManga::chapterTombstones)
+    private val chapterParts = ChapterBackupParts(
+        StoredType.MANGA,
+        Manga::id,
+        releases,
+        tombstones,
+        BackupManga::chapterTombstones,
+    ) { row, lastRead, duration ->
+        BackupHistory(row.url, lastRead, duration)
+    }
 
     // RK --> the option gates, the choice of which manga to back up and the chunking live in the driver
     // shared with novels (reikai.data.backup.backupEntries), so this class answers one part at a time for
@@ -143,21 +137,14 @@ class MangaBackupCreator(
         return backups
     }
 
-    override suspend fun chapters(batch: List<Pair<Manga, BackupManga>>) {
-        val mangaIds = batch.map { it.first.id }
-        val overridesByMangaId = chapterNumberOverrides.getByOwners(StoredType.MANGA, mangaIds)
-        val marksByMangaId = copyMarks.loadedMarks(StoredType.MANGA) // RK
-        batch.writeRows(chunkChapters(mangaIds), Manga::id) { entry, backup, chapters ->
-            val overrides = overridesByMangaId[entry.id].orEmpty()
-            val marks = marksByMangaId[entry.id].orEmpty() // RK
-            backup.chapters = chapters.map { chapter ->
-                chapter.toBackupChapter().apply {
-                    sourceChapterNumber = overrides[chapter.url]?.sourceNumber
-                    copyMark = marks[chapter.url]?.toStoredValue() // RK
+    override suspend fun chapters(batch: List<Pair<Manga, BackupManga>>, withHistory: Boolean) {
+        chapterParts.chapters(batch, withHistory) { mangaIds, byOwner ->
+            batch.writeRows(chapterRepository.getChaptersByMangaIds(mangaIds), Manga::id) { entry, backup, chapters ->
+                backup.writeReleases(chapters, byOwner.getValue(entry.id), Chapter::id) {
+                    it.toBackupChapter()
                 }
             }
         }
-        keptStates.chapters(batch)
     }
 
     override suspend fun categories(batch: List<Pair<Manga, BackupManga>>) {
@@ -182,25 +169,7 @@ class MangaBackupCreator(
     }
 
     override suspend fun history(batch: List<Pair<Manga, BackupManga>>) {
-        val mangaIds = batch.map { it.first.id }
-        val historyByMangaId = historyRepository.getHistoryByMangaIds(mangaIds)
-        // History is backed up by chapter URL, so it needs the chapters too
-        val chaptersByMangaId = if (historyByMangaId.isEmpty()) emptyMap() else chunkChapters(mangaIds)
-        val sessionsByMangaId = readingLog.sessionsByUrl(ContentType.MANGA, mangaIds)
-        batch.forEach { (entry, backup) ->
-            val chapterUrlsById = chaptersByMangaId[entry.id].orEmpty().associate { it.id to it.url }
-            val history = historyByMangaId[entry.id].orEmpty().mapNotNull { history ->
-                // A chapter removed since its history was read takes that history with it
-                val url = chapterUrlsById[history.chapterId] ?: return@mapNotNull null
-                BackupHistory(url, history.readAt.toEpochMillisOrZero(), history.readDuration)
-            }
-            if (history.isNotEmpty()) {
-                backup.history = history
-            }
-            // Sessions ride the history option, keyed by url as history is
-            backup.readingSessions = sessionsByMangaId[entry.id].orEmpty().map { it.toBackupReadingSession() }
-        }
-        keptStates.history(batch)
+        chapterParts.history(batch)
     }
 
     override suspend fun customInfo(batch: List<Pair<Manga, BackupManga>>) {

@@ -43,9 +43,10 @@ class BackupEntryDriverTest {
         override suspend fun readNotInLibrary() = readOnly
         open override suspend fun groupMembersOutsideLibrary() = groupMembers
         override suspend fun base(entries: List<String>) = entries.map { mutableSetOf("base:$it") }
-        override suspend fun chapters(batch: List<Pair<String, MutableSet<String>>>) {
+        override suspend fun chapters(batch: List<Pair<String, MutableSet<String>>>, withHistory: Boolean) {
             chapterChunks += batch.size
             mark(batch, Part.CHAPTERS)
+            if (withHistory) history(batch)
         }
         override suspend fun categories(batch: List<Pair<String, MutableSet<String>>>) = mark(batch, Part.CATEGORIES)
         override suspend fun tracking(batch: List<Pair<String, MutableSet<String>>>) = mark(batch, Part.TRACKING)

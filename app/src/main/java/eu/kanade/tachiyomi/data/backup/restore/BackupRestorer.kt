@@ -530,7 +530,13 @@ class BackupRestorer(
                     .takeIf { novel.favorite }
             },
             restore = {
-                novelRestorer.restore(it, membershipCategories, options.keepLibraryCategories, universalOrders)
+                novelRestorer.restore(
+                    it,
+                    membershipCategories,
+                    options.keepLibraryCategories,
+                    universalOrders,
+                    restoreReport::chapterConflicts,
+                )
             },
             title = { it.title },
             sourceName = { summary.novelSourceNames.backedUpSourceName(it.source) },
@@ -627,7 +633,12 @@ class BackupRestorer(
             },
             restore = {
                 if (!it.isForeignMergedRow) {
-                    mangaRestorer.restore(listOf(it), backupCategories, options.keepLibraryCategories)
+                    mangaRestorer.restore(
+                        listOf(it),
+                        backupCategories,
+                        options.keepLibraryCategories,
+                        restoreReport::chapterConflicts,
+                    )
                 }
             },
             title = { it.title },

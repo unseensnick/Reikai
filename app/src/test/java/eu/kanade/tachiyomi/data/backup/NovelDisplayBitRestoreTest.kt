@@ -37,7 +37,8 @@ class NovelDisplayBitRestoreTest {
             backup.copy(backupNovels = listOf(BackupNovel(source = "s", url = "a", chapterFlags = flags))),
             RestoreOptions(libraryEntries = true, categories = false, appSettings = false),
             novelRestorer = mockk<NovelRestorer>(relaxed = true) {
-                coEvery { restore(any(), any()) } coAnswers { novels += firstArg<BackupNovel>() }
+                coEvery { restore(any(), any(), reportConflicts = any()) } coAnswers
+                    { novels += firstArg<BackupNovel>() }
             },
         )
         return novels.single().chapterFlags

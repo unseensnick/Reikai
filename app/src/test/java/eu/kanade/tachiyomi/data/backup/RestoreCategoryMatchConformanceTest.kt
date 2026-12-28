@@ -299,6 +299,7 @@ class RestoreCategoryMatchConformanceTest {
                 mockk(relaxed = true),
             ),
             setCustomNovelInfo = mockk(relaxed = true),
+            releases = mockk(),
             novelHistoryRepository = mockk(relaxed = true),
             chapterNumberOverrides = NoChapterNumberOverrides,
             copyMarks = InMemoryChapterCopyMarks(),

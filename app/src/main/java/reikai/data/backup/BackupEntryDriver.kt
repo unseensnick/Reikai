@@ -36,7 +36,7 @@ interface BackupEntryParts<E, B> {
     /** Each series' own fields, in [entries]' order, plus any part the type writes whatever the options say. */
     suspend fun base(entries: List<E>): List<B>
 
-    suspend fun chapters(batch: List<Pair<E, B>>)
+    suspend fun chapters(batch: List<Pair<E, B>>, withHistory: Boolean = false)
 
     suspend fun categories(batch: List<Pair<E, B>>)
 
@@ -45,17 +45,6 @@ interface BackupEntryParts<E, B> {
     suspend fun history(batch: List<Pair<E, B>>)
 
     suspend fun customInfo(batch: List<Pair<E, B>>)
-}
-
-/**
- * A chunk-wide read two parts of one chunk both need, made once: [backupChunk] runs a chunk's parts one
- * after another, so the second asks for the ids the first just read.
- */
-class ChunkRead<V>(private val read: suspend (ids: List<Long>) -> V) {
-    private var last: Pair<List<Long>, V>? = null
-
-    suspend operator fun invoke(ids: List<Long>): V =
-        last?.takeIf { it.first == ids }?.second ?: read(ids).also { last = ids to it }
 }
 
 /**
@@ -85,10 +74,10 @@ fun <E, B> BackupOptions.backupEntries(parts: BackupEntryParts<E, B>): Flow<B> =
 
 suspend fun <E, B> BackupOptions.backupChunk(entries: List<E>, parts: BackupEntryParts<E, B>): List<B> {
     val batch = entries.zip(parts.base(entries))
-    if (chapters) parts.chapters(batch)
+    if (chapters) parts.chapters(batch, history)
     if (categories) parts.categories(batch)
     if (tracking) parts.tracking(batch)
-    if (history) parts.history(batch)
+    if (history && !chapters) parts.history(batch)
     if (customInfo) parts.customInfo(batch)
     return batch.map { it.second }
 }

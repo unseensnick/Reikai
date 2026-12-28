@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.data.backup.ReleaseBackupStore
 import reikai.data.character.CharacterRepositoryImpl
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
@@ -151,6 +152,7 @@ class CharacterRestoreConformanceTest {
             mockk(relaxed = true),
         ),
         setCustomNovelInfo = mockk(relaxed = true),
+        releases = ReleaseBackupStore(database),
         novelHistoryRepository = mockk(relaxed = true),
         chapterNumberOverrides = NoChapterNumberOverrides,
         copyMarks = InMemoryChapterCopyMarks(),

@@ -1,0 +1,338 @@
+package reikai.data.backup
+
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
+import androidx.test.platform.app.InstrumentationRegistry
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlSchema
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.BeforeClass
+import org.junit.ClassRule
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
+import reikai.data.recovery.checkDatabase
+import reikai.data.recovery.connection
+import reikai.data.recovery.number
+import reikai.data.recovery.upgradeDatabase
+import reikai.domain.backup.ReleaseActivity
+import reikai.domain.backup.ReleaseDecision
+import reikai.domain.backup.ReleaseInfo
+import reikai.domain.backup.ReleaseInput
+import reikai.domain.backup.ReleaseLabel
+import reikai.domain.backup.ReleaseSession
+import reikai.domain.backup.RestoredChapterState
+import reikai.domain.library.StoredType
+import tachiyomi.data.Database
+import tachiyomi.data.DatabaseBindings
+
+@RunWith(Parameterized::class)
+class ReleaseBackupDeviceTest(private val type: StoredType) {
+
+    @get:Rule
+    val sandbox = TemporaryFolder(cache)
+
+    private val file get() = sandbox.root.resolve("releases.db")
+    private val prefix = if (type == StoredType.MANGA) "manga" else "novel"
+    private val listened = if (type == StoredType.MANGA) 0L else 17L
+    private val owners = listOf(1L)
+
+    @Before
+    fun seedLibrary() {
+        seed.copyTo(file)
+        file.connection().use {
+            when (type) {
+                StoredType.MANGA -> it.seedManga()
+                StoredType.NOVELS -> it.seedNovel()
+            }
+            it.execSQL("INSERT INTO ${prefix}_release_reference(chapter_id, release_key) VALUES (10, 'old-key')")
+            it.execSQL(
+                "INSERT INTO ${prefix}_release_decision(chapter_id, field, cleared, value, origin, revision) " +
+                    "VALUES (10, 'copy', 1, NULL, 'other', 7)",
+            )
+            it.checkDatabase(BASELINE)
+        }
+    }
+
+    @Test
+    fun aReusedAddressKeepsSeparateReleasesAndActivityAfterUpgrade() = withStore { store, db ->
+        val queries = db.release_referenceQueries
+        when (type) {
+            StoredType.MANGA -> {
+                queries.putMangaFacts(10, "V1", "1.5a", "fr", 1.5)
+                queries.putMangaAlias(10, "/original")
+            }
+            StoredType.NOVELS -> {
+                queries.putNovelFacts(10, "V1", "1.5a", "fr", 1.5)
+                queries.putNovelAlias(10, "/original")
+            }
+        }
+        val releases = store.export(type, owners).getValue(1L)
+        val old = releases.getValue(10L)
+        val current = releases.getValue(20L)
+        val plain = releases.getValue(30L)
+        assertEquals("old-key", old.key)
+        assertEquals(900L, old.unavailableAt)
+        assertEquals("V1", old.volume)
+        assertEquals("1.5a", old.number)
+        assertEquals("fr", old.language)
+        assertEquals(1.5, checkNotNull(old.sourceNumber), 0.0)
+        assertEquals(listOf("/original"), old.aliases)
+        assertEquals(ReleaseDecision("copy", true, null, "other", 7), old.decisions.single())
+        assertTrue(old.unsafe)
+        assertNull(current.unavailableAt)
+        assertTrue(current.unsafe)
+        assertFalse(plain.unsafe)
+        assertTrue(current.key.isNotBlank())
+        assertTrue(plain.key.isNotBlank())
+        assertNotEquals(current.key, plain.key)
+        assertEquals(releases, store.export(type, owners).getValue(1L))
+
+        val history = store.activity(type, owners).getValue(1L)
+        assertEquals(3, history.size)
+        val byKey = history.associateBy { it.key }
+        assertEquals(
+            ReleaseActivity(old.key, "/same", 500, 60, listened, listOf(ReleaseSession(500, 60)), unsafe = true),
+            byKey[old.key],
+        )
+        assertEquals(ReleaseActivity(current.key, "/same", 1200, 90, unsafe = true), byKey[current.key])
+        assertEquals(
+            ReleaseActivity(plain.key, "/plain", 1300, 20, label = ReleaseLabel("Plain", 3.0)),
+            byKey[plain.key],
+        )
+    }
+
+    @Test
+    fun onlyLocalChangesAdvanceReadAndBookmarkRevisions() = withStore { store, db ->
+        val queries = db.release_referenceQueries
+        suspend fun setFlags(read: Boolean, bookmark: Boolean) {
+            when (type) {
+                StoredType.MANGA -> queries.restoreMangaState(read, bookmark, 0, 20)
+                StoredType.NOVELS -> queries.restoreNovelState(read, bookmark, 0, 20)
+            }
+        }
+        suspend fun decisions() = store.export(type, owners).getValue(1L).getValue(20L).decisions
+
+        setFlags(read = true, bookmark = false)
+        val first = decisions().single()
+        assertTrue(first.origin.isNotBlank())
+        assertEquals(ReleaseDecision("read", false, "1", first.origin, 1), first)
+        setFlags(read = true, bookmark = true)
+        setFlags(read = false, bookmark = false)
+        val changes = decisions().associateBy { it.field }
+        assertEquals(ReleaseDecision("read", false, "0", first.origin, 2), changes["read"])
+        assertEquals(ReleaseDecision("bookmark", false, "0", first.origin, 2), changes["bookmark"])
+
+        db.transaction {
+            queries.beginRestore()
+            setFlags(read = true, bookmark = true)
+            queries.endRestore()
+        }
+        assertEquals(changes, decisions().associateBy { it.field })
+        setFlags(read = false, bookmark = true)
+        assertEquals(3L, decisions().single { it.field == "read" }.revision)
+    }
+
+    @Test
+    fun aRetriedRestoreDoesNotReplaySessionsOrAttachOldTimeToTheCurrentChapter() = withStore { store, _ ->
+        val old = store.export(type, owners).getValue(1L).getValue(10L)
+        val input = ReleaseInput("/same", old, RestoredChapterState(true, true, 6), 1.5)
+        val log = ReleaseActivity("old-key", "/same", 700, 80, listened, listOf(ReleaseSession(700, 20)))
+        suspend fun restore() = store.restoreReleases(
+            type,
+            1L,
+            listOf(input),
+            listOf(log),
+            { error("Unexpected conflict") },
+            insertRetained = { _, _ -> error("Release already exists") },
+        ) {
+            assertTrue(it.active.isEmpty())
+            assertFalse(it.legacyActivity("/same"))
+        }
+
+        restore()
+        val first = store.activity(type, owners)
+        restore()
+        assertEquals(first, store.activity(type, owners))
+        val history = first.getValue(1L)
+        assertEquals(2, history.single { it.key == "old-key" }.sessions.size)
+        assertEquals(80L, history.single { it.key == "old-key" }.duration)
+        assertEquals(90L, history.single { it.url == "/same" && it.key != "old-key" }.duration)
+    }
+
+    @Test
+    fun historyFromAnotherDeviceMustProveTheReleaseAndRespectMoves() = withStore { store, _ ->
+        var conflicts = 0
+        suspend fun restore(vararg records: ReleaseActivity) = store.restoreReleases(
+            type,
+            1L,
+            emptyList(),
+            records.toList(),
+            { conflicts += it },
+            insertRetained = { _, _ -> error("History cannot create a chapter") },
+        ) { assertTrue(it.active.isEmpty()) }
+
+        val other = "r:0123456789abcdef0123456789abcdef"
+        val incoming = ReleaseActivity(other, "/plain", 1500, 90, label = ReleaseLabel("Plain", 3.0))
+        restore(incoming.copy(label = ReleaseLabel("Other", 2.0)))
+        assertEquals(1, conflicts)
+        suspend fun plain() = store.activity(type, owners).getValue(1L).single { it.url == "/plain" }
+        val local = plain()
+        assertNotEquals(other, local.key)
+        assertEquals(20L, local.duration)
+        restore(incoming)
+        assertEquals(local.key, plain().key)
+        assertEquals(90L, plain().duration)
+        restore(
+            local.copy(url = "/former", readAt = 1800, duration = 120),
+            incoming.copy(readAt = 2100, duration = 150),
+        )
+        assertEquals(2, conflicts)
+        assertEquals(120L, plain().duration)
+    }
+
+    @Test
+    fun aLegacyCollisionIsReportedOnlyOnCommit() = withStore { store, db ->
+        var conflicts = 0
+        val input = ReleaseInput("/same", ReleaseInfo(), RestoredChapterState(true, true, 10), 1.5)
+        suspend fun restore() = store.restoreReleases(
+            type,
+            1L,
+            listOf(input),
+            emptyList(),
+            { conflicts += it },
+            insertRetained = { _, _ -> error("No release key") },
+        ) {
+            assertTrue(it.active.isEmpty())
+            assertFalse(it.safe("/same"))
+        }
+        db.transaction {
+            restore()
+            rollback()
+        }
+        assertEquals(0, conflicts)
+        restore()
+        assertEquals(1, conflicts)
+    }
+
+    @Test
+    fun aFailedUpgradeLeavesTheEarlierSchemaAndReleaseKeyIntact() = runBlocking {
+        withTimeout(60_000) {
+            // Fail after release_writer has been created, before all the triggers are installed.
+            file.connection().use { it.execSQL("CREATE TABLE ${prefix}_release_alias(blocker TEXT)") }
+            assertTrue(runCatching { upgrade() }.isFailure)
+            file.connection().use {
+                it.checkDatabase(BASELINE)
+                assertEquals(0L, it.number("SELECT count(*) FROM sqlite_master WHERE name = 'release_writer'"))
+                val keyCount = "SELECT count(*) FROM ${prefix}_release_reference WHERE release_key = 'old-key'"
+                assertEquals(1L, it.number(keyCount))
+                it.execSQL("DROP TABLE ${prefix}_release_alias")
+            }
+            upgrade()
+        }
+    }
+
+    private suspend fun upgrade() {
+        file.connection().use {
+            upgradeDatabase(file, it, BASELINE, it.number("PRAGMA data_version"))
+            it.checkDatabase(Database.Schema.version)
+        }
+    }
+
+    private fun withStore(block: suspend (ReleaseBackupStore, Database) -> Unit) = runBlocking {
+        withTimeout(60_000) {
+            upgrade()
+            val driver = DatabaseBindings.upgradeDriver(file, Database.Schema)
+            try {
+                val db = DatabaseBindings.providesDatabase(driver)
+                block(ReleaseBackupStore(db), db)
+            } finally {
+                driver.close()
+            }
+        }
+    }
+
+    private fun SQLiteConnection.seedManga() {
+        execSQL(
+            "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, remote_update_strategy, " +
+                "remote_memo, user_notes, user_reader_flags, user_chapter_flags, state_chapter_fetch_interval, " +
+                "state_initialized) VALUES (1, 1, '/m', 'Book', 0, 0, X'7B7D', '', 0, 0, 1, 1)",
+        )
+        execSQL(
+            "INSERT INTO chapter(id, manga_id, remote_url, remote_name, remote_chapter_number, remote_order, " +
+                "remote_memo, user_read, user_bookmark, user_last_page_read, state_date_fetch, unavailable_at) " +
+                "VALUES (10, 1, '/same', 'Old', 1.5, 0, X'7B7D', 1, 0, 0, 0, 900), " +
+                "(20, 1, '/same', 'New', 2, 1, X'7B7D', 0, 0, 0, 0, NULL), " +
+                "(30, 1, '/plain', 'Plain', 3, 2, X'7B7D', 0, 0, 0, 0, NULL)",
+        )
+        execSQL(
+            "INSERT INTO history(manga_id, chapter_id, read_at, read_duration) VALUES " +
+                "(1, 10, 500, 60), (1, 20, 1200, 90), (1, 30, 1300, 20)",
+        )
+        execSQL("INSERT INTO reading_session(chapter_id, ended_at, duration) VALUES (10, 500, 60)")
+    }
+
+    private fun SQLiteConnection.seedNovel() {
+        execSQL(
+            "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags) " +
+                "VALUES (1, 'local', '/n', 'Book', 0, 1, 0)",
+        )
+        execSQL(
+            "INSERT INTO novel_chapters(_id, novel_id, url, name, chapter_number, source_order, read, bookmark, " +
+                "date_fetch, unavailable_at) VALUES (10, 1, '/same', 'Old', 1.5, 0, 1, 0, 0, 900), " +
+                "(20, 1, '/same', 'New', 2, 1, 0, 0, 0, NULL), (30, 1, '/plain', 'Plain', 3, 2, 0, 0, 0, NULL)",
+        )
+        execSQL(
+            "INSERT INTO novel_history(chapter_id, last_read, time_read) VALUES " +
+                "(10, 500, 60), (20, 1200, 90), (30, 1300, 20)",
+        )
+        execSQL("INSERT INTO novel_reading_session(chapter_id, ended_at, duration) VALUES (10, 500, 60)")
+        execSQL("INSERT INTO novel_chapter_words(chapter_id, words, listened_ms) VALUES (10, 50, 17)")
+    }
+
+    companion object {
+        private const val BASELINE = 116L
+        private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+        private val cache get() = instrumentation.targetContext.cacheDir
+
+        @ClassRule
+        @JvmField
+        val fixtures = TemporaryFolder(cache)
+
+        private val seed get() = fixtures.root.resolve("seed.db")
+
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0}")
+        fun types(): List<StoredType> = StoredType.entries
+
+        @BeforeClass
+        @JvmStatic
+        fun prepareSeed() = runBlocking {
+            withTimeout(60_000) {
+                instrumentation.context.assets.open("43.db").use { source ->
+                    seed.outputStream().use { output -> source.copyTo(output) }
+                }
+                seed.connection().use { it.execSQL("PRAGMA user_version = 43") }
+                val baseline = object : SqlSchema<QueryResult.AsyncValue<Unit>> by Database.Schema {
+                    override val version = BASELINE
+                }
+                val driver = DatabaseBindings.upgradeDriver(seed, baseline)
+                try {
+                    driver.executeQuery(null, "SELECT 1", { QueryResult.Value(Unit) }, 0).await()
+                } finally {
+                    driver.close()
+                }
+                seed.connection().use { it.checkDatabase(BASELINE) }
+            }
+        }
+    }
+}

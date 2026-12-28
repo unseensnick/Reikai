@@ -144,3 +144,8 @@ WHERE _id = :chapterId;
 
 selectLastInsertedRowId:
 SELECT last_insert_rowid();
+
+restoreRetained:
+INSERT INTO novel_chapters (novel_id, url, name, read, bookmark, last_text_progress, chapter_number, source_order, date_fetch, date_upload, page, scanlator, raw_chapter_number, name_folded, scanlators, unavailable_at)
+VALUES (:novelId, :url, :name, :read, :bookmark, :lastTextProgress, :chapterNumber, :sourceOrder, :dateFetch, :dateUpload, :page, :scanlator, :rawChapterNumber, :nameFolded, :scanlators, :unavailableAt)
+RETURNING _id;

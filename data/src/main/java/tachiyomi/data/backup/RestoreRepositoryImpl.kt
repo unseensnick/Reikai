@@ -11,6 +11,8 @@ import exh.metadata.metadata.base.FlatMetadata
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
+import reikai.data.backup.ReleaseBackupStore
+import reikai.data.backup.restoreReleases
 import reikai.data.chapterNameFold
 import reikai.domain.backup.RestoredChapterState
 import reikai.domain.backup.backupChapterReadAhead
@@ -21,7 +23,6 @@ import reikai.domain.backup.foldChapterCopies
 import reikai.domain.backup.foldHistoryCopies
 import reikai.domain.backup.restoredFavoriteAt
 import reikai.domain.backup.restoredHistoryValues
-import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterTombstoneRepository
@@ -96,15 +97,42 @@ class RestoreRepositoryImpl(
             )
         }
         // RK <--
-        restoreChapters(manga, entry.chapters)
-        chapterNumberOverrides.restore(StoredType.MANGA, manga.id, entry.chapterNumberOverrides) // RK
-        val marks = entry.copyMarks.map { (url, mark) -> ChapterCopyMark(manga.id, url, mark) } // RK
-        copyMarks.restore(StoredType.MANGA, marks) // RK
+        // RK --> resolve before any URL fold, including the legacy history and local-file paths
+        ReleaseBackupStore(database).restoreReleases(
+            StoredType.MANGA,
+            manga.id,
+            entry.releases,
+            entry.activity,
+            entry.reportConflicts,
+            insertRetained = { index, at ->
+                with(entry.chapters[index]) {
+                    database.chapterQueries.restoreRetained(
+                        manga.id, url, name, scanlator, chapterNumber, dateUpload, sourceOrder, memo, read,
+                        bookmark, lastPageRead, dateFetch, pageCount, chapterNameFold(name), scanlators, at,
+                    ).awaitAsOne()
+                }
+            },
+        ) { selection ->
+            val active = selection.active.map { (index, url) -> entry.chapters[index].copy(url = url) }
+            restoreChapters(manga, active)
+            selection.restoreEdits(StoredType.MANGA, manga.id, entry.releases, chapterNumberOverrides, copyMarks)
+            restoreHistory(manga, entry.history.filter { selection.legacyActivity(it.chapterUrl) })
+            readingLog.restore(
+                ContentType.MANGA,
+                manga.id,
+                entry.readingSessions.filter {
+                    selection.legacyActivity(it.chapterUrl)
+                },
+            )
+            tombstones.restore(
+                StoredType.MANGA,
+                manga.id,
+                entry.chapterTombstones.filter { selection.legacyAddress(it.url) },
+                active.map { it.url }.filter(selection::safe),
+            )
+        }
+        // RK <--
         restoreTracking(manga, entry.tracks)
-        restoreHistory(manga, entry.history)
-        readingLog.restore(ContentType.MANGA, manga.id, entry.readingSessions) // RK
-        // RK: after the chapters and their history, so a tombstone meets the row it belongs to
-        tombstones.restore(StoredType.MANGA, manga.id, entry.chapterTombstones, entry.chapters.map { it.url })
         restoreExcludedScanlators(manga, entry.excludedScanlators)
         // RK --> an entry without either leaves the device's own alone, as the forks do
         entry.searchMetadata?.let { mangaMetadataRepository.insertFlatMetadata(it.forManga(manga.id)) }

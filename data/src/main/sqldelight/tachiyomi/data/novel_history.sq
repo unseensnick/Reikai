@@ -92,7 +92,7 @@ seedLastRead:
 INSERT INTO novel_history(chapter_id, last_read, time_read)
 SELECT C._id, :readAt, 0
 FROM novel_chapters C
-WHERE C.novel_id = :novelId
+WHERE C.novel_id = :novelId AND C.unavailable_at IS NULL
 AND NOT EXISTS (
     SELECT 1
     FROM novel_chapters HC

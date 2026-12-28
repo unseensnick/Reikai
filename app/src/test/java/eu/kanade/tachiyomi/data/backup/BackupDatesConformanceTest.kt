@@ -5,7 +5,6 @@ import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.NovelBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
-import eu.kanade.tachiyomi.data.backup.restore.restorers.NovelRestorer
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -14,36 +13,28 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.data.backup.ReleaseBackupStore
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelHistoryRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
-import reikai.data.novel.NovelTrackRepositoryImpl
-import reikai.domain.chapter.ChapterCopyMark
-import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.InMemoryChapterCopyMarks
-import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
 import reikai.domain.character.FakeCharacterRepository
-import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.library.StoredType
-import reikai.domain.merge.RestoreMergeGroups
 import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelTrack
-import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.translate.noTranslationBackup
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
-import tachiyomi.domain.backup.model.RestoredHistory
 import tachiyomi.domain.chapter.model.Chapter
-import tachiyomi.domain.history.model.History
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.track.model.Track
 import kotlin.time.Instant
@@ -71,11 +62,7 @@ class BackupDatesConformanceTest {
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a chapter's duplicate mark survives a backup and a restore`(type: Type) = runTest {
-        val marks = InMemoryChapterCopyMarks().apply {
-            set(type.contentType, listOf(ChapterCopyMark(ID, CHAPTER_URL, CopyMark.NeverSkip)))
-        }
-
-        type.restoredMarks(type.backUp(KNOWN, marks)) shouldBe mapOf(CHAPTER_URL to CopyMark.NeverSkip)
+        type.restoredMarks(type.backUp(KNOWN)) shouldBe mapOf(CHAPTER_URL to CopyMark.NeverSkip)
     }
 
     /** The dates a backup carries; [readAtOnWire] is the history time as written, which a restore merges. */
@@ -90,9 +77,10 @@ class BackupDatesConformanceTest {
         val readAtOnWire: Long? = null,
     )
 
-    enum class Type(val contentType: StoredType) {
-        MANGA(StoredType.MANGA) {
-            override suspend fun backUp(dates: Dates, marks: ChapterCopyMarkRepository): ByteArray {
+    // Each database also carries a Never skip mark, stored as a present row with a null group.
+    enum class Type {
+        MANGA {
+            override suspend fun write(dates: Dates, device: MangaRestoreHarness): ByteArray {
                 val manga = Manga.create().copy(
                     id = ID,
                     source = 1L,
@@ -112,6 +100,14 @@ class BackupDatesConformanceTest {
                     lastChapterRead = 0.0, totalChapters = 0L, status = 1L, score = 0.0, remoteUrl = "",
                     startDate = dates.startDate, finishDate = dates.finishDate, private = false,
                 )
+                device.insert(manga) shouldBe ID
+                val stored = device.insert(chapter)
+                val _ = device.database.historyQueries.restoreHistory(
+                    chapterId = stored.id,
+                    readAt = dates.readAt,
+                    readDuration = 5L,
+                )
+                device.database.chapter_copy_markQueries.upsertManga(ID, CHAPTER_URL, null)
                 val creator = MangaBackupCreator(
                     libraryHides = FakeLibraryHiddenRepository(),
                     tombstones = NoChapterTombstoneRepository,
@@ -121,14 +117,9 @@ class BackupDatesConformanceTest {
                     mangaRepository = mockk {
                         coEvery { getExcludedScanlatorsByMangaIds(any()) } returns emptyMap()
                     },
-                    chapterRepository = mockk {
-                        coEvery { getChaptersByMangaIds(any()) } returns mapOf(ID to listOf(chapter))
-                    },
+                    chapterRepository = device.chapters,
                     categoryRepository = mockk(relaxed = true),
-                    historyRepository = mockk {
-                        coEvery { getHistoryByMangaIds(any()) } returns
-                            mapOf(ID to listOf(History(1L, CHAPTER_ID, dates.readAt, readDuration = 5L)))
-                    },
+                    releases = ReleaseBackupStore(device.database),
                     trackRepository = mockk {
                         coEvery { getTracksByMangaIds(any()) } returns mapOf(ID to listOf(track))
                     },
@@ -137,11 +128,8 @@ class BackupDatesConformanceTest {
                     getFavorites = mockk(relaxed = true),
                     getManga = mockk(relaxed = true),
                     mergeGroupRepository = mockk(relaxed = true),
-                    chapterNumberOverrides = NoChapterNumberOverrides,
-                    copyMarks = marks,
                     localVolumes = NoLocalVolumes,
                     volumePicks = NoVolumePicks,
-                    readingLog = NoReadingLog,
                 )
                 val batch = listOf(manga to creator.base(listOf(manga)).single())
                 creator.chapters(batch)
@@ -174,8 +162,8 @@ class BackupDatesConformanceTest {
                     marks.loadedMarks(StoredType.MANGA).values.flatMap { it.entries }.associate { it.key to it.value }
                 }
         },
-        NOVEL(StoredType.NOVELS) {
-            override suspend fun backUp(dates: Dates, marks: ChapterCopyMarkRepository): ByteArray {
+        NOVEL {
+            override suspend fun write(dates: Dates, device: MangaRestoreHarness): ByteArray {
                 val novel = Novel.create().copy(
                     id = ID,
                     source = "s",
@@ -193,34 +181,30 @@ class BackupDatesConformanceTest {
                     lastChapterRead = 0.0, totalChapters = 0L, status = 1L, score = 0.0, remoteUrl = "",
                     startDate = dates.startDate, finishDate = dates.finishDate, private = false,
                 )
+                val novels = NovelRepositoryImpl(device.database)
+                novels.insert(novel) shouldBe ID
+                val chapters = NovelChapterRepositoryImpl(device.database)
+                val storedId = checkNotNull(chapters.insert(chapter))
+                NovelHistoryRepositoryImpl(device.database).restoreHistory(storedId, dates.readAt, 5L)
+                device.database.chapter_copy_markQueries.upsertNovel(ID, CHAPTER_URL, null)
                 val creator = NovelBackupCreator(
                     libraryHides = FakeLibraryHiddenRepository(),
                     tombstones = NoChapterTombstoneRepository,
                     characters = FakeCharacterRepository(),
                     translationBackup = noTranslationBackup(),
                     manualOrder = FakeLibraryManualOrderRepository(),
-                    novelRepository = mockk(relaxed = true),
-                    novelChapterRepository = mockk {
-                        coEvery { getExcludedScanlatorsByNovelIds(any()) } returns emptyMap()
-                        coEvery { getByNovelIds(any()) } returns
-                            mapOf(ID to listOf(chapter))
-                    },
+                    novelRepository = novels,
+                    novelChapterRepository = chapters,
                     categoryRepository = mockk(relaxed = true),
                     novelTrackRepository = mockk {
                         coEvery { getTracksByNovelIds(any()) } returns mapOf(ID to listOf(track))
                     },
                     mergeGroupRepository = mockk(relaxed = true),
                     customNovelInfoRepository = mockk(relaxed = true),
-                    novelHistoryRepository = mockk {
-                        coEvery { getUrlKeyedHistoryByNovelIds(any()) } returns
-                            mapOf(ID to listOf(RestoredHistory(CHAPTER_URL, dates.readAt, readDuration = 5L)))
-                    },
+                    releases = ReleaseBackupStore(device.database),
                     novelSourceManager = mockk(),
-                    chapterNumberOverrides = NoChapterNumberOverrides,
-                    copyMarks = marks,
                     localVolumes = NoLocalVolumes,
                     volumePicks = NoVolumePicks,
-                    readingLog = NoReadingLog,
                     readingPace = NoReadingPace,
                     localNovelLanguages = NoLocalNovelLanguages,
                 )
@@ -253,7 +237,7 @@ class BackupDatesConformanceTest {
                 val database = DatabaseBindings.providesDatabase(driver)
                 val marks = InMemoryChapterCopyMarks()
                 try {
-                    novelRestorer(database, marks)
+                    novelBackupRestorer(database, marks)
                         .restore(ProtoBuf.decodeFromByteArray(BackupNovel.serializer(), wire), emptyList())
                 } finally {
                     driver.close()
@@ -266,10 +250,9 @@ class BackupDatesConformanceTest {
         },
         ;
 
-        abstract suspend fun backUp(
-            dates: Dates,
-            marks: ChapterCopyMarkRepository = InMemoryChapterCopyMarks(),
-        ): ByteArray
+        suspend fun backUp(dates: Dates) = MangaRestoreHarness.create().use { write(dates, it) }
+
+        protected abstract suspend fun write(dates: Dates, device: MangaRestoreHarness): ByteArray
 
         abstract fun restore(wire: ByteArray): Dates
 
@@ -305,30 +288,3 @@ class BackupDatesConformanceTest {
         )
     }
 }
-
-/** The novel restore over [database]'s novels, chapters and history, with [copyMarks] to read back. */
-private fun novelRestorer(database: Database, copyMarks: ChapterCopyMarkRepository) = NovelRestorer(
-    tombstones = NoChapterTombstoneRepository,
-    characters = FakeCharacterRepository(),
-    translationBackup = noTranslationBackup(),
-    manualOrder = FakeLibraryManualOrderRepository(),
-    novelRepository = NovelRepositoryImpl(database),
-    novelChapterRepository = NovelChapterRepositoryImpl(database),
-    categoryRepository = mockk(relaxed = true),
-    novelTrackRepository = NovelTrackRepositoryImpl(database),
-    restoreMergeGroups = RestoreMergeGroups(
-        mockk(relaxed = true),
-        PassThroughTransactions,
-        mockk(relaxed = true),
-        mockk(relaxed = true),
-    ),
-    setCustomNovelInfo = mockk(relaxed = true),
-    novelHistoryRepository = NovelHistoryRepositoryImpl(database),
-    chapterNumberOverrides = NoChapterNumberOverrides,
-    copyMarks = copyMarks,
-    localVolumes = NoLocalVolumes,
-    volumePicks = NoVolumePicks,
-    readingLog = NoReadingLog,
-    readingPace = NoReadingPace,
-    localNovelLanguages = NoLocalNovelLanguages,
-)

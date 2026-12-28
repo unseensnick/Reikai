@@ -14,10 +14,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.merge.MergeGroupRepositoryImpl
-import reikai.data.novel.NovelHistoryRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
-import reikai.domain.chapter.InMemoryChapterCopyMarks
-import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
@@ -26,7 +23,6 @@ import reikai.domain.library.ContentType
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.novel.local.NoLocalNovelLanguages
-import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.translate.noTranslationBackup
 import tachiyomi.data.Database
@@ -112,7 +108,7 @@ class GroupMemberBackupConformanceTest {
                 chapterRepository = mockk(),
                 trackRepository = mockk(),
                 categoryRepository = mockk(),
-                historyRepository = mockk(),
+                releases = ReleaseBackupStore(database),
                 mangaMetadataRepository = mockk { coEvery { getMetadataById(any()) } returns null },
                 customMangaInfoRepository = mockk(),
                 getFavorites = mockk {
@@ -128,11 +124,8 @@ class GroupMemberBackupConformanceTest {
                 },
                 getManga = GetManga(MangaRepositoryImpl(database)),
                 mergeGroupRepository = groups,
-                chapterNumberOverrides = NoChapterNumberOverrides,
-                copyMarks = InMemoryChapterCopyMarks(),
                 localVolumes = NoLocalVolumes,
                 volumePicks = NoVolumePicks,
-                readingLog = NoReadingLog,
             )
             options.backupEntries(creator).toList().map { it.url to it.favorite }
         } else {
@@ -151,13 +144,10 @@ class GroupMemberBackupConformanceTest {
                 novelTrackRepository = mockk(),
                 mergeGroupRepository = groups,
                 customNovelInfoRepository = mockk(),
-                novelHistoryRepository = NovelHistoryRepositoryImpl(database),
+                releases = ReleaseBackupStore(database),
                 novelSourceManager = mockk(),
-                chapterNumberOverrides = NoChapterNumberOverrides,
-                copyMarks = InMemoryChapterCopyMarks(),
                 localVolumes = NoLocalVolumes,
                 volumePicks = NoVolumePicks,
-                readingLog = NoReadingLog,
                 readingPace = NoReadingPace,
                 localNovelLanguages = NoLocalNovelLanguages,
             )

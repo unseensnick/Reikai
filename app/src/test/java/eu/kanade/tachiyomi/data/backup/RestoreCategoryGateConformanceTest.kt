@@ -52,7 +52,7 @@ class RestoreCategoryGateConformanceTest {
             override suspend fun restore(options: RestoreOptions): Pair<List<String>, Boolean> {
                 var handed: Pair<List<String>, Boolean>? = null
                 val restorer = mockk<MangaRestorer>(relaxed = true) {
-                    coEvery { restore(any(), any(), any()) } answers {
+                    coEvery { restore(any(), any(), any(), reportConflicts = any()) } answers {
                         handed = secondArg<List<BackupCategory>>().map { it.name } to thirdArg<Boolean>()
                     }
                 }
@@ -71,7 +71,7 @@ class RestoreCategoryGateConformanceTest {
             override suspend fun restore(options: RestoreOptions): Pair<List<String>, Boolean> {
                 var handed: Pair<List<String>, Boolean>? = null
                 val restorer = mockk<NovelRestorer>(relaxed = true) {
-                    coEvery { restore(any(), any(), any()) } answers {
+                    coEvery { restore(any(), any(), any(), reportConflicts = any()) } answers {
                         handed = secondArg<List<BackupNovelCategory>>().map { it.name } to thirdArg<Boolean>()
                     }
                 }

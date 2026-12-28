@@ -4,6 +4,7 @@ package eu.kanade.tachiyomi.data.backup.models
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import mihon.core.common.extensions.toInstantOrNull
+import reikai.domain.backup.ReleaseInfo
 import reikai.domain.chapter.chapterGroups
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.reader.ChapterProgress
@@ -25,16 +26,21 @@ class BackupNovelChapter(
     @ProtoNumber(10) var page: String = "",
     @ProtoNumber(11) var scanlator: String? = null,
     // The source's own number when the user corrected it, as BackupChapter carries it. Null when uncorrected.
-    @ProtoNumber(12) var sourceChapterNumber: Double? = null,
+    @ProtoNumber(12) override var sourceChapterNumber: Double? = null,
     // The word count a reading pace is learned against, as BackupChapter carries manga's page count. 0
     // when the reader never counted it.
     @ProtoNumber(13) var words: Long = 0,
     // The user's correction to the duplicate rule, as BackupChapter carries it. Null when unmarked.
-    @ProtoNumber(14) var copyMark: Long? = null,
+    @ProtoNumber(14) override var copyMark: Long? = null,
+    @ProtoNumber(15) override var number: String? = null,
     @ProtoNumber(16) var scanlators: List<String> = emptyList(),
+    @ProtoNumber(17) override var language: String? = null,
+    // Field 14 already holds the copy mark in novel backups.
+    @ProtoNumber(18) override var volume: String? = null,
+    @ProtoNumber(703) override var release: ReleaseInfo? = null,
     // No download flag is carried: the on-disk text file isn't in the backup, so downloaded state is
     // rederived from disk by NovelDownloadCache after restore.
-) {
+) : BackupReleaseChapter {
     fun toChapterImpl(novelId: Long): NovelChapter {
         val groups = chapterGroups(scanlators, scanlator)
         return NovelChapter(

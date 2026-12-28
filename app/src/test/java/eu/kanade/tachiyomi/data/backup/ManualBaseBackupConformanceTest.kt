@@ -13,9 +13,8 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.data.backup.ReleaseBackupStore
 import reikai.domain.category.CategoryContentType
-import reikai.domain.chapter.InMemoryChapterCopyMarks
-import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
@@ -23,7 +22,6 @@ import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.novel.local.NoLocalNovelLanguages
-import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.translate.noTranslationBackup
 import tachiyomi.domain.category.interactor.GetCategories
@@ -96,13 +94,10 @@ class ManualBaseBackupConformanceTest {
                         novelTrackRepository = mockk(),
                         mergeGroupRepository = mockk(),
                         customNovelInfoRepository = mockk(),
-                        novelHistoryRepository = mockk(),
+                        releases = ReleaseBackupStore(device.database),
                         novelSourceManager = mockk(),
-                        chapterNumberOverrides = NoChapterNumberOverrides,
-                        copyMarks = InMemoryChapterCopyMarks(),
                         localVolumes = NoLocalVolumes,
                         volumePicks = NoVolumePicks,
-                        readingLog = NoReadingLog,
                         readingPace = NoReadingPace,
                         localNovelLanguages = NoLocalNovelLanguages,
                     ).novelCategories(BackupOptions(categories = true)),

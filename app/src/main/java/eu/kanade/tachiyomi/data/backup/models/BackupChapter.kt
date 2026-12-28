@@ -6,6 +6,7 @@ import mihon.core.common.extensions.JsonObjectEmptyBytes
 import mihon.core.common.extensions.toByteArray
 import mihon.core.common.extensions.toEpochMillisOrZero
 import mihon.core.common.extensions.toInstantOrNull
+import reikai.domain.backup.ReleaseInfo
 import reikai.domain.chapter.chapterGroups
 import tachiyomi.domain.chapter.model.Chapter
 import kotlin.time.Instant
@@ -29,22 +30,34 @@ class BackupChapter(
     // @ProtoNumber(11) var lastModifiedAt: Long, artifact of the abandoned sync attempt
     // @ProtoNumber(12) var version: Long, artifact of the abandoned sync attempt
     @ProtoNumber(13) var memo: ByteArray = JsonObjectEmptyBytes,
+    // RK -->
+    @ProtoNumber(14) override var volume: String? = null,
+    @ProtoNumber(15) override var number: String? = null,
     @ProtoNumber(16) var scanlators: List<String> = emptyList(),
+    @ProtoNumber(17) override var language: String? = null,
+    // RK <--
     // RK: the chapter's page count, so a restored library keeps "Page: 5/38" instead of falling back
     // to "Page: 5" until every chapter is opened again. 700-range stays clear of Mihon's numbers.
     @ProtoNumber(700) var pageCount: Long = 0,
     // RK: the source's own number when the user corrected it, the corrected one being chapterNumber, so
     // a restore keeps the correction and clearing it still finds the source's number. Null when uncorrected.
-    @ProtoNumber(701) var sourceChapterNumber: Double? = null,
+    @ProtoNumber(701) override var sourceChapterNumber: Double? = null,
     // RK: the user's correction to the duplicate rule (CopyMark.toStoredValue), null when unmarked.
-    @ProtoNumber(702) var copyMark: Long? = null,
-) {
+    @ProtoNumber(702) override var copyMark: Long? = null,
+    // RK --> Field 9 must stay a Float for older readers.
+    @ProtoNumber(703) override var release: ReleaseInfo? = null,
+    @ProtoNumber(704) var preciseChapterNumber: Double? = null,
+    // RK <--
+) : BackupReleaseChapter { // RK
     fun toChapterImpl(): Chapter {
         val groups = chapterGroups(scanlators, scanlator) // RK: never split legacy names
         return Chapter.create().copy(
             url = this@BackupChapter.url,
             name = this@BackupChapter.name,
-            chapterNumber = this@BackupChapter.chapterNumber.toDouble(),
+            // RK --> Ignore stale precision if another writer changed the legacy field.
+            chapterNumber = preciseChapterNumber?.takeIf { it.isFinite() && it.toFloat() == chapterNumber }
+                ?: chapterNumber.toDouble(),
+            // RK <--
             scanlator = this@BackupChapter.scanlator?.ifBlank { null } ?: groups.joinToString().ifEmpty { null }, // RK
             scanlators = groups, // RK
             read = this@BackupChapter.read,
@@ -64,6 +77,7 @@ fun Chapter.toBackupChapter() = BackupChapter(
     url = url,
     name = name,
     chapterNumber = chapterNumber.toFloat(),
+    preciseChapterNumber = chapterNumber.takeIf { it.toFloat().toDouble() != it }, // RK
     scanlator = scanlator,
     scanlators = chapterGroups(scanlators, scanlator), // RK
     read = read,

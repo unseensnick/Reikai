@@ -15,26 +15,23 @@ import eu.kanade.tachiyomi.data.backup.models.BackupNovelMergeGroup
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelSource
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelSourceRef
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelTracking
-import eu.kanade.tachiyomi.data.backup.models.toBackupReadingSession
 import kotlinx.coroutines.flow.first
 import mihon.core.common.extensions.toEpochMillisOrZero
 import reikai.data.backup.BackupEntryParts
-import reikai.data.backup.ChapterTombstoneBackupParts
-import reikai.data.backup.ChunkRead
+import reikai.data.backup.ChapterBackupParts
+import reikai.data.backup.ReleaseBackupStore
 import reikai.data.backup.TranslationBackup
 import reikai.data.backup.mergeGroupRefs
 import reikai.data.backup.writeCategories
 import reikai.data.backup.writeCharacters
 import reikai.data.backup.writeCustomInfo
 import reikai.data.backup.writeLocalVolumes
+import reikai.data.backup.writeReleases
 import reikai.data.backup.writeRows
 import reikai.domain.category.CategoryContentType
-import reikai.domain.chapter.ChapterCopyMarkRepository
-import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterTombstoneRepository
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.VolumePickRepository
-import reikai.domain.chapter.toStoredValue
 import reikai.domain.character.CharacterRepository
 import reikai.domain.library.ContentType
 import reikai.domain.library.LibraryHiddenRepository
@@ -42,7 +39,6 @@ import reikai.domain.library.LibraryManualOrderRepository
 import reikai.domain.library.StoredType
 import reikai.domain.merge.MergeGroupRepository
 import reikai.domain.novel.NovelChapterRepository
-import reikai.domain.novel.NovelHistoryRepository
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.NovelTrackRepository
 import reikai.domain.novel.local.LocalNovelLanguageRepository
@@ -51,7 +47,6 @@ import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelTrack
 import reikai.domain.novel.repository.CustomNovelInfoRepository
-import reikai.domain.readinglog.ReadingLogRepository
 import reikai.domain.readinglog.ReadingPaceRepository
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.NovelSourceManager
@@ -65,27 +60,28 @@ class NovelBackupCreator(
     private val novelTrackRepository: NovelTrackRepository,
     private val mergeGroupRepository: MergeGroupRepository,
     private val customNovelInfoRepository: CustomNovelInfoRepository,
-    private val novelHistoryRepository: NovelHistoryRepository,
+    releases: ReleaseBackupStore,
     private val novelSourceManager: NovelSourceManager,
-    private val chapterNumberOverrides: ChapterNumberOverrideRepository,
-    private val copyMarks: ChapterCopyMarkRepository,
     private val localVolumes: LocalVolumeRepository,
     private val volumePicks: VolumePickRepository,
-    private val readingLog: ReadingLogRepository,
     private val readingPace: ReadingPaceRepository,
     private val localNovelLanguages: LocalNovelLanguageRepository,
     private val manualOrder: LibraryManualOrderRepository,
-    private val tombstones: ChapterTombstoneRepository,
+    tombstones: ChapterTombstoneRepository,
     private val libraryHides: LibraryHiddenRepository,
     private val characters: CharacterRepository,
     private val translationBackup: TranslationBackup,
 ) : BackupEntryParts<Novel, BackupNovel> {
 
-    // The chapters part reads the word counts and history the read-aloud times, from the same chunk-wide row.
-    private val chunkPace = ChunkRead { readingPace.novelChapterPace(it) }
-
-    private val keptStates =
-        ChapterTombstoneBackupParts(StoredType.NOVELS, tombstones, Novel::id, BackupNovel::chapterTombstones)
+    private val chapterParts = ChapterBackupParts(
+        StoredType.NOVELS,
+        Novel::id,
+        releases,
+        tombstones,
+        BackupNovel::chapterTombstones,
+    ) { row, lastRead, duration ->
+        BackupNovelHistory(row.url, lastRead, duration, row.listened)
+    }
 
     suspend fun novelCategories(options: BackupOptions): List<BackupNovelCategory> =
         if (options.categories) backupNovelCategories() else emptyList()
@@ -131,23 +127,15 @@ class NovelBackupCreator(
         return backups
     }
 
-    override suspend fun chapters(batch: List<Pair<Novel, BackupNovel>>) {
-        val novelIds = batch.map { it.first.id }
-        val overridesByNovelId = chapterNumberOverrides.getByOwners(StoredType.NOVELS, novelIds)
-        val marksByNovelId = copyMarks.loadedMarks(StoredType.NOVELS)
-        val wordsByChapterId = chunkPace(novelIds).associate { it.chapterId to it.words }
-        batch.writeRows(novelChapterRepository.getByNovelIds(novelIds), Novel::id) { entry, backup, chapters ->
-            val overrides = overridesByNovelId[entry.id].orEmpty()
-            val marks = marksByNovelId[entry.id].orEmpty()
-            backup.chapters = chapters.map {
-                it.toBackupNovelChapter(
-                    sourceNumber = overrides[it.url]?.sourceNumber,
-                    words = wordsByChapterId[it.id],
-                    copyMark = marks[it.url]?.toStoredValue(),
-                )
+    override suspend fun chapters(batch: List<Pair<Novel, BackupNovel>>, withHistory: Boolean) {
+        chapterParts.chapters(batch, withHistory) { novelIds, byOwner ->
+            val words = readingPace.novelChapterPace(novelIds).associate { it.chapterId to it.words }
+            batch.writeRows(novelChapterRepository.getByNovelIds(novelIds), Novel::id) { entry, backup, chapters ->
+                backup.writeReleases(chapters, byOwner.getValue(entry.id), NovelChapter::id) {
+                    it.toBackupNovelChapter(words = words[it.id])
+                }
             }
         }
-        keptStates.chapters(batch)
     }
 
     override suspend fun categories(batch: List<Pair<Novel, BackupNovel>>) {
@@ -165,29 +153,7 @@ class NovelBackupCreator(
     }
 
     override suspend fun history(batch: List<Pair<Novel, BackupNovel>>) {
-        val novelIds = batch.map { it.first.id }
-        val historyByNovelId = novelHistoryRepository.getUrlKeyedHistoryByNovelIds(novelIds)
-        val sessionsByNovelId = readingLog.sessionsByUrl(ContentType.NOVELS, novelIds)
-        val listenedByNovelId = chunkPace(novelIds)
-            .groupBy({ it.novelId }, { it.url to it.listenedMs })
-            .mapValues { (_, listened) -> listened.toMap() }
-        batch.forEach { (entry, backup) ->
-            val listened = listenedByNovelId[entry.id].orEmpty()
-            val history = historyByNovelId[entry.id].orEmpty().map {
-                BackupNovelHistory(
-                    url = it.chapterUrl,
-                    lastRead = it.readAt.toEpochMillisOrZero(),
-                    readDuration = it.readDuration,
-                    listenedMs = listened[it.chapterUrl] ?: 0,
-                )
-            }
-            if (history.isNotEmpty()) {
-                backup.history = history
-            }
-            // Sessions ride the history option, keyed by url as history is, as for manga.
-            backup.readingSessions = sessionsByNovelId[entry.id].orEmpty().map { it.toBackupReadingSession() }
-        }
-        keptStates.history(batch)
+        chapterParts.history(batch)
     }
 
     override suspend fun customInfo(batch: List<Pair<Novel, BackupNovel>>) {
@@ -240,7 +206,7 @@ internal fun Novel.toBackupNovel() = BackupNovel(
     nextUpdate = this.nextUpdate.toEpochMillisOrZero(),
 )
 
-internal fun NovelChapter.toBackupNovelChapter(sourceNumber: Double?, words: Long?, copyMark: Long?) =
+internal fun NovelChapter.toBackupNovelChapter(words: Long? = null) =
     BackupNovelChapter(
         url = this.url,
         name = this.name,
@@ -254,9 +220,7 @@ internal fun NovelChapter.toBackupNovelChapter(sourceNumber: Double?, words: Lon
         page = this.page,
         scanlator = this.scanlator,
         scanlators = this.scanlators,
-        sourceChapterNumber = sourceNumber,
         words = words ?: 0,
-        copyMark = copyMark,
     )
 
 private fun NovelTrack.toBackupNovelTracking() = BackupNovelTracking(

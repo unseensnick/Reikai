@@ -8,15 +8,13 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.api.Test
-import reikai.domain.chapter.InMemoryChapterCopyMarks
-import reikai.domain.chapter.NoChapterNumberOverrides
+import reikai.data.backup.ReleaseBackupStore
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
 import reikai.domain.character.FakeCharacterRepository
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.FakeLibraryManualOrderRepository
-import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.translate.noTranslationBackup
 import tachiyomi.domain.manga.model.Manga
 
@@ -52,17 +50,14 @@ class ExcludedScanlatorBackupTest {
         mangaRepository = harness.mangas,
         chapterRepository = harness.chapters,
         categoryRepository = harness.categories,
-        historyRepository = mockk(),
+        releases = ReleaseBackupStore(harness.database),
         trackRepository = harness.tracks,
         mangaMetadataRepository = mockk { coEvery { getMetadataById(any()) } returns null },
         customMangaInfoRepository = mockk(),
         getFavorites = mockk(),
         getManga = mockk(),
         mergeGroupRepository = mockk(),
-        chapterNumberOverrides = NoChapterNumberOverrides,
-        copyMarks = InMemoryChapterCopyMarks(),
         localVolumes = NoLocalVolumes,
         volumePicks = NoVolumePicks,
-        readingLog = NoReadingLog,
     )
 }

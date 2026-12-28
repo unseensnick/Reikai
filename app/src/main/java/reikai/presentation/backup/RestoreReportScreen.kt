@@ -292,7 +292,12 @@ class RestoreReportViewModel(
                     context.stringResource(MR.strings.restore_report_ended, format.format(Date(it)))
                 },
             ),
-            sections = report.sections.map { sectionLine(it, shown == RestoreReportShown.RUNNING) },
+            sections = buildList {
+                report.sections.forEach { add(sectionLine(it, shown == RestoreReportShown.RUNNING)) }
+                if (report.chapterConflicts > 0) {
+                    add(context.stringResource(MR.strings.restore_report_chapter_conflicts, report.chapterConflicts))
+                }
+            },
             problems = report.failures.map {
                 context.stringResource(MR.strings.restore_report_section, label(it.section), it.message)
             } + listOfNotNull(

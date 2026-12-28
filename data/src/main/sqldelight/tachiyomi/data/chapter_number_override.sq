@@ -46,14 +46,14 @@ setMangaOverride:
 INSERT INTO manga_chapter_number_override(manga_id, url, number, source_number)
 SELECT manga_id, remote_url, :number, remote_chapter_number
 FROM chapter
-WHERE manga_id = :ownerId AND remote_url = :url
+WHERE manga_id = :ownerId AND remote_url = :url AND unavailable_at IS NULL
 ON CONFLICT(manga_id, url) DO UPDATE SET number = excluded.number;
 
 setNovelOverride:
 INSERT INTO novel_chapter_number_override(novel_id, url, number, source_number)
 SELECT novel_id, url, :number, chapter_number
 FROM novel_chapters
-WHERE novel_id = :ownerId AND url = :url
+WHERE novel_id = :ownerId AND url = :url AND unavailable_at IS NULL
 ON CONFLICT(novel_id, url) DO UPDATE SET number = excluded.number;
 
 -- A restore keeps the device's own correction on a chapter both sides corrected.
@@ -90,7 +90,7 @@ SET remote_chapter_number = (
     SELECT O.number FROM manga_chapter_number_override O
     WHERE O.manga_id = chapter.manga_id AND O.url = chapter.remote_url
 )
-WHERE manga_id = :ownerId
+WHERE manga_id = :ownerId AND unavailable_at IS NULL
 AND remote_url IN (SELECT url FROM manga_chapter_number_override WHERE manga_id = :ownerId);
 
 applyNovelOverrides:
@@ -99,7 +99,7 @@ SET chapter_number = (
     SELECT O.number FROM novel_chapter_number_override O
     WHERE O.novel_id = novel_chapters.novel_id AND O.url = novel_chapters.url
 )
-WHERE novel_id = :ownerId
+WHERE novel_id = :ownerId AND unavailable_at IS NULL
 AND url IN (SELECT url FROM novel_chapter_number_override WHERE novel_id = :ownerId);
 
 clearMangaChapterNumber:
@@ -108,7 +108,7 @@ SET remote_chapter_number = (
     SELECT O.source_number FROM manga_chapter_number_override O
     WHERE O.manga_id = chapter.manga_id AND O.url = chapter.remote_url
 )
-WHERE manga_id = :ownerId AND remote_url = :url
+WHERE manga_id = :ownerId AND remote_url = :url AND unavailable_at IS NULL
 AND EXISTS (SELECT 1 FROM manga_chapter_number_override WHERE manga_id = :ownerId AND url = :url);
 
 clearNovelChapterNumber:
@@ -117,5 +117,5 @@ SET chapter_number = (
     SELECT O.source_number FROM novel_chapter_number_override O
     WHERE O.novel_id = novel_chapters.novel_id AND O.url = novel_chapters.url
 )
-WHERE novel_id = :ownerId AND url = :url
+WHERE novel_id = :ownerId AND url = :url AND unavailable_at IS NULL
 AND EXISTS (SELECT 1 FROM novel_chapter_number_override WHERE novel_id = :ownerId AND url = :url);

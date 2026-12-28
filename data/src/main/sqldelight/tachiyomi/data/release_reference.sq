@@ -48,3 +48,276 @@ SELECT R.chapter_id
 FROM novel_release_reference R
 JOIN novel_chapters C ON C._id = R.chapter_id
 WHERE R.release_key = :releaseKey AND C.novel_id = :ownerId;
+
+-- Local revisions only compare within the database that made the edit.
+-- A restore suppresses local stamps inside its transaction and installs the original ones.
+CREATE TABLE release_writer(
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK(singleton = 1),
+    origin TEXT NOT NULL,
+    restoring INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE manga_release_facts(
+    chapter_id INTEGER NOT NULL PRIMARY KEY,
+    volume TEXT,
+    exact_number TEXT,
+    language TEXT,
+    source_number REAL,
+    FOREIGN KEY(chapter_id) REFERENCES chapter (id) ON DELETE CASCADE
+);
+
+CREATE TABLE manga_release_alias(
+    chapter_id INTEGER NOT NULL,
+    address TEXT NOT NULL,
+    PRIMARY KEY(chapter_id, address),
+    FOREIGN KEY(chapter_id) REFERENCES chapter (id) ON DELETE CASCADE
+);
+
+CREATE TRIGGER manga_read_decision
+AFTER UPDATE OF user_read ON chapter
+WHEN new.user_read != old.user_read
+AND NOT EXISTS (SELECT 1 FROM release_writer WHERE restoring = 1)
+BEGIN
+    INSERT OR IGNORE INTO release_writer(singleton, origin) VALUES (1, lower(hex(randomblob(16))));
+    INSERT INTO manga_release_decision(chapter_id, field, cleared, value, origin, revision)
+    SELECT new.id, 'read', 0, CAST(new.user_read AS TEXT), origin, 1 FROM release_writer WHERE singleton = 1
+    ON CONFLICT(chapter_id, field) DO UPDATE SET
+        value = excluded.value, cleared = 0, origin = excluded.origin,
+        revision = CASE WHEN origin = excluded.origin THEN revision + 1 ELSE 1 END;
+END;
+
+CREATE TRIGGER manga_bookmark_decision
+AFTER UPDATE OF user_bookmark ON chapter
+WHEN new.user_bookmark != old.user_bookmark
+AND NOT EXISTS (SELECT 1 FROM release_writer WHERE restoring = 1)
+BEGIN
+    INSERT OR IGNORE INTO release_writer(singleton, origin) VALUES (1, lower(hex(randomblob(16))));
+    INSERT INTO manga_release_decision(chapter_id, field, cleared, value, origin, revision)
+    SELECT new.id, 'bookmark', 0, CAST(new.user_bookmark AS TEXT), origin, 1 FROM release_writer WHERE singleton = 1
+    ON CONFLICT(chapter_id, field) DO UPDATE SET
+        value = excluded.value, cleared = 0, origin = excluded.origin,
+        revision = CASE WHEN origin = excluded.origin THEN revision + 1 ELSE 1 END;
+END;
+
+CREATE TABLE novel_release_facts(
+    chapter_id INTEGER NOT NULL PRIMARY KEY,
+    volume TEXT,
+    exact_number TEXT,
+    language TEXT,
+    source_number REAL,
+    FOREIGN KEY(chapter_id) REFERENCES novel_chapters (_id) ON DELETE CASCADE
+);
+
+CREATE TABLE novel_release_alias(
+    chapter_id INTEGER NOT NULL,
+    address TEXT NOT NULL,
+    PRIMARY KEY(chapter_id, address),
+    FOREIGN KEY(chapter_id) REFERENCES novel_chapters (_id) ON DELETE CASCADE
+);
+
+CREATE TRIGGER novel_read_decision
+AFTER UPDATE OF read ON novel_chapters
+WHEN new.read != old.read
+AND NOT EXISTS (SELECT 1 FROM release_writer WHERE restoring = 1)
+BEGIN
+    INSERT OR IGNORE INTO release_writer(singleton, origin) VALUES (1, lower(hex(randomblob(16))));
+    INSERT INTO novel_release_decision(chapter_id, field, cleared, value, origin, revision)
+    SELECT new._id, 'read', 0, CAST(new.read AS TEXT), origin, 1 FROM release_writer WHERE singleton = 1
+    ON CONFLICT(chapter_id, field) DO UPDATE SET
+        value = excluded.value, cleared = 0, origin = excluded.origin,
+        revision = CASE WHEN origin = excluded.origin THEN revision + 1 ELSE 1 END;
+END;
+
+CREATE TRIGGER novel_bookmark_decision
+AFTER UPDATE OF bookmark ON novel_chapters
+WHEN new.bookmark != old.bookmark
+AND NOT EXISTS (SELECT 1 FROM release_writer WHERE restoring = 1)
+BEGIN
+    INSERT OR IGNORE INTO release_writer(singleton, origin) VALUES (1, lower(hex(randomblob(16))));
+    INSERT INTO novel_release_decision(chapter_id, field, cleared, value, origin, revision)
+    SELECT new._id, 'bookmark', 0, CAST(new.bookmark AS TEXT), origin, 1 FROM release_writer WHERE singleton = 1
+    ON CONFLICT(chapter_id, field) DO UPDATE SET
+        value = excluded.value, cleared = 0, origin = excluded.origin,
+        revision = CASE WHEN origin = excluded.origin THEN revision + 1 ELSE 1 END;
+END;
+
+beginRestore:
+INSERT INTO release_writer(singleton, origin, restoring) VALUES (1, lower(hex(randomblob(16))), 1)
+ON CONFLICT(singleton) DO UPDATE SET restoring = 1;
+
+endRestore:
+UPDATE release_writer SET restoring = 0;
+
+ensureWriter:
+INSERT OR IGNORE INTO release_writer(singleton, origin) VALUES (1, lower(hex(randomblob(16))));
+
+ensureMangaKeys:
+INSERT INTO manga_release_reference(chapter_id, release_key)
+SELECT C.id, 'r:' || lower(hex(randomblob(16))) FROM chapter C
+LEFT JOIN manga_release_reference R ON R.chapter_id = C.id
+WHERE C.manga_id IN :owners AND R.chapter_id IS NULL;
+
+mangaReleases:
+SELECT C.manga_id, C.id, C.remote_url, C.remote_name, C.unavailable_at, C.user_read, C.user_bookmark, C.user_last_page_read, C.remote_chapter_number,
+       R.release_key, F.volume, F.exact_number, F.language, F.source_number,
+       O.number, O.source_number AS original, M.url AS marked, M.copy_group
+FROM chapter C
+LEFT JOIN manga_release_reference R ON R.chapter_id = C.id
+LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
+LEFT JOIN manga_chapter_number_override O ON O.manga_id = C.manga_id AND O.url = C.remote_url AND C.unavailable_at IS NULL
+LEFT JOIN manga_chapter_copy_mark M ON M.manga_id = C.manga_id AND M.url = C.remote_url AND C.unavailable_at IS NULL
+WHERE C.manga_id IN :owners;
+
+mangaAliases:
+SELECT A.chapter_id, A.address FROM chapter C
+JOIN manga_release_alias A ON C.id = A.chapter_id
+WHERE C.manga_id IN :owners;
+
+mangaDecisions:
+SELECT D.* FROM chapter C
+JOIN manga_release_decision D ON C.id = D.chapter_id
+WHERE C.manga_id IN :owners;
+
+mangaHistory:
+SELECT C.id, H.read_at, H.read_duration
+FROM chapter C JOIN history H ON C.id = H.chapter_id
+WHERE C.manga_id IN :owners;
+
+mangaSessions:
+SELECT S.chapter_id, S.ended_at, S.duration FROM chapter C
+JOIN reading_session S ON C.id = S.chapter_id
+WHERE C.manga_id IN :owners;
+
+claimedMangaKeys:
+SELECT release_key FROM manga_release_reference WHERE release_key IN :keys;
+
+putMangaKey:
+INSERT INTO manga_release_reference(chapter_id, release_key) VALUES (?, ?);
+
+putMangaFacts:
+INSERT INTO manga_release_facts(chapter_id, volume, exact_number, language, source_number)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(chapter_id) DO UPDATE SET
+    volume = coalesce(volume, excluded.volume),
+    exact_number = coalesce(exact_number, excluded.exact_number),
+    language = coalesce(language, excluded.language),
+    source_number = excluded.source_number;
+
+putMangaAlias:
+INSERT OR IGNORE INTO manga_release_alias(chapter_id, address) VALUES (?, ?);
+
+putMangaDecision:
+INSERT OR REPLACE INTO manga_release_decision(chapter_id, field, cleared, value, origin, revision)
+VALUES (?, ?, ?, ?, ?, ?);
+
+editMangaDecision:
+INSERT INTO manga_release_decision(chapter_id, field, cleared, value, origin, revision)
+SELECT C.id, :field, :cleared, :value_, W.origin, 1
+FROM chapter C CROSS JOIN release_writer W
+WHERE C.manga_id = :owner AND C.remote_url = :url AND C.unavailable_at IS NULL AND W.restoring = 0
+ON CONFLICT(chapter_id, field) DO UPDATE SET
+    cleared = excluded.cleared, value = excluded.value, origin = excluded.origin,
+    revision = CASE WHEN origin = excluded.origin THEN revision + 1 ELSE 1 END;
+
+restoreMangaState:
+UPDATE chapter SET user_read = :isRead, user_bookmark = :bookmarked, user_last_page_read = :progress
+WHERE id = :chapterId;
+
+ensureNovelKeys:
+INSERT INTO novel_release_reference(chapter_id, release_key)
+SELECT C._id, 'r:' || lower(hex(randomblob(16))) FROM novel_chapters C
+LEFT JOIN novel_release_reference R ON R.chapter_id = C._id
+WHERE C.novel_id IN :owners AND R.chapter_id IS NULL;
+
+novelReleases:
+SELECT C.novel_id, C._id, C.url, C.name, C.unavailable_at, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
+       R.release_key, F.volume, F.exact_number, F.language, F.source_number,
+       O.number, O.source_number AS original, M.url AS marked, M.copy_group
+FROM novel_chapters C
+LEFT JOIN novel_release_reference R ON R.chapter_id = C._id
+LEFT JOIN novel_release_facts F ON F.chapter_id = C._id
+LEFT JOIN novel_chapter_number_override O ON O.novel_id = C.novel_id AND O.url = C.url AND C.unavailable_at IS NULL
+LEFT JOIN novel_chapter_copy_mark M ON M.novel_id = C.novel_id AND M.url = C.url AND C.unavailable_at IS NULL
+WHERE C.novel_id IN :owners;
+
+novelAliases:
+SELECT A.chapter_id, A.address FROM novel_chapters C
+JOIN novel_release_alias A ON C._id = A.chapter_id
+WHERE C.novel_id IN :owners;
+
+novelDecisions:
+SELECT D.* FROM novel_chapters C
+JOIN novel_release_decision D ON C._id = D.chapter_id
+WHERE C.novel_id IN :owners;
+
+novelHistory:
+SELECT C._id, H.last_read, H.time_read, W.listened_ms
+FROM novel_chapters C JOIN novel_history H ON C._id = H.chapter_id
+LEFT JOIN novel_chapter_words W ON W.chapter_id = C._id
+WHERE C.novel_id IN :owners;
+
+novelSessions:
+SELECT S.chapter_id, S.ended_at, S.duration FROM novel_chapters C
+JOIN novel_reading_session S ON C._id = S.chapter_id
+WHERE C.novel_id IN :owners;
+
+claimedNovelKeys:
+SELECT release_key FROM novel_release_reference WHERE release_key IN :keys;
+
+putNovelKey:
+INSERT INTO novel_release_reference(chapter_id, release_key) VALUES (?, ?);
+
+putNovelFacts:
+INSERT INTO novel_release_facts(chapter_id, volume, exact_number, language, source_number)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(chapter_id) DO UPDATE SET
+    volume = coalesce(volume, excluded.volume),
+    exact_number = coalesce(exact_number, excluded.exact_number),
+    language = coalesce(language, excluded.language),
+    source_number = excluded.source_number;
+
+putNovelAlias:
+INSERT OR IGNORE INTO novel_release_alias(chapter_id, address) VALUES (?, ?);
+
+putNovelDecision:
+INSERT OR REPLACE INTO novel_release_decision(chapter_id, field, cleared, value, origin, revision)
+VALUES (?, ?, ?, ?, ?, ?);
+
+editNovelDecision:
+INSERT INTO novel_release_decision(chapter_id, field, cleared, value, origin, revision)
+SELECT C._id, :field, :cleared, :value_, W.origin, 1
+FROM novel_chapters C CROSS JOIN release_writer W
+WHERE C.novel_id = :owner AND C.url = :url AND C.unavailable_at IS NULL AND W.restoring = 0
+ON CONFLICT(chapter_id, field) DO UPDATE SET
+    cleared = excluded.cleared, value = excluded.value, origin = excluded.origin,
+    revision = CASE WHEN origin = excluded.origin THEN revision + 1 ELSE 1 END;
+
+restoreNovelState:
+UPDATE novel_chapters SET read = :isRead, bookmark = :bookmarked, last_text_progress = :progress
+WHERE _id = :chapterId;
+
+restoreMangaNumber:
+UPDATE chapter SET remote_chapter_number = :number WHERE id = :chapterId;
+
+-- Mark unread on an unfinished chapter resets progress without changing the flag.
+resetMangaProgress:
+INSERT INTO manga_release_decision(chapter_id, field, cleared, value, origin, revision)
+SELECT C.id, 'read', 0, '0', W.origin, 1
+FROM chapter C CROSS JOIN release_writer W
+WHERE C.id = :chapterId AND C.user_read = 0 AND C.user_last_page_read > 0 AND W.restoring = 0
+ON CONFLICT(chapter_id, field) DO UPDATE SET
+    cleared = 0, value = '0', origin = excluded.origin,
+    revision = CASE WHEN origin = excluded.origin THEN revision + 1 ELSE 1 END;
+
+restoreNovelNumber:
+UPDATE novel_chapters SET chapter_number = :number WHERE _id = :chapterId;
+
+-- Mark unread on an unfinished chapter resets progress without changing the flag.
+resetNovelProgress:
+INSERT INTO novel_release_decision(chapter_id, field, cleared, value, origin, revision)
+SELECT C._id, 'read', 0, '0', W.origin, 1
+FROM novel_chapters C CROSS JOIN release_writer W
+WHERE C._id = :chapterId AND C.read = 0 AND C.last_text_progress > 0 AND W.restoring = 0
+ON CONFLICT(chapter_id, field) DO UPDATE SET
+    cleared = 0, value = '0', origin = excluded.origin,
+    revision = CASE WHEN origin = excluded.origin THEN revision + 1 ELSE 1 END;

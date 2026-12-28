@@ -5,10 +5,18 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.NovelRestorer
 import io.mockk.mockk
+import reikai.data.backup.ReleaseBackupStore
 import reikai.data.backup.TranslationBackup
 import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.data.chapter.ChapterTombstoneRepositoryImpl
+import reikai.data.novel.NovelChapterRepositoryImpl
+import reikai.data.novel.NovelHistoryRepositoryImpl
+import reikai.data.novel.NovelRepositoryImpl
+import reikai.data.novel.NovelTrackRepositoryImpl
+import reikai.data.readinglog.ReadingLogRepositoryImpl
+import reikai.data.readinglog.ReadingPaceRepositoryImpl
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.NoChapterNumberOverrides
@@ -25,6 +33,9 @@ import reikai.domain.merge.MergeGroupRepository
 import reikai.domain.merge.RestoreMergeGroups
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.local.NoLocalNovelLanguages
+import reikai.domain.novel.model.Novel
+import reikai.domain.novel.model.NovelChapter
+import reikai.domain.novel.model.NovelTrack
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.readinglog.ReadingLogRepository
@@ -47,6 +58,7 @@ import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
 import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.repository.CustomMangaInfoRepository
+import tachiyomi.domain.track.model.Track
 
 /** [MangaRestorer] with every repository production gives it, over [database]. */
 fun mangaRestorer(
@@ -133,6 +145,7 @@ class MangaRestoreHarness private constructor(val driver: JdbcSqliteDriver, val 
             mockk(relaxed = true),
         ),
         setCustomNovelInfo = mockk(relaxed = true),
+        releases = ReleaseBackupStore(database),
         novelHistoryRepository = mockk(relaxed = true),
         chapterNumberOverrides = NoChapterNumberOverrides,
         copyMarks = InMemoryChapterCopyMarks(),
@@ -198,3 +211,31 @@ class MangaRestoreHarness private constructor(val driver: JdbcSqliteDriver, val 
         }
     }
 }
+
+/** The novel restore over [database]'s novels, chapters and history, with [copyMarks] to read back. */
+internal fun novelBackupRestorer(database: Database, copyMarks: ChapterCopyMarkRepository) = NovelRestorer(
+    tombstones = ChapterTombstoneRepositoryImpl(database),
+    characters = FakeCharacterRepository(),
+    translationBackup = noTranslationBackup(),
+    manualOrder = FakeLibraryManualOrderRepository(),
+    novelRepository = NovelRepositoryImpl(database),
+    novelChapterRepository = NovelChapterRepositoryImpl(database),
+    categoryRepository = mockk(relaxed = true),
+    novelTrackRepository = NovelTrackRepositoryImpl(database),
+    restoreMergeGroups = RestoreMergeGroups(
+        mockk(relaxed = true),
+        PassThroughTransactions,
+        mockk(relaxed = true),
+        mockk(relaxed = true),
+    ),
+    setCustomNovelInfo = mockk(relaxed = true),
+    releases = ReleaseBackupStore(database),
+    novelHistoryRepository = NovelHistoryRepositoryImpl(database),
+    chapterNumberOverrides = ChapterNumberOverrideRepositoryImpl(database),
+    copyMarks = copyMarks,
+    localVolumes = NoLocalVolumes,
+    volumePicks = NoVolumePicks,
+    readingLog = ReadingLogRepositoryImpl(database),
+    readingPace = ReadingPaceRepositoryImpl(database),
+    localNovelLanguages = NoLocalNovelLanguages,
+)

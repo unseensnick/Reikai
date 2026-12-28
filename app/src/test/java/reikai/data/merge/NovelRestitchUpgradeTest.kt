@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import reikai.data.backup.ReleaseBackupStore
 import reikai.data.chapter.ChapterCopyMarkRepositoryImpl
 import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.data.exec
@@ -224,13 +225,10 @@ class NovelRestitchUpgradeTest {
             novelTrackRepository = mockk(),
             mergeGroupRepository = groups,
             customNovelInfoRepository = mockk(),
-            novelHistoryRepository = mockk(),
+            releases = ReleaseBackupStore(database),
             novelSourceManager = mockk(),
-            chapterNumberOverrides = corrections,
-            copyMarks = marks,
             localVolumes = NoLocalVolumes,
             volumePicks = NoVolumePicks,
-            readingLog = NoReadingLog,
             readingPace = NoReadingPace,
             localNovelLanguages = NoLocalNovelLanguages,
         )
@@ -251,6 +249,7 @@ class NovelRestitchUpgradeTest {
                 mockk(relaxed = true),
             ),
             setCustomNovelInfo = mockk(relaxed = true),
+            releases = ReleaseBackupStore(database),
             novelHistoryRepository = NovelHistoryRepositoryImpl(database),
             chapterNumberOverrides = corrections,
             copyMarks = marks,

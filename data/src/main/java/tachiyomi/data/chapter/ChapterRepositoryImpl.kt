@@ -101,6 +101,12 @@ class ChapterRepositoryImpl(
     private suspend fun partialUpdate(vararg chapterUpdates: ChapterUpdate) {
         database.transaction {
             chapterUpdates.forEach { chapterUpdate ->
+                // RK --> an explicit rewind of an unfinished chapter leaves read unchanged
+                if (chapterUpdate.read == false && chapterUpdate.lastPageRead == 0) {
+                    database.release_referenceQueries.ensureWriter()
+                    database.release_referenceQueries.resetMangaProgress(chapterUpdate.id)
+                }
+                // RK <--
                 database.chapterQueries.update(
                     userRead = chapterUpdate.read,
                     userBookmark = chapterUpdate.bookmark,

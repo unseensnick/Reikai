@@ -52,8 +52,10 @@ class ChapterCopyMarkRepositoryImpl(
 
     override suspend fun set(type: StoredType, marks: List<ChapterCopyMark>) {
         database.transaction {
+            database.release_referenceQueries.ensureWriter()
             marks.forEach {
                 val group = groupOf(it.mark)
+                database.recordReleaseEdit(type, it.ownerId, it.url, "copy", group?.toString(), cleared = false)
                 when (type) {
                     StoredType.NOVELS -> queries.upsertNovel(it.ownerId, it.url, group)
                     StoredType.MANGA -> queries.upsertManga(it.ownerId, it.url, group)
@@ -76,7 +78,9 @@ class ChapterCopyMarkRepositoryImpl(
 
     override suspend fun clear(type: StoredType, ownerId: Long, urls: List<String>) {
         database.transaction {
+            database.release_referenceQueries.ensureWriter()
             urls.forEach {
+                database.recordReleaseEdit(type, ownerId, it, "copy", null, cleared = true)
                 when (type) {
                     StoredType.NOVELS -> queries.deleteNovel(ownerId, it)
                     StoredType.MANGA -> queries.deleteManga(ownerId, it)

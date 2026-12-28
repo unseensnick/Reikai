@@ -83,10 +83,10 @@ class NovelFontRestoreTest {
             ),
             RestoreOptions(categories = false, appSettings = true, sourceSettings = false),
             mangaRestorer = mockk<MangaRestorer>(relaxed = true) {
-                coEvery { restore(any(), any(), any()) } answers { order += "entry" }
+                coEvery { restore(any(), any(), any(), reportConflicts = any()) } answers { order += "entry" }
             },
             novelRestorer = mockk<NovelRestorer>(relaxed = true) {
-                coEvery { restore(any(), any(), any(), any()) } answers { order += "entry" }
+                coEvery { restore(any(), any(), any(), any(), reportConflicts = any()) } answers { order += "entry" }
             },
             novelFonts = fonts,
             preferenceRestorer = preferences,

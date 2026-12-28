@@ -10,9 +10,6 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.data.novel.NovelChapterRepositoryImpl
-import reikai.data.novel.NovelHistoryRepositoryImpl
-import reikai.domain.chapter.InMemoryChapterCopyMarks
-import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstoneRepository
 import reikai.domain.chapter.NoLocalVolumes
 import reikai.domain.chapter.NoVolumePicks
@@ -22,7 +19,6 @@ import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.novel.model.Novel
-import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.translate.noTranslationBackup
 import tachiyomi.data.Database
@@ -99,13 +95,10 @@ class NovelHistoryBackupTest {
         novelTrackRepository = mockk(),
         mergeGroupRepository = mockk(),
         customNovelInfoRepository = mockk(),
-        novelHistoryRepository = NovelHistoryRepositoryImpl(database),
+        releases = ReleaseBackupStore(database),
         novelSourceManager = mockk(),
-        chapterNumberOverrides = NoChapterNumberOverrides,
-        copyMarks = InMemoryChapterCopyMarks(),
         localVolumes = NoLocalVolumes,
         volumePicks = NoVolumePicks,
-        readingLog = NoReadingLog,
         readingPace = NoReadingPace,
         localNovelLanguages = NoLocalNovelLanguages,
     )

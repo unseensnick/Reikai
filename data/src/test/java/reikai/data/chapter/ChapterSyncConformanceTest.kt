@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.novel.NovelChapterRepositoryImpl
+import reikai.domain.library.StoredType
 import reikai.domain.novel.model.NovelChapter
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
@@ -152,6 +153,29 @@ class ChapterSyncConformanceTest {
         exec("INSERT INTO $keys VALUES (2, 'key')")
         resolve(1) shouldBe 2L
         activeId(type) shouldBe 2L
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `correcting and clearing the active release leaves its predecessor alone`(type: Type) = runTest {
+        type.seed(database, url = "c")
+        val number = if (type == Type.MANGA) "remote_chapter_number" else "chapter_number"
+        val format = if (type == Type.MANGA) StoredType.MANGA else StoredType.NOVELS
+        val repository = ChapterNumberOverrideRepositoryImpl(database)
+        exec("UPDATE ${type.table} SET unavailable_at = 42, $number = 8")
+        type.sync(database, listOf("c"))
+        exec("UPDATE ${type.table} SET $number = 9 WHERE rowid = 2")
+        suspend fun numbers() = when (type) {
+            Type.MANGA -> ChapterRepositoryImpl(database).getChaptersByMangaIds(listOf(1L))
+                .getValue(1L).associate { it.id to it.chapterNumber }
+            Type.NOVEL -> NovelChapterRepositoryImpl(database).getByNovelIds(listOf(1L))
+                .getValue(1L).associate { it.id to it.chapterNumber }
+        }
+
+        repository.set(format, 1, "c", 10.0)
+        numbers() shouldBe mapOf(1L to 8.0, 2L to 10.0)
+        repository.clear(format, 1, "c")
+        numbers() shouldBe mapOf(1L to 8.0, 2L to 9.0)
     }
 
     private suspend fun activeId(type: Type) = when (type) {

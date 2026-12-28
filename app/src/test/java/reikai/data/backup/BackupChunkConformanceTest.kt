@@ -20,14 +20,11 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.chapter.ChapterCopyMarkRepositoryImpl
-import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.data.chapter.ChapterTombstoneRepositoryImpl
 import reikai.data.chapter.VolumePickRepositoryImpl
 import reikai.data.library.LibraryManualOrderRepositoryImpl
 import reikai.data.novel.NovelChapterRepositoryImpl
-import reikai.data.novel.NovelHistoryRepositoryImpl
 import reikai.data.novel.NovelTrackRepositoryImpl
-import reikai.data.readinglog.ReadingLogRepositoryImpl
 import reikai.data.readinglog.ReadingPaceRepositoryImpl
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.CopyMark
@@ -49,7 +46,6 @@ import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.category.CategoryRepositoryImpl
 import tachiyomi.data.chapter.ChapterRepositoryImpl
-import tachiyomi.data.history.HistoryRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.data.track.TrackRepositoryImpl
 import tachiyomi.domain.chapter.repository.ChapterRepository
@@ -145,11 +141,10 @@ class BackupChunkConformanceTest {
         type.ownersWithoutChapters(store) shouldBe listOf(listOf("B"), emptyList())
     }
 
-    // Manga history keys by chapter url and novel history takes its read-aloud times from the pace rows, both
-    // read for the chapters part already.
+    // History must not re-fetch the manga chapters or novel pace rows read for the chapters part.
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a chunk reads the rows its chapters and history share once`(type: Type) = runTest {
+    fun `a chunk reads its chapter details once with history enabled`(type: Type) = runTest {
         type.seed(driver, store)
 
         type.sharedReads(store, listOf(1L, 2L)) shouldBe 1
@@ -235,18 +230,15 @@ class BackupChunkConformanceTest {
                             chapters.getChaptersByMangaIds(mangaIds).also { onSharedRead() }
                     },
                     categoryRepository = CategoryRepositoryImpl(database),
-                    historyRepository = HistoryRepositoryImpl(database),
+                    releases = ReleaseBackupStore(database),
                     trackRepository = TrackRepositoryImpl(database),
                     mangaMetadataRepository = mockk { coEvery { getMetadataById(any()) } returns null },
                     customMangaInfoRepository = mockk(),
                     getFavorites = mockk(),
                     getManga = mockk(),
                     mergeGroupRepository = mockk(),
-                    chapterNumberOverrides = ChapterNumberOverrideRepositoryImpl(database),
-                    copyMarks = store.copyMarks,
                     localVolumes = if (local) grouped else NoLocalVolumes,
                     volumePicks = store.volumePicks,
-                    readingLog = ReadingLogRepositoryImpl(database),
                 )
                 val source = if (local) LocalSource.ID else 1L
                 return options.backupChunk(
@@ -321,13 +313,10 @@ class BackupChunkConformanceTest {
                     novelTrackRepository = NovelTrackRepositoryImpl(database),
                     mergeGroupRepository = mockk(),
                     customNovelInfoRepository = mockk(),
-                    novelHistoryRepository = NovelHistoryRepositoryImpl(database),
+                    releases = ReleaseBackupStore(database),
                     novelSourceManager = mockk(),
-                    chapterNumberOverrides = ChapterNumberOverrideRepositoryImpl(database),
-                    copyMarks = store.copyMarks,
                     localVolumes = if (local) grouped else NoLocalVolumes,
                     volumePicks = store.volumePicks,
-                    readingLog = ReadingLogRepositoryImpl(database),
                     readingPace = object : ReadingPaceRepository by pace {
                         override suspend fun novelChapterPace(novelIds: List<Long>) =
                             pace.novelChapterPace(novelIds).also { onSharedRead() }

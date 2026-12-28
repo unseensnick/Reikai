@@ -115,6 +115,7 @@ class NovelLegacyEditsRestoreTest {
             mockk(relaxed = true),
         ),
         setCustomNovelInfo = customInfo,
+        releases = mockk(),
         novelHistoryRepository = mockk(relaxed = true),
         chapterNumberOverrides = NoChapterNumberOverrides,
         copyMarks = InMemoryChapterCopyMarks(),

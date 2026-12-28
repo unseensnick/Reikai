@@ -9,26 +9,30 @@ import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.backup.models.BackupCustomInfo
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelCategory
-import eu.kanade.tachiyomi.data.backup.models.BackupNovelChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelMergeGroup
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelSourceRef
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelTracking
 import eu.kanade.tachiyomi.data.backup.models.customInfo
+import eu.kanade.tachiyomi.data.backup.models.evidence
 import eu.kanade.tachiyomi.data.backup.models.legacyEdits
 import eu.kanade.tachiyomi.data.backup.models.toUrlReadingSession
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import mihon.core.common.extensions.toInstantOrNull
 import reikai.data.backup.BackedUpManualBase
+import reikai.data.backup.ReleaseBackupStore
 import reikai.data.backup.TranslationBackup
 import reikai.data.backup.backedUpByOrder
 import reikai.data.backup.backupCategoryIds
 import reikai.data.backup.restoreBases
 import reikai.data.backup.restoreCharacters
 import reikai.data.backup.restoreLocalVolumes
+import reikai.data.backup.restoreReleases
 import reikai.data.backup.restoredManualOrder
+import reikai.data.backup.retainNovel
 import reikai.data.novel.novelFetchInterval
+import reikai.domain.backup.ReleaseInput
 import reikai.domain.backup.RestoredChapterState
 import reikai.domain.backup.backupChapterReadAhead
 import reikai.domain.backup.backupDetailsWin
@@ -41,14 +45,11 @@ import reikai.domain.backup.restoredHistoryValues
 import reikai.domain.backup.restoredNextUpdate
 import reikai.domain.category.BackedUpCategory
 import reikai.domain.category.CategoryContentType
-import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterTombstoneRepository
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.VolumePickRepository
-import reikai.domain.chapter.backedUpCopyMarks
-import reikai.domain.chapter.backedUpOverrides
 import reikai.domain.character.CharacterRepository
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.toCustomNovelInfo
@@ -79,6 +80,7 @@ import kotlin.time.Clock
 
 @Inject
 class NovelRestorer(
+    private val releases: ReleaseBackupStore,
     private val novelRepository: NovelRepository,
     private val novelChapterRepository: NovelChapterRepository,
     private val manualOrder: LibraryManualOrderRepository,
@@ -140,6 +142,7 @@ class NovelRestorer(
         backupCategories: List<BackupNovelCategory>,
         keepLibraryCategories: Boolean = false,
         universalOrders: Set<Long> = emptySet(),
+        reportConflicts: (Int) -> Unit = {},
     ) {
         val dbNovel = novelRepository.getByUrlAndSource(backupNovel.url, backupNovel.source)
         val novel = backupNovel.toNovelImpl()
@@ -153,25 +156,73 @@ class NovelRestorer(
         }
         val novelId = restored.id
 
-        val chapters = restoreChapters(novelId, backupNovel.chapters)
+        val encoded = backupNovel.chapters + backupNovel.separateChapters
+        val decoded = encoded.map { it.toChapterImpl(novelId) }
+        val inputs = decoded.mapIndexed { index, chapter ->
+            ReleaseInput(
+                chapter.url,
+                encoded[index].evidence(index >= backupNovel.chapters.size),
+                RestoredChapterState(chapter.read, chapter.bookmark, chapter.lastTextProgress),
+                chapter.chapterNumber,
+                encoded[index].words,
+                chapter.name,
+            )
+        }
+        val lastRead = backupNovel.lastReadAt?.toInstantOrNull()?.takeIf {
+            backupNovel.releaseActivity.isEmpty() && backupNovel.history.isEmpty()
+        }
+        val chapters = if (lastRead == null && inputs.isEmpty() && backupNovel.releaseActivity.isEmpty() &&
+            backupNovel.history.isEmpty() && backupNovel.readingSessions.isEmpty() &&
+            backupNovel.chapterTombstones.isEmpty()
+        ) {
+            novelChapterRepository.getByNovelId(novelId)
+        } else {
+            releases.restoreReleases(
+                StoredType.NOVELS,
+                novelId,
+                inputs,
+                backupNovel.releaseActivity,
+                reportConflicts,
+                insertRetained = { index, at -> releases.retainNovel(decoded[index], at) },
+            ) { selection ->
+                val active = selection.active.map { (index, url) -> decoded[index].copy(url = url) }
+                val restoredChapters = restoreChapters(novelId, active)
+                val byUrl = restoredChapters.associate { it.url to it.id }
+                selection.active.forEach { (index, url) ->
+                    val words = inputs[index].words
+                    if (words > 0) readingPace.keepLength(byUrl.getValue(url), words)
+                }
+                selection.restoreEdits(StoredType.NOVELS, novelId, inputs, chapterNumberOverrides, copyMarks)
+                val history = backupNovel.history.filter { selection.legacyActivity(it.url) }
+                restoreHistory(novelId, restoredChapters, history)
+                readingLog.restore(
+                    ContentType.NOVELS,
+                    novelId,
+                    backupNovel.readingSessions.mapNotNull {
+                        if (selection.legacyActivity(it.url)) it.toUrlReadingSession() else null
+                    },
+                )
+                tombstones.restore(
+                    StoredType.NOVELS,
+                    novelId,
+                    backupNovel.chapterTombstones.filter { selection.legacyAddress(it.url) }
+                        .map { it.toChapterTombstone(ChapterProgress.Percent.FULL) },
+                    active.map { it.url }.filter(selection::safe),
+                )
+                // A legacy title stamp cannot identify one of two releases at the same address.
+                if (lastRead != null && selection.canSeedHistory()) {
+                    novelHistoryRepository.seedLastRead(novelId, lastRead)
+                }
+                restoredChapters
+            }
+        }
         // As on manga, add exclusions without clearing any the device already has.
         if (backupNovel.excludedScanlators.isNotEmpty()) {
             novelChapterRepository.addExcludedScanlators(novelId, backupNovel.excludedScanlators.toSet())
         }
-        restoreWords(chapters, backupNovel.chapters)
-        chapterNumberOverrides.restore(
-            StoredType.NOVELS,
-            novelId,
-            backedUpOverrides(backupNovel.chapters, { it.url }, { it.chapterNumber }, { it.sourceChapterNumber }),
-        )
         backupNovel.restoreLocalVolumes(StoredType.NOVELS, localVolumes, volumePicks, backupNovel.url)
         backupNovel.restoreCharacters(StoredType.NOVELS, characters, novelId)
         translationBackup.restore(backupNovel, TranslatedSeries.novel(novelId, restored.source, restored.url))
-        copyMarks.restore(
-            StoredType.NOVELS,
-            backedUpCopyMarks(backupNovel.chapters, { it.url }, { it.copyMark })
-                .map { (url, mark) -> ChapterCopyMark(novelId, url, mark) },
-        )
         // Predicted from the restored chapters, keeping a next update still ahead, as manga's restore does.
         novelRepository.getById(novelId)?.let { stored ->
             val update = novelFetchInterval(stored, { chapters }, currentFetchWindow, timeZone, now).apply {
@@ -187,20 +238,6 @@ class NovelRestorer(
             restoreCategoryPlaces(novelId, backupNovel, backupCategories.backedUpByOrder(universalOrders))
         }
         restoreTracks(novelId, backupNovel.tracking)
-        restoreHistory(novelId, chapters, backupNovel.history)
-        readingLog.restore(ContentType.NOVELS, novelId, backupNovel.readingSessions.map { it.toUrlReadingSession() })
-        // After the chapters and their history, so a tombstone meets the row it belongs to, as manga's does.
-        tombstones.restore(
-            StoredType.NOVELS,
-            novelId,
-            backupNovel.chapterTombstones.map { it.toChapterTombstone(ChapterProgress.Percent.FULL) },
-            backupNovel.chapters.map { it.url },
-        )
-        // An old backup carries the Last read stamp without history; after the history above, so a
-        // backup that has history keeps it as is.
-        backupNovel.lastReadAt?.toInstantOrNull()?.let { lastRead ->
-            novelHistoryRepository.seedLastRead(novelId, lastRead)
-        }
         // An entry without custom info leaves the device's own alone, as manga does, pinned by
         // BackupCustomInfoConformanceTest.
         (backupNovel.customInfo ?: backupNovel.legacyEdits())?.let { restoreCustomInfo(novelId, it) }
@@ -236,7 +273,7 @@ class NovelRestorer(
     /** The novel's chapters as stored once the backup's are in, so the steps after this read no list. */
     private suspend fun restoreChapters(
         novelId: Long,
-        backupChapters: List<BackupNovelChapter>,
+        backupChapters: List<NovelChapter>,
     ): List<NovelChapter> {
         val dbChapters = novelChapterRepository.getByNovelId(novelId)
         val dbChaptersByUrl = dbChapters.associateBy { it.url }
@@ -244,17 +281,11 @@ class NovelRestorer(
         backupChapters.foldChapterCopies(
             url = { it.url },
             state = { RestoredChapterState(it.read, it.bookmark, it.lastTextProgress) },
-            // A decoded backup chapter is this restore's own, so the kept copy takes the fold in place.
             withState = { kept, state ->
-                kept.also {
-                    it.read = state.read
-                    it.bookmark = state.bookmark
-                    it.lastTextProgress = state.progress
-                }
+                kept.copy(read = state.read, bookmark = state.bookmark, lastTextProgress = state.progress)
             },
-        ).forEach { backupChapter ->
-            val incoming = backupChapter.toChapterImpl(novelId)
-            val dbChapter = dbChaptersByUrl[backupChapter.url]
+        ).forEach { incoming ->
+            val dbChapter = dbChaptersByUrl[incoming.url]
             if (dbChapter == null) {
                 val id = checkNotNull(novelChapterRepository.insert(incoming)) {
                     "Failed to insert chapter ${incoming.url}"
@@ -275,15 +306,6 @@ class NovelRestorer(
             }
         }
         return dbChapters + inserted
-    }
-
-    /** Each chapter's word count, so a restored history teaches a pace as manga's page counts do. */
-    private suspend fun restoreWords(chapters: List<NovelChapter>, backupChapters: List<BackupNovelChapter>) {
-        val chapterIdsByUrl = chapters.associate { it.url to it.id }
-        backupChapters.filter { it.words > 0 }.forEach { backupChapter ->
-            val chapterId = chapterIdsByUrl[backupChapter.url] ?: return@forEach
-            readingPace.keepLength(chapterId, backupChapter.words)
-        }
     }
 
     /** The novel's categories and its places in their Manual orders, both naming categories by backup order. */

@@ -370,7 +370,7 @@ class NovelRefreshTest {
         val item = chapter("/a", 1.0001).copy(name = "Opening")
         val _ = refresh(novel, PagedSource(listOf(item)))
         val original = rowsFor(novel, "/a").single().copy(read = true)
-        val restored = original.toBackupNovelChapter(null, null, null).toChapterImpl(novel.id)
+        val restored = original.toBackupNovelChapter().toChapterImpl(novel.id)
         restored.rawChapterNumber shouldBe 1.0
         chapters.update(restored.copy(id = original.id)) shouldBe true
 

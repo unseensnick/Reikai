@@ -21,6 +21,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
+import reikai.data.backup.ReleaseBackupStore
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.readinglog.ReadingPaceRepositoryImpl
@@ -461,7 +462,9 @@ class NovelMergeRestorer : MergeRestorer {
                 true
             }
         }
-        restorer(novels).restore(backup, emptyList())
+        MangaRestoreHarness.create().use { harness ->
+            restorer(harness.database, novels).restore(backup, emptyList())
+        }
         return written
     }
 
@@ -496,8 +499,10 @@ class NovelMergeRestorer : MergeRestorer {
             bookmark = backup.bookmark,
             lastTextProgress = backup.progress,
         )
-        restorer(novels(deviceNovel), chapters = chapters)
-            .restore(BackupNovel(source = "s", url = "u", chapters = listOf(backupChapter)), emptyList())
+        MangaRestoreHarness.create().use { harness ->
+            restorer(harness.database, novels(deviceNovel), chapters = chapters)
+                .restore(BackupNovel(source = "s", url = "u", chapters = listOf(backupChapter)), emptyList())
+        }
         return result
     }
 
@@ -520,8 +525,10 @@ class NovelMergeRestorer : MergeRestorer {
                 lastTextProgress = it.progress,
             )
         }
-        restorer(novels(deviceNovel), chapters = chapters)
-            .restore(BackupNovel(source = "s", url = "u", chapters = backupChapters), emptyList())
+        MangaRestoreHarness.create().use { harness ->
+            restorer(harness.database, novels(deviceNovel), chapters = chapters)
+                .restore(BackupNovel(source = "s", url = "u", chapters = backupChapters), emptyList())
+        }
         return stored
     }
 
@@ -560,8 +567,10 @@ class NovelMergeRestorer : MergeRestorer {
             status = backup.status,
             score = backup.score,
         )
-        restorer(novels(deviceNovel), tracks = tracks)
-            .restore(BackupNovel(source = "s", url = "u", tracking = listOf(backupTrack)), emptyList())
+        MangaRestoreHarness.create().use { harness ->
+            restorer(harness.database, novels(deviceNovel), tracks = tracks)
+                .restore(BackupNovel(source = "s", url = "u", tracking = listOf(backupTrack)), emptyList())
+        }
         return result
     }
 
@@ -595,6 +604,7 @@ class NovelMergeRestorer : MergeRestorer {
                     mockk(relaxed = true),
                 ),
                 setCustomNovelInfo = mockk(relaxed = true),
+                releases = ReleaseBackupStore(database),
                 novelHistoryRepository = mockk(relaxed = true),
                 chapterNumberOverrides = NoChapterNumberOverrides,
                 copyMarks = InMemoryChapterCopyMarks(),
@@ -645,6 +655,7 @@ class NovelMergeRestorer : MergeRestorer {
         }
 
     private fun restorer(
+        database: Database,
         novels: NovelRepository,
         chapters: NovelChapterRepository = mockk(relaxed = true),
         tracks: NovelTrackRepository = mockk(relaxed = true),
@@ -664,6 +675,7 @@ class NovelMergeRestorer : MergeRestorer {
             mockk(relaxed = true),
         ),
         setCustomNovelInfo = mockk(relaxed = true),
+        releases = ReleaseBackupStore(database),
         novelHistoryRepository = mockk(relaxed = true),
         chapterNumberOverrides = NoChapterNumberOverrides,
         copyMarks = InMemoryChapterCopyMarks(),

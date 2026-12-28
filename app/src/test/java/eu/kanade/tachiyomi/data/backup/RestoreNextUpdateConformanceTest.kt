@@ -12,6 +12,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.data.backup.ReleaseBackupStore
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelHistoryRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
@@ -117,6 +118,7 @@ class RestoreNextUpdateConformanceTest {
                             mockk(relaxed = true),
                         ),
                         setCustomNovelInfo = mockk(relaxed = true),
+                        releases = ReleaseBackupStore(harness.database),
                         novelHistoryRepository = NovelHistoryRepositoryImpl(harness.database),
                         chapterNumberOverrides = NoChapterNumberOverrides,
                         copyMarks = InMemoryChapterCopyMarks(),

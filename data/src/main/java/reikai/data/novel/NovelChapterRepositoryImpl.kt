@@ -196,7 +196,9 @@ class NovelChapterRepositoryImpl(
     override suspend fun setReadBulk(ids: List<Long>, read: Boolean): Boolean = try {
         // One transaction for the whole batch. Marking unread also rewinds text progress.
         database.transaction {
+            if (!read) database.release_referenceQueries.ensureWriter()
             ids.forEach { id ->
+                if (!read) database.release_referenceQueries.resetNovelProgress(id)
                 database.novel_chaptersQueries.updateUserState(
                     read = read,
                     bookmark = null,

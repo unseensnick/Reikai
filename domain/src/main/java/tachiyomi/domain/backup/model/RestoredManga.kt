@@ -1,9 +1,9 @@
 package tachiyomi.domain.backup.model
 
 import exh.metadata.metadata.base.FlatMetadata
-import reikai.domain.chapter.ChapterNumberOverride
+import reikai.domain.backup.ReleaseActivity
+import reikai.domain.backup.ReleaseInput
 import reikai.domain.chapter.ChapterTombstone
-import reikai.domain.chapter.CopyMark
 import reikai.domain.readinglog.UrlReadingSession
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.CustomMangaInfo
@@ -22,10 +22,9 @@ data class RestoredManga(
     // (whatever id they carry here is replaced); null leaves the device's own alone
     val searchMetadata: FlatMetadata? = null,
     val customInfo: CustomMangaInfo? = null,
-    // The chapter numbers the user corrected, keyed by url, which land after the chapters do.
-    val chapterNumberOverrides: List<ChapterNumberOverride> = emptyList(),
-    // The user's corrections to the duplicate rule, keyed by url, which land after the chapters do.
-    val copyMarks: Map<String, CopyMark> = emptyMap(),
+    val releases: List<ReleaseInput> = emptyList(),
+    val activity: List<ReleaseActivity> = emptyList(),
+    val reportConflicts: (Int) -> Unit = {},
     // The reading log's sessions, keyed by url, which land after the chapters do.
     val readingSessions: List<UrlReadingSession> = emptyList(),
     // The entry's places in Manual library orders, as this device's (category id, position).

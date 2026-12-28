@@ -1296,6 +1296,7 @@
     <string name="restore_report_section_not_reached">not reached</string>
     <string name="restore_report_section_failed">%1$d failed</string>
     <string name="restore_report_section_restored">%1$d restored</string>
+    <string name="restore_report_chapter_conflicts">Skipped conflicting chapter changes (%1$d)</string>
     <string name="restore_report_reader_fonts">Reader fonts</string>
     <string name="restore_report_problems">Problems</string>
     <string name="restore_report_unlisted">%1$d more not listed</string>
