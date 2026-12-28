@@ -2,49 +2,89 @@
 
 ## Goal
 
-Preserve every release and its reading state when links change. Show confirmed copies together. Design based on `3f899a1ef9`. The first two steps protect refreshes without changing the database.
+Keep reading progress, history and downloads safe when sources change. Show confirmed copies together and let readers resolve exceptions without interrupting ordinary reading.
 
 ## Why
 
-Rebuild the matching core around the existing reader, order and storage. Numbers can repeat across volumes or encode positions. The original refresh could give a removed chapter's bookmark to a different volume. Stopping that transfer alone still loses history if the original row is deleted.
+A number can repeat across volumes, lose a suffix or represent list position. The old refresh could give a different release a bookmark and then delete the original's history. Rebuild the matching core around the existing reader, source ranking and storage. Series membership and merge suggestions stay out of scope.
+
+**Resume at step 3a on `rework/chapter-matching`**, based on `sync/mihon-2026-12` at `3f899a1ef9`. Steps 1 and 2 are complete. The rest is agreed design. Ask before adding any new migration. Keep work local and coordinate schema numbers with the feature and sync branches.
 
 ## Approach
 
-### Describe a release
+### Three decisions with different consequences
 
-Scope identity to format, source and entry. Preserve stable source ID where guaranteed, URL, original title, volume or season, exact number including suffixes, language and credits. Distinguish zero, explicitly unnumbered and unknown. Separate source facts, inferred labels, positions and corrections. Preserve opaque credits and old numeric values. Never reconstruct missing precision.
+| Decision | Evidence and effect |
+|---|---|
+| What did the source publish? | One release belongs to a format, source and title. Keep the original URL, name, exact number, volume or season, language, credits and any trustworthy scoped release ID. Keep inferred values, numeric sort keys and user corrections separate. Distinguish zero, explicitly unnumbered and unknown. |
+| Which releases cover the same content? | Group confirmed copies for display, counts and skipping. A logical chapter describes the content. Each release owns its progress, bookmark, history and files. Sharing a row or badge never authorizes a move or deletion. |
+| Does a new address replace an old one? | Require one-to-one continuity in both directions through a reliable scoped ID, a verified reversible address change preserving release identity, or explicit confirmation. Even a unique number, matching title or **Same chapter** is insufficient. |
 
-The sync branch already carries credit lists. Its remaining API work must carry exact number, volume and language through both adapters, storage and backups before exposing each accessor. Some 1.6 packages detect getters at runtime. Keep installer gates unchanged.
+### Copies, parts and reading
 
-### Decide which copies to show together
+Honor corrections, **Same chapter**, **Keep separate**, isolation after joining and legacy **Never skip** before automatic rules. Extend the existing editor for split and combined coverage. Keep ambiguous releases separate and allow manual linking and undo.
 
-Honor Same chapter, Keep separate, isolation after joining and legacy Never skip scope before any early return. Corrections outrank inference. Compare every active candidate before visibility or read filters. Conflicting parts, volumes, seasons, languages, ranges or extras veto automatic matches, including positional ones. An unknown volume cannot bridge two known volumes.
+For numbered copies, require the same exact corrected number and compatible volume. Compare all active candidates before filters and require agreement across the whole group. Conflicting volumes, seasons, languages, parts, ranges or extras veto automatic grouping. A missing volume can join only one unambiguous group. Preserve source ranking, manga order, gallery exceptions and novel title anchors with bounded spelling checks. Novel page positions restart and arc labels need not be volumes. Position alone proves nothing.
 
-Within a title, use the exact corrected number and compatible volume to find candidates. Require agreement across the whole group. If several interpretations fit, keep separate rows. A missing volume can join only one unambiguous group. Use a number inferred from position only as supporting evidence.
+Keep language variants separate by default. Respect language order, translator preferences and filters. Prefer finishing the release set already started. Offer another translation if a part is missing without discarding progress. Resume the same release at its own position. Switching sources starts at the beginning without a percentage jump or loss of the original position.
 
-Retain source ranking, manga order, gallery exceptions and novel title anchors and bounded spelling checks. Novel page positions restart. Use confirmed groups consistently for details, skip, counts, Recents and downloads. Displaying a sibling's badge grants no permission to write or delete.
+A complete release or all verified parts complete the logical chapter once. If a reader switches translators, finishes the apparent last part and continues naturally into the next chapter, count the previous chapter as read locally when no required gap is known. If coverage remains uncertain, keep individual parts accessible and hold that tracker update. A direct jump alone leaves gaps unread. Respect explicit skip preferences and surface newly discovered parts. Preserve individual flags unless the user opted into changing them.
 
-### Prove replacement
+Use that same answer for details, reader order, duplicates, counts, Recents, updates and automatic downloads. Promote the next visible copy when the preferred release disappears or is filtered. Preserve hidden releases and never queue or delete files through a sibling's badge.
 
-Check conflicting IDs and URL reuse before deduplication. Continue an unchanged URL absent conflict. For changed links require one-to-one continuity through a reliable scoped ID, a verified reversible address change preserving release identity, or explicit confirmation. Compare original metadata across complete lists. Partial pages cannot prove absence. Number, title, uniqueness and Same chapter alone cannot authorize moves.
+### Tracking examples and regression tests
 
-Recheck ownership, destination, concurrent progress and marks in the transaction. Update the existing row in place. Preserve history, sessions, timestamps, bookmarks, corrections and progress. Journal address changes, queue, title-scoped hidden keys and file work. Replay after interruption. Verify the destination before releasing the old file. Resolve verified old addresses once for both backup chapters and history. Reject stale aliases.
+Keep existing reader and mark-read controls. Map to the tracked edition before comparing numbers. Send the highest confirmed completed chapter the service can represent, even across gaps. Require a reversible mapping before applying incoming progress to individual releases. Respect explicit reread and backward-sync choices. Protect deliberate local gaps on refresh, binding and offline retry.
 
-### Recover unavailable chapters
+| Input | Required result |
+|---|---|
+| `1.5a` and `1.5b`, or `19a` and `19.1` | Separate unless joined by hand. Never infer parts from suffixes alone. |
+| Bare chapter 5 between volumes 1 and 2 | Separate in every ordering. |
+| Finish 46 while 45 is unread, then return to 45 | Tracker advances from 44 to 46 and stays there. Only reading 45 or an explicit marking rule closes the gap. |
+| Read part 1 of 3, then all three, then another edition | Advance only on completion, once. A preview or another copy never advances it again. |
+| Confirmed 45 through 46 combined | Finish both to send 46. No interpolation from page position. |
+| Merged sibling 105 corresponds to tracked chapter 45 | Send 45. Hold on ambiguous mapping. Refresh after reporting 46 must leave skipped 45 unread. |
+| Fraction, reset volume numbering or volume-only tracker | Send an exact supported mapping or hold. Never send chapter counts as volumes. |
 
-An uncertain newcomer stays unread. Retain the old row and files outside automatic matching, counts, cleanup and tracking. For occupied URLs or an unproven bulk rewrite, preserve the last good listing until resolved. Offer offline opening and confirmed relinking under **Unavailable chapters** on the title. Check returning chapters against retained records using the same proof. Restore a proven return once. Never overwrite newer progress on either side.
+### Refresh, recovery and cleanup
 
-**More → Settings → Advanced → Manage unavailable chapters** previews affected titles, records and files. No expiry or preselection. List progress, bookmarks, history, manual marks and downloads at risk. Require explicit confirmation for protected records and separate consent for files. Revalidate at execution. Skip changed, active, queued, shared or uncertain files. Keep failures recoverable. Exclude protected owners from general cleanup counts and deletion. Guard incidental history purges, local collisions and last-volume removal. Respect explicit history deletion. Never purge the row while retained files depend on it.
+Check for conflicting IDs and URL reuse before deduplication. Continue unchanged addresses absent conflict. Enrich missing facts without replacing the row. Preserve previously known facts and their origin when metadata disappears. Partial lists cannot prove absence. Compare full original listings for bulk changes.
 
-## Examples to preserve
+- **Proven move.** Recheck ownership, destination, progress and edits in the transaction. Keep the row ID, history, sessions, timestamps, bookmarks and corrections. Record former addresses, title-scoped hidden keys, queued work and pending file moves. Replay safely after interruption. Verify the destination before releasing the old file. Apply the same proof to returning chapters and source migration. A source switch alone never moves progress.
+- **Source-wide rewrite.** Repair proven pairs quietly with undo. Offer optional bulk review in Advanced. Preserve the last good listing for disputed addresses and continue unrelated updates. Recheck before undo so later reading survives.
+- **Uncertain replacement.** A volume reset or two plausible predecessors leaves the newcomer unread. Keep the old row and files recoverable, outside automatic matching, counts, tracking and routine cleanup. Isolate reused addresses until resolved. Never open the new content as the old release.
 
-| Input | Risk before the guard | Required outcome |
-|---|---|---|
-| Volume 1 chapter 1 removed, volume 2 chapter 1 added | Flags transfer even with automatic marking off | New unread, old recoverable |
-| 1.5a and 1.5b, or 19a and 19.1 | Numeric collision | Separate unless joined by hand |
-| Whole domain changes, stable chapter IDs | Delete and reinsert | Same rows, history and downloads |
-| Two plausible predecessors | Combines flags | No automatic move |
-| Bare chapter 5 between volumes 1 and 2 | Order-dependent assignment | Separate in every ordering |
+Offer offline reading, manual relinking and review under **Unavailable chapters** on each title. Default to **Balanced** global recovery notifications with quiet, informative and custom choices plus per-title notification overrides. Group events and avoid repeated prompts.
+
+Under **More → Settings → Advanced → Manage unavailable chapters**, offer a configurable 30-day default for confirmed removals with no activity, history, marks, files or pending work. Retain protected entries indefinitely. Preview manual cleanup with nothing preselected. Require confirmation for protected records and separate consent for files. Recheck changed, active, queued, shared or uncertain items and skip them. Keep failed operations recoverable. Protect against incidental history purges, local collisions and last-volume removal. Respect explicit history deletion. Never purge a record still needed by a file.
+
+### Extension and upstream boundary
+
+Keep Mihon's extension interface. Map supported fields into shared facts for manga and Tachiyomi-compatible novels. Keep LNReader, IReader, local and EPUB adapters native. Preserve opaque credits including commas. Never invent missing suffixes. Keep API 1.4 and 1.6 working. Some 1.6 packages detect individual getters, so expose each only once both adapters, storage, refresh and backup round trips work in minified builds.
+
+Prioritize exact number, volume, language, credits and unnumbered state. Handle access, thumbnails, notes and series metadata in the remaining Mihon sync. Evaluate extra UI separately. Enable 1.7 APKs only after the required contract works, actual packages need it and compatibility tests pass. Mihon's adoption is a useful signal. No experimental bypass.
+
+Sync Mihon changes while retaining Reikai's matching rules. Check Keiyoushi behavior. Port compatible fixes to features already adopted from other references. Bring new features to the owner for evaluation.
+
+### Storage and restore
+
+Extend the two chapter tables. Keep stable local IDs. Use supporting records for manual decisions, explicit coverage, verified old addresses, conflicts and interrupted work. Preserve local file recovery. Keep one active address per title and let a retained release remain identifiable independently. Never use an installation's row IDs to match across devices.
+
+Upgrade trustworthy facts immediately, preserve legacy numbers at their available precision and enrich on ordinary refresh. No forced network access, redownload or setup wizard. Keep the merged cache disposable. Index candidates once per title, bound ambiguous searches, version both mapping stamps and update triggers, stale checks and the pending queue. Rebuild affected groups only. Reading and bookmark changes alone must cause zero rebuilds.
+
+Keep compatible Mihon backup fields and reserve nonconflicting Reikai fields. Keep retained releases and their history in Reikai fields. Export only active, unambiguous releases and their history through legacy URL lists. Preserve explicit decisions and resets. Resolve identity and verified aliases before combining chapters or history. Reject stale aliases. Apply the newest provable explicit action per field, including unread, unbookmark and cleared corrections. Missing fields never prove deletion. Without reliable ordering, keep local decisions and offer an optional conflict summary. Repeated restores must be idempotent. Older apps may discard new fields on re-export.
+
+Keep manga archives, novel text and illustrations in storage. After a separate folder transfer, rescan and verify ownership. Never assume a restored chapter has a file or automatically fetch it.
+
+### Temporary database recovery
+
+Designate high-risk upgrades involving identity, ownership, destructive conversion, history or table rebuilds. Skip ordinary additions, indexes and cache rebuilds. Before any entry point migrates, check space for the upgrade and snapshot, create one consistent private SQLite snapshot including committed writes in the write-ahead log, and verify it. Exclude downloads and caches. Discard incomplete output. Keep ordinary successful upgrades silent.
+
+Serialize foreground and background opens, migration, recovery and expiry. Record the snapshot's source version and recovery state outside the upgrading database. Hold expiry during an unresolved failure or recovery. Keep a way to reconcile verified file moves made after the snapshot before resuming queues or cleanup. Test recovery after the original file is gone.
+
+- Default retention is **7 days**. Offer presets under **More → Settings → Advanced → Database recovery** even before a snapshot exists. Proposed choices are 1, 7 and 30 days. Show size, creation date, expiry, review and deletion only when applicable. Expire automatically. Retain one recovery point. If a second high-risk upgrade arrives before expiry, preserve the current copy pending explicit replacement or a decision to proceed without a new copy. Verify a replacement before retiring its predecessor.
+- If only the copy cannot fit, show required space and offer **Manage storage**, **Retry** or **Continue without recovery copy**. If the upgrade cannot fit, stop safely. Background launches must defer decisions to the user.
+- Verify integrity before committing. If a copy fails for reasons other than space, preserve the original database and offer retry. Provide recovery even if the main database cannot open. Require confirmation and explain later activity at risk. Preserve the current database until recovery succeeds. Prevent rerunning a defective migration on the recovered copy. A snapshot alone cannot undo file moves or guarantee APK downgrade compatibility.
 
 ## Key files
 
@@ -52,23 +92,30 @@ An uncertain newcomer stays unread. Retain the old row and files outside automat
 - [RecognizedNumber.kt](../../../domain/src/main/java/reikai/domain/chapter/RecognizedNumber.kt) (`recognizeChapterNumbers`) and [ChapterArrivals.kt](../../../app/src/main/java/reikai/domain/chapter/ChapterArrivals.kt) (`chapterArrivals`).
 - [ChapterCopies.kt](../../../domain/src/main/java/reikai/domain/chapter/ChapterCopies.kt) (`chapterCopySets`) and [MergedChapterOrder.kt](../../../domain/src/main/java/reikai/domain/merge/MergedChapterOrder.kt) (`runMatchesByPosition`).
 - [LocalChapterMoveRepositoryImpl.kt](../../../data/src/main/java/reikai/data/local/LocalChapterMoveRepositoryImpl.kt) (`carrying`) and [merged series](../subsystems/merged-series.md).
+- [MangaSourceChapters.kt](../../../app/src/main/java/reikai/data/manga/MangaSourceChapters.kt) (`toSourceChapters`) and [TachiyomiNovelSource.kt](../../../app/src/main/java/reikai/novel/source/TachiyomiNovelSource.kt) (`toChapterItem`).
+- [merged_chapter_unit.sq](../../../data/src/main/sqldelight/tachiyomi/data/merged_chapter_unit.sq) (`merged_group_pending`), [RestoreMergeRules.kt](../../../domain/src/main/java/reikai/domain/backup/RestoreMergeRules.kt) (`foldChapterCopies`), [TrackedChapterNumber.kt](../../../app/src/main/java/reikai/domain/track/TrackedChapterNumber.kt) (`ofManga`, `ofNovels`) and [SyncChapterProgressWithTrack.kt](../../../app/src/main/java/eu/kanade/domain/track/interactor/SyncChapterProgressWithTrack.kt) (`await`).
+- [DatabaseBindings.kt](../../../data/src/main/java/tachiyomi/data/DatabaseBindings.kt) (`providesSqlDriver`) and [SchemaChainMigrationTest.kt](../../../data/src/test/java/reikai/data/migration/SchemaChainMigrationTest.kt) (`SchemaChainMigrationTest`).
 
 ## Open questions
 
-Step 3 needs a storage proposal and approval before adding any migration. Keep steps 3 through 5 together for release. A shrinking novel can require a full walk again on the next scheduled update. Decide whether to delay automatic retries for that title while keeping manual retry available.
+1. **Before schema approval**, prototype retaining reused URLs on an inactive row versus a separate recovery record. Reject any layout that loses history, mixes corrections or makes normal queries scan retained chapters.
+2. **Before snapshot rollout**, test SQLite's `VACUUM INTO` against an alternative consistent backup path if needed. Prove a safe recovery route, including a second upgrade during retention. Bring unacceptable space or startup costs back for review.
+3. **Before scheduling changes**, measure repeated complete walks on shrinking novels. Compare normal retries with a delay for that title alone. Keep manual retry available.
 
 ## Decisions & tradeoffs
 
-The owner chose unread on ambiguity, per-title recovery and optional cleanup in Advanced. An extra row is safer than a missed chapter. Series membership and source preferences stay unchanged.
+A visible extra copy costs less than silently skipping a chapter. Separate tables preserve manga page positions and novel text progress. Shared rules keep behavior consistent. Rereading from the start on another source avoids spoilers. External tracking can advance across a gap while local history stays accurate.
 
 ## Steps
 
-The temporary guard can delay even a genuine release if the same complete remote list removes an old address. Partial novel pages retain unlisted rows. Local files keep their separate recovery checks. No automatic remote moves or recovery controls yet. See [library refresh](../subsystems/library.md).
-
-1. **Done, pin behavior and performance** (`4da71aa296`, `a53646ed37`). Covered suffixes, volume resets, manual marks, missing pages and old Float values. Compared minified builds on the same devices with 2,000 chapters per title and three titles per merge. A unique matching number alone failed when numbering restarted in another volume.
-2. **Done, guard refresh independently** (`a53646ed37`). Check incoming links and written labels before changing chapters, cancelling downloads or moving files. Keep the previous listing on a conflict and explain the pause. Only still-listed chapters can supply read state. Exercised reads alongside rejected refreshes, transaction rollback and full link changes. Checking only read rows missed conflicting volumes on unvisited pages. Comparing every raw number literally rejected rounded backups. Checking only titles missed single-row number changes. The manga check uses the source row to distinguish explicit numbers from inferred positions.
-3. **Next, store facts and recovery records.** Test upgrades, repeated legacy restore and minified extension round trips.
-4. **Deliver recovery controls before activating retention.** Test cancellation, missing storage and concurrent cleanup.
-5. **Move proven releases.** Interrupt each external effect. Check collisions, replay and offline opening.
-6. **Unify copies.** Index once per title, bound ambiguous buckets, version both mapping stamps, update triggers and stale checks, requeue affected groups. Flags alone never rebuild. Reject regressions in warm and cold latency, memory or query counts.
-7. **Guard effects.** Require verified migration pairs and reversible tracker mapping. Retire maximum-number sweeps over gaps. Test fractional progress, release IDs, scoped deletion and hidden copies. Repeat independent review before release.
+1. **Done, pin behavior and performance** (`4da71aa296`, `a53646ed37`). Tested suffixes, volume resets, marks, missing pages and legacy floats. Compared minified builds with three 2,000-chapter sources. Matching on a unique number failed across volumes.
+2. **Done, guard refresh independently** (`a53646ed37`). Preserve the prior listing on conflict before writes, cancellations and moves. Only still-listed rows can supply read state. Tested concurrent reads, rollback and link rewrites. Read rows alone missed unvisited volumes, literal comparisons rejected rounded backups and title checks missed single-row renumbering. The [guard](../subsystems/library.md) can delay valid additions until recovery ships.
+3. **Next, prototype before migrations.**
+   - **3a.** Exercise URL reuse, simultaneous edits, manual resets, repeated restore and retained rows on throwaway data. Compare both layouts with the existing library queries.
+   - **3b.** Interrupt snapshot creation, migration, recovery and expiry. Include background opening, low space, corruption, a successful but incorrect conversion and a second upgrade. Measure peak storage and time on the A22.
+   - **3c.** Have independent skeptics challenge both results. Present exact schema, indexes, upgrade cost and recovery procedure for explicit migration approval.
+4. **Protect the upgrade.** Implement and verify the recovery path before the first qualifying upgrade. After approval, add new numbered migrations, indexes separately. Verify SQLDelight migrations, seeded copies of `43.db`, recent populated upgrades, fresh installs, rollback, row identities, history, triggers and foreign keys. Leave existing migrations and the snapshot untouched.
+5. **Round-trip facts.** Check old Reikai, Yōkai and Mihon backups, repeated restore, portable references, missing fields, aliases and conflicts. Restore a reused address with old and new readers. Test real 1.4, ordinary 1.6 and capability-detecting 1.6 packages in minified builds before exposing fields.
+6. **Recover and relink.** Deliver review, cleanup and undo before activating retention and automatic moves. Test cancellations, missing storage, returning chapters, partial lists, collisions, interrupted file work and offline opening. Ship storage and its recovery controls together.
+7. **Unify matching.** Exercise the example table in both formats, mixed releases, reader switching, merged order and filter changes. Verify promotion, cache invalidation and bounded work. Check hidden keys, migration, download ownership, delayed tracking and remote refresh. Exercise mixed translations, direct jumps, new parts and same-release resume in both readers.
+8. **Validate before release.** Compare fresh and upgraded minified builds on the emulator, A22 and Fold6 after checking availability. Use isolated data and spike builds on real devices. Restore settings. Test 100, 2,000 and 10,000 chapters per title, three to five merged sources, 100,000 library rows and 500,000 synthetic rows under stress. Compare cold and warm startup, library, details, reader, updates, backup and restore, memory, query counts and disk growth. Investigate regressions before release. Repeat independent review. Report fixtures, results, limitations and reproduction steps for the owner's second review.
