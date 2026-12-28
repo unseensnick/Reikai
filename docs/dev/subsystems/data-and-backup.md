@@ -34,6 +34,8 @@ The refresh guard still defers uncertain replacements. No automated job marks a 
 
 After ownership checks, restore writes new Reikai keys in batches of up to 500 per title. Each batch pairs the local chapter ID with the accepted key. Other key formats go through individual inserts. A conflict with a unique constraint aborts the title's transaction, including earlier batches.
 
+When an import matches existing active releases by key, address and release details, restore can reuse the records it read before merging progress. It reads again if a release is new, a match fails, a local decision needs protection or a history key is unknown. Reading progress and history still merge on every pass.
+
 The chapter tables still hold reading state. Active number corrections and copy marks still use their original tables. The release decision tables remember which writer changed a field and its revision, including a rewind, unbookmark or clear. A missing decision, a cleared decision and Never skip (a set copy mark with no group) are distinct. Imported decisions keep their original writer and revision. Each installation uses its own writer for new edits.
 
 ### Dates

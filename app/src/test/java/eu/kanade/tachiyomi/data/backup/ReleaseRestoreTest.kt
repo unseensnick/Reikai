@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.backup
 
 import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
@@ -381,8 +382,20 @@ class ReleaseRestoreTest {
     fun `restoring a large title writes portable keys in batches and leaves them alone on repeat`(type: StoredType) =
         runTest {
             var writes = 0
+            var reads = 0
             MangaRestoreHarness.create { driver ->
                 object : SqlDriver by driver {
+                    override fun <R> executeQuery(
+                        identifier: Int?,
+                        sql: String,
+                        mapper: (SqlCursor) -> QueryResult<R>,
+                        parameters: Int,
+                        binders: (SqlPreparedStatement.() -> Unit)?,
+                    ): QueryResult<R> {
+                        if ("_release_reference" in sql && "_release_facts" in sql) reads++
+                        return driver.executeQuery(identifier, sql, mapper, parameters, binders)
+                    }
+
                     override fun execute(
                         identifier: Int?,
                         sql: String,
@@ -400,10 +413,18 @@ class ReleaseRestoreTest {
                 device.restore(rows, log)
                 val initial = writes
                 initial shouldBe 3
-                device.restore(rows.reversed())
+                reads shouldBe 2
+                reads = 0
+                val advanced = rows.last().copy(progress = 3L)
+                val later = log.last().copy(readAt = 500L)
+                device.restore(listOf(advanced) + rows.dropLast(1).reversed(), listOf(later))
+                reads shouldBe 1
                 writes shouldBe initial
                 device.conflicts shouldBe 0
-                device.activity().associate { it.url to it.key } shouldBe log.associate { it.url to it.key }
+                device.state(advanced.url).progress shouldBe 3L
+                val activity = device.activity()
+                activity.single { it.key == later.key }.readAt shouldBe later.readAt
+                activity.associate { it.url to it.key } shouldBe log.associate { it.url to it.key }
             }
         }
 

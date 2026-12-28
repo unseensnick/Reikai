@@ -93,6 +93,7 @@ private class Ownership(
     val rejectedUrls = mutableSetOf<String>()
     val matches: List<Match>
     val selection: ReleaseSelection
+    val canReuseRows: Boolean
     var conflicts = 0
 
     init {
@@ -171,6 +172,14 @@ private class Ownership(
             .mapValues { (_, row) -> row.info.decisions.mapTo(mutableSetOf()) { it.field } }
         val selected = matches.filterNot { it.retained }.associate { it.index to it.url }
         selection = ReleaseSelection(selected, disputed, activity.mapTo(mutableSetOf()) { it.url }, protected)
+
+        // The active merge can change progress. Only decisions and retained copies need that new state.
+        // An unknown history key can also depend on a number corrected during the merge.
+        canReuseRows = matches.size == inputs.size && rows.none { it.info.decisions.isNotEmpty() } &&
+            activity.all { it.key in keyed } && matches.all {
+                !it.retained && it.url == it.input.url && it.input.info.key.isNotEmpty() &&
+                    it.device?.info == it.input.info
+            }
     }
 
     private fun reject(input: ReleaseInput) {
@@ -234,7 +243,7 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
         it.index to insertRetained(it.index, checkNotNull(it.input.info.unavailableAt))
     }
     val result = restoreActive(ownership.selection)
-    val updated = rows(type, listOf(owner))
+    val updated = if (ownership.canReuseRows) stored else rows(type, listOf(owner))
     val byId = updated.associateBy { it.id }
     val byUrl = updated.filter { it.info.unavailableAt == null }.associateBy { it.url }
     val byKey = updated.filter { it.info.key.isNotEmpty() }.associateBy { it.info.key }.toMutableMap()
