@@ -249,15 +249,12 @@ class DatabaseRecovery internal constructor(
         }
         candidate.connection().use { db ->
             db.checkDatabase(Database.Schema.version)
-            if (!keepDamaged) {
-                val same = try {
-                    db.sameFiles(live)
-                } catch (_: android.database.SQLException) {
-                    // No guesses about file ownership when the live database cannot be inspected.
-                    return if (state.localChange) RecoveryIssue.FileConflict else RecoveryIssue.Damaged
-                }
-                if (!same) return RecoveryIssue.FileConflict
+            val same = try {
+                db.sameFiles(live, keepDamaged)
+            } catch (_: android.database.SQLException) {
+                return if (state.localChange || keepDamaged) RecoveryIssue.FileConflict else RecoveryIssue.Damaged
             }
+            if (!same) return RecoveryIssue.FileConflict
         }
         // Selection and the app migration marker must change together. Never overwrite an open file
         // or reuse an old database name with an unrelated WAL.
@@ -277,16 +274,29 @@ class DatabaseRecovery internal constructor(
 
     // Never replay a half-finished physical move. A changed local path requires resolving the move
     // in the current library before trying recovery again. No fuzzy file matching is safe here.
-    private fun SQLiteConnection.sameFiles(live: File): Boolean {
+    private fun SQLiteConnection.sameFiles(live: File, keepDamaged: Boolean): Boolean {
         val pending = "SELECT EXISTS(SELECT 1 FROM local_file_journal) OR EXISTS(SELECT 1 FROM local_move_pending)"
-        if (number(pending) != 0L) return false
-        if (live.length() == 0L) return !state.localChange
-        prepare("ATTACH DATABASE ? AS current").use {
-            it.bindText(1, live.absolutePath)
-            check(!it.step())
+        if (number(pending) != 0L || number("SELECT EXISTS(SELECT 1 FROM chapter_transfer)") != 0L) return false
+        val unclaimed = number(
+            "SELECT NOT EXISTS(SELECT 1 FROM chapter_file_claim) AND NOT EXISTS(SELECT 1 FROM chapter_relink)",
+        ) != 0L
+        if (live.length() == 0L) return !state.localChange && unclaimed
+        try {
+            prepare("ATTACH DATABASE ? AS current").use {
+                it.bindText(1, live.absolutePath)
+                check(!it.step())
+            }
+        } catch (e: android.database.SQLException) {
+            // Keeping an unreadable original never grants permission to revive old file claims.
+            if (keepDamaged) return unclaimed
+            throw e
         }
-        if (number(pending.replace("FROM ", "FROM current.")) != 0L) return false
-        val queries = listOf(
+        val liveVersion = number("PRAGMA current.user_version")
+        // An interrupted upgrade can leave the original older than either local journal.
+        if (liveVersion >= 76 && number("SELECT EXISTS(SELECT 1 FROM current.local_file_journal)") != 0L) return false
+        if (liveVersion >= 106 && number("SELECT EXISTS(SELECT 1 FROM current.local_move_pending)") != 0L) return false
+        if (liveVersion < 51 && keepDamaged) return unclaimed
+        val queries = mutableListOf(
             "SELECT id, remote_url FROM #manga WHERE source_id = 0",
             "SELECT _id, url FROM #novels WHERE source = 'local'",
             "SELECT id, manga_id, remote_url FROM #chapter " +
@@ -294,6 +304,16 @@ class DatabaseRecovery internal constructor(
             "SELECT _id, novel_id, url FROM #novel_chapters " +
                 "WHERE novel_id IN (SELECT _id FROM #novels WHERE source = 'local')",
         )
+        // Migration 117 introduced these tables. A recovery id alone can name different releases.
+        if (liveVersion < 118L) {
+            if (!unclaimed) return false
+        } else {
+            if (number("SELECT EXISTS(SELECT 1 FROM current.chapter_transfer)") != 0L) return false
+            for (table in listOf("chapter_file_claim", "chapter_relink")) {
+                queries += "SELECT F.*, I.* FROM #$table F " +
+                    "LEFT JOIN #chapter_recovery_identity I ON I.recovery_id = F.recovery_id"
+            }
+        }
         return queries.all {
             val before = it.replace("#", "main.")
             val current = it.replace("#", "current.")

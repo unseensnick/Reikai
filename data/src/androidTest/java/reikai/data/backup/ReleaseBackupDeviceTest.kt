@@ -297,9 +297,145 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
         }
     }
 
-    private suspend fun upgrade() {
+    private fun SQLiteConnection.reject(sql: String) {
+        val failure = runCatching { execSQL(sql) }.exceptionOrNull()
+        assertTrue("Expected SQL rejection for $sql, got $failure", failure is android.database.SQLException)
+    }
+
+    private fun SQLiteConnection.trackRelease() {
+        execSQL("PRAGMA foreign_keys = ON")
+        execSQL("INSERT INTO chapter_recovery(id, ${prefix}_key) VALUES (7, 'old-key')")
+    }
+
+    @Test
+    fun aRestoredTimestampIsNotConfirmationAndReturningCancelsConfirmation() = runBlocking {
+        upgrade()
+        file.connection().use { db ->
+            db.trackRelease()
+            val table = when (type) {
+                StoredType.MANGA -> "chapter"
+                StoredType.NOVELS -> "novel_chapters"
+            }
+            assertEquals(0L, db.number("SELECT count(*) FROM confirmed_removal"))
+            db.reject("INSERT INTO chapter_recovery DEFAULT VALUES")
+            db.reject("INSERT INTO chapter_recovery(${prefix}_key) VALUES ('old-key')")
+            db.reject("INSERT INTO confirmed_removal VALUES (7, 2, '/same', 900)")
+            db.reject("INSERT INTO confirmed_removal VALUES (7, 1, '/same', 901)")
+            db.reject("INSERT INTO confirmed_removal VALUES (7, 1, '/other', 900)")
+            db.execSQL("INSERT INTO confirmed_removal VALUES (7, 1, '/same', 900)")
+            db.reject("UPDATE confirmed_removal SET owner_id = 2")
+            db.execSQL("UPDATE $table SET unavailable_at = 902 WHERE rowid = 20")
+            db.execSQL("UPDATE $table SET unavailable_at = NULL WHERE rowid = 10")
+            db.reject("INSERT INTO confirmed_removal VALUES (7, 1, '/same', 900)")
+            db.execSQL("UPDATE $table SET unavailable_at = 900 WHERE rowid = 10")
+            assertEquals(0L, db.number("SELECT count(*) FROM confirmed_removal"))
+            db.execSQL("DELETE FROM $table WHERE rowid = 10")
+            assertEquals(0L, db.number("SELECT count(*) FROM chapter_recovery"))
+            db.checkDatabase(Database.Schema.version)
+        }
+    }
+
+    @Test
+    fun bothClaimsSurviveRestartAndUndoKeepsThePreviousPaths() = runBlocking {
+        upgrade()
+        val forward = "INSERT INTO chapter_transfer VALUES (7, 1, 'forward', 'queued', 'disk', 'a', 'b')"
+        file.connection().use { db ->
+            db.trackRelease()
+            db.reject(
+                "INSERT INTO chapter_relink VALUES " +
+                    "(7, 1, 'batch', 2, '/same', '/moved', 1, X'01', X'02', NULL, NULL, NULL, NULL)",
+            )
+            db.execSQL(
+                "INSERT INTO chapter_relink VALUES " +
+                    "(7, 1, 'batch', 1, '/same', '/moved', 1, X'01', X'02', 'disk', 'A', 'B', 'file')",
+            )
+            db.reject(forward)
+            db.execSQL("INSERT INTO chapter_file_claim VALUES (7, 'disk', 'a', 'A', 'file', 1)")
+            db.reject(forward)
+            db.execSQL("INSERT INTO chapter_file_claim VALUES (7, 'disk', 'b', 'B', 'other', 0)")
+            db.reject(forward)
+            db.execSQL("DELETE FROM chapter_file_claim WHERE path_key = 'b'")
+            db.execSQL("INSERT INTO chapter_file_claim VALUES (7, 'disk', 'b', 'B', 'file', 0)")
+            db.execSQL("INSERT INTO ${prefix}_release_reference VALUES (20, 'current-key')")
+            db.execSQL("INSERT INTO chapter_recovery(id, ${prefix}_key) VALUES (8, 'current-key')")
+            db.reject("INSERT INTO chapter_file_claim VALUES (8, 'disk', 'B', 'b', 'other', 1)")
+            db.reject("INSERT INTO chapter_file_claim VALUES (8, 'disk', 'a', 'other', 'other', 1)")
+            db.reject(forward.replace("'disk'", "'elsewhere'"))
+            db.reject(forward.replace("'forward'", "'undo'"))
+            val moveAddress = when (type) {
+                StoredType.MANGA -> "UPDATE chapter SET remote_url"
+                StoredType.NOVELS -> "UPDATE novel_chapters SET url"
+            }
+            db.execSQL("$moveAddress = '/other' WHERE rowid = 10")
+            db.reject(forward)
+            db.execSQL("$moveAddress = '/same' WHERE rowid = 10")
+            db.execSQL(forward)
+            db.reject("DELETE FROM chapter_relink")
+            db.reject("DELETE FROM chapter_file_claim")
+            db.reject("DELETE FROM ${prefix}_release_reference WHERE chapter_id = 10")
+        }
+        file.connection().use { db ->
+            db.execSQL("PRAGMA foreign_keys = ON")
+            assertEquals(1L, db.number("SELECT count(*) FROM chapter_transfer WHERE phase = 'queued'"))
+            db.reject("UPDATE chapter_transfer SET direction = 'undo', phase = 'verified'")
+            db.execSQL("UPDATE chapter_transfer SET phase = 'verified'")
+            db.execSQL("BEGIN IMMEDIATE")
+            db.execSQL("DELETE FROM chapter_transfer")
+            db.execSQL("DELETE FROM chapter_file_claim")
+            db.execSQL("ROLLBACK")
+        }
+        file.connection().use { db ->
+            db.execSQL("PRAGMA foreign_keys = ON")
+            assertEquals(1L, db.number("SELECT count(*) FROM chapter_transfer WHERE phase = 'verified'"))
+            assertEquals(2L, db.number("SELECT count(*) FROM chapter_file_claim"))
+            db.execSQL("BEGIN IMMEDIATE")
+            db.execSQL("DELETE FROM chapter_transfer")
+            db.execSQL("DELETE FROM chapter_file_claim")
+            db.execSQL("INSERT INTO chapter_file_claim VALUES (7, 'disk', 'b', 'B', 'file', 1)")
+            db.execSQL("COMMIT")
+        }
+        file.connection().use { db ->
+            db.execSQL("PRAGMA foreign_keys = ON")
+            val saved = "SELECT count(*) FROM chapter_relink WHERE old_path = 'A' AND new_path = 'B' " +
+                "AND proof = 'file' AND old_state = X'01' AND expected_state = X'02'"
+            assertEquals(1L, db.number(saved))
+            db.execSQL("INSERT INTO chapter_file_claim VALUES (7, 'disk', 'a', 'A', 'file', 0)")
+            db.execSQL("INSERT INTO chapter_transfer VALUES (7, 1, 'undo', 'queued', 'disk', 'b', 'a')")
+            db.checkDatabase(Database.Schema.version)
+        }
+    }
+
+    @Test
+    fun failedRecoveryMigrationPreservesThePreviousVersionOnDisk() = runBlocking {
+        val previous = object : SqlSchema<QueryResult.AsyncValue<Unit>> by Database.Schema {
+            override val version = 117L
+        }
+        val driver = DatabaseBindings.upgradeDriver(file, previous)
+        try {
+            driver.executeQuery(null, "SELECT 1", { QueryResult.Value(Unit) }, 0).await()
+        } finally {
+            driver.close()
+        }
+        file.connection().use { db ->
+            db.checkDatabase(117)
+            db.execSQL("CREATE TABLE chapter_transfer(blocker TEXT)")
+        }
+        assertTrue(runCatching { upgrade(117) }.isFailure)
+        file.connection().use { db ->
+            db.checkDatabase(117)
+            assertEquals(0L, db.number("SELECT count(*) FROM sqlite_master WHERE name = 'chapter_recovery'"))
+            assertEquals(
+                1L,
+                db.number("SELECT count(*) FROM ${prefix}_release_reference WHERE release_key = 'old-key'"),
+            )
+            db.execSQL("DROP TABLE chapter_transfer")
+        }
+        upgrade(117)
+    }
+
+    private suspend fun upgrade(from: Long = BASELINE) {
         file.connection().use {
-            upgradeDatabase(file, it, BASELINE, it.number("PRAGMA data_version"))
+            upgradeDatabase(file, it, from, it.number("PRAGMA data_version"))
             it.checkDatabase(Database.Schema.version)
         }
     }

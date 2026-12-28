@@ -32,6 +32,8 @@ A chapter with a null `unavailable_at` is active. Only one active chapter can ow
 
 **Unavailable chapters** in a title's menu shows the releases retained for that title and its current merged sources. Settings -> Advanced shows all retained chapters in the formats selected under Content shown. Both views list saved progress and bookmarks. They make no requests to the chapter source and never open or remove downloads.
 
+A saved removal confirmation belongs to one absence. Returning to the list or changing owner, address or removal time invalidates it. Recovery records stay on the device. The database reserves a file path for one release and keeps interrupted transfers separate from completed move records. Snapshot recovery checks both databases for pending work and compares file claims and move records with their owners before switching. Older databases only have the journals their schema supports.
+
 The refresh guard still defers uncertain replacements. No automated job marks a release unavailable or relinks it. A backup assigns each release a portable key. Restore checks the format and title before accepting that key. The local chapter ID never identifies a release on another device.
 
 After ownership checks, restore writes new Reikai keys in batches of up to 500 per title. Each batch pairs the local chapter ID with the accepted key. Other key formats go through individual inserts. A conflict with a unique constraint aborts the title's transaction, including earlier batches.

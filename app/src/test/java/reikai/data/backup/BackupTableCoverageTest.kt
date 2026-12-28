@@ -150,6 +150,11 @@ class BackupTableCoverageTest {
         /** Tables a reinstall rebuilds, or that hold nothing a user set up, with why. */
         private val LEFT_OUT: Map<String, String> = mapOf(
             // Reserved storage with no writers. Enable backup alongside the first writes.
+            "chapter_recovery" to "device-local identity for recovery records, distinct from portable release keys",
+            "confirmed_removal" to "a restore must never authorize cleanup from another library’s evidence",
+            "chapter_relink" to "undo applies to the original library and its storage bindings",
+            "chapter_file_claim" to "file ownership must be verified on this device",
+            "chapter_transfer" to "a transfer in progress can resume only against the original files",
             "release_writer" to "local writer identity, never another installation’s revision clock",
             "merged_chapter_unit" to "stitch cache, restitched by ReconcileMergedChapters.afterPass after a restore",
             "merged_novel_chapter_unit" to "stitch cache, as above",

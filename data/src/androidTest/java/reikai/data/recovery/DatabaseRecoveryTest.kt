@@ -27,6 +27,7 @@ import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import java.io.File
 import java.io.RandomAccessFile
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.days
@@ -464,6 +465,133 @@ class DatabaseRecoveryTest {
         }
     }
 
+    private suspend fun prepareTransfer() {
+        upgraded()
+        original.connection().use {
+            it.execSQL("INSERT INTO manga_release_reference VALUES (1, 'release')")
+            it.execSQL("INSERT INTO chapter_recovery(id, manga_key) VALUES (1, 'release')")
+            it.execSQL("INSERT INTO chapter_file_claim VALUES (1, 'root', 'a', 'A', 'proof', 1)")
+            it.execSQL("INSERT INTO chapter_file_claim VALUES (1, 'root', 'b', 'B', 'proof', 0)")
+            it.execSQL(
+                "INSERT INTO chapter_relink VALUES (1, 1, 'batch', 1, '/m/1', 'new', 1, X'01', X'02', " +
+                    "'root', 'A', 'B', 'proof')",
+            )
+            it.checkDatabase(Database.Schema.version)
+        }
+    }
+
+    private fun saveCurrentGeneration() {
+        val state = files.read()
+        val point = checkNotNull(state.point).copy(id = UUID.randomUUID().toString(), schema = Database.Schema.version)
+        val copy = files.snapshot(point)
+        original.connection().use { it.snapshot(copy, point.schema) }
+        files.publish(state.copy(point = point.copy(bytes = copy.length())))
+    }
+
+    private fun queueTransfer() {
+        original.connection().use {
+            it.execSQL("INSERT INTO chapter_transfer VALUES (1, 1, 'forward', 'queued', 'root', 'a', 'b')")
+        }
+    }
+
+    private suspend fun assertFileConflict() {
+        for (action in listOf(RecoveryChoice.RESTORE, RecoveryChoice.RESTORE_DAMAGED)) {
+            val restore = start()
+            restore.choose(action)
+            assertEquals(RecoveryIssue.FileConflict, restore.prepare(NEW_APP))
+            assertEquals(original, files.selected(files.read().active))
+        }
+    }
+
+    @Test
+    fun aClaimCannotFollowAReassignedOnlineRelease() = runBlocking {
+        prepareTransfer()
+        original.connection().use { it.execSQL("UPDATE manga SET source_id = 9 WHERE id = 1") }
+        saveCurrentGeneration()
+        original.connection().use { it.execSQL("UPDATE manga SET remote_url = '/different' WHERE id = 1") }
+        assertFileConflict()
+    }
+
+    @Test
+    fun interruptedUpgradeBeforeTheFileJournalCanRecover() = runBlocking { restoreOlderLibrary(75) }
+
+    @Test
+    fun interruptedUpgradeBeforeTheMoveQueueCanRecover() = runBlocking { restoreOlderLibrary(105) }
+
+    private suspend fun restoreOlderLibrary(version: Long) {
+        createHistoricalDatabase(original, version)
+        val saved = upgraded().point
+        assertEquals(version, saved?.schema)
+        val _ = files.snapshot(checkNotNull(saved)).copyTo(original, overwrite = true)
+        val restore = start()
+        restore.choose(RecoveryChoice.RESTORE)
+        assertNull(restore.prepare(NEW_APP))
+        restore.databaseFile().connection().use { it.checkDatabase(Database.Schema.version) }
+    }
+
+    @Test
+    fun matchingClaimsAndUndoRecordsAllowRecovery() = runBlocking {
+        prepareTransfer()
+        saveCurrentGeneration()
+        val restore = start()
+        restore.choose(RecoveryChoice.RESTORE)
+        assertNull(restore.prepare(NEW_APP))
+        restore.databaseFile().connection().use {
+            assertEquals(2L, it.number("SELECT count(*) FROM chapter_file_claim"))
+        }
+    }
+
+    @Test
+    fun aPendingTransferInTheLiveLibraryBlocksRecovery() = runBlocking {
+        prepareTransfer()
+        saveCurrentGeneration()
+        queueTransfer()
+        assertFileConflict()
+    }
+
+    @Test
+    fun aPendingTransferInTheSnapshotCannotReplay() = runBlocking {
+        prepareTransfer()
+        queueTransfer()
+        saveCurrentGeneration()
+        original.connection().use { it.execSQL("DELETE FROM chapter_transfer") }
+        assertFileConflict()
+    }
+
+    @Test
+    fun changedFileOwnershipBlocksRecoveryEvenWithoutPendingWork() = runBlocking {
+        prepareTransfer()
+        saveCurrentGeneration()
+        original.connection().use { it.execSQL("DELETE FROM chapter_file_claim WHERE verified = 0") }
+        assertFileConflict()
+    }
+
+    @Test
+    fun recoveryCannotReinstateAnObsoleteUndoRecord() = runBlocking {
+        prepareTransfer()
+        saveCurrentGeneration()
+        original.connection().use { it.execSQL("DELETE FROM chapter_relink") }
+        assertFileConflict()
+    }
+
+    @Test
+    fun aMissingOriginalCannotReviveFileClaims() = runBlocking {
+        prepareTransfer()
+        saveCurrentGeneration()
+        original.writeBytes(byteArrayOf())
+        assertFileConflict()
+    }
+
+    @Test
+    fun aSnapshotWithoutFileTablesStillRestoresOverAnUnchangedOlderLibrary() = runBlocking {
+        upgraded()
+        val _ = seed.copyTo(original, overwrite = true)
+        val restore = start()
+        restore.choose(RecoveryChoice.RESTORE)
+        assertNull(restore.prepare(NEW_APP))
+        restore.databaseFile().connection().use { it.checkDatabase(Database.Schema.version) }
+    }
+
     @Test
     fun interruptedSkipCannotReplaceTheEarlierCopy() = runBlocking {
         val first = checkNotNull(upgraded().point)
@@ -609,23 +737,27 @@ class DatabaseRecoveryTest {
 
         private val seed get() = fixtures.root.resolve("seed.db")
 
-        // Build the pre-filter schema once, using the same migrations and bundled engine as the app.
-        @BeforeClass
-        @JvmStatic
-        fun prepareSeed() = runBlocking {
+        private suspend fun createHistoricalDatabase(file: File, target: Long) {
             instrumentation.context.assets.open("43.db").use { source ->
-                seed.outputStream().use { output -> source.copyTo(output) }
+                file.outputStream().use { output -> source.copyTo(output) }
             }
-            seed.connection().use { it.execSQL("PRAGMA user_version = 43") }
+            file.connection().use { it.execSQL("PRAGMA user_version = 43") }
             val baseline = object : SqlSchema<QueryResult.AsyncValue<Unit>> by Database.Schema {
-                override val version = OLD_SCHEMA
+                override val version = target
             }
-            val driver = DatabaseBindings.upgradeDriver(seed, baseline)
+            val driver = DatabaseBindings.upgradeDriver(file, baseline)
             try {
                 driver.executeQuery(null, "SELECT 1", { QueryResult.Value(Unit) }, 0).await()
             } finally {
                 driver.close()
             }
+        }
+
+        // Build the pre-filter schema once, using the same migrations and bundled engine as the app.
+        @BeforeClass
+        @JvmStatic
+        fun prepareSeed() = runBlocking {
+            createHistoricalDatabase(seed, OLD_SCHEMA)
             seed.connection().use {
                 it.execSQL(
                     "INSERT INTO manga(id, source_id, remote_url, remote_title, " +
