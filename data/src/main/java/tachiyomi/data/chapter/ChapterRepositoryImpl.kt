@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonObject
 import reikai.data.chapterNameFold
 import reikai.data.foldCase
 import reikai.data.likeContaining
+import reikai.domain.chapter.chapterGroups
 import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
@@ -64,7 +65,8 @@ class ChapterRepositoryImpl(
                     mangaId = chapter.mangaId,
                     remoteUrl = chapter.url,
                     remoteName = chapter.name,
-                    remoteScanlator = chapter.scanlator,
+                    remoteScanlator = chapter.scanlator.orEmpty(), // RK: keep the original label
+                    remoteScanlators = chapterGroups(chapter.scanlators, chapter.scanlator), // RK
                     userRead = chapter.read,
                     userBookmark = chapter.bookmark,
                     userLastPageRead = chapter.lastPageRead,
@@ -83,7 +85,8 @@ class ChapterRepositoryImpl(
                 database.chapterQueries.updateRemote(
                     remoteName = chapterUpdate.name,
                     nameFolded = chapterNameFold(chapterUpdate.name), // RK
-                    remoteScanlator = chapterUpdate.scanlator,
+                    remoteScanlator = chapterUpdate.scanlator.orEmpty(), // RK
+                    remoteScanlators = chapterGroups(chapterUpdate.scanlators, chapterUpdate.scanlator), // RK
                     remoteChapterNumber = chapterUpdate.chapterNumber,
                     remoteOrder = chapterUpdate.sourceOrder,
                     remoteDateUpload = chapterUpdate.dateUpload,
@@ -137,7 +140,7 @@ class ChapterRepositoryImpl(
 
     override suspend fun getScanlatorsByMangaId(mangaId: Long): List<String> {
         return database.chapterQueries
-            .getScanlatorsByMangaId(mangaId) { it.orEmpty() }
+            .getScanlatorsByMangaId(mangaId)
             .awaitAsList()
     }
 
@@ -152,7 +155,7 @@ class ChapterRepositoryImpl(
 
     override fun getScanlatorsByMangaIdAsFlow(mangaId: Long): Flow<List<String>> {
         return database.chapterQueries
-            .getScanlatorsByMangaId(mangaId) { it.orEmpty() }
+            .getScanlatorsByMangaId(mangaId)
             .subscribeToList()
     }
 
@@ -206,6 +209,7 @@ class ChapterRepositoryImpl(
         userLastPageRead: Int,
         stateDateFetch: Instant,
         pageCount: Int, // RK: page count column
+        remoteScanlators: List<String>, // RK
     ): Chapter = Chapter(
         id = id,
         mangaId = mangaId,
@@ -218,7 +222,8 @@ class ChapterRepositoryImpl(
         name = remoteName,
         dateUpload = remoteDateUpload,
         chapterNumber = remoteChapterNumber,
-        scanlator = remoteScanlator,
+        scanlator = remoteScanlator?.ifBlank { null }, // RK: keep display and download names unchanged
+        scanlators = remoteScanlators, // RK
         memo = remoteMemo,
         pageCount = pageCount, // RK: page count column
     )

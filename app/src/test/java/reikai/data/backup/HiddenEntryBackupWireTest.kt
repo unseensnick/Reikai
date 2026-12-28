@@ -81,7 +81,9 @@ class HiddenEntryBackupWireTest {
                     translationBackup = noTranslationBackup(),
                     manualOrder = FakeLibraryManualOrderRepository(),
                     novelRepository = mockk(),
-                    novelChapterRepository = mockk(),
+                    novelChapterRepository = mockk {
+                        coEvery { getExcludedScanlatorsByNovelIds(any()) } returns emptyMap()
+                    },
                     categoryRepository = mockk(),
                     novelTrackRepository = mockk(),
                     mergeGroupRepository = mockk(),

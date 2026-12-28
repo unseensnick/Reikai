@@ -55,7 +55,21 @@ class DownloadProviderTest {
             dirName0210(name, scanlator, URL, disallowNonAscii)
     }
 
+    @ParameterizedTest
+    @MethodSource("blankScanlators")
+    fun `names chapters with a blank scanlator as ones without`(scanlator: String) {
+        val provider = provider(disallowNonAscii = false)
+
+        provider.getChapterDirName("Chapter 1", scanlator, URL) shouldBe
+            provider.getChapterDirName("Chapter 1", null, URL)
+        provider.getValidChapterDirNames("Chapter 1", scanlator, URL) shouldBe
+            provider.getValidChapterDirNames("Chapter 1", null, URL)
+    }
+
     companion object {
+        @JvmStatic
+        fun blankScanlators() = listOf("", "  ")
+
         private const val URL = "/chapter/1"
 
         @JvmStatic

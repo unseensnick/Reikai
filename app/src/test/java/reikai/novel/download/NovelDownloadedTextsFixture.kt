@@ -60,7 +60,7 @@ object NovelDownloadedTextsFixture {
         )
         return NovelDownloadedTexts(
             GetNextNovelChapter(
-                mockk<NovelChapterRepository> { coEvery { getByNovelId(1L) } returns chapters },
+                mockk<NovelChapterRepository> { coEvery { getByNovelId(1L, true) } returns chapters },
                 novelRepository,
                 prefs,
                 mockk<NovelMergeManager> { coEvery { computeRelatedIds(any()) } returns longArrayOf(1L) },

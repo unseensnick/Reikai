@@ -46,6 +46,7 @@ class BackupNovel(
     // A local novel's language as its files name it (local_novel_language), which a local manga keeps in
     // its memo. Null for an online novel, and in a backup made before it was carried.
     @ProtoNumber(29) var language: String? = null,
+    @ProtoNumber(108) var excludedScanlators: List<String> = emptyList(),
     // The entry's places in Manual library orders, on the number BackupManga uses (BackupManualOrderFields).
     @ProtoNumber(702) override var manualOrder: List<BackupManualPosition> = emptyList(),
     // A local series' volume order and names, on the number BackupManga uses (BackupLocalVolume).

@@ -11,4 +11,5 @@ data class ChapterRemoteUpdate(
     val dateUpload: Instant?,
     val sourceOrder: Long,
     val memo: JsonObject,
+    val scanlators: List<String> = listOfNotNull(scanlator), // RK: the legacy credit stays readable
 )

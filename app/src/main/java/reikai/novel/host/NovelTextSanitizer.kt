@@ -45,4 +45,5 @@ fun SourceNovel.withDecodedDetails(): SourceNovel = copy(
 fun ChapterItem.withDecodedText(): ChapterItem = copy(
     name = NovelTextSanitizer.decodeEntities(name),
     scanlator = scanlator?.let(NovelTextSanitizer::decodeEntities),
+    scanlators = scanlators.map(NovelTextSanitizer::decodeEntities),
 )

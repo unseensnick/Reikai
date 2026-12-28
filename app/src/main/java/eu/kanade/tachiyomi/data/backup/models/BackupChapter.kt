@@ -6,6 +6,7 @@ import mihon.core.common.extensions.JsonObjectEmptyBytes
 import mihon.core.common.extensions.toByteArray
 import mihon.core.common.extensions.toEpochMillisOrZero
 import mihon.core.common.extensions.toInstantOrNull
+import reikai.domain.chapter.chapterGroups
 import tachiyomi.domain.chapter.model.Chapter
 import kotlin.time.Instant
 
@@ -28,6 +29,7 @@ class BackupChapter(
     // @ProtoNumber(11) var lastModifiedAt: Long, artifact of the abandoned sync attempt
     // @ProtoNumber(12) var version: Long, artifact of the abandoned sync attempt
     @ProtoNumber(13) var memo: ByteArray = JsonObjectEmptyBytes,
+    @ProtoNumber(16) var scanlators: List<String> = emptyList(),
     // RK: the chapter's page count, so a restored library keeps "Page: 5/38" instead of falling back
     // to "Page: 5" until every chapter is opened again. 700-range stays clear of Mihon's numbers.
     @ProtoNumber(700) var pageCount: Long = 0,
@@ -38,11 +40,13 @@ class BackupChapter(
     @ProtoNumber(702) var copyMark: Long? = null,
 ) {
     fun toChapterImpl(): Chapter {
+        val groups = chapterGroups(scanlators, scanlator) // RK: never split legacy names
         return Chapter.create().copy(
             url = this@BackupChapter.url,
             name = this@BackupChapter.name,
             chapterNumber = this@BackupChapter.chapterNumber.toDouble(),
-            scanlator = this@BackupChapter.scanlator,
+            scanlator = this@BackupChapter.scanlator?.ifBlank { null } ?: groups.joinToString().ifEmpty { null }, // RK
+            scanlators = groups, // RK
             read = this@BackupChapter.read,
             bookmark = this@BackupChapter.bookmark,
             // Only untrusted source of this value, and a truncating narrow can land negative
@@ -61,6 +65,7 @@ fun Chapter.toBackupChapter() = BackupChapter(
     name = name,
     chapterNumber = chapterNumber.toFloat(),
     scanlator = scanlator,
+    scanlators = chapterGroups(scanlators, scanlator), // RK
     read = read,
     bookmark = bookmark,
     lastPageRead = lastPageRead.toLong(),

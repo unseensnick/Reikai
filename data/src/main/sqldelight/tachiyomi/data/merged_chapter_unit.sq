@@ -284,11 +284,11 @@ WHERE EXISTS (SELECT 1 FROM merge_group_novel MGN WHERE MGN.group_id = R.group_i
 AND R.chapter_count != (SELECT count(*) FROM merged_novel_chapter_unit U WHERE U.group_id = R.group_id);
 
 -- The merged chapter copies every count reads: units the stitch placed, on members still in the
--- library, and on manga none an excluded scanlator hides. One definition per type, so the group counts,
+-- library, and none an excluded scanlator hides. One definition per type, so the group counts,
 -- the recents unread filter, the download badge and a recents row's copies cannot disagree on which
 -- copies count. Excluded scanlators are dropped HERE rather than before the stitch, so hiding one stays
 -- instant. A member leaving the library restitches the group instead; the favorite join only covers the
--- moment before reconciliation runs. Novels offer no scanlator filter (see novelLibraryView).
+-- moment before reconciliation runs.
 CREATE VIEW mergedCountedUnitView AS
 SELECT U.group_id AS groupId, U.unit AS unit, U.chapter_id AS chapterId, C.manga_id AS ownerId,
     C.user_read AS read, C.user_bookmark AS bookmark,
@@ -299,11 +299,8 @@ ON C.id = U.chapter_id
 JOIN manga M
 ON M.id = C.manga_id
 AND M.user_favorite_at IS NOT NULL
-LEFT JOIN excluded_scanlator ES
-ON C.manga_id = ES.manga_id
-AND C.remote_scanlator = ES.scanlator
 WHERE U.unit IS NOT NULL
-AND ES.scanlator IS NULL;
+AND NOT EXISTS (SELECT 1 FROM excludedChapterView ES WHERE ES.id = C.id);
 
 CREATE VIEW mergedNovelCountedUnitView AS
 SELECT U.group_id AS groupId, U.unit AS unit, U.chapter_id AS chapterId, C.novel_id AS ownerId,
@@ -314,7 +311,8 @@ ON C._id = U.chapter_id
 JOIN novels N
 ON N._id = C.novel_id
 AND N.favorite_at IS NOT NULL
-WHERE U.unit IS NOT NULL;
+WHERE U.unit IS NOT NULL
+AND NOT EXISTS (SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = C._id);
 
 -- One row per merged chapter, with how many of its counted copies are read and bookmarked. A unit is
 -- read when any copy is and unread only when none is, so the answer never depends on which source leads.

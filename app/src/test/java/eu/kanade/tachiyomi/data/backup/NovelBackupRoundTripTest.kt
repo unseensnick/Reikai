@@ -93,6 +93,12 @@ class NovelBackupRoundTripTest {
         chapter.lastTextProgress shouldBe 4200L
     }
 
+    @Test
+    fun `legacy group punctuation is part of one name`() {
+        val restored = BackupNovelChapter(url = "c", name = "Chapter", scanlator = "A, B").toChapterImpl(1L)
+        restored.scanlators shouldBe listOf("A, B")
+    }
+
     @OptIn(ExperimentalSerializationApi::class)
     @Test
     fun `a chapter's group survives a backup and its restore`() = runTest {
@@ -103,7 +109,7 @@ class NovelBackupRoundTripTest {
                 0L,
             ),
             dateUpload = null,
-            page = "", scanlator = "Group",
+            page = "", scanlator = "Group, B", scanlators = listOf("Group", "B"),
         )
         val creator = NovelBackupCreator(
             libraryHides = FakeLibraryHiddenRepository(),
@@ -113,6 +119,7 @@ class NovelBackupRoundTripTest {
             manualOrder = FakeLibraryManualOrderRepository(),
             novelRepository = mockk(),
             novelChapterRepository = mockk {
+                coEvery { getExcludedScanlatorsByNovelIds(listOf(1L)) } returns mapOf(1L to listOf("", "B"))
                 coEvery { getByNovelIds(listOf(1L)) } returns mapOf(1L to listOf(stored))
             },
             categoryRepository = mockk(),
@@ -129,12 +136,15 @@ class NovelBackupRoundTripTest {
             readingPace = NoReadingPace,
             localNovelLanguages = NoLocalNovelLanguages,
         )
-        val backup = BackupNovel(source = "s1", url = "u")
-        creator.chapters(listOf(novel(1, "u", "s1") to backup))
+        val entry = novel(1, "u", "s1")
+        val backup = creator.base(listOf(entry)).single()
+        creator.chapters(listOf(entry to backup))
 
-        val wire = ProtoBuf.encodeToByteArray(BackupNovelChapter.serializer(), backup.chapters.single())
-
-        ProtoBuf.decodeFromByteArray(BackupNovelChapter.serializer(), wire).toChapterImpl(novelId = 42)
-            .scanlator shouldBe "Group"
+        val wire = ProtoBuf.encodeToByteArray(BackupNovel.serializer(), backup)
+        val decoded = ProtoBuf.decodeFromByteArray(BackupNovel.serializer(), wire)
+        decoded.excludedScanlators shouldBe listOf("", "B")
+        val chapter = decoded.chapters.single().toChapterImpl(novelId = 42)
+        chapter.scanlator shouldBe "Group, B"
+        chapter.scanlators shouldBe listOf("Group", "B")
     }
 }

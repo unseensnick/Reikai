@@ -163,5 +163,6 @@ class TachiyomiNovelSource(
         releaseTime = releaseTimeOf(date_upload),
         chapterNumber = chapterNumberOf(chapter_number),
         scanlator = scanlator,
+        scanlators = scanlators,
     )
 }

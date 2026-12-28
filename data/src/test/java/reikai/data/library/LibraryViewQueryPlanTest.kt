@@ -8,6 +8,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.data.queryPlan
+import reikai.data.scansStoredRows
 import tachiyomi.data.Database
 
 /**
@@ -31,7 +32,7 @@ class LibraryViewQueryPlanTest {
         val plan = driver.queryPlan("SELECT * FROM $view")
 
         withClue(plan.joinToString("\n")) {
-            plan.filter { it.startsWith("SCAN") }.shouldBeEmpty()
+            plan.filter { it.scansStoredRows() }.shouldBeEmpty()
         }
     }
 }

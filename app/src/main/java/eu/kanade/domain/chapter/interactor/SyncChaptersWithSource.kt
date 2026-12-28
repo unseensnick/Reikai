@@ -21,6 +21,7 @@ import reikai.domain.chapter.SyncedChapter
 import reikai.domain.chapter.appliedTo
 import reikai.domain.chapter.chapterArrivals
 import reikai.domain.chapter.foundRelease
+import reikai.domain.chapter.groupsExcluded
 import reikai.domain.library.ReleaseInterval
 import reikai.domain.library.StoredType
 import tachiyomi.domain.chapter.interactor.ShouldUpdateDbChapter
@@ -94,8 +95,15 @@ class SyncChaptersWithSource(
         val newChapters = mutableListOf<Chapter>()
         val updatedChapters = mutableListOf<ChapterRemoteUpdate>()
 
-        for (chapter in sourceChapters) { // RK: already prepared and recognized
-            val dbChapter = dbChaptersByUrl[chapter.url]
+        for (incoming in sourceChapters) { // RK: already prepared and recognized
+            val dbChapter = dbChaptersByUrl[incoming.url]
+            // RK --> Missing credits on a partial listing must not rename downloads or change exclusions.
+            val chapter = if (incoming.scanlators.isEmpty() && dbChapter?.scanlator != null) {
+                incoming.copy(scanlator = dbChapter.scanlator, scanlators = dbChapter.scanlators)
+            } else {
+                incoming
+            }
+            // RK <--
 
             if (dbChapter == null) {
                 newChapters.add(chapter) // RK: chapterArrivals fills a missing upload date
@@ -119,7 +127,8 @@ class SyncChaptersWithSource(
                             id = dbChapter.id,
                             name = chapter.name,
                             chapterNumber = chapter.chapterNumber,
-                            scanlator = chapter.scanlator,
+                            scanlator = chapter.scanlator, // RK: display credit
+                            scanlators = chapter.scanlators,
                             sourceOrder = chapter.sourceOrder,
                             dateUpload = chapter.dateUpload,
                             memo = chapter.memo,
@@ -245,7 +254,10 @@ class SyncChaptersWithSource(
         val foundRelease = foundRelease(
             hadChapters = dbChapters.isNotEmpty(),
             arrivals = newChapters.zip(arrivals)
-                .filter { (chapter, _) -> chapter.scanlator !in excludedScanlators && chapter.url !in revived.urls }
+                .filter { (chapter, _) ->
+                    // RK: same unknown and joint groups as the chapter list
+                    !groupsExcluded(chapter.scanlators, excludedScanlators) && chapter.url !in revived.urls
+                }
                 .map { (_, arrival) -> arrival },
         )
 
@@ -253,7 +265,10 @@ class SyncChaptersWithSource(
         // Note that last_update actually represents last time the chapter list changed at all
         updateManga.awaitUpdateFetchIntervalAndLastUpdate(manga, timeZone, now, fetchWindow, foundRelease)
 
-        return added.filterNot { it.url in changedOrDuplicateReadUrls || it.scanlator in excludedScanlators }
+        return added.filterNot {
+            // RK: notifications and downloads use the same rule
+            it.url in changedOrDuplicateReadUrls || groupsExcluded(it.scanlators, excludedScanlators)
+        }
     }
 
     private fun Chapter.toSyncedChapter() = SyncedChapter(id, url, chapterNumber) // RK

@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.novel.model.Novel
@@ -63,6 +64,27 @@ class NovelFlowDedupTest {
         return emitted
     }
 
+    @Test
+    fun `filtering preserves joint releases until the last group is excluded and keeps raw reads intact`() = runTest {
+        val joint = chapter(1L, "joint").copy(scanlator = "A, B", scanlators = listOf("A", "B"))
+        val jointId = checkNotNull(chapters.insert(joint))
+        chapters.getAvailableScanlators(1L) shouldBe setOf("", "A", "B")
+        chapters.setExcludedScanlators(1L, setOf("", "A"))
+        chapters.getByNovelId(1L, applyScanlatorFilter = true).map { it.id } shouldBe listOf(jointId)
+        chapters.addExcludedScanlators(1L, setOf("B", "A"))
+        chapters.getExcludedScanlatorsByNovelIds(listOf(1L, 2L)) shouldBe mapOf(1L to listOf("", "A", "B"))
+        chapters.getByNovelId(1L, applyScanlatorFilter = true).size shouldBe 0
+        chapters.getByNovelId(1L).size shouldBe 2
+        chapters.getByNovelId(2L, applyScanlatorFilter = true).size shouldBe 1
+
+        chapters.setLastTextProgress(jointId, 500L) shouldBe true
+        chapters.setBookmarkBulk(listOf(jointId), true) shouldBe true
+        chapters.setReadBulk(listOf(jointId), true) shouldBe true
+        chapters.getById(jointId)?.scanlators shouldBe listOf("A", "B")
+        chapters.setExcludedScanlators(1L, emptySet())
+        chapters.getByNovelId(1L, applyScanlatorFilter = true).size shouldBe 2
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
     fun `a write to another novel adds no emission`(probe: FlowProbe) = runTest {
@@ -98,6 +120,9 @@ class NovelFlowDedupTest {
         private val renameNovel: suspend (NovelRepositoryImpl, NovelChapterRepositoryImpl, Long) -> Unit =
             { novels, _, id -> val _ = novels.update(NovelUpdate(id) { title = "renamed $id" }) }
 
+        private val hideUnknown: suspend (NovelRepositoryImpl, NovelChapterRepositoryImpl, Long) -> Unit =
+            { _, chapters, id -> chapters.setExcludedScanlators(id, setOf("")) }
+
         @JvmStatic
         fun probes() = listOf(
             FlowProbe("novel row by id", { novels, _, id -> novels.getByIdAsFlow(id) }, renameNovel),
@@ -105,6 +130,17 @@ class NovelFlowDedupTest {
                 "novel row by address",
                 { novels, _, id -> novels.getByUrlAndSourceAsFlow("n-$id", "src") },
                 renameNovel,
+            ),
+            FlowProbe("excluded groups", { _, chapters, id -> chapters.getExcludedScanlatorsAsFlow(id) }, hideUnknown),
+            FlowProbe(
+                "filtered chapters",
+                { _, chapters, id -> chapters.getByNovelIdAsFlow(id, applyScanlatorFilter = true) },
+                hideUnknown,
+            ),
+            FlowProbe(
+                "filtered page",
+                { _, chapters, id -> chapters.getByNovelIdAndPageAsFlow(id, PAGE, applyScanlatorFilter = true) },
+                hideUnknown,
             ),
             FlowProbe("chapter list", { _, chapters, id -> chapters.getByNovelIdAsFlow(id) }, addChapter),
             FlowProbe(

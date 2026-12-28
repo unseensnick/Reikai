@@ -1,8 +1,7 @@
 import kotlin.time.Instant;
 
 -- Novel twin of history.sq: per-chapter read records backing the History tab's novel feed. Written
--- from the reader on chapter switch / exit (mirrors Mihon's ReaderViewModel.updateHistory). Novels
--- offer no scanlator filter, so per-scanlator queries are omitted; the read-duration total
+-- from the reader on chapter switch / exit (mirrors Mihon's ReaderViewModel.updateHistory). The read-duration total
 -- (getTotalReadDuration) backs the novel Stats screen.
 -- resetById / resetByNovelId soft-delete (last_read = NULL, hidden by the feed's readAt IS NOT NULL
 -- filter, so a re-read re-surfaces the row); removeAll hard-clears, mirroring Mihon.

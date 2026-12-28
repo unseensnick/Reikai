@@ -62,6 +62,8 @@ import reikai.data.coil.NovelChapterPictureCache
 import reikai.data.novel.tts.SystemTtsEngine
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.LocalVolumeRepository
+import reikai.domain.chapter.chapterGroups
+import reikai.domain.chapter.groupsExcluded
 import reikai.domain.download.downloadStateOf
 import reikai.domain.download.offersDownload
 import reikai.domain.download.rowDownloadChapters
@@ -1751,7 +1753,7 @@ class NovelReaderViewModel(
      */
     fun chapterRows(words: ChapterTitleWords): Flow<List<ReaderChapterRow>> = flow {
         if (orderedIds.isEmpty()) resolveReadingOrder()
-        val pooled = groupPool()
+        val pooled = groupPool(applyScanlatorFilter = true)
         val chapters = pooled.resolve(orderedIds)
         val sourceNames = chapterSourceNames()
         val novels = novelRepo.ownersOf(pooled + chapters)
@@ -1845,7 +1847,8 @@ class NovelReaderViewModel(
         groupPool().resolve(expandToUnits(chapterIds, groupStitch))
 
     /** Every chapter of the merge group's members, as the database holds them now. */
-    private suspend fun groupPool(): List<NovelChapter> = memberIds.flatMap { chapterRepo.getByNovelId(it) }
+    private suspend fun groupPool(applyScanlatorFilter: Boolean = false): List<NovelChapter> =
+        memberIds.flatMap { chapterRepo.getByNovelId(it, applyScanlatorFilter) }
 
     /** [ids] as rows, from this pool where it holds them, else read on their own: a chapter outside the
      *  members, such as one a group-scoped open put back. */
@@ -1854,13 +1857,14 @@ class NovelReaderViewModel(
         return ids.mapNotNull { byId[it] ?: chapterRepo.getById(it) }
     }
 
-    /** The bar's answer, as the details list gives it: a bookmark on another source's copy counts. */
-    private suspend fun isBookmarkedInGroup(
-        chapterId: Long,
-    ): Boolean = expandToUnits(setOf(chapterId), groupStitch).any {
-        chapterRepo.getById(it)?.bookmark ==
-            true
-    }
+    /** A bookmark on a sibling counts only when the translation group is visible. */
+    private suspend fun isBookmarkedInGroup(chapterId: Long): Boolean =
+        expandToUnits(setOf(chapterId), groupStitch).any { id ->
+            val copy = chapterRepo.getById(id) ?: return@any false
+            if (!copy.bookmark || id == chapterId) return@any copy.bookmark
+            val excluded = chapterRepo.getExcludedScanlators(copy.novelId)
+            !groupsExcluded(chapterGroups(copy.scanlators, copy.scanlator), excluded)
+        }
 
     fun toggleBookmark() = setChapterBookmark(listOf(currentChapterId), !bookmarked.value)
 
@@ -1897,13 +1901,15 @@ class NovelReaderViewModel(
     fun downloadChapter(chapterIds: List<Long>, action: ChapterDownloadAction) {
         // The queue edit or delete outlives the reader, which is often closed straight after the tap, as on manga
         appScope.launch {
-            val pooled = groupPool()
+            val pooled = groupPool(applyScanlatorFilter = true)
             val picked = pooled.resolve(chapterIds)
             if (picked.isEmpty()) return@launch
             val fetched = downloadTargets.of(picked, pooled + picked) { it.id }
             // The copies the rows count as downloaded, which follow this session's scope.
             downloadManager.runChapterAction(action, rowDownloadChapters(action, picked, fetched) { it.id }) {
-                pooled.resolve(mergeScope.copiesOf(chapterIds.toSet(), groupStitch))
+                mergeScope.withCopiesOf(picked, { it.id }, groupStitch) { wanted ->
+                    pooled.filter { it.id in wanted }
+                }
             }
         }
     }

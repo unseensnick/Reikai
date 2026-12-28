@@ -9,6 +9,17 @@ import org.junit.jupiter.api.Test
  */
 class MergedScanlatorFilterTest {
 
+    @Test
+    fun `hiding unnamed groups across the merge preserves separate chip choices`() {
+        val targets = listOf(1L, 2L)
+        val groups = mapOf(1L to setOf("", "Unknown"), 2L to setOf(""))
+        val hidden = mapOf(1L to setOf("Unknown"), 2L to setOf(""))
+        val view = scanlatorFilterView(targets, groups, hidden)
+        view shouldBe ScanlatorFilterView(setOf("", "Unknown"), setOf("Unknown"))
+        scanlatorWrites(targets, hidden, view.excluded, view.excluded + "") shouldBe
+            mapOf(1L to setOf("", "Unknown"))
+    }
+
     private val available = mapOf(1L to setOf("Alpha", "Beta"), 2L to setOf("Beta", "Gamma"))
     private val excluded = mapOf(1L to setOf("Alpha"), 2L to setOf("Gamma"))
 

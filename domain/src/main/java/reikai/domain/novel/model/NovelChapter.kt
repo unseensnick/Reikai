@@ -1,6 +1,7 @@
 package reikai.domain.novel.model
 
 import androidx.compose.runtime.Immutable
+import reikai.domain.chapter.chapterGroups
 import java.io.Serializable
 import kotlin.time.Instant
 
@@ -34,4 +35,6 @@ data class NovelChapter(
      * without one (a restore), which stores its [chapterNumber] in its place.
      */
     val rawChapterNumber: Double? = null,
+    /** Separate credits for filtering. A legacy display label may itself contain commas. */
+    val scanlators: List<String> = chapterGroups(emptyList(), scanlator),
 ) : Serializable

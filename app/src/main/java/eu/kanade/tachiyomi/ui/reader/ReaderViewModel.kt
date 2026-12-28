@@ -670,9 +670,9 @@ class ReaderViewModel(
 
     // RK: every chapter of the whole merge group as stored now, so the duplicate-read pass reaches the
     // stitch's copies on sibling sources too; for an unmerged manga this is just its own chapters.
-    private suspend fun groupChapters(): List<Chapter> =
+    private suspend fun groupChapters(applyScanlatorFilter: Boolean = false): List<Chapter> =
         (mergedGroup?.mangaById?.keys ?: setOf(manga!!.id))
-            .flatMap { getChaptersByMangaId.await(it, applyScanlatorFilter = false) }
+            .flatMap { getChaptersByMangaId.await(it, applyScanlatorFilter) }
 
     /**
      * Chapter list for the active manga. Loaded by [init].
@@ -733,7 +733,9 @@ class ReaderViewModel(
             ?: error("Requested chapter of id $chapterId not found in chapter list")
         // RK: before the skip filters and the hidden pass, which drop chapters the series still has, and off every
         // source's, since a copy joined to another's row is no missing number
-        val gapPresent = (if (sourceScoped) chapters else mergedGroup?.pooledChapters ?: chapters).gapPresent()
+        val gapPresent = getUnfilteredChapterList()
+            .filter { !sourceScoped || it.mangaId == manga.id }
+            .gapPresent()
 
         // RK: asked once, so the skip filters and the duplicate pass below keep the same copy of a chapter
         val isForwardEligible = forwardEligibility(chapters)
@@ -1337,7 +1339,7 @@ class ReaderViewModel(
                 ?.takeIf { chapters -> chapters.any { c -> c.id == nextChapter.id } }
             // RK: read answered from the group as stored now, as the novel reader does: the chapters loaded
             // at open miss what this session marked read since, which would be queued again.
-            val readNow = mergedGroup?.takeIf { it.isMerged }?.let { groupChapters() }
+            val readNow = mergedGroup?.takeIf { it.isMerged }?.let { groupChapters(applyScanlatorFilter = true) }
             val chaptersToDownload = if (opened != null) {
                 // Sorted the way the reader itself pages, not by stitch position: a group sorted by
                 // upload date or by name otherwise queues chapters the reader never steps into next.
@@ -1901,10 +1903,12 @@ class ReaderViewModel(
         }
     }
 
-    /** Whether any source's copy of [chapterId] is bookmarked, read fresh: the copies the reader does
-     *  not list live only in the database. */
+    /** Read the bookmark fresh, counting siblings only from the group's filtered pool. */
     private suspend fun isBookmarkedInGroup(chapterId: Long): Boolean =
-        groupCopyIds(setOf(chapterId)).any { getChapter.await(it)?.bookmark == true }
+        groupCopyIds(setOf(chapterId)).any { id ->
+            getChapter.await(id)?.bookmark == true &&
+                (id == chapterId || mergedGroup?.pooledChapters?.any { it.id == id } == true)
+        }
 
     /**
      * The group's read, bookmarked and on-disk answer for the chapter sheet's [rows]. The group's
@@ -1912,14 +1916,8 @@ class ReaderViewModel(
      * marked since, and a copy the sheet does not list is only in the database.
      */
     suspend fun sheetFlags(rows: List<Chapter>): GroupChapterFlags<Chapter> {
-        val members = mergedGroup?.takeIf { it.isMerged }?.mangaById?.keys
-            ?: return groupFlags(rows, pooled = rows)
-        return groupFlags(
-            rows,
-            pooled = members.flatMap {
-                getChaptersByMangaId.await(it, applyScanlatorFilter = true)
-            },
-        )
+        val pooled = if (mergedGroup?.isMerged == true) groupChapters(applyScanlatorFilter = true) else rows
+        return groupFlags(rows, pooled = pooled)
     }
 
     // RK --> each sheet row's stored page count, read fresh because the chapters the reader holds carry the
@@ -1970,10 +1968,9 @@ class ReaderViewModel(
         appScope.launch {
             val chapters = rowDownloadChapters(action, picked, downloadCopiesOf(picked)) { it.id }
             chapterDownloadActions.run(action, chapters) {
-                // The copies this session's rows count as downloaded: every source's in group scope,
-                // the chapters' own in source scope.
-                val copies = mergeScope.copiesOf(picked.mapTo(HashSet()) { it.id }, mergedGroup?.stitch.orEmpty())
-                getUnfilteredChapterList().filter { it.id in copies }.ifEmpty { picked }
+                mergeScope.withCopiesOf(picked, { it.id }, mergedGroup?.stitch.orEmpty()) { wanted ->
+                    groupChapters(applyScanlatorFilter = true).filter { it.id in wanted }
+                }
             }
         }
     }

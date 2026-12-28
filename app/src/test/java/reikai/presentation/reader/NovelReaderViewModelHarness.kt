@@ -454,10 +454,11 @@ class NovelReaderViewModelHarness private constructor(
     val chapterQueryStarts = AtomicInteger()
 
     private val detailsChapters = object : NovelChapterRepository by chapterRepo {
-        override fun getByNovelIdAsFlow(novelId: Long) = chapterRepo.getByNovelIdAsFlow(novelId).counted()
+        override fun getByNovelIdAsFlow(novelId: Long, applyScanlatorFilter: Boolean) =
+            chapterRepo.getByNovelIdAsFlow(novelId, applyScanlatorFilter).counted()
 
-        override fun getByNovelIdAndPageAsFlow(novelId: Long, page: String) =
-            chapterRepo.getByNovelIdAndPageAsFlow(novelId, page).counted()
+        override fun getByNovelIdAndPageAsFlow(novelId: Long, page: String, applyScanlatorFilter: Boolean) =
+            chapterRepo.getByNovelIdAndPageAsFlow(novelId, page, applyScanlatorFilter).counted()
 
         private fun <T> Flow<T>.counted() =
             onStart {

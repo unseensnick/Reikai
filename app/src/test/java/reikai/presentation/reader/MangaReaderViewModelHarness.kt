@@ -168,6 +168,13 @@ class MangaReaderViewModelHarness private constructor(
         return stored(id)
     }
 
+    suspend fun excludeBookmarked(mangaId: Long, id: Long, group: String) {
+        chapters.update(ChapterUpdate(id) { bookmark = true })
+        mangas.setExcludedScanlators(mangaId, setOf(group))
+    }
+
+    suspend fun listedChapters(mangaId: Long) = chapters.getChapterByMangaId(mangaId, applyScanlatorFilter = true)
+
     /** Marks [id] read or unread behind an open reader's back, as the details screen does. */
     suspend fun setRead(id: Long, read: Boolean) {
         driver.execute(null, "UPDATE chapter SET user_read = ${if (read) 1 else 0} WHERE id = $id", 0).await()
@@ -307,8 +314,9 @@ class MangaReaderViewModelHarness private constructor(
         var modelJob: Job? = null
         try {
             // By url, which is unique here, so same-titled copies on two scanlators can differ on disk.
+            val storedDownloads = onDisk.mapNotNull { chapters.getChapterById(it) }
             val isOnDisk = { url: String, title: String ->
-                resolved.pooledChapters.any { it.url == url && titles[it.mangaId] == title && it.id in onDisk }
+                storedDownloads.any { it.url == url && titles[it.mangaId] == title }
             }
             val downloadManager = mockk<DownloadManager>(relaxed = true) {
                 every { isChapterDownloaded(any(), any(), any(), any(), any()) } answers {

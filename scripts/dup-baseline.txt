@@ -147,8 +147,8 @@ app/src/main/java/reikai/presentation/novel/details/NovelDetailsViewModel.kt	app
 app/src/main/java/reikai/presentation/reader/MangaReaderProvider.kt	app/src/main/java/reikai/presentation/reader/NovelReaderProvider.kt	1139b53d570ff2ce
 app/src/main/java/reikai/presentation/reader/MangaReaderProvider.kt	app/src/main/java/reikai/presentation/reader/NovelReaderProvider.kt	eb4d7a6b94dcb39b
 app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/main/java/reikai/presentation/recents/NovelRecentsAdapter.kt	43d49dde0e7bf076
-app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/main/java/reikai/presentation/recents/NovelRecentsAdapter.kt	539f14a99e1aa122
 app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/main/java/reikai/presentation/recents/NovelRecentsAdapter.kt	750aff36b6561528
+app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/main/java/reikai/presentation/recents/NovelRecentsAdapter.kt	84c819de927499b3
 app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/main/java/reikai/presentation/recents/NovelRecentsAdapter.kt	880892cb7cac9418
 app/src/main/java/reikai/presentation/recents/MangaRecentsAdapter.kt	app/src/main/java/reikai/presentation/recents/NovelRecentsAdapter.kt	f15210d87539d1e3
 app/src/main/java/reikai/presentation/settings/BypassPreferences.kt	app/src/main/java/reikai/presentation/translate/EngineErrorText.kt	489852f92bd6ae4f
@@ -156,4 +156,3 @@ app/src/main/java/reikai/presentation/settings/BypassPreferences.kt	app/src/main
 app/src/main/java/reikai/translate/NovelQueueSubject.kt	app/src/main/java/reikai/translate/page/MangaQueueSubject.kt	fd4acf7a7f0f3b48
 data/src/main/java/reikai/data/library/updateerror/LibraryUpdateErrorRepositoryImpl.kt	data/src/main/java/reikai/data/novel/updateerror/NovelUpdateErrorRepositoryImpl.kt	2167c4310ae02d35
 data/src/main/java/reikai/data/novel/CustomNovelInfoRepositoryImpl.kt	data/src/main/java/tachiyomi/data/manga/CustomMangaInfoRepositoryImpl.kt	bd1092d3e0d0eb1d
-data/src/main/java/reikai/data/novel/NovelChapterRepositoryImpl.kt	data/src/main/java/reikai/data/novel/NovelTrackRepositoryImpl.kt	833132a6342fd11a

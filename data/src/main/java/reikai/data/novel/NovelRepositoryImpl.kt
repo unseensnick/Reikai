@@ -101,12 +101,14 @@ class NovelRepositoryImpl(
         includedCategories: List<Long>,
         excludedCategories: List<Long>,
         seriesMerging: Boolean,
+        hideExcludedScanlators: Boolean,
     ): Flow<List<NovelUpdateWithRelations>> =
         database.novelUpdatesViewQueries.getRecentNovelUpdatesWithFilters(
             after = after,
             read = unread?.let { !it },
             started = started?.let { if (it) 1L else 0L },
             bookmarked = bookmarked,
+            hideExcludedScanlators = if (hideExcludedScanlators) 1L else 0L,
             seriesMerging = if (seriesMerging) 1L else 0L,
             includedEmpty = includedCategories.isEmpty(),
             includedCategories = includedCategories,

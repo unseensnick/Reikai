@@ -90,6 +90,7 @@ object DatabaseBindings {
                 user_last_page_readAdapter = IntColumnAdapter,
                 state_date_fetchAdapter = InstantColumnAdapter,
                 page_countAdapter = IntColumnAdapter, // RK: the page count column
+                remote_scanlatorsAdapter = JsonStringListColumnAdapter, // RK
             ),
             manga_trackAdapter = Manga_track.Adapter(
                 start_dateAdapter = InstantColumnAdapter,
@@ -105,6 +106,7 @@ object DatabaseBindings {
                 favorite_atAdapter = InstantColumnAdapter,
             ),
             novel_chaptersAdapter = Novel_chapters.Adapter(
+                scanlatorsAdapter = JsonStringListColumnAdapter,
                 date_fetchAdapter = InstantColumnAdapter,
                 date_uploadAdapter = InstantColumnAdapter,
             ),

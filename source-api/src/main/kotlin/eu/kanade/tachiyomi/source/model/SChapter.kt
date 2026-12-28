@@ -15,6 +15,14 @@ interface SChapter : Serializable {
 
     var scanlator: String?
 
+    // RK --> An older extension implementing SChapter can supply just its single credit.
+    var scanlators: List<String>
+        get() = listOfNotNull(scanlator)
+        set(value) {
+            scanlator = value.joinToString().ifEmpty { null }
+        }
+    // RK <--
+
     var date_upload: Long
 
     /**
@@ -35,7 +43,7 @@ interface SChapter : Serializable {
         url = other.url
         date_upload = other.date_upload
         chapter_number = other.chapter_number
-        scanlator = other.scanlator
+        scanlators = other.scanlators
         memo = other.memo
     }
 

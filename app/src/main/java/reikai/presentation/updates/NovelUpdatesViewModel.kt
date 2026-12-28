@@ -89,9 +89,13 @@ class NovelUpdatesViewModel(
         updatesPreferences.filterStarted.changes(),
         updatesPreferences.filterBookmarked.changes(),
         sourcePreferences.recentsCategoryFilterFlow(surface),
-        reikaiLibraryPreferences.seriesMergingEnabled.changes(),
-    ) { unread, started, bookmarked, categories, seriesMerging ->
-        SqlFilters(unread, started, bookmarked, categories, seriesMerging)
+        combine(
+            reikaiLibraryPreferences.seriesMergingEnabled.changes(),
+            updatesPreferences.filterExcludedScanlators.changes(),
+            ::Pair,
+        ),
+    ) { unread, started, bookmarked, categories, (seriesMerging, hideExcluded) ->
+        SqlFilters(unread, started, bookmarked, categories, seriesMerging, hideExcluded)
     }
         .distinctUntilChanged()
         .flatMapLatest { f ->
@@ -104,6 +108,7 @@ class NovelUpdatesViewModel(
                 includedCategories = f.categories.include,
                 excludedCategories = f.categories.exclude,
                 seriesMerging = f.seriesMerging,
+                hideExcludedScanlators = f.hideExcluded,
             )
         }
 
@@ -156,13 +161,14 @@ class NovelUpdatesViewModel(
             State(),
         )
 
-    /** Everything the feed query answers. Scanlator-exclusion is manga-only, so it has no twin here. */
+    /** Everything the feed query answers. */
     private data class SqlFilters(
         val unread: TriState,
         val started: TriState,
         val bookmarked: TriState,
         val categories: RecentsCategoryFilter,
         val seriesMerging: Boolean,
+        val hideExcluded: Boolean,
     )
 
     @Immutable

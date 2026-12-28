@@ -31,6 +31,48 @@ import java.sql.DriverManager
  */
 class SchemaChainMigrationTest {
 
+    @Test
+    fun `missing chapter groups share an exclusion key after upgrade`() = runTest {
+        exec(Type.MANGA.entry(1, "/m", true))
+        for (id in 1L..4L) exec(Type.MANGA.chapter(id, 1, "/c/$id", false))
+        exec("UPDATE chapters SET scanlator = '  ' WHERE _id = 2")
+        exec("UPDATE chapters SET scanlator = 'Group' WHERE _id = 3")
+        exec("UPDATE chapters SET scanlator = char(9) WHERE _id = 4")
+
+        migrate().shouldBeEmpty()
+
+        exec("INSERT INTO excluded_scanlator(manga_id, scanlator) VALUES (1, '')")
+        val chapters = tachiyomi.data.chapter.ChapterRepositoryImpl(DatabaseBindings.providesDatabase(driver))
+        chapters.getChapterByMangaId(1, applyScanlatorFilter = true).map { it.id } shouldBe listOf(3L)
+        longs("SELECT id FROM chapter WHERE remote_scanlator = '' ORDER BY id") shouldBe listOf(1L, 2L, 4L)
+    }
+
+    @Test
+    fun `pre-filter credits stay whole even when the name contains a comma`() = runTest {
+        for (type in Type.entries) {
+            exec(type.entry(1, "/book", true))
+            for (id in 1L..2L) exec(type.chapter(id, 1, "/$id", false))
+        }
+        migrate(to = 112).shouldBeEmpty()
+        exec("UPDATE chapter SET remote_scanlator = char(9) || 'A, Inc.' WHERE id = 1")
+        exec("INSERT INTO excluded_scanlator VALUES (1, char(9) || 'A, Inc.'), (1, 'A, Inc.')")
+        exec("UPDATE novel_chapters SET scanlator = 'A, Inc.' || char(160) WHERE _id = 1")
+        exec("UPDATE novel_chapters SET scanlator = char(9, 160) WHERE _id = 2")
+
+        migrate(from = 112).shouldBeEmpty()
+
+        strings("SELECT scanlator FROM availableScanlatorView ORDER BY scanlator") shouldBe listOf("", "A, Inc.")
+        strings("SELECT scanlator FROM novelAvailableScanlatorView ORDER BY scanlator") shouldBe listOf("", "A, Inc.")
+        strings("SELECT scanlator FROM excluded_scanlator") shouldBe listOf("A, Inc.")
+        longs("SELECT id FROM excludedChapterView") shouldBe listOf(1L)
+        exec("INSERT INTO novel_excluded_scanlator VALUES (1, '')")
+        longs("SELECT id FROM novelExcludedChapterView") shouldBe listOf(2L)
+        // Foreign key enforcement belongs to the connection that performs the delete.
+        rewriteSchema("PRAGMA foreign_keys = ON", "DELETE FROM novels WHERE _id = 1")
+        longs("SELECT _id FROM novels WHERE _id = 1").shouldBeEmpty()
+        longs("SELECT novel_id FROM novel_excluded_scanlator").shouldBeEmpty()
+    }
+
     private lateinit var file: File
     private lateinit var driver: JdbcSqliteDriver
 

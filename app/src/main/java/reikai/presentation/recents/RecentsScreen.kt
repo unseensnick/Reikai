@@ -69,6 +69,7 @@ import reikai.domain.chapter.isRecognizedChapterNumber
 import reikai.domain.download.whereDownloadOffered
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ChapterSwipeActions
+import reikai.domain.library.ContentType
 import reikai.presentation.browse.EntryAddDialogs
 import reikai.presentation.components.ContentTypeFilterChips
 import reikai.presentation.components.HeaderTabRow
@@ -321,6 +322,7 @@ fun RecentsScreen(
         RecentsFilterSheet(
             surface = engine.surface,
             showsScanlatorFilter = RecentsTypeCapability.SCANLATOR_FILTER in chipCapabilities,
+            includesNovels = contentType != ContentType.MANGA,
             onDismissRequest = { filterSheetOpen = false },
         )
     }

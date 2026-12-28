@@ -9,6 +9,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import logcat.LogPriority
 import reikai.data.chapterNameFold
 import reikai.data.foldCase
@@ -16,6 +17,7 @@ import reikai.data.likeContaining
 import reikai.data.readInChunks
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.model.NovelChapter
+import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
@@ -28,21 +30,65 @@ class NovelChapterRepositoryImpl(
     private val database: Database,
 ) : NovelChapterRepository {
 
-    override suspend fun getByNovelId(novelId: Long): List<NovelChapter> =
-        database.novel_chaptersQueries.getByNovelId(novelId, ::mapNovelChapter).awaitAsList()
+    override suspend fun getByNovelId(novelId: Long, applyScanlatorFilter: Boolean): List<NovelChapter> =
+        database.novel_chaptersQueries.getByNovelId(novelId, applyScanlatorFilter.toLong(), ::mapNovelChapter)
+            .awaitAsList()
+
+    override suspend fun getAvailableScanlators(novelId: Long): Set<String> =
+        database.novel_excluded_scanlatorQueries.available(novelId).awaitAsList().toSet()
+
+    override fun getAvailableScanlatorsAsFlow(novelId: Long): Flow<Set<String>> =
+        database.novel_excluded_scanlatorQueries.available(novelId).subscribeToList()
+            .map { it.toSet() }.distinctUntilChanged()
+
+    override suspend fun getExcludedScanlators(novelId: Long): Set<String> =
+        database.novel_excluded_scanlatorQueries.excluded(novelId).awaitAsList().toSet()
+
+    override fun getExcludedScanlatorsAsFlow(novelId: Long): Flow<Set<String>> =
+        database.novel_excluded_scanlatorQueries.excluded(novelId).subscribeToList()
+            .map { it.toSet() }.distinctUntilChanged()
+
+    override suspend fun getExcludedScanlatorsByNovelIds(novelIds: List<Long>): Map<Long, List<String>> =
+        readInChunks(novelIds) { database.novel_excluded_scanlatorQueries.excludedByNovelIds(it).awaitAsList() }
+            .groupBy({ it.novel_id }, { it.scanlator })
+
+    override suspend fun getExcludedChapterNumbers(novelIds: List<Long>): List<Double> =
+        readInChunks(novelIds) { database.novel_excluded_scanlatorQueries.excludedChapterNumbers(it).awaitAsList() }
+
+    override suspend fun setExcludedScanlators(novelId: Long, excludedScanlators: Set<String>) {
+        database.transaction {
+            val current = getExcludedScanlators(novelId)
+            (current - excludedScanlators).forEach { database.novel_excluded_scanlatorQueries.remove(novelId, it) }
+            (excludedScanlators - current).forEach { database.novel_excluded_scanlatorQueries.insert(novelId, it) }
+        }
+    }
+
+    override suspend fun addExcludedScanlators(novelId: Long, excludedScanlators: Set<String>) {
+        database.transaction {
+            excludedScanlators.forEach { database.novel_excluded_scanlatorQueries.insert(novelId, it) }
+        }
+    }
 
     // Chunked: a select-all over a big library passes more ids than older SQLite binds in one statement.
     override suspend fun getByNovelIds(novelIds: List<Long>): Map<Long, List<NovelChapter>> =
         readInChunks(novelIds) { database.novel_chaptersQueries.getByNovelIds(it, ::mapNovelChapter).awaitAsList() }
             .groupBy { it.novelId }
 
-    override fun getByNovelIdAsFlow(novelId: Long): Flow<List<NovelChapter>> =
-        database.novel_chaptersQueries.getByNovelId(novelId, ::mapNovelChapter).subscribeToList()
-            .distinctUntilChanged()
+    override fun getByNovelIdAsFlow(novelId: Long, applyScanlatorFilter: Boolean): Flow<List<NovelChapter>> =
+        database.novel_chaptersQueries.getByNovelId(novelId, applyScanlatorFilter.toLong(), ::mapNovelChapter)
+            .subscribeToList().distinctUntilChanged()
 
-    override fun getByNovelIdAndPageAsFlow(novelId: Long, page: String): Flow<List<NovelChapter>> =
-        database.novel_chaptersQueries.getByNovelIdAndPage(novelId, page, ::mapNovelChapter).subscribeToList()
-            .distinctUntilChanged()
+    override fun getByNovelIdAndPageAsFlow(
+        novelId: Long,
+        page: String,
+        applyScanlatorFilter: Boolean,
+    ): Flow<List<NovelChapter>> =
+        database.novel_chaptersQueries.getByNovelIdAndPage(
+            novelId,
+            page,
+            applyScanlatorFilter.toLong(),
+            ::mapNovelChapter,
+        ).subscribeToList().distinctUntilChanged()
 
     override suspend fun getChapterSummaryByNovelId(novelId: Long): ChapterSummary =
         database.novel_chaptersQueries.getChapterSummaryByNovelId(novelId) { total, latestChapterNumber ->
@@ -99,7 +145,7 @@ class NovelChapterRepositoryImpl(
         val existing = added.map { it.novelId }
             .distinct()
             .flatMap { novelId ->
-                database.novel_chaptersQueries.getByNovelId(novelId, ::mapNovelChapter).awaitAsList()
+                database.novel_chaptersQueries.getByNovelId(novelId, 0L, ::mapNovelChapter).awaitAsList()
                     .map { novelId to it.url }
             }
             .toMutableSet()
@@ -110,18 +156,19 @@ class NovelChapterRepositoryImpl(
                 read = null, bookmark = null,
                 lastTextProgress = null, chapterNumber = chapter.chapterNumber, sourceOrder = chapter.sourceOrder,
                 dateFetch = null, dateUpload = chapter.dateUpload, page = chapter.page,
-                scanlator = chapter.scanlator, rawChapterNumber = chapter.rawChapterNumber, chapterId = chapter.id,
+                scanlator = chapter.scanlator, scanlators = chapter.scanlators,
+                rawChapterNumber = chapter.rawChapterNumber, chapterId = chapter.id,
             )
         }
         stored
     }
 
     override suspend fun setLastTextProgress(id: Long, progress: Long): Boolean = try {
-        // Null every column but last_text_progress so coalesce keeps the rest.
-        database.novel_chaptersQueries.update(
-            novelId = null, url = null, name = null, nameFolded = null, read = null, bookmark = null,
-            lastTextProgress = progress, chapterNumber = null, sourceOrder = null,
-            dateFetch = null, dateUpload = null, page = null, scanlator = null, rawChapterNumber = null, chapterId = id,
+        database.novel_chaptersQueries.updateUserState(
+            read = null,
+            bookmark = null,
+            lastTextProgress = progress,
+            chapterId = id,
         )
         true
     } catch (e: Exception) {
@@ -132,10 +179,10 @@ class NovelChapterRepositoryImpl(
     override suspend fun setBookmarkBulk(ids: List<Long>, bookmark: Boolean): Boolean = try {
         database.transaction {
             ids.forEach { id ->
-                database.novel_chaptersQueries.update(
-                    novelId = null, url = null, name = null, nameFolded = null, read = null, bookmark = bookmark,
-                    lastTextProgress = null, chapterNumber = null, sourceOrder = null,
-                    dateFetch = null, dateUpload = null, page = null, scanlator = null, rawChapterNumber = null,
+                database.novel_chaptersQueries.updateUserState(
+                    read = null,
+                    bookmark = bookmark,
+                    lastTextProgress = null,
                     chapterId = id,
                 )
             }
@@ -150,11 +197,10 @@ class NovelChapterRepositoryImpl(
         // One transaction for the whole batch. Marking unread also rewinds text progress.
         database.transaction {
             ids.forEach { id ->
-                database.novel_chaptersQueries.update(
-                    novelId = null, url = null, name = null, nameFolded = null, read = read, bookmark = null,
+                database.novel_chaptersQueries.updateUserState(
+                    read = read,
+                    bookmark = null,
                     lastTextProgress = if (!read) 0L else null,
-                    chapterNumber = null, sourceOrder = null,
-                    dateFetch = null, dateUpload = null, page = null, scanlator = null, rawChapterNumber = null,
                     chapterId = id,
                 )
             }
@@ -181,6 +227,7 @@ class NovelChapterRepositoryImpl(
             dateUpload = chapter.dateUpload,
             page = chapter.page,
             scanlator = chapter.scanlator,
+            scanlators = chapter.scanlators,
             // A row written without one (a restore) starts from its stored number, as 63.sqm backfilled.
             rawChapterNumber = chapter.rawChapterNumber ?: chapter.chapterNumber,
         )
@@ -202,6 +249,7 @@ class NovelChapterRepositoryImpl(
             dateUpload = chapter.dateUpload,
             page = chapter.page,
             scanlator = chapter.scanlator,
+            scanlators = chapter.scanlators,
             rawChapterNumber = chapter.rawChapterNumber,
             chapterId = chapter.id,
         )

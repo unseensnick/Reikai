@@ -14,11 +14,7 @@ SELECT
         JOIN chapter
         ON chapter.id = history.chapter_id
         WHERE history.manga_id = M.id
-        AND NOT EXISTS (
-            SELECT 0 FROM excluded_scanlator
-            WHERE excluded_scanlator.manga_id = M.id
-            AND excluded_scanlator.scanlator = chapter.remote_scanlator
-        )
+        AND NOT EXISTS (SELECT 1 FROM excludedChapterView ES WHERE ES.id = chapter.id) -- RK
     )
     ELSE (SELECT max(history.read_at) FROM history WHERE history.manga_id = M.id)
     END AS lastRead,
@@ -34,10 +30,7 @@ LEFT JOIN (
         max(chapter.state_date_fetch) AS fetchedAt,
         sum(chapter.user_bookmark) AS bookmarkCount
     FROM chapter
-    LEFT JOIN excluded_scanlator
-    ON chapter.manga_id = excluded_scanlator.manga_id
-    AND chapter.remote_scanlator = excluded_scanlator.scanlator
-    WHERE excluded_scanlator.scanlator IS NULL
+    WHERE NOT EXISTS (SELECT 1 FROM excludedChapterView ES WHERE ES.id = chapter.id) -- RK
     AND chapter.manga_id IN (SELECT id FROM manga WHERE user_favorite_at IS NOT NULL)
     GROUP BY chapter.manga_id
 ) AS C

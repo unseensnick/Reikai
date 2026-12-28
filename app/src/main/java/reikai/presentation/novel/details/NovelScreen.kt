@@ -341,6 +341,8 @@ private fun NovelDetailsDialogs(
             sorting = state.sorting,
             sortDescending = state.sortDescending,
             filters = state.chapterFilters,
+            scanlators = state.scanlators,
+            onExcludeScanlators = viewModel::setExcludedScanlators,
             downloadedFilterLocked = state.downloadedFilterLocked,
             hideChapterTitles = state.hideChapterTitles,
             onDismiss = viewModel::dismissDialog,

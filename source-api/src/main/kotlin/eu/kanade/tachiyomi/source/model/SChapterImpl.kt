@@ -13,7 +13,13 @@ class SChapterImpl : SChapter {
 
     override var chapter_number: Float = -1f
 
-    override var scanlator: String? = null
+    override var scanlator: String?
+        get() = scanlators.joinToString().ifEmpty { null }
+        set(value) {
+            scanlators = listOfNotNull(value?.trim()?.ifEmpty { null })
+        }
+
+    override var scanlators: List<String> = emptyList()
 
     override var date_upload: Long = 0
 

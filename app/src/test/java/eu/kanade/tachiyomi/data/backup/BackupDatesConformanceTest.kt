@@ -201,6 +201,7 @@ class BackupDatesConformanceTest {
                     manualOrder = FakeLibraryManualOrderRepository(),
                     novelRepository = mockk(relaxed = true),
                     novelChapterRepository = mockk {
+                        coEvery { getExcludedScanlatorsByNovelIds(any()) } returns emptyMap()
                         coEvery { getByNovelIds(any()) } returns
                             mapOf(ID to listOf(chapter))
                     },

@@ -95,6 +95,8 @@ data class ChapterItem(
     /** The chapter's translation group. A plugin may name several, joined as LNReader joins them. */
     @Serializable(with = ScanlatorSerializer::class)
     val scanlator: String? = null,
+    /** The original array, before joining for display and existing per-group translation settings. */
+    val scanlators: List<String> = emptyList(),
 )
 
 // LNReader's ChapterQueries rule for `string | string[]`: an array is `filter(Boolean).join(', ')`. Any
@@ -146,7 +148,20 @@ internal object ChapterItemsSerializer : TolerantListSerializer<ChapterItem>(
     ChapterItem.serializer(),
     { index, item ->
         val name = (item["name"] as? JsonPrimitive)?.contentOrNull
-        if (name.isNullOrBlank()) JsonObject(item + ("name" to JsonPrimitive("Chapter ${index + 1}"))) else item
+        val groups = item["scanlator"] as? JsonArray
+        if (name.isNullOrBlank() || groups != null || "scanlators" in item) {
+            val fields = item.toMutableMap()
+            if (name.isNullOrBlank()) fields["name"] = JsonPrimitive("Chapter ${index + 1}")
+            // Only the plugin's singular field is part of the contract. Preserve its array separately.
+            fields.remove("scanlators")
+            if (groups != null) {
+                val names = groups.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                fields["scanlators"] = JsonArray(names.map { JsonPrimitive(it) })
+            }
+            JsonObject(fields)
+        } else {
+            item
+        }
     },
 )
 

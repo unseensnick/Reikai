@@ -1,8 +1,10 @@
 package eu.kanade.tachiyomi.data.backup
 
+import eu.kanade.domain.chapter.interactor.GetAvailableScanlators
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.model.Chapter
@@ -14,6 +16,31 @@ import tachiyomi.domain.manga.model.Manga
  * cannot reach: there every other field matches.
  */
 class MangaRestoreChaptersTest {
+
+    @Test
+    fun `restoring missing groups preserves the filter without hiding a group literally named Unknown`() = runTest {
+        MangaRestoreHarness.create().use { harness ->
+            val id = harness.insert(Manga.create().copy(url = "u", source = 1L, title = "T"))
+            val backup = BackupManga(
+                source = 1L,
+                url = "u",
+                title = "T",
+                excludedScanlators = listOf(""),
+                chapters = listOf(
+                    BackupChapter(url = "a", name = "A"),
+                    BackupChapter(url = "b", name = "B", scanlator = "  "),
+                    BackupChapter(url = "c", name = "C", scanlator = "Unknown"),
+                ),
+            )
+            harness.restorer().restore(listOf(backup), emptyList())
+
+            val available = GetAvailableScanlators(harness.chapters)
+            available.await(id) shouldBe setOf("", "Unknown")
+            available.subscribe(id).first() shouldBe setOf("", "Unknown")
+            harness.chapters.getChapterByMangaId(id, applyScanlatorFilter = true).map { it.url } shouldBe listOf("c")
+            harness.chapters.getChapterByMangaId(id, applyScanlatorFilter = false).size shouldBe 3
+        }
+    }
 
     /** Restores [backup] over the device's [device] chapter and returns the page count stored after. */
     private suspend fun restoredPageCount(backup: BackupChapter, device: Chapter): Int =

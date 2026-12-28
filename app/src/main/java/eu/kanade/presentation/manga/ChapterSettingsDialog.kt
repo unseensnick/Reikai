@@ -157,7 +157,6 @@ internal fun ColumnScope.FilterPage(
     onUnreadFilterChanged: (TriState) -> Unit,
     bookmarkedFilter: TriState,
     onBookmarkedFilterChanged: (TriState) -> Unit,
-    // RK: the scanlator parameters moved to ChapterSettingsDialog's page 0, since novels offer no scanlator filter
 ) {
     TriStateItem(
         label = stringResource(MR.strings.label_downloaded),
@@ -174,13 +173,13 @@ internal fun ColumnScope.FilterPage(
         state = bookmarkedFilter,
         onClick = onBookmarkedFilterChanged,
     )
-    // RK: ScanlatorFilterItem moved to ChapterSettingsDialog's page 0
 }
 
 @Composable
 fun ScanlatorFilterItem(
     active: Boolean,
     onClick: () -> Unit,
+    label: String = stringResource(MR.strings.scanlator), // RK: novels label their translation groups
 ) {
     Row(
         modifier = Modifier
@@ -200,7 +199,7 @@ fun ScanlatorFilterItem(
             },
         )
         Text(
-            text = stringResource(MR.strings.scanlator),
+            text = label, // RK
             style = MaterialTheme.typography.bodyMedium,
         )
     }

@@ -4,7 +4,7 @@
 -- chapters and categories of a novel outside the library. The download count is not here: downloaded
 -- state now comes from NovelDownloadCache (disk), filled in the model. lastRead is derived from
 -- novel_history exactly as libraryView derives it from history, so clearing a novel's history drops it
--- in the Last read sort. No excluded_scanlator join: novels offer no scanlator filter.
+-- in the Last read sort.
 CREATE VIEW novelLibraryView AS
 SELECT
     N.*,
@@ -21,6 +21,7 @@ SELECT
         JOIN novel_history
         ON novel_history.chapter_id = novel_chapters._id
         WHERE novel_chapters.novel_id = N._id
+        AND NOT EXISTS (SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = novel_chapters._id)
     ) AS lastRead,
     coalesce(C.bookmarkCount, 0) AS bookmarkCount,
     coalesce(NC.categories, '0') AS categories
@@ -35,6 +36,7 @@ LEFT JOIN (
         sum(novel_chapters.bookmark) AS bookmarkCount
     FROM novel_chapters
     WHERE novel_chapters.novel_id IN (SELECT _id FROM novels WHERE favorite_at IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = novel_chapters._id)
     GROUP BY novel_chapters.novel_id
 ) AS C
 ON N._id = C.novel_id

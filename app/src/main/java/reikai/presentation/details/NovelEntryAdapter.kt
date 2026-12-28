@@ -203,7 +203,7 @@ class NovelEntryAdapter(
             ),
             mergeSources = mergeSources,
             selectedSourceId = selectedSourceNovelId,
-            hasActiveFilter = chapterFilters.isActive,
+            hasActiveFilter = chapterFilters.isActive || scanlators.excluded.isNotEmpty(),
             isRefreshing = isRefreshing,
             selection = selection,
             resumeChapterId = resumeChapter?.id,

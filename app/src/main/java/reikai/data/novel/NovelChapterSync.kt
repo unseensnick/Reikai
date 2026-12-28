@@ -14,6 +14,7 @@ import reikai.domain.chapter.SyncedChapter
 import reikai.domain.chapter.appliedTo
 import reikai.domain.chapter.chapterArrivals
 import reikai.domain.chapter.foundRelease
+import reikai.domain.chapter.groupsExcluded
 import reikai.domain.chapter.recognizeChapterNumbers
 import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelChapterRepository
@@ -175,6 +176,7 @@ private suspend fun syncUnlocked(
             sourceOrder = sourceChapter.sourceOrder,
             page = sourceChapter.page,
             scanlator = sourceChapter.scanlator ?: dbChapter.scanlator,
+            scanlators = sourceChapter.scanlators.ifEmpty { dbChapter.scanlators },
             rawChapterNumber = sourceChapter.rawChapterNumber,
         )
         if (updated != dbChapter) {
@@ -271,13 +273,20 @@ private suspend fun syncUnlocked(
     }
     // Nor are they new, unless the page opened since the last walk or the novel had nothing stored to compare with.
     val backCatalogue = !hadChapters && !pageOpened && dbChapters.isNotEmpty()
+    val excluded = if (toAdd.isEmpty()) emptySet() else novelChapterRepository.getExcludedScanlators(novelId)
     return NovelChapterSyncResult(
-        if (backCatalogue) emptyList() else insertedChapters.filterNot { it.url in changedOrDuplicateReadUrls },
+        if (backCatalogue) {
+            emptyList()
+        } else {
+            insertedChapters.filterNot {
+                it.url in changedOrDuplicateReadUrls || groupsExcluded(it.scanlators, excluded)
+            }
+        },
         changed = true,
         foundRelease(
             hadChapters,
             toAdd.zip(arrivals).filter { (chapter, _) ->
-                chapter.url !in revived.urls
+                chapter.url !in revived.urls && !groupsExcluded(chapter.scanlators, excluded)
             }.map { it.second },
         ),
     )

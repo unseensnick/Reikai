@@ -1,4 +1,6 @@
 import kotlin.Boolean;
+import kotlin.String;
+import kotlin.collections.List;
 import kotlin.time.Instant;
 
 -- Parallel of chapters. Two divergences from the manga chapter table:
@@ -26,6 +28,8 @@ CREATE TABLE novel_chapters(
     raw_chapter_number REAL,
     -- The name case-folded for the `chapter:` search, as on manga's table (88.sqm)
     name_folded TEXT,
+    -- Keep joint credits separate for filtering while scanlator keeps its existing display spelling.
+    scanlators TEXT AS List<String> NOT NULL DEFAULT '[]',
     FOREIGN KEY(novel_id) REFERENCES novels (_id)
     ON DELETE CASCADE
 );
@@ -41,6 +45,9 @@ getByNovelId:
 SELECT *
 FROM novel_chapters
 WHERE novel_id = :novelId
+AND (:applyScanlatorFilter = 0 OR NOT EXISTS (
+    SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = novel_chapters._id
+))
 ORDER BY source_order;
 
 -- getByNovelId for many novels at once, each in getByNovelId's order, for a backup built a chunk at a time.
@@ -63,6 +70,9 @@ getByNovelIdAndPage:
 SELECT *
 FROM novel_chapters
 WHERE novel_id = :novelId AND page = :page
+AND (:applyScanlatorFilter = 0 OR NOT EXISTS (
+    SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = novel_chapters._id
+))
 ORDER BY source_order;
 
 -- Distinct non-empty page labels, used to build the page selector for label-grouped sources
@@ -94,8 +104,8 @@ WHERE url = :url AND novel_id = :novelId
 LIMIT 1;
 
 insert:
-INSERT INTO novel_chapters (novel_id, url, name, read, bookmark, last_text_progress, chapter_number, source_order, date_fetch, date_upload, page, scanlator, raw_chapter_number, name_folded)
-VALUES (:novelId, :url, :name, :read, :bookmark, :lastTextProgress, :chapterNumber, :sourceOrder, :dateFetch, :dateUpload, :page, :scanlator, :rawChapterNumber, :nameFolded);
+INSERT INTO novel_chapters (novel_id, url, name, read, bookmark, last_text_progress, chapter_number, source_order, date_fetch, date_upload, page, scanlator, raw_chapter_number, name_folded, scanlators)
+VALUES (:novelId, :url, :name, :read, :bookmark, :lastTextProgress, :chapterNumber, :sourceOrder, :dateFetch, :dateUpload, :page, :scanlator, :rawChapterNumber, :nameFolded, :scanlators);
 
 update:
 UPDATE novel_chapters SET
@@ -112,8 +122,18 @@ UPDATE novel_chapters SET
     date_fetch = coalesce(:dateFetch, date_fetch),
     date_upload = coalesce(:dateUpload, date_upload),
     page = coalesce(:page, page),
-    scanlator = coalesce(:scanlator, scanlator),
+    scanlator = :scanlator,
+    scanlators = :scanlators,
     raw_chapter_number = coalesce(:rawChapterNumber, raw_chapter_number)
+WHERE _id = :chapterId;
+
+-- A progress write must leave both credit columns untouched. SQLDelight loses custom list adapters
+-- through coalesce, so these narrow writes never bind a credit.
+updateUserState:
+UPDATE novel_chapters SET
+    read = coalesce(:read, read),
+    bookmark = coalesce(:bookmark, bookmark),
+    last_text_progress = coalesce(:lastTextProgress, last_text_progress)
 WHERE _id = :chapterId;
 
 delete:

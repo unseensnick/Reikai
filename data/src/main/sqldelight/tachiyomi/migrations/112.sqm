@@ -1,0 +1,135 @@
+-- Keep the original download label. A comma in a legacy credit is part of the name.
+ALTER TABLE chapter ADD COLUMN remote_scanlators TEXT NOT NULL DEFAULT '[]';
+UPDATE chapter SET remote_scanlator = ''
+WHERE remote_scanlator IS NULL OR trim(remote_scanlator, char(9,10,11,12,13,28,29,30,31,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) = '';
+UPDATE chapter SET remote_scanlators = json_array(trim(remote_scanlator, char(9,10,11,12,13,28,29,30,31,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)))
+WHERE remote_scanlator <> '';
+
+-- Normalizing two spellings can leave one exclusion for the same title and group.
+UPDATE OR REPLACE excluded_scanlator SET scanlator = trim(scanlator, char(9,10,11,12,13,28,29,30,31,32,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288));
+
+DROP VIEW mergedUnitCopiesView;
+DROP VIEW mergedCountedUnitView;
+DROP VIEW updatesView;
+DROP VIEW libraryView;
+
+-- A legacy chapter has only its original credit, even when that name contains a comma.
+-- The outer join keeps an uncredited chapter selectable through the empty name.
+CREATE VIEW chapterScanlatorView AS
+SELECT C.id AS chapterId, C.manga_id,
+    coalesce(trim(CAST(credit.value AS TEXT)), trim(C.remote_scanlator), '') AS scanlator
+FROM chapter C
+LEFT JOIN json_each(C.remote_scanlators) credit ON 1;
+
+CREATE VIEW availableScanlatorView AS
+SELECT DISTINCT manga_id, scanlator
+FROM chapterScanlatorView;
+
+-- Check the owner's indexed exclusions first. Only an owner with exclusions needs to expand credits.
+-- A single visible credit keeps the chapter visible, including in a merged series.
+CREATE VIEW excludedChapterView AS
+SELECT C.id AS id, coalesce(C.remote_scanlator, '') AS excludedScanlator
+FROM chapter C
+WHERE CASE WHEN EXISTS (SELECT 1 FROM excluded_scanlator ES WHERE ES.manga_id = C.manga_id)
+THEN NOT EXISTS (
+    SELECT 1 FROM chapterScanlatorView S
+    WHERE S.chapterId = C.id
+    AND NOT EXISTS (
+        SELECT 1 FROM excluded_scanlator ES
+        WHERE ES.manga_id = C.manga_id AND ES.scanlator = S.scanlator
+    )
+) ELSE 0 END;
+
+CREATE VIEW libraryView AS
+SELECT
+    M.*,
+    coalesce(C.total, 0) AS totalCount,
+    coalesce(C.readCount, 0) AS readCount,
+    C.latestUpload AS latestUpload,
+    C.fetchedAt AS chapterFetchedAt,
+    -- Joining history to every chapter is the slowest part of the query, and only entries with excluded
+    -- scanlators need the chapters to leave theirs out
+    CASE WHEN EXISTS (SELECT 0 FROM excluded_scanlator WHERE excluded_scanlator.manga_id = M.id)
+    THEN (
+        SELECT max(history.read_at)
+        FROM history
+        JOIN chapter
+        ON chapter.id = history.chapter_id
+        WHERE history.manga_id = M.id
+        AND NOT EXISTS (SELECT 1 FROM excludedChapterView ES WHERE ES.id = chapter.id)
+    )
+    ELSE (SELECT max(history.read_at) FROM history WHERE history.manga_id = M.id)
+    END AS lastRead,
+    coalesce(C.bookmarkCount, 0) AS bookmarkCount,
+    coalesce(MC.categories, '0') AS categories
+FROM manga M
+LEFT JOIN (
+    SELECT
+        chapter.manga_id,
+        count(*) AS total,
+        sum(user_read) AS readCount,
+        max(chapter.remote_date_upload) AS latestUpload,
+        max(chapter.state_date_fetch) AS fetchedAt,
+        sum(chapter.user_bookmark) AS bookmarkCount
+    FROM chapter
+    WHERE NOT EXISTS (SELECT 1 FROM excludedChapterView ES WHERE ES.id = chapter.id)
+    AND chapter.manga_id IN (SELECT id FROM manga WHERE user_favorite_at IS NOT NULL)
+    GROUP BY chapter.manga_id
+) AS C
+ON M.id = C.manga_id
+LEFT JOIN (
+    SELECT manga_id, group_concat(category_id) AS categories
+    FROM manga_category
+    WHERE manga_id IN (SELECT id FROM manga WHERE user_favorite_at IS NOT NULL)
+    GROUP BY manga_id
+) AS MC
+ON MC.manga_id = M.id
+WHERE M.user_favorite_at IS NOT NULL;
+
+CREATE VIEW updatesView AS
+SELECT
+    manga.id AS mangaId,
+    manga.remote_title AS mangaTitle,
+    chapter.id AS chapterId,
+    chapter.remote_name AS chapterName,
+    chapter.remote_scanlator AS scanlator,
+    chapter.remote_url AS chapterUrl,
+    chapter.user_read AS read,
+    chapter.user_bookmark AS bookmark,
+    chapter.user_last_page_read AS lastPageRead,
+    chapter.page_count AS pageCount, -- the progress line says how far through the chapter reading stopped
+    manga.source_id AS sourceId,
+    manga.user_favorite_at IS NOT NULL AS favorite,
+    manga.remote_cover AS thumbnailUrl,
+    manga.state_cover_last_modified AS coverLastModified,
+    chapter.remote_date_upload AS dateUpload,
+    chapter.state_date_fetch AS dateFetch,
+    ES.excludedScanlator
+FROM manga JOIN chapter
+ON manga.id = chapter.manga_id
+LEFT JOIN excludedChapterView ES ON ES.id = chapter.id
+WHERE user_favorite_at IS NOT NULL
+AND state_date_fetch > user_favorite_at
+-- a series hidden from the library is left out of Updates too
+AND NOT EXISTS (SELECT 1 FROM library_hidden_manga WHERE library_hidden_manga.manga_id = manga.id)
+ORDER BY state_date_fetch DESC;
+
+CREATE VIEW mergedCountedUnitView AS
+SELECT U.group_id AS groupId, U.unit AS unit, U.chapter_id AS chapterId, C.manga_id AS ownerId,
+    C.user_read AS read, C.user_bookmark AS bookmark,
+    C.remote_name AS name, C.remote_scanlator AS scanlator, C.remote_url AS url
+FROM merged_chapter_unit U
+JOIN chapter C
+ON C.id = U.chapter_id
+JOIN manga M
+ON M.id = C.manga_id
+AND M.user_favorite_at IS NOT NULL
+WHERE U.unit IS NOT NULL
+AND NOT EXISTS (SELECT 1 FROM excludedChapterView ES WHERE ES.id = C.id);
+
+CREATE VIEW mergedUnitCopiesView AS
+SELECT groupId, unit,
+    sum(CASE WHEN read = 1 THEN 1 ELSE 0 END) AS readCopies,
+    sum(CASE WHEN bookmark = 1 THEN 1 ELSE 0 END) AS bookmarkedCopies
+FROM mergedCountedUnitView
+GROUP BY groupId, unit;

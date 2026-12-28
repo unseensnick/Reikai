@@ -83,6 +83,22 @@ class UploadDateSyncConformanceTest {
         type.storedDate(database).shouldNotBeNull()
     }
 
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a partial refresh keeps the individual groups of a joint release`(type: Type) = runTest {
+        type.seed(driver)
+        val groups = listOf("A, Inc.", "B")
+        type.sync(database, name = "Chapter 1", dated = true, groups = groups)
+        type.sync(database, name = "Chapter 1 renamed", dated = true)
+
+        type.storedScanlator(database) shouldBe groups.joinToString()
+        val stored = when (type) {
+            Type.MANGA -> ChapterRepositoryImpl(database).getChapterByMangaId(OWNER).single().scanlators
+            Type.NOVEL -> NovelChapterRepositoryImpl(database).getByNovelId(OWNER).single().scanlators
+        }
+        stored shouldBe groups
+    }
+
     enum class Type {
         MANGA {
             override suspend fun seed(driver: JdbcSqliteDriver) {
@@ -96,7 +112,13 @@ class UploadDateSyncConformanceTest {
                 ).await()
             }
 
-            override suspend fun sync(database: Database, name: String, dated: Boolean, scanlator: String?) {
+            override suspend fun sync(
+                database: Database,
+                name: String,
+                dated: Boolean,
+                scanlator: String?,
+                groups: List<String>,
+            ) {
                 val preferences = LibraryPreferences(InMemoryPreferenceStore())
                 val _ = SyncChaptersWithSource(
                     downloadManager = mockk(relaxed = true),
@@ -119,6 +141,7 @@ class UploadDateSyncConformanceTest {
                             // The source API writes 0 for a date it does not know
                             date_upload = if (dated) DATED.toEpochMilliseconds() else 0L
                             this.scanlator = scanlator
+                            if (groups.isNotEmpty()) scanlators = groups
                         },
                     ),
                     Manga.create().copy(id = OWNER, title = "T", source = 1),
@@ -146,7 +169,13 @@ class UploadDateSyncConformanceTest {
                 ).await()
             }
 
-            override suspend fun sync(database: Database, name: String, dated: Boolean, scanlator: String?) {
+            override suspend fun sync(
+                database: Database,
+                name: String,
+                dated: Boolean,
+                scanlator: String?,
+                groups: List<String>,
+            ) {
                 val _ = syncChaptersWithNovelSource(
                     listOf(
                         ChapterItem(
@@ -155,6 +184,7 @@ class UploadDateSyncConformanceTest {
                             chapterNumber = 1.0,
                             releaseTime = DATED.toString().takeIf { dated },
                             scanlator = scanlator,
+                            scanlators = groups,
                         ),
                     ),
                     NovelRepositoryImpl(database).getById(OWNER)!!,
@@ -182,7 +212,13 @@ class UploadDateSyncConformanceTest {
         abstract suspend fun seed(driver: JdbcSqliteDriver)
 
         /** Syncs a source listing one chapter at [URL] named [name], dated [DATED] or undated, by [scanlator]. */
-        abstract suspend fun sync(database: Database, name: String, dated: Boolean, scanlator: String? = null)
+        abstract suspend fun sync(
+            database: Database,
+            name: String,
+            dated: Boolean,
+            scanlator: String? = null,
+            groups: List<String> = emptyList(),
+        )
 
         abstract suspend fun storedDate(database: Database): Instant?
 

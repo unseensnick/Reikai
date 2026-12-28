@@ -184,8 +184,8 @@ private fun <T> noFlags(pooled: List<T>, id: (T) -> Long) = GroupChapterFlags(
 /** Novels 1 and 2 are one group with no stored stitch. */
 private fun novelReader(): GetNextNovelChapter {
     val chapters = mockk<NovelChapterRepository> {
-        coEvery { getByNovelId(1L) } returns listOf(novel(10, 1))
-        coEvery { getByNovelId(2L) } returns listOf(novel(20, 2))
+        coEvery { getByNovelId(1L, true) } returns listOf(novel(10, 1))
+        coEvery { getByNovelId(2L, true) } returns listOf(novel(20, 2))
     }
     val novels = mockk<NovelRepository> {
         byIdsFromById()

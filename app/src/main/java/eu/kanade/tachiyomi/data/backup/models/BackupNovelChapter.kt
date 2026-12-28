@@ -4,6 +4,7 @@ package eu.kanade.tachiyomi.data.backup.models
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 import mihon.core.common.extensions.toInstantOrNull
+import reikai.domain.chapter.chapterGroups
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.reader.ChapterProgress
 import kotlin.time.Instant
@@ -30,10 +31,12 @@ class BackupNovelChapter(
     @ProtoNumber(13) var words: Long = 0,
     // The user's correction to the duplicate rule, as BackupChapter carries it. Null when unmarked.
     @ProtoNumber(14) var copyMark: Long? = null,
+    @ProtoNumber(16) var scanlators: List<String> = emptyList(),
     // No download flag is carried: the on-disk text file isn't in the backup, so downloaded state is
     // rederived from disk by NovelDownloadCache after restore.
 ) {
     fun toChapterImpl(novelId: Long): NovelChapter {
+        val groups = chapterGroups(scanlators, scanlator)
         return NovelChapter(
             id = -1L,
             novelId = novelId,
@@ -48,7 +51,12 @@ class BackupNovelChapter(
             dateFetch = Instant.fromEpochMilliseconds(this@BackupNovelChapter.dateFetch),
             dateUpload = this@BackupNovelChapter.dateUpload.toInstantOrNull(),
             page = this@BackupNovelChapter.page,
-            scanlator = this@BackupNovelChapter.scanlator,
+            scanlator = if (groups.isEmpty()) {
+                null
+            } else {
+                this@BackupNovelChapter.scanlator?.ifBlank { null } ?: groups.joinToString()
+            },
+            scanlators = groups,
             // A page sync reads a stored raw number as the plugin's, so a corrected chapter starts from
             // the source's number, never the user's; others from their stored number, as 63.sqm seeds.
             rawChapterNumber = this@BackupNovelChapter.sourceChapterNumber ?: this@BackupNovelChapter.chapterNumber,

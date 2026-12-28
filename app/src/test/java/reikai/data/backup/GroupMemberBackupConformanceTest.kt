@@ -144,7 +144,9 @@ class GroupMemberBackupConformanceTest {
                 translationBackup = noTranslationBackup(),
                 manualOrder = FakeLibraryManualOrderRepository(),
                 novelRepository = novels,
-                novelChapterRepository = mockk(),
+                novelChapterRepository = mockk {
+                    coEvery { getExcludedScanlatorsByNovelIds(any()) } returns emptyMap()
+                },
                 categoryRepository = mockk(),
                 novelTrackRepository = mockk(),
                 mergeGroupRepository = groups,

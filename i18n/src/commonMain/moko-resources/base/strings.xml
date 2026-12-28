@@ -1633,6 +1633,11 @@
     <string name="are_you_sure">Are you sure?</string>
     <string name="exclude_scanlators">Exclude scanlators</string>
     <string name="no_scanlators_found">No scanlators found</string>
+    <string name="scanlator_unknown_summary">Chapters with no group listed</string>
+    <string name="translation_group">Translation group</string>
+    <string name="exclude_translation_groups">Exclude translation groups</string>
+    <string name="no_translation_groups_found">No translation groups found</string>
+    <string name="action_filter_excluded_translation_groups">Filter excluded translation groups</string>
     <string name="confirm_tracker_update">Update trackers to chapter %d?</string>
 
     <!-- Tracking Screen -->

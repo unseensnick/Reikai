@@ -92,7 +92,9 @@ class EntryExtrasBackupConformanceTest {
         translationBackup = translationBackup(glossary, settings),
         manualOrder = FakeLibraryManualOrderRepository(),
         novelRepository = mockk(),
-        novelChapterRepository = mockk(),
+        novelChapterRepository = mockk {
+            coEvery { getExcludedScanlatorsByNovelIds(any()) } returns emptyMap()
+        },
         categoryRepository = mockk(),
         novelTrackRepository = mockk(),
         mergeGroupRepository = mockk(),

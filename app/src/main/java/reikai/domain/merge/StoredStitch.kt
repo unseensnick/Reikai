@@ -79,6 +79,18 @@ enum class MergeScope {
     fun copiesOf(chapterIds: Set<Long>, stitch: List<ChapterUnit>): Set<Long> =
         expandToUnits(chapterIds, copiesIn(stitch))
 
+    /** Keep the chapters picked explicitly. [load] decides which additional copies are eligible. */
+    internal suspend fun <T> withCopiesOf(
+        chapters: List<T>,
+        id: (T) -> Long,
+        stitch: List<ChapterUnit>,
+        load: suspend (Set<Long>) -> List<T>,
+    ): List<T> {
+        val held = chapters.mapTo(HashSet(), id)
+        val wanted = copiesOf(held, stitch) - held
+        return if (wanted.isEmpty()) chapters else chapters + load(wanted)
+    }
+
     companion object {
         fun of(sourceScoped: Boolean): MergeScope = if (sourceScoped) Source else Group
     }

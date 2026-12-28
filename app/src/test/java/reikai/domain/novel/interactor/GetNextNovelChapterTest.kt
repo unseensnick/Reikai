@@ -87,8 +87,8 @@ class GetNextNovelChapterTest {
     @Test
     fun `the first unread of a merged novel pools every source`() = runTest {
         merged(listOf(ChapterUnit(10, 0, 0), ChapterUnit(20, 0, 1), ChapterUnit(21, 1, 0)))
-        coEvery { chapterRepository.getByNovelId(1L) } returns listOf(chapter(10, 1, read = true))
-        coEvery { chapterRepository.getByNovelId(2L) } returns listOf(
+        coEvery { chapterRepository.getByNovelId(1L, true) } returns listOf(chapter(10, 1, read = true))
+        coEvery { chapterRepository.getByNovelId(2L, true) } returns listOf(
             chapter(20, 1, read = true, novelId = 2L),
             chapter(21, 2, read = false, novelId = 2L),
         )
@@ -100,11 +100,11 @@ class GetNextNovelChapterTest {
     fun `a chapter read on another source is not offered as the next unread`() = runTest {
         // Same chapter on both sources, read on the second: the stitch keeps the trunk's unread copy.
         merged(listOf(ChapterUnit(10, 0, 0), ChapterUnit(20, 0, 1), ChapterUnit(11, 1, 0)))
-        coEvery { chapterRepository.getByNovelId(1L) } returns listOf(
+        coEvery { chapterRepository.getByNovelId(1L, true) } returns listOf(
             chapter(10, 1, read = false),
             chapter(11, 2, read = false),
         )
-        coEvery { chapterRepository.getByNovelId(2L) } returns listOf(chapter(20, 1, read = true, novelId = 2L))
+        coEvery { chapterRepository.getByNovelId(2L, true) } returns listOf(chapter(20, 1, read = true, novelId = 2L))
 
         resume() shouldBe 11L
     }
@@ -116,11 +116,11 @@ class GetNextNovelChapterTest {
         merged(listOf(ChapterUnit(10, 0, 0), ChapterUnit(20, 1, 0), ChapterUnit(11, 2, 0)))
         coEvery { novelRepository.getById(1L) } returns Novel.create()
             .copy(chapterFlags = NovelChapterFlags.SORT_LOCAL or NovelChapterFlags.SORTING_ALPHABET)
-        coEvery { chapterRepository.getByNovelId(1L) } returns listOf(
+        coEvery { chapterRepository.getByNovelId(1L, true) } returns listOf(
             chapter(10, 1, read = false, name = "Gamma"),
             chapter(11, 2, read = false, name = "Beta"),
         )
-        coEvery { chapterRepository.getByNovelId(2L) } returns listOf(
+        coEvery { chapterRepository.getByNovelId(2L, true) } returns listOf(
             chapter(20, 1, read = true, novelId = 2L, name = "Alpha"),
         )
 
@@ -133,11 +133,11 @@ class GetNextNovelChapterTest {
         merged(listOf(ChapterUnit(10, 0, 0), ChapterUnit(20, 1, 0), ChapterUnit(11, 2, 0)))
         coEvery { novelRepository.getById(1L) } returns Novel.create()
             .copy(chapterFlags = NovelChapterFlags.SORT_LOCAL or NovelChapterFlags.SORTING_ALPHABET)
-        coEvery { chapterRepository.getByNovelId(1L) } returns listOf(
+        coEvery { chapterRepository.getByNovelId(1L, true) } returns listOf(
             chapter(10, 1, read = false, name = "Gamma"),
             chapter(11, 2, read = false, name = "Beta"),
         )
-        coEvery { chapterRepository.getByNovelId(2L) } returns listOf(
+        coEvery { chapterRepository.getByNovelId(2L, true) } returns listOf(
             chapter(20, 1, read = true, novelId = 2L, name = "Alpha"),
         )
 
@@ -146,7 +146,7 @@ class GetNextNovelChapterTest {
 
     @Test
     fun `an unmerged novel resolves its own first unread`() = runTest {
-        coEvery { chapterRepository.getByNovelId(1L) } returns listOf(
+        coEvery { chapterRepository.getByNovelId(1L, true) } returns listOf(
             chapter(10, 0, read = true),
             chapter(11, 1, read = false),
         )
@@ -160,7 +160,7 @@ class GetNextNovelChapterTest {
         // not the source's next listing (12). This is the order the reader pages in.
         coEvery { novelRepository.getById(1L) } returns Novel.create()
             .copy(chapterFlags = NovelChapterFlags.SORT_LOCAL or NovelChapterFlags.SORTING_ALPHABET)
-        coEvery { chapterRepository.getByNovelId(1L) } returns listOf(
+        coEvery { chapterRepository.getByNovelId(1L, true) } returns listOf(
             chapter(10, 0, read = true, name = "Alpha"),
             chapter(12, 1, read = false, name = "Gamma"),
             chapter(11, 2, read = false, name = "Beta"),
@@ -174,7 +174,7 @@ class GetNextNovelChapterTest {
 
     @Test
     fun `downloaded only resumes at the first downloaded unread`() = runTest {
-        coEvery { chapterRepository.getByNovelId(1L) } returns listOf(
+        coEvery { chapterRepository.getByNovelId(1L, true) } returns listOf(
             chapter(10, 0, read = false),
             chapter(11, 1, read = false),
         )

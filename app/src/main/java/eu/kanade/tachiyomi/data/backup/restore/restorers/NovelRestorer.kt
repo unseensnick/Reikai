@@ -154,6 +154,10 @@ class NovelRestorer(
         val novelId = restored.id
 
         val chapters = restoreChapters(novelId, backupNovel.chapters)
+        // As on manga, add exclusions without clearing any the device already has.
+        if (backupNovel.excludedScanlators.isNotEmpty()) {
+            novelChapterRepository.addExcludedScanlators(novelId, backupNovel.excludedScanlators.toSet())
+        }
         restoreWords(chapters, backupNovel.chapters)
         chapterNumberOverrides.restore(
             StoredType.NOVELS,

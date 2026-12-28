@@ -244,7 +244,9 @@ class BackupCustomInfoConformanceTest {
                                 ),
                             )
                     },
-                    novelChapterRepository = mockk(),
+                    novelChapterRepository = mockk {
+                        coEvery { getExcludedScanlatorsByNovelIds(any()) } returns emptyMap()
+                    },
                     categoryRepository = mockk(),
                     novelTrackRepository = mockk(),
                     mergeGroupRepository = mockk { coEvery { getAllMemberships(any()) } returns emptyMap() },

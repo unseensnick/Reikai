@@ -27,7 +27,8 @@ class ExcludedScanlatorBackupTest {
     fun `a series' hidden scanlators survive a backup and restore`() = runTest {
         val wire = MangaRestoreHarness.create().use { device ->
             val id = device.insert(Manga.create().copy(url = "u", source = 1L, title = "T"))
-            device.database.excluded_scanlatorQueries.insert(id, "X")
+            device.database.excluded_scanlatorQueries.insert(id, "")
+            device.database.excluded_scanlatorQueries.insert(id, "\tX ")
             device.database.excluded_scanlatorQueries.insert(id, "Y")
             val backup = creator(device).base(listOf(device.mangas.getMangaById(id))).single()
             ProtoBuf.encodeToByteArray(BackupManga.serializer(), backup)
@@ -39,7 +40,7 @@ class ExcludedScanlatorBackupTest {
             fresh.mangas.getExcludedScanlatorsByMangaIds(listOf(id))[id].orEmpty().toSet()
         }
 
-        restored shouldBe setOf("X", "Y")
+        restored shouldBe setOf("", "X", "Y")
     }
 
     private fun creator(harness: MangaRestoreHarness) = MangaBackupCreator(

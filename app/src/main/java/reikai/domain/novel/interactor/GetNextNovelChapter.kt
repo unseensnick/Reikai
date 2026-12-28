@@ -81,6 +81,9 @@ class GetNextNovelChapter(
     private val mergedChapterProvider: NovelMergedChapterProvider,
     private val groupSettings: NovelChapterSettings,
 ) {
+    private suspend fun listedChapters(novelId: Long) =
+        chapterRepository.getByNovelId(novelId, applyScanlatorFilter = true)
+
     /**
      * The group's chapters as one cross-source list, the same one the details "All" view shows. Ordered
      * by the group's shared chapter sort, ascending, which is the order its reader pages in; a merged list
@@ -91,9 +94,9 @@ class GetNextNovelChapter(
         val order = readingOrder(novelId)
         val memberIds = mergeManager.computeRelatedIds(novelId).toList()
         if (memberIds.size <= 1) {
-            return NovelGroupChapters(chapterRepository.getByNovelId(novelId).sortedWith(order))
+            return NovelGroupChapters(listedChapters(novelId).sortedWith(order))
         }
-        val pooled = memberIds.flatMap { chapterRepository.getByNovelId(it) }
+        val pooled = memberIds.flatMap { listedChapters(it) }
         // The stored stitch, which is the cross-source reading order. A chapter number is not: it is
         // whatever its own source counted, so two sources of one novel disagree.
         val stitch = mergedChapterProvider.stitchOf(novelId)
@@ -119,11 +122,11 @@ class GetNextNovelChapter(
     ): NovelReadingRows {
         // Both scopes need the group: whether the story has been read is not a property of the row.
         val ids = mergeManager.computeRelatedIds(novelId).toList()
-        val pooled = if (ids.size <= 1) emptyList() else ids.flatMap { chapterRepository.getByNovelId(it) }
+        val pooled = if (ids.size <= 1) emptyList() else ids.flatMap { listedChapters(it) }
         val stitch = if (pooled.isEmpty()) emptyList() else mergedChapterProvider.stitchOf(novelId)
         val memberIds = ids.ifEmpty { listOf(novelId) }
         if (sourceScoped || pooled.isEmpty()) {
-            val own = chapterRepository.getByNovelId(novelId)
+            val own = listedChapters(novelId)
             val installed = novelRepository.ownersOf(own).filterValues { isInstalled(it) }.keys
             val fetched = DownloadTargets.of(MergeScope.Source, own, own, stitch, { it.id }) { it.novelId in installed }
             return NovelReadingRows(own, memberIds, pooled, stitch, copies = null, fetched)
@@ -143,7 +146,7 @@ class GetNextNovelChapter(
     /** One novel's own chapters, in the order its reader pages through them. The group's list above
      *  spans every source; this is the single-source list a caller projects rows back onto. */
     suspend fun ownSourceChapters(novelId: Long): List<NovelChapter> =
-        chapterRepository.getByNovelId(novelId).sortedWith(readingOrder(novelId))
+        listedChapters(novelId).sortedWith(readingOrder(novelId))
 
     /**
      * The group's first unread chapter among those the group's shared chapter filters list, skipping what

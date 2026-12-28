@@ -142,11 +142,8 @@ SELECT
     (
         SELECT count(*)
         FROM chapter C
-        LEFT JOIN excluded_scanlator ES
-        ON C.manga_id = ES.manga_id
-        AND C.remote_scanlator = ES.scanlator
         WHERE C.manga_id = M.id
-        AND ES.scanlator IS NULL
+        AND NOT EXISTS (SELECT 1 FROM excludedChapterView ES WHERE ES.id = C.id) -- RK
     ) AS chapter_count
 FROM manga M
 WHERE M.user_favorite_at IS NOT NULL

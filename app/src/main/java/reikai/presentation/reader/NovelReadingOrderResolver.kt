@@ -46,7 +46,8 @@ class NovelReadingOrderResolver(
         ) { chapters, owners -> novelDownloadCache.downloadedChapterIds(chapters, owners) }
         val known = reading.rows + reading.pooled
         val mapped = reading.copies?.takeIf { !sourceScoped }?.idOf(currentId) ?: currentId
-        val opened = known.find { it.id == mapped } ?: chapterRepo.getById(mapped)
+        val opened = (known.find { it.id == mapped } ?: chapterRepo.getById(mapped))
+            ?.takeIf { !sourceScoped || it.novelId == novelId }
         val all = known + listOfNotNull(opened)
         val marks = copyMarks.loadedMarks(StoredType.NOVELS)
         val downloadedOnly = basePreferences.downloadedOnly.get()
@@ -56,6 +57,9 @@ class NovelReadingOrderResolver(
                 scope = MergeScope.of(sourceScoped),
                 reading = reading,
                 opened = opened,
+                excludedNumbers = chapterRepo.getExcludedChapterNumbers(
+                    if (sourceScoped) listOf(novelId) else reading.memberIds,
+                ),
                 readingOrder = getNextNovelChapter.readingOrder(novelId),
                 isHidden = getNextNovelChapter.hiddenAmong(MergeScope.of(sourceScoped), all, reading.stitch),
                 markOf = { chapter -> marks[chapter.novelId]?.get(chapter.url) },
@@ -83,9 +87,10 @@ class NovelReadingOrderResolver(
         if (ahead <= 0) return
         val index = order.aheadIds.indexOf(currentId)
         if (index < 0) return
-        val pooled = order.memberIds.flatMap { chapterRepo.getByNovelId(it) }
+        val pooled = order.memberIds.flatMap { chapterRepo.getByNovelId(it, applyScanlatorFilter = true) }
         val byId = pooled.associateBy { it.id }
-        val candidates = order.aheadIds.drop(index + 1).mapNotNull { byId[it] ?: chapterRepo.getById(it) }
+        // A group excluded since this session opened must not re-enter the queue through a raw id lookup.
+        val candidates = order.aheadIds.drop(index + 1).mapNotNull(byId::get)
         val novels = novelRepo.ownersOf(pooled + candidates)
         val flags = GroupChapterFlags(order.scope, pooled, candidates, order.stitch, { it.id }, { it.read }, {
             it.bookmark

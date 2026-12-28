@@ -1,0 +1,26 @@
+-- A legacy chapter has only its original credit, even when that name contains a comma.
+-- The outer join keeps an uncredited chapter selectable through the empty name.
+CREATE VIEW chapterScanlatorView AS
+SELECT C.id AS chapterId, C.manga_id,
+    coalesce(trim(CAST(credit.value AS TEXT)), trim(C.remote_scanlator), '') AS scanlator
+FROM chapter C
+LEFT JOIN json_each(C.remote_scanlators) credit ON 1;
+
+CREATE VIEW availableScanlatorView AS
+SELECT DISTINCT manga_id, scanlator
+FROM chapterScanlatorView;
+
+-- Check the owner's indexed exclusions first. Only an owner with exclusions needs to expand credits.
+-- A single visible credit keeps the chapter visible, including in a merged series.
+CREATE VIEW excludedChapterView AS
+SELECT C.id AS id, coalesce(C.remote_scanlator, '') AS excludedScanlator
+FROM chapter C
+WHERE CASE WHEN EXISTS (SELECT 1 FROM excluded_scanlator ES WHERE ES.manga_id = C.manga_id)
+THEN NOT EXISTS (
+    SELECT 1 FROM chapterScanlatorView S
+    WHERE S.chapterId = C.id
+    AND NOT EXISTS (
+        SELECT 1 FROM excluded_scanlator ES
+        WHERE ES.manga_id = C.manga_id AND ES.scanlator = S.scanlator
+    )
+) ELSE 0 END;

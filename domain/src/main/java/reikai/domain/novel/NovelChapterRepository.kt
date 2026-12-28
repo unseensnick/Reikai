@@ -5,19 +5,34 @@ import reikai.domain.novel.model.NovelChapter
 import tachiyomi.domain.chapter.model.ChapterSummary
 
 interface NovelChapterRepository {
-    suspend fun getByNovelId(novelId: Long): List<NovelChapter>
+    suspend fun getByNovelId(novelId: Long, applyScanlatorFilter: Boolean = false): List<NovelChapter>
+
+    suspend fun getAvailableScanlators(novelId: Long): Set<String>
+    fun getAvailableScanlatorsAsFlow(novelId: Long): Flow<Set<String>>
+    suspend fun getExcludedScanlators(novelId: Long): Set<String>
+    fun getExcludedScanlatorsAsFlow(novelId: Long): Flow<Set<String>>
+    suspend fun getExcludedScanlatorsByNovelIds(novelIds: List<Long>): Map<Long, List<String>>
+    suspend fun getExcludedChapterNumbers(novelIds: List<Long>): List<Double>
+    suspend fun setExcludedScanlators(novelId: Long, excludedScanlators: Set<String>)
+
+    /** Restore keeps the device's exclusions too. */
+    suspend fun addExcludedScanlators(novelId: Long, excludedScanlators: Set<String>)
 
     /** [getByNovelId] for each of [novelIds], in its order; a novel with no chapters is absent. */
     suspend fun getByNovelIds(novelIds: List<Long>): Map<Long, List<NovelChapter>>
 
     /** Reactive [getByNovelId]: emits again only when this novel's chapters change, not on another's write. */
-    fun getByNovelIdAsFlow(novelId: Long): Flow<List<NovelChapter>>
+    fun getByNovelIdAsFlow(novelId: Long, applyScanlatorFilter: Boolean = false): Flow<List<NovelChapter>>
 
     /**
      * Chapters on a single page (transport index "1".."N") or volume label of a paged source, emitted again
      * only when they change: drives the lazy per-page chapter list.
      */
-    fun getByNovelIdAndPageAsFlow(novelId: Long, page: String): Flow<List<NovelChapter>>
+    fun getByNovelIdAndPageAsFlow(
+        novelId: Long,
+        page: String,
+        applyScanlatorFilter: Boolean = false,
+    ): Flow<List<NovelChapter>>
 
     /** How many chapters [novelId] has and its highest number, without loading them. */
     suspend fun getChapterSummaryByNovelId(novelId: Long): ChapterSummary

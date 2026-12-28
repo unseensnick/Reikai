@@ -25,6 +25,7 @@ import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterTombstoneRepository
+import reikai.domain.chapter.chapterGroups
 import reikai.domain.library.ContentType
 import reikai.domain.library.LibraryManualOrderRepository
 import reikai.domain.library.ManualOrderPosition
@@ -244,7 +245,8 @@ class RestoreRepositoryImpl(
                 mangaId = chapter.mangaId,
                 remoteUrl = chapter.url,
                 remoteName = chapter.name,
-                remoteScanlator = chapter.scanlator,
+                remoteScanlator = chapter.scanlator.orEmpty(), // RK: keep the original label
+                remoteScanlators = chapterGroups(chapter.scanlators, chapter.scanlator), // RK
                 userRead = chapter.read,
                 userBookmark = chapter.bookmark,
                 userLastPageRead = chapter.lastPageRead,
@@ -355,6 +357,6 @@ class RestoreRepositoryImpl(
     }
 
     private suspend fun restoreExcludedScanlators(manga: Manga, excludedScanlators: List<String>) {
-        excludedScanlators.forEach { database.excluded_scanlatorQueries.insert(manga.id, it) }
+        excludedScanlators.forEach { database.excluded_scanlatorQueries.insert(manga.id, it.trim()) } // RK: legacy keys
     }
 }

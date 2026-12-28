@@ -45,6 +45,7 @@ import tachiyomi.presentation.core.util.collectAsState as collectAsPrefState
 fun RecentsFilterSheet(
     surface: RecentsSurface,
     showsScanlatorFilter: Boolean,
+    includesNovels: Boolean,
     onDismissRequest: () -> Unit,
     initialTab: Int = 0,
 ) {
@@ -68,7 +69,7 @@ fun RecentsFilterSheet(
         ) {
             when (page) {
                 0 -> GeneralPage(viewModel)
-                1 -> ChaptersPage(viewModel, showsScanlatorFilter)
+                1 -> ChaptersPage(viewModel, showsScanlatorFilter, includesNovels)
                 2 -> UpdatesPage(viewModel)
             }
         }
@@ -84,10 +85,14 @@ private fun ColumnScope.GeneralPage(viewModel: UpdatesSettingsViewModel) {
 
 /** The chapter-state filters, which narrow the updated lane and both combined modes. */
 @Composable
-private fun ColumnScope.ChaptersPage(viewModel: UpdatesSettingsViewModel, showsScanlatorFilter: Boolean) {
+private fun ColumnScope.ChaptersPage(
+    viewModel: UpdatesSettingsViewModel,
+    showsScanlatorFilter: Boolean,
+    includesNovels: Boolean,
+) {
     ScopeCaption(stringResource(MR.strings.recents_filter_scope_chapters))
     ChapterStateFilters(viewModel)
-    if (showsScanlatorFilter) ExcludedScanlatorsSwitch(viewModel)
+    if (showsScanlatorFilter) ExcludedScanlatorsSwitch(viewModel, includesNovels)
 }
 
 /** What only the updated lane has: how its several-chapters-in-a-day rows are drawn. */
@@ -190,13 +195,19 @@ private fun ColumnScope.ShowReadSwitch(viewModel: UpdatesSettingsViewModel) {
 }
 
 @Composable
-private fun ColumnScope.ExcludedScanlatorsSwitch(viewModel: UpdatesSettingsViewModel) {
+private fun ColumnScope.ExcludedScanlatorsSwitch(viewModel: UpdatesSettingsViewModel, includesNovels: Boolean) {
     val filterExcludedScanlators by viewModel.updatesPreferences.filterExcludedScanlators.collectAsPrefState()
 
     fun toggle() = viewModel.updatesPreferences.filterExcludedScanlators.getAndSet { !it }
 
     SwitchRow(
-        label = stringResource(MR.strings.action_filter_excluded_scanlators),
+        label = stringResource(
+            if (includesNovels) {
+                MR.strings.action_filter_excluded_translation_groups
+            } else {
+                MR.strings.action_filter_excluded_scanlators
+            },
+        ),
         checked = filterExcludedScanlators,
         onToggle = ::toggle,
     )

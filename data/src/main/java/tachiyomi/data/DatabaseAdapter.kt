@@ -2,6 +2,7 @@ package tachiyomi.data
 
 import app.cash.sqldelight.ColumnAdapter
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import mihon.core.common.extensions.toByteArray
 import mihon.core.common.extensions.toJsonObject
@@ -23,6 +24,14 @@ object StringListColumnAdapter : ColumnAdapter<List<String>, String> {
         separator = LIST_OF_STRINGS_SEPARATOR,
     )
 }
+
+// RK --> Keep the comma-separated genre adapter for columns whose stored format has not changed.
+object JsonStringListColumnAdapter : ColumnAdapter<List<String>, String> {
+    override fun decode(databaseValue: String): List<String> =
+        if (databaseValue == "[]") emptyList() else Json.decodeFromString(databaseValue)
+    override fun encode(value: List<String>): String = Json.encodeToString(value)
+}
+// RK <--
 
 object UpdateStrategyColumnAdapter : ColumnAdapter<UpdateStrategy, Long> {
     override fun decode(databaseValue: Long): UpdateStrategy =

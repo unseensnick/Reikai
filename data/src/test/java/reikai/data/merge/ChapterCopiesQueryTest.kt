@@ -12,6 +12,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.RecordingDriver
 import reikai.data.queryPlan
+import reikai.data.scansStoredRows
 import reikai.domain.library.ContentType
 import reikai.domain.merge.MergedChapterUnitRepository.GroupStitch
 import reikai.domain.merge.MergedChapterUnitRepository.StoredUnit
@@ -116,7 +117,7 @@ class ChapterCopiesQueryTest {
             val plan = driver.queryPlan(issued.single())
 
             withClue(plan) {
-                plan.none { it.startsWith("SCAN") || it.startsWith("MATERIALIZE") } shouldBe true
+                plan.none { it.scansStoredRows() || it.startsWith("MATERIALIZE") } shouldBe true
             }
         }
 

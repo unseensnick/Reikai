@@ -31,6 +31,7 @@ import reikai.domain.novel.NovelRenderingMode
 import reikai.domain.reader.ChapterProgress
 import reikai.novel.content.NovelCodeSnippet
 import reikai.novel.content.NovelSnippets
+import reikai.presentation.reader.text.NovelSeam
 import reikai.util.resetVirtualDispatchers
 import reikai.util.virtualDispatchers
 import kotlin.time.Clock
@@ -243,6 +244,50 @@ class NovelReaderViewModelTest {
         advanceUntilIdle()
 
         model.chapter.value?.html.orEmpty() shouldContain "Saved from the page"
+    }
+
+    @ParameterizedTest
+    @CsvSource("false, 3, 0", "true, 3, 0", "false, 4, 1")
+    fun `an excluded translation still fills its chapter number at the reader seam`(
+        sourceScoped: Boolean,
+        nextNumber: Int,
+        missing: Int,
+    ) = readerTest { harness ->
+        val novel = harness.novel(harness.source("src"))
+        val opened = harness.chapter(novel, 1.0, progressPercent = 50)
+        harness.chapter(novel, 2.0, scanlator = "Team")
+        val kept = harness.chapter(novel, nextNumber.toDouble())
+        val details = harness.openDetails(novel)
+        advanceUntilIdle()
+        details.setExcludedScanlators(setOf("Team"))
+        advanceUntilIdle()
+
+        val model = harness.open(novel, opened.id, sourceScoped = sourceScoped)
+        advanceUntilIdle()
+        harness.novelPreferences.readerAutoLoadNextAt().set(30)
+        advanceUntilIdle()
+
+        val (finished, next) = model.window.value.chapters
+        next.chapterId shouldBe kept.id
+        NovelSeam.between(finished, next).missingChapters shouldBe missing
+    }
+
+    @Test
+    fun `download ahead skips a group excluded on the details screen`() = readerTest { harness ->
+        val novel = harness.novel(harness.source("src"))
+        val opened = harness.chapter(novel, 1.0)
+        harness.chapter(novel, 2.0, scanlator = "Team")
+        val kept = harness.chapter(novel, 3.0)
+        val details = harness.openDetails(novel)
+        advanceUntilIdle()
+        details.setExcludedScanlators(setOf("Team"))
+        advanceUntilIdle()
+        harness.novelPreferences.autoDownloadWhileReading().set(1)
+
+        harness.open(novel, opened.id)
+        advanceUntilIdle()
+
+        harness.queued shouldBe listOf(kept.id)
     }
 
     /** Under the switch the reader's own list holds nothing left to fetch, so download-ahead walks past it. */

@@ -113,11 +113,13 @@ class NovelBackupCreator(
     override suspend fun base(entries: List<Novel>): List<BackupNovel> {
         // Keyed by series path alone, so only a local novel reads it.
         val languages = localNovelLanguages.getAll()
+        val excluded = novelChapterRepository.getExcludedScanlatorsByNovelIds(entries.map { it.id })
         val hiddenIds = libraryHides.subscribe(StoredType.NOVELS).first()
         val backups = entries.map { novel ->
             novel.toBackupNovel().apply {
                 if (LocalNovelSource.isLocal(novel.source)) language = languages[novel.url]
                 libraryHidden = novel.id in hiddenIds
+                excludedScanlators = excluded[novel.id].orEmpty()
             }
         }
         // A local series' grouping describes the series, not its chapters, so it rides with every entry.
@@ -251,6 +253,7 @@ internal fun NovelChapter.toBackupNovelChapter(sourceNumber: Double?, words: Lon
         dateUpload = this.dateUpload.toEpochMillisOrZero(),
         page = this.page,
         scanlator = this.scanlator,
+        scanlators = this.scanlators,
         sourceChapterNumber = sourceNumber,
         words = words ?: 0,
         copyMark = copyMark,
