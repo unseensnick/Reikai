@@ -8,7 +8,7 @@ Keep reading progress, history and downloads safe when sources change. Show conf
 
 A number can repeat across volumes, lose a suffix or represent list position. The old refresh could give a different release a bookmark and then delete the original's history. Rebuild the matching core around the existing reader, source ranking and storage. Series membership and merge suggestions stay out of scope.
 
-**Resume at step 3a on `rework/chapter-matching`**, based on `sync/mihon-2026-12` at `3f899a1ef9`. Steps 1 and 2 are complete. The rest is agreed design. Ask before adding any new migration. Keep work local and coordinate schema numbers with the feature and sync branches.
+**Resume at step 4a on `rework/chapter-matching`**, based on `sync/mihon-2026-12` at `3f899a1ef9`. Steps 1 and 2 and the disposable trials in step 3 are complete. Production recovery and schema changes remain pending. Ask before adding any new migration. Keep work local and coordinate schema numbers with the feature and sync branches.
 
 ## Approach
 
@@ -98,23 +98,33 @@ Serialize foreground and background opens, migration, recovery and expiry. Recor
 
 ## Open questions
 
-1. **Before schema approval**, prototype retaining reused URLs on an inactive row versus a separate recovery record. Reject any layout that loses history, mixes corrections or makes normal queries scan retained chapters.
-2. **Before snapshot rollout**, test SQLite's `VACUUM INTO` against an alternative consistent backup path if needed. Prove a safe recovery route, including a second upgrade during retention. Bring unacceptable space or startup costs back for review.
+1. **Before adding migrations**, get explicit approval of the proposed layout below. Keep the existing refresh guard until recovery and active-only queries are ready.
+2. **Before snapshot rollout**, validate the app's real foreground and worker startup paths, durable selection after power loss, actual low storage and retention across upgrades. Defer the upgrade if the current build would repeat a known conversion failure.
 3. **Before scheduling changes**, measure repeated complete walks on shrinking novels. Compare normal retries with a delay for that title alone. Keep manual retry available.
 
 ## Decisions & tradeoffs
 
 A visible extra copy costs less than silently skipping a chapter. Separate tables preserve manga page positions and novel text progress. Shared rules keep behavior consistent. Rereading from the start on another source avoids spoilers. External tracking can advance across a gap while local history stays accurate.
 
+### Storage trial and proposed schema
+
+Keep the release in place. Add nullable `unavailable_at` (epoch milliseconds) to [chapter.sq](../../../data/src/main/sqldelight/tachiyomi/data/chapter.sq) (`getChapterByUrlAndMangaId`) and [novel_chapters.sq](../../../data/src/main/sqldelight/tachiyomi/data/novel_chapters.sq) (`getByUrlAndNovelId`). NULL is active. Replace unconditional owner and URL uniqueness with a unique index restricted to active rows. Match that predicate in the manga conflict target and active lookups. Add a full owner and availability index for each format. Recreate dependent views and triggers. Test SQLDelight parsing before committing to this syntax.
+
+Keep separate per-format release references and field decisions keyed to the surviving chapter ID. Verify the owner before resolving a portable key. Distinguish a present **Never skip** with a null group from an explicit clear and a missing decision. Keep unmatched URL edits for review. Keep automatic retention off until old backups, direct URL queries, merged caches, hidden releases, file ownership and deletion all respect availability.
+
+For [libraryView.sq](../../../data/src/main/sqldelight/tachiyomi/view/libraryView.sq) (`library`), compute last read in the active count query with a left join on chapter and owner. Skip credit filtering for owners without exclusions. Check for mismatched owners independently of foreign keys. A second chapter scan slowed the A22. The combined query helped dense history but still cost 0.39 ms on two titles with mixed exclusions and no active history. Repeat on realistic libraries before release.
+
 ## Steps
 
 1. **Done, pin behavior and performance** (`4da71aa296`, `a53646ed37`). Tested suffixes, volume resets, marks, missing pages and legacy floats. Compared minified builds with three 2,000-chapter sources. Matching on a unique number failed across volumes.
 2. **Done, guard refresh independently** (`a53646ed37`). Preserve the prior listing on conflict before writes, cancellations and moves. Only still-listed rows can supply read state. Tested concurrent reads, rollback and link rewrites. Read rows alone missed unvisited volumes, literal comparisons rejected rounded backups and title checks missed single-row renumbering. The [guard](../subsystems/library.md) can delay valid additions until recovery ships.
-3. **Next, prototype before migrations.**
-   - **3a.** Exercise URL reuse, simultaneous edits, manual resets, repeated restore and retained rows on throwaway data. Compare both layouts with the existing library queries.
-   - **3b.** Interrupt snapshot creation, migration, recovery and expiry. Include background opening, low space, corruption, a successful but incorrect conversion and a second upgrade. Measure peak storage and time on the A22.
-   - **3c.** Have independent skeptics challenge both results. Present exact schema, indexes, upgrade cost and recovery procedure for explicit migration approval.
-4. **Protect the upgrade.** Implement and verify the recovery path before the first qualifying upgrade. After approval, add new numbered migrations, indexes separately. Verify SQLDelight migrations, seeded copies of `43.db`, recent populated upgrades, fresh installs, rollback, row identities, history, triggers and foreign keys. Leave existing migrations and the snapshot untouched.
+3. **Done, disposable prototypes and independent review** (baseline `29ac5aa13e`). No schema changes in the app.
+   - **3a.** Reused addresses twice in both formats. Original lookups returned three manga rows or the oldest novel release. Inactive rows with active lookups preserved history. Copying archived history IDs collided after a later read. Exercised stale writes, explicit resets and repeated model restores.
+   - **3b.** Tested bundled SQLite on an A22 and emulator using synthetic databases. A22 snapshot and verification took a median 510 ms for 100,002 chapters. Replaying existing migrations 112 and 113 including snapshot and checkpoint took 1.366 s and 38.84 MiB extra sampled space for 100,000 rows, 6.849 s and 194.29 MiB for one 500,000-row run. These are historical upgrade costs. Measure the actual rebuild separately.
+   - **3c.** Skeptics exposed ambiguous null decisions, stale queues and aggregate checks that missed swapped progress. Retested per-row comparisons, reused IDs, an old WAL, interrupted activation and reopening after expiry. Process kills and injected storage faults leave genuine power loss and full-disk behavior unverified.
+4. **Next, protect the upgrade.**
+   - **4a.** Implement and test recovery on the real startup path before the first qualifying upgrade. Serialize opens, detect intervening commits and validate per-release state within the transaction. Reconcile queues, files and the app version marker before allowing replay. Recover into a separate generation, test a fresh open before expiry and retain the prior database until verified.
+   - **4b.** After explicit approval, add new numbered migrations, indexes separately. Verify SQLDelight migrations, seeded copies of `43.db`, recent populated upgrades, fresh installs, rollback, row identities, history, triggers and foreign keys. Leave existing migrations and the snapshot untouched.
 5. **Round-trip facts.** Check old Reikai, Yōkai and Mihon backups, repeated restore, portable references, missing fields, aliases and conflicts. Restore a reused address with old and new readers. Test real 1.4, ordinary 1.6 and capability-detecting 1.6 packages in minified builds before exposing fields.
 6. **Recover and relink.** Deliver review, cleanup and undo before activating retention and automatic moves. Test cancellations, missing storage, returning chapters, partial lists, collisions, interrupted file work and offline opening. Ship storage and its recovery controls together.
 7. **Unify matching.** Exercise the example table in both formats, mixed releases, reader switching, merged order and filter changes. Verify promotion, cache invalidation and bounded work. Check hidden keys, migration, download ownership, delayed tracking and remote refresh. Exercise mixed translations, direct jumps, new parts and same-release resume in both readers.
