@@ -1,6 +1,7 @@
 package reikai.data.novel
 
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import reikai.data.chapter.mapChapterMatch
 import reikai.domain.chapter.chapterGroups
 import reikai.domain.novel.model.LibraryNovel
 import reikai.domain.novel.model.Novel
@@ -289,10 +290,13 @@ fun mapNovelChapter(
     page: String,
     scanlator: String?,
     rawChapterNumber: Double?,
-    // Taken because the chapter reads select every column; only the `chapter:` search reads it
-    @Suppress("UNUSED_PARAMETER") nameFolded: String?,
     scanlators: List<String>,
-    @Suppress("UNUSED_PARAMETER") unavailableAt: Long?,
+    exactNumber: String? = null,
+    volume: String? = null,
+    language: String? = null,
+    coverage: String? = null,
+    readDecision: String? = null,
+    correction: Double? = null,
 ): NovelChapter = NovelChapter(
     id = id,
     novelId = novelId,
@@ -309,4 +313,5 @@ fun mapNovelChapter(
     scanlator = scanlator,
     scanlators = scanlators.ifEmpty { chapterGroups(emptyList(), scanlator) },
     rawChapterNumber = rawChapterNumber,
+    match = mapChapterMatch(exactNumber, volume, language, coverage, readDecision, correction),
 )

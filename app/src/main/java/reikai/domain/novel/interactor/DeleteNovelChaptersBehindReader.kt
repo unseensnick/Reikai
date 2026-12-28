@@ -104,5 +104,6 @@ internal suspend fun NovelChapterRepository.duplicatesOfFinished(
         originOf = { it.scanlator },
         ownerOf = { it.novelId },
         markOf = { marks[it.novelId]?.get(it.url) },
+        matchOf = { it.match },
     ).filterNot { incognito.of(it.novelId) }
 }

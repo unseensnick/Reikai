@@ -2,6 +2,8 @@ package reikai.domain.track
 
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.Tracker
+import reikai.domain.chapter.trackingNumbers
+import tachiyomi.domain.chapter.model.Chapter
 
 /**
  * Whether an update carrying [lastChapterRead] goes to [tracker]. A manga server marks every chapter up
@@ -10,3 +12,31 @@ import eu.kanade.tachiyomi.data.track.Tracker
  */
 fun sendsProgressTo(tracker: Tracker, lastChapterRead: Double): Boolean =
     tracker !is EnhancedTracker || lastChapterRead > 0
+
+/** A server counts the chapters on the source it serves, even when another source leads the group. */
+internal fun List<Chapter>.serverNumbers(selected: Set<Long>? = null): List<Double> {
+    val numbers = trackingNumbers(Chapter::name, Chapter::chapterNumber, Chapter::match, Chapter::read)
+    return indices.filter { this[it].read && (selected == null || this[it].id in selected) }.map(numbers::get)
+}
+
+/** Most services count completed whole chapters. A different wire format must opt in. */
+interface ChapterReporting {
+    val chapterFormat: ChapterFormat
+}
+
+enum class ChapterFormat { NONE, STATUS_ONLY, WHOLE, HUNDREDTHS, DECIMAL }
+
+/** Binding and chapter setters require an actual chapter field on the service. */
+internal fun Tracker.canReportChapter(number: Double): Boolean =
+    (this as? ChapterReporting)?.chapterFormat != ChapterFormat.STATUS_ONLY && canTrackRead(number)
+
+/** A read can change status even on a service whose progress counts volumes. The number stays local. */
+internal fun Tracker.canTrackRead(number: Double): Boolean {
+    if (!number.isFinite() || number <= 0) return false
+    return when ((this as? ChapterReporting)?.chapterFormat ?: ChapterFormat.WHOLE) {
+        ChapterFormat.NONE -> false
+        ChapterFormat.WHOLE -> number.toInt().toDouble() == number
+        ChapterFormat.HUNDREDTHS -> number.toBigDecimal().stripTrailingZeros().scale() <= 2
+        ChapterFormat.STATUS_ONLY, ChapterFormat.DECIMAL -> true
+    }
+}

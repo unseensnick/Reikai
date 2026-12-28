@@ -40,9 +40,6 @@ private data class WrittenLabel(val volume: Double?, val number: String?, val ex
     }
 }
 
-internal fun labelsConflict(first: String, second: String): Boolean =
-    first != second && WrittenLabel(first).conflictsWith(WrittenLabel(second))
-
 private fun labelChanged(previous: String, next: String, corrected: Boolean): Boolean =
     previous != next && !WrittenLabel(previous).canBecome(WrittenLabel(next), corrected)
 

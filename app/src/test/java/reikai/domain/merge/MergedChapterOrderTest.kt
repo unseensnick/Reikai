@@ -141,14 +141,14 @@ class MergedChapterOrderTest {
     }
 
     @Test
-    @DisplayName("an unidentifiable run matching the one already there is the same chapters")
-    fun equalRunsBetweenAnchorsAreTheSame() {
+    @DisplayName("equal length alone cannot identify chapters between anchors")
+    fun equalRunsBetweenAnchorsRemainAvailable() {
         val order = order()
 
         order.addTrunk("a:1", "?x:1", "?y:1", "b:1")
         order.addSourceDeferring("a:2", "?x:2", "?y:2", "b:2")
 
-        order.result().merged shouldBe listOf("a:1", "?x:1", "?y:1", "b:1")
+        order.result().merged shouldBe listOf("a:1", "?x:2", "?y:2", "?x:1", "?y:1", "b:1")
     }
 
     @Test
@@ -275,18 +275,15 @@ class MergedChapterOrderTest {
     }
 
     @Test
-    @DisplayName("an aligned unidentifiable run records each of its chapters as a copy")
+    @DisplayName("an aligned unidentifiable run records only the proven anchors as copies")
     fun alignedRunRecordsCopies() {
         val order = order()
 
         order.addTrunk("a:1", "?x:1", "?y:1", "b:1")
         order.addSourceDeferring("a:2", "?x:2", "?y:2", "b:2")
 
-        // The run is dropped from the list, so without this the badge would count it twice.
         order.result().copies shouldBe listOf(
             "a:2" to "a:1",
-            "?x:2" to "?x:1",
-            "?y:2" to "?y:1",
             "b:2" to "b:1",
         )
     }
@@ -312,7 +309,7 @@ class MergedChapterOrderTest {
 
         val units = order.result().units(::id).associateBy { it.chapterId }
         listOf("a:1", "a:2").map { units.getValue(id(it)).unit } shouldBe listOf(0, 0)
-        listOf("?y:1", "?y:2").map { units.getValue(id(it)).unit } shouldBe listOf(2, 2)
+        listOf("?y:1", "?y:2").map { units.getValue(id(it)).unit } shouldBe listOf(4, 2)
     }
 
     @Test

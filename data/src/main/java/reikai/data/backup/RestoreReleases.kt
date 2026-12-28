@@ -20,6 +20,7 @@ import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.backedUpCopyMarks
 import reikai.domain.chapter.backedUpOverrides
 import reikai.domain.chapter.chapterNumberKey
+import reikai.domain.chapter.validCoverage
 import reikai.domain.library.StoredType
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.readinglog.isLoggableSession
@@ -360,6 +361,8 @@ private class ReleaseWriter(val db: Database, type: StoredType, val owner: Long)
         val old = match.device
         var state = if (match.retained) row.state.foldBackup(match.input.state) else row.state
         val edits = local?.decisions.orEmpty().associateBy { it.field }.toMutableMap()
+        // Restoring a local file can settle a newer coverage decision after the initial snapshot.
+        row.info.decisions.firstOrNull { it.field == "coverage" }?.let { edits[it.field] = it }
         for ((field, choices) in incoming.decisions.groupBy { it.field }) {
             val edit = choices.singleOrNull()
             if (edit == null || !edit.valid(match.input)) {
@@ -497,6 +500,7 @@ private fun ReleaseDecision.valid(input: ReleaseInput): Boolean {
     return when (field) {
         "read" -> value == if (input.state.read) "1" else "0"
         "bookmark" -> value == if (input.state.bookmark) "1" else "0"
+        "coverage" -> validCoverage()
         "copy" -> if (cleared) {
             input.info.copyMark == null
         } else {
@@ -514,6 +518,7 @@ private fun ReleaseDecision.valid(input: ReleaseInput): Boolean {
 private fun StoredRelease.unorderedConflict(edit: ReleaseDecision) = when (edit.field) {
     "read" -> (state.read || state.progress > 0L) && edit.value == "0"
     "bookmark" -> state.bookmark && edit.value == "0"
+    "coverage" -> false // The decision is the only stored value. No legacy mark can conflict.
     "copy" -> info.copyMark != null && (edit.cleared || info.copyMark != (edit.value?.toLongOrNull() ?: 0L))
     "number" -> info.sourceNumber != null && (edit.cleared || number != edit.value?.toDoubleOrNull())
     else -> true

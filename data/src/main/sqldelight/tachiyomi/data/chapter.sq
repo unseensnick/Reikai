@@ -43,21 +43,31 @@ CREATE INDEX chapter_remote_url_index ON chapter(remote_url);
 CREATE INDEX chapter_unread_by_manga_index ON chapter(manga_id)
 WHERE user_read = 0 AND unavailable_at IS NULL;
 
--- RK: every chapter read below carries page_count and the individual scanlators last
+-- RK: only a listed chapter can own an address-based correction. Other facts follow the release id.
 getChapterById:
 SELECT
-    id, manga_id, remote_url, remote_name, remote_scanlator, remote_chapter_number,
-    remote_date_upload, remote_order, remote_memo, user_read, user_bookmark,
-    user_last_page_read, state_date_fetch, page_count, remote_scanlators -- RK
-FROM chapter
-WHERE id = :id;
+    C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
+    C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
+    C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
+    F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
+FROM chapter C
+LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
+LEFT JOIN manga_release_decision P ON P.chapter_id = C.id AND P.field = 'coverage' AND P.cleared = 0
+LEFT JOIN manga_release_decision R ON R.chapter_id = C.id AND R.field = 'read' AND R.cleared = 0
+LEFT JOIN manga_chapter_number_override O ON O.manga_id = C.manga_id AND O.url = C.remote_url AND C.unavailable_at IS NULL
+WHERE C.id = :id;
 
 getChaptersByMangaId:
 SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
-    C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators -- RK
+    C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
+    F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
 FROM chapter C
+LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
+LEFT JOIN manga_release_decision P ON P.chapter_id = C.id AND P.field = 'coverage' AND P.cleared = 0
+LEFT JOIN manga_release_decision R ON R.chapter_id = C.id AND R.field = 'read' AND R.cleared = 0
+LEFT JOIN manga_chapter_number_override O ON O.manga_id = C.manga_id AND O.url = C.remote_url AND C.unavailable_at IS NULL
 WHERE C.manga_id = :mangaId
 AND C.unavailable_at IS NULL -- RK
 AND (
@@ -66,14 +76,34 @@ AND (
 );
 
 getChaptersByMangaIds:
--- The unique index's order, which getChaptersByMangaId returns too, so backups keep their chapter order
 SELECT
-    id, manga_id, remote_url, remote_name, remote_scanlator, remote_chapter_number,
-    remote_date_upload, remote_order, remote_memo, user_read, user_bookmark,
-    user_last_page_read, state_date_fetch, page_count, remote_scanlators -- RK
+    C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
+    C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
+    C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
+    F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
+FROM chapter C
+LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
+LEFT JOIN manga_release_decision P ON P.chapter_id = C.id AND P.field = 'coverage' AND P.cleared = 0
+LEFT JOIN manga_release_decision R ON R.chapter_id = C.id AND R.field = 'read' AND R.cleared = 0
+LEFT JOIN manga_chapter_number_override O ON O.manga_id = C.manga_id AND O.url = C.remote_url AND C.unavailable_at IS NULL
+WHERE C.unavailable_at IS NULL AND C.manga_id IN :mangaIds
+ORDER BY C.manga_id, C.remote_url;
+
+-- RK: Sync only needs the occupied addresses while checking another refresh did not insert the same rows.
+listedUrls:
+SELECT manga_id, remote_url
 FROM chapter
-WHERE manga_id IN :mangaIds
-ORDER BY manga_id, remote_url;
+WHERE manga_id IN :owners AND unavailable_at IS NULL;
+
+-- RK: Backups include missing releases and load their facts and decisions in a separate batch.
+getForBackup:
+SELECT
+    C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
+    C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
+    C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators
+FROM chapter C
+WHERE C.manga_id IN :mangaIds
+ORDER BY C.manga_id, C.remote_url;
 
 getChapterSummaryByMangaId:
 SELECT count(*) AS total, max(remote_chapter_number) AS latestChapterNumber
@@ -98,31 +128,46 @@ AND coalesce(name_folded, remote_name) LIKE :pattern ESCAPE '\';
 
 getBookmarkedChaptersByMangaId:
 SELECT
-    id, manga_id, remote_url, remote_name, remote_scanlator, remote_chapter_number,
-    remote_date_upload, remote_order, remote_memo, user_read, user_bookmark,
-    user_last_page_read, state_date_fetch, page_count, remote_scanlators -- RK
-FROM chapter
-WHERE manga_id = :mangaId
-AND unavailable_at IS NULL -- RK
-AND user_bookmark;
+    C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
+    C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
+    C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
+    F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
+FROM chapter C
+LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
+LEFT JOIN manga_release_decision P ON P.chapter_id = C.id AND P.field = 'coverage' AND P.cleared = 0
+LEFT JOIN manga_release_decision R ON R.chapter_id = C.id AND R.field = 'read' AND R.cleared = 0
+LEFT JOIN manga_chapter_number_override O ON O.manga_id = C.manga_id AND O.url = C.remote_url AND C.unavailable_at IS NULL
+WHERE C.manga_id = :mangaId
+AND C.unavailable_at IS NULL -- RK
+AND C.user_bookmark;
 
 getChapterByUrlAndMangaId:
 SELECT
-    id, manga_id, remote_url, remote_name, remote_scanlator, remote_chapter_number,
-    remote_date_upload, remote_order, remote_memo, user_read, user_bookmark,
-    user_last_page_read, state_date_fetch, page_count, remote_scanlators -- RK
-FROM chapter
-WHERE manga_id = :mangaId
-AND remote_url = :remoteUrl AND unavailable_at IS NULL; -- RK
+    C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
+    C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
+    C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
+    F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
+FROM chapter C
+LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
+LEFT JOIN manga_release_decision P ON P.chapter_id = C.id AND P.field = 'coverage' AND P.cleared = 0
+LEFT JOIN manga_release_decision R ON R.chapter_id = C.id AND R.field = 'read' AND R.cleared = 0
+LEFT JOIN manga_chapter_number_override O ON O.manga_id = C.manga_id AND O.url = C.remote_url AND C.unavailable_at IS NULL
+WHERE C.manga_id = :mangaId
+AND C.remote_url = :remoteUrl AND C.unavailable_at IS NULL; -- RK
 
 -- RK: every chapter at a url whatever its entry, backing the adult-gallery version reconciliation
 getChapterByUrl:
 SELECT
-    id, manga_id, remote_url, remote_name, remote_scanlator, remote_chapter_number,
-    remote_date_upload, remote_order, remote_memo, user_read, user_bookmark,
-    user_last_page_read, state_date_fetch, page_count, remote_scanlators -- RK
-FROM chapter
-WHERE remote_url = :remoteUrl AND unavailable_at IS NULL; -- RK
+    C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
+    C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
+    C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
+    F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
+FROM chapter C
+LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
+LEFT JOIN manga_release_decision P ON P.chapter_id = C.id AND P.field = 'coverage' AND P.cleared = 0
+LEFT JOIN manga_release_decision R ON R.chapter_id = C.id AND R.field = 'read' AND R.cleared = 0
+LEFT JOIN manga_chapter_number_override O ON O.manga_id = C.manga_id AND O.url = C.remote_url AND C.unavailable_at IS NULL
+WHERE C.remote_url = :remoteUrl AND C.unavailable_at IS NULL; -- RK
 
 removeChaptersWithIds:
 DELETE FROM chapter

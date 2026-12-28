@@ -5,12 +5,14 @@ import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.ChapterLanguage
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.byChapterId
 import reikai.domain.chapter.loadedMarks
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.library.StoredType
+import reikai.domain.merge.ChapterUnit
 import reikai.domain.merge.MergeGroupRepository
 import reikai.domain.merge.MergedChapterUnitRepository.GroupStitch
 import reikai.domain.merge.MergedGroupStitcher
@@ -18,7 +20,9 @@ import reikai.domain.merge.RankedMember
 import reikai.domain.merge.TrackedNumbers
 import reikai.domain.merge.rankingStamps
 import reikai.domain.merge.storedUnitsOf
+import reikai.domain.merge.trackedEdition
 import reikai.domain.merge.withCopyMarks
+import reikai.domain.merge.withLanguages
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetMangaWithChapters
 import tachiyomi.domain.source.service.SourceManager
@@ -48,8 +52,9 @@ class MangaGroupStitcher(
         // True gallery sources (E-Hentai / ExHentai / nhentai / Pururin / 8Muses / HentaiFox / AsmHentai)
         // treat each chapter as a whole standalone gallery numbered 1, so exempt them from cross-source
         // number dedup: merging two keeps both instead of collapsing on "1".
+        val sources = group.sourceIdByManga.values.distinct().associateWith { sourceManager.get(it) }
         val gallerySourceMangaIds = group.sourceIdByManga
-            .filterValues { sourceId -> GallerySources.isGallerySource(sourceId, sourceManager) }
+            .filterValues { sourceId -> GallerySources.isGallerySource(sourceId) { sources[sourceId] } }
             .keys
         val merged = ChapterAggregation.merge(
             // The stitched order follows each source's own, so that order is stated here rather than
@@ -61,6 +66,7 @@ class MangaGroupStitcher(
             group.memberRanking,
             copyMarks.loadedMarks(StoredType.MANGA, group.chaptersBySource.keys)
                 .byChapterId(group.chaptersBySource.values.flatten(), { it.mangaId }, { it.url }, { it.id }),
+            sourceLanguages = group.sourceIdByManga.mapValues { ChapterLanguage(sources[it.value]?.lang) },
         )
         val units = storedUnitsOf(
             chapters = group.chaptersBySource.values.flatten(),
@@ -77,7 +83,7 @@ class MangaGroupStitcher(
         return GroupStitch(units, counts)
     }
 
-    override suspend fun trackedNumbers(groupId: Long): TrackedNumbers {
+    override suspend fun trackedNumbers(groupId: Long, stitch: List<ChapterUnit>): TrackedNumbers {
         val group = load(groupId) ?: return TrackedNumbers()
         val trunk = ChapterAggregation.ranking.walkOrder(
             group.chaptersBySource,
@@ -85,7 +91,17 @@ class MangaGroupStitcher(
             reikaiLibraryPreferences.preferredMangaSources.get(),
             group.memberRanking,
         ).firstOrNull()?.memberId
-        return TrackedNumbers(group.chaptersBySource[trunk].orEmpty().associate { it.id to it.chapterNumber })
+        val chapters = group.chaptersBySource[trunk].orEmpty()
+        return trackedEdition(
+            chapters,
+            group.chaptersBySource.values,
+            stitch,
+            Chapter::id,
+            Chapter::name,
+            Chapter::chapterNumber,
+            Chapter::match,
+            Chapter::read,
+        )
     }
 
     /** The ranking stamps, each also naming the members on a gallery source: whether a source is one decides
@@ -103,14 +119,15 @@ class MangaGroupStitcher(
         members: List<RankedMember<Long>>,
         marks: Map<Long, Map<String, CopyMark>>,
     ): Map<Long, String> {
-        val isGallery = members.map { it.sourceId }.distinct()
-            .associateWith { GallerySources.isGallerySource(it, sourceManager) }
+        val sources = members.map { it.sourceId }.distinct().associateWith { sourceManager.get(it) }
+        val isGallery = sources.mapValues { (id, source) -> GallerySources.isGallerySource(id) { source } }
         val galleries = members.filter { isGallery.getValue(it.sourceId) }.groupBy({ it.groupId }, { it.memberId })
         return rankingStamps(members, reikaiLibraryPreferences.preferredMangaSources.get())
             .mapValues { (groupId, stamp) ->
                 galleries[groupId]?.let { "$stamp|${it.sorted().joinToString(",")}" }
                     ?: stamp
             }
+            .withLanguages(members, sources.mapValues { ChapterLanguage(it.value?.lang) })
             .withCopyMarks(members, marks)
     }
 

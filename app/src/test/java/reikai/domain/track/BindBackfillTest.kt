@@ -49,7 +49,7 @@ class BindBackfillTest {
     }
 
     @Test
-    fun `the last read pushed is the end of the unbroken read run from the start`() = runTest {
+    fun `a completed chapter advances the tracker even across a deliberate gap`() = runTest {
         val chapters = listOf(
             BindChapter(3.0, read = true),
             BindChapter(1.0, read = true),
@@ -58,7 +58,12 @@ class BindBackfillTest {
             BindChapter(5.0, read = true),
         )
 
-        backfill(chapters).lastChapterRead shouldBe 3.0
+        backfill(chapters).lastChapterRead shouldBe 5.0
+    }
+
+    @Test
+    fun `a whole-number setter cannot round a later fraction down to an unread chapter`() = runTest {
+        backfill(listOf(BindChapter(44.0, true), BindChapter(46.5, true))).lastChapterRead shouldBe 44.0
     }
 
     @Test

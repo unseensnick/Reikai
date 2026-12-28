@@ -12,6 +12,7 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.domain.track.TrackedChapterNumber
 import reikai.domain.track.launchTakeBack
 import reikai.domain.track.lowerTakenBack
+import reikai.domain.track.serverNumbers
 import reikai.domain.track.takeBackUnreadSince
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.model.Chapter
@@ -53,6 +54,18 @@ class DropUnreadProgress(
             takeBack = ::takeBack,
         )
     }
+
+    internal suspend fun sourceNumbers(owner: Long, read: List<Chapter>): List<Double> =
+        chapterRepository.getChapterByMangaId(owner).serverNumbers(read.mapTo(hashSetOf()) { it.id })
+
+    internal suspend fun alternatives(read: List<Chapter>): List<Double> =
+        if (read.size > 1) trackedChapterNumber.ofManga(read) else emptyList()
+
+    internal suspend fun stale(track: Track, queued: Double): Boolean = trackedChapterNumber.staleManga(
+        reachOf(track),
+        queued,
+        trackerManager.get(track.trackerId) is EnhancedTracker,
+    )
 
     private suspend fun takeBack(unread: List<Chapter>) {
         unread.map { it.mangaId }.distinct().flatMap { getTracks.await(it) }.distinctBy { it.id }.forEach { track ->

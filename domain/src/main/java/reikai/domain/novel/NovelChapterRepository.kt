@@ -21,6 +21,9 @@ interface NovelChapterRepository {
     /** [getByNovelId] for each of [novelIds], in its order; a novel with no chapters is absent. */
     suspend fun getByNovelIds(novelIds: List<Long>): Map<Long, List<NovelChapter>>
 
+    /** Also includes unavailable chapters. The backup reads matching evidence separately. */
+    suspend fun getForBackup(novelIds: List<Long>): Map<Long, List<NovelChapter>>
+
     /** Reactive [getByNovelId]: emits again only when this novel's chapters change, not on another's write. */
     fun getByNovelIdAsFlow(novelId: Long, applyScanlatorFilter: Boolean = false): Flow<List<NovelChapter>>
 

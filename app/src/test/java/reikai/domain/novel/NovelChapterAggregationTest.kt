@@ -15,6 +15,19 @@ class NovelChapterAggregationTest {
 
     private var nextId = 1L
 
+    @Test
+    fun `repeating the chapter number cannot choose between two volumes`() {
+        val sources = mapOf(
+            1L to listOf(chapter(1, 5.0, "Vol 2 Chapter 5")),
+            2L to listOf(chapter(2, 5.0, "Vol 5 Chapter 5")),
+            3L to listOf(chapter(3, 5.0, "5 Chapter 5")),
+        )
+        for (priority in sources.keys) {
+            val ranking = listOf(priority) + (sources.keys - priority)
+            NovelChapterAggregation.merge(sources, memberRanking = ranking).chapters.size shouldBe 3
+        }
+    }
+
     private fun chapter(
         novelId: Long,
         number: Double,
@@ -507,7 +520,7 @@ class NovelChapterAggregationTest {
 
     /** The numbers differ, so only the titles around them and their places pair the untitled chapters. */
     @Test
-    fun `a titled chapter kept separate leaves the untitled ones around it paired`() {
+    fun `separating a title cannot justify a shift between different numbers`() {
         val folded = foldedInto(
             listOf("Start", "Chapter 2", "Alpha", "Chapter 4", "End"),
             listOf("Start", "Chapter 12", "Alpha", "Chapter 14", "End"),
@@ -515,7 +528,7 @@ class NovelChapterAggregationTest {
         )
 
         folded shouldBe
-            mapOf("Start" to "Start", "Chapter 12" to "Chapter 2", "Chapter 14" to "Chapter 4", "End" to "End")
+            mapOf("Start" to "Start", "End" to "End")
     }
 
     @Test
@@ -984,11 +997,10 @@ class NovelChapterAggregationTest {
     }
 
     @Test
-    fun `volume 1 of a source that starts over in each volume is counted as one showing no volume`() {
+    fun `a bare chapter number cannot choose between two known volumes`() {
         val perVolume = listOf(1, 3, 4).map { "Vol. 1 Chapter $it" } + (1..4).map { "Vol. 2 Chapter $it" }
 
-        foldedInto(plain(1..9), perVolume).filterKeys { it.startsWith("Vol. 1") } shouldBe
-            listOf(1, 3, 4).associate { "Vol. 1 Chapter $it" to "Chapter $it" }
+        foldedInto(plain(1..9), perVolume).filterKeys { it.startsWith("Vol. 1") } shouldBe emptyMap()
     }
 
     @Test
@@ -1081,7 +1093,12 @@ class NovelChapterAggregationTest {
         )
 
         val unitOf = merged.units.associate { it.chapterId to it.unit }
-        leading.map { unitOf[it.id] } shouldBe other.drop(1).map { unitOf[it.id] }
+        // The three named anchors survive. Neither the corrected 4 nor the unnamed 3
+        // can be attached to another number by position alone.
+        val anchors = listOf(0, 1, 4)
+        anchors.map { unitOf[leading[it].id] } shouldBe anchors.map { unitOf[other[it + 1].id] }
+        val otherUnits = other.map { unitOf.getValue(it.id) }
+        leading.slice(2..3).none { unitOf[it.id] in otherUnits } shouldBe true
     }
 
     /** The third source has one chapter more, which a row the joined chapter took for itself would pair with. */
@@ -1133,7 +1150,7 @@ class NovelChapterAggregationTest {
 
     /** Nothing but their places pairs these chapters, so a joined one must not take up a second place. */
     @Test
-    fun `joining two rows leaves a third source's chapters beside them paired`() {
+    fun `joining rows by hand does not pair unrelated neighbors by position`() {
         val sources = listOf(
             listOf("Chapter 1: Dawn", "Chapter 2", "Chapter 3", "Chapter 4: Dusk", "Chapter 5"),
             listOf("Dawn", "Papa", "Quebec", "Dusk"),
@@ -1152,7 +1169,9 @@ class NovelChapterAggregationTest {
             setOf(
                 setOf("Chapter 1: Dawn", "Dawn"),
                 joined,
-                setOf("Chapter 3", "Quebec", "Sierra"),
+                setOf("Chapter 3"),
+                setOf("Quebec"),
+                setOf("Sierra"),
                 setOf("Chapter 4: Dusk", "Dusk"),
             )
     }
@@ -1163,8 +1182,14 @@ class NovelChapterAggregationTest {
 
         val corrections = mapOf("Chapter 2" to 1.0, "Chapter 4" to 2.5, "Chapter 5" to 3.0)
 
-        // The prologue and the interlude each stand alone between two pairs, so they fold too.
-        foldedInto(trunk, plain(1..7), corrections) shouldBe plain(1..7).zip(trunk).toMap()
+        // Corrected numbers still align the two runs. Their positions cannot identify unnumbered extras.
+        foldedInto(trunk, plain(1..7), corrections) shouldBe mapOf(
+            "Chapter 2" to "Chapter 1",
+            "Chapter 3" to "Chapter 2",
+            "Chapter 5" to "Chapter 3",
+            "Chapter 6" to "Chapter 4",
+            "Chapter 7" to "Chapter 5",
+        )
     }
 
     @Test

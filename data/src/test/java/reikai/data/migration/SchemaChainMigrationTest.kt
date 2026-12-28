@@ -212,9 +212,13 @@ class SchemaChainMigrationTest {
     fun `a novel merge group the dedupe did not touch keeps its stitch`() = runTest {
         stitchedGroup(Type.NOVEL)
 
-        migrate()
-
+        migrate(to = 118)
         longs("SELECT chapter_id FROM ${Type.NOVEL.unitTable}") shouldBe listOf(10L)
+
+        // The identity rule invalidates every cached mapping, including this unaffected group.
+        migrate(from = 118)
+        longs("SELECT chapter_id FROM ${Type.NOVEL.unitTable}").shouldBeEmpty()
+        longs("SELECT group_id FROM merged_group_pending WHERE claimed = 0") shouldBe listOf(1L)
     }
 
     @Test

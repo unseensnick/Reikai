@@ -1,5 +1,6 @@
 package reikai.domain.novel
 
+import reikai.domain.chapter.ChapterIdentity
 import reikai.domain.chapter.CopyMark
 import reikai.domain.merge.ChapterGap
 import reikai.domain.merge.ChapterUnit
@@ -40,6 +41,7 @@ class NovelOrderInputs(
     val downloadedOnly: Boolean,
     val filters: ChapterListFilters?,
     val excludedNumbers: List<Double> = emptyList(),
+    val evidence: List<NovelChapter> = reading.pooled.ifEmpty { reading.rows },
 )
 
 /**
@@ -77,7 +79,14 @@ fun novelReadingOrder(inputs: NovelOrderInputs): NovelReadingOrder = with(inputs
     val current = copies?.idOf(currentId) ?: currentId
     // History can open an excluded chapter in either scope. Keep that chapter in place for both directions.
     val chapters = withOpenedChapter(
-        unified = reading.rows,
+        unified = copies?.continuingParts(
+            reading.rows,
+            current,
+            coverage = { it.match.coverage },
+            identity = { ChapterIdentity(it.name, it.chapterNumber, it.match) },
+            edition = { it.novelId to it.scanlators },
+            started = { it.read || it.lastTextProgress > 0 },
+        ) { copy, row -> copy.copy(sourceOrder = row.sourceOrder) } ?: reading.rows,
         opened = opened,
         stitch = scope.copiesIn(stitch),
         id = { it.id },
@@ -114,6 +123,8 @@ fun novelReadingOrder(inputs: NovelOrderInputs): NovelReadingOrder = with(inputs
             originOf = { it.scanlator },
             ownerOf = { it.novelId },
             markOf = markOf,
+            matchOf = { it.match },
+            evidence = evidence,
         )
     }
     val shownCurrent = inOrder.find { it.id == current }

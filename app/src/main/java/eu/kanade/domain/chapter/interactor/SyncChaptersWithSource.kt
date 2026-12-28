@@ -215,6 +215,7 @@ class SyncChaptersWithSource(
                     it.scanlator,
                     marks[it.url],
                     allowDuplicate = remote?.keepUnread(it.url) != true,
+                    match = it.match,
                 )
             },
             stored = sourceChapters.mapNotNull {
@@ -226,6 +227,7 @@ class SyncChaptersWithSource(
                     name = it.name,
                     scanlator = it.scanlator ?: existing.scanlator,
                     mark = marks[it.url],
+                    match = existing.match,
                 )
             },
             markDuplicateAsRead = markDuplicateAsRead,

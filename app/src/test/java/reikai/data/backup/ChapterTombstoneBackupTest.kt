@@ -30,6 +30,7 @@ import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelHistoryRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.rows
+import reikai.domain.backup.ReleaseDecision
 import reikai.domain.chapter.ChapterTombstoneRepository
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
@@ -81,6 +82,32 @@ class ChapterTombstoneBackupTest {
 
         ProtoBuf.decodeFromByteArray(BackupChapterTombstone.serializer(), older).let { it.url to it.read } shouldBe
             ("/c5" to true)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a kept range survives a backup round trip without history`(type: Type) = runTest {
+        type.seed(driver)
+        val edit = ReleaseDecision("coverage", false, "5:6:1:1", "device", 2)
+        val gone = BackupChapterTombstone(url = "/c5", coverage = edit)
+        type.restore(database, tombstones = listOf(gone), chapters = emptyList())
+
+        val backup = type.backedUp(database, ChapterTombstoneRepositoryImpl(database), history = false)
+        val encoded = ProtoBuf.encodeToByteArray(BackupChapterTombstone.serializer(), backup.tombstones.single())
+        ProtoBuf.decodeFromByteArray(BackupChapterTombstone.serializer(), encoded).coverage shouldBe edit
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a malformed range cannot attach to a kept file but its progress survives`(type: Type) = runTest {
+        type.seed(driver)
+        val edit = ReleaseDecision("coverage", false, "45:46:2:3", "device", 2)
+        val gone = BackupChapterTombstone(url = "/c5", read = true, coverage = edit)
+        type.restore(database, tombstones = listOf(gone), chapters = emptyList())
+
+        val backup = type.backedUp(database, ChapterTombstoneRepositoryImpl(database))
+        val held = backup.tombstones.single()
+        (held.coverage to held.read) shouldBe (null to true)
     }
 
     @ParameterizedTest

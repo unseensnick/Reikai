@@ -282,6 +282,12 @@ class LocalChapterMoveRepositoryImpl(
         if (arriving != null && database.localChapterId(type, toOwner, toUrl) != null) {
             // Both series hold a row here, so the arriving one becomes a kept state that the settle folds on.
             tombstones.capturing(type, fromOwner, listOf(arriving), emptyList()) { deleteChapter(type, arriving) }
+        } else if (arriving != null) {
+            // A missing destination's own decision must settle onto this row even at a lower revision.
+            when (type) {
+                StoredType.NOVELS -> queries.yieldNovelCoverage(arriving, toOwner, toUrl)
+                StoredType.MANGA -> queries.yieldMangaCoverage(arriving, toOwner, toUrl)
+            }
         }
         when (type) {
             StoredType.NOVELS -> {

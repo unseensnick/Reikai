@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.source.online.NamespaceSource
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
@@ -22,7 +23,9 @@ import tachiyomi.domain.source.service.SourceManager
 /** A gallery member's chapters never pair, so the reconcile must see that answer change as it sees a reorder. */
 class MangaGroupStitcherTest {
 
-    private val loaded = mutableMapOf<Long, Source>(200L to mockk<NamespaceSource>())
+    private fun gallerySource() = mockk<NamespaceSource> { every { lang } returns "all" }
+
+    private val loaded = mutableMapOf<Long, Source>(200L to gallerySource())
     private val looked = mutableListOf<Long>()
     private val sourceManager = mockk<SourceManager> {
         coEvery { get(any<Long>()) } answers { firstArg<Long>().also { looked += it }.let { loaded[it] } }
@@ -52,7 +55,7 @@ class MangaGroupStitcherTest {
         loaded.remove(200L)
         val absent = stitcher.rankings()[GROUP]
 
-        loaded[200L] = mockk<NamespaceSource>()
+        loaded[200L] = gallerySource()
 
         stitcher.rankings()[GROUP] shouldNotBe absent
     }
@@ -72,7 +75,7 @@ class MangaGroupStitcherTest {
     /** The kernel's own cases hand it gallery ids; this is the stitch finding them from the members' sources. */
     @Test
     fun `two gallery members' works numbered 1 stay apart in the stitch`() = runTest {
-        val sourceManager = mockk<SourceManager> { coEvery { get(any<Long>()) } returns mockk<NamespaceSource>() }
+        val sourceManager = mockk<SourceManager> { coEvery { get(any<Long>()) } returns gallerySource() }
         val repository = mockk<MergeGroupRepository> {
             coEvery { getFavoriteMembers(ContentType.MANGA, GROUP) } returns listOf(1L, 2L)
         }

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.chapter.ChapterCopyMark
+import reikai.domain.chapter.ChapterCoverage
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.CopyMarkReport
 import reikai.domain.library.StoredType
@@ -80,6 +81,44 @@ class ChapterCopyMarkRepositoryTest {
 
         repository.report(type) shouldBe
             listOf(CopyMarkReport("Title", source, "/one", "Chapter 1", 1.0, null, CopyMark.Group(5L)))
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `undo checks the revision even after the same part is set again`(type: StoredType) = runTest {
+        Database.Schema.create(driver).await()
+        val repository = ChapterCopyMarkRepositoryImpl(DatabaseBindings.providesDatabase(driver), backgroundScope)
+        val _ = seedSeriesWithChapter(type, "/one")
+        val before = checkNotNull(repository.coverage(type, 1, 10, "/one"))
+        val part = ChapterCoverage(5, 5, 2, 3)
+        val first = checkNotNull(repository.setCoverage(before, part))
+        val reset = checkNotNull(repository.setCoverage(first, null))
+        val last = checkNotNull(repository.setCoverage(reset, part))
+
+        repository.setCoverage(first, null) shouldBe null
+        repository.coverage(type, 1, 10, "/one") shouldBe last
+        last.coverage shouldBe part
+        last.revision shouldBe 3L
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `an editor left open cannot attach a range to a reused chapter id and link`(type: StoredType) = runTest {
+        driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
+        Database.Schema.create(driver).await()
+        val repository = ChapterCopyMarkRepositoryImpl(DatabaseBindings.providesDatabase(driver), backgroundScope)
+        val _ = seedSeriesWithChapter(type, "/one")
+        val before = checkNotNull(repository.coverage(type, 1, 10, "/one"))
+        when (type) {
+            StoredType.MANGA -> driver.execute(null, "DELETE FROM manga WHERE id = 1", 0).await()
+            StoredType.NOVELS -> driver.execute(null, "DELETE FROM novels WHERE _id = 1", 0).await()
+        }
+        val _ = seedSeriesWithChapter(type, "/one")
+        val fresh = checkNotNull(repository.coverage(type, 1, 10, "/one"))
+
+        repository.setCoverage(before, ChapterCoverage(5, 6, 1, 1)) shouldBe null
+        (fresh.key != before.key) shouldBe true
+        repository.coverage(type, 1, 10, "/one")?.coverage shouldBe null
     }
 
     /** Series 1, titled "Title", with one chapter "Chapter 1" at [url]; returns its source as a report names it. */

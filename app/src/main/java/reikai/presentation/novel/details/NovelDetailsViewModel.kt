@@ -705,7 +705,10 @@ class NovelDetailsViewModel(
         return combine(rows, scanlators(group), ::Pair).mapLatest { (stored, filter) ->
             val stitch = mergedChapterProvider.stitchOf(anchor.id)
             val pooled = stored.visibleTo(filter)
-            suspend { unifiedLoaded(anchor, group, pooled, stitch, stored.gapPresent()).copy(scanlators = filter.view) }
+            suspend {
+                unifiedLoaded(anchor, group, pooled, stitch, stored.gapPresent())
+                    .copy(scanlators = filter.view, duplicateEvidence = stored)
+            }
         }
     }
 
@@ -832,7 +835,11 @@ class NovelDetailsViewModel(
                         chapters.numberHints(isHidden),
                         gapRows.gapPresent(),
                         isHidden,
-                    ).copy(copiesElsewhere = flags.copiesElsewhere(), scanlators = filter.view).also { loaded ->
+                    ).copy(
+                        copiesElsewhere = flags.copiesElsewhere(),
+                        scanlators = filter.view,
+                        duplicateEvidence = gapRows,
+                    ).also { loaded ->
                         // Part of the shown list, so a page is fetched only while the page is on screen.
                         if (pageKey != null && isAnchorView && stored.isEmpty()) {
                             maybeFetchPage(viewNovel, pageKey, loaded.chapterFilters)
@@ -1662,10 +1669,9 @@ class NovelDetailsViewModel(
         },
         trackedNumbers = { trackedChapterNumber.ofNovels(it) },
         refresh = { refreshNovelTracks.await(it) },
-        lastReadPerTracker = { id ->
-            getNovelTracks.awaitGroup(id).map { track -> track.trackerId to track.lastChapterRead }
+        pushProgress = { id, chapterNumber, read, confirm ->
+            trackNovelChapter.await(context, id, chapterNumber, read, confirm = confirm)
         },
-        pushProgress = { id, chapterNumber, read -> trackNovelChapter.await(context, id, chapterNumber, read) },
     )
 
     /** Row swipe, dispatched by the configured [LibraryPreferences.ChapterSwipeAction]. Twin of the manga
@@ -2173,6 +2179,8 @@ sealed interface NovelDetailsState {
         val storedRows: List<NovelChapter> = emptyList(),
         /** [storedRows] with hidden ones dropped unless they are shown, before the filters and sort. */
         val unfilteredRows: List<NovelChapter> = emptyList(),
+        /** All stored chapters of the selected sources, including excluded groups and other pages. */
+        val duplicateEvidence: List<NovelChapter> = storedRows,
     ) : NovelDetailsState {
         /** Whose update interval the page shows and sets: the All view's served member, else the anchor. */
         val intervalNovel: Novel get() = servedNovel ?: novel

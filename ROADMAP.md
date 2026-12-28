@@ -27,7 +27,7 @@ Backlog, grouped by area. Unordered within an area.
 
 ### Sources
 
-- **Chapter matching** `[L]` - unify copy matching, merged order and reader switching for manga and novels. [Plan](docs/dev/plans/chapter-matching.md).
+- **Chapter matching** `[L]` - validate upgrades, reading and large libraries in minified builds on the emulator and both phones. [Plan](docs/dev/plans/chapter-matching.md).
 - **Revive the LN plugin fork, starting with a volume-paged chapter list** `[M]` - one English translation site now puts only the first volume's chapters on a novel's page and loads the rest per volume (`?tab=table_contents&lnt_volume=<id>&lnt_page=<n>`, 50 a page), so the plugin lists 32 of 610 chapters on a long series; make each volume a `parsePage` page labelled with its name, which the host already supports, after bringing `reikai-lnreader-plugins` back in step with upstream.
 
 ### Translation

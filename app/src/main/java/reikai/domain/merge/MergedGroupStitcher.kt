@@ -1,5 +1,9 @@
 package reikai.domain.merge
 
+import reikai.domain.chapter.ChapterIdentity
+import reikai.domain.chapter.ChapterMatch
+import reikai.domain.chapter.contributingParts
+import reikai.domain.chapter.trackingNumbers
 import reikai.domain.library.ContentType
 
 /**
@@ -15,7 +19,7 @@ interface MergedGroupStitcher {
     suspend fun stitch(groupId: Long): MergedChapterUnitRepository.GroupStitch
 
     /** The numbers [groupId]'s chapters are tracked by; empty for no group. */
-    suspend fun trackedNumbers(groupId: Long): TrackedNumbers
+    suspend fun trackedNumbers(groupId: Long, stitch: List<ChapterUnit>): TrackedNumbers
 
     /** The ranking stamp every group of [contentType] would be stitched under now, keyed by group; a
      *  group with no library member is absent. See [rankingStamps]. */
@@ -26,11 +30,44 @@ interface MergedGroupStitcher {
     suspend fun ranking(groupId: Long): String? = rankings()[groupId]
 }
 
-/**
- * What a group's chapters are tracked by: the [trunk]'s chapters, id to number, under the ranking a stitch walks, and
- * the numbers of any member's that the user's corrections change without being on the chapter's own row.
- */
-class TrackedNumbers(val trunk: Map<Long, Double> = emptyMap(), val corrected: Map<Long, Double> = emptyMap())
+/** The tracked edition's chapter ids and the numbers it can report, under the ranking a stitch walks. */
+class TrackedNumbers(
+    val trunk: Map<Long, Double> = emptyMap(),
+    val completed: Set<Long> = emptySet(),
+)
+
+/** Read flags stay on their releases. Only the same confirmed part on the same mapped unit
+ * can supply completion to the tracked edition. A manual join alone does not establish coverage. */
+internal fun <T> trackedEdition(
+    chapters: List<T>,
+    members: Collection<List<T>>,
+    stitch: List<ChapterUnit>,
+    id: (T) -> Long,
+    name: (T) -> String,
+    number: (T) -> Double,
+    match: (T) -> ChapterMatch,
+    read: (T) -> Boolean,
+): TrackedNumbers {
+    val complete = mutableSetOf<Long>()
+    if (chapters.any { match(it).coverage != null }) {
+        val units = stitch.associate { it.chapterId to it.unit }
+        val targets = chapters.filter { match(it).coverage != null }.groupBy { units[id(it)] }
+        members.forEach { source ->
+            for (chapter in source.contributingParts(name, number, match, read)) {
+                val unit = units[id(chapter)] ?: continue
+                val target = targets[unit]?.singleOrNull() ?: continue
+                if (match(target).coverage != match(chapter).coverage) continue
+                val from = ChapterIdentity(name(chapter), number(chapter), match(chapter))
+                val to = ChapterIdentity(name(target), number(target), match(target))
+                if (from.language != to.language || from.volume != to.volume) continue
+                complete.add(id(target))
+                complete.add(id(chapter))
+            }
+        }
+    }
+    val numbers = chapters.trackingNumbers(name, number, match) { read(it) || id(it) in complete }
+    return TrackedNumbers(chapters.indices.associate { id(chapters[it]) to numbers[it] }, complete)
+}
 
 /**
  * Every chapter that went into a stitch, as a row to store. A chapter the stitch dropped is stored

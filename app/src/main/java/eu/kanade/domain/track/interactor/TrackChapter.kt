@@ -15,6 +15,7 @@ import kotlinx.coroutines.coroutineScope
 import reikai.domain.manga.DropUnreadProgress
 import reikai.domain.manga.GetTracksInGroup
 import reikai.domain.track.ChapterPushOutcome
+import reikai.domain.track.ConfirmChapterUpdate
 import reikai.domain.track.pushToStoredRow
 import reikai.domain.track.queueThenPush
 import reikai.domain.track.signedIn
@@ -43,6 +44,7 @@ class TrackChapter(
         chapterNumber: Double,
         read: List<Chapter>,
         setupJobOnFailure: Boolean = true,
+        confirm: ConfirmChapterUpdate? = null,
     ): ChapterPushOutcome = queueThenPush(
         {
             // A server's chapter numbers belong to the source it serves, so a group row a server tracker holds on
@@ -53,8 +55,16 @@ class TrackChapter(
         { it.toDbTrack() },
         chapterNumber,
         delayedTrackingStore,
+        alternatives = { dropUnreadProgress.alternatives(read) },
+        stale = dropUnreadProgress::stale,
+        serverNumbers = if (read.isEmpty()) {
+            null
+        } else {
+            { dropUnreadProgress.sourceNumbers(mangaId, read) }
+        },
         recheck = { dropUnreadProgress.recheck(read) },
         setupJob = { if (setupJobOnFailure) DelayedTrackingUpdateWorker.setupTask(context) },
+        confirm = confirm,
         push = ::push,
     )
 
@@ -82,6 +92,7 @@ class TrackChapter(
                             service.pushToStoredRow(
                                 track = track.toDbTrack(),
                                 queue = delayedTrackingStore,
+                                stale = { dropUnreadProgress.stale(track, it) },
                                 reread = { id -> getTracks.awaitOne(id)?.toDbTrack() },
                                 save = { upsertTrack.await(it.toDomainTrack(idRequired = true)!!) },
                             )

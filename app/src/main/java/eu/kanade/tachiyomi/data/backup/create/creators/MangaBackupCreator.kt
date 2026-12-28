@@ -139,7 +139,7 @@ class MangaBackupCreator(
 
     override suspend fun chapters(batch: List<Pair<Manga, BackupManga>>, withHistory: Boolean) {
         chapterParts.chapters(batch, withHistory) { mangaIds, byOwner, placeholders ->
-            batch.writeRows(chapterRepository.getChaptersByMangaIds(mangaIds), Manga::id) { entry, backup, chapters ->
+            batch.writeRows(chapterRepository.getForBackup(mangaIds), Manga::id) { entry, backup, chapters ->
                 backup.writeReleases(chapters, byOwner.getValue(entry.id), Chapter::id, placeholders) {
                     it.toBackupChapter()
                 }

@@ -1,5 +1,6 @@
 package reikai.domain.merge
 
+import reikai.domain.chapter.ChapterCandidates
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.isApart
 import reikai.util.DisjointSet
@@ -52,6 +53,7 @@ class MergedChapterOrder<T>(
     private val isSameTitle: (T, T) -> Boolean = { _, _ -> false },
     private val areTwoTitles: (T, T) -> Boolean = { _, _ -> false },
     private val markOf: (T) -> CopyMark? = { null },
+    private val candidates: ChapterCandidates<T>? = null,
     private val keyOf: (T) -> Any?,
 ) {
 
@@ -71,6 +73,7 @@ class MergedChapterOrder<T>(
         /** The titled chapters folded into this one by their number, untitled or spelled differently, by title: a
          *  later source's copy finds it by any of them rather than by a number that source may count differently. */
         val folded = HashMap<Any, T>(0)
+        val members = mutableListOf<T>()
 
         fun isNamed(other: Any): Boolean = key == other || other in folded
     }
@@ -196,7 +199,7 @@ class MergedChapterOrder<T>(
      * filed a later volume's copy under the earliest and dragged the cursor back to it.
      */
     fun positionOf(item: T): Int {
-        if (markOf(item).isApart) return -1
+        if (markOf(item).isApart || candidates?.eligible(item) == false) return -1
         val key = identityOf(item) ?: return -1
         if (key !in placedKeys) return -1
         val ahead = (cursor + 1 until order.size).firstOrNull {
@@ -222,6 +225,7 @@ class MergedChapterOrder<T>(
     }
 
     private fun addCopy(item: T, row: Placed<T>) {
+        row.members += item
         copies += item to row.item
         settle(item, row)
     }
@@ -235,7 +239,12 @@ class MergedChapterOrder<T>(
     private fun marksAllow(item: T, row: Placed<T>): Boolean {
         val mark = markOf(item)
         if (mark.isApart || markOf(row.item).isApart) return false
-        return row !in closedToSource && !(mark == CopyMark.NeverSkip && row in supplied)
+        if (row in closedToSource || (mark == CopyMark.NeverSkip && row in supplied)) return false
+        // An accepted copy must not turn an ambiguous representative into a bridge to a conflicting third one.
+        val anchoredTitle = keyOf(item)?.let { titled(it) && row.isNamed(it) } == true
+        val index = candidates ?: return true
+        return index.compatible(item, row.item, anchoredTitle) &&
+            row.members.all { index.compatible(item, it, anchoredTitle) }
     }
 
     /** Folds the deferred run into [rows], pair by pair, placing after its row a chapter the user keeps from it.
@@ -340,7 +349,9 @@ class MergedChapterOrder<T>(
      * one of those matches to agree, since a source may skip a number at the other.
      */
     private fun runMatchesByPosition(rows: List<Placed<T>>, closingOffset: Double?): Boolean {
-        if (deferred.size != rows.size) return false
+        if (deferred.size != rows.size || rows.isEmpty()) return false
+        // Two gaps of equal length can conceal different chapters. Require affirmative evidence for each pair.
+        if (rows.indices.any { numberOf(deferred[it]) == null || rows[it].number == null }) return false
         val around = listOf(anchorOffset, closingOffset)
         val offsets = rows.indices.map { offsetOf(numberOf(deferred[it]), rows[it].number) }
         val inStep = (offsets.all { it == 0.0 } && 0.0 in around) ||

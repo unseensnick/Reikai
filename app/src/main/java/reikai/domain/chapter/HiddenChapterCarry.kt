@@ -32,26 +32,19 @@ class HiddenChapterCarry(
         }
     }
 
-    /**
-     * Hides each chapter of [to] whose number in [from] the user had hidden, every chapter of that number, since one
-     * left in view says they still wanted it. The numbers are by url, matched as the fetch dates are.
-     */
-    suspend fun await(
+    /** Only the source migration's matched releases can donate a hidden mark. */
+    internal suspend fun await(
         type: StoredType,
         fromSource: String,
-        from: Map<String, Double>,
         toSource: String,
-        to: Map<String, Double>,
+        replacements: Map<String, String>,
     ) {
         val hidden = hidden(type)
-        val fromByNumber = from.recognised().groupBy({ chapterNumberKey(it.value) }) {
-            hiddenChapterKey(fromSource, it.key)
+        if (hidden.get().isEmpty()) return
+        val keys = replacements.entries.associate { (old, url) ->
+            hiddenChapterKey(fromSource, old) to hiddenChapterKey(toSource, url)
         }
-        val replaced = to.recognised().mapNotNull { (url, number) ->
-            fromByNumber[chapterNumberKey(number)]?.let { hiddenChapterKey(toSource, url) to it }
-        }
-        if (replaced.isEmpty() || hidden.get().isEmpty()) return
-        hidden.changeHidden { set -> replaced.fold(set) { carried, (key, from) -> carried.hidingAs(key, from) } }
+        hidden.changeHidden { it.hidingAs(keys) }
     }
 
     /** Recovery protects the individual source mark even when its merged row is visible. */
@@ -64,6 +57,4 @@ class HiddenChapterCarry(
         StoredType.MANGA -> mangaPreferences.hiddenChapters()
         StoredType.NOVELS -> novelPreferences.hiddenChapters()
     }
-
-    private fun Map<String, Double>.recognised() = entries.filter { isRecognizedChapterNumber(it.value) }
 }

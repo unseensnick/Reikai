@@ -1,5 +1,8 @@
 package reikai.domain.merge
 
+import reikai.domain.chapter.ChapterIdentity
+import reikai.domain.chapter.chapterCoverage
+
 /**
  * Renders a merge group's stored stitch: one chapter per merged chapter, in the stitch's order, taking
  * the highest-ranked copy that survived the caller's own filters. Every surface showing a grouped
@@ -102,7 +105,7 @@ enum class MergeScope {
  * so a chapter shown from a source that is gone reads an installed source's copy. A row is downloaded
  * ([isOnDisk]) exactly when the copy it opens is. [chapters] is every member's chapters the caller may
  * show; a copy outside it is never picked. [fetched] defaults to each row's own, for a caller asking
- * only about disk.
+ * only about disk. A [pinnedId] has a page, text position or speech session belonging to that exact release.
  */
 class CopyToOpen<T>(
     scope: MergeScope,
@@ -111,6 +114,7 @@ class CopyToOpen<T>(
     private val id: (T) -> Long,
     private val onDisk: Set<Long>,
     private val fetched: DownloadTargets = DownloadTargets.OWN,
+    private val pinnedId: Long? = null,
 ) {
     private val byId = chapters.associateBy(id)
     private val unitOf = scope.copiesIn(stitch).associate { it.chapterId to it.unit }
@@ -118,7 +122,7 @@ class CopyToOpen<T>(
         .filter { it.chapterId in onDisk && it.chapterId in byId }
         .bestCopyByUnit()
 
-    fun idOf(chapterId: Long): Long = if (chapterId in onDisk) {
+    fun idOf(chapterId: Long): Long = if (chapterId == pinnedId || chapterId in onDisk) {
         chapterId
     } else {
         unitOf[chapterId]?.let(bestOnDisk::get)
@@ -127,6 +131,44 @@ class CopyToOpen<T>(
     }
 
     fun isOnDisk(chapterId: Long): Boolean = idOf(chapterId) in onDisk
+
+    /**
+     * Keep paging through the edition the reader opened, only where a later part has a single
+     * visible, installed copy in the same unit. A manual open, a download and a saved place win.
+     */
+    fun continuingParts(
+        rows: List<T>,
+        currentId: Long,
+        coverage: (T) -> String?,
+        identity: (T) -> ChapterIdentity,
+        edition: (T) -> Pair<Long, List<String>>,
+        started: (T) -> Boolean,
+        keepPlace: (copy: T, row: T) -> T,
+    ): List<T> {
+        val current = byId[currentId] ?: return rows
+        val first = chapterCoverage(coverage(current)) ?: return rows
+        if (first.part == first.total || currentId !in unitOf) return rows
+        val source = edition(current)
+        val label = identity(current)
+        val parts = byId.values.filter { copy ->
+            val next = chapterCoverage(coverage(copy)) ?: return@filter false
+            if (next.first != first.first || next.total != first.total || next.part <= first.part) return@filter false
+            if (edition(copy) != source || fetched.idOf(id(copy)) != id(copy)) return@filter false
+            val other = identity(copy)
+            other.volume == label.volume && other.language == label.language
+        }.groupBy(coverage)
+        if (parts.isEmpty()) return rows
+        return rows.map { row ->
+            val copy = parts[coverage(row)]?.singleOrNull() ?: return@map row
+            val unit = unitOf[id(row)] ?: return@map row
+            if (id(copy) == id(row) || unit != unitOf[id(copy)] || unit in bestOnDisk ||
+                id(row) == pinnedId || started(row)
+            ) {
+                return@map row
+            }
+            keepPlace(copy, row)
+        }
+    }
 
     /** [shown] with each row swapped for the copy it opens, put in the row's place by [keepPlace]. */
     fun inPlaceOf(shown: List<T>, keepPlace: (copy: T, row: T) -> T): List<T> = shown.map { row ->

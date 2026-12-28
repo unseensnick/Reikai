@@ -22,6 +22,9 @@ interface ChapterRepository {
 
     suspend fun getChaptersByMangaIds(mangaIds: List<Long>): Map<Long, List<Chapter>>
 
+    /** RK: Also includes unavailable chapters. The backup reads matching evidence separately. */
+    suspend fun getForBackup(mangaIds: List<Long>): Map<Long, List<Chapter>>
+
     suspend fun getChapterSummaryByMangaId(mangaId: Long): ChapterSummary
 
     suspend fun getScanlatorsByMangaId(mangaId: Long): List<String>

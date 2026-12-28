@@ -104,6 +104,9 @@ open class DelayedTrackingStore(context: Context, name: String) {
         put(trackId, minOf(waiting.chapter, to), waiting.title)
     }
 
+    /** A newer, lower read may still be valid if the edition changed during a push of a higher one. */
+    internal fun latestRead(trackId: Long): Double? = reads[trackId]?.lastOrNull()?.chapter
+
     /** Leaves for [trackId] only what was read after [mark], which can be lower than what waits. */
     fun keepSince(trackId: Long, mark: Int) {
         val newer = reads[trackId].orEmpty().filter { it.order > mark }

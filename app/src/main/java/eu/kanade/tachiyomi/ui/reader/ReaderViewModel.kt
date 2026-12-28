@@ -90,6 +90,7 @@ import mihon.core.metro.AppCoroutineScope
 import mihon.data.cache.ChapterCache
 import reikai.data.coil.keptSeedColor
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.ChapterIdentity
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.download.MangaChapterDownloadActions
@@ -491,6 +492,9 @@ class ReaderViewModel(
      * current, so each one briefly opened at the previous chapter's page.
      */
     private var restorePending = chapterPageIndex >= 0
+
+    // A different release can have more pages or a different cut. Never land midway through it.
+    private var redirectedChapterId: Long? = null
     // RK <--
 
     /** The chapter of the page last selected, the only one that loads ahead. */
@@ -568,6 +572,8 @@ class ReaderViewModel(
             originOf = { it.scanlator },
             ownerOf = { it.mangaId },
             markOf = markOf(),
+            matchOf = { it.match },
+            evidence = unfilteredChapterList ?: chapters,
         )
     }
 
@@ -699,9 +705,19 @@ class ReaderViewModel(
     suspend fun awaitChapterLists() = chapterListsLoaded.await()
 
     // RK: the group's merged list with each chapter as the copy an open reads, the list paging walks.
-    private fun groupAsOpened(group: MergedChapterProvider.Group): List<Chapter> =
-        copiesToOpen?.inPlaceOf(group.chapters) { copy, row -> copy.copy(sourceOrder = row.sourceOrder) }
-            ?: group.chapters
+    private fun groupAsOpened(group: MergedChapterProvider.Group): List<Chapter> {
+        val copies = copiesToOpen ?: return group.chapters
+        val keepPlace = { copy: Chapter, row: Chapter -> copy.copy(sourceOrder = row.sourceOrder) }
+        return copies.continuingParts(
+            copies.inPlaceOf(group.chapters, keepPlace),
+            chapterId,
+            coverage = { it.match.coverage },
+            identity = { ChapterIdentity(it.name, it.chapterNumber, it.match) },
+            edition = { it.mangaId to it.scanlators },
+            started = { it.read || it.lastPageRead > 0 },
+            keepPlace = keepPlace,
+        )
+    }
 
     private suspend fun buildChapterList(applyReadFilter: Boolean): List<ReaderChapter> {
         val manga = manga!!
@@ -810,6 +826,7 @@ class ReaderViewModel(
                         currentChapter.requestedPage = chapterPageIndex
                         restorePending = false
                     }
+                    redirectedChapterId == currentChapter.chapter.id -> currentChapter.requestedPage = 0
                     ReaderResume.keepsPosition(
                         currentChapter.chapter.read,
                         readerPreferences.preserveReadingPosition.get(),
@@ -871,11 +888,19 @@ class ReaderViewModel(
                 downloadTargets = group.downloadTargets(mergeScope, pooled) { sourceManager.isInstalled(it.source) }
                 if (mergeScope.copiesIn(group.stitch).isNotEmpty()) {
                     val onDisk = downloadManager.downloadedChapterIds(pooled) { group.mangaById.getValue(it.mangaId) }
-                    val copies = CopyToOpen(mergeScope, pooled, group.stitch, { it.id }, onDisk, downloadTargets)
+                    val copies = CopyToOpen(
+                        mergeScope,
+                        pooled,
+                        group.stitch,
+                        { it.id },
+                        onDisk,
+                        downloadTargets,
+                        pinnedId = chapterId.takeIf { launchPageIndex != null || restorePending },
+                    )
                     copiesToOpen = copies
-                    // A launch page or a restored one indexes the chapter it names, which another source
-                    // pages differently
-                    if (launchPageIndex == null && !restorePending) chapterId = copies.idOf(chapterId)
+                    val target = copies.idOf(chapterId)
+                    if (target != chapterId) redirectedChapterId = target
+                    chapterId = target
                 }
                 loader = MergedChapterLoader(
                     context,
@@ -1292,7 +1317,10 @@ class ReaderViewModel(
         // RK: finishing the chapter is saved at once, any other page once the reader settles on it. A
         // page that failed is never saved, so it must not displace the good page held before it, as
         // upstream returns before it cancels the pending save.
-        if (page.status !is Page.State.Error) {
+        // The initial page of an alternative copy cannot erase a position saved on that release.
+        if (page.index != 0 || selectedChapter.chapter.id != redirectedChapterId) redirectedChapterId = null
+        val landing = redirectedChapterId != null && selectedChapter.chapter.lastPageRead > 0 && pages.size > 1
+        if (!landing && page.status !is Page.State.Error) {
             progressSave.report(
                 selectedChapter.chapter.id,
                 HeldPage.turnedTo(page, progressSave.heldFor(selectedChapter.chapter.id)),
@@ -2166,6 +2194,7 @@ class ReaderViewModel(
             originOf = { it.scanlator },
             ownerOf = { it.mangaId },
             markOf = markOf(),
+            matchOf = { it.match },
         )
     // RK <--
 

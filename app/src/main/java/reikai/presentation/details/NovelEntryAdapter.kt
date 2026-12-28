@@ -180,15 +180,17 @@ class NovelEntryAdapter(
                 // The arguments the reader's skip-duplicate rule takes (NovelReaderViewModel), over the rows
                 // before the filters, as manga's, so a filtered-out copy still marks the one shown.
                 duplicates = marks?.let {
-                    duplicatesMemo.get(unfilteredRows, it) {
+                    duplicatesMemo.get(unfilteredRows to duplicateEvidence, it) {
                         unfilteredRows.duplicateMarks(
                             it,
+                            evidence = duplicateEvidence,
                             numberOf = { it.chapterNumber },
                             nameOf = { it.name },
                             originOf = { it.scanlator },
                             ownerOf = { it.novelId },
                             urlOf = { it.url },
                             idOf = { it.id },
+                            matchOf = { it.match },
                         )
                     }
                 },

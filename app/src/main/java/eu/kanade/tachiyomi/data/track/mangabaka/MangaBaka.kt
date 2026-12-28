@@ -17,6 +17,8 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.serialization.json.Json
 import reikai.data.track.exchangeLoginCode
 import reikai.data.track.isLoginState
+import reikai.domain.track.ChapterFormat
+import reikai.domain.track.ChapterReporting
 import tachiyomi.i18n.MR
 import tachiyomi.domain.track.model.Track as DomainTrack
 
@@ -26,7 +28,10 @@ class MangaBaka(
     dependencies: TrackerDependencies,
     private val json: Json,
 ) : BaseTracker(11L, "MangaBaka", dependencies),
-    DeletableTracker {
+    DeletableTracker,
+    ChapterReporting { // RK
+
+    override val chapterFormat = ChapterFormat.DECIMAL // RK
 
     private val interceptor by lazy { MangaBakaInterceptor(this, json) }
     private val api by lazy { MangaBakaApi(id, client, interceptor, json) }

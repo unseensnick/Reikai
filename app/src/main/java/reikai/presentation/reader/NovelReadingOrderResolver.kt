@@ -38,11 +38,17 @@ class NovelReadingOrderResolver(
     private val sourceManager: NovelSourceManager,
 ) {
 
-    suspend fun resolve(novelId: Long, currentId: Long, sourceScoped: Boolean): NovelReadingOrder {
+    suspend fun resolve(
+        novelId: Long,
+        currentId: Long,
+        sourceScoped: Boolean,
+        pinCurrent: Boolean = true,
+    ): NovelReadingOrder {
         val reading = getNextNovelChapter.readingRows(
             novelId,
             sourceScoped,
             { sourceManager.isInstalled(it.source) },
+            pinnedId = currentId.takeIf { pinCurrent },
         ) { chapters, owners -> novelDownloadCache.downloadedChapterIds(chapters, owners) }
         val known = reading.rows + reading.pooled
         val mapped = reading.copies?.takeIf { !sourceScoped }?.idOf(currentId) ?: currentId
@@ -51,15 +57,23 @@ class NovelReadingOrderResolver(
         val all = known + listOfNotNull(opened)
         val marks = copyMarks.loadedMarks(StoredType.NOVELS)
         val downloadedOnly = basePreferences.downloadedOnly.get()
+        val skipDuplicates = novelPreferences.readerSkipDuplicateChapters().get()
+        val owners = if (sourceScoped) listOf(novelId) else reading.memberIds
+        val excluded = chapterRepo.getExcludedChapterNumbers(owners)
+        // A hidden translation can rule out a number match. It cannot become a navigation or download target.
+        val evidence = if (skipDuplicates && excluded.isNotEmpty()) {
+            chapterRepo.getByNovelIds(owners).values.flatten()
+        } else {
+            reading.pooled.ifEmpty { reading.rows }
+        }
         return novelReadingOrder(
             NovelOrderInputs(
                 currentId = currentId,
                 scope = MergeScope.of(sourceScoped),
                 reading = reading,
                 opened = opened,
-                excludedNumbers = chapterRepo.getExcludedChapterNumbers(
-                    if (sourceScoped) listOf(novelId) else reading.memberIds,
-                ),
+                excludedNumbers = excluded,
+                evidence = evidence,
                 readingOrder = getNextNovelChapter.readingOrder(novelId),
                 isHidden = getNextNovelChapter.hiddenAmong(MergeScope.of(sourceScoped), all, reading.stitch),
                 markOf = { chapter -> marks[chapter.novelId]?.get(chapter.url) },
@@ -67,7 +81,7 @@ class NovelReadingOrderResolver(
                 onDiskAmong = { chapters, owners -> novelDownloadCache.downloadedChapterIds(chapters, owners) },
                 skipRead = novelPreferences.readerSkipRead().get(),
                 skipFiltered = novelPreferences.readerSkipFiltered().get(),
-                skipDuplicates = novelPreferences.readerSkipDuplicateChapters().get(),
+                skipDuplicates = skipDuplicates,
                 downloadedOnly = downloadedOnly,
                 filters = getNextNovelChapter.chapterSettings(novelId)
                     ?.readerChapterFilters(novelPreferences, downloadedOnly),

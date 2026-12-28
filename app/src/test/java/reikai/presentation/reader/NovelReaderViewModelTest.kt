@@ -568,6 +568,34 @@ class NovelReaderViewModelTest {
         (model.readerReturn(chapter.id).position != null) shouldBe carriesPosition
     }
 
+    @ParameterizedTest
+    @CsvSource("true,60", "false,40")
+    fun `a saved or searched position belongs to the named release even with another copy on disk`(
+        restoring: Boolean,
+        expected: Int,
+    ) = readerTest { harness ->
+        val leading = harness.novel(harness.source("alpha"))
+        val other = harness.novel(harness.source("beta"))
+        val named = harness.chapter(leading, 6.0, progressPercent = 60)
+        val next = harness.chapter(leading, 7.0)
+        harness.download(harness.chapter(other, 6.0), "<p>Another translation</p>")
+        harness.merge(leading, other)
+        val state = SavedStateHandle()
+        if (restoring) state["novel_chapter_position"] = longArrayOf(named.id, 6000)
+        val model = harness.open(
+            leading,
+            named.id,
+            savedState = state,
+            startPosition = ChapterProgress.Percent.ofWhole(40).takeUnless { restoring },
+            searchPreview = !restoring,
+        )
+        advanceUntilIdle()
+
+        model.chapter.value?.let { it.chapterId to it.progress } shouldBe
+            (named.id to ChapterProgress.Percent.ofWhole(expected))
+        model.chapterNeighbours.value.next shouldBe next.id
+    }
+
     /** A search preview is a peek at a match, so leaving it without moving reads nothing into History. */
     @Test
     fun `a search preview left without moving puts nothing in History`() = readTimeTest { harness, clock ->

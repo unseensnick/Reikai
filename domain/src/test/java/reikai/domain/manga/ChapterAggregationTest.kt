@@ -3,6 +3,7 @@ package reikai.domain.manga
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.CopyMark
 import reikai.domain.merge.MergedChapters
 import tachiyomi.domain.chapter.model.Chapter
@@ -10,6 +11,36 @@ import tachiyomi.domain.chapter.model.Chapter
 class ChapterAggregationTest {
 
     private var nextId = 1L
+
+    @Test
+    fun `an unknown folder cannot attach to either volume by source priority`() {
+        val first = chapter(1, 5.0).copy(name = "01 - Ch. 5")
+        val second = chapter(2, 5.0).copy(name = "02 - Ch. 5")
+        val bare = chapter(3, 5.0)
+        assertThreeRows(first, second, bare)
+    }
+
+    @Test
+    fun `confirmed parts use their shared number for conflicts even when the sources count differently`() {
+        val part = ChapterMatch(coverage = "5:5:1:2")
+        val first = chapter(1, 5.1).copy(match = part.copy(volume = "1"))
+        val second = chapter(2, 5.2).copy(match = part.copy(volume = "2"))
+        val bare = chapter(3, 5.0).copy(match = part)
+        assertThreeRows(first, second, bare)
+        val other = chapter(2, -1.0).copy(match = part.copy(coverage = "5:5:2:2"))
+        ChapterAggregation.merge(mapOf(1L to listOf(first), 2L to listOf(other))).chapters.size shouldBe 2
+    }
+
+    private fun assertThreeRows(vararg releases: Chapter) {
+        val sources = releases.groupBy { it.mangaId }
+        for (first in sources.keys) {
+            val rest = sources.keys - first
+            for (order in listOf(rest.toList(), rest.reversed())) {
+                val ranking = listOf(first) + order
+                ChapterAggregation.merge(sources, memberRanking = ranking).chapters.size shouldBe 3
+            }
+        }
+    }
 
     private fun chapter(mangaId: Long, number: Double, scanlator: String? = null): Chapter =
         Chapter.create().copy(

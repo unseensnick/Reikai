@@ -168,6 +168,10 @@ class MangaReaderViewModelHarness private constructor(
         return stored(id)
     }
 
+    suspend fun savePage(id: Long, page: Int) {
+        chapters.update(ChapterUpdate(id) { lastPageRead = page })
+    }
+
     suspend fun excludeBookmarked(mangaId: Long, id: Long, group: String) {
         chapters.update(ChapterUpdate(id) { bookmark = true })
         mangas.setExcludedScanlators(mangaId, setOf(group))

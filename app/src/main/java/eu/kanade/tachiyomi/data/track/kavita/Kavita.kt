@@ -15,6 +15,8 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.sourcePreferences
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import reikai.domain.track.ChapterFormat
+import reikai.domain.track.ChapterReporting
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
@@ -28,7 +30,10 @@ class Kavita(
     private val json: Json,
     private val sourceManager: Lazy<SourceManager>,
 ) : BaseTracker(8L, "Kavita", dependencies),
-    EnhancedTracker {
+    EnhancedTracker,
+    ChapterReporting { // RK
+
+    override val chapterFormat = ChapterFormat.DECIMAL // RK
 
     companion object {
         const val UNREAD = 1L

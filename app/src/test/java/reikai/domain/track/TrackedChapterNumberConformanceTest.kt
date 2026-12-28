@@ -33,6 +33,7 @@ import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.model.NovelTrack
 import reikai.domain.novel.track.NovelDelayedTrackingStore
 import reikai.domain.novel.track.TrackNovelChapter
+import reikai.novel.source.NovelSourceManager
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
 import tachiyomi.data.Database
@@ -102,10 +103,10 @@ class TrackedChapterNumberConformanceTest {
         side.tracked(this@TrackedChapterNumberConformanceTest, TRUNK_COPY) shouldBe side.trunkNumber(3)
     }
 
-    /** A chapter only siblings have: the first sibling's copy shows, the second's must still keep its own. */
+    /** Two sibling editions do not by themselves establish the tracked edition's numbering. */
     @ParameterizedTest
     @EnumSource(Side::class)
-    fun `a copy of a chapter the trunk lacks pushes its own number`(side: Side) = runTest {
+    fun `a sibling-only release has no confirmed tracker position`(side: Side) = runTest {
         side.entry(this@TrackedChapterNumberConformanceTest, TRUNK, (1..5).map { side.trunkChapter(TRUNK, it) })
         side.entry(
             this@TrackedChapterNumberConformanceTest,
@@ -120,7 +121,7 @@ class TrackedChapterNumberConformanceTest {
         val _ = groups.createGroup(side.type, listOf(TRUNK, FIRST_SIBLING, SECOND_SIBLING))
 
         side.tracked(this@TrackedChapterNumberConformanceTest, chapterId(SECOND_SIBLING, GAP)) shouldBe
-            side.gapNumber(first = false)
+            -1.0
     }
 
     @ParameterizedTest
@@ -161,7 +162,7 @@ class TrackedChapterNumberConformanceTest {
 
     /** The trunk ends at 5, and correcting the sibling's 3 to 8 makes its 4 a 9 its name does not show. */
     @Test
-    fun `a chapter the trunk lacks pushes the number a correction before it carried on to it`() = runTest {
+    fun `correcting a sibling number cannot create an absent tracker counterpart`() = runTest {
         Side.NOVELS.entry(this@TrackedChapterNumberConformanceTest, TRUNK, plainRows(TRUNK, 1..5, 0))
         Side.NOVELS.entry(this@TrackedChapterNumberConformanceTest, SIBLING, plainRows(SIBLING, 1..4, 0))
         val _ = groups.createGroup(ContentType.NOVELS, listOf(TRUNK, SIBLING))
@@ -170,7 +171,7 @@ class TrackedChapterNumberConformanceTest {
         ChapterNumberOverrideRepositoryImpl(database)
             .set(StoredType.NOVELS, SIBLING, chapters.getById(SIBLING_COPY)!!.url, 8.0)
 
-        Side.NOVELS.tracked(this@TrackedChapterNumberConformanceTest, chapterId(SIBLING, 4)) shouldBe 9.0
+        Side.NOVELS.tracked(this@TrackedChapterNumberConformanceTest, chapterId(SIBLING, 4)) shouldBe -1.0
     }
 
     private fun plainRows(entry: Long, numbers: Iterable<Int>, storedAhead: Int) =
@@ -187,6 +188,102 @@ class TrackedChapterNumberConformanceTest {
         side.pushRefused(this@TrackedChapterNumberConformanceTest, SIBLING_COPY, store)
 
         store.waiting(TRACK_ID)?.chapter shouldBe side.trunkNumber(3)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Side::class)
+    fun `a retry checks the edition selected now rather than a stale chapter number`(side: Side) = runTest {
+        pairedGroup(side)
+        when (side) {
+            Side.MANGA -> exec("UPDATE chapter SET user_read = 1 WHERE id = $SIBLING_COPY")
+            Side.NOVELS -> exec("UPDATE novel_chapters SET read = 1 WHERE _id = $SIBLING_COPY")
+        }
+        val entries = listOf(TRUNK, SIBLING)
+        suspend fun stale() = when (side) {
+            Side.MANGA -> subject().staleManga(entries, side.trunkNumber(3), server = false)
+            Side.NOVELS -> subject().staleNovel(entries, side.trunkNumber(3))
+        }
+
+        stale() shouldBe false
+        preferences = ReikaiLibraryPreferences(
+            InMemoryPreferenceStore(
+                sequenceOf(InMemoryPreference(side.preferredKey, listOf(side.sourceOf(SIBLING)), emptyList<Any>())),
+            ),
+        )
+        stale() shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Side::class)
+    fun `a fresh read of all parts is required even if only one was selected`(side: Side) = runTest {
+        side.entry(this@TrackedChapterNumberConformanceTest, TRUNK, (1..3).map { side.trunkChapter(TRUNK, it) })
+        val table = if (side == Side.MANGA) "manga_release_decision" else "novel_release_decision"
+        for (part in 1..3) {
+            exec(
+                "INSERT INTO $table(chapter_id, field, cleared, value, origin, revision) " +
+                    "VALUES (${chapterId(TRUNK, part)}, 'coverage', 0, '45:45:$part:3', 'local', 1)",
+            )
+        }
+        side.tracked(this@TrackedChapterNumberConformanceTest, TRUNK_COPY) shouldBe -1.0
+
+        when (side) {
+            Side.MANGA -> exec("UPDATE chapter SET user_read = 1")
+            Side.NOVELS -> exec("UPDATE novel_chapters SET read = 1")
+        }
+        side.tracked(this@TrackedChapterNumberConformanceTest, TRUNK_COPY) shouldBe 45.0
+    }
+
+    @ParameterizedTest
+    @EnumSource(Side::class)
+    fun `a confirmed combined chapter reports its last chapter only after completion`(side: Side) = runTest {
+        side.entry(this@TrackedChapterNumberConformanceTest, TRUNK, listOf(side.trunkChapter(TRUNK, 3)))
+        val table = if (side == Side.MANGA) "manga_release_decision" else "novel_release_decision"
+        exec(
+            "INSERT INTO $table(chapter_id, field, cleared, value, origin, revision) " +
+                "VALUES ($TRUNK_COPY, 'coverage', 0, '45:46:1:1', 'local', 1)",
+        )
+        side.tracked(this@TrackedChapterNumberConformanceTest, TRUNK_COPY) shouldBe -1.0
+
+        when (side) {
+            Side.MANGA -> exec("UPDATE chapter SET user_read = 1")
+            Side.NOVELS -> exec("UPDATE novel_chapters SET read = 1")
+        }
+        side.tracked(this@TrackedChapterNumberConformanceTest, TRUNK_COPY) shouldBe 46.0
+    }
+
+    @ParameterizedTest
+    @EnumSource(Side::class)
+    fun `one part on each source completes a shared release without marking its copies`(side: Side) = runTest {
+        val decisions = if (side == Side.MANGA) "manga_release_decision" else "novel_release_decision"
+        for (owner in listOf(TRUNK, SIBLING)) {
+            side.entry(
+                this@TrackedChapterNumberConformanceTest,
+                owner,
+                (1..3).map {
+                    Row(chapterId(owner, it), "Chapter 45 part $it", 45.0)
+                },
+            )
+            for (part in 1..2) {
+                exec(
+                    "INSERT INTO $decisions VALUES " +
+                        "(${chapterId(owner, part)}, 'coverage', 0, '45:45:$part:2', 'local', 1)",
+                )
+            }
+        }
+        val _ = groups.createGroup(side.type, listOf(TRUNK, SIBLING))
+        val update = if (side == Side.MANGA) "UPDATE chapter SET user_read" else "UPDATE novel_chapters SET read"
+        exec("$update = 1 WHERE rowid = 101")
+        side.tracked(this@TrackedChapterNumberConformanceTest, 101L) shouldBe -1.0
+        exec("$update = 1 WHERE rowid = 202")
+        side.tracked(this@TrackedChapterNumberConformanceTest, 202L) shouldBe 45.0
+        side.tracked(this@TrackedChapterNumberConformanceTest, 101L) shouldBe 45.0
+        // A new third part on the contributing source contradicts its earlier two-part label.
+        exec("INSERT INTO $decisions VALUES (203, 'coverage', 0, '45:45:3:3', 'local', 1)")
+        side.tracked(this@TrackedChapterNumberConformanceTest, 202L) shouldBe -1.0
+        exec("DELETE FROM $decisions WHERE chapter_id = 203")
+        side.tracked(this@TrackedChapterNumberConformanceTest, 202L) shouldBe 45.0
+        exec("$update = 0 WHERE rowid = 101")
+        side.tracked(this@TrackedChapterNumberConformanceTest, 202L) shouldBe -1.0
     }
 
     private suspend fun pairedGroup(side: Side) {
@@ -370,6 +467,7 @@ class TrackedChapterNumberConformanceTest {
                 preferences,
                 ChapterNumberOverrideRepositoryImpl(database),
                 InMemoryChapterCopyMarks(),
+                mockk<NovelSourceManager>().also { manager -> coEvery { manager.get(any()) } returns null },
             ),
         )
         return TrackedChapterNumber(
@@ -377,6 +475,8 @@ class TrackedChapterNumberConformanceTest {
             stitchers,
             mangaMerge,
             novelMerge,
+            mangaChapters,
+            NovelChapterRepositoryImpl(database),
         )
     }
 
@@ -400,7 +500,8 @@ class TrackedChapterNumberConformanceTest {
         val SIBLING_COPY = chapterId(SIBLING, 3)
 
         fun refusingTracker(): TrackerManager {
-            val tracker = mockk<BaseTracker> {
+            val tracker = mockk<BaseTracker>(moreInterfaces = arrayOf(ChapterReporting::class)) {
+                every { (this@mockk as ChapterReporting).chapterFormat } returns ChapterFormat.DECIMAL
                 every { id } returns TRACKER_ID
                 every { isLoggedIn } returns true
                 every { supportsReadingDates } returns false

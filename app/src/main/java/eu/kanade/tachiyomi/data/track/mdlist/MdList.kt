@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import reikai.data.track.MetadataAccess
 import reikai.domain.source.ReikaiSourcePreferences
+import reikai.domain.track.ChapterFormat
+import reikai.domain.track.ChapterReporting
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
@@ -33,7 +35,10 @@ class MdList(
     private val sourcePreferences: Lazy<SourcePreferences>,
     private val reikaiSourcePreferences: Lazy<ReikaiSourcePreferences>,
     private val sourceManager: Lazy<SourceManager>,
-) : BaseTracker(TrackerManager.MDLIST, "MDList", dependencies) {
+) : BaseTracker(TrackerManager.MDLIST, "MDList", dependencies),
+    ChapterReporting {
+
+    override val chapterFormat = ChapterFormat.NONE
 
     companion object {
         private val SCORE_LIST = IntRange(0, 10)

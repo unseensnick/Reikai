@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import reikai.data.novel.NovelChapterSyncRules
+import reikai.domain.chapter.ChapterLanguage
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
 import reikai.domain.chapter.NoChapterTombstones
@@ -22,6 +23,8 @@ import reikai.domain.db.PassThroughTransactions
 import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.HideSeries
 import reikai.domain.migration.MigrationSwapEffects
+import reikai.domain.migration.forMigration
+import reikai.domain.migration.matchedSourceChapters
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelRepository
@@ -172,6 +175,11 @@ class MigrateNovelUseCaseTest {
         val current = listOf(chapter(1, 1.0, read = false))
         val target = listOf(chapter(10, 1.0, read = false))
 
-        computeChapterMigration(current, target).shouldContainExactlyInAnyOrder(emptyList())
+        val language = ChapterLanguage(null)
+        val matches = matchedSourceChapters(
+            current.map { it.forMigration(language) },
+            target.map { it.forMigration(language) },
+        )
+        computeChapterMigration(matches, target).shouldContainExactlyInAnyOrder(emptyList())
     }
 }

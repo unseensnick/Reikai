@@ -128,7 +128,12 @@ class DatabaseRecovery internal constructor(
                     if (needsSnapshot(version, target)) {
                         upgrade(file, db, version, oldAppVersion, action)?.let { return@locked it }
                     } else if (state.pending || state.previous != null) {
-                        db.checkDatabase(target)
+                        // The last process can die after committing an older build's upgrade but before
+                        // clearing pending. Finish any remaining safe migrations before retiring its copy.
+                        db.checkDatabase(version)
+                        if (version < target) {
+                            convert(file, db, version, db.number("PRAGMA data_version"))?.let { return@locked it }
+                        }
                     }
                 }
             } else {

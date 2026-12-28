@@ -82,6 +82,12 @@ class PushNovelUnread(
         )
     }
 
+    internal suspend fun alternatives(read: List<NovelChapter>): List<Double> =
+        if (read.size > 1) trackedChapterNumber.ofNovels(read) else emptyList()
+
+    internal suspend fun stale(track: NovelTrack, queued: Double): Boolean =
+        trackedChapterNumber.staleNovel(getNovelTracks.groupIds(track.novelId), queued)
+
     private suspend fun takeBack(unread: List<NovelChapter>) = tracksFor(unread).forEach { (track, reached) ->
         delayedTrackingStore.lowerTakenBack(
             track.toDbTrack(),

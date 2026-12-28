@@ -1,5 +1,7 @@
 package reikai.domain.novel
 
+import reikai.domain.chapter.ChapterCandidates
+import reikai.domain.chapter.ChapterLanguage
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.chapterWords
 import reikai.domain.chapter.eastAsianChapter
@@ -50,6 +52,7 @@ object NovelChapterAggregation {
         memberRanking: List<Long> = emptyList(),
         corrections: Map<Long, Double> = emptyMap(),
         marks: Map<Long, CopyMark> = emptyMap(),
+        sourceLanguages: Map<Long, ChapterLanguage> = emptyMap(),
     ): MergedChapters<NovelChapter> {
         if (chaptersByNovel.size <= 1) {
             return unstitchedChapters(chaptersByNovel.values.firstOrNull().orEmpty()) { it.id }
@@ -76,7 +79,18 @@ object NovelChapterAggregation {
                 a.number != null && a.number == b.number && a.volume == b.volume
             }
         }
+        val candidates = ChapterCandidates(
+            ranked.flatMap { it.chapters },
+            { names.getValue(it.id).number ?: it.chapterNumber },
+            { it.name },
+            {
+                val match = sourceLanguages[it.novelId]?.resolve(it.match) ?: it.match
+                if (it.id in corrected) match.copy(corrected = true) else match
+            },
+            { names.getValue(it.id).key },
+        )
         val order = MergedChapterOrder<NovelChapter>(
+            candidates = candidates,
             isTitle = { (it as String).startsWith(TITLE_KEY_PREFIX) },
             boundsBackwardMatch = true,
             boundsForwardMatch = true,
@@ -121,7 +135,7 @@ object NovelChapterAggregation {
         private val isUnnumbered = isRead && corrected == null
 
         // Its own row's name where no number is left to match on, so it is placed and not dropped as unkeyable.
-        val key = matchKey(chapter, corrected)
+        val key = chapter.match.coverage ?: matchKey(chapter, corrected)
             .let { if (isUnnumbered && it?.startsWith(TITLE_KEY_PREFIX) != true) "own:${chapter.id}" else it }
         val number = if (isUnnumbered) null else corrected ?: ChapterLabel.chapterNumber(chapter.name)
         val volume = volumeNumberIn(chapter.name)

@@ -226,8 +226,8 @@ class BackupChunkConformanceTest {
                     manualOrder = store.manualOrder,
                     mangaRepository = MangaRepositoryImpl(database),
                     chapterRepository = object : ChapterRepository by chapters {
-                        override suspend fun getChaptersByMangaIds(mangaIds: List<Long>) =
-                            chapters.getChaptersByMangaIds(mangaIds).also { onSharedRead() }
+                        override suspend fun getForBackup(mangaIds: List<Long>) =
+                            chapters.getForBackup(mangaIds).also { onSharedRead() }
                     },
                     categoryRepository = CategoryRepositoryImpl(database),
                     releases = ReleaseBackupStore(database),

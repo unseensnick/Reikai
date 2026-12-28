@@ -87,6 +87,11 @@ interface ChapterCopyMarkRepository {
 
     suspend fun clear(type: StoredType, ownerId: Long, urls: List<String>)
 
+    suspend fun coverage(type: StoredType, ownerId: Long, chapterId: Long, url: String): CoverageEdit?
+
+    /** Null when the release or the revision changed before this edit landed. */
+    suspend fun setCoverage(expected: CoverageEdit, coverage: ChapterCoverage?): CoverageEdit?
+
     suspend fun report(type: StoredType): List<CopyMarkReport>
 }
 

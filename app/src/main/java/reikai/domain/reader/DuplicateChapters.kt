@@ -1,5 +1,6 @@
 package reikai.domain.reader
 
+import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.chapterCopySets
 
@@ -20,10 +21,17 @@ fun <T> List<T>.removeDuplicateChapters(
     originOf: (T) -> String?,
     ownerOf: (T) -> Long,
     markOf: (T) -> CopyMark?,
+    matchOf: (T) -> ChapterMatch = { ChapterMatch.Empty },
+    evidence: List<T> = this,
 ): List<T> {
     val currentId = idOf(current)
     val currentOrigin = originOf(current)
-    val kept = chapterCopySets(numberOf, nameOf, originOf, ownerOf, markOf).mapTo(HashSet()) { copies ->
+    val visible = withIndex().associateBy { idOf(it.value) }
+    val all = if (this === evidence) this else (this + evidence).distinctBy(idOf)
+    val sets = all.chapterCopySets(numberOf, nameOf, originOf, ownerOf, markOf, matchOf)
+    val kept = sets.mapNotNullTo(HashSet()) { set ->
+        val copies = set.mapNotNull { visible[idOf(it)] }.sortedBy { it.index }.map { it.value }
+        if (copies.isEmpty()) return@mapNotNullTo null
         val chosen = copies.find { idOf(it) == currentId } ?: run {
             val best = copies.minOf(rank)
             val ranked = copies.filter { rank(it) == best }
@@ -37,8 +45,8 @@ fun <T> List<T>.removeDuplicateChapters(
 /**
  * What finishing [read] also marks read under "mark duplicate read chapter as read", [read] excluded.
  * Within its own entry that is [read]'s copies by [chapterCopySets], marks included, which is how
- * another scanlator's copy is reached. Across a merge group a number identifies nothing, so there only [stitchCopies], the
- * chapters the stored stitch places with [read], count.
+ * another scanlator's copy is reached. Across sources only [stitchCopies], the chapters the
+ * stored mapping places with [read], count.
  */
 fun <T> List<T>.duplicatesOfRead(
     read: T,
@@ -49,12 +57,13 @@ fun <T> List<T>.duplicatesOfRead(
     originOf: (T) -> String?,
     ownerOf: (T) -> Long,
     markOf: (T) -> CopyMark?,
+    matchOf: (T) -> ChapterMatch = { ChapterMatch.Empty },
 ): List<T> {
     val readId = idOf(read)
     val readOwner = ownerOf(read)
     // The whole entry, since a hand-made group joins chapters of other numbers.
     val copies = (filter { ownerOf(it) == readOwner } + read).distinctBy(idOf)
-        .chapterCopySets(numberOf, nameOf, originOf, ownerOf, markOf)
+        .chapterCopySets(numberOf, nameOf, originOf, ownerOf, markOf, matchOf)
         .first { set -> set.any { idOf(it) == readId } }
         .mapTo(HashSet(), idOf)
     return filter { idOf(it) != readId && (idOf(it) in stitchCopies || idOf(it) in copies) }
@@ -70,7 +79,7 @@ fun <T> List<T>.downloadedOrCurrent(current: T, idOf: (T) -> Long, downloadedIds
 
 /**
  * The chapters a reader steps through: user-hidden ones dropped, the one being read kept, and then, with
- * skip-duplicate on, copies removed. Hidden first, so a copy nothing shows can never be the
+ * skip-duplicate on, copies removed. All releases supply matching evidence, but a hidden copy can never be the
  * one a duplicate group keeps and take the whole number with it. For the same reason a copy in
  * [downloadedOnlyIds], the chapters on disk while Downloaded only is on (null while it is off), is kept
  * first, then one a forward step may land on ([isForwardEligible]). Download-ahead calls this per page turn
@@ -88,6 +97,8 @@ fun <T> List<T>.navigableChapters(
     originOf: (T) -> String?,
     ownerOf: (T) -> Long,
     markOf: (T) -> CopyMark?,
+    matchOf: (T) -> ChapterMatch = { ChapterMatch.Empty },
+    evidence: List<T> = this,
 ): List<T> {
     val shown = filter { idOf(it) == idOf(current) || !isHidden(it) }
     if (!skipDuplicates) return shown
@@ -96,5 +107,7 @@ fun <T> List<T>.navigableChapters(
         val offDisk = downloadedOnlyIds != null && idOf(chapter) !in downloadedOnlyIds
         (if (offDisk) 2 else 0) + (if (isForwardEligible(chapter)) 0 else 1)
     }
-    return shown.removeDuplicateChapters(current, rank, numberOf, nameOf, idOf, originOf, ownerOf, markOf)
+    return shown.removeDuplicateChapters(
+        current, rank, numberOf, nameOf, idOf, originOf, ownerOf, markOf, matchOf, evidence,
+    )
 }

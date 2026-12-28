@@ -14,6 +14,7 @@ import logcat.LogPriority
 import reikai.data.chapterNameFold
 import reikai.data.foldCase
 import reikai.data.likeContaining
+import reikai.data.readByOwner
 import reikai.data.readInChunks
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.model.NovelChapter
@@ -71,8 +72,14 @@ class NovelChapterRepositoryImpl(
 
     // Chunked: a select-all over a big library passes more ids than older SQLite binds in one statement.
     override suspend fun getByNovelIds(novelIds: List<Long>): Map<Long, List<NovelChapter>> =
-        readInChunks(novelIds) { database.novel_chaptersQueries.getByNovelIds(it, ::mapNovelChapter).awaitAsList() }
-            .groupBy { it.novelId }
+        readByOwner(novelIds, NovelChapter::novelId) {
+            database.novel_chaptersQueries.getByNovelIds(it, ::mapNovelChapter).awaitAsList()
+        }
+
+    override suspend fun getForBackup(novelIds: List<Long>): Map<Long, List<NovelChapter>> =
+        readByOwner(novelIds, NovelChapter::novelId) {
+            database.novel_chaptersQueries.getForBackup(it, ::mapNovelChapter).awaitAsList()
+        }
 
     override fun getByNovelIdAsFlow(novelId: Long, applyScanlatorFilter: Boolean): Flow<List<NovelChapter>> =
         database.novel_chaptersQueries.getByNovelId(novelId, applyScanlatorFilter.toLong(), ::mapNovelChapter)
@@ -142,13 +149,9 @@ class NovelChapterRepositoryImpl(
         removedIds.forEach { database.novel_chaptersQueries.delete(it) }
         // Read inside the transaction, as the manga sync does, so a sync racing another never adds a
         // chapter the novel already has.
-        val existing = added.map { it.novelId }
-            .distinct()
-            .flatMap { novelId ->
-                database.novel_chaptersQueries.getByNovelId(novelId, 0L, ::mapNovelChapter).awaitAsList()
-                    .map { novelId to it.url }
-            }
-            .toMutableSet()
+        val existing = readInChunks(added.map { it.novelId }.distinct()) { ids ->
+            database.novel_chaptersQueries.listedUrls(ids, ::Pair).awaitAsList()
+        }.toMutableSet()
         val stored = added.filter { existing.add(it.novelId to it.url) }.map { it.copy(id = insertRow(it)) }
         updated.forEach { chapter ->
             database.novel_chaptersQueries.update(

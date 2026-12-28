@@ -9,18 +9,19 @@ import reikai.data.novel.refreshNovelFromSource
 import reikai.domain.backup.mergedHistory
 import reikai.domain.category.GetNovelCategories
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.ChapterLanguage
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.LocalChapterTombstones
-import reikai.domain.chapter.chapterNumberKey
-import reikai.domain.chapter.isRecognizedChapterNumber
 import reikai.domain.character.CarryCharacterSheet
 import reikai.domain.db.Transactions
 import reikai.domain.entry.CarryCustomInfo
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.library.HideSeries
-import reikai.domain.library.StoredType
+import reikai.domain.migration.ChapterTransfer
 import reikai.domain.migration.MigrationSwapEffects
+import reikai.domain.migration.forMigration
+import reikai.domain.migration.matchedSourceChapters
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelHistoryRepository
 import reikai.domain.novel.NovelMergeManager
@@ -47,7 +48,7 @@ import kotlin.time.Clock
 /**
  * Move a favorited novel's state onto a [target] novel from another source, the novel twin of
  * [mihon.domain.migration.usecases.MigrateMangaUseCase], pinned by MigrateEngineConformanceTest.
- * Mostly DB work: per-chapter read, bookmark and progress matched by chapter number, categories, the
+ * Mostly DB work: matching chapters' read and bookmark flags, categories, the
  * custom cover and notes when their flags are set, favoriting, tracker links re-pointed to the target,
  * and the merge group kept consistent (the target takes the source's place on [replace], or joins it
  * on copy). Reading history carries with the chapter flag, as Komikku's manga migration does.
@@ -129,7 +130,13 @@ class MigrateNovelUseCase(
 
             if (NovelMigrationFlag.CHAPTER in flags) {
                 val currentChapters = novelChapterRepository.getByNovelId(current.id)
-                val carried = computeChapterMigration(currentChapters, targetChapters)
+                val fromLanguage = ChapterLanguage(sourceManager.get(current.source)?.lang)
+                val toLanguage = ChapterLanguage(targetSource.lang)
+                val matches = matchedSourceChapters(
+                    currentChapters.map { it.forMigration(fromLanguage) },
+                    targetChapters.map { it.forMigration(toLanguage) },
+                )
+                val carried = computeChapterMigration(matches, targetChapters)
                 // One transaction, the twin of the manga carry's repository write, and checked: a
                 // half-carried read state is exactly what the Failed row + retry exist to prevent. The
                 // check is pinned by MigrateEngineConformanceTest's failed-carry case.
@@ -140,37 +147,25 @@ class MigrateNovelUseCase(
                 }
                 val period = novelHistoryRepository.activity.current
                 val history = computeHistoryMigration(
-                    currentChapters,
-                    targetChapters,
+                    matches,
                     novelHistoryRepository.getHistoryByNovelId(current.id),
                     novelHistoryRepository.getHistoryByNovelId(target.id),
                 )
-                val matched = matchedSourceChapters(currentChapters, targetChapters)
+                val matched = matches.map { it.to.id to it.from.id }
                 period.write {
                     check(novelHistoryRepository.upsertAllNovelHistory(history)) {
                         "History carry failed (${current.id} -> ${target.id})"
                     }
-                    readingLog.move(ContentType.NOVELS, sessionMoves(matched.toList()))
+                    readingLog.move(ContentType.NOVELS, sessionMoves(matched))
                 }
-                // Wherever the fetch dates carry, the hidden marks they are read against do too, as manga.
-                val currentNumbers = currentChapters.associate { it.url to it.chapterNumber }
-                val targetNumbers = targetChapters.associate { it.url to it.chapterNumber }
-                swapEffects.hiddenCarry.await(
-                    StoredType.NOVELS,
+                swapEffects.carryChapterMarks(
+                    EntryId.Novel(current.id),
+                    EntryId.Novel(target.id),
                     current.source,
-                    currentNumbers,
                     target.source,
-                    targetNumbers,
+                    matches,
+                    replace,
                 )
-                // Only where the target takes the entry's place, which the marks are about, as manga.
-                if (replace) {
-                    swapEffects.carryCopyMarks(
-                        EntryId.Novel(current.id),
-                        EntryId.Novel(target.id),
-                        currentNumbers,
-                        targetNumbers,
-                    )
-                }
                 // The listened share of the history time carried above, so a listened chapter stays one.
                 // Word counts stay behind: the target's text is its own, counted when it is next read.
                 val listened = readingPace.novelChapterPace(listOf(current.id))
@@ -272,62 +267,34 @@ class MigrateNovelUseCase(
     }
 }
 
-/**
- * Pure core: given the source novel's chapters and the target's, return the target chapters whose
- * read, bookmark, progress or dateFetch should change. A target chapter takes its matched (same
- * number) source chapter's state, and every target chapter at or below the highest read source number
- * is marked read, mirroring Mihon's `maxChapterRead` sweep. Unrecognized numbers are skipped.
- * PROGRESS ONLY EVER RISES: read and position are merged, never overwritten, so migrating onto a
- * target already in the library cannot un-read it. [NovelChapter.bookmark] is deliberately NOT merged.
- */
+/** Update changed rows only. Keep the target's own text offset when changing editions. */
 internal fun computeChapterMigration(
-    currentChapters: List<NovelChapter>,
+    matches: List<ChapterTransfer>,
     targetChapters: List<NovelChapter>,
 ): List<NovelChapter> {
-    val maxReadNumber = currentChapters
-        .filter { it.read && isRecognizedChapterNumber(it.chapterNumber) }
-        .maxOfOrNull { it.chapterNumber }
-
-    return targetChapters.mapNotNull { target ->
-        if (!isRecognizedChapterNumber(target.chapterNumber)) return@mapNotNull null
-
-        val match = currentChapters.sameNumberAs(target)
-        var read = target.read || match?.read == true
-        val bookmark = if (match != null) match.bookmark else target.bookmark
-        val progress = maxOf(target.lastTextProgress, match?.lastTextProgress ?: 0L)
-        // dateFetch carries too (manga parity): without it every migrated chapter reads as
-        // freshly fetched and floods recency-ordered surfaces.
-        val dateFetch = if (match != null) match.dateFetch else target.dateFetch
-        if (maxReadNumber != null && chapterNumberKey(target.chapterNumber) <= chapterNumberKey(maxReadNumber)) {
-            read = true
-        }
-
-        if (read == target.read && bookmark == target.bookmark && progress == target.lastTextProgress &&
-            dateFetch == target.dateFetch
-        ) {
-            null
-        } else {
-            target.copy(read = read, bookmark = bookmark, lastTextProgress = progress, dateFetch = dateFetch)
-        }
+    val byId = targetChapters.associateBy { it.id }
+    return matches.mapNotNull { transfer ->
+        val target = byId.getValue(transfer.to.id)
+        val updated = target.copy(
+            read = transfer.read,
+            bookmark = transfer.bookmark,
+            dateFetch = transfer.from.dateFetch,
+        )
+        updated.takeIf { it != target }
     }
 }
 
-/**
- * Each target chapter with a recognized number takes the reading history of the source chapter with the
- * same number, as the manga engine's carry does (MigrateEngineConformanceTest pins the two). A row with
- * no read time carries nothing, and one merges onto the target's own through [mergedHistory], so a retry
- * adds no time and a later read on the target stays.
- */
-internal fun computeHistoryMigration(
-    currentChapters: List<NovelChapter>,
-    targetChapters: List<NovelChapter>,
+/** Merge onto the target's own history so a retry adds no time and later reads stay. */
+private fun computeHistoryMigration(
+    matches: List<ChapterTransfer>,
     currentHistory: List<NovelHistory>,
     targetHistory: List<NovelHistory>,
 ): List<NovelHistoryUpdate> {
     val historyByChapter = currentHistory.associateBy { it.chapterId }
     val targetHistoryByChapter = targetHistory.associateBy { it.chapterId }
-    return matchedSourceChapters(currentChapters, targetChapters).mapNotNull { (targetId, sourceId) ->
-        val history = historyByChapter[sourceId] ?: return@mapNotNull null
+    return matches.mapNotNull { transfer ->
+        val targetId = transfer.to.id
+        val history = historyByChapter[transfer.from.id] ?: return@mapNotNull null
         val readAt = history.readAt ?: return@mapNotNull null
         val stored = targetHistoryByChapter[targetId]
         val (mergedReadAt, addedDuration) =
@@ -336,16 +303,3 @@ internal fun computeHistoryMigration(
         NovelHistoryUpdate(targetId, mergedReadAt ?: readAt, addedDuration)
     }
 }
-
-/** Each recognized target chapter's id to the id of the source chapter it carries state from. */
-internal fun matchedSourceChapters(
-    currentChapters: List<NovelChapter>,
-    targetChapters: List<NovelChapter>,
-): Map<Long, Long> = targetChapters
-    .filter { isRecognizedChapterNumber(it.chapterNumber) }
-    .mapNotNull { target -> currentChapters.sameNumberAs(target)?.let { target.id to it.id } }
-    .toMap()
-
-/** The source chapter a recognized [target] carries state from: the one with the same number. */
-private fun List<NovelChapter>.sameNumberAs(target: NovelChapter): NovelChapter? =
-    firstOrNull { chapterNumberKey(it.chapterNumber) == chapterNumberKey(target.chapterNumber) }

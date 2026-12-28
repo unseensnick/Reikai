@@ -29,6 +29,8 @@ class MarkReadOnSkipConformanceTest {
     interface Probe {
         /** Takes [step] and answers whether the chapter it left is stored read. */
         suspend fun leftChapterRead(scope: TestScope, step: Step): Boolean?
+
+        suspend fun partsReadAfterJump(scope: TestScope): List<Boolean?>
     }
 
     @BeforeEach
@@ -38,6 +40,12 @@ class MarkReadOnSkipConformanceTest {
 
     @AfterEach
     fun tearDown() = resetVirtualDispatchers()
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `jumping to chapter 6 leaves both parts of 5 unread even with mark on skip`(probe: Probe) = runTest {
+        probe.partsReadAfterJump(this) shouldBe listOf(false, false)
+    }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
@@ -77,6 +85,19 @@ class MarkReadOnSkipConformanceTest {
     class MangaProbe : Probe {
         override fun toString() = "manga"
 
+        override suspend fun partsReadAfterJump(scope: TestScope): List<Boolean?> =
+            MangaReaderViewModelHarness.create().use { harness ->
+                val manga = harness.manga(1L, source = 100L, title = "Series")
+                harness.chapter(10L, manga, 5.0, order = 952, name = "Ch 5 Part 1")
+                harness.chapter(11L, manga, 5.0, order = 951, name = "Ch 5 Part 2")
+                val next = harness.chapter(12L, manga, 6.0)
+                harness.open(manga, chapterId = 10L, preferences = mapOf("mark_read_on_skip" to true)) { model, _ ->
+                    harness.settle(model) { model.loadNewChapterFromDialog(next) }
+                    model.state.value.viewerChapters?.currChapter?.chapter?.id shouldBe next.id
+                    listOf(harness.stored(10L).read, harness.stored(11L).read)
+                }
+            }
+
         override suspend fun leftChapterRead(scope: TestScope, step: Step): Boolean? =
             MangaReaderViewModelHarness.create().use { harness ->
                 val manga = harness.manga(1L, source = 100L, title = "Series")
@@ -100,6 +121,23 @@ class MarkReadOnSkipConformanceTest {
 
     class NovelProbe : Probe {
         override fun toString() = "novel"
+
+        override suspend fun partsReadAfterJump(scope: TestScope): List<Boolean?> =
+            NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->
+                harness.novelPreferences.readerMarkReadOnSkip().set(true)
+                val novel = harness.novel(harness.source("src"))
+                val first = harness.chapter(novel, 5.0, sourceOrder = 4, name = "Ch 5 Part 1")
+                val second = harness.chapter(novel, 5.0, url = "/other", name = "Ch 5 Part 2")
+                val next = harness.chapter(novel, 6.0)
+                val model = harness.open(novel, first.id)
+                scope.advanceUntilIdle()
+                model.rendererLanded(model.window.value.generation)
+                model.reportFitsOnScreen(first.id, true)
+                model.open(next.id)
+                scope.advanceUntilIdle()
+                model.chapter.value?.chapterId shouldBe next.id
+                listOf(harness.isRead(first), harness.isRead(second))
+            }
 
         override suspend fun leftChapterRead(scope: TestScope, step: Step): Boolean? =
             NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->

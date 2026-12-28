@@ -164,7 +164,7 @@ class TrackWriteRaceConformanceTest {
     /** MyAnimeList and Hikka count whole chapters, so the row they answer with is behind the chapter sent. */
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a waiting half chapter leaves the queue once a service of whole ones took it`(type: Type) = racing(type) {
+    fun `a half chapter cannot become a whole chapter on retry`(type: Type) = racing(type) {
         put(LOW, progress = 8.0)
         service.wholeChapters = true
         wait(LOW, 10.5)
@@ -172,7 +172,52 @@ class TrackWriteRaceConformanceTest {
         retry(LOW)
 
         waiting(LOW) shouldBe null
-        progress(LOW) shouldBe 10.0
+        service.updates shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a queued number no longer mapped to a completed chapter is never sent`(type: Type) = racing(type) {
+        put(LOW, progress = 8.0)
+        wait(LOW, 12.0)
+        service.onRefreshed = { unmapped = 12.0 }
+
+        retry(LOW)
+
+        service.updates shouldBe emptyList()
+        waiting(LOW) shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a stale queued 46 cannot swallow a fresh 45 while offline`(type: Type) = racing(type) {
+        put(LOW, progress = 44.0)
+        service.progress = 44.0
+        wait(LOW, 46.0)
+        unmapped = 46.0
+        service.offline = true
+
+        push(LOW, 45.0)
+        waiting(LOW) shouldBe 45f
+
+        service.offline = false
+        retry(LOW)
+        service.updates shouldBe listOf(45.0)
+        waiting(LOW) shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a mapping changed during refresh leaves the newer valid read to send`(type: Type) = racing(type) {
+        put(LOW, progress = 44.0)
+        service.progress = 44.0
+        wait(LOW, 46.0)
+        service.onRefreshed = { unmapped = 46.0 }
+
+        push(LOW, 45.0)
+
+        service.updates shouldBe listOf(45.0)
+        waiting(LOW) shouldBe null
     }
 
     /** The service then shows the last chapter read, which is the one just pushed. */
@@ -1152,6 +1197,7 @@ class TrackWriteRaceConformanceTest {
         val updates = mutableListOf<Double>()
         var refreshes = 0
         var wholeChapters = false
+        var offline = false
         var refuses = false
         var deleted: Long? = null
         var movedTo: Long? = null
@@ -1166,6 +1212,7 @@ class TrackWriteRaceConformanceTest {
 
         suspend fun refresh(track: DbTrack): DbTrack {
             refreshes++
+            if (offline) throw IOException("offline")
             val read = progress
             refreshGate.also { refreshGate = null }?.await()
             onRefreshed()
@@ -1289,7 +1336,10 @@ class TrackWriteRaceConformanceTest {
 
         /** How far this source's chapter numbers run ahead of the main source's, which pushes count by. */
         var countedAhead = 0.0
+        var unmapped: Double? = null
         protected val pushedNumbers = mockk<TrackedChapterNumber> {
+            coEvery { staleManga(any(), any(), any()) } answers { secondArg<Double>() == unmapped }
+            coEvery { staleNovel(any(), any()) } answers { secondArg<Double>() == unmapped }
             coEvery { ofManga(any()) } answers
                 { firstArg<List<Chapter>>().map { it.chapterNumber - countedAhead } }
             coEvery { ofNovels(any()) } answers

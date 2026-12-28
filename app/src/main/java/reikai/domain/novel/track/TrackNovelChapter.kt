@@ -13,6 +13,7 @@ import reikai.domain.novel.interactor.UpsertNovelTrack
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelTrack
 import reikai.domain.track.ChapterPushOutcome
+import reikai.domain.track.ConfirmChapterUpdate
 import reikai.domain.track.pushToStoredRow
 import reikai.domain.track.queueThenPush
 import reikai.domain.track.signedIn
@@ -41,13 +42,17 @@ class TrackNovelChapter(
         chapterNumber: Double,
         read: List<NovelChapter>,
         setupJobOnFailure: Boolean = true,
+        confirm: ConfirmChapterUpdate? = null,
     ): ChapterPushOutcome = queueThenPush(
         { trackerManager.signedInNovels(getNovelTracks.awaitGroup(novelId)) },
         { it.toDbTrack() },
         chapterNumber,
         delayedTrackingStore,
+        alternatives = { pushNovelUnread.alternatives(read) },
+        stale = pushNovelUnread::stale,
         recheck = { pushNovelUnread.recheck(read) },
         setupJob = { if (setupJobOnFailure) NovelDelayedTrackingUpdateWorker.setupTask(context) },
+        confirm = confirm,
         push = ::push,
     )
 
@@ -64,6 +69,7 @@ class TrackNovelChapter(
                             service.pushToStoredRow(
                                 track = track.toDbTrack(),
                                 queue = delayedTrackingStore,
+                                stale = { pushNovelUnread.stale(track, it) },
                                 reread = { id -> getNovelTracks.awaitOne(id)?.toDbTrack() },
                                 save = { val _ = upsertNovelTrack.await(it.toNovelTrack(idRequired = true)!!) },
                             )

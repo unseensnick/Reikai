@@ -188,6 +188,47 @@ class MergedGroupPendingConformanceTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(names = ["MANGA", "NOVELS"])
+    fun `a metadata change during a rebuild survives its claim and only affects its group`(
+        type: ContentType,
+    ) = runTest {
+        val t = Tables.of(type)
+        seed(t)
+        exec("DELETE FROM merged_group_pending")
+        val facts = if (type == ContentType.MANGA) "manga_release_facts" else "novel_release_facts"
+        exec("INSERT INTO $facts(chapter_id, exact_number) VALUES (101, '1a')")
+        units.claimPendingGroups(type).toSet() shouldBe setOf(1L)
+        exec("UPDATE $facts SET exact_number = '1b' WHERE chapter_id = 101")
+        units.releaseClaim(1L)
+        pending() shouldBe setOf(1L)
+        exec("UPDATE $facts SET language = 'fr', volume = '2' WHERE chapter_id = 101")
+        exec("DELETE FROM $facts WHERE chapter_id = 101")
+        longs("SELECT revision FROM merged_match_revision") shouldBe listOf(4L)
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = ["MANGA", "NOVELS"])
+    fun `reading and bookmarking leave a current group alone while confirming parts queues it`(
+        type: ContentType,
+    ) = runTest {
+        val t = Tables.of(type)
+        seed(t)
+        val manga = type == ContentType.MANGA
+        val prefix = if (manga) "user_" else ""
+        val decisions = if (manga) "manga_release_decision" else "novel_release_decision"
+        exec("DELETE FROM merged_group_pending")
+        exec("UPDATE ${t.chapterTable} SET ${prefix}read = 1, ${prefix}bookmark = 1 WHERE ${t.chapterId} = 101")
+        pending() shouldBe emptySet()
+        exec("INSERT INTO $decisions VALUES (101, 'coverage', 0, '1:1:1:2', 'owner', 1)")
+        pending() shouldBe setOf(1L)
+        exec("DELETE FROM merged_group_pending")
+        exec("UPDATE $decisions SET revision = 2 WHERE field = 'coverage'")
+        pending() shouldBe emptySet()
+        exec("UPDATE $decisions SET value = NULL, cleared = 1 WHERE field = 'coverage'")
+        pending() shouldBe setOf(1L)
+    }
+
     private suspend fun seed(t: Tables) {
         (1L..7L).forEach { id ->
             exec(t.entry(id, favorite = id != 7L))

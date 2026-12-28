@@ -99,8 +99,8 @@ class MergeGroupRepositoryImpl(
         }
 
     override suspend fun getRankedMangaMembers(groupId: Long?): List<RankedMember<Long>> {
-        val mapper = { group: Long, mangaId: Long, source: Long, override: Long ->
-            RankedMember(group, mangaId, source, override == 1L)
+        val mapper = { group: Long, mangaId: Long, source: Long, override: Long, revision: Long? ->
+            RankedMember(group, mangaId, source, override == 1L, revision ?: 0L)
         }
         val members =
             if (groupId == null) queries.rankedMangaMembers(mapper) else queries.rankedMangaMembersOf(groupId, mapper)
@@ -108,8 +108,8 @@ class MergeGroupRepositoryImpl(
     }
 
     override suspend fun getRankedNovelMembers(groupId: Long?): List<RankedMember<String>> {
-        val mapper = { group: Long, novelId: Long, source: String, override: Long ->
-            RankedMember(group, novelId, source, override == 1L)
+        val mapper = { group: Long, novelId: Long, source: String, override: Long, revision: Long? ->
+            RankedMember(group, novelId, source, override == 1L, revision ?: 0L)
         }
         val members =
             if (groupId == null) queries.rankedNovelMembers(mapper) else queries.rankedNovelMembersOf(groupId, mapper)

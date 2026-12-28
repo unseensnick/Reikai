@@ -21,6 +21,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.backup.ReleaseBackupStore
 import reikai.data.chapter.ChapterCopyMarkRepositoryImpl
+import reikai.data.chapter.ChapterTombstoneRepositoryImpl
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.domain.backup.ReleaseActivity
 import reikai.domain.backup.ReleaseDecision
@@ -28,6 +29,7 @@ import reikai.domain.backup.ReleaseInfo
 import reikai.domain.backup.ReleaseLabel
 import reikai.domain.backup.ReleaseSession
 import reikai.domain.backup.RestoredChapterState
+import reikai.domain.chapter.ChapterCoverage
 import reikai.domain.library.StoredType
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import java.sql.SQLException
@@ -140,6 +142,37 @@ class ReleaseRestoreTest {
             restore(listOf(row.copy(progress = 12)))
             restore(listOf(row))
             state() shouldBe RestoredChapterState(false, false, 12)
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `an older live backup cannot undo a reset settled while restoring a missing local file`(type: StoredType) =
+        checkRestore(type) {
+            val _ = device.driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
+            restore(listOf(Row(null)), local = true)
+            val id = export().keys.single()
+            val start = checkNotNull(marks.coverage(type, 1, id, "c"))
+            val part = checkNotNull(marks.setCoverage(start, ChapterCoverage(5, 5, 1, 2)))
+            val backup = Row(export().values.single())
+            part.revision shouldBe 1L
+            val reset = checkNotNull(marks.setCoverage(part, null))
+            reset.revision shouldBe 2L
+            val tombstones = ChapterTombstoneRepositoryImpl(device.database)
+            tombstones.capturing(type, 1, listOf(id), emptyList()) {
+                when (type) {
+                    StoredType.MANGA -> device.database.local_moveQueries.deleteMangaChapter(id)
+                    StoredType.NOVELS -> device.database.local_moveQueries.deleteNovelChapter(id)
+                }
+            }
+            tombstones.byOwner(type, 1) shouldBe listOf("c")
+
+            repeat(2) {
+                restore(listOf(backup), local = true)
+                tombstones.byOwner(type, 1) shouldBe emptyList()
+                export().values.single().decisions.single { it.field == "coverage" } shouldBe
+                    ReleaseDecision("coverage", true, null, checkNotNull(reset.origin), 2)
+            }
+            conflicts shouldBe 0
         }
 
     @ParameterizedTest
@@ -488,7 +521,7 @@ class ReleaseRestoreTest {
         val scope: CoroutineScope,
     ) {
         private val database = device.database
-        private val marks = ChapterCopyMarkRepositoryImpl(database, scope)
+        val marks = ChapterCopyMarkRepositoryImpl(database, scope)
         val store = ReleaseBackupStore(database)
         var conflicts = 0
 
@@ -529,6 +562,7 @@ class ReleaseRestoreTest {
             legacyHistory: Boolean = false,
             lastRead: Long? = null,
             forceSeparate: Boolean = false,
+            local: Boolean = false,
         ) {
             val (separate, plain) = rows.partition { forceSeparate || it.info?.unsafe == true }
             when (type) {
@@ -544,7 +578,7 @@ class ReleaseRestoreTest {
                         release = row.info,
                     )
                     val entry = BackupManga(
-                        1L,
+                        if (local) 0L else 1L,
                         owner,
                         chapters = plain.map(::chapter),
                         separateChapters = separate.map(::chapter),
@@ -567,7 +601,7 @@ class ReleaseRestoreTest {
                         release = row.info,
                     )
                     val entry = BackupNovel(
-                        "src",
+                        if (local) "local" else "src",
                         owner,
                         chapters = plain.map(::chapter),
                         separateChapters = separate.map(::chapter),

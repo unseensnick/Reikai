@@ -1,10 +1,10 @@
 ---
 title: Source migration
-description: Migration is the process of moving series between sources without losing progress.
+description: Move a series between sources and check which chapters can carry over.
 ---
 
 # Source migration
-Migration moves a series to another source without losing your progress.
+Migration moves a series to another source. When you transfer chapter progress, Reikai copies read marks and bookmarks only for chapters it can match individually. A different translation or a change of title can leave chapters unread. Page and text positions stay with the original copy, so a new copy opens at the beginning.
 It is most often used when a source stops working or another source is more up to date.
 
 These are the steps in **Reikai**.

@@ -102,9 +102,9 @@ class DatabaseRecoveryTest {
         }
     }
 
-    private suspend fun upgradeTo114() {
+    private suspend fun upgradeTo(versionToOpen: Long) {
         val schema = object : SqlSchema<QueryResult.AsyncValue<Unit>> by Database.Schema {
-            override val version = 114L
+            override val version = versionToOpen
         }
         val driver = DatabaseBindings.upgradeDriver(original, schema)
         try {
@@ -112,6 +112,10 @@ class DatabaseRecoveryTest {
         } finally {
             driver.close()
         }
+    }
+
+    private suspend fun upgradeTo114() {
+        upgradeTo(114L)
         original.connection().use {
             it.checkDatabase(114)
             it.execSQL("UPDATE chapter SET remote_scanlators = json_array('A, Inc.', 'B')")
@@ -601,6 +605,20 @@ class DatabaseRecoveryTest {
         assertNull(next.prepare(NEW_APP))
         assertEquals(first, next.point)
         assertTrue(files.snapshot(first).isFile)
+    }
+
+    @Test
+    fun aCommittedUpgradeFromAnOlderBuildFinishesBeforeRetiringItsSnapshot() = runBlocking {
+        val saved = checkNotNull(upgraded().point)
+        val _ = seed.copyTo(original, overwrite = true)
+        upgradeTo(118L)
+        files.publish(files.read().copy(pending = true))
+        val next = start()
+        assertNull(next.prepare(NEW_APP))
+        assertFalse(files.read().pending)
+        assertEquals(saved, next.point)
+        assertTrue(files.snapshot(saved).isFile)
+        original.connection().use { it.checkDatabase(Database.Schema.version) }
     }
 
     @Test

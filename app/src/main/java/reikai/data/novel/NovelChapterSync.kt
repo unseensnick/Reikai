@@ -249,6 +249,7 @@ private suspend fun syncUnlocked(
                 it.scanlator,
                 marks[it.url],
                 allowDuplicate = remote?.keepUnread(it.url) != true,
+                match = it.match,
             )
         },
         stored = buildList {
@@ -257,12 +258,16 @@ private suspend fun syncUnlocked(
                 if (remote?.skip(row.url) == true) continue
                 val old = dbByUrl[row.url] ?: continue
                 val credit = row.scanlator ?: old.scanlator
-                add(StoredChapter(row.chapterNumber, old.read, row.name, credit, marks[row.url]))
+                add(StoredChapter(row.chapterNumber, old.read, row.name, credit, marks[row.url], old.match))
             }
             // Other pages can rule out a match, but cannot supply read state.
             if (!complete) {
                 for (row in dbChapters) {
-                    if (row.url !in draftUrls) add(StoredChapter(row.chapterNumber, read = false, name = row.name))
+                    if (row.url !in
+                        draftUrls
+                    ) {
+                        add(StoredChapter(row.chapterNumber, read = false, name = row.name, match = row.match))
+                    }
                 }
             }
         },

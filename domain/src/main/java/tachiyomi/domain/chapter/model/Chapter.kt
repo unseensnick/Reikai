@@ -2,6 +2,7 @@ package tachiyomi.domain.chapter.model
 
 import kotlinx.serialization.json.JsonObject
 import mihon.core.common.extensions.EMPTY
+import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.chapterGroups
 import reikai.domain.chapter.isRecognizedChapterNumber
 import kotlin.time.Instant
@@ -23,6 +24,7 @@ data class Chapter(
     // RK: pages in the chapter, 0 where the reader has never loaded it. Unknown, not empty.
     val pageCount: Int,
     val scanlators: List<String> = chapterGroups(emptyList(), scanlator), // RK: retain the download label separately
+    val match: ChapterMatch = ChapterMatch.Empty, // RK: exact evidence is separate from the sort number
 ) {
     val isRecognizedNumber: Boolean
         get() = isRecognizedChapterNumber(chapterNumber) // RK: the one rule novels read too

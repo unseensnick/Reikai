@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.data.backup.create.creators.NovelBackupCreator
 import eu.kanade.tachiyomi.data.backup.restore.restorers.NovelRestorer
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.TestScope
@@ -40,6 +41,7 @@ import reikai.domain.novel.local.NoLocalNovelLanguages
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.translate.noTranslationBackup
+import reikai.novel.source.NovelSourceManager
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
@@ -78,9 +80,13 @@ class NovelRestitchUpgradeTest {
     fun `without the update nothing restitches a group`() = runTest {
         val library = stitchedBefore()
 
-        library.reconcile()
-
+        // Version 110 predates the new input queries. Check its original queue and the change
+        // 110.sqm makes to the cached rows before continuing the rest of the chain.
+        library.pending() shouldBe emptyList()
         library.stitched shouldBe emptyList()
+        library.lists() shouldBe listOf(LISTED_BEFORE, LISTED_BEFORE)
+        library.database.transaction { Database.Schema.migrate(library.driver, BEFORE, BEFORE + 1).await() }
+        library.pending() shouldBe listOf(1L, 2L)
         library.lists() shouldBe listOf(LISTED_BEFORE, LISTED_BEFORE)
     }
 
@@ -91,7 +97,9 @@ class NovelRestitchUpgradeTest {
 
         library.cutOffAt = 2L
         val _ = shouldThrow<CancellationException> { library.reconcile() }
-        library.lists() shouldBe listOf(LISTED, LISTED_BEFORE)
+        // Migration 118 discarded the incompatible old rows. The second group is still pending.
+        library.lists() shouldBe listOf(LISTED)
+        library.pending() shouldBe listOf(2L)
         library.cutOffAt = null
         library.reconcile()
 
@@ -152,6 +160,7 @@ class NovelRestitchUpgradeTest {
             preferences,
             corrections,
             marks,
+            mockk<NovelSourceManager>().also { manager -> coEvery { manager.get(any()) } returns null },
         )
 
         private val counting = object : MergedGroupStitcher by stitcher {
@@ -174,7 +183,9 @@ class NovelRestitchUpgradeTest {
         // Current chapter queries need columns missing at version 110. Seed the actual old mapping
         // directly so a failed initial reconcile cannot leave an empty fixture.
         suspend fun seedOldLists() {
-            stitcher.rankings().forEach { (group, ranking) ->
+            driver.exec("DELETE FROM merged_group_pending WHERE group_id IN (1, 2)")
+            for (group in 1L..2L) {
+                val ranking = "legacy-$group"
                 // insertNovel also reads availability now. Populate the old cache using only
                 // the columns that existed at 110, then write its ranking and real row count.
                 LISTED_BEFORE.forEachIndexed { unit, copies ->
@@ -192,6 +203,9 @@ class NovelRestitchUpgradeTest {
                 database.merged_chapter_unitQueries.insertNovelRanking(group, ranking)
             }
         }
+
+        suspend fun pending(): List<Long> =
+            driver.rows("SELECT DISTINCT group_id FROM merged_group_pending ORDER BY group_id") { it.getLong(0)!! }
 
         /** Each group's rows in order, each as the urls of its copies. */
         suspend fun lists(): List<List<List<String>>> = driver.rows(

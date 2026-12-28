@@ -21,6 +21,8 @@ import reikai.data.track.NovelStatusTracker
 import reikai.data.track.NovelTrackerStatuses
 import reikai.data.track.TenPointScore
 import reikai.data.track.TokenTracker
+import reikai.domain.track.ChapterFormat
+import reikai.domain.track.ChapterReporting
 import tachiyomi.domain.track.model.Track as DomainTrack
 
 /**
@@ -39,7 +41,10 @@ class RanobeDb(
 ) : TokenTracker(TrackerManager.RANOBEDB, "RanobeDB", dependencies),
     DeletableTracker,
     ReplacingWriteTracker,
-    NovelStatusTracker {
+    NovelStatusTracker,
+    ChapterReporting {
+
+    override val chapterFormat = ChapterFormat.STATUS_ONLY
 
     companion object {
         const val READING = NovelTrackerStatuses.READING

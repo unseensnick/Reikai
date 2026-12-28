@@ -15,7 +15,9 @@ import org.junit.jupiter.api.Test
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.manga.GetTracksInGroup
 import reikai.domain.manga.MangaMergeManager
+import reikai.domain.novel.track.TrackNovelChapter
 import reikai.domain.track.mangaTrackingQueue
+import reikai.domain.track.novelTrackingQueue
 import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.model.Track
@@ -35,13 +37,14 @@ class TrackChapterTest {
         }
     }
 
+    private var bound = serverRow()
     private val trackChapter = TrackChapter(
         getTracks = GetTracksInGroup(
             preferences = ReikaiLibraryPreferences(EmittingPreferenceStore()),
             getTracks = mockk<GetTracks> {
                 coEvery { await(WEB_COPY) } returns emptyList()
-                coEvery { await(SERVER_COPY) } returns listOf(serverRow())
-                coEvery { awaitOne(any()) } returns serverRow()
+                coEvery { await(SERVER_COPY) } answers { listOf(bound) }
+                coEvery { awaitOne(any()) } answers { bound }
             },
             mergeManager = mockk<MangaMergeManager> {
                 every { relatedIdsChanges() } returns flowOf(Unit)
@@ -51,7 +54,9 @@ class TrackChapterTest {
         trackerManager = mockk<TrackerManager> { every { get(SERVER_ID) } returns server },
         upsertTrack = mockk(relaxed = true),
         delayedTrackingStore = mangaTrackingQueue(),
-        dropUnreadProgress = mockk(relaxed = true),
+        dropUnreadProgress = mockk(relaxed = true) {
+            coEvery { sourceNumbers(SERVER_COPY, any()) } returns listOf(105.0)
+        },
     )
 
     @Test
@@ -66,6 +71,55 @@ class TrackChapterTest {
         val _ = trackChapter.await(mockk<Context>(relaxed = true), SERVER_COPY, 40.0, emptyList())
 
         pushedToServer shouldContainExactly listOf(40.0)
+    }
+
+    @Test
+    fun `a server bound on another source cannot prompt on a mark`() = runTest {
+        val _ = trackChapter.await(mockk(), WEB_COPY, 45.0, listOf(mockk()), confirm = { error("Sibling server") })
+
+        pushedToServer.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a restored server row cannot prompt on a novel`() = runTest {
+        val novel = TrackNovelChapter(
+            getNovelTracks = mockk {
+                coEvery { awaitGroup(WEB_COPY) } returns listOf(mockk { every { trackerId } returns SERVER_ID })
+            },
+            trackerManager = mockk { every { get(SERVER_ID) } returns server },
+            upsertNovelTrack = mockk(),
+            delayedTrackingStore = novelTrackingQueue(),
+            pushNovelUnread = mockk(),
+        )
+        val _ = novel.await(mockk(), WEB_COPY, 45.0, listOf(mockk()), confirm = { error("Novel server") })
+
+        pushedToServer.shouldBeEmpty()
+    }
+
+    @Test
+    fun `the source number on the prompt reaches its server even when the trunk is behind`() = runTest {
+        bound = bound.copy(lastChapterRead = 104.0)
+        val offered = mutableListOf<Double>()
+        val _ = trackChapter.await(mockk(), SERVER_COPY, 45.0, listOf(mockk()), confirm = { targets ->
+            offered += targets.single().second
+            true
+        })
+
+        offered shouldContainExactly listOf(105.0)
+        pushedToServer shouldContainExactly offered
+    }
+
+    @Test
+    fun `a title rebound during the prompt cannot receive the approved update`() = runTest {
+        val offered = mutableListOf<Double>()
+        val _ = trackChapter.await(mockk(), SERVER_COPY, 45.0, listOf(mockk()), confirm = { targets ->
+            offered += targets.single().second
+            bound = bound.copy(remoteId = 20L)
+            true
+        })
+
+        offered shouldContainExactly listOf(105.0)
+        pushedToServer.shouldBeEmpty()
     }
 
     private fun serverRow() = Track(

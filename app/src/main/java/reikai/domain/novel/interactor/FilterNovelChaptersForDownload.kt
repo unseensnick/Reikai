@@ -40,6 +40,7 @@ class FilterNovelChaptersForDownload(
             ownerOf = { it.novelId },
             idOf = { it.id },
             markOf = { marks[it.url] },
+            matchOf = { it.match },
         )
     }
 

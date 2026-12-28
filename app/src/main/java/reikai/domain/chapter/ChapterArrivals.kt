@@ -16,6 +16,7 @@ data class ArrivingChapter(
     val scanlator: String? = null,
     val mark: CopyMark? = null,
     val allowDuplicate: Boolean = true,
+    val match: ChapterMatch = ChapterMatch.Empty,
 )
 
 /** A known chapter. Only one listed in this refresh can supply a read mark. */
@@ -25,6 +26,7 @@ data class StoredChapter(
     val name: String = "Chapter $number",
     val scanlator: String? = null,
     val mark: CopyMark? = null,
+    val match: ChapterMatch = ChapterMatch.Empty,
 )
 
 /** A duplicate marked read stays out of the new-chapter results. */
@@ -57,22 +59,18 @@ fun chapterArrivals(
     markDuplicateAsRead: Boolean,
     now: Instant,
 ): List<Arrival> {
-    val read = if (markDuplicateAsRead && added.isNotEmpty()) stored.filter { it.read } else emptyList()
-    val readByNumber = read.filter { isRecognizedChapterNumber(it.number) }.groupBy { chapterNumberKey(it.number) }
-    // A hand-made group joins its chapters whatever their numbers.
-    val readByGroup = read.filter { it.mark is CopyMark.Group }.groupBy { (it.mark as CopyMark.Group).key }
-    // A bare number cannot bridge volumes. Include unread and incoming rows before choosing a donor.
-    val volumes = mutableMapOf<Float, MutableSet<Double>>()
-    if (readByNumber.isNotEmpty()) {
-        val matching = added.mapTo(HashSet()) { chapterNumberKey(it.number) }.intersect(readByNumber.keys)
-        fun record(number: Double, name: String) {
-            val key = chapterNumberKey(number)
-            if (key !in matching) return
-            val volume = volumeNumberIn(name) ?: return
-            volumes.getOrPut(key) { mutableSetOf() }.add(volume)
-        }
-        stored.forEach { record(it.number, it.name) }
-        added.forEach { record(it.number, it.name) }
+    val duplicates = if (markDuplicateAsRead && added.isNotEmpty() && stored.any { it.read }) {
+        val rows = stored + added.map { StoredChapter(it.number, false, it.name, it.scanlator, it.mark, it.match) }
+        rows.indices.toList().chapterCopySets(
+            numberOf = { rows[it].number },
+            nameOf = { rows[it].name },
+            originOf = { rows[it].scanlator },
+            ownerOf = { 0L },
+            markOf = { rows[it].mark },
+            matchOf = { rows[it].match },
+        ).filter { copies -> copies.any { rows[it].read } }.flatten().toHashSet()
+    } else {
+        emptySet()
     }
     // Keeps an older undated chapter from sorting above a newer dated one.
     var maxSeenUploadDate: Instant? = null
@@ -81,27 +79,8 @@ fun chapterArrivals(
             ?.also { maxSeenUploadDate = listOfNotNull(maxSeenUploadDate, it).max() }
             ?: maxSeenUploadDate
             ?: now
-        val key = chapterNumberKey(chapter.number)
-        val candidates = readByNumber[key].orEmpty() + readByGroup[(chapter.mark as? CopyMark.Group)?.key].orEmpty()
-        val duplicate = chapter.allowDuplicate && candidates.isNotEmpty() &&
-            chapter.isCopyOfAny(candidates, volumes[key].orEmpty().size > 1)
+        val duplicate = chapter.allowDuplicate && stored.size + index in duplicates
         val dateFetch = now + (added.size - index).milliseconds
         Arrival(chapter.read || duplicate, chapter.bookmark, dateFetch, dateUpload, duplicate)
     }
 }
-
-private fun ArrivingChapter.isCopyOfAny(reads: List<StoredChapter>, requireVolume: Boolean): Boolean =
-    (
-        listOf(Written(number, name, scanlator, mark)) +
-            reads.distinct().filter {
-                (mark is CopyMark.Group && it.mark == mark) ||
-                    (
-                        (!requireVolume || (volumeNumberIn(name) != null && volumeNumberIn(it.name) != null)) &&
-                            !labelsConflict(name, it.name)
-                        )
-            }.map { Written(it.number, it.name, it.scanlator, it.mark) }
-        )
-        .chapterCopySets({ it.number }, { it.name }, { it.origin }, { 0L }, { it.mark })
-        .first().size > 1
-
-private data class Written(val number: Double, val name: String, val origin: String?, val mark: CopyMark?)

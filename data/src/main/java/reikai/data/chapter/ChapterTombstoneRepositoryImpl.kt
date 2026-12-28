@@ -5,6 +5,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import reikai.domain.backup.ReleaseDecision
 import reikai.domain.chapter.ChapterTombstone
 import reikai.domain.chapter.ChapterTombstoneRepository
 import reikai.domain.chapter.Revival
@@ -41,6 +42,10 @@ class ChapterTombstoneRepositoryImpl(
         } else {
             queries.mangaSessionsOfOwners(ownerIds, session).awaitAsList()
         }
+        fun decision(value: String?, origin: String?, revision: Long?): ReleaseDecision? {
+            if (origin == null || revision == null) return null
+            return ReleaseDecision("coverage", value == null, value, origin, revision)
+        }
         val rows = if (type == StoredType.NOVELS) {
             queries.novelOfOwners(ownerIds) {
                     owner,
@@ -54,11 +59,14 @@ class ChapterTombstoneRepositoryImpl(
                     readAt,
                     time,
                     removedAt,
+                    value,
+                    origin,
+                    revision,
                 ->
                 owner to ChapterTombstone(
                     url, read != 0L, bookmark != 0L, progress, words, listened,
                     Instant.fromEpochMilliseconds(fetch), readAt?.let(Instant::fromEpochMilliseconds), time,
-                    sessions[owner to url].orEmpty(), removedAt,
+                    sessions[owner to url].orEmpty(), removedAt, decision(value, origin, revision),
                 )
             }
         } else {
@@ -73,11 +81,14 @@ class ChapterTombstoneRepositoryImpl(
                     readAt,
                     time,
                     removedAt,
+                    value,
+                    origin,
+                    revision,
                 ->
                 owner to ChapterTombstone(
                     url, read != 0L, bookmark != 0L, page, pages, null,
                     Instant.fromEpochMilliseconds(fetch), readAt?.let(Instant::fromEpochMilliseconds), time,
-                    sessions[owner to url].orEmpty(), removedAt,
+                    sessions[owner to url].orEmpty(), removedAt, decision(value, origin, revision),
                 )
             }
         }.awaitAsList()
@@ -96,9 +107,11 @@ class ChapterTombstoneRepositoryImpl(
             if (type == StoredType.NOVELS) {
                 queries.captureNovel(now, removedIds)
                 queries.captureNovelSessions(removedIds)
+                queries.captureNovelCoverage(removedIds)
             } else {
                 queries.captureManga(now, removedIds)
                 queries.captureMangaSessions(removedIds)
+                queries.captureMangaCoverage(removedIds)
             }
         }
         val result = write()
@@ -111,9 +124,11 @@ class ChapterTombstoneRepositoryImpl(
         if (type == StoredType.NOVELS) {
             queries.moveNovel(toOwner, toUrl, fromOwner, fromUrl)
             queries.moveNovelSessions(toOwner, toUrl, fromOwner, fromUrl)
+            queries.moveNovelCoverage(toOwner, toUrl, fromOwner, fromUrl)
         } else {
             queries.moveManga(toOwner, toUrl, fromOwner, fromUrl)
             queries.moveMangaSessions(toOwner, toUrl, fromOwner, fromUrl)
+            queries.moveMangaCoverage(toOwner, toUrl, fromOwner, fromUrl)
         }
         consume(type, fromOwner, fromUrl)
     }
@@ -167,12 +182,14 @@ class ChapterTombstoneRepositoryImpl(
                 readAt, historyDuration, removedAt,
             )
             sessions.forEach { queries.foldNovelSession(ownerId, url, it.endedAt, it.duration) }
+            coverage?.let { queries.foldNovelCoverage(ownerId, url, it.value, it.origin, it.revision) }
         } else {
             queries.foldManga(
                 ownerId, url, read.toLong(), bookmark.toLong(), progress, length ?: 0L, fetch, readAt,
                 historyDuration, removedAt,
             )
             sessions.forEach { queries.foldMangaSession(ownerId, url, it.endedAt, it.duration) }
+            coverage?.let { queries.foldMangaCoverage(ownerId, url, it.value, it.origin, it.revision) }
         }
     }
 
@@ -183,10 +200,12 @@ class ChapterTombstoneRepositoryImpl(
             queries.applyNovelHistory(url, ownerId, tombstoneUrl)
             queries.applyNovelWords(url, ownerId, tombstoneUrl)
             queries.applyNovelSessions(url, ownerId, tombstoneUrl)
+            queries.applyNovelCoverage(url, ownerId, tombstoneUrl)
         } else {
             queries.applyManga(ownerId, tombstoneUrl, url)
             queries.applyMangaHistory(url, ownerId, tombstoneUrl)
             queries.applyMangaSessions(url, ownerId, tombstoneUrl)
+            queries.applyMangaCoverage(url, ownerId, tombstoneUrl)
         }
         consume(type, ownerId, tombstoneUrl)
     }

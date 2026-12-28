@@ -1479,7 +1479,7 @@ class NovelReaderViewModel(
                     val departedIncognito = departed?.let { incognito.of(it.novelId) } == true
                     val departedPreview = searchPreview
                     var readTime: Pair<Instant, Long>? = null
-                    commitOpen(row, text, bookmarked) {
+                    commitOpen(row, text, bookmarked, redirected = request.target != request.requested) {
                         if (leaving != null && departed != null && !departedIncognito) {
                             val now = Clock.System.now()
                             readTime = now to chapterReadSession.take(now, leaving.period)
@@ -1540,12 +1540,17 @@ class NovelReaderViewModel(
         row: NovelChapter,
         text: NovelChapterText,
         bookmarked: Boolean,
+        redirected: Boolean,
         // Run as the state starts to move, after every read: where a step takes the chapter left's read time
         onLanding: () -> Unit = {},
     ) {
         val saved = row.toLoadedChapter(text)
-        val match = pendingStartPosition?.takeIf { pendingChapterId == openingChapterId }
-        val opened = match?.let { saved.copy(progress = it) } ?: saved
+        val match = pendingStartPosition?.takeIf { row.id == openingChapterId }
+        val opened = when {
+            match != null -> saved.copy(progress = match)
+            redirected -> saved.copy(progress = ChapterProgress.Percent(0))
+            else -> saved
+        }
         val around = neighboursOf(row.id)
         // A new generation tells the renderer to start over, and it closes reports until it has.
         val window = buildWindow(opened, around, openGeneration + 1)
@@ -1563,7 +1568,8 @@ class NovelReaderViewModel(
         if (!reloading) {
             progress.value = opened.progress
             // A position alone is only where to land: a return from a linked series carries one too.
-            searchPreview = match != null && opensSearchPreview
+            // Until the first real movement, a redirected landing must not overwrite the copy's own place.
+            searchPreview = (match != null && opensSearchPreview) || (redirected && saved.progress.hasStarted)
             keepPlace(row.id, saved.progress)
             latestTopLine = null
         }
@@ -1929,11 +1935,15 @@ class NovelReaderViewModel(
      * [around] a chapter read aloud moved on to, which leaves the chapter on screen as it is until it loads.
      */
     private suspend fun resolveReadingOrder(around: Long = currentChapterId) {
-        val order = orderResolver.resolve(novelId, around, sourceScoped)
+        // Search results, saved positions and speech all name one release. A different translation
+        // can be a different length even when both copies tell the same story.
+        val pin = pendingStartPosition != null || restoringAfterKill || around != openingChapterId ||
+            chapter.value != null || readAloudSession.isSpoken(around)
+        val order = orderResolver.resolve(novelId, around, sourceScoped, pinCurrent = pin)
         memberIds = order.memberIds
         groupStitch = order.stitch
         downloadTargets = order.downloadTargets
-        order.copiesToOpen?.let { copiesToOpen = it }
+        copiesToOpen = order.copiesToOpen
         if (around == currentChapterId) currentChapterId = order.currentId
         gapPresent = order.gapPresent
         orderedIds = order.orderedIds

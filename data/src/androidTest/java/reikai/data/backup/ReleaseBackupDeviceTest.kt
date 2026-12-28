@@ -251,6 +251,38 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
     }
 
     @Test
+    fun coverageSurvivesReplayAndANewerResetWins() = withStore { store, _ ->
+        suspend fun plain() = store.export(type, owners).getValue(1L).getValue(30L)
+        val original = plain()
+        var conflicts = 0
+        suspend fun restore(edit: ReleaseDecision) {
+            val info = original.copy(decisions = listOf(edit))
+            val input = ReleaseInput("/plain", info, RestoredChapterState(false, false, 0), 3.0, name = "Plain")
+            store.restoreReleases(
+                type,
+                1L,
+                listOf(input),
+                emptyList(),
+                { conflicts += it },
+                insertRetained = { _, _ -> error("An active release cannot be inserted as missing") },
+            ) { assertTrue(it.safe("/plain")) }
+        }
+
+        val part = ReleaseDecision("coverage", false, "3:3:1:2", "device", 1)
+        restore(part)
+        restore(part)
+        assertEquals(part, plain().decisions.single())
+        val reset = part.copy(cleared = true, value = null, revision = 2)
+        restore(reset)
+        restore(part)
+        assertEquals(0, conflicts)
+        restore(part.copy(value = "3:3:9:2", revision = 3))
+        restore(part.copy(origin = "another-device", revision = 4))
+        assertEquals(2, conflicts)
+        assertEquals(reset, plain().decisions.single())
+    }
+
+    @Test
     fun aRetriedRestoreDoesNotReplaySessionsOrAttachOldTimeToTheCurrentChapter() = withStore { store, _ ->
         val old = store.export(type, owners).getValue(1L).getValue(10L)
         val input = ReleaseInput("/same", old, RestoredChapterState(true, true, 6), 1.5)

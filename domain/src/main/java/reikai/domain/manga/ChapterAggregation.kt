@@ -1,5 +1,7 @@
 package reikai.domain.manga
 
+import reikai.domain.chapter.ChapterCandidates
+import reikai.domain.chapter.ChapterLanguage
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.chapterNumberKey
 import reikai.domain.chapter.extraLabel
@@ -44,6 +46,7 @@ object ChapterAggregation {
         gallerySourceMangaIds: Set<Long> = emptySet(),
         memberRanking: List<Long> = emptyList(),
         marks: Map<Long, CopyMark> = emptyMap(),
+        sourceLanguages: Map<Long, ChapterLanguage> = emptyMap(),
     ): MergedChapters<Chapter> {
         if (chaptersBySource.size <= 1) {
             return unstitchedChapters(chaptersBySource.values.firstOrNull().orEmpty()) { it.id }
@@ -52,12 +55,25 @@ object ChapterAggregation {
         val ranked = ranking.walkOrder(chaptersBySource, sourceIdByManga, preferredSourceIds, memberRanking)
 
         val extras = extrasCountedApart(chaptersBySource)
-        val order = MergedChapterOrder<Chapter>(markOf = { marks[it.id] }) { chapter ->
+        val candidates = ChapterCandidates(
+            chaptersBySource.filterKeys { it !in gallerySourceMangaIds }.values.flatten(),
+            { it.chapterNumber },
+            { it.name },
+            { sourceLanguages[it.mangaId]?.resolve(it.match) ?: it.match },
+            { it.match.coverage },
+        )
+        val order = MergedChapterOrder<Chapter>(
+            markOf = { marks[it.id] },
+            candidates = candidates,
+        ) { chapter ->
             // Null where nothing was recognized, which matches nothing, and for a gallery chapter, whose
             // number identifies nothing: a later source's chapter 1 would otherwise be taken for a copy
             // of the gallery's work.
-            (extras[chapter.id] ?: chapterNumberKey(chapter.chapterNumber))
-                .takeIf { chapter.isRecognizedNumber && chapter.mangaId !in gallerySourceMangaIds }
+            (chapter.match.coverage ?: extras[chapter.id] ?: chapterNumberKey(chapter.chapterNumber))
+                .takeIf {
+                    (chapter.isRecognizedNumber || chapter.match.coverage != null) &&
+                        chapter.mangaId !in gallerySourceMangaIds
+                }
         }
         ranked.forEachIndexed { index, source ->
             order.startSource(source.chapters)
@@ -71,7 +87,7 @@ object ChapterAggregation {
                     order.place(chapter)
                     continue
                 }
-                if (!chapter.isRecognizedNumber) {
+                if (!chapter.isRecognizedNumber && chapter.match.coverage == null) {
                     // Unrecognized numbers can't be matched, so keep only the trunk's and the ones marked by hand.
                     if (isTrunk || marks[chapter.id].isMatchedByHand) order.place(chapter)
                     continue

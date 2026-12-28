@@ -494,6 +494,7 @@ class MangaViewModel(
                         MergedChapters(
                             manga = manga,
                             chapters = ownChapters,
+                            evidence = own.stored,
                             gapPresent = own.stored.gapPresent(),
                             mangaBySource = emptyMap(),
                             flags = { ownFlags(ownChapters, manga) },
@@ -654,6 +655,7 @@ class MangaViewModel(
             numberHints = view.numberHints,
             resumeChapter = view.hidden.resumeChapter,
             storedChapters = view.hidden.storedChapters,
+            duplicateEvidence = mc.evidence,
             customInfo = merge.customInfo,
             chipCustomInfo = merge.chipCustomInfo,
             seedColor = extras.seedColor,
@@ -1188,6 +1190,7 @@ class MangaViewModel(
         // rows. The number markers and the missing numbers are read off these, since a merged list is restamped
         // and a copy joined to another's row is no missing number.
         val copies: List<Chapter> = chapters,
+        val evidence: List<Chapter>,
         val gapPresent: ChapterGap.Present,
         val stitch: List<ChapterUnit> = emptyList(),
         // RK: per-source metadata shown in the info box when a source chip is active (null = unified).
@@ -1226,6 +1229,7 @@ class MangaViewModel(
             val stitch = mergedChapterProvider.stitchOf(sourceMangaId)
             MergedChapters(
                 manga = displayManga.withGroupChapterFlags(siblings.map { it.manga }),
+                evidence = selected.stored,
                 gapPresent = selected.stored.gapPresent(),
                 chapters = ownChapters,
                 mangaBySource = mapOf(sourceManga.id to sourceManga),
@@ -1351,6 +1355,7 @@ class MangaViewModel(
             // Read off the stored stitch, the same rows the library badge counts.
             val pooled = chaptersBySource.values.flatten()
             val stitch = mergedChapterProvider.stitchOf(displayManga.id)
+            val stored = siblings.flatMap { it.stored }
             val merged = mergedChapterProvider.merged(pooled, stitch)
             val sources = mangaBySource.values.associate { it.id to sourceManager.getOrStub(it.source) }
             val isInstalled = { mangaId: Long -> sources[mangaId].let { it != null && it !is StubSource } }
@@ -1360,7 +1365,8 @@ class MangaViewModel(
                 chapters = merged,
                 mangaBySource = mangaBySource,
                 copies = pooled,
-                gapPresent = siblings.flatMap { it.stored }.gapPresent(),
+                evidence = stored,
+                gapPresent = stored.gapPresent(),
                 stitch = stitch,
                 servedManga = mangaBySource[served]?.takeIf { served != displayManga.id },
                 servedSource = sources[served]?.takeIf { served != displayManga.id },
@@ -1670,8 +1676,9 @@ class MangaViewModel(
         },
         trackedNumbers = { trackedChapterNumber.ofManga(it) },
         refresh = { refreshTracks.await(it) },
-        lastReadPerTracker = { getTracksInGroup.await(it).map { track -> track.trackerId to track.lastChapterRead } },
-        pushProgress = { id, chapterNumber, read -> trackChapter.await(context, id, chapterNumber, read) },
+        pushProgress = { id, chapterNumber, read, confirm ->
+            trackChapter.await(context, id, chapterNumber, read, confirm = confirm)
+        },
     )
     // RK <--
 
@@ -2286,6 +2293,8 @@ class MangaViewModel(
             val resumeChapter: Chapter? = null,
             // RK: every chapter before hidden rows drop, whose volumes the volume dialogs act on.
             val storedChapters: List<Chapter> = emptyList(),
+            // RK: includes excluded groups and the copies collapsed in a merged list.
+            val duplicateEvidence: List<Chapter> = storedChapters,
             // RK: the manga's custom-info overlay (null = none), applied at the display layer via
             // Manga.withCustomInfo. Never folded into the raw `manga` field above, which stays
             // source-accurate for tracker search, refresh, duplicate detection, downloads, etc.

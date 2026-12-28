@@ -9,9 +9,12 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonObject
+import reikai.data.chapter.mapChapterMatch
 import reikai.data.chapterNameFold
 import reikai.data.foldCase
 import reikai.data.likeContaining
+import reikai.data.readByOwner
+import reikai.data.readInChunks
 import reikai.domain.chapter.chapterGroups
 import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.data.Database
@@ -47,19 +50,10 @@ class ChapterRepositoryImpl(
             if (removedIds.isNotEmpty()) {
                 database.chapterQueries.removeChaptersWithIds(removedIds)
             }
-            val existing = added.map { it.mangaId }
-                .distinct()
-                .flatMap { mangaId ->
-                    database.chapterQueries
-                        .getChaptersByMangaId(
-                            mangaId = mangaId,
-                            applyScanlatorFilter = false.toLong(),
-                            mapper = ::mapChapter,
-                        )
-                        .awaitAsList()
-                        .map { mangaId to it.url }
-                }
-                .toMutableSet()
+            // RK: read only addresses while holding the write transaction.
+            val existing = readInChunks(added.map { it.mangaId }.distinct()) { ids ->
+                database.chapterQueries.listedUrls(ids, ::Pair).awaitAsList()
+            }.toMutableSet()
             val stored = added.filter { existing.add(it.mangaId to it.url) }.map { chapter ->
                 val chapterId = database.chapterQueries.insertReturningId(
                     mangaId = chapter.mangaId,
@@ -129,12 +123,17 @@ class ChapterRepositoryImpl(
             .awaitAsList()
     }
 
-    override suspend fun getChaptersByMangaIds(mangaIds: List<Long>): Map<Long, List<Chapter>> {
-        return database.chapterQueries
-            .getChaptersByMangaIds(mangaIds, ::mapChapter)
-            .awaitAsList()
-            .groupBy { it.mangaId }
-    }
+    // RK -->
+    override suspend fun getChaptersByMangaIds(mangaIds: List<Long>): Map<Long, List<Chapter>> =
+        readByOwner(mangaIds, Chapter::mangaId) {
+            database.chapterQueries.getChaptersByMangaIds(it, ::mapChapter).awaitAsList()
+        }
+
+    override suspend fun getForBackup(mangaIds: List<Long>): Map<Long, List<Chapter>> =
+        readByOwner(mangaIds, Chapter::mangaId) {
+            database.chapterQueries.getForBackup(it, ::mapChapter).awaitAsList()
+        }
+    // RK <--
 
     override suspend fun getChapterSummaryByMangaId(mangaId: Long): ChapterSummary {
         return database.chapterQueries
@@ -216,6 +215,14 @@ class ChapterRepositoryImpl(
         stateDateFetch: Instant,
         pageCount: Int, // RK: page count column
         remoteScanlators: List<String>, // RK
+        // RK -->
+        exactNumber: String? = null,
+        volume: String? = null,
+        language: String? = null,
+        coverage: String? = null,
+        readDecision: String? = null,
+        correction: Double? = null,
+        // RK <--
     ): Chapter = Chapter(
         id = id,
         mangaId = mangaId,
@@ -232,5 +239,6 @@ class ChapterRepositoryImpl(
         scanlators = remoteScanlators, // RK
         memo = remoteMemo,
         pageCount = pageCount, // RK: page count column
+        match = mapChapterMatch(exactNumber, volume, language, coverage, readDecision, correction), // RK
     )
 }

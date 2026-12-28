@@ -118,6 +118,7 @@ class GetNextNovelChapter(
         novelId: Long,
         sourceScoped: Boolean,
         isInstalled: suspend (Novel) -> Boolean,
+        pinnedId: Long? = null,
         downloadedIds: (List<NovelChapter>, Map<Long, Novel>) -> Set<Long>,
     ): NovelReadingRows {
         // Both scopes need the group: whether the story has been read is not a property of the row.
@@ -136,7 +137,15 @@ class GetNextNovelChapter(
         val fetched = DownloadTargets.of(MergeScope.Group, pooled, pooled, stitch, {
             it.id
         }) { it.novelId in installed }
-        val copies = CopyToOpen(MergeScope.Group, pooled, stitch, { it.id }, downloadedIds(pooled, owners), fetched)
+        val copies = CopyToOpen(
+            MergeScope.Group,
+            pooled,
+            stitch,
+            { it.id },
+            downloadedIds(pooled, owners),
+            fetched,
+            pinnedId,
+        )
         val rows = copies.inPlaceOf(mergedChapterProvider.merged(pooled, stitch)) { copy, row ->
             copy.copy(sourceOrder = row.sourceOrder)
         }

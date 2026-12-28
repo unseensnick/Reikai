@@ -729,7 +729,7 @@ private fun EntryDetailsToolbar(
         onToggleShowHidden = behavior::toggleShowHidden,
         onCorrectChapterNumber = { behavior.showChapterNumberDialog() }.takeIf { state.selection.size == 1 },
         copyMarkActions = rememberCopyMarkActions(behavior, nav.perType.onOpenCopy, state.selection.size)
-            .takeIf { state.isMerged || state.chapters.duplicates != null },
+            .takeIf { state.selection.size == 1 || state.isMerged || state.chapters.duplicates != null },
         showHidden = state.chapters.showHidden,
         hasHiddenChapters = state.chapters.hasHiddenChapters,
         allHiddenSelected = state.chapters.showHidden && state.selection.isNotEmpty() &&

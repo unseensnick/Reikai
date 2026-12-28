@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.novel.NovelChapterRepositoryImpl
+import reikai.domain.chapter.ChapterMatch
 import reikai.domain.library.StoredType
 import reikai.domain.novel.model.NovelChapter
 import tachiyomi.data.Database
@@ -166,9 +167,9 @@ class ChapterSyncConformanceTest {
         type.sync(database, listOf("c"))
         exec("UPDATE ${type.table} SET $number = 9 WHERE rowid = 2")
         suspend fun numbers() = when (type) {
-            Type.MANGA -> ChapterRepositoryImpl(database).getChaptersByMangaIds(listOf(1L))
+            Type.MANGA -> ChapterRepositoryImpl(database).getForBackup(listOf(1L))
                 .getValue(1L).associate { it.id to it.chapterNumber }
-            Type.NOVEL -> NovelChapterRepositoryImpl(database).getByNovelIds(listOf(1L))
+            Type.NOVEL -> NovelChapterRepositoryImpl(database).getForBackup(listOf(1L))
                 .getValue(1L).associate { it.id to it.chapterNumber }
         }
 
@@ -176,6 +177,48 @@ class ChapterSyncConformanceTest {
         numbers() shouldBe mapOf(1L to 8.0, 2L to 10.0)
         repository.clear(format, 1, "c")
         numbers() shouldBe mapOf(1L to 8.0, 2L to 9.0)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `only the active copy at a reused address supplies matching evidence`(type: Type) = runTest {
+        type.seed(database, url = "c")
+        exec("UPDATE ${type.table} SET unavailable_at = 42")
+        type.sync(database, listOf("c"))
+        val prefix = type.name.lowercase()
+        val decisions = "${prefix}_release_decision"
+        exec("INSERT INTO ${prefix}_release_facts VALUES (1, '1', '1.5a', 'de', 1.5)")
+        exec("INSERT INTO ${prefix}_release_facts VALUES (2, '2', '1.5b', 'en', 1.5)")
+        exec("INSERT INTO $decisions VALUES (2, 'coverage', 0, '4:4:1:2', 'local', 1)")
+        exec("INSERT INTO $decisions VALUES (2, 'read', 0, '0', 'local', 1)")
+        val format = when (type) {
+            Type.MANGA -> StoredType.MANGA
+            Type.NOVEL -> StoredType.NOVELS
+        }
+        ChapterNumberOverrideRepositoryImpl(database).set(format, 1, "c", 4.0)
+
+        val expected = ChapterMatch("1.5b", "2", "en", "4:4:1:2", explicitUnread = true, corrected = true)
+        val old = ChapterMatch("1.5a", "1", "de")
+        when (type) {
+            Type.MANGA -> {
+                val chapters = ChapterRepositoryImpl(database)
+                chapters.getChaptersByMangaIds(listOf(1L)).getValue(1L).single().match shouldBe expected
+                chapters.getChapterByMangaIdAsFlow(1).first().single().match shouldBe expected
+                chapters.getChapterById(1)?.match shouldBe old
+            }
+            Type.NOVEL -> {
+                val chapters = NovelChapterRepositoryImpl(database)
+                chapters.getByNovelIds(listOf(1L)).getValue(1L).single().match shouldBe expected
+                chapters.getByNovelIdAsFlow(1).first().single().match shouldBe expected
+                chapters.getById(1)?.match shouldBe old
+            }
+        }
+        exec("UPDATE $decisions SET cleared = 1, value = NULL, revision = 2 WHERE chapter_id = 2")
+        val cleared = when (type) {
+            Type.MANGA -> ChapterRepositoryImpl(database).getChapterByUrlAndMangaId("c", 1)?.match
+            Type.NOVEL -> NovelChapterRepositoryImpl(database).getByUrlAndNovelId("c", 1)?.match
+        }
+        cleared shouldBe expected.copy(coverage = null, explicitUnread = false)
     }
 
     private suspend fun activeId(type: Type) = when (type) {

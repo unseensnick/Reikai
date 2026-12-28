@@ -104,6 +104,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Details can jump to the top, the next unread chapter or the bottom of the chapter list (from Tsundoku).** Settings -> Appearance -> Chapter list scroll actions in menu moves them off the top bar.
 - **The Start/Resume button on details can sit on the left (from Komikku).** Drag it sideways, or pick a side in Settings -> Appearance -> Resume button position.
 - **Edit info tags can be dragged into a new order (from TachiyomiSY).** Hold a tag near the top or bottom edge to scroll the form.
+- **Parts and ranges lets you identify a release as one part of a chapter or several chapters together.** Open it from the duplicate editor. A missing local file keeps your choice when it returns.
 - **While Settings -> Advanced -> Show duplicate chapters the reader skips is on, a chapter the duplicate rule gets wrong can be kept separate, or marked the same chapter as others.** Settings -> Advanced -> Export duplicate marks saves them as a file for a report.
 - **Edit info on a merged series can collate every source's tags (from TachiyomiSY).**
 
@@ -185,7 +186,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Correcting a novel chapter's number now also changes which chapter of a merged series it is matched with.** Where a source numbers chapters by their place in the list, one correction fixes the ones after it too.
 - **Hiding a chapter under All in a merged series now hides every source's copy, so it stays hidden when another source takes the lead.** Unhiding it there brings every copy back.
 - **A chapter you could still see when you hid another source's copy of it now stays listed when a merged series joins the two.** This covers chapters you hide from this version on.
-- **Migrating chapter progress keeps matching numbered chapters hidden for manga and novels.**
+- **Migrating a manga or novel keeps hidden chapters, read marks and bookmarks when each chapter has a clear match.** A shared number alone no longer carries progress across sources.
 - **Adding a tracker to a merged series now sends the chapter number the series shows, not the opened source's own.** For manga and novels alike.
 - **An update now announces a merged manga's new chapter when the only other copy is from a scan group you excluded.** Downloading from History or Updates no longer picks such a copy either.
 - **Migrating onto a series that is already merged now gives the whole merged series one set of chapter and reader settings.** They come from the entry you migrated.
@@ -338,6 +339,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The transition between novel chapters now always fits on one page in paged reading.** A long title or the missing-chapters warning used to split it across pages on a short screen.
 - **The missing-chapters warning between novel chapters is now readable on dark reader backgrounds in Native text mode.** Both modes now draw it the same width.
 - **The novel reader's title now follows when you tap back into the chapter before one you just opened.**
+- **Skip duplicate chapters keeps different volumes, languages and chapter suffixes separate.** A filtered translation can no longer hide a conflict between two volumes.
 - **Skip duplicate chapters no longer hides or reorders interludes, side stories and extras that share a number with a chapter.** Mark duplicate read chapter as read follows the same rule, for manga and novels.
 - **Auto-scroll in the novel reader's WebView mode now keeps the speed you set at its slowest settings.** It stood still on some fast screens and ran ahead on others.
 - **Read from here in the novel reader now skips a paragraph whose last line sits under the top bar.**
@@ -669,6 +671,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Finishing a later chapter can advance the tracker without marking a skipped chapter read on refresh.** A chapter split into confirmed parts counts once all its parts are read.
 - **Changing a tracker's status, score or dates no longer sends an older reading progress back to the tracker.**
 - **CMK tracking keeps fractional scores when you sync progress (from Mihon).** Upstream: mihonapp/mihon#4404.
 - **Large Kitsu syncs now pace requests to avoid rate limits (from Mihon).** Upstream: mihonapp/mihon#4405.

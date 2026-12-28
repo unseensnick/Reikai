@@ -33,11 +33,14 @@ fun Set<String>.hiding(keys: Set<String>, at: Instant?): Set<String> =
 /** This hidden set without [keys] and their times. */
 fun Set<String>.unhiding(keys: Set<String>): Set<String> = filterNotTo(HashSet()) { it.hiddenEntryKey() in keys }
 
-/** This hidden set with [key] hidden as [others] are, at the latest of their times, when every one of them is. */
-fun Set<String>.hidingAs(key: String, others: Collection<String>): Set<String> {
-    if (!containsAll(others)) return this
+/** Copy each verified hide and its original time. A target that already has its own mark keeps it. */
+fun Set<String>.hidingAs(replacements: Map<String, String>): Set<String> {
+    val copies = replacements.filter { (from, to) -> hasSourceMark(from) && !hasSourceMark(to) }
+    if (copies.isEmpty()) return this
     val times = hiddenTimes()
-    return hiding(setOf(key), others.mapNotNull(times::get).maxOrNull()?.let(Instant::fromEpochMilliseconds))
+    return unhiding(copies.values.toSet()) + copies.values + copies.mapNotNull { (from, to) ->
+        times[from]?.let { "$AT$it|$to" }
+    }
 }
 
 /** This hidden set with each key in [moved], and its time, under the key it moved to. */

@@ -1,0 +1,169 @@
+package reikai.domain.chapter
+
+import tachiyomi.domain.chapter.service.ChapterRecognition
+import java.io.Serializable
+import java.util.Collections
+import java.util.IdentityHashMap
+
+/** Facts that a numeric sort key cannot represent. Empty exact number means explicitly unnumbered. */
+data class ChapterMatch(
+    val exactNumber: String? = null,
+    val volume: String? = null,
+    val language: String? = null,
+    val coverage: String? = null,
+    val explicitUnread: Boolean = false,
+    val corrected: Boolean = false,
+) : Serializable {
+    companion object {
+        val Empty = ChapterMatch()
+    }
+}
+
+// A bare number leading a name whose chapter number comes after it, as a local volume folder "01" leads
+// "01 - Ch 001" or "01 - 001": that number is the volume, so chapters numbered again in each volume stay
+// apart. Require a separator because sources also repeat their number as in "5 Chapter 5".
+private val leadingNumber = Regex("""^\s*([0-9]+(?:\.[0-9]+)?)\s*[-:._]\s+""")
+private val chapterNumberAfter = Regex("""^[0-9]|\b(?:ch|chap|chapter|ep|episode)\.?\s*#?[0-9]""")
+
+private fun leadingVolume(name: String): Double? = leadingNumber.find(name)
+    ?.takeIf { chapterNumberAfter.containsMatchIn(name.substring(it.range.last + 1)) }
+    ?.groupValues?.get(1)?.toDoubleOrNull()
+
+private val partLabel =
+    Regex("""\b(?:part|pt)\.?\s*(\d+|[ivx]+)(?:\s*(?:of|/)\s*(\d+))?\b|\((\d+)(?:\s*/\s*(\d+))?\)""")
+private val rangeLabel = Regex("""(\d+)\s*[-–~]\s*(\d+)\b""")
+private val fractionalExtra = Regex("""extra\.\d+\.\d+""")
+private val namedSideStory = Regex("""(?:ch|chapter)\.?\s*\d+\s*-\s*side story \d+""")
+private val decimal = Regex("""[0-9]+(?:\.[0-9]+)?""")
+
+private fun String.normalizedNumber(): String =
+    if (length <= 48 && decimal.matches(this)) toBigDecimal().stripTrailingZeros().toPlainString() else this
+
+/** Constraints are resolved before selecting a visible copy. An unknown must never bridge two known values. */
+class ChapterIdentity(name: String, val number: Double, val match: ChapterMatch) {
+    private val lower = name.lowercase()
+    val volume = match.volume?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()?.let {
+        volumeNumberIn(it)?.toString() ?: it
+    }?.normalizedNumber() ?: (volumeNumberIn(lower) ?: leadingVolume(lower))?.toString()?.normalizedNumber()
+    val language = match.language?.trim()?.lowercase()?.replace('_', '-')?.takeIf { it.isNotEmpty() }
+
+    // Some sources write ordinary fractional numbers as Extra.68.5. A side story mentioned
+    // after an explicit chapter label also need not be the work that the source counted.
+    val extra = isExtraChapter(lower) && !fractionalExtra.matches(lower) && !namedSideStory.matches(lower)
+    private val written = if (match.corrected) null else ChapterRecognition.writtenNumber(partLabel.replace(lower, " "))
+    val exact = when {
+        match.corrected -> number.toString()
+        match.exactNumber == "" -> ""
+        // An older backup may have kept only the numeric prefix. Do not discard stronger
+        // evidence still present in the name, even when the stored sort key looks exact.
+        written?.lastOrNull()?.isLetter() == true -> written
+        match.exactNumber != null -> match.exactNumber.trim().lowercase()
+        else -> written
+    }?.normalizedNumber()
+    private val shape = match.coverage ?: if (!lower.any(Char::isDigit)) {
+        null
+    } else {
+        partLabel.find(lower)?.let { part ->
+            val (_, index, count, bracket, bound) = part.groupValues
+            "part:" + index.ifEmpty { bracket } + ":" + count.ifEmpty { bound }
+        } ?: rangeLabel.find(lower)?.let { span ->
+            val (start, end) = span.destructured
+            if ((end.toLongOrNull() ?: 0) > (start.toLongOrNull() ?: Long.MAX_VALUE)) "range:$start:$end" else null
+        }
+    }
+    val partial get() = shape != null
+    private val suffix = exact?.lastOrNull()?.takeIf { it.isLetter() }
+
+    fun compatible(other: ChapterIdentity, titleAnchor: Boolean = false): Boolean {
+        if (shape != other.shape || extra != other.extra) return false
+        if (volume != null && other.volume != null && volume != other.volume) return false
+        if (language != null && other.language != null && language != other.language) return false
+        if (match.coverage != null && match.coverage == other.match.coverage) return true
+        if (suffix != other.suffix) return false
+        if (exact == "" || other.exact == "") return titleAnchor && exact == other.exact
+        if (exact == other.exact) return true
+        if (suffix != null) return false
+        // A legacy extension may have widened a Float even in the displayed name. Only accept
+        // the two actual round-trip spellings. Explicit source labels always keep their precision.
+        if (match.exactNumber == null && other.match.exactNumber == null &&
+            number.toFloat() == other.number.toFloat() && exact == number.toString().normalizedNumber() &&
+            other.exact == other.number.toString().normalizedNumber() &&
+            (number == number.toFloat().toDouble() || other.number == other.number.toFloat().toDouble())
+        ) {
+            return true
+        }
+        if (titleAnchor && !match.corrected && !other.match.corrected &&
+            match.exactNumber == null && other.match.exactNumber == null
+        ) {
+            return true
+        }
+        if (exact == null || other.exact == null) return chapterNumberKey(number) == chapterNumberKey(other.number)
+        return false
+    }
+}
+
+/** One pass over the whole candidate bucket, including unavailable-to-the-reader copies such as hidden groups. */
+class ChapterConflicts {
+    private var volume: String? = null
+    private var language: String? = null
+    var multipleVolumes = false
+        private set
+    private var multipleLanguages = false
+    var count = 0
+        private set
+
+    fun include(label: ChapterIdentity) {
+        count++
+        label.volume?.let {
+            if (volume != null && volume != it) multipleVolumes = true
+            volume = it
+        }
+        label.language?.let {
+            if (language != null && language != it) multipleLanguages = true
+            language = it
+        }
+    }
+
+    fun ambiguous(label: ChapterIdentity): Boolean =
+        (multipleVolumes && label.volume == null) || (multipleLanguages && label.language == null)
+}
+
+/** Resolve unknowns against the complete source lists before the walk chooses a representative. */
+class ChapterCandidates<T>(
+    chapters: List<T>,
+    number: (T) -> Double,
+    name: (T) -> String,
+    match: (T) -> ChapterMatch,
+    key: (T) -> Any? = { null },
+) {
+    private val labels = IdentityHashMap<T, ChapterIdentity>(chapters.size)
+    private val ambiguous = Collections.newSetFromMap(IdentityHashMap<T, Boolean>())
+
+    init {
+        val buckets = mutableMapOf<Any, ChapterConflicts>()
+        for (chapter in chapters) {
+            val identity = ChapterIdentity(name(chapter), number(chapter), match(chapter))
+            labels[chapter] = identity
+            if (isRecognizedChapterNumber(identity.number)) {
+                buckets.getOrPut(chapterNumberKey(identity.number), ::ChapterConflicts).include(identity)
+            }
+            key(chapter)?.let { buckets.getOrPut(it, ::ChapterConflicts).include(identity) }
+        }
+        for (chapter in chapters) {
+            val identity = labels.getValue(chapter)
+            val primary = key(chapter) ?: chapterNumberKey(identity.number)
+            if ((buckets[primary]?.count ?: 0) > MAX_VARIANTS ||
+                buckets[chapterNumberKey(identity.number)]?.ambiguous(identity) == true ||
+                key(chapter)?.let { buckets[it]?.ambiguous(identity) } == true
+            ) {
+                ambiguous.add(chapter)
+            }
+        }
+    }
+
+    fun eligible(item: T): Boolean = item !in ambiguous
+
+    fun compatible(first: T, second: T, title: Boolean): Boolean =
+        first !in ambiguous && second !in ambiguous &&
+            labels.getValue(first).compatible(labels.getValue(second), title)
+}

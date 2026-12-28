@@ -11,6 +11,7 @@ import reikai.domain.track.BindChapter
 import reikai.domain.track.TrackRowLock
 import reikai.domain.track.TrackedChapterNumber
 import reikai.domain.track.bindBackfill
+import reikai.domain.track.canReportChapter
 import tachiyomi.core.common.util.lang.withIOContext
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
@@ -53,7 +54,7 @@ class AddNovelTrack(
             track.lastChapterRead,
             track.startDate,
         ) { novelHistoryRepository.getHistoryByNovelId(novelId).map { it.readAt } }
-        backfill.lastChapterRead?.let {
+        backfill.lastChapterRead?.takeIf(tracker::canReportChapter)?.let {
             novelTrackUpdater.backfillLastChapterRead(tracker, track.toDbTrack(), it.toInt())
         }
         backfill.startDate?.let {

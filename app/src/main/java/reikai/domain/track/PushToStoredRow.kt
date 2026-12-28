@@ -1,6 +1,7 @@
 package reikai.domain.track
 
 import eu.kanade.domain.track.store.DelayedTrackingStore
+import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import kotlinx.coroutines.NonCancellable
@@ -12,17 +13,31 @@ import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
  * before the push goes out reaches it. Where rereads are followed the service shows the last chapter read, so
  * this one replaces a higher one waiting, unless the row is past it, when it is never sent.
  */
-private fun Tracker.queueRead(track: DbTrack, chapterNumber: Double, queue: DelayedTrackingStore) {
-    if (this is RereadPushTracker && followsRereads && chapterNumber > track.last_chapter_read) {
-        queue.replace(track.id!!, chapterNumber, track.titleKey)
+private suspend fun Tracker.queueRead(
+    track: DbTrack,
+    chapterNumber: Double,
+    queue: DelayedTrackingStore,
+    stale: suspend (Double) -> Boolean,
+) {
+    val id = track.id!!
+    val title = track.titleKey
+    val follows = this is RereadPushTracker && followsRereads && chapterNumber > track.last_chapter_read
+    // Check before taking the maximum, while the queue lock still covers both reads. A failed
+    // network refresh can be followed by a restart, when only the stored number survives.
+    val higher = queue.waiting(id)?.takeIf { it.isFor(title) && it.chapter > chapterNumber }?.chapter
+    if (follows || (higher != null && (!canTrackRead(higher) || stale(higher)))) {
+        queue.replace(id, chapterNumber, title)
     } else {
-        queue.add(track.id!!, chapterNumber, track.titleKey)
+        queue.add(id, chapterNumber, title)
     }
 }
 
 /** Each of [tracks] with its service, for those signed in to. */
 fun <T> TrackerManager.signedIn(tracks: List<T>, trackerId: (T) -> Long): List<Pair<T, Tracker>> =
     tracks.mapNotNull { track -> get(trackerId(track))?.takeIf { it.isLoggedIn }?.let { track to it } }
+
+/** Each service and the number it will receive for the selected chapters. */
+typealias ConfirmChapterUpdate = suspend (List<Pair<Tracker, Double>>) -> Boolean
 
 /**
  * The push of a chapter just read to [tracks], which both chapter interactors make: queued for every row first
@@ -35,17 +50,58 @@ suspend fun <T> queueThenPush(
     toDbTrack: (T) -> DbTrack,
     chapterNumber: Double,
     queue: DelayedTrackingStore,
+    alternatives: suspend () -> List<Double>,
+    stale: suspend (T, Double) -> Boolean,
+    serverNumbers: (suspend () -> List<Double>)? = null,
+    confirm: ConfirmChapterUpdate? = null,
     recheck: suspend () -> Unit,
     setupJob: () -> Unit,
     push: suspend (tracks: List<Pair<T, Tracker>>, onFailure: () -> Unit) -> ChapterPushOutcome,
 ): ChapterPushOutcome {
+    var lower: List<Double>? = null
+    var source: List<Double>? = null
+    suspend fun numberFor(service: Tracker): Double? {
+        if (service is EnhancedTracker && serverNumbers != null) {
+            val numbers = source ?: serverNumbers().also { source = it }
+            return numbers.filter(service::canReportChapter).maxOrNull()
+        }
+        if (service.canTrackRead(chapterNumber)) return chapterNumber
+        // A batch may include chapter 45 and 46.5. An integer service may take 45, never 46.
+        val others = lower ?: alternatives().also { lower = it }
+        return others.filter { it < chapterNumber && service.canTrackRead(it) }.maxOrNull()
+    }
+
+    // Never hold the queue lock during the prompt. A new binding while it is open has no approval.
+    val approved = if (confirm != null) {
+        val candidates = tracks().mapNotNull { (track, service) ->
+            val row = toDbTrack(track)
+            val number = numberFor(service) ?: return@mapNotNull null
+            if (number.toFloat() <= row.last_chapter_read.toFloat()) return@mapNotNull null
+            (row.id to row.titleKey) to (service to number)
+        }.toMap()
+        if (candidates.isEmpty() || !confirm(candidates.values.toList())) return ChapterPushOutcome(emptyList())
+        candidates
+    } else {
+        null
+    }
+
     return try {
         val queued = withContext(NonCancellable) {
             queue.settled {
-                tracks().also { rows ->
-                    rows.forEach { (track, service) -> service.queueRead(toDbTrack(track), chapterNumber, queue) }
-                    if (rows.isNotEmpty()) recheck()
+                val rows = tracks().filter { (track, service) ->
+                    val row = toDbTrack(track)
+                    val number = if (approved == null) {
+                        numberFor(service)
+                    } else {
+                        approved[row.id to row.titleKey]?.second ?: return@filter false
+                    }
+                    if (number != null) {
+                        service.queueRead(row, number, queue) { stale(track, it) }
+                    }
+                    true
                 }
+                if (rows.isNotEmpty()) recheck()
+                rows
             }
         }
         push(queued, setupJob)
@@ -67,6 +123,7 @@ suspend fun Tracker.pushToStoredRow(
     queue: DelayedTrackingStore,
     reread: suspend (id: Long) -> DbTrack?,
     save: suspend (DbTrack) -> Unit,
+    stale: suspend (Double) -> Boolean,
 ) {
     val id = track.id!!
     val _ = TrackRowLock.onStoredRow(track, reread) { row ->
@@ -82,14 +139,27 @@ suspend fun Tracker.pushToStoredRow(
         }
         val refreshed = refresh(row)
         // The refresh can have given the title another id, and may have moved what waits along with it
-        val number = queue.settled { queue.waiting(id) }
-            ?.takeIf { it.isFor(title) || it.isFor(refreshed.titleKey) }
-            ?.chapter?.takeIf { it.toFloat() > reached }
+        val number = queue.settled {
+            val queued = queue.waiting(id)
+                ?.takeIf { it.isFor(title) || it.isFor(refreshed.titleKey) }
+                ?.chapter?.takeIf { it.toFloat() > reached }
+            if (queued != null && (!canTrackRead(queued) || stale(queued))) {
+                // A mapping can change while refresh is in flight. Recheck the latest read too
+                // before discarding it with the higher number it was waiting behind.
+                val fresh = queue.latestRead(id)?.takeIf {
+                    it < queued && it.toFloat() > reached && canTrackRead(it) && !stale(it)
+                }
+                queue.lower(id, fresh)
+                fresh
+            } else {
+                queued
+            }
+        }
         val pushed = if (number == null) refreshed else pushChapterProgress(refreshed, number)
         queue.settled {
             save(pushed)
             queue.retitle(id, title, pushed.titleKey)
-            // Some services answer 10.5 with a whole 10, which must not leave the 10.5 just sent waiting
+            // Retire only what was sent or already present on the remote row.
             queue.removeUpTo(id, maxOf(number ?: 0.0, pushed.last_chapter_read))
         }
     }

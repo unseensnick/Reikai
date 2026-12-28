@@ -27,6 +27,7 @@ import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.novel.NovelGroupStitcher
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelMergedChapterProvider
+import reikai.novel.source.NovelSourceManager
 import reikai.presentation.library.LibraryBadgePrefs
 import reikai.presentation.library.MangaMergeCollapse
 import reikai.presentation.library.novels.NovelMergeCollapse
@@ -383,6 +384,7 @@ class MergedTrunkConformanceTest {
                 preferring("preferred_novel_sources", preferred.map(Long::toString)),
                 ChapterNumberOverrideRepositoryImpl(database),
                 InMemoryChapterCopyMarks(),
+                mockk<NovelSourceManager>().also { manager -> coEvery { manager.get(any()) } returns null },
             )
             return storedLead(stitcher) { chapters.getById(it)!!.novelId }
         }

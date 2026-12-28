@@ -1,11 +1,13 @@
 package reikai.data.merge
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import eu.kanade.tachiyomi.source.Source
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -38,6 +40,8 @@ import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
+import reikai.novel.source.NovelSource
+import reikai.novel.source.NovelSourceManager
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
 import tachiyomi.data.Database
@@ -64,6 +68,7 @@ class MergedStitchReconcileTest {
     private lateinit var units: MergedChapterUnitRepositoryImpl
     private lateinit var corrections: ChapterNumberOverrideRepositoryImpl
     private val marks = InMemoryChapterCopyMarks()
+    private val languages = mutableMapOf<String, String>()
 
     @BeforeEach
     fun setUp() {
@@ -81,6 +86,24 @@ class MergedStitchReconcileTest {
     @AfterEach
     fun tearDown() {
         driver.close()
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `source languages restitch a group even when its chapters stay unchanged`(type: ContentType) = runTest {
+        val fixture = fixture(type)
+        val group = fixture.twoSourceGroup()
+        val reconcile = fixture.reconcile()
+        languages[FIRST_SOURCE.toString()] = "en"
+        languages[SECOND_SOURCE.toString()] = "en"
+        reconcile.currentStitch(type, group).map { it.unit }.distinct().size shouldBe 2
+
+        languages[SECOND_SOURCE.toString()] = "ja"
+        reconcile.await()
+        units.getStitch(type, group).map { it.unit }.distinct().size shouldBe 4
+
+        languages[SECOND_SOURCE.toString()] = "all"
+        reconcile.currentStitch(type, group).map { it.unit }.distinct().size shouldBe 2
     }
 
     @ParameterizedTest
@@ -572,7 +595,9 @@ class MergedStitchReconcileTest {
                 }
             }
             val sourceManager = mockk<SourceManager>()
-            coEvery { sourceManager.get(any<Long>()) } returns null
+            coEvery { sourceManager.get(any<Long>()) } answers {
+                languages[firstArg<Long>().toString()]?.let { code -> mockk<Source> { every { lang } returns code } }
+            }
             return MangaGroupStitcher(
                 groups,
                 GetMangaWithChapters(mangaRepository, chapterRepository),
@@ -662,6 +687,10 @@ class MergedStitchReconcileTest {
                     chapters.filter { it.novelId == firstArg<Long>() }.sortedBy { it.sourceOrder }
                 }
             }
+            val sourceManager = mockk<NovelSourceManager>()
+            coEvery { sourceManager.get(any<String>()) } answers {
+                languages[firstArg<String>()]?.let { code -> mockk<NovelSource> { every { lang } returns code } }
+            }
             return NovelGroupStitcher(
                 groups,
                 novelRepository,
@@ -670,6 +699,7 @@ class MergedStitchReconcileTest {
                 prefs,
                 corrections,
                 marks,
+                sourceManager,
             )
         }
 

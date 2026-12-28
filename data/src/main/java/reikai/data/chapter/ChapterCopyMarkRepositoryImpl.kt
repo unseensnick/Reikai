@@ -2,6 +2,7 @@ package reikai.data.chapter
 
 import app.cash.sqldelight.Query
 import app.cash.sqldelight.async.coroutines.awaitAsList
+import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
 import app.cash.sqldelight.coroutines.asFlow
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
@@ -14,8 +15,11 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.data.HeldRows
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.ChapterCoverage
 import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.CopyMarkReport
+import reikai.domain.chapter.CoverageEdit
+import reikai.domain.chapter.chapterCoverage
 import reikai.domain.chapter.copyMarkOf
 import reikai.domain.chapter.loadedMarks
 import reikai.domain.chapter.toStoredValue
@@ -88,6 +92,37 @@ class ChapterCopyMarkRepositoryImpl(
             }
         }
     }
+
+    override suspend fun coverage(type: StoredType, ownerId: Long, chapterId: Long, url: String): CoverageEdit? =
+        database.transactionWithResult {
+            // Give the editor a stable key even on a device that has never made a backup.
+            val _ = when (type) {
+                StoredType.MANGA -> database.release_lifecycleQueries.trackManga(ownerId, chapterId)
+                StoredType.NOVELS -> database.release_lifecycleQueries.trackNovel(ownerId, chapterId)
+            }
+            currentCoverage(type, ownerId, chapterId, url)
+        }
+
+    private suspend fun currentCoverage(type: StoredType, ownerId: Long, chapterId: Long, url: String): CoverageEdit? {
+        fun edit(name: String, key: String, origin: String?, revision: Long?, value: String?) =
+            CoverageEdit(type, ownerId, chapterId, url, name, key, origin, revision, chapterCoverage(value))
+        return when (type) {
+            StoredType.MANGA -> queries.mangaCoverage(chapterId, ownerId, url, ::edit)
+            StoredType.NOVELS -> queries.novelCoverage(chapterId, ownerId, url, ::edit)
+        }.awaitAsOneOrNull()
+    }
+
+    override suspend fun setCoverage(expected: CoverageEdit, coverage: ChapterCoverage?): CoverageEdit? =
+        database.transactionWithResult {
+            val (type, owner, id, url) = expected
+            val value = coverage?.encoded
+            if (chapterCoverage(value) != coverage || currentCoverage(type, owner, id, url) != expected) {
+                return@transactionWithResult null
+            }
+            database.release_referenceQueries.ensureWriter()
+            database.recordReleaseEdit(type, owner, url, "coverage", value, cleared = value == null)
+            currentCoverage(type, owner, id, url)?.takeIf { it.coverage == coverage && it != expected }
+        }
 
     override suspend fun report(type: StoredType): List<CopyMarkReport> {
         return when (type) {

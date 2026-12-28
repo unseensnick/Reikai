@@ -3,6 +3,7 @@ package reikai.presentation.details
 import androidx.compose.runtime.Immutable
 import dev.icerock.moko.resources.StringResource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -12,13 +13,17 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.ChapterCoverage
+import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.CopyMark
+import reikai.domain.chapter.CoverageEdit
 import reikai.domain.chapter.LastAnswer
 import reikai.domain.chapter.duplicateCopies
 import reikai.domain.chapter.isApartInSource
 import reikai.domain.chapter.loadedMarks
 import reikai.domain.library.StoredType
 import reikai.domain.merge.ReconcileMergedChapters
+import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.i18n.MR
@@ -32,6 +37,9 @@ data class DuplicateMarks(val copies: Map<Long, List<Long>>, val marks: Map<Long
 
 /** A chapter as a copy mark is keyed: its owner and url. */
 data class MarkableChapter(val ownerId: Long, val url: String)
+
+/** A null edit asks the reader to reopen a changed release. */
+internal class CoveragePrompt(val edit: CoverageEdit?)
 
 /**
  * The details screen's side of the duplicate rule for one content type: the user's marks while "Show
@@ -75,6 +83,47 @@ class DuplicateMarking(
 
     fun closeCopies() {
         openCopies.value = null
+    }
+
+    internal val coveragePrompt: StateFlow<CoveragePrompt?>
+        field = MutableStateFlow<CoveragePrompt?>(null)
+
+    internal fun showCoverage(copy: ChapterCopy) {
+        val lines = openCopies.value ?: return
+        scope.launchIO {
+            val edit = runCatchingCancellable {
+                repository.coverage(type, copy.chapter.ownerId, copy.id, copy.chapter.url)
+            }.getOrNull()
+            if (openCopies.value === lines) coveragePrompt.value = CoveragePrompt(edit)
+        }
+    }
+
+    internal fun closeCoverage() {
+        coveragePrompt.value = null
+    }
+
+    internal fun saveCoverage(edit: CoverageEdit, value: ChapterCoverage?) {
+        closeCoverage()
+        closeCopies()
+        val written = appScope.async(Dispatchers.IO) { writeCoverage(edit, value) }
+        scope.launch {
+            val after = written.await()
+            if (after == null) {
+                coveragePrompt.value = CoveragePrompt(null)
+            } else if (offerUndo(MR.strings.chapter_coverage_saved)) {
+                appScope.launchIO {
+                    if (writeCoverage(after, edit.coverage) == null) coveragePrompt.value = CoveragePrompt(null)
+                }
+            }
+        }
+    }
+
+    private suspend fun writeCoverage(expected: CoverageEdit, value: ChapterCoverage?): CoverageEdit? {
+        val saved = runCatchingCancellable {
+            reconcile.afterPass { repository.setCoverage(expected, value) }
+        }.getOrNull()
+        if (saved != null) reread()
+        return saved
     }
 
     fun keepSeparate(chapters: List<MarkableChapter>) =
@@ -147,21 +196,32 @@ class DuplicateMarking(
 }
 
 /** The last [duplicateMarks] answer for one screen, since the rule runs several regex passes per chapter. */
-internal class DuplicateMarksMemo<T> : LastAnswer<List<T>, CopyMarks, DuplicateMarks>()
+internal class DuplicateMarksMemo<T> : LastAnswer<Pair<List<T>, List<T>>, CopyMarks, DuplicateMarks>()
 
 /** [DuplicateMarks] over [this] by the arguments both readers pass the rule, so it marks what they skip. */
 internal fun <T> List<T>.duplicateMarks(
     marks: CopyMarks,
+    evidence: List<T>,
     numberOf: (T) -> Double,
     nameOf: (T) -> String,
     originOf: (T) -> String?,
     ownerOf: (T) -> Long,
     urlOf: (T) -> String,
     idOf: (T) -> Long,
+    matchOf: (T) -> ChapterMatch = { ChapterMatch.Empty },
 ): DuplicateMarks {
     val markOf = { chapter: T -> marks[ownerOf(chapter)]?.get(urlOf(chapter)) }
     return DuplicateMarks(
-        copies = duplicateCopies(numberOf, nameOf, originOf, ownerOf, idOf, markOf),
+        copies = evidence.duplicateCopies(
+            numberOf,
+            nameOf,
+            originOf,
+            ownerOf,
+            idOf,
+            markOf,
+            matchOf,
+            visibleIds = mapTo(HashSet(), idOf),
+        ),
         marks = mapNotNull { chapter -> markOf(chapter)?.let { idOf(chapter) to it } }.toMap(),
     )
 }

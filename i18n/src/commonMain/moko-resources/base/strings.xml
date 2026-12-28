@@ -86,6 +86,14 @@
     <string name="chapter_duplicate_show_only">Show only these</string>
     <string name="chapter_duplicate_show_all">Show all</string>
     <string name="chapter_copies">Copies</string>
+    <string name="action_chapter_coverage">Parts and ranges</string>
+    <string name="chapter_coverage_part">Part of a chapter</string>
+    <string name="chapter_coverage_range">Combined chapters</string>
+    <string name="chapter_coverage_first">First chapter number</string>
+    <string name="chapter_coverage_index">Part number</string>
+    <string name="chapter_coverage_count">Total parts</string>
+    <string name="chapter_coverage_saved">Parts and ranges updated</string>
+    <string name="chapter_coverage_failed">Couldn\'t update this chapter. Reopen its copies and try again.</string>
     <string name="chapter_kept_separate">Kept separate</string>
     <string name="chapter_marked_copy">Marked as the same chapter</string>
     <string name="chapter_matched_automatically">Matched automatically</string>
@@ -1641,6 +1649,7 @@
     <string name="no_translation_groups_found">No translation groups found</string>
     <string name="action_filter_excluded_translation_groups">Filter excluded translation groups</string>
     <string name="confirm_tracker_update">Update trackers to chapter %d?</string>
+    <string name="confirm_tracker_update_exact">Update trackers to chapter %1$s?</string>
 
     <!-- Tracking Screen -->
     <string name="manga_tracking_tab">Tracking</string>

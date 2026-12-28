@@ -4,6 +4,7 @@ import android.content.Context
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.domain.chapter.interactor.GetAvailableScanlators
 import eu.kanade.domain.manga.interactor.GetExcludedScanlators
+import eu.kanade.domain.manga.interactor.SetExcludedScanlators
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.domain.ui.UiPreferences
@@ -120,7 +121,7 @@ internal fun mangaDetailsModel(
         getMangaAndChapters = GetMangaWithChapters(mangas, chapters),
         getAvailableScanlators = GetAvailableScanlators(chapters),
         getExcludedScanlators = GetExcludedScanlators(mangas),
-        setExcludedScanlators = mockk(relaxed = true),
+        setExcludedScanlators = SetExcludedScanlators(mangas),
         setMangaChapterFlags = SetMangaChapterFlags(mangas),
         setMangaDefaultChapterFlags = mockk(relaxed = true),
         setReadStatus = mockk(relaxed = true),

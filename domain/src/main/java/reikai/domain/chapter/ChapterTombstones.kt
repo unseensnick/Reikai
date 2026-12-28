@@ -1,5 +1,6 @@
 package reikai.domain.chapter
 
+import reikai.domain.backup.ReleaseDecision
 import reikai.domain.library.StoredType
 import kotlin.time.Instant
 
@@ -35,6 +36,7 @@ data class ChapterTombstone(
     val historyDuration: Long?,
     val sessions: List<TombstoneSession>,
     val removedAt: Long,
+    val coverage: ReleaseDecision? = null,
 )
 
 /** A local refresh listed no file for these chapters, yet the files are there: the listing was short. */

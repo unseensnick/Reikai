@@ -10,7 +10,9 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.data.chapter.ChapterCopyMarkRepositoryImpl
 import reikai.data.chapter.ChapterTombstoneRepositoryImpl
+import reikai.domain.chapter.ChapterCoverage
 import reikai.domain.library.StoredType
 import reikai.domain.local.MovedChapter
 import reikai.domain.local.MovedChapterFiles
@@ -156,6 +158,67 @@ class LocalChapterMoveRepositoryTest {
             listOf(rows(type.ownerAndUrl), one(type.readAt("B/c1")), rows(type.overrideOwners)) shouldBe
                 listOf(listOf("1|B/c1"), "1", listOf("1|7.0"))
         }
+
+    @ParameterizedTest
+    @CsvSource(
+        "MANGA,false,false",
+        "MANGA,true,false",
+        "MANGA,false,true",
+        "MANGA,true,true",
+        "NOVEL,false,false",
+        "NOVEL,true,false",
+        "NOVEL,false,true",
+        "NOVEL,true,true",
+    )
+    fun `a move keeps the destination reset even when the arriving chapter has more edits`(
+        type: Type,
+        sourceMissing: Boolean,
+        destinationMissing: Boolean,
+    ) = runTest {
+        val _ = exec("PRAGMA foreign_keys = ON")
+        type.seed.forEach { val _ = exec(it) }
+        val url = "B/c1"
+        val _ = exec(type.unreadChapter(20, 1, url))
+        val stored = type.storedType
+        val marks = ChapterCopyMarkRepositoryImpl(database, backgroundScope)
+        val tombstones = ChapterTombstoneRepositoryImpl(database)
+        suspend fun edit(owner: Long, id: Long, part: Int?) {
+            val prior = checkNotNull(marks.coverage(stored, owner, id, url))
+            checkNotNull(marks.setCoverage(prior, part?.let { ChapterCoverage(5, 5, it, 3) }))
+        }
+        suspend fun remove(owner: Long, id: Long) {
+            tombstones.capturing(stored, owner, listOf(id), emptyList()) {
+                when (type) {
+                    Type.MANGA -> database.local_moveQueries.deleteMangaChapter(id)
+                    Type.NOVEL -> database.local_moveQueries.deleteNovelChapter(id)
+                }
+            }
+        }
+        for (part in 1..3) edit(2, 10, part)
+        edit(1, 20, 1)
+        edit(1, 20, null)
+        val reset = checkNotNull(marks.coverage(stored, 1, 20, url))
+        reset.revision shouldBe 2L
+        if (sourceMissing) remove(2, 10)
+        if (destinationMissing) remove(1, 20)
+
+        regroup(stored)
+
+        val landed = when {
+            !destinationMissing -> 20L
+            !sourceMissing -> 10L
+            else -> {
+                val _ = exec(type.unreadChapter(30, 1, url))
+                tombstones.settle(stored, 1, listOf(url))
+                30L
+            }
+        }
+        val kept = checkNotNull(marks.coverage(stored, 1, landed, url))
+        kept.origin shouldBe reset.origin
+        kept.revision shouldBe 2L
+        kept.coverage shouldBe null
+        rows(type.tombstoneUrls) shouldBe emptyList()
+    }
 
     @Test
     fun `a moved manga chapter's history follows it`() = runTest {

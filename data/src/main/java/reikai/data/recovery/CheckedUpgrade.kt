@@ -117,7 +117,13 @@ private class CheckedUpgrade(
         // Earlier schemas have different layouts. Reach the last known layout in this same transaction.
         val baseline = maxOf(oldVersion, 112L)
         if (baseline > oldVersion) Database.Schema.migrate(driver, oldVersion, baseline).await()
-        checkReleaseState(driver, preserved, "before") {
+        // Migration 118 invalidates only the disposable mappings. Still compare every release and user edit.
+        val expected = if (baseline <= 118L && newVersion > 118L) {
+            preserved - "merged_chapter_unit" - "merged_novel_chapter_unit"
+        } else {
+            preserved
+        }
+        checkReleaseState(driver, expected, "before") {
             // The group migrations can rewrite labels. Once converted, the rebuild must keep
             // both the original download spelling and the individual credits byte for byte.
             if (baseline < 114L) Database.Schema.migrate(driver, baseline, 114L).await()

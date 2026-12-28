@@ -26,6 +26,8 @@ class SkipDuplicateForwardConformanceTest {
         /** Whether the next chapter from 4 is the unread copy of 5. */
         suspend fun nextIsTheUnreadCopy(scope: TestScope): Boolean
 
+        suspend fun excludedVolumeStillDisambiguates(scope: TestScope): Boolean
+
         /** Of chapter 5's copies from groups y (listed first) and x, whether the step from 4 (x) reaches x's. */
         suspend fun nextIsTheSameGroupsCopy(scope: TestScope): Boolean
 
@@ -48,6 +50,12 @@ class SkipDuplicateForwardConformanceTest {
     @MethodSource("probes")
     fun `a forward step reaches the unread copy of a duplicated chapter`(probe: Probe) = runTest {
         probe.nextIsTheUnreadCopy(this) shouldBe true
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `an excluded volume cannot turn chapter 5 into another volume's copy`(probe: Probe) = runTest {
+        probe.excludedVolumeStillDisambiguates(this) shouldBe true
     }
 
     @ParameterizedTest(name = "{0}")
@@ -83,6 +91,23 @@ class SkipDuplicateForwardConformanceTest {
     /** The read copy is the current chapter's own scanlator's, so origin alone would keep it. */
     class MangaProbe : Probe {
         override fun toString() = "manga"
+
+        override suspend fun excludedVolumeStillDisambiguates(scope: TestScope): Boolean =
+            MangaReaderViewModelHarness.create().use { harness ->
+                val manga = harness.manga(1L, source = 100L, title = "Series")
+                harness.chapter(50L, manga, 5.0, scanlator = "a", order = 952)
+                harness.chapter(51L, manga, 5.0, scanlator = "b", order = 951, name = "Vol 1 Ch 5")
+                harness.chapter(52L, manga, 5.0, scanlator = "c", order = 950, name = "Vol 2 Ch 5")
+                harness.excludeBookmarked(manga.id, 52L, "c")
+                harness.open(
+                    manga,
+                    chapterId = 50L,
+                    sourceScoped = true,
+                    preferences = mapOf("skip_dupe" to true),
+                ) { _, state ->
+                    state.viewerChapters?.nextChapter?.chapter?.id == 51L
+                }
+            }
 
         override suspend fun nextIsTheUnreadCopy(scope: TestScope): Boolean =
             MangaReaderViewModelHarness.create().use { harness ->
@@ -146,6 +171,30 @@ class SkipDuplicateForwardConformanceTest {
 
     class NovelProbe : Probe {
         override fun toString() = "novel"
+
+        override suspend fun excludedVolumeStillDisambiguates(scope: TestScope): Boolean =
+            NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->
+                val novel = harness.novel(harness.source("alpha"))
+                val bare = harness.chapter(novel, 5.0, scanlator = "a")
+                val one = harness.chapter(
+                    novel,
+                    5.0,
+                    scanlator = "b",
+                    url = "/one",
+                    sourceOrder = 6,
+                    name = "Vol 1 Ch 5",
+                )
+                harness.chapter(novel, 5.0, scanlator = "c", url = "/two", sourceOrder = 7, name = "Vol 2 Ch 5")
+                val details = harness.openDetails(novel)
+                scope.advanceUntilIdle()
+                details.setExcludedScanlators(setOf("c"))
+                scope.advanceUntilIdle()
+                harness.novelPreferences.readerSkipDuplicateChapters().set(true)
+                val model = harness.open(novel, bare.id)
+                scope.advanceUntilIdle()
+
+                model.chapterNeighbours.value.next == one.id
+            }
 
         override suspend fun nextIsTheUnreadCopy(scope: TestScope): Boolean =
             NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->

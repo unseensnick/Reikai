@@ -183,15 +183,17 @@ class MangaEntryAdapter(
                 // The arguments the reader's skip-duplicate rule takes (ReaderViewModel.navigable)
                 duplicates = marks?.let {
                     val rows = chapters.map { item -> item.chapter }
-                    duplicatesMemo.get(rows, it) {
+                    duplicatesMemo.get(rows to duplicateEvidence, it) {
                         rows.duplicateMarks(
                             it,
+                            evidence = duplicateEvidence,
                             numberOf = { it.chapterNumber },
                             nameOf = { it.name },
                             originOf = { it.scanlator },
                             ownerOf = { it.mangaId },
                             urlOf = { it.url },
                             idOf = { it.id },
+                            matchOf = { it.match },
                         )
                     }
                 },
