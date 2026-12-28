@@ -9,6 +9,8 @@ class UpsertHistory(
     private val historyRepository: HistoryRepository,
 ) {
 
+    val activity get() = historyRepository.activity // RK
+
     suspend fun await(historyUpdate: HistoryUpdate) {
         historyRepository.upsertHistory(historyUpdate)
     }

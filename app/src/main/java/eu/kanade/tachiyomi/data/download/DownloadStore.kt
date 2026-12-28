@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import mihon.core.migration.Migrator
+import reikai.data.recovery.DatabaseRecovery
 import reikai.domain.download.QueuedChapter
 import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.manga.interactor.GetManga
@@ -33,7 +34,10 @@ class DownloadStore(
     /**
      * Preference file where active downloads are stored.
      */
-    private val preferences by lazy { context.getSharedPreferences("active_downloads", Context.MODE_PRIVATE) }
+    // RK: chapter ids from an earlier database cannot authorize a download or deletion.
+    private val preferences by lazy {
+        context.getSharedPreferences(DatabaseRecovery.queueStore("active_downloads"), Context.MODE_PRIVATE)
+    }
 
     /**
      * Counter used to keep the queue order.

@@ -130,6 +130,7 @@ import reikai.domain.reader.isForwardEligible
 import reikai.domain.reader.navigableChapters
 import reikai.domain.reader.neighbourChapters
 import reikai.domain.reader.readerChapterFilters
+import reikai.domain.readinglog.ReadingActivity
 import reikai.domain.readinglog.ReadingLogRepository
 import reikai.domain.source.SourceKey // RK
 import reikai.domain.source.isInstalled
@@ -629,7 +630,7 @@ class ReaderViewModel(
     }
 
     // RK: when the chapter was started reading, on the clock novels share (reikai.domain.reader)
-    private val chapterReadSession = ReadSessionClock()
+    private val chapterReadSession = ReadSessionClock(upsertHistory.activity)
 
     // RK: serializes the progress writes, which outlive the reader, through the rule the novel reader shares
     private val progressWrites = ReaderProgressWrites(appScope)
@@ -968,7 +969,8 @@ class ReaderViewModel(
             // history and the read clock alone
             val departed = if (explicit != null) getCurrentChapter() else null
             if (departed != null) flushProgress()
-            val history = departed?.let(::takeReadTime)
+            val period = upsertHistory.activity.current
+            val history = departed?.let { takeReadTime(it, period) }
             // Past the check, so an overtaken switch can't cancel the live chapter's preload for its own
             preloadNextChapterAfter(newChapters)
             // Add new references first to avoid unnecessary recycling
@@ -987,29 +989,34 @@ class ReaderViewModel(
                 applyReadHold()
             }
             chapterToDownload = cancelQueuedDownloads(newChapters.currChapter)
-            Landed(history)
+            Landed(history, period)
         } ?: return null
-        departedHistory.history?.let { writeHistory(it) }
+        departedHistory.history?.let { writeHistory(it, departedHistory.period) }
         return newChapters
         // RK <--
     }
 
     // RK --> a landed load and the history row of the chapter it left, if it left one
-    private class Landed(val history: Pair<Long, HistoryUpdate>?)
+    private class Landed(val history: Pair<Long, HistoryUpdate>?, val period: ReadingActivity.Period)
 
     // The history row of [readerChapter] with its time read, taken from the clock as a step lands, without
     // suspending; whether incognito keeps it out is asked once the landing is decided
-    private fun takeReadTime(readerChapter: ReaderChapter): Pair<Long, HistoryUpdate> {
+    private fun takeReadTime(
+        readerChapter: ReaderChapter,
+        period: ReadingActivity.Period,
+    ): Pair<Long, HistoryUpdate> {
         val endTime = Clock.System.now()
-        val update = HistoryUpdate(readerChapter.chapter.id, endTime, chapterReadSession.take(endTime))
+        val update = HistoryUpdate(readerChapter.chapter.id, endTime, chapterReadSession.take(endTime, period))
         return readerChapter.chapter.mangaId to update
     }
 
-    private suspend fun writeHistory(departed: Pair<Long, HistoryUpdate>) {
+    private suspend fun writeHistory(departed: Pair<Long, HistoryUpdate>, period: ReadingActivity.Period) {
         val (mangaId, update) = departed
         if (incognito.of(mangaId)) return
-        upsertHistory.await(update)
-        readingLog.record(ContentType.MANGA, update.chapterId, update.readAt, update.sessionReadDuration)
+        period.write {
+            upsertHistory.await(update)
+            readingLog.record(ContentType.MANGA, update.chapterId, update.readAt, update.sessionReadDuration)
+        }
     }
 
     // A withdrawn pick or step fetched its chapter anyway. A neighbour of the chapter on screen is handed
@@ -1054,11 +1061,12 @@ class ReaderViewModel(
      */
     private fun loadNewChapter(chapter: ReaderChapter, pageSwitch: Long) { // RK: ChapterSwitches token
         val loader = loader ?: return chapterSwitches.finish(pageSwitch)
+        val period = upsertHistory.activity.current // RK
 
         viewModelScope.launchIO {
             logcat { "Loading ${chapter.chapter.id}" }
 
-            updateHistory()
+            updateHistory(period) // RK
             restartReadTimer()
 
             try {
@@ -1543,25 +1551,19 @@ class ReaderViewModel(
      */
     fun saveHistory() {
         // Immediate so the read time is taken when the reader pauses
-        appScope.launch(Dispatchers.Main.immediate) { updateHistory() }
+        val period = upsertHistory.activity.current // RK
+        appScope.launch(Dispatchers.Main.immediate) { updateHistory(period) } // RK
     }
 
     /**
      * Saves the chapter last read history if incognito mode isn't on.
      */
-    private suspend fun updateHistory() {
-        getCurrentChapter()?.let { readerChapter ->
-            if (incognito.of(readerChapter.chapter.mangaId)) return@let // RK
-
-            val chapterId = readerChapter.chapter.id
-            val endTime = Clock.System.now()
-            // RK: read and cleared in one step before the save awaits (mihon 553762fae)
-            val sessionReadDuration = chapterReadSession.take(endTime)
-
-            upsertHistory.await(HistoryUpdate(chapterId, endTime, sessionReadDuration))
-            readingLog.record(ContentType.MANGA, chapterId, endTime, sessionReadDuration) // RK
-        }
+    // RK -->
+    private suspend fun updateHistory(period: ReadingActivity.Period) {
+        val chapter = getCurrentChapter() ?: return
+        writeHistory(takeReadTime(chapter, period), period)
     }
+    // RK <--
 
     /**
      * Called from the activity to load and set the next chapter as active.

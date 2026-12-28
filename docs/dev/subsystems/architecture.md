@@ -37,7 +37,11 @@ On the main display, `viewModel()` resolves against that route entry's own store
 
 ### Preference migrations
 
+In the main process, `RecoveryStartup` lets [database recovery](data-and-backup.md#database-recovery) select and check the database before `App` initializes the migrator. A worker can resolve repositories in its constructor, so `RecoveryWorkers` returns a retry worker until startup is ready. Activities that need a decision go to `RecoveryActivity`.
+
 A preference migration implements `Migration` with a `version` and joins the set. `App.initializeMigrator` reads `graph.migrations` after the `:error_handler` early return and hands it to `Migrator` with the stored `last_version_code` and the build's `versionCode`. `MigrationStrategyFactory` picks the strategy: a fresh install runs only the `Migration.ALWAYS` ones and stamps the rest done, an upgrade runs those whose version falls in `old < version <= new`, in version order (`MigrationJobFactory` sorts). So a new migration only fires once the shipped `versionCode` reaches its gate, which is why adding one bumps `versionCode` to a fresh number; each gates on its own number, never a reused one. A SQLDelight `.sqm` is separate and needs no bump ([data-and-backup.md](data-and-backup.md)).
+
+A restored database can predate the settings on the device. `RecoveryMigrations` allows replay of merged categories and viewer flags from the restored rows. The chapter search index can rebuild without changing the normal backfill preference. Completed preference changes stay put and old download and cover moves stay on hold. `App` clears the saved version marker after the live version is durable and any recovery index rebuild finishes.
 
 `MainActivity` holds the splash on `Migrator.awaitAndRelease()`. Code that can run without it (WorkManager workers, the download stores) calls `Migrator.await()` first.
 

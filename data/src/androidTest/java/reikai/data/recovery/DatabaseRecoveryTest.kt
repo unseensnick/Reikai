@@ -1,0 +1,501 @@
+package reikai.data.recovery
+
+import androidx.sqlite.execSQL
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlSchema
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.BeforeClass
+import org.junit.ClassRule
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import tachiyomi.data.Database
+import tachiyomi.data.DatabaseBindings
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.days
+
+/** A fresh database per case. Each new coordinator stands for a separate process start. */
+@RunWith(AndroidJUnit4::class)
+class DatabaseRecoveryTest {
+
+    @get:Rule
+    val sandbox = TemporaryFolder(cache)
+
+    private lateinit var original: File
+    private lateinit var files: RecoveryFiles
+    private var time = 1_000_000L
+    private var free = Long.MAX_VALUE
+    private var build = 8L
+
+    @Before
+    fun setUp() {
+        original = seed.copyTo(sandbox.root.resolve("reader.db"))
+        files = RecoveryFiles(original, sandbox.newFolder("recovery"))
+    }
+
+    private fun start() = DatabaseRecovery(files, build = { build }, now = { time }, free = { free })
+
+    private suspend fun upgraded() = start().also {
+        assertTrue(it.needsCheck())
+        assertNull(it.prepare(OLD_APP))
+    }
+
+    @Test
+    fun workerFirstUpgradeIncludesCommittedWalAndKeepsPositions() = runBlocking {
+        val worker = start()
+        original.connection().use { writer ->
+            writer.execSQL("PRAGMA journal_mode=WAL")
+            writer.execSQL("PRAGMA wal_autocheckpoint=0")
+            writer.execSQL("UPDATE chapter SET user_last_page_read = 11 WHERE id = 1")
+            assertTrue(File(original.path + "-wal").length() > 0)
+
+            assertTrue(worker.needsCheck())
+            assertNull(worker.prepare(OLD_APP))
+        }
+
+        val point = checkNotNull(worker.point)
+        assertEquals(OLD_SCHEMA, point.schema)
+        assertEquals(OLD_APP, point.appVersion)
+        val copy = files.snapshot(point)
+        assertEquals(copy.length(), point.bytes)
+        copy.connection().use {
+            it.checkDatabase(OLD_SCHEMA)
+            assertEquals(11L, it.number("SELECT user_last_page_read FROM chapter WHERE id = 1"))
+        }
+        worker.databaseFile().connection().use {
+            it.checkDatabase(Database.Schema.version)
+            assertEquals(11L, it.number("SELECT user_last_page_read FROM chapter WHERE id = 1 AND user_bookmark = 1"))
+            assertEquals(875L, it.number("SELECT last_text_progress FROM novel_chapters WHERE _id = 1"))
+            assertEquals(500L, it.number("SELECT listened_ms FROM novel_chapter_words WHERE chapter_id = 1"))
+            assertEquals(1L, it.number("SELECT json_array_length(remote_scanlators) FROM chapter WHERE id = 1"))
+            assertEquals(0L, it.number("SELECT json_array_length(scanlators) FROM novel_chapters WHERE _id = 1"))
+        }
+        val foreground = start()
+        assertNull(foreground.prepare(NEW_APP))
+        assertEquals(point, foreground.point)
+    }
+
+    @Test
+    fun restoreAfterOriginalIsGoneRebindsQueuesAndAppliesMarkerOnce() = runBlocking {
+        val initial = upgraded()
+        val queues = listOf(
+            "active_downloads",
+            "active_novel_downloads",
+            "chapters_to_delete",
+            "novel_chapters_to_delete",
+        )
+        assertEquals(queues, queues.map(initial::queueName))
+        assertTrue(original.delete())
+
+        val worker = start()
+        assertEquals(RecoveryIssue.Review, worker.prepare(NEW_APP))
+        assertTrue(runCatching { worker.databaseFile() }.isFailure)
+        assertTrue(runCatching { worker.queueName(queues.first()) }.isFailure)
+        worker.choose(RecoveryChoice.RESTORE)
+        assertNull(worker.prepare(NEW_APP))
+
+        val selected = worker.databaseFile()
+        assertNotEquals(original, selected)
+        selected.connection().use {
+            it.checkDatabase(Database.Schema.version)
+            assertEquals(6L, it.number("SELECT user_last_page_read FROM chapter WHERE id = 1"))
+        }
+        val restored = queues.map(worker::queueName)
+        assertTrue(queues.intersect(restored.toSet()).isEmpty())
+        assertEquals(queues.size, restored.distinct().size)
+        val next = start()
+        assertNull(next.prepare(NEW_APP))
+        assertEquals(selected, next.databaseFile())
+        assertEquals(restored, queues.map(next::queueName))
+        assertEquals(OLD_APP, next.migrationFromVersion(NEW_APP))
+        next.markerApplied()
+        val afterMarker = start()
+        assertNull(afterMarker.prepare(NEW_APP))
+        assertEquals(NEW_APP, afterMarker.migrationFromVersion(NEW_APP))
+    }
+
+    @Test
+    fun unresolvedReviewProtectsExpiredCopyUntilCancelled() = runBlocking {
+        val first = upgraded()
+        val copy = files.snapshot(checkNotNull(first.point))
+        assertEquals(7, first.days)
+        first.retain(1)
+        first.reviewOnRestart()
+        time += 2.days.inWholeMilliseconds
+
+        val worker = start()
+        assertEquals(RecoveryIssue.Review, worker.prepare(NEW_APP))
+        assertEquals(1, worker.days)
+        assertTrue(copy.isFile)
+        worker.choose(RecoveryChoice.CANCEL)
+        assertNull(worker.prepare(NEW_APP))
+        assertFalse(copy.exists())
+        assertFalse(worker.hasCopy())
+        assertTrue(original.isFile)
+    }
+
+    @Test
+    fun purgeWaitsForACopyInProgressAndRemovesThePublishedPoint() = runBlocking(Dispatchers.IO) {
+        val allocating = CompletableDeferred<Unit>()
+        val resume = CountDownLatch(1)
+        val coordinator = DatabaseRecovery(files, build = { build }, free = {
+            val _ = allocating.complete(Unit)
+            check(resume.await(15, TimeUnit.SECONDS))
+            free
+        })
+        val opening = async { coordinator.prepare(OLD_APP) }
+        withTimeout(15_000) { allocating.await() }
+        // Enter on the same dispatcher so the purge reaches the coordinator lock before the copy resumes.
+        val purging = async(start = CoroutineStart.UNDISPATCHED) { coordinator.purge() }
+        try {
+            assertFalse(purging.isCompleted)
+        } finally {
+            resume.countDown()
+        }
+
+        assertNull(opening.await())
+        assertTrue(purging.await())
+        assertNull(files.read().point)
+        assertFalse(checkNotNull(files.root.list()).any { it.startsWith("copy-") })
+        original.connection().use { it.checkDatabase(Database.Schema.version) }
+    }
+
+    @Test
+    fun interruptedPurgeCannotReselectPrivateCopiesAndSparesUserBackup() = runBlocking {
+        val first = upgraded()
+        val copy = files.snapshot(checkNotNull(first.point))
+        val personal = copy.copyTo(sandbox.root.resolve("manual.tachibk"))
+        val stale = files.root.resolve("live-00000000-0000-0000-0000-000000000001.db-wal")
+        // A nonempty directory at an owned path refuses deletion even on a writable test filesystem.
+        assertTrue(stale.mkdir())
+        val blocker = stale.resolve("busy")
+        assertTrue(blocker.createNewFile())
+
+        assertFalse(first.purge())
+        assertTrue(files.read().purging)
+        assertNull(files.read().point)
+        assertEquals(RecoveryIssue.Failure, start().prepare(NEW_APP))
+        assertTrue(blocker.delete())
+
+        val worker = start()
+        assertNull(worker.prepare(NEW_APP))
+        assertFalse(worker.hasCopy())
+        assertFalse(stale.exists())
+        assertFalse(copy.exists())
+        personal.connection().use { it.checkDatabase(OLD_SCHEMA) }
+        original.connection().use { it.checkDatabase(Database.Schema.version) }
+    }
+
+    @Test
+    fun lowSpaceOnlyPermitsSkippingTheCopyWhenTheUpgradeFits() = runBlocking {
+        val worker = start()
+        free = 0L
+        val required = worker.prepare(OLD_APP) as RecoveryIssue.Storage
+        assertFalse(required.canSkip)
+        worker.choose(RecoveryChoice.SKIP)
+        assertEquals(required, worker.prepare(OLD_APP))
+        original.connection().use { assertEquals(OLD_SCHEMA, it.version) }
+
+        free = required.required
+        val withCopy = worker.prepare(OLD_APP) as RecoveryIssue.Storage
+        assertTrue(withCopy.canSkip)
+        assertTrue(withCopy.required > required.required)
+        worker.choose(RecoveryChoice.SKIP)
+        assertNull(worker.prepare(OLD_APP))
+        assertFalse(worker.hasCopy())
+        original.connection().use { it.checkDatabase(Database.Schema.version) }
+    }
+
+    @Test
+    fun approvedReplacementRestoresItsOwnStateAndRetiresOnlyTheOldGeneration() = runBlocking {
+        val first = checkNotNull(upgraded().point)
+        val _ = seed.copyTo(original, overwrite = true)
+        original.connection().use { it.execSQL("UPDATE chapter SET user_last_page_read = 8 WHERE id = 1") }
+        val second = start()
+        assertEquals(RecoveryIssue.Replace, second.prepare(NEW_APP))
+        assertTrue(files.snapshot(first).isFile)
+        second.choose(RecoveryChoice.REPLACE)
+        assertNull(second.prepare(NEW_APP))
+        val replacement = checkNotNull(second.point)
+        assertNotEquals(first.id, replacement.id)
+        assertTrue(files.snapshot(replacement).isFile)
+        assertFalse(files.snapshot(first).exists())
+
+        original.connection().use { it.execSQL("UPDATE chapter SET user_last_page_read = 15 WHERE id = 1") }
+        second.reviewOnRestart()
+        val restart = start()
+        restart.choose(RecoveryChoice.RESTORE)
+        assertNull(restart.prepare(NEW_APP))
+
+        assertFalse(original.exists())
+        assertEquals(NEW_APP, restart.migrationFromVersion(OLD_APP))
+        restart.databaseFile().connection().use {
+            it.checkDatabase(Database.Schema.version)
+            assertEquals(8L, it.number("SELECT user_last_page_read FROM chapter WHERE id = 1"))
+        }
+    }
+
+    @Test
+    fun aBadReplacementCannotDisplaceTheExistingRecoveryPoint() = runBlocking {
+        val old = checkNotNull(upgraded().point)
+        // Simulate another qualifying upgrade with a source that fails the copy's foreign key check.
+        val _ = seed.copyTo(original, overwrite = true)
+        original.connection().use {
+            it.execSQL("PRAGMA foreign_keys=OFF")
+            it.execSQL("INSERT INTO novel_history VALUES (9, 500, 300, 100)")
+        }
+        val second = start()
+        assertEquals(RecoveryIssue.Replace, second.prepare(NEW_APP))
+        second.choose(RecoveryChoice.REPLACE)
+        assertEquals(RecoveryIssue.Failure, second.prepare(NEW_APP))
+
+        assertEquals(old, files.read().point)
+        files.snapshot(old).connection().use { it.checkDatabase(OLD_SCHEMA) }
+        original.connection().use { assertEquals(OLD_SCHEMA, it.version) }
+    }
+
+    @Test
+    fun aCommitAfterTheSnapshotStopsTheUpgradeWithoutDiscardingTheWrite() = runBlocking {
+        original.connection().use { observer ->
+            val revision = observer.number("PRAGMA data_version")
+            original.connection().use {
+                it.execSQL("UPDATE chapter SET user_last_page_read = 12 WHERE id = 1")
+            }
+            assertNotEquals(revision, observer.number("PRAGMA data_version"))
+
+            val attempt = runCatching { upgradeDatabase(original, observer, OLD_SCHEMA, revision) }
+
+            assertTrue(attempt.isFailure)
+            assertEquals(OLD_SCHEMA, observer.version)
+            assertEquals(12L, observer.number("SELECT user_last_page_read FROM chapter WHERE id = 1"))
+        }
+    }
+
+    @Test
+    fun aChangedBookmarkRollsBackConversionAndBlocksAutomaticRetry() = runBlocking {
+        original.connection().use {
+            it.execSQL(
+                "CREATE TRIGGER damage AFTER UPDATE OF scanlator ON novel_chapters " +
+                    "BEGIN UPDATE chapter SET user_bookmark = 0 WHERE id = 1; END",
+            )
+        }
+        assertEquals(RecoveryIssue.UpgradeFailed, start().prepare(OLD_APP))
+        original.connection().use {
+            assertEquals(OLD_SCHEMA, it.version)
+            assertEquals(1L, it.number("SELECT user_bookmark FROM chapter WHERE id = 1"))
+            it.execSQL("DROP TRIGGER damage")
+        }
+
+        assertEquals(RecoveryIssue.UpgradeFailed, start().prepare(OLD_APP))
+        build++
+        assertNull(start().prepare(OLD_APP))
+        original.connection().use { it.checkDatabase(Database.Schema.version) }
+    }
+
+    @Test
+    fun movedLocalFileBlocksRestoreAndKeepsTheCurrentGeneration() = runBlocking {
+        val first = upgraded()
+        original.connection().use {
+            it.execSQL("UPDATE novel_chapters SET url = '/moved' WHERE _id = 1")
+        }
+        first.reviewOnRestart()
+        val restore = start()
+        restore.choose(RecoveryChoice.RESTORE)
+
+        assertEquals(RecoveryIssue.FileConflict, restore.prepare(NEW_APP))
+
+        assertEquals(original, files.selected(files.read().active))
+        assertTrue(files.read().review)
+        original.connection().use {
+            assertEquals(1L, it.number("SELECT count(*) FROM novel_chapters WHERE url = '/moved'"))
+        }
+    }
+
+    @Test
+    fun interruptedSkipCannotReplaceTheEarlierCopy() = runBlocking {
+        val first = checkNotNull(upgraded().point)
+        val _ = seed.copyTo(original, overwrite = true)
+        files.publish(files.read().copy(pending = true, skipped = true))
+        val next = start()
+        assertNull(next.prepare(NEW_APP))
+        assertEquals(first, next.point)
+        assertTrue(files.snapshot(first).isFile)
+    }
+
+    @Test
+    fun interruptedUpgradeReusesAVerifiedPointOnlyForTheSameData() = runBlocking {
+        val first = checkNotNull(upgraded().point)
+        val _ = seed.copyTo(original, overwrite = true)
+        files.publish(files.read().copy(pending = true))
+        original.connection().use { it.execSQL("UPDATE chapter SET user_last_page_read = 14 WHERE id = 1") }
+        val next = start()
+        assertEquals(RecoveryIssue.Replace, next.prepare(NEW_APP))
+        assertEquals(first, next.point)
+    }
+
+    @Test
+    fun emptyOriginalMustNotSilentlyStartANewLibrary() = runBlocking {
+        val first = upgraded()
+        original.writeBytes(byteArrayOf())
+        val next = start()
+        assertEquals(RecoveryIssue.Review, next.prepare(NEW_APP))
+        assertEquals(first.point, next.point)
+        next.choose(RecoveryChoice.RESTORE)
+        assertNull(next.prepare(NEW_APP))
+        next.databaseFile().connection().use { assertEquals(6L, it.number("SELECT user_last_page_read FROM chapter")) }
+    }
+
+    @Test
+    fun failedRestorationLeavesTheHealthyLibraryAvailable() = runBlocking {
+        val first = upgraded()
+        files.snapshot(checkNotNull(first.point)).connection().use {
+            it.execSQL(
+                "CREATE TRIGGER change_mark AFTER UPDATE OF scanlator ON novel_chapters " +
+                    "BEGIN UPDATE chapter SET user_bookmark = 0 WHERE id = 1; END",
+            )
+        }
+        val saved = checkNotNull(first.point)
+        files.publish(files.read().copy(point = saved.copy(bytes = files.snapshot(saved).length())))
+        first.reviewOnRestart()
+        val next = start()
+        next.choose(RecoveryChoice.RESTORE)
+        assertEquals(RecoveryIssue.Failure, next.prepare(NEW_APP))
+        assertNull(files.read().failedBuild)
+        next.choose(RecoveryChoice.CANCEL)
+        assertNull(next.prepare(NEW_APP))
+        assertEquals(original, next.databaseFile())
+    }
+
+    @Test
+    fun unreadableOriginalRemainsUntilTheRecoveryPointIsRemoved() = runBlocking {
+        val first = upgraded()
+        first.reviewOnRestart()
+        original.writeText("unreadable")
+        val next = start()
+        next.choose(RecoveryChoice.RESTORE)
+        assertEquals(RecoveryIssue.Damaged, next.prepare(NEW_APP))
+        next.choose(RecoveryChoice.RESTORE_DAMAGED)
+        assertNull(next.prepare(NEW_APP))
+        assertEquals("unreadable", original.readText())
+        next.databaseFile().connection().use { it.checkDatabase(Database.Schema.version) }
+        assertTrue(next.purge())
+        assertFalse(original.exists())
+        assertTrue(next.databaseFile().isFile)
+    }
+
+    @Test
+    fun missingSelectionCannotDiscardTheOnlyRecoveredDatabase() = runBlocking {
+        val first = upgraded()
+        first.reviewOnRestart()
+        val next = start()
+        next.choose(RecoveryChoice.RESTORE)
+        assertNull(next.prepare(NEW_APP))
+        val selected = next.databaseFile()
+        assertTrue(files.root.resolve("selection.json").delete())
+        val restart = start()
+        assertTrue(restart.needsCheck())
+        assertEquals(RecoveryIssue.Failure, restart.prepare(NEW_APP))
+        assertTrue(selected.isFile)
+        assertFalse(original.exists())
+    }
+
+    @Test
+    fun postSnapshotMovesNeedVerificationEvenWhenTheOriginalIsGone() = runBlocking {
+        val initial = upgraded()
+        files.publish(files.read().copy(localChange = true))
+        assertTrue(original.delete())
+        val next = start()
+        next.choose(RecoveryChoice.RESTORE)
+        assertEquals(RecoveryIssue.FileConflict, next.prepare(NEW_APP))
+        assertEquals(initial.point, next.point)
+    }
+
+    @Test
+    fun expiryChecksTheCurrentPresetEvenWhenOldWorkWakesUp() = runBlocking {
+        val first = upgraded()
+        val copy = files.snapshot(checkNotNull(first.point))
+        first.retain(30)
+        time += 8.days.inWholeMilliseconds
+        assertTrue(first.expireIfDue())
+        assertTrue(copy.isFile)
+        first.retain(7)
+        assertFalse(copy.exists())
+        assertFalse(first.hasCopy())
+        assertTrue(original.isFile)
+    }
+
+    companion object {
+        private const val OLD_SCHEMA = 112L
+        private const val OLD_APP = 206
+        private const val NEW_APP = 217
+        private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+        private val cache get() = instrumentation.targetContext.cacheDir
+
+        @ClassRule
+        @JvmField
+        val fixtures = TemporaryFolder(cache)
+
+        private val seed get() = fixtures.root.resolve("seed.db")
+
+        // Build the pre-filter schema once, using the same migrations and bundled engine as the app.
+        @BeforeClass
+        @JvmStatic
+        fun prepareSeed() = runBlocking {
+            instrumentation.context.assets.open("43.db").use { source ->
+                seed.outputStream().use { output -> source.copyTo(output) }
+            }
+            seed.connection().use { it.execSQL("PRAGMA user_version = 43") }
+            val baseline = object : SqlSchema<QueryResult.AsyncValue<Unit>> by Database.Schema {
+                override val version = OLD_SCHEMA
+            }
+            val driver = DatabaseBindings.upgradeDriver(seed, baseline)
+            try {
+                driver.executeQuery(null, "SELECT 1", { QueryResult.Value(Unit) }, 0).await()
+            } finally {
+                driver.close()
+            }
+            seed.connection().use {
+                it.execSQL(
+                    "INSERT INTO manga(id, source_id, remote_url, remote_title, " +
+                        "remote_status, remote_update_strategy, " +
+                        "remote_memo, user_favorite_at, user_notes, user_reader_flags, user_chapter_flags, " +
+                        "state_chapter_fetch_interval, state_initialized) " +
+                        "VALUES (1, 0, '/m', 'Book', 0, 0, X'7B7D', 1, '', 0, 0, 1, 1)",
+                )
+                it.execSQL(
+                    "INSERT INTO chapter(id, manga_id, remote_url, remote_name, " +
+                        "remote_scanlator, remote_chapter_number, " +
+                        "remote_order, remote_memo, user_read, user_bookmark, user_last_page_read, state_date_fetch) " +
+                        "VALUES (1, 1, '/m/1', 'One', 'A, Inc.', 1, 1, X'7B7D', 0, 1, 6, 0)",
+                )
+                it.execSQL(
+                    "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags, favorite_at) " +
+                        "VALUES (1, 'local', '/n', 'Book', 0, 1, 0, 1)",
+                )
+                it.execSQL(
+                    "INSERT INTO novel_chapters(_id, novel_id, url, name, read, bookmark, last_text_progress, " +
+                        "chapter_number, source_order, date_fetch, scanlator) " +
+                        "VALUES (1, 1, '/n/1', 'One', 0, 1, 875, 1, 1, 0, '  ')",
+                )
+                it.execSQL("INSERT INTO novel_chapter_words(chapter_id, words, listened_ms) VALUES (1, 50, 500)")
+                it.checkDatabase(OLD_SCHEMA)
+            }
+        }
+    }
+}

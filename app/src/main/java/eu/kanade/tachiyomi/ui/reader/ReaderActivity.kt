@@ -120,6 +120,7 @@ import mihon.app.di.appGraph
 import mihon.core.metro.metroGraph
 import reikai.data.notification.NovelNewChaptersNotice
 import reikai.data.novel.tts.SleepTimer
+import reikai.data.recovery.RecoveryStartup
 import reikai.domain.entry.EntryId
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.tts.TtsPlayback
@@ -411,6 +412,16 @@ class ReaderActivity : BaseActivity() {
      * Called when the activity is created. Initializes the presenter and configuration.
      */
     override fun onCreate(savedInstanceState: Bundle?) {
+        // RK -->
+        if (!RecoveryStartup.isReady) {
+            launchRejected = true
+            restartingForLaunch = true
+            super.onCreate(null)
+            RecoveryStartup.redirect(this)
+            finish()
+            return
+        }
+        // RK <--
         graph.inject(this)
         registerSecureActivity(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

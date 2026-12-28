@@ -422,6 +422,7 @@ fun EntryDetailsContent(
     }
     deletingVolumes?.let { keys ->
         DeleteVolumesDialog(
+            hasRecoveryCopy = behavior.volumePicking.hasRecoveryCopy(),
             volumes = volumesToDelete(structural, volumes, keys),
             // As the series shows them, so Each its own offers its loose files one by one; a member folder gone
             // from the local folder cannot be deleted, so the series cannot be emptied while one is missing.
@@ -432,7 +433,15 @@ fun EntryDetailsContent(
                 volumeMoves.launch {
                     val result = behavior.volumePicking.deleteVolumes(state.entryId, picked)
                     behavior.refresh()
-                    if (result is LocalMoveResult.Failed) context.toast(MR.strings.delete_volumes_failed)
+                    if (result is LocalMoveResult.Failed) {
+                        context.toast(
+                            if (result.error is LocalMoveResult.RecoveryBlocked) {
+                                MR.strings.recovery_purge_failed
+                            } else {
+                                MR.strings.delete_volumes_failed
+                            },
+                        )
+                    }
                 }
             },
         )

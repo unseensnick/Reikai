@@ -47,6 +47,10 @@ Search works in every mode. **Update library** and **Upcoming Updates** are in t
 
 **Clear history** applies to the selected format, or to manga and novels under **All**. It also clears reading and listening activity for missing local files. Your bookmarks, read marks and place in each chapter stay. If one format fails, the screen names it so you can retry just that format.
 
+If you keep reading or listening, only activity after the clear counts. You can leave Read aloud playing.
+
+If Reikai has a **Database recovery** copy, clearing even one format deletes the whole copy first so a restore can't bring that history back. If Reikai can't delete the copy, it leaves your history alone. Your regular backup files stay as they are.
+
 The unread count from **Show unread count on Updates icon** in <nav to="library"> sits on the Recents icon. Opening a mode that shows updates clears it; History mode leaves it alone.
 
 Tapping the Recents icon again while you are on it opens your most recently read chapter, or the download queue in Updates mode.

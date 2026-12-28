@@ -57,6 +57,7 @@ import reikai.domain.local.LocalSeriesLocks
 import reikai.domain.local.VolumeOwner
 import reikai.domain.manga.RemoveMangaFromLibrary
 import reikai.domain.merge.ReconcileMergedChapters
+import reikai.domain.recovery.FakeRecoveryPurge
 import reikai.domain.translate.carryTranslation
 import reikai.presentation.browse.AddOutcome
 import reikai.presentation.browse.MangaLibraryAdder
@@ -90,6 +91,7 @@ import kotlin.time.Duration.Companion.milliseconds
  */
 @RunWith(RobolectricTestRunner::class)
 class LocalMovesUnderLockTest {
+    private val recoveryPurge = FakeRecoveryPurge()
 
     @get:Rule
     val tmp = TemporaryFolder()
@@ -206,6 +208,7 @@ class LocalMovesUnderLockTest {
         val mangaAdder = mockk<MangaLibraryAdder> { coEvery { addToBatch(any(), any()) } returns AddOutcome.Added }
         val chapterMoves = LocalChapterMoveRepositoryImpl(database, tombstoneRepository) { _, _ -> true }
         combine = CombineLocalVolumes(
+            recoveryPurge = recoveryPurge,
             carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
             carryTranslation = carryTranslation(),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),
@@ -361,6 +364,20 @@ class LocalMovesUnderLockTest {
 
         listOf(move.result is LocalMoveResult.Moved, afterSplit, undone is LocalMoveResult.Moved, urls(KEPT)) shouldBe
             listOf(true, listOf("Kept/Vol 1/Ch 1"), true, listOf("Kept/Vol 1/Ch 1", "Kept/Vol 2/Ch 2"))
+    }
+
+    @Test
+    fun `a blocked recovery purge leaves the first volume and its reading state in place`() = runTest {
+        chapterFolder("Kept", "Vol 2", "Ch 2")
+        val _ = refreshed(KEPT)
+        markRead("Kept/Vol 2/Ch 2")
+        recoveryPurge.blocked = true
+
+        val result = combine.deleteVolumes(StoredType.MANGA, KEPT, listOf("Vol 2", "Vol 1"))
+
+        ((result as LocalMoveResult.Failed).error is LocalMoveResult.RecoveryBlocked) shouldBe true
+        File(local, "Kept/Vol 2/Ch 2/001.jpg").exists() shouldBe true
+        allReadUrls() shouldBe listOf("Kept/Vol 2/Ch 2")
     }
 
     @Test

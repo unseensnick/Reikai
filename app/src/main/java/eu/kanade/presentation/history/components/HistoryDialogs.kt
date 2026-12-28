@@ -15,6 +15,7 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import reikai.domain.library.ContentType
 import reikai.domain.library.labelRes
+import reikai.presentation.components.RecoveryPurgeWarning
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.material.padding
@@ -64,6 +65,7 @@ fun HistoryDeleteDialog(
 @Composable
 fun HistoryDeleteAllDialog(
     chip: ContentType, // RK
+    hasRecoveryCopy: Boolean, // RK
     onDismissRequest: () -> Unit,
     onDelete: (ContentType) -> Unit, // RK
 ) {
@@ -78,7 +80,10 @@ fun HistoryDeleteAllDialog(
             } else {
                 stringResource(MR.strings.clear_history_confirmation_for, stringResource(chip.labelRes))
             }
-            Text(text = message)
+            Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small)) {
+                Text(text = message)
+                RecoveryPurgeWarning(hasRecoveryCopy)
+            }
             // RK <--
         },
         onDismissRequest = onDismissRequest,

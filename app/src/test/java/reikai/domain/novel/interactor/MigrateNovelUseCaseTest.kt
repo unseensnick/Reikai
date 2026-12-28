@@ -4,10 +4,13 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import reikai.data.novel.NovelChapterSyncRules
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.chapter.NoChapterNumberOverrides
@@ -28,6 +31,7 @@ import reikai.domain.novel.model.NovelMigrationFlag
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
 import reikai.domain.readinglog.NovelChapterPace
+import reikai.domain.readinglog.ReadingActivity
 import reikai.domain.readinglog.ReadingPaceRepository
 import reikai.domain.translate.carryTranslation
 import reikai.novel.download.NovelDownloadManager
@@ -47,6 +51,7 @@ class MigrateNovelUseCaseTest {
         novelChapterRepository: NovelChapterRepository,
         novelDownloadManager: NovelDownloadManager,
         readingPace: ReadingPaceRepository = NoReadingPace,
+        periods: ReadingActivity = ReadingActivity(),
     ) = MigrateNovelUseCase(
         novelChapterRepository = novelChapterRepository,
         getNovelCategories = mockk(relaxed = true),
@@ -71,7 +76,10 @@ class MigrateNovelUseCaseTest {
             copyMarks = InMemoryChapterCopyMarks(),
             hiddenCarry = noHiddenCarry(),
         ),
-        novelHistoryRepository = mockk(relaxed = true) { coEvery { upsertAllNovelHistory(any()) } returns true },
+        novelHistoryRepository = mockk(relaxed = true) {
+            every { activity } returns periods
+            coEvery { upsertAllNovelHistory(any()) } returns true
+        },
         syncRules = NovelChapterSyncRules(
             NoChapterNumberOverrides,
             InMemoryChapterCopyMarks(),
@@ -108,8 +116,13 @@ class MigrateNovelUseCaseTest {
         verify(exactly = 0) { downloadManager.deleteChapters(any()) }
     }
 
-    @Test
-    fun `a matched chapter keeps the read-aloud share of the history it carries`() = runTest {
+    @ParameterizedTest
+    @CsvSource("false, 400", "true,")
+    fun `a matched chapter keeps listening time unless history was cleared during the read`(
+        clear: Boolean,
+        expected: Long?,
+    ) = runTest {
+        val periods = ReadingActivity()
         val repo = mockk<NovelChapterRepository>(relaxed = true) {
             coEvery { getByNovelId(1L) } returns listOf(chapter(1, 1.0, read = true))
             coEvery { getByNovelId(2L) } returns listOf(chapter(10, 1.0))
@@ -117,15 +130,17 @@ class MigrateNovelUseCaseTest {
         }
         val kept = mutableListOf<Pair<Long, Long>>()
         val pace = object : ReadingPaceRepository by NoReadingPace {
-            override suspend fun novelChapterPace(novelIds: List<Long>) =
-                listOf(NovelChapterPace(novelId = 1, chapterId = 1, url = "u1", words = 2_000, listenedMs = 400))
+            override suspend fun novelChapterPace(novelIds: List<Long>): List<NovelChapterPace> {
+                if (clear) periods.clear {}
+                return listOf(NovelChapterPace(novelId = 1, chapterId = 1, url = "u1", words = 2_000, listenedMs = 400))
+            }
 
             override suspend fun keepListenedTime(chapterId: Long, ms: Long) {
                 kept += chapterId to ms
             }
         }
 
-        useCase(repo, mockk(relaxed = true), pace)(
+        useCase(repo, mockk(relaxed = true), pace, periods)(
             novel(1),
             novel(2),
             setOf(NovelMigrationFlag.CHAPTER),
@@ -133,7 +148,7 @@ class MigrateNovelUseCaseTest {
             skipTargetRefresh = true,
         )
 
-        kept shouldBe listOf(10L to 400L)
+        kept shouldBe listOfNotNull(expected?.let { 10L to it })
     }
 
     private fun chapter(id: Long, number: Double, read: Boolean = false) = NovelChapter(

@@ -7,6 +7,30 @@ plugins {
     alias(libs.plugins.metro)
 }
 
+// RK: make only the historical fixture available to the instrumented migration test.
+abstract class RecoveryFixture : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val database: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun copyFixture() {
+        database.get().asFile.copyTo(assets.file("43.db").get().asFile, overwrite = true)
+    }
+}
+
+androidComponents.onVariants { variant ->
+    variant.androidTest?.sources?.assets?.let { assets ->
+        val fixture = tasks.register<RecoveryFixture>("prepare${variant.name.replaceFirstChar(Char::uppercase)}RecoveryFixture") {
+            database.set(layout.projectDirectory.file("src/main/sqldelight/43.db"))
+        }
+        assets.addGeneratedSourceDirectory(fixture, RecoveryFixture::assets)
+    }
+}
+
 android {
     namespace = "tachiyomi.data"
 

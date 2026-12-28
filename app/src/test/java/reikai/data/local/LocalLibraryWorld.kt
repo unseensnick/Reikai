@@ -64,6 +64,7 @@ import reikai.domain.local.localGroupUnit
 import reikai.domain.manga.RemoveMangaFromLibrary
 import reikai.domain.merge.ReconcileMergedChapters
 import reikai.domain.readinglog.NoReadingLog
+import reikai.domain.recovery.FakeRecoveryPurge
 import reikai.domain.translate.carryTranslation
 import reikai.domain.translate.noTranslationBackup
 import reikai.presentation.browse.AddOutcome
@@ -332,6 +333,7 @@ class LocalLibraryWorld(private val context: Context, private val root: File, pr
         )
         val organizer = LocalOrganizer(context, journal, chapterMoves, locks, retryScope)
         val combine = CombineLocalVolumes(
+            recoveryPurge = FakeRecoveryPurge(),
             carryCharacterSheet = CarryCharacterSheet(FakeCharacterRepository()),
             carryTranslation = carryTranslation(),
             reconcileMergedChapters = ReconcileMergedChapters(mockk(relaxed = true), emptySet()),

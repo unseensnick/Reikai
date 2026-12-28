@@ -26,6 +26,7 @@ import mihon.app.di.appGraph
 import mihon.core.metro.AppCoroutineScope
 import reikai.data.notification.NovelNewChaptersNotice
 import reikai.data.novel.update.NovelUpdateWorker
+import reikai.data.recovery.RecoveryStartup
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.interactor.SetNovelReadStatus
 import reikai.domain.novel.model.Novel
@@ -74,6 +75,7 @@ class NotificationReceiver : BroadcastReceiver() {
     private lateinit var scope: CoroutineScope
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (!RecoveryStartup.isReady) return // RK: stale notification actions must not act on a different library
         context.appGraph.inject(this)
         when (intent.action) {
             // Resume the download service

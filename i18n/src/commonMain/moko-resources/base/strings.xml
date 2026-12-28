@@ -1747,6 +1747,33 @@
 
     <!-- History -->
     <string name="recent_manga_time">Ch. %1$s - %2$s</string>
+    <string name="recovery_purge_warning">The database recovery copy will also be deleted</string>
+    <string name="recovery_purge_failed">Could not remove the recovery copy. Try again.</string>
+    <string name="database_recovery">Database recovery</string>
+    <string name="recovery_retention">Keep recovery copy</string>
+    <string name="recovery_explanation">Before major database changes, keep one private copy without downloads</string>
+    <string name="recovery_one_day">1 day</string>
+    <string name="recovery_seven_days">7 days</string>
+    <string name="recovery_thirty_days">30 days</string>
+    <string name="recovery_point_details">Saved %1$s · %2$s\nExpires %3$s</string>
+    <string name="recovery_not_available">No recovery copy</string>
+    <string name="recovery_review">Review recovery copy</string>
+    <string name="recovery_review_next_start">Review this copy the next time the app starts?</string>
+    <string name="recovery_review_pending">Reopen the app after it closes to review this copy</string>
+    <string name="recovery_restore_warning">Restoring replaces your library. Later changes may be lost and pending downloads will be set aside.</string>
+    <string name="recovery_delete">Delete recovery copy?</string>
+    <string name="recovery_wait">Preparing your library…</string>
+    <string name="recovery_failure">Could not prepare the database. Check free space and try again.</string>
+    <string name="recovery_bad_upgrade">This update could not safely upgrade your library. Install a corrected build to continue.</string>
+    <string name="recovery_damaged">The current database cannot be read. Restore the copy and keep the damaged database until the copy expires or is deleted?</string>
+    <string name="recovery_file_conflict">Local files have moved or a move is unfinished. Resolve the moves in your current library before restoring.</string>
+    <string name="recovery_replace_prompt">An earlier recovery copy is still available. Replace it before upgrading?</string>
+    <string name="recovery_replace">Replace copy</string>
+    <string name="recovery_skip">Continue without a new copy</string>
+    <string name="recovery_space">The upgrade needs %1$s of free space</string>
+    <string name="recovery_copy_space">The upgrade fits, but saving a recovery copy needs %1$s of free space in total</string>
+    <string name="recovery_manage_storage">Manage storage</string>
+    <string name="recovery_expire_prompt">This change will delete the existing recovery copy now</string>
     <string name="pref_clear_history">Clear history</string>
     <string name="clear_history_completed">History deleted</string>
     <string name="clear_history_failed">Could not delete history for %1$s</string>

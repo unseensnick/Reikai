@@ -591,7 +591,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Bulk actions in Updates and History now close the selection as you tap them, so a second tap no longer runs them twice.**
 - **A merged series' source you removed from the library now shows its own rows in Updates, History and Recents instead of folding into the series.**
 - **Adding a series to the library from Updates or History now says so when the add fails.**
-- **Clear history and the selection actions in Updates and History now finish even if you leave the tab straight away.** Cleared history stays gone when missing local chapters return.
+- **Clear history and the selection actions in Updates and History now finish even if you leave the tab straight away.** Missing local chapters and delayed saves from the reader or Read aloud can no longer bring back cleared activity.
 - **A novel's newest chapters now sit at the top of Updates, as a manga's do.** Before, a batch of new chapters listed oldest first.
 - **Local manga chapters in Updates and History now count as downloaded, with no Download button that did nothing.**
 - **Home-screen update widgets now show the cover set in Edit info and redraw straight away after a cover edit or a merge.**
@@ -621,6 +621,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Added
 
+- **You can restore your library from a private copy Reikai saves before major database changes.** Choose 1, 7 or 30 days in Settings -> Advanced -> Database recovery. The copy leaves out downloads.
 - **Restore backup now shows how many series are new and how many are already on this device, and how many categories are new, before you restore.**
 - **Restore backup can keep the categories of series already in your library.** Tick Keep current categories; left off, the backup's categories apply as in Mihon.
 - **A restore now keeps a report of what each part of it did and which series failed, reopened from Settings -> Data and storage -> Last restore report.** It follows the restore while it runs and is still there after the app closes.

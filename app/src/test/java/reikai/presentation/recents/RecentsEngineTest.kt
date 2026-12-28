@@ -46,6 +46,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.merge.MergeManager
 import reikai.domain.merge.MergeScope
+import reikai.domain.recovery.FakeRecoveryPurge
 import reikai.domain.source.ReikaiSourcePreferences
 import reikai.presentation.MainDispatcherExtension
 import reikai.presentation.browse.AddDecision
@@ -99,6 +100,8 @@ class RecentsEngineTest {
     @AfterEach
     fun tearDown() = resetIoDispatcher()
 
+    private val recoveryPurge = FakeRecoveryPurge()
+
     private fun engine(
         providers: List<RecentsProvider>,
         chip: ContentType = ContentType.ALL,
@@ -115,6 +118,7 @@ class RecentsEngineTest {
                 libraryPreferences = libraryPreferences,
                 uiPreferences = uiPreferences,
                 appScope = main.trackScope(),
+                recoveryPurge = recoveryPurge,
             ),
         )
     }
@@ -139,6 +143,7 @@ class RecentsEngineTest {
             libraryPreferences = LibraryPreferences(emittingStore),
             uiPreferences = UiPreferences(emittingStore),
             appScope = main.trackScope(),
+            recoveryPurge = recoveryPurge,
         ),
     )
 
@@ -749,11 +754,22 @@ class RecentsEngineTest {
     private fun TestScope.clearHistory(
         engine: RecentsEngine,
         chip: ContentType = ContentType.ALL,
-    ): List<ContentType> {
-        val results = mutableListOf<List<ContentType>>()
+    ): RecentsEngine.HistoryClearResult {
+        val results = mutableListOf<RecentsEngine.HistoryClearResult>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { engine.historyClearResults.toList(results) }
         engine.clearHistory(chip)
         return results.single()
+    }
+
+    @Test
+    fun `a blocked recovery purge leaves every requested history untouched`() = runTest {
+        val manga = provider(ContentType.MANGA)
+        val novel = provider(ContentType.NOVELS)
+        recoveryPurge.blocked = true
+
+        clearHistory(engine(listOf(manga, novel))) shouldBe RecentsEngine.HistoryClearResult.RecoveryBlocked
+
+        (manga.historyCleared to novel.historyCleared) shouldBe (false to false)
     }
 
     @Test
@@ -761,7 +777,8 @@ class RecentsEngineTest {
         val manga = provider(ContentType.MANGA)
         val novel = provider(ContentType.NOVELS)
 
-        clearHistory(engine(listOf(manga, novel))) shouldBe emptyList()
+        clearHistory(engine(listOf(manga, novel))) shouldBe
+            RecentsEngine.HistoryClearResult.Attempted(emptyList())
 
         (manga.historyCleared to novel.historyCleared) shouldBe (true to true)
     }
@@ -771,7 +788,8 @@ class RecentsEngineTest {
         val manga = provider(ContentType.MANGA, historyClears = false)
         val novel = provider(ContentType.NOVELS)
 
-        clearHistory(engine(listOf(manga, novel)), chip = ContentType.MANGA) shouldBe listOf(ContentType.MANGA)
+        clearHistory(engine(listOf(manga, novel)), chip = ContentType.MANGA) shouldBe
+            RecentsEngine.HistoryClearResult.Attempted(listOf(ContentType.MANGA))
 
         novel.historyCleared shouldBe false
     }
@@ -781,7 +799,8 @@ class RecentsEngineTest {
         val manga = provider(ContentType.MANGA, historyClears = false)
         val novel = provider(ContentType.NOVELS, historyClears = false)
 
-        clearHistory(engine(listOf(manga, novel))) shouldBe listOf(ContentType.MANGA, ContentType.NOVELS)
+        clearHistory(engine(listOf(manga, novel))) shouldBe
+            RecentsEngine.HistoryClearResult.Attempted(listOf(ContentType.MANGA, ContentType.NOVELS))
     }
 
     @Test
@@ -789,7 +808,8 @@ class RecentsEngineTest {
         val manga = provider(ContentType.MANGA, historyClears = false)
         val novel = provider(ContentType.NOVELS)
 
-        clearHistory(engine(listOf(manga, novel))) shouldBe listOf(ContentType.MANGA)
+        clearHistory(engine(listOf(manga, novel))) shouldBe
+            RecentsEngine.HistoryClearResult.Attempted(listOf(ContentType.MANGA))
 
         novel.historyCleared shouldBe true
     }
@@ -801,7 +821,8 @@ class RecentsEngineTest {
 
         engine.viewModelScope.cancel()
 
-        clearHistory(engine) shouldBe emptyList()
+        clearHistory(engine) shouldBe
+            RecentsEngine.HistoryClearResult.Attempted(emptyList())
         manga.historyCleared shouldBe true
     }
 

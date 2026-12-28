@@ -120,6 +120,7 @@ import mihon.data.cache.ChapterCache
 import mihon.domain.database.repository.DatabaseRepository
 import mihon.icons.materialsymbols.automirroredrounded.OpenInNew
 import mihon.presentation.core.util.isTabletUi
+import reikai.data.recovery.RecoveryStartup
 import reikai.data.task.AppTaskProgress
 import reikai.data.task.BannerShown
 import reikai.data.task.banner
@@ -218,6 +219,14 @@ open class MainActivity : BaseActivity() { // RK
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // RK -->
+        if (!RecoveryStartup.isReady) {
+            super.onCreate(null)
+            RecoveryStartup.redirect(this)
+            finish()
+            return
+        }
+        // RK <--
         graph.inject(this)
         val isLaunch = savedInstanceState == null
 
@@ -461,7 +470,10 @@ open class MainActivity : BaseActivity() { // RK
     // RK: persist cover-based theming colors
     override fun onPause() {
         super.onPause()
-        val _ = mangaCoverMetadata.savePrefs()
+        // RK: no graph on a recovery redirect
+        if (::mangaCoverMetadata.isInitialized) {
+            val _ = mangaCoverMetadata.savePrefs()
+        }
     }
 
     @Composable

@@ -14,6 +14,7 @@ import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.readinglog.NoReadingLog
+import reikai.domain.readinglog.ReadingActivity
 import reikai.domain.readinglog.ReadingLogRepository
 import reikai.presentation.browse.FakeMangaLibrary
 import reikai.presentation.browse.fakeGrouping
@@ -24,9 +25,12 @@ import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.RemoveHistory
 import tachiyomi.domain.history.interactor.UpsertHistory
+import tachiyomi.domain.history.model.History
+import tachiyomi.domain.history.model.HistoryUpdate
 import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.model.Manga
 import java.io.File
+import kotlin.time.Instant
 
 /** Merging a discarded gallery version's reading state into the accepted one's chapters. */
 class EHentaiUpdateHelperTest {
@@ -167,7 +171,20 @@ class EHentaiUpdateHelperTest {
         val _ = reconcile.run(discarded)
 
         reconcile.moves shouldBe mapOf(20L to 10L)
+        reconcile.stamps shouldBe listOf(10L)
     }
+
+    @Test
+    fun `a clear while reconciling prevents old history from moving to the accepted gallery`(@TempDir dir: File) =
+        runTest {
+            val reconcile = Reconcile(dir, acceptedInLibrary = true)
+            reconcile.beforeInsert = { reconcile.periods.clear {} }
+
+            val _ = reconcile.run(discarded)
+
+            reconcile.stamps shouldBe emptyList()
+            reconcile.moves shouldBe emptyMap()
+        }
 
     /**
      * Gallery 1 holding [stored] (the accepted version, the lowest id) and gallery 2 in the library holding
@@ -183,6 +200,9 @@ class EHentaiUpdateHelperTest {
             put(2L, favorite = true, categories = listOf(2L))
             groupOfAccepted.drop(1).forEach { put(it, favorite = true, categories = listOf(3L)) }
         }
+        val periods = ReadingActivity()
+        var beforeInsert: suspend () -> Unit = {}
+        val stamps = mutableListOf<Long>()
         val moves = mutableMapOf<Long, Long>()
         private var acceptedRows = listOf(stored)
 
@@ -198,14 +218,19 @@ class EHentaiUpdateHelperTest {
             }
             coEvery { getChapterByMangaId(1L, any()) } answers { acceptedRows }
             coEvery { getChapterByMangaId(2L, any()) } returns listOf(other)
-            coEvery { updateFromRemote(any(), any(), any()) } answers {
+            coEvery { updateFromRemote(any(), any(), any()) } coAnswers {
+                beforeInsert()
                 secondArg<List<Chapter>>().map { it.copy(id = 101L, mangaId = 1L) }
                     .also { acceptedRows = acceptedRows + it }
             }
         }
 
         private val historyRepository = mockk<HistoryRepository>(relaxed = true) {
-            coEvery { getHistoryByMangaId(any()) } returns emptyList()
+            every { activity } returns periods
+            coEvery { getHistoryByMangaId(1L) } returns emptyList()
+            coEvery { getHistoryByMangaId(2L) } returns
+                listOf(History(1L, 20L, Instant.fromEpochMilliseconds(500), 60L))
+            coEvery { upsertHistory(any()) } answers { stamps += firstArg<HistoryUpdate>().chapterId }
         }
 
         private val context = mockk<Context> { every { filesDir } returns dir }

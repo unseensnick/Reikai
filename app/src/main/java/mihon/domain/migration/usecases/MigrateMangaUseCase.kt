@@ -123,6 +123,7 @@ class MigrateMangaUseCase(
                 // RK --> each matched chapter takes the source chapter's reading history, as
                 // Komikku's migration does, so the Last read sort and History follow the entry.
                 // Merged onto the target's own through mergedHistory, so a retry adds no time.
+                val period = historyRepository.activity.current
                 val prevHistory = getHistory.await(current.id).associateBy { it.chapterId }
                 val targetHistory = getHistory.await(target.id).associateBy { it.chapterId }
                 val historyUpdates = mutableListOf<HistoryUpdate>()
@@ -177,8 +178,12 @@ class MigrateMangaUseCase(
                 // what the Failed row and its retry exist to prevent. Runs before the downloads are
                 // deleted, so a retry after this throws heals everything.
                 chapterRepository.updateAll(chapterUpdates)
-                historyRepository.upsertAllHistory(historyUpdates) // RK: one write that throws
-                readingLog.move(ContentType.MANGA, sessionMoves(sessionSources)) // RK
+                // RK --> a clear during the chapter carry retires the history read above
+                period.write {
+                    historyRepository.upsertAllHistory(historyUpdates)
+                    readingLog.move(ContentType.MANGA, sessionMoves(sessionSources))
+                }
+                // RK <--
                 // RK --> wherever the fetch dates carry, the hidden marks they are read against do too
                 val prevNumbers = prevMangaChapters.associate { it.url to it.chapterNumber }
                 val numbers = mangaChapters.associate { it.url to it.chapterNumber }

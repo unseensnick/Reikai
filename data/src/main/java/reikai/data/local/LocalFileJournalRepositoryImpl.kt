@@ -9,6 +9,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
+import reikai.data.recovery.DatabaseRecovery
 import reikai.data.toDbValue
 import reikai.data.toStoredType
 import reikai.domain.library.StoredType
@@ -30,8 +31,11 @@ class LocalFileJournalRepositoryImpl(
     // Its own, so a plan written by one build reads back in the next whatever the app's Json is set to.
     private val json = Json { ignoreUnknownKeys = true }
 
-    override suspend fun insert(type: StoredType, plan: LocalFileJournalPlan): Long =
-        queries.insert(type.toDbValue(), json.encodeToString(plan)).awaitAsOne()
+    override suspend fun insert(type: StoredType, plan: LocalFileJournalPlan): Long {
+        // If the live DB disappears, a pre-move snapshot cannot prove what is still on disk.
+        DatabaseRecovery.beforeFileChange()
+        return queries.insert(type.toDbValue(), json.encodeToString(plan)).awaitAsOne()
+    }
 
     override suspend fun update(id: Long, plan: LocalFileJournalPlan) {
         queries.update(json.encodeToString(plan), id)

@@ -30,9 +30,11 @@ class ChapterNameFoldMigration(
         return true
     }
 
+    internal suspend fun rebuildIndex() = backfill.run()
+
     suspend fun resumeBackfill() {
         if (!owed.get()) return
-        backfill.run()
+        rebuildIndex()
         owed.set(false)
     }
 }

@@ -90,6 +90,15 @@ data object SettingsAdvancedScreen : SearchableSettings {
         val networkPreferences = remember { graph.networkPreferences }
         val libraryPreferences = remember { graph.libraryPreferences }
         return listOf(
+            // RK -->
+            Preference.PreferenceItem.TextPreference(
+                title = stringResource(MR.strings.database_recovery),
+                subtitle = stringResource(MR.strings.recovery_explanation),
+                onClick = {
+                    context.startActivity(Intent(context, reikai.presentation.recovery.RecoveryActivity::class.java))
+                },
+            ),
+            // RK <--
             // RK --> upstream's loose rows at the top grouped under what they have in common (see
             // docs/dev/subsystems/architecture.md). The update-error switches live in Settings -> Library,
             // the adult-sources gate in Browse and sources, and clearing merges in the Library group below.

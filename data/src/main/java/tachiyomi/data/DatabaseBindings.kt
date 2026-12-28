@@ -9,12 +9,12 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlSchema
 import com.eygraber.sqldelight.androidx.driver.AndroidxSqliteConcurrencyModel.MultipleReadersSingleWriter
 import com.eygraber.sqldelight.androidx.driver.AndroidxSqliteConfiguration
 import com.eygraber.sqldelight.androidx.driver.AndroidxSqliteConnectionFactory
 import com.eygraber.sqldelight.androidx.driver.AndroidxSqliteDatabaseType
 import com.eygraber.sqldelight.androidx.driver.AndroidxSqliteDriver
-import com.eygraber.sqldelight.androidx.driver.FileProvider
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.ContributesTo
@@ -22,6 +22,9 @@ import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import mihon.data.database.DatabaseRepositoryImpl
 import reikai.data.LineListColumnAdapter
+import reikai.data.recovery.DatabaseRecovery
+import reikai.data.recovery.needsSnapshot
+import java.io.File
 
 @ContributesTo(AppScope::class)
 @BindingContainer
@@ -36,22 +39,23 @@ object DatabaseBindings {
     fun providesSqlDriver(context: Context, databaseRepository: DatabaseRepositoryImpl): SqlDriver {
         val isLowRam = context.getSystemService<ActivityManager>()?.isLowRamDevice == true
         return AndroidxSqliteDriver(
-            connectionFactory = object : AndroidxSqliteConnectionFactory {
-                override val driver: SQLiteDriver = BundledSQLiteDriver()
-
-                override fun createConnection(name: String): SQLiteConnection {
-                    return driver.open(name).apply {
-                        execSQL("PRAGMA busy_timeout = 3000")
-                    }
-                }
+            // RK -->
+            connectionFactory = connections,
+            databaseType = AndroidxSqliteDatabaseType.FileProvider {
+                DatabaseRecovery.get(context).databaseFile().absolutePath
             },
-            databaseType = AndroidxSqliteDatabaseType.FileProvider(context, "tachiyomi.db"),
+            // RK <--
             schema = Database.Schema,
             // RK: one function, so ForeignKeyEnforcementTest pins the configuration production opens with
             configuration = sqlDriverConfiguration(isLowRam),
             // Runs before the driver compares the schema version, and onOpen once the schema is ready
             onConfigure = {
                 val version = executePragmaQuery("user_version", { QueryResult.Value(it.apply { next() }.getLong(0)) })
+                // RK: upgrade work runs on a separate, verified connection before the graph starts.
+                check(
+                    version != null && version <= Database.Schema.version &&
+                        !needsSnapshot(version, Database.Schema.version),
+                )
                 databaseRepository.isMigrating.value = version in 1..<Database.Schema.version
             },
             onOpen = {
@@ -61,6 +65,22 @@ object DatabaseBindings {
     }
 
     // RK -->
+    private val connections = object : AndroidxSqliteConnectionFactory {
+        override val driver: SQLiteDriver = BundledSQLiteDriver()
+
+        override fun createConnection(name: String): SQLiteConnection = driver.open(name).apply {
+            execSQL("PRAGMA busy_timeout = 3000")
+        }
+    }
+
+    internal fun upgradeDriver(file: File, schema: SqlSchema<QueryResult.AsyncValue<Unit>>) =
+        AndroidxSqliteDriver(
+            connectionFactory = connections,
+            databaseType = AndroidxSqliteDatabaseType.FileProvider { file.absolutePath },
+            schema = schema,
+            configuration = sqlDriverConfiguration(isLowRam = true),
+        )
+
     internal fun sqlDriverConfiguration(isLowRam: Boolean) = AndroidxSqliteConfiguration(
         isForeignKeyConstraintsEnabled = true,
         concurrencyModel = MultipleReadersSingleWriter(isWal = true, walCount = if (isLowRam) 1 else 4),

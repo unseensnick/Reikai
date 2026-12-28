@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import logcat.LogPriority
 import reikai.domain.backup.MAX_CHAPTER_HISTORY_DURATION_MS
+import reikai.domain.readinglog.ReadingActivity
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
@@ -25,6 +26,8 @@ import tachiyomi.domain.history.repository.HistoryRepository
 class HistoryRepositoryImpl(
     private val database: Database,
 ) : HistoryRepository {
+
+    override val activity = ReadingActivity() // RK
 
     // RK: the two category id lists are Reikai's, from the recents filter; empty means no constraint.
     override fun getHistory(
@@ -101,10 +104,12 @@ class HistoryRepositoryImpl(
     override suspend fun deleteAllHistory(): Boolean {
         return try {
             // RK -->
-            database.transaction {
-                database.historyQueries.removeAllHistory()
-                database.reading_sessionQueries.removeAllManga()
-                database.chapter_tombstoneQueries.clearMangaHistory().await()
+            activity.clear {
+                database.transaction {
+                    database.historyQueries.removeAllHistory()
+                    database.reading_sessionQueries.removeAllManga()
+                    database.chapter_tombstoneQueries.clearMangaHistory().await()
+                }
             }
             // RK <--
             true

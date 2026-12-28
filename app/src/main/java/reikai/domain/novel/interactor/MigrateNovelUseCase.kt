@@ -138,17 +138,20 @@ class MigrateNovelUseCase(
                         "Chapter-state carry failed (${current.id} -> ${target.id})"
                     }
                 }
+                val period = novelHistoryRepository.activity.current
                 val history = computeHistoryMigration(
                     currentChapters,
                     targetChapters,
                     novelHistoryRepository.getHistoryByNovelId(current.id),
                     novelHistoryRepository.getHistoryByNovelId(target.id),
                 )
-                check(novelHistoryRepository.upsertAllNovelHistory(history)) {
-                    "History carry failed (${current.id} -> ${target.id})"
-                }
                 val matched = matchedSourceChapters(currentChapters, targetChapters)
-                readingLog.move(ContentType.NOVELS, sessionMoves(matched.toList()))
+                period.write {
+                    check(novelHistoryRepository.upsertAllNovelHistory(history)) {
+                        "History carry failed (${current.id} -> ${target.id})"
+                    }
+                    readingLog.move(ContentType.NOVELS, sessionMoves(matched.toList()))
+                }
                 // Wherever the fetch dates carry, the hidden marks they are read against do too, as manga.
                 val currentNumbers = currentChapters.associate { it.url to it.chapterNumber }
                 val targetNumbers = targetChapters.associate { it.url to it.chapterNumber }
@@ -172,8 +175,10 @@ class MigrateNovelUseCase(
                 // Word counts stay behind: the target's text is its own, counted when it is next read.
                 val listened = readingPace.novelChapterPace(listOf(current.id))
                     .associate { it.chapterId to it.listenedMs }
-                matched.forEach { (targetId, sourceId) ->
-                    listened[sourceId]?.takeIf { it > 0 }?.let { readingPace.keepListenedTime(targetId, it) }
+                period.write {
+                    matched.forEach { (targetId, sourceId) ->
+                        listened[sourceId]?.takeIf { it > 0 }?.let { readingPace.keepListenedTime(targetId, it) }
+                    }
                 }
             }
 

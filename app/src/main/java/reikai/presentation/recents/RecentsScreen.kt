@@ -175,12 +175,17 @@ fun RecentsScreen(
     fun openDetails(entry: EntryId) = navigator.push(entry.detailsRoute())
 
     LaunchedEffect(engine) {
-        engine.historyClearResults.collect { failed ->
-            val message = if (failed.isEmpty()) {
-                context.stringResource(MR.strings.clear_history_completed)
-            } else {
-                val types = failed.joinToString { context.stringResource(it.labelRes) }
-                context.stringResource(MR.strings.clear_history_failed, types)
+        engine.historyClearResults.collect { result ->
+            val message = when (result) {
+                RecentsEngine.HistoryClearResult.RecoveryBlocked -> context.stringResource(
+                    MR.strings.recovery_purge_failed,
+                )
+                is RecentsEngine.HistoryClearResult.Attempted -> if (result.failed.isEmpty()) {
+                    context.stringResource(MR.strings.clear_history_completed)
+                } else {
+                    val types = result.failed.joinToString { context.stringResource(it.labelRes) }
+                    context.stringResource(MR.strings.clear_history_failed, types)
+                }
             }
             snackbarHostState.showSnackbar(message)
         }
@@ -1001,6 +1006,7 @@ private fun RecentsDialogs(
         null -> Unit
         is RecentsDialog.ClearHistory -> HistoryDeleteAllDialog(
             chip = open.chip,
+            hasRecoveryCopy = engine.hasRecoveryCopy(),
             onDismissRequest = onDismiss,
             onDelete = onClearHistory,
         )

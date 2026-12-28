@@ -112,6 +112,7 @@ import reikai.domain.reader.ChapterRetryCooldown
 import reikai.domain.reader.ReadSessionClock
 import reikai.domain.reader.ReaderProgressWrites
 import reikai.domain.reader.neighbourChapters
+import reikai.domain.readinglog.ReadingActivity
 import reikai.domain.readinglog.ReadingLogRepository
 import reikai.domain.source.SourceKey
 import reikai.domain.translate.ImproveEnglish
@@ -309,7 +310,7 @@ class NovelReaderViewModel(
 
     /** When the current chapter began being read, for the novel-history session duration, on the clock
      *  the manga reader shares. Restarted whenever a different chapter loads. */
-    private val chapterReadSession = ReadSessionClock()
+    private val chapterReadSession = ReadSessionClock(upsertNovelHistory.activity)
 
     /** Whether the reader is on screen: between a pause and a resume only read aloud is reading. */
     @Volatile
@@ -1470,20 +1471,21 @@ class NovelReaderViewModel(
                     }
                     // The chapter left is stamped only once commitOpen has read everything that can throw: its
                     // time is taken as the state moves, and history and the marks are written after.
-                    // As updateHistory: incognito takes no time, and a search preview takes it but writes none.
+                    // A private departure or search preview must not write any history.
                     val departed = chapter.value?.takeIf { request.departure != Departure.None }
+                    val period = upsertNovelHistory.activity.current
                     val departedIncognito = departed?.let { incognito.of(it.novelId) } == true
                     val departedPreview = searchPreview
                     var readTime: Pair<Instant, Long>? = null
                     commitOpen(row, text, bookmarked) {
                         if (departed != null && !departedIncognito) {
                             val now = Clock.System.now()
-                            readTime = now to chapterReadSession.take(now)
+                            readTime = now to chapterReadSession.take(now, period)
                         }
                     }
                     readTime?.takeIf { !departedPreview }?.let { (now, duration) ->
                         val onlyRead = request.departure == Departure.ReadAloud
-                        if (!onlyRead || duration > 0L) writeHistory(departed!!.chapterId, now, duration)
+                        if (!onlyRead || duration > 0L) writeHistory(departed!!.chapterId, now, duration, period)
                     }
                     finishedMark?.takeIf { (target, _) -> target == request.requested }?.let { (_, left) ->
                         finishedMark = null
@@ -1603,28 +1605,35 @@ class NovelReaderViewModel(
         onScreen = false
         readAloudSession.setOnScreen(readAloud, false)
         // Immediate so the read time is taken when the reader pauses
-        appScope.launch(Dispatchers.Main.immediate) { updateHistory() }
+        val period = upsertNovelHistory.activity.current
+        appScope.launch(Dispatchers.Main.immediate) { updateHistory(period = period) }
     }
 
     /** Stamp the current chapter into novel history and accumulate this session's read time. Called on
      *  chapter switch and, through [ReaderProvider.saveHistory], on leaving the reader. [onlyRead] writes
      *  nothing when no time was read, for a move this reader made only to follow read aloud. */
-    private suspend fun updateHistory(onlyRead: Boolean = false) {
+    private suspend fun updateHistory(
+        onlyRead: Boolean = false,
+        period: ReadingActivity.Period = upsertNovelHistory.activity.current,
+    ) {
         val chapter = this.chapter.value ?: return
-        if (incognito.of(chapter.novelId)) return
+        // Stop at pause, before the owner lookup can suspend through a clear or a reader resume.
         val now = Clock.System.now()
-        val duration = chapterReadSession.take(now)
+        val duration = chapterReadSession.take(now, period)
         // A search preview is a peek at a match until the reader moves, as it keeps the saved place until then.
         // Its time is taken all the same, or the clock ran on behind the app into the first save after a move.
         if (searchPreview) return
         val id = chapter.chapterId
         if (onlyRead && duration <= 0L) return
-        writeHistory(id, now, duration)
+        if (incognito.of(chapter.novelId)) return
+        writeHistory(id, now, duration, period)
     }
 
-    private suspend fun writeHistory(chapterId: Long, now: Instant, duration: Long) {
-        upsertNovelHistory.await(NovelHistoryUpdate(chapterId, now, duration))
-        readingLog.record(ContentType.NOVELS, chapterId, now, duration)
+    private suspend fun writeHistory(chapterId: Long, now: Instant, duration: Long, period: ReadingActivity.Period) {
+        period.write {
+            upsertNovelHistory.await(NovelHistoryUpdate(chapterId, now, duration))
+            readingLog.record(ContentType.NOVELS, chapterId, now, duration)
+        }
     }
 
     /**

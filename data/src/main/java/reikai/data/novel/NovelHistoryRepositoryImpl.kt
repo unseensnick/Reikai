@@ -16,6 +16,7 @@ import reikai.domain.novel.NovelHistoryRepository
 import reikai.domain.novel.model.NovelHistory
 import reikai.domain.novel.model.NovelHistoryUpdate
 import reikai.domain.novel.model.NovelHistoryWithRelations
+import reikai.domain.readinglog.ReadingActivity
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
@@ -27,6 +28,7 @@ import kotlin.time.Instant
 @ContributesBinding(AppScope::class)
 class NovelHistoryRepositoryImpl(
     private val database: Database,
+    override val activity: ReadingActivity = ReadingActivity(),
 ) : NovelHistoryRepository {
 
     override fun getNovelHistory(
@@ -64,11 +66,13 @@ class NovelHistoryRepositoryImpl(
 
     override suspend fun deleteAllNovelHistory(): Boolean =
         try {
-            database.transaction {
-                database.novel_historyQueries.removeAll()
-                database.reading_sessionQueries.removeAllNovel()
-                database.reading_paceQueries.clearNovelListened()
-                database.chapter_tombstoneQueries.clearNovelHistory().await()
+            activity.clear {
+                database.transaction {
+                    database.novel_historyQueries.removeAll()
+                    database.reading_sessionQueries.removeAllNovel()
+                    database.reading_paceQueries.clearNovelListened()
+                    database.chapter_tombstoneQueries.clearNovelHistory().await()
+                }
             }
             true
         } catch (e: Exception) {

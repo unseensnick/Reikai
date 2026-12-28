@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.extension.model.InstallStep
 import eu.kanade.tachiyomi.util.system.hasMiuiPackageInstaller
 import eu.kanade.tachiyomi.util.system.toast
 import mihon.app.di.appGraph
+import reikai.data.recovery.RecoveryStartup
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -30,6 +31,12 @@ class ExtensionInstallActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // RK: a restored installer can predate the database decision. Keep its file untouched.
+        if (!RecoveryStartup.isReady) {
+            RecoveryStartup.redirect(this)
+            finish()
+            return
+        }
         appGraph.inject(this)
         extensionManager.onLegacyInstallScreenShown(intent.extras!!.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID)) // RK
         // RK --> the start is asynchronous, so a cancel can land before this screen opens; it is honoured here
@@ -65,6 +72,7 @@ class ExtensionInstallActivity : Activity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!::extensionManager.isInitialized) return // RK: redirected for database recovery
         if (ignoreResult && System.nanoTime() < ignoreUntil) {
             hasIgnoredResult = true
             return
@@ -85,6 +93,7 @@ class ExtensionInstallActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (!::extensionManager.isInitialized) return // RK: redirected for database recovery
         // RK: a screen closed with no result (the task removed, for one) still settles its install
         if (isFinishing && !reported) checkInstallationResult(RESULT_CANCELED)
         intent.data?.let { contentResolver.delete(it, null, null) }

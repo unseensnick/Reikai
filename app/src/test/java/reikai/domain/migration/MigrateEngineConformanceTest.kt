@@ -79,6 +79,7 @@ import reikai.domain.novel.model.NovelUpdate
 import reikai.domain.novel.repository.CustomNovelInfoRepository
 import reikai.domain.readinglog.NoReadingLog
 import reikai.domain.readinglog.NoReadingPace
+import reikai.domain.readinglog.ReadingActivity
 import reikai.domain.readinglog.ReadingLogRepository
 import reikai.domain.track.source.SourceTrackerDispatcher
 import reikai.domain.translate.EntryTranslationSettings
@@ -596,6 +597,25 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
+    fun `a clear during migration drops stale history without discarding chapter progress`(engine: MigrateEngine) =
+        runTest {
+            val setup = Setup(
+                sourceChapters = listOf(Ch(1, 1.0, read = true)),
+                targetChapters = listOf(Ch(10, 1.0)),
+                history = listOf(Hist(1, readAt = 500, duration = 60)),
+                clearDuringHistoryRead = true,
+            )
+
+            val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+            outcome.error shouldBe null
+            outcome.targetHistory shouldBe emptyList()
+            outcome.sessionMoves shouldBe emptyMap()
+            outcome.targetChapters.single().read shouldBe true
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
     fun `without the chapter flag reading history stays behind`(engine: MigrateEngine) = runTest {
         val setup = Setup(
             sourceChapters = listOf(Ch(1, 1.0, read = true)),
@@ -888,6 +908,7 @@ data class Setup(
     val trackWriteFails: Boolean = false,
     val trackReadFails: Boolean = false,
     val historyWriteFails: Boolean = false,
+    val clearDuringHistoryRead: Boolean = false,
     val swapFails: Boolean = false,
     /** A write inside the migration's transaction swallows its own failure, which rolls the whole of it back. */
     val rollsBackSilently: Boolean = false,
@@ -995,6 +1016,7 @@ private class Recorder(private val type: StoredType) : Transactions {
     val tracksWritten = mutableListOf<Pair<Long, Long>>()
     val sourceTrackerCalls = mutableListOf<String>()
     val categoryWrites = mutableMapOf<Long, List<Long>>()
+    val periods = ReadingActivity()
     val sessionMoves = mutableMapOf<Long, Long>()
     val readingLog = object : ReadingLogRepository by NoReadingLog {
         override suspend fun move(contentType: ContentType, targetBySourceChapter: Map<Long, Long>) {
@@ -1083,6 +1105,12 @@ private class Recorder(private val type: StoredType) : Transactions {
                 ChapterCopyMark(owner, "u$id", mark)
             },
         )
+    }
+
+    suspend fun historyForCarry(ids: Collection<Long>, setup: Setup): List<Hist> {
+        val result = historyOf(ids)
+        if (setup.clearDuringHistoryRead && result.isNotEmpty()) periods.clear { history.clear() }
+        return result
     }
 
     fun historyOf(chapterIds: Collection<Long>) = history.values.filter { it.chapterId in chapterIds }
@@ -1233,14 +1261,15 @@ class MangaEngine : MigrateEngine {
             }
         }
         val getHistory = mockk<GetHistory> {
-            coEvery { await(any<Long>()) } answers {
+            coEvery { await(any<Long>()) } coAnswers {
                 val ids = chapters.values.filter { it.mangaId == firstArg<Long>() }.map { it.id }
-                rec.historyOf(ids).map {
+                rec.historyForCarry(ids, setup).map {
                     History(it.chapterId, it.chapterId, Instant.fromEpochMilliseconds(it.readAt), it.duration)
                 }
             }
         }
         val historyRepository = mockk<HistoryRepository> {
+            every { activity } returns rec.periods
             coEvery { upsertAllHistory(any()) } answers {
                 if (setup.historyWriteFails) throw Injected()
                 firstArg<List<HistoryUpdate>>().forEach { u ->
@@ -1446,9 +1475,10 @@ class NovelEngine(private val targetSource: NovelSource? = null) : MigrateEngine
             }
         }
         val history = mockk<NovelHistoryRepository> {
-            coEvery { getHistoryByNovelId(any()) } answers {
+            every { activity } returns rec.periods
+            coEvery { getHistoryByNovelId(any()) } coAnswers {
                 val ids = chapters.values.filter { it.novelId == firstArg<Long>() }.map { it.id }
-                rec.historyOf(ids).map {
+                rec.historyForCarry(ids, setup).map {
                     NovelHistory(it.chapterId, Instant.fromEpochMilliseconds(it.readAt), it.duration)
                 }
             }

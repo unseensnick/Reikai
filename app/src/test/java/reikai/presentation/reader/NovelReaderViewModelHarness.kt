@@ -95,6 +95,7 @@ import reikai.domain.novel.track.TrackNovelChapter
 import reikai.domain.reader.ChapterIncognito
 import reikai.domain.reader.ChapterProgress
 import reikai.domain.readinglog.NoReadingLog
+import reikai.domain.readinglog.ReadingActivity
 import reikai.domain.readinglog.ReadingPaceRepository
 import reikai.domain.source.SourceKey
 import reikai.domain.track.ownChapterNumbers
@@ -277,7 +278,11 @@ class NovelReaderViewModelHarness private constructor(
     val downloadedOnly = store.getBoolean(Preference.appStateKey("pref_downloaded_only"), false)
     val incognito = store.getBoolean(Preference.appStateKey("incognito_mode"), false)
     private val sourcePreferences = SourcePreferences(store)
-    private val history = NovelHistoryRepositoryImpl(database)
+    private val history = NovelHistoryRepositoryImpl(database, ReadingActivity(scheduler.timeSource))
+
+    suspend fun clearHistory(): Boolean = history.deleteAllNovelHistory()
+
+    var beforeSpeechLookup: suspend () -> Unit = {}
 
     val downloadManager = mockk<NovelDownloadManager>(relaxed = true) {
         every { queueState } returns MutableStateFlow(emptyList())
@@ -658,7 +663,12 @@ class NovelReaderViewModelHarness private constructor(
             context = mockk(relaxed = true),
             novelPreferences = novelPreferences,
             novelRepo = novelRepo,
-            chapterRepo = chapterRepo,
+            chapterRepo = object : NovelChapterRepository by chapterRepo {
+                override suspend fun getById(id: Long): NovelChapter? {
+                    beforeSpeechLookup()
+                    return chapterRepo.getById(id)
+                }
+            },
             sourceManager = sourceManager,
             installer = installer,
             chapterTextCache = chapterTextCache,

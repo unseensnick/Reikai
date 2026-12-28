@@ -53,6 +53,7 @@ import reikai.domain.library.chapterSwipeActions
 import reikai.domain.library.chapterSwipeActionsChanges
 import reikai.domain.library.includes
 import reikai.domain.merge.MergeScope
+import reikai.domain.recovery.RecoveryPurge
 import reikai.domain.source.ReikaiSourcePreferences
 import reikai.domain.stats.inMenus
 import reikai.flow.settled
@@ -91,6 +92,7 @@ class RecentsEngine(
     private val uiPreferences: UiPreferences,
     // The verbs' writes, which a closed screen or a dismissed dialog must not cut off.
     @AppCoroutineScope private val appScope: CoroutineScope,
+    private val recoveryPurge: RecoveryPurge,
 ) : ViewModel() {
 
     /**
@@ -529,9 +531,16 @@ class RecentsEngine(
         addFlows.firstOrNull { it.contentType == entry.contentType }?.add(entry)
     }
 
-    /** Failed content types for each confirmed clear. An empty list means every requested wipe committed. */
-    val historyClearResults: SharedFlow<List<ContentType>>
-        field = MutableSharedFlow<List<ContentType>>(
+    fun hasRecoveryCopy(): Boolean = recoveryPurge.hasCopy()
+
+    sealed interface HistoryClearResult {
+        data object RecoveryBlocked : HistoryClearResult
+
+        data class Attempted(val failed: List<ContentType>) : HistoryClearResult
+    }
+
+    val historyClearResults: SharedFlow<HistoryClearResult>
+        field = MutableSharedFlow<HistoryClearResult>(
             extraBufferCapacity = 1,
             onBufferOverflow = BufferOverflow.DROP_OLDEST,
         )
@@ -541,8 +550,12 @@ class RecentsEngine(
         val targets = activeProviders(chip)
         if (targets.isEmpty()) return
         appScope.launch {
+            if (!recoveryPurge.purge()) {
+                historyClearResults.emit(HistoryClearResult.RecoveryBlocked)
+                return@launch
+            }
             val failed = targets.filterNot { it.clearHistory() }.map { it.contentType }
-            historyClearResults.emit(failed)
+            historyClearResults.emit(HistoryClearResult.Attempted(failed))
         }
     }
 

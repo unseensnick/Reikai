@@ -74,20 +74,25 @@ class ReadingLogRepositoryTest {
 
     @ParameterizedTest
     @EnumSource(ContentType::class, names = ["MANGA", "NOVELS"])
-    fun `clearing all history clears that type's log and leaves the other's`(type: ContentType) = runTest {
+    fun `clearing history drops pending sessions only for the cleared type`(type: ContentType) = runTest {
         val other = if (type == ContentType.MANGA) ContentType.NOVELS else ContentType.MANGA
         listOf(type, other).forEach { log.record(it, 1L, Instant.fromEpochMilliseconds(1_000L), 60_000L) }
 
-        when (type) {
-            ContentType.MANGA -> {
-                val _ = HistoryRepositoryImpl(database).deleteAllHistory()
-            }
-            else -> {
-                val _ = NovelHistoryRepositoryImpl(database).deleteAllNovelHistory()
-            }
-        }
+        val manga = HistoryRepositoryImpl(database)
+        val novels = NovelHistoryRepositoryImpl(database)
+        val pendingManga = manga.activity.current
+        val pendingNovel = novels.activity.current
 
-        (sessionCount(type) to sessionCount(other)) shouldBe (0L to 1L)
+        when (type) {
+            ContentType.MANGA -> manga.deleteAllHistory()
+            else -> novels.deleteAllNovelHistory()
+        } shouldBe true
+
+        val at = Instant.fromEpochMilliseconds(2_000L)
+        pendingManga.write { log.record(ContentType.MANGA, 1L, at, 60_000L) }
+        pendingNovel.write { log.record(ContentType.NOVELS, 1L, at, 60_000L) }
+        sessionCount(type) shouldBe 0L
+        sessionCount(other) shouldBe 2L
     }
 
     @ParameterizedTest

@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import reikai.data.recovery.DatabaseRecovery
 import reikai.domain.novel.model.NovelChapter
 
 /**
@@ -19,7 +20,10 @@ import reikai.domain.novel.model.NovelChapter
 @SingleIn(AppScope::class)
 class NovelDownloadPendingDeleter(context: Context) {
 
-    private val preferences by lazy { context.getSharedPreferences("novel_chapters_to_delete", Context.MODE_PRIVATE) }
+    // Chapter ids from an earlier database cannot authorize a download or deletion.
+    private val preferences by lazy {
+        context.getSharedPreferences(DatabaseRecovery.queueStore("novel_chapters_to_delete"), Context.MODE_PRIVATE)
+    }
 
     @Synchronized
     fun addChapters(chapters: List<NovelChapter>) {
