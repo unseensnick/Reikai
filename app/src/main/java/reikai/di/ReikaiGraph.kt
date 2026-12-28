@@ -24,6 +24,7 @@ import reikai.data.task.AppTaskProgress
 import reikai.data.track.TrackerRefreshWorker
 import reikai.domain.category.GetNovelCategories
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.ChapterReview
 import reikai.domain.entry.ResetEntryViewerFlags
 import reikai.domain.extension.ExtensionUpdateCounts
 import reikai.domain.library.ReikaiLibraryPreferences
@@ -127,6 +128,7 @@ interface ReikaiGraph {
     val mlKitTranslator: MlKitTranslator
 
     /** The local move kernel, whose translation carries a start replays when a kill cut them off. */
+    val chapterReview: ChapterReview
     val localChapterMoves: LocalChapterMoveRepository
 
     // Read through Context.appGraph by companions, objects and composable bodies, none of which can

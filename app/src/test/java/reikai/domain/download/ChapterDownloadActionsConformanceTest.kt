@@ -286,6 +286,7 @@ class MangaDownloadActionsHalf : DownloadActionsHalf {
     private val downloader by lazy {
         every { DownloadWorker.start(any()) } answers { startAsked = true }
         Downloader(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = context,
             provider = provider,
@@ -312,6 +313,7 @@ class MangaDownloadActionsHalf : DownloadActionsHalf {
     private val downloadManager by lazy {
         spyk(
             DownloadManager(
+                fileGuard = reikai.domain.download.openDownloadGuard(),
                 context = context,
                 provider = provider,
                 cache = mockk(relaxed = true),
@@ -431,6 +433,7 @@ class NovelDownloadActionsHalf : DownloadActionsHalf {
 
     private fun manager(scheduler: TestCoroutineScheduler) = spyk(
         NovelDownloadManager(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = context,
             provider = mockk { every { availableSpace() } returns -1L },

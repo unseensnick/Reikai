@@ -82,6 +82,14 @@ class EmptiedPausedQueueConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("halves")
+    fun `a protected title change never commits or cancels a pending download`(half: EmptiedQueueHalf) = runTest {
+        val outcome = half.removeFromPausedQueue(this, Pause.OFFLINE, Removal.RENAME_PROTECTED)
+        outcome.left shouldBe listOf(CHAPTER)
+        outcome.ended shouldBe false
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("halves")
     fun `cancelling one of two chapters of a queue paused offline keeps the downloader paused`(
         half: EmptiedQueueHalf,
     ) = runTest {
@@ -118,7 +126,18 @@ class EmptiedPausedQueueConformanceTest {
 
     enum class Pause { OFFLINE, OFF_WIFI, USER }
 
-    enum class Removal { CANCEL_CHAPTER, DELETE_CHAPTER, DELETE_SERIES, RENAME_SERIES }
+    enum class Removal {
+        CANCEL_CHAPTER,
+        DELETE_CHAPTER,
+        DELETE_SERIES,
+        RENAME_SERIES,
+        RENAME_PROTECTED,
+        ;
+
+        fun guard() = openDownloadGuard().also { guard ->
+            coEvery { guard.protectedFolder(any(), any()) } returns (this == RENAME_PROTECTED)
+        }
+    }
 
     /** Whether the downloader ended, the chapter ids still queued, whether the paused notice went, and the folder. */
     data class Outcome(
@@ -186,6 +205,7 @@ class MangaEmptiedQueueHalf : EmptiedQueueHalf {
             }
         }
         val manager = DownloadManager(
+            fileGuard = removal.guard(),
             context = mockk(relaxed = true),
             provider = mockk(relaxed = true) {
                 coEvery { findMangaDir(any(), any()) } returns mockk(relaxed = true) {
@@ -224,6 +244,9 @@ class MangaEmptiedQueueHalf : EmptiedQueueHalf {
                 manager.deleteChapters(listOf(first.chapter), manga, mockk(relaxed = true))
             EmptiedPausedQueueConformanceTest.Removal.DELETE_SERIES -> manager.deleteManga(manga, mockk(relaxed = true))
             EmptiedPausedQueueConformanceTest.Removal.RENAME_SERIES -> manager.renameManga(manga, "New")
+            EmptiedPausedQueueConformanceTest.Removal.RENAME_PROTECTED -> {
+                manager.renameManga(manga, "New") { error("Committed a protected title") } shouldBe null
+            }
         }
 
         return EmptiedPausedQueueConformanceTest.Outcome(
@@ -271,6 +294,7 @@ class NovelEmptiedQueueHalf : EmptiedQueueHalf {
             every { any<Context>().activeNetworkState() } returns NetworkState(online, online, onWifi)
             mockIoDispatcher(StandardTestDispatcher(test.testScheduler))
             val manager = NovelDownloadManager(
+                fileGuard = removal.guard(),
                 scope = testAppScope(),
                 context = context,
                 provider = mockk(relaxed = true) {
@@ -318,6 +342,9 @@ class NovelEmptiedQueueHalf : EmptiedQueueHalf {
                 EmptiedPausedQueueConformanceTest.Removal.DELETE_SERIES -> manager.awaitDeleteNovel(novel)
                 EmptiedPausedQueueConformanceTest.Removal.RENAME_SERIES -> {
                     val _ = manager.renameNovel(novel, "New") { true }
+                }
+                EmptiedPausedQueueConformanceTest.Removal.RENAME_PROTECTED -> {
+                    manager.renameNovel(novel, "New") { error("Committed a protected title") } shouldBe null
                 }
             }
             test.advanceTimeBy(PAUSE_RECHECK_MS)

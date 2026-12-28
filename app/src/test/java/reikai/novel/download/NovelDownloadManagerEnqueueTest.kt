@@ -186,6 +186,7 @@ class NovelDownloadManagerEnqueueTest {
 
     private fun launchManager() {
         manager = NovelDownloadManager(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = context,
             provider = mockk(relaxed = true),

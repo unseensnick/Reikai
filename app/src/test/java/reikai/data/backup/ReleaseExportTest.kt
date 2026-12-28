@@ -104,12 +104,23 @@ class ReleaseExportTest {
         chapter.release shouldBe null
     }
 
-    private fun exported(type: StoredType): Pair<LegacyEntry, BackupReleaseFields<*, *>> {
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `the device only undo placeholder does not travel with a release`(type: StoredType) {
+        val (_, backup) = exported(type, setOf(1L))
+        backup.separateChapters.map { it.release } shouldBe listOf(releases.getValue(2L), releases.getValue(3L))
+        backup.chapters.single().release shouldBe releases.getValue(4L)
+    }
+
+    private fun exported(
+        type: StoredType,
+        placeholders: Set<Long> = emptySet(),
+    ): Pair<LegacyEntry, BackupReleaseFields<*, *>> {
         val rows = urls.entries.toList()
         return when (type) {
             StoredType.MANGA -> {
                 val backup = BackupManga(1L, "m")
-                backup.writeReleases(rows, releases, { it.key }) { BackupChapter(it.value, "n") }
+                backup.writeReleases(rows, releases, { it.key }, placeholders) { BackupChapter(it.value, "n") }
                 backup.writeReleaseActivity(activity) { row, read, duration -> BackupHistory(row.url, read, duration) }
                 val bytes = ProtoBuf.encodeToByteArray(BackupManga.serializer(), backup)
                 ProtoBuf.decodeFromByteArray(OldManga.serializer(), bytes) to
@@ -117,7 +128,7 @@ class ReleaseExportTest {
             }
             StoredType.NOVELS -> {
                 val backup = BackupNovel("src", "n")
-                backup.writeReleases(rows, releases, { it.key }) { BackupNovelChapter(it.value, "n") }
+                backup.writeReleases(rows, releases, { it.key }, placeholders) { BackupNovelChapter(it.value, "n") }
                 backup.writeReleaseActivity(activity) { row, read, duration ->
                     BackupNovelHistory(row.url, read, duration, row.listened)
                 }

@@ -30,6 +30,9 @@ internal data class StoredRelease(
 class ReleaseBackupStore(internal val database: Database) {
     private val queries = database.release_referenceQueries
 
+    suspend fun placeholders(type: StoredType, owners: List<Long>) =
+        reikai.data.chapter.ReleaseLedger(database).placeholders(type, owners)
+
     suspend fun snapshot(
         type: StoredType,
         ownerIds: List<Long>,

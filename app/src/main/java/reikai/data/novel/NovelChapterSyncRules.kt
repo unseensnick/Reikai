@@ -3,12 +3,13 @@ package reikai.data.novel
 import dev.zacsweers.metro.Inject
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
+import reikai.domain.chapter.ChapterRecovery
 import reikai.domain.chapter.HiddenChapterCarry
 import reikai.domain.chapter.LocalChapterTombstones
 
 /**
  * The rules every novel chapter sync applies beside the source's list, as one graph object, the way the
- * manga sync's injected class holds the same three: a caller cannot leave one out.
+ * manga sync's injected class holds the same rules: a caller cannot leave one out.
  */
 @Inject
 data class NovelChapterSyncRules(
@@ -16,4 +17,5 @@ data class NovelChapterSyncRules(
     val copyMarks: ChapterCopyMarkRepository,
     val tombstones: LocalChapterTombstones,
     val hiddenCarry: HiddenChapterCarry,
+    val recovery: (() -> ChapterRecovery)? = null,
 )

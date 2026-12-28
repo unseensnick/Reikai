@@ -61,6 +61,7 @@ class DeviceChapterRunsTest {
         }
         val manager = DownloadManager(
             context, provider, mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(),
+            fileGuard = reikai.domain.download.openDownloadGuard(),
         )
         val pages = mockk<DevicePages> {
             coEvery { open(any(), any()) } returns

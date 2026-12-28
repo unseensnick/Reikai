@@ -113,6 +113,7 @@ class MangaTitleRenameHalf : TitleRenameHalf {
         val manga = Manga.create().copy(id = 1L, source = 1L, title = "Old")
         val sourceFolder = downloads.findFile("src")!!
         val manager = DownloadManager(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             context = mockk(relaxed = true),
             provider = mockk {
                 coEvery { findMangaDir("Old", any()) } answers { sourceFolder.findFile("Old") }
@@ -149,6 +150,7 @@ class NovelTitleRenameHalf : TitleRenameHalf {
         val novel = Novel.create().copy(id = 1L, source = "src", url = "/n", title = "Old")
         val libraryPreferences = LibraryPreferences(InMemoryPreferenceStore())
         val manager = NovelDownloadManager(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = mockk(relaxed = true) {
                 every { getSharedPreferences(any(), any()) } returns FakeSharedPreferences()

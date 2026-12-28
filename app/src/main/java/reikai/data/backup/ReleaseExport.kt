@@ -24,11 +24,12 @@ internal class ChapterBackupParts<E, H, B : BackupReleaseFields<*, H>>(
     suspend fun chapters(
         batch: List<Pair<E, B>>,
         withHistory: Boolean,
-        write: suspend (List<Long>, Map<Long, Map<Long, ReleaseInfo>>) -> Unit,
+        write: suspend (List<Long>, Map<Long, Map<Long, ReleaseInfo>>, Set<Long>) -> Unit,
     ) {
         val owners = batch.map { id(it.first) }
         releases.snapshot(type, owners, withHistory) { byOwner, activity ->
-            write(owners, byOwner)
+            val retained = byOwner.filterValues { rows -> rows.values.any { it.unavailableAt != null } }
+            write(owners, byOwner, releases.placeholders(type, retained.keys.toList()))
             keptStates.chapters(batch)
             if (withHistory) history(batch, activity)
         }
@@ -49,11 +50,13 @@ internal inline fun <T, C : BackupReleaseChapter> BackupReleaseFields<C, *>.writ
     rows: List<T>,
     releases: Map<Long, ReleaseInfo>,
     id: (T) -> Long,
+    placeholders: Set<Long> = emptySet(),
     encode: (T) -> C,
 ) {
     val legacy = ArrayList<C>(rows.size)
     val separate = mutableListOf<C>()
     for (row in rows) {
+        if (id(row) in placeholders) continue
         val info = releases.getValue(id(row))
         val chapter = encode(row)
         chapter.release = info

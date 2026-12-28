@@ -350,6 +350,7 @@ class NovelPausedNoticeHalf : PausedNoticeHalf {
         every { NovelDownloadWorker.stop(any()) } answers { worker?.cancel() }
         val downloadPreferences = DownloadPreferences(InMemoryPreferenceStore())
         manager = NovelDownloadManager(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = app,
             provider = mockk { every { availableSpace() } returns -1L },

@@ -187,7 +187,7 @@ class UpdateMangaFromRemote(
         val coverLastModified = Clock.System.now().takeIf { cover.stamps }
         // RK <--
 
-        val success = mangaRepository.updateRemote(
+        suspend fun write(title: String?) = mangaRepository.updateRemote( // RK
             MangaRemoteUpdate(
                 id = localManga.id,
                 title = title,
@@ -205,9 +205,9 @@ class UpdateMangaFromRemote(
                 memo = remoteManga.memo,
             ),
         )
-        if (success && title != null) {
-            downloadManager.renameManga(localManga, title)
-        }
-        return success
+        // RK --> defer just the title when a retained download needs the existing folder
+        if (title == null || title == localManga.title) return write(title)
+        return downloadManager.renameManga(localManga, title) { write(title) } ?: write(null)
+        // RK <--
     }
 }

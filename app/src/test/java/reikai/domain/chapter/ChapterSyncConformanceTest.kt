@@ -4,6 +4,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
 import eu.kanade.domain.manga.interactor.GetExcludedScanlators
 import eu.kanade.domain.manga.interactor.UpdateManga
+import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import io.kotest.assertions.throwables.shouldThrow
@@ -12,19 +13,30 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.data.chapter.ChapterFiles
 import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
+import reikai.data.chapter.DownloadReleases
+import reikai.data.chapter.FileBinding
+import reikai.data.chapter.ReleaseLedger
+import reikai.data.chapter.ReleaseRow
+import reikai.data.chapter.ReleaseTransfers
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelChapterSyncRules
 import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.novel.syncChaptersWithNovelSource
+import reikai.domain.download.ChapterFileGuard
+import reikai.domain.download.downloadRelease
 import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaPreferences
 import reikai.domain.novel.NovelPreferences
+import reikai.domain.recovery.FakeRecoveryPurge
+import reikai.novel.download.NovelDownloadProvider
 import reikai.novel.host.ChapterItem
 import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
@@ -311,6 +323,529 @@ class ChapterSyncConformanceTest {
         hidden.get() shouldBe setOf(new, "at:5|$new", "other|/A")
     }
 
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an address spelling change commits without announcing a new release`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("https://reader.test:443/a", 5.0)
+        val moved = old.copy(url = "https://reader.test/a")
+        val stays = Listed("/stays", 6.0)
+        val _ = type.sync(database, old, stays)
+        type.markRead(driver, old.url)
+
+        val result = h.sync(stays, moved)
+
+        result shouldBe Synced(false, emptyList())
+        type.isRead(database, moved.url) shouldBe true
+        val row = h.row(moved.url)
+        h.order(row.id) shouldBe 1L
+        h.progress(row.id, 33)
+        val move = h.review.moves().first().single()
+        h.review.undo(move)
+
+        val restored = h.row(old.url)
+        restored.id shouldBe row.id
+        restored.read shouldBe true
+        restored.progress shouldBe 33L
+        h.ledger.aliases(type.contentType, OWNER) shouldBe mapOf(row.id to setOf(moved.url))
+        h.review.moves().first() shouldBe emptyList()
+
+        repeat(2) {
+            val _ = h.sync(stays, moved)
+            val saved = h.row(old.url)
+            saved.id shouldBe row.id
+            (saved.since != null) shouldBe true
+            saved.confirmed shouldBe null
+            saved.progress shouldBe 33L
+            saved.read shouldBe true
+            type.isRead(database, moved.url) shouldBe false
+            h.review.moves().first() shouldBe emptyList()
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a new release stays unread despite another read copy while the missing one is retained`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/removed", 5.0)
+        val copy = old.copy(url = "/still-listed")
+        val arriving = old.copy(url = "/new")
+        val _ = type.sync(database, old, copy)
+        type.markRead(driver, copy.url)
+
+        val result = h.sync(copy, arriving)
+
+        result shouldBe Synced(true, listOf(arriving.url))
+        type.isRead(database, copy.url) shouldBe true
+        type.isRead(database, arriving.url) shouldBe false
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a reused address cannot inherit read state or block an unrelated release`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/reused", 5.0)
+        val changed = Listed(old.url, 7.0)
+        val other = Listed("/other", 6.0)
+        val _ = type.sync(database, old)
+        type.markRead(driver, old.url)
+
+        val result = h.sync(changed, other)
+
+        result shouldBe Synced(true, listOf(other.url))
+        type.isRead(database, other.url) shouldBe false
+        val prior = h.row(old.url)
+        prior.read shouldBe true
+        prior.name shouldBe old.name
+        (prior.since != null) shouldBe true
+        prior.confirmed shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an interrupted arrival rolls back retention in the enclosing transaction`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/removed", 5.0)
+        val _ = type.sync(database, old)
+        type.markRead(driver, old.url)
+        val table = if (type == Type.MANGA) "chapter" else "novel_chapters"
+        driver.execute(
+            null,
+            "CREATE TEMP TRIGGER interrupt_refresh BEFORE INSERT ON $table " +
+                "BEGIN SELECT RAISE(ABORT, 'interrupt'); END",
+            0,
+        ).await()
+
+        shouldThrow<SQLException> { h.sync(Listed("/new", 6.0)) }
+
+        type.isRead(database, old.url) shouldBe true
+        h.row(old.url).recovery shouldBe null
+        h.ledger.retained(type.contentType, OWNER) shouldBe false
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a confirmed return preserves the original row and undo returns it to recovery`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/gone", 1.0)
+        val stays = Listed("/stays", 2.0)
+        val _ = type.sync(database, stays, old)
+        type.markRead(driver, old.url)
+        val previous = h.row(old.url)
+
+        val _ = h.sync(stays)
+        val retained = h.row(old.url)
+        retained.id shouldBe previous.id
+        retained.confirmed shouldBe checkNotNull(retained.since)
+        h.sync(old, stays) shouldBe Synced(false, emptyList())
+
+        val active = h.row(old.url)
+        active.id shouldBe previous.id
+        h.order(active.id) shouldBe 0L
+        active.read shouldBe true
+        active.since shouldBe null
+        active.confirmed shouldBe null
+        h.progress(active.id, 12)
+        h.review.undo(h.review.moves().first().single())
+        val recovered = h.row(old.url)
+        recovered.confirmed shouldBe null
+        recovered.since shouldBe retained.since
+        recovered.progress shouldBe 12L
+
+        repeat(2) {
+            h.sync(old, stays) shouldBe Synced(false, emptyList())
+            h.row(old.url) shouldBe recovered
+            h.review.moves().first() shouldBe emptyList()
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `manual link displaces the unread target and undo keeps later progress on the original`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/gone", 1.0)
+        val next = Listed("/fresh", 1.0)
+        val _ = type.sync(database, old)
+        type.markRead(driver, old.url)
+        val _ = h.sync(next)
+        val item = h.inspect(h.row(old.url))
+        val candidate = item.candidates.single()
+        candidate.url shouldBe next.url
+        candidate.read shouldBe false
+
+        h.review.link(item, candidate)
+        val active = h.rows().single { it.since == null }
+        active.id shouldBe item.row.id
+        active.url shouldBe next.url
+        active.read shouldBe true
+        h.progress(active.id, 27)
+        h.sync(next) shouldBe Synced(false, emptyList())
+        val live = h.rows().single { it.since == null }
+        live.id shouldBe active.id
+        live.url shouldBe next.url
+        live.read shouldBe true
+        live.progress shouldBe 27L
+        h.checkDownload(live, candidate)
+        h.review.undo(h.review.moves().first().single())
+
+        val restored = h.row(old.url)
+        restored.id shouldBe item.row.id
+        restored.since shouldBe item.row.since
+        restored.progress shouldBe 27L
+        restored.read shouldBe true
+        val target = h.row(next.url)
+        target.id shouldBe candidate.id
+        target.since shouldBe null
+        target.read shouldBe false
+        target.progress shouldBe 0L
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `manual link takes the target order and survives repeated disappearances and returns`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/gone", 1.0)
+        val next = old.copy(url = "/fresh")
+        val stays = Listed("/stays", 2.0)
+        val _ = type.sync(database, old)
+        type.markRead(driver, old.url)
+        val _ = h.sync(stays, next)
+        val item = h.inspect(h.row(old.url))
+        val target = item.candidates.single()
+        h.order(target.id) shouldBe 1L
+
+        h.review.link(item, target)
+        h.order(item.row.id) shouldBe 1L
+        h.progress(item.row.id, 31)
+        repeat(2) {
+            h.sync(stays) shouldBe Synced(false, emptyList())
+            val gone = h.rows().single { it.id == item.row.id }
+            gone.confirmed shouldBe checkNotNull(gone.since)
+            h.sync(stays, next) shouldBe Synced(false, emptyList())
+            h.sync(stays, next) shouldBe Synced(false, emptyList())
+
+            val rows = h.rows().filter { it.url == next.url }
+            rows.size shouldBe 2
+            val live = rows.single { it.since == null }
+            live.id shouldBe item.row.id
+            live.read shouldBe true
+            live.progress shouldBe 31L
+            val shadow = rows.single { it.since != null }
+            shadow.id shouldBe target.id
+            shadow.read shouldBe false
+            shadow.confirmed shouldBe null
+        }
+        h.review.undo(h.review.moves().first().single())
+        val undone = h.rows().single { it.id == item.row.id }
+        (undone.since != null) shouldBe true
+        undone.confirmed shouldBe null
+        undone.progress shouldBe 31L
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `bulk review still restores two returns at their original addresses`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type, bulk = true)
+        val first = Listed("/one", 1.0)
+        val second = Listed("/two", 2.0)
+        val stays = Listed("/stays", 3.0)
+        val _ = type.sync(database, stays, first, second)
+        type.markRead(driver, second.url)
+        val previous = h.rows().associate { it.url to it.id }
+
+        val _ = h.sync(stays)
+        h.rows().count { it.confirmed != null } shouldBe 2
+        repeat(2) {
+            h.sync(stays, first, second) shouldBe Synced(false, emptyList())
+            h.rows().associate { it.url to it.id } shouldBe previous
+            h.ledger.retained(type.contentType, OWNER) shouldBe false
+            type.isRead(database, first.url) shouldBe false
+            type.isRead(database, second.url) shouldBe true
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `unchanged listings do not open the recovery service to check the queue`(type: Type) = runTest {
+        type.seed(driver)
+        val chapter = Listed("/one", 1.0, scanlator = "A")
+        val _ = type.sync(database, chapter)
+
+        val result = type.sync(database, chapter, recovery = { error("Unchanged listing") })
+
+        result shouldBe Synced(false, emptyList())
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `refresh defers renames and credit changes until a queued file move can finish`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/old", 1.0, scanlator = "A")
+        val current = old.copy(url = "/live")
+        val other = Listed("/two", 2.0)
+        val _ = type.sync(database, old)
+        h.queue(h.row(old.url), current.url)
+        val pending = h.row(current.url)
+        pending.pending shouldBe 1L
+        val renamed = current.copy(name = "Chapter 1.0 Sunrise")
+
+        h.sync(renamed, other) shouldBe Synced(true, listOf(other.url))
+        h.row(current.url) shouldBe pending
+        val _ = h.sync(current.copy(scanlator = "B"), other)
+        h.row(current.url) shouldBe pending
+        val _ = h.sync(Listed(current.url, 7.0, scanlator = "A"), other)
+        h.row(current.url) shouldBe pending
+
+        h.review.retry(h.review.moves().first().single())
+        h.row(current.url).pending shouldBe 0L
+        val _ = h.sync(renamed.copy(scanlator = "B"), other)
+        val updated = h.row(current.url)
+        updated.id shouldBe pending.id
+        updated.name shouldBe renamed.name
+        updated.groups shouldBe listOf("B")
+        updated.since shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `manual links require the same release label and translator`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/gone", 1.0, scanlator = "A", name = "Vol. 1 Ch. 1")
+        val _ = type.sync(database, old)
+        val exact = old.copy(url = "/exact")
+        val _ = h.sync(
+            old.copy(url = "/volume", name = "Vol. 2 Ch. 1"),
+            old.copy(url = "/revised", name = "Vol. 1 Ch. 1 revised"),
+            old.copy(url = "/group", scanlator = "B"),
+            exact,
+        )
+
+        val item = h.inspect(h.row(old.url))
+        item.candidates.single().url shouldBe exact.url
+        shouldThrow<IllegalStateException> { h.review.link(item, h.row("/volume")) }
+        h.review.moves().first() shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `stale previews and failed snapshot purge cannot delete or relink a changed row`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val _ = type.sync(database, Listed("/gone", 1.0))
+        val _ = h.sync(Listed("/fresh", 1.0))
+        val item = h.inspect(h.row("/gone"))
+        item.deletable shouldBe true
+        h.purge.blocked = true
+        shouldThrow<IllegalStateException> { h.review.remove(item, files = false) }
+        h.purge.blocked = false
+        h.progress(item.row.id, 7)
+        shouldThrow<IllegalStateException> { h.review.remove(item, files = false) }
+        shouldThrow<IllegalStateException> { h.review.link(item, item.candidates.single()) }
+
+        h.row("/gone").progress shouldBe 7L
+        h.row("/fresh").read shouldBe false
+        h.review.moves().first() shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `cleanup expires only inactive confirmed chapters with no owned file`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val _ = type.sync(
+            database,
+            Listed("/expired", 1.0),
+            Listed("/progress", 2.0),
+            Listed("/downloaded", 3.0),
+            Listed("/unconfirmed", 4.0),
+            Listed("/recent", 5.0),
+        )
+        val progress = h.row("/progress")
+        h.progress(progress.id, 5)
+        val downloaded = h.row("/downloaded")
+        val file = VerifiedDownload("storage", "source/title/chapter", "proof")
+        h.copies[downloaded.id] = file
+        h.ledger.atomic {
+            for (row in h.rows()) {
+                val at = if (row.url == "/recent") System.currentTimeMillis() else 1L
+                val id = h.ledger.retain(type.contentType, row, at, confirm = row.url != "/unconfirmed")
+                if (row.id == downloaded.id) h.transfers.protect(id, file.root, file.path, file.proof)
+            }
+        }
+
+        h.review.maintain()
+
+        h.rows().map { it.url }.toSet() shouldBe setOf("/progress", "/downloaded", "/unconfirmed", "/recent")
+        val item = h.inspect(h.row("/downloaded"))
+        item.downloaded shouldBe true
+        shouldThrow<IllegalStateException> { h.review.remove(item, files = false) }
+        h.transfers.claims(checkNotNull(item.row.recovery)).single().proof shouldBe file.proof
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a second refresh cannot silently apply a bulk change awaiting review`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type, bulk = true)
+        val old = Listed("https://reader.test:443/a", 1.0)
+        val other = Listed("https://reader.test:443/b", 2.0)
+        val _ = type.sync(database, old, other)
+        type.markRead(driver, old.url)
+        val first = old.copy(url = "https://reader.test/a")
+        val second = other.copy(url = "https://reader.test/b")
+
+        val _ = h.sync(first, second)
+        val saved = h.row(old.url)
+        (saved.since != null) shouldBe true
+        saved.confirmed shouldBe null
+        saved.read shouldBe true
+        h.row(first.url).read shouldBe false
+        h.inspect(saved).candidates.any { it.url == first.url } shouldBe true
+        val _ = h.sync(first, second, Listed("/next", 3.0))
+
+        h.row(old.url) shouldBe saved
+        h.row(first.url).read shouldBe false
+        h.review.moves().first() shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `temporary storage failure keeps the old copy until it can be verified`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/gone", 1.0)
+        val stays = Listed("/stays", 2.0)
+        val _ = type.sync(database, old, stays)
+        val row = h.row(old.url)
+        h.storageAvailable = false
+        val _ = h.sync(stays)
+        h.row(old.url).since shouldBe null
+
+        h.storageAvailable = true
+        h.copies[row.id] = VerifiedDownload("storage", "source/title/copy", "proof")
+        val _ = h.sync(stays)
+        h.inspect(h.row(old.url)).downloaded shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a read chapter needs explicit removal and never expires`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/gone", 1.0)
+        val stays = Listed("/stays", 2.0)
+        val _ = type.sync(database, old, stays)
+        type.markRead(driver, old.url)
+        val _ = h.sync(stays)
+        val preview = h.inspect(h.row(old.url))
+        preview.protected shouldBe true
+        preview.deletable shouldBe true
+        h.review.remove(preview, files = false)
+        h.rows().map { it.url } shouldBe listOf(stays.url)
+    }
+
+    private inner class RecoveryHarness(private val type: Type, bulk: Boolean = false) {
+        private val format = type.contentType
+        val ledger = ReleaseLedger(database)
+        val transfers = ReleaseTransfers(ledger)
+        val purge = FakeRecoveryPurge()
+        val copies = mutableMapOf<Long, VerifiedDownload>()
+        var storageAvailable = true
+        private val folder = mockk<ReleaseFiles> {
+            coEvery { locate(any()) } answers {
+                check(storageAvailable)
+                copies[firstArg<ReleaseRow>().id]
+            }
+            coEvery { ensureEmpty(any(), any()) } returns Unit
+        }
+        private val downloads = mockk<RecoveryDownloads> {
+            every { ready(format, any()) } returns true
+            coEvery { awaitReady(format) } returns Unit
+            coEvery { scan(format, OWNER) } returns folder
+        }
+        private val prefs = EmittingPreferenceStore()
+        private val options = mockk<RecoveryOptions>(relaxUnitFun = true) {
+            every { reviewMoves() } returns bulk
+            every { days() } returns 30
+        }
+        private val service = ChapterRecovery(
+            ledger,
+            transfers,
+            downloads,
+            HiddenChapterCarry(MangaPreferences(prefs), NovelPreferences(prefs)),
+            options,
+        )
+        val review = ChapterReview(ledger, transfers, downloads, service, purge, options)
+
+        suspend fun sync(vararg chapters: Listed) = type.sync(database, *chapters, recovery = { service })
+
+        suspend fun rows() = ledger.rows(format, OWNER)
+
+        suspend fun row(url: String) = rows().single { it.url == url }
+
+        suspend fun inspect(row: ReleaseRow) = review.inspect(format, OWNER, row.id, checkNotNull(row.since))
+
+        suspend fun order(id: Long): Long = when (type) {
+            Type.MANGA -> ChapterRepositoryImpl(database).getChapterByMangaId(OWNER).single { it.id == id }.sourceOrder
+            Type.NOVEL -> NovelChapterRepositoryImpl(database).getByNovelId(OWNER).single { it.id == id }.sourceOrder
+        }
+
+        suspend fun queue(row: ReleaseRow, next: String) {
+            val file = FileBinding("storage", "source/title/original", "source/title/moved", "proof")
+            val recovery = ledger.atomic {
+                val id = ledger.link(
+                    format, row, next, null, "batch", System.currentTimeMillis(), false, false, file,
+                )
+                transfers.queue(id, row.moves + 1, file, undo = false)
+                id
+            }
+            // Run the actual retry and ownership checks. Only file operations use a stand-in.
+            val disk = mockk<ChapterFiles>(relaxed = true)
+            coEvery { downloads.finish(format, OWNER, recovery, fresh = false) } coAnswers {
+                transfers.finish(recovery, file.root, disk, fresh = false) { record, undo ->
+                    ledger.checkTransfer(format, OWNER, recovery, record, undo) shouldBe row.id
+                }
+            }
+        }
+
+        suspend fun checkDownload(live: ReleaseRow, displaced: ReleaseRow) {
+            val store = DownloadReleases(database)
+            val preferences = libraryPreferences(markDuplicates = true)
+            val manga = DownloadProvider(mockk(), mockk(), preferences)
+            val novels = NovelDownloadProvider(mockk(), mockk(), manga, preferences, NovelPreferences(prefs))
+            val guard = ChapterFileGuard(mockk(), store, manga, novels, mockk(), mockk())
+            val chapter = when (type) {
+                Type.MANGA -> ChapterRepositoryImpl(database).getChapterByMangaId(OWNER).single().downloadRelease()
+                Type.NOVEL -> NovelChapterRepositoryImpl(database).getByNovelId(OWNER).single().downloadRelease()
+            }
+            val title = checkNotNull(store.owner(format, OWNER))
+            val status = guard.inspect(format, title, listOf(chapter, chapter.copy(id = displaced.id)))
+            status.blocked(live.id) shouldBe false
+            status.blocked(displaced.id) shouldBe true
+        }
+
+        suspend fun progress(id: Long, value: Int) {
+            val query = when (type) {
+                Type.MANGA -> "UPDATE chapter SET user_last_page_read = ? WHERE id = ?"
+                Type.NOVEL -> "UPDATE novel_chapters SET last_text_progress = ? WHERE _id = ?"
+            }
+            driver.execute(null, query, 2) {
+                bindLong(0, value.toLong())
+                bindLong(1, id)
+            }.await() shouldBe 1L
+        }
+    }
+
     data class Listed(
         val url: String,
         val number: Double,
@@ -340,9 +875,11 @@ class ChapterSyncConformanceTest {
                 markDuplicates: Boolean,
                 copyMarks: ChapterCopyMarkRepository,
                 hiddenCarry: HiddenChapterCarry,
+                recovery: (() -> ChapterRecovery)?,
             ): Synced {
                 val found = slot<Boolean>()
                 val updateManga = mockk<UpdateManga> {
+                    coEvery { awaitUpdateFetchInterval(any(), any(), any(), any()) } returns true
                     coEvery {
                         awaitUpdateFetchIntervalAndLastUpdate(any(), any(), any(), any(), capture(found))
                     } returns
@@ -361,6 +898,7 @@ class ChapterSyncConformanceTest {
                     chapterCopyMarks = copyMarks,
                     localTombstones = NoChapterTombstones,
                     hiddenCarry = hiddenCarry,
+                    recovery = recovery,
                 ).await(
                     chapters.map { listed ->
                         SChapter.create().apply {
@@ -370,10 +908,12 @@ class ChapterSyncConformanceTest {
                             scanlator = listed.scanlator
                         }
                     },
-                    Manga.create().copy(id = OWNER, title = "T", source = 1),
+                    Manga.create().copy(id = OWNER, title = "T", source = 1, url = "u"),
                     mockk<Source> { every { id } returns 1L },
                 )
-                return Synced(found.captured, new.map { it.url })
+                // An unchanged listing only updates the interval, so it cannot announce a release.
+                check(found.isCaptured || new.isEmpty())
+                return Synced(found.isCaptured && found.captured, new.map { it.url })
             }
 
             override suspend fun markRead(driver: JdbcSqliteDriver, url: String) {
@@ -399,6 +939,7 @@ class ChapterSyncConformanceTest {
                 markDuplicates: Boolean,
                 copyMarks: ChapterCopyMarkRepository,
                 hiddenCarry: HiddenChapterCarry,
+                recovery: (() -> ChapterRecovery)?,
             ): Synced {
                 val result = syncChaptersWithNovelSource(
                     chapters.map {
@@ -413,6 +954,7 @@ class ChapterSyncConformanceTest {
                         copyMarks,
                         NoChapterTombstones,
                         hiddenCarry,
+                        recovery,
                     ),
                     novelDownloadManager = mockk(relaxed = true),
                 )
@@ -437,6 +979,7 @@ class ChapterSyncConformanceTest {
             markDuplicates: Boolean = true,
             copyMarks: ChapterCopyMarkRepository = InMemoryChapterCopyMarks(),
             hiddenCarry: HiddenChapterCarry = noHiddenCarry(),
+            recovery: (() -> ChapterRecovery)? = null,
         ): Synced
 
         abstract suspend fun markRead(driver: JdbcSqliteDriver, url: String)

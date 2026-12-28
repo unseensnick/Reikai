@@ -112,6 +112,7 @@ class DownloadWorkerFixture(
 
     val downloader by lazy {
         Downloader(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = downloaderScope,
             context = app,
             provider = provider,
@@ -132,6 +133,7 @@ class DownloadWorkerFixture(
 
     val downloadManager by lazy {
         DownloadManager(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             context = app,
             provider = provider,
             cache = mockk(relaxed = true),

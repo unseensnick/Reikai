@@ -80,6 +80,7 @@ class NovelDownloadManagerStorageTest {
     private val provider = mockk<NovelDownloadProvider> { every { availableSpace() } returns 1024L }
 
     private val manager = NovelDownloadManager(
+        fileGuard = reikai.domain.download.openDownloadGuard(),
         scope = testAppScope(StandardTestDispatcher(scheduler)),
         context = context,
         provider = provider,
@@ -108,7 +109,7 @@ class NovelDownloadManagerStorageTest {
 
     // As an exported book would otherwise hold a blank chapter, and the reader show a blank page
     @Test
-    fun `a downloaded chapter whose file was emptied fails to read`() {
+    fun `a downloaded chapter whose file was emptied fails to read`() = runTest(scheduler) {
         every { provider.readChapter(novel, chapter) } returns "\n"
 
         shouldThrow<EmptyChapterException> { manager.getChapterText(novel, chapter) }.reason shouldBe

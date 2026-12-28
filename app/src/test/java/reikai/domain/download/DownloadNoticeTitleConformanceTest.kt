@@ -170,6 +170,7 @@ class NovelNoticeTitleHalf : NoticeTitleHalf {
             every { any<Context>().activeNetworkState() } returns NetworkState(true, true, true)
             val securityPreferences = SecurityPreferences(InMemoryPreferenceStore())
             val manager = NovelDownloadManager(
+                fileGuard = reikai.domain.download.openDownloadGuard(),
                 scope = testAppScope(),
                 context = context,
                 provider = mockk { every { availableSpace() } returns -1L },

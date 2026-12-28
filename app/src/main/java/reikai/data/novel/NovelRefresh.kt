@@ -105,25 +105,31 @@ suspend fun storeRefreshedNovel(
     val coverLastModified = Clock.System.now().takeIf { cover.stamps }
     if (merged == existing && coverLastModified == null) return existing
     val newTitle = merged.title.takeIf { it != existing.title }
-    val write: suspend () -> Boolean = {
-        novelRepository.update(
-            NovelUpdate(existing.id) {
-                title = newTitle
-                author = merged.author
-                artist = merged.artist
-                description = merged.description
-                genre = merged.genre
-                status = merged.status
-                thumbnailUrl = merged.thumbnailUrl
-                this.coverLastModified = coverLastModified
-                totalPages = merged.totalPages
-                initialized = true
-            },
-        )
+    suspend fun write(titleToStore: String?) = novelRepository.update(
+        NovelUpdate(existing.id) {
+            title = titleToStore
+            author = merged.author
+            artist = merged.artist
+            description = merged.description
+            genre = merged.genre
+            status = merged.status
+            thumbnailUrl = merged.thumbnailUrl
+            this.coverLastModified = coverLastModified
+            totalPages = merged.totalPages
+            initialized = true
+        },
+    )
+    // Protected downloads keep the old title. The other refreshed details can still be stored.
+    val stored = if (newTitle == null) {
+        val _ = write(null)
+        merged
+    } else if (novelDownloadManager.renameNovel(existing, newTitle) { write(newTitle) } == null) {
+        val _ = write(null)
+        merged.copy(title = existing.title)
+    } else {
+        merged
     }
-    // A new title is stored together with the folder move, so no chapter saved between them strands its downloads.
-    val _ = if (newTitle != null) novelDownloadManager.renameNovel(existing, newTitle, write) else write()
-    return coverLastModified?.let { merged.copy(coverLastModified = it) } ?: merged
+    return coverLastModified?.let { stored.copy(coverLastModified = it) } ?: stored
 }
 
 /**

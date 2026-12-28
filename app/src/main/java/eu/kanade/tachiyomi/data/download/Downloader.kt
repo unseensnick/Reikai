@@ -57,16 +57,21 @@ import okio.buffer
 import okio.source
 import reikai.data.download.FinishedChapterFolder
 import reikai.data.download.ResumedImageDownload
+import reikai.domain.download.ChapterFileGuard // RK
 import reikai.domain.download.ChapterSaved
 import reikai.domain.download.DownloadPacing
 import reikai.domain.download.DownloadRetry
 import reikai.domain.download.SeriesCompletions
 import reikai.domain.download.SourceContacts
 import reikai.domain.download.SourcePace
+import reikai.domain.download.downloadOwner // RK
+import reikai.domain.download.downloadRelease // RK
 import reikai.domain.download.hasRoomToDownload // RK
 import reikai.domain.download.parallelPagesFor // RK
 import reikai.domain.download.parallelSourcesFor // RK
+import reikai.domain.download.withChapterFiles // RK
 import reikai.domain.entry.EntryId
+import reikai.domain.library.StoredType // RK
 import reikai.domain.manga.MangaPreferences
 import reikai.domain.source.SourceKey
 import reikai.util.logFailure // RK
@@ -113,6 +118,7 @@ class Downloader(
     private val sourceContacts: SourceContacts, // RK
     // RK: deferred, since pre-translation reaches back to the download manager through the translation queue
     private val chapterSaved: () -> ChapterSaved,
+    private val fileGuard: ChapterFileGuard, // RK
 ) {
 
     /**
@@ -517,6 +523,14 @@ class Downloader(
         return autoStart && !isRunning && (chaptersToQueue.isNotEmpty() || retried.isNotEmpty())
     }
 
+    // RK --> the release can disappear or move while a download is queued or in flight
+    private suspend fun blocked(download: Download): Boolean = fileGuard.inspect(
+        StoredType.MANGA,
+        download.manga.downloadOwner(),
+        listOf(download.chapter.downloadRelease()),
+    ).blocked(download.chapter.id)
+    // RK <--
+
     /**
      * Downloads a chapter.
      *
@@ -525,6 +539,12 @@ class Downloader(
      * @param pagesStarted completed once every page has a slot.
      */
     private suspend fun downloadChapter(download: Download, slots: Semaphore, pagesStarted: CompletableDeferred<Unit>) {
+        // RK -->
+        if (blocked(download)) {
+            fail(download, context.stringResource(MR.strings.chapter_not_found))
+            return
+        }
+        // RK <--
         val mangaDir = provider.getMangaDir(download.manga.title, download.source).getOrElse { e ->
             fail(download, e.message) // RK
             return
@@ -545,9 +565,17 @@ class Downloader(
         // Being stopped after the download is moved into place but before it's indexed leaves a finished download
         // on disk that is still queued, and downloading it again would save a second copy next to it
         if (mangaDir.findFile("$chapterDirname.cbz") != null || mangaDir.findFile(chapterDirname) != null) {
-            mangaDir.findFile(chapterDirname + TMP_DIR_SUFFIX)?.delete()
-            cache.addChapter(chapterDirname, mangaDir, download.manga)
-            download.status = Download.State.DOWNLOADED
+            // RK -->
+            withChapterFiles {
+                if (blocked(download)) {
+                    fail(download, context.stringResource(MR.strings.chapter_not_found))
+                    return@withChapterFiles
+                }
+                mangaDir.findFile(chapterDirname + TMP_DIR_SUFFIX)?.delete()
+                cache.addChapter(chapterDirname, mangaDir, download.manga)
+                download.status = Download.State.DOWNLOADED
+            }
+            // RK <--
             return
         }
 
@@ -610,27 +638,35 @@ class Downloader(
                 download.source,
             )
 
-            // Only rename the directory if it's downloaded
-            // RK: FinishedChapterFolder in place of upstream's archiveChapter and bare rename, which deleted the
-            // pages after an archive made from a short listing or left under its unfinished name
-            FinishedChapterFolder.place(
-                context = context,
-                mangaDir = mangaDir,
-                name = chapterDirname,
-                folder = tmpDir,
-                pageCount = pageList.size,
-                archive = { zip: UniFile, files: List<UniFile> ->
-                    ZipWriter(context, zip).use { writer ->
-                        files.forEach(writer::write)
-                        writer.finish()
-                    }
-                }.takeIf { downloadPreferences.saveChaptersAsCBZ.get() },
-            )
-            cache.addChapter(chapterDirname, mangaDir, download.manga)
+            // RK --> never hold the file lock during a network request
+            withChapterFiles {
+                if (blocked(download)) {
+                    fail(download, context.stringResource(MR.strings.chapter_not_found))
+                    return@withChapterFiles
+                }
+                // Only rename the directory if it's downloaded
+                // RK: FinishedChapterFolder in place of upstream's archiveChapter and bare rename, which deleted the
+                // pages after an archive made from a short listing or left under its unfinished name
+                FinishedChapterFolder.place(
+                    context = context,
+                    mangaDir = mangaDir,
+                    name = chapterDirname,
+                    folder = tmpDir,
+                    pageCount = pageList.size,
+                    archive = { zip: UniFile, files: List<UniFile> ->
+                        ZipWriter(context, zip).use { writer ->
+                            files.forEach(writer::write)
+                            writer.finish()
+                        }
+                    }.takeIf { downloadPreferences.saveChaptersAsCBZ.get() },
+                )
+                cache.addChapter(chapterDirname, mangaDir, download.manga)
 
-            DiskUtil.createNoMediaFile(tmpDir, context)
+                DiskUtil.createNoMediaFile(tmpDir, context)
 
-            download.status = Download.State.DOWNLOADED
+                download.status = Download.State.DOWNLOADED
+            }
+            // RK <--
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             // If the page list threw, it will resume here

@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import mihon.core.archive.archiveReader
+import reikai.domain.download.withChapterFiles // RK
 import tachiyomi.domain.manga.model.Manga
 
 /**
@@ -28,8 +29,10 @@ internal class DownloadPageLoader(
 
     override var isLocal: Boolean = true
 
-    override suspend fun getPages(): List<ReaderPage> {
+    override suspend fun getPages(): List<ReaderPage> = withChapterFiles {
+        // RK
         val dbChapter = chapter.chapter
+        check(!downloadManager.conflictsWithRetained(manga, dbChapter)) // RK: recheck when the file is actually opened
         val chapterPath = downloadProvider.findChapterDir(
             dbChapter.name,
             dbChapter.scanlator,
@@ -37,7 +40,7 @@ internal class DownloadPageLoader(
             manga.title,
             source,
         )
-        return if (chapterPath?.isFile == true) {
+        if (chapterPath?.isFile == true) {
             getPagesFromArchive(chapterPath)
         } else {
             getPagesFromDirectory()

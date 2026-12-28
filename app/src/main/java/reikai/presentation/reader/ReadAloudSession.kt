@@ -312,7 +312,9 @@ class ReadAloudSession(
             installer = installer,
             preferences = novelPreferences,
             textCache = chapterTextCache,
-            readDownloaded = { novel, chapter -> downloadManagerProvider().getChapterText(novel, chapter) },
+            readDownloaded = { novel, chapter, fromSource ->
+                downloadManagerProvider().getChapterText(novel, chapter, fromSource)
+            },
             translation = chapterTranslation,
         )
 

@@ -217,6 +217,7 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
                 every { changes } returns MutableSharedFlow()
             }
             return DownloadManager(
+                fileGuard = reikai.domain.download.openDownloadGuard(),
                 context = context,
                 provider = DownloadProvider(context, storage, libraryPreferences),
                 cache = mockk(relaxed = true),
@@ -301,6 +302,7 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
                 every { getSystemService(NotificationManager::class.java) } returns mockk(relaxed = true)
             }
             return NovelDownloadManager(
+                fileGuard = reikai.domain.download.openDownloadGuard(),
                 scope = scope,
                 context = appContext,
                 provider = NovelDownloadProvider(

@@ -150,6 +150,7 @@ class NovelDownloadManagerDrainTest {
     private fun newManager(sourceLimit: Int): NovelDownloadManager {
         downloadPreferences.parallelSourceLimit.set(sourceLimit)
         return NovelDownloadManager(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = context,
             provider = provider,
@@ -297,6 +298,27 @@ class NovelDownloadManagerDrainTest {
         advanceUntilIdle()
 
         writtenWhileHeld shouldBe listOf(20L)
+    }
+
+    @Test
+    fun `a response for a previous address never reaches the new chapter file`() = runTest(io) {
+        whileFirstFetchHeld(chapters.take(1)) {
+            coEvery { chapterRepo.getById(10L) } returns chapters[0].copy(url = "/changed")
+        }
+
+        written shouldBe emptyList()
+        manager.queueState.value.single().state shouldBe NovelDownload.State.ERROR
+        savedChapterIds() shouldBe emptyList()
+    }
+
+    @Test
+    fun `a vanished row is not replaced by a stale snapshot at write time`() = runTest(io) {
+        whileFirstFetchHeld(chapters.take(1)) {
+            coEvery { chapterRepo.getById(10L) } returns null
+        }
+
+        written shouldBe emptyList()
+        manager.queueState.value.single().state shouldBe NovelDownload.State.ERROR
     }
 
     @Test

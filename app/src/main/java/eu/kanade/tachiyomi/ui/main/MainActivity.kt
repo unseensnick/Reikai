@@ -125,6 +125,7 @@ import reikai.data.recovery.targetsCurrentLibrary
 import reikai.data.task.AppTaskProgress
 import reikai.data.task.BannerShown
 import reikai.data.task.banner
+import reikai.domain.chapter.RecoveryOptions
 import reikai.domain.entry.EntryId
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
@@ -138,6 +139,7 @@ import reikai.presentation.browse.closesWhenIncognitoEnds
 import reikai.presentation.browse.globalsearch.searchIntentRoute
 import reikai.presentation.browse.incognitoSource
 import reikai.presentation.browse.repos.ExtensionStoreDeepLinkEvent
+import reikai.presentation.chapter.UnavailableChaptersRoute
 import reikai.presentation.components.LocalShownContent
 import reikai.presentation.details.ACTION_OPEN_LINK_DETAILS // RK
 import reikai.presentation.details.detailsRoute // RK
@@ -671,6 +673,11 @@ open class MainActivity : BaseActivity() { // RK
             // RK: open the translation queue from the notification about chapters it could not translate
             Constants.SHORTCUT_TRANSLATION_QUEUE -> {
                 navigator.replaceAll(TranslationQueueRoute)
+                null
+            }
+            // RK: notification taps only open the review list. No chapter ids or actions from the intent.
+            RecoveryOptions.OPEN_RECOVERY -> {
+                navigator.replaceAll(UnavailableChaptersRoute())
                 null
             }
             Constants.SHORTCUT_UPDATES -> TabEvent.Updates

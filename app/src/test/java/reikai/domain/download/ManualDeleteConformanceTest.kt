@@ -115,6 +115,7 @@ class MangaManualDeleteHalf : ManualDeleteHalf {
                 { removed.complete(firstArg<List<Chapter>>().mapTo(HashSet()) { it.id }) }
         }
         val manager = DownloadManager(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             context = mockk(relaxed = true),
             provider = mockk { coEvery { findChapterDirs(any(), any(), any()) } returns (null to emptyList()) },
             cache = cache,
@@ -172,6 +173,7 @@ class NovelManualDeleteHalf : ManualDeleteHalf {
                 mockk<NotificationManager>(relaxed = true)
         }
         val manager = NovelDownloadManager(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = context,
             provider = provider,

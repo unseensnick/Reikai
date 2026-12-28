@@ -34,6 +34,7 @@ data class UnavailableChapter(
 @Inject
 class UnavailableChapters(database: Database) {
     private val queries = database.unavailable_chaptersQueries
+    private val ledger = ReleaseLedger(database)
 
     /** Only Advanced passes null. A title that loses its last member must never show the entire library. */
     fun observe(type: StoredType, owners: List<Long>?): Flow<List<UnavailableChapter>> {
@@ -56,6 +57,10 @@ class UnavailableChapters(database: Database) {
                         StoredType.NOVELS -> queries.novelsForOwners(batch, ::novel)
                     }.awaitAsList()
                 }
+            }
+            .map { rows ->
+                val parked = ledger.placeholders(type, rows.map { it.owner }.distinct())
+                if (parked.isEmpty()) rows else rows.filterNot { it.id in parked }
             }
             .distinctUntilChanged()
             .flowOn(Dispatchers.IO)

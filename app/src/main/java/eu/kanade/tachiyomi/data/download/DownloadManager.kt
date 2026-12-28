@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
+import com.hippo.unifile.UniFile // RK
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -18,15 +19,21 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import logcat.LogPriority
+import reikai.domain.download.ChapterFileGuard // RK
 import reikai.domain.download.deletableDownloads // RK
+import reikai.domain.download.downloadOwner // RK
+import reikai.domain.download.downloadRelease // RK
 import reikai.domain.download.movesDownloadFolder // RK
 import reikai.domain.download.removableDownloads // RK
 import reikai.domain.download.sharesDownloadFolder // RK
+import reikai.domain.download.withChapterFiles // RK
+import reikai.domain.library.StoredType // RK
 import reikai.domain.source.SourceTitlesRepository // RK
 import reikai.storage.deleteIfEmpty // RK
 import reikai.storage.listOrNull // RK
 import reikai.storage.rename // RK
 import reikai.util.inOrderOf // RK
+import tachiyomi.core.common.i18n.stringResource // RK
 import tachiyomi.core.common.storage.extension
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.ImageUtil
@@ -39,6 +46,8 @@ import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.i18n.MR // RK
+import java.io.IOException // RK
 
 /**
  * This class is used to manage chapter downloads in the application. It must be instantiated once
@@ -60,6 +69,7 @@ class DownloadManager(
     private val pendingDeleter: DownloadPendingDeleter,
     private val sourceTitles: SourceTitlesRepository, // RK
     private val getChaptersByMangaId: GetChaptersByMangaId, // RK
+    private val fileGuard: ChapterFileGuard, // RK
 ) {
 
     val queueState
@@ -67,6 +77,8 @@ class DownloadManager(
 
     // RK: lets the download queue tell a queue read before the startup restore landed from one read after
     val isQueueRestored: Boolean get() = downloader.isQueueRestored
+
+    suspend fun awaitQueueRestored() = downloader.awaitQueueRestored()
 
     val isDownloaderRunning
         get() = DownloadWorker.isRunningFlow(context)
@@ -269,6 +281,31 @@ class DownloadManager(
         removeFromDownloadQueue(downloads.map { it.chapter }) // RK: the rule below, which empties a paused queue
     }
 
+    // RK --> do not open a retained copy by name or refetch an unavailable address
+    suspend fun conflictsWithRetained(manga: Manga, chapter: Chapter): Boolean {
+        val protection = fileGuard.inspect(StoredType.MANGA, manga.downloadOwner(), listOf(chapter.downloadRelease()))
+        if (chapter.id in protection.stale) throw IOException(context.stringResource(MR.strings.chapter_not_found))
+        return chapter.id in protection.occupied
+    }
+
+    private suspend fun deleteFiles(chapters: List<Chapter>, manga: Manga, source: Source): UniFile? {
+        if (chapters.isEmpty()) return null
+        val protection = fileGuard.inspect(
+            StoredType.MANGA,
+            manga.downloadOwner(),
+            chapters.map {
+                it.downloadRelease()
+            },
+        )
+        val safe = chapters.filterNot { protection.blocked(it.id) }
+        if (safe.isEmpty()) return null
+        val (dir, files) = provider.findChapterDirs(safe, manga, source)
+        files.forEach { it.delete() }
+        cache.removeChapters(safe, manga)
+        return dir
+    }
+    // RK <--
+
     /**
      * Deletes the directories of a list of downloaded chapters.
      *
@@ -292,15 +329,15 @@ class DownloadManager(
 
             removeFromDownloadQueue(filteredChapters) // RK: upstream's dequeue, plus the rule below
 
-            val (mangaDir, chapterDirs) = provider.findChapterDirs(filteredChapters, manga, source)
-            chapterDirs.forEach { it.delete() }
-            cache.removeChapters(filteredChapters, manga)
-
-            // Delete manga directory if empty
-            // RK: by a trusted listing, since a picked folder's failed listing reads as empty too, as novels' does
-            if (mangaDir?.listOrNull(context)?.isEmpty() == true) {
-                deleteManga(manga, source, removeQueued = false)
+            // RK --> recheck after dequeue, under the same lock as retention and recovery
+            withChapterFiles {
+                val mangaDir = deleteFiles(filteredChapters, manga, source)
+                if (mangaDir?.deleteIfEmpty(context) == true) {
+                    cache.removeManga(manga)
+                    if (provider.findSourceDir(source)?.deleteIfEmpty(context) == true) cache.removeSource(source)
+                }
             }
+            // RK <--
         }
     }
 
@@ -323,24 +360,22 @@ class DownloadManager(
             if (removeQueued) {
                 removeQueuedManga(manga) // RK
             }
-            // RK --> a folder another manga on the source is named onto holds its downloads too, so only this
-            // manga's chapters go, and the folder only once that leaves it empty, as renameManga leaves it in place
-            val mangaDir = provider.findMangaDir(manga.title, source)
-            if (mangaDir != null && folderIsShared(manga, mangaDir.name.orEmpty())) {
-                val chapters = getChaptersByMangaId.await(manga.id)
-                provider.findChapterDirs(chapters, manga, source).second.forEach { it.delete() }
-                cache.removeChapters(chapters, manga)
-                if (mangaDir.listOrNull(context)?.isEmpty() != true) return@withIOContext
+            // RK --> a shared folder or a retained download must survive a title-wide delete
+            withChapterFiles {
+                val mangaDir = provider.findMangaDir(manga.title, source)
+                if (mangaDir != null && (
+                        folderIsShared(manga, mangaDir.name.orEmpty()) ||
+                            fileGuard.protectedFolder(StoredType.MANGA, manga.downloadOwner())
+                        )
+                ) {
+                    deleteFiles(getChaptersByMangaId.await(manga.id), manga, source)
+                    if (mangaDir.listOrNull(context)?.isEmpty() != true) return@withChapterFiles
+                }
+                mangaDir?.delete()
+                cache.removeManga(manga)
+                if (provider.findSourceDir(source)?.deleteIfEmpty(context) == true) cache.removeSource(source)
             }
             // RK <--
-            provider.findMangaDir(manga.title, source)?.delete()
-            cache.removeManga(manga)
-
-            // Delete source directory if empty
-            // RK: only once a trusted listing shows it empty, as novels' deleteNovel does
-            if (provider.findSourceDir(source)?.deleteIfEmpty(context) == true) {
-                cache.removeSource(source)
-            }
         }
     }
 
@@ -391,7 +426,9 @@ class DownloadManager(
         for ((manga, chapters) in pendingChapters) {
             // RK --> the rows as stored now, as the novel reader's: since they were queued one may have been
             // bookmarked, marked unread or never saved as read, and only a read one was ever meant to go
-            val read = chapters.mapNotNull { getChapter.await(it.id) }.filter { it.read }
+            val read = chapters.mapNotNull { queued ->
+                getChapter.await(queued.id)?.takeIf { it.read && it.mangaId == manga.id && it.url == queued.url }
+            }
             // The stub names the same folder; skipping an uninstalled source lost its chapters, read clears them
             val source = sourceManager.getOrStub(manga.source)
             deleteRemovableChapters(read, manga, source)
@@ -411,47 +448,61 @@ class DownloadManager(
 
         if (oldFolder.name == newName) return@withIOContext
 
-        val capitalizationChanged = oldFolder.name.equals(newName, ignoreCase = true)
-        if (capitalizationChanged) {
-            val tempName = newName + Downloader.TMP_DIR_SUFFIX
-            if (!oldFolder.renameTo(tempName)) {
+        // RK --> a source move would strand verified paths
+        withChapterFiles {
+            if (fileGuard.protectedMangaSource(oldSource.id, oldFolder.name.orEmpty()) ||
+                fileGuard.protectedMangaSource(newSource.id, newName)
+            ) {
+                return@withChapterFiles
+            }
+            val capitalizationChanged = oldFolder.name.equals(newName, ignoreCase = true)
+            if (capitalizationChanged) {
+                val tempName = newName + Downloader.TMP_DIR_SUFFIX
+                if (!oldFolder.renameTo(tempName)) {
+                    logcat(LogPriority.ERROR) { "Failed to rename source download folder: ${oldFolder.name}" }
+                    return@withChapterFiles
+                }
+            }
+
+            if (!oldFolder.renameTo(newName)) {
                 logcat(LogPriority.ERROR) { "Failed to rename source download folder: ${oldFolder.name}" }
-                return@withIOContext
+            }
+        }
+        // RK <--
+    }
+
+    // RK --> Check the folder under the recovery lock before changing the title or dropping queued chapters.
+    // Null defers the title only. A failed database write must not move the folder.
+    @IgnorableReturnValue
+    suspend fun renameManga(manga: Manga, newTitle: String, commit: suspend () -> Boolean = { true }): Boolean? =
+        withIOContext {
+            withChapterFiles {
+                val owner = manga.downloadOwner()
+                if (fileGuard.protectedFolder(StoredType.MANGA, owner) ||
+                    fileGuard.protectedFolder(StoredType.MANGA, owner.copy(title = newTitle))
+                ) {
+                    return@withChapterFiles null
+                }
+                if (!commit()) return@withChapterFiles false
+                moveMangaFolder(manga, newTitle)
+                true
             }
         }
 
-        if (!oldFolder.renameTo(newName)) {
-            logcat(LogPriority.ERROR) { "Failed to rename source download folder: ${oldFolder.name}" }
-        }
-    }
-
-    /**
-     * Renames manga download folder
-     *
-     * @param manga the manga
-     * @param newTitle the new manga title.
-     */
-    suspend fun renameManga(manga: Manga, newTitle: String) = withIOContext {
+    private suspend fun moveMangaFolder(manga: Manga, newTitle: String) {
         val source = sourceManager.getOrStub(manga.source)
-        val oldFolder = provider.findMangaDir(manga.title, source) ?: return@withIOContext
+        val oldFolder = provider.findMangaDir(manga.title, source) ?: return
         val newName = provider.getMangaDirName(newTitle)
-
-        if (oldFolder.name == newName) return@withIOContext
-        // RK --> a folder another manga on the source shares, or a name another folder holds, stays put
-        val otherFolders = otherFolderNames(manga)
-        if (!movesDownloadFolder(oldFolder, newName, otherFolders)) return@withIOContext
-        // RK <--
-
-        // just to be safe, don't allow downloads for this manga while renaming it
-        removeQueuedManga(manga) // RK
-
-        // RK: the shared rename, judged by the name it produced, as renameNovel's is (TitleRenameFolderConformanceTest)
+        if (oldFolder.name == newName) return
+        if (!movesDownloadFolder(oldFolder, newName, otherFolderNames(manga))) return
+        removeQueuedManga(manga)
         if (oldFolder.rename(newName)) {
             cache.renameManga(manga, oldFolder, newTitle)
         } else {
             logcat(LogPriority.ERROR) { "Failed to rename manga download folder: ${oldFolder.name}" }
         }
     }
+    // RK <--
 
     /**
      * Renames an already downloaded chapter
@@ -483,13 +534,26 @@ class DownloadManager(
 
             if (oldDownload.name == newName) return@withIOContext
 
-            // RK: judged by the name it produced, as the novel rename-on-sync is (RenameOnSyncConformanceTest)
-            if (oldDownload.rename(newName)) {
-                cache.removeChapter(oldChapter, manga)
-                cache.addChapter(newName, mangaDir, manga)
-            } else {
-                logcat(LogPriority.ERROR) { "Could not rename downloaded chapter: ${oldNames.joinToString()}" }
+            // RK --> the incoming row has no database ID until sync binds it to the current row
+            withChapterFiles {
+                val owner = manga.downloadOwner()
+                val before = oldChapter.downloadRelease()
+                val after = newChapter.downloadRelease().copy(owner = owner.id, id = before.id)
+                if (before.url != after.url ||
+                    fileGuard.inspect(StoredType.MANGA, owner, listOf(before)).blocked(before.id) ||
+                    after.id in fileGuard.inspect(StoredType.MANGA, owner, listOf(after)).occupied
+                ) {
+                    return@withChapterFiles
+                }
+                // RK: judged by the name it produced, as the novel rename-on-sync is (RenameOnSyncConformanceTest)
+                if (oldDownload.rename(newName)) {
+                    cache.removeChapter(oldChapter, manga)
+                    cache.addChapter(newName, mangaDir, manga)
+                } else {
+                    logcat(LogPriority.ERROR) { "Could not rename downloaded chapter: ${oldNames.joinToString()}" }
+                }
             }
+            // RK <--
         }
 
     private suspend fun getChaptersToDelete(chapters: List<Chapter>, manga: Manga): List<Chapter> {

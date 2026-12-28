@@ -103,6 +103,7 @@ import reikai.domain.translate.TranslationSwitch
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.download.NovelDownloadedTexts
+import reikai.novel.download.deletionFingerprint
 import reikai.novel.export.ExportedChapters
 import reikai.novel.host.ChapterItem
 import reikai.novel.host.NovelItem
@@ -286,7 +287,9 @@ class NovelReaderViewModelHarness private constructor(
 
     val downloadManager = mockk<NovelDownloadManager>(relaxed = true) {
         every { queueState } returns MutableStateFlow(emptyList())
-        every { getChapterText(any(), any()) } answers { downloaded[secondArg<NovelChapter>().id] }
+        coEvery { getChapterText(any(), any(), any()) } answers {
+            if (thirdArg<Boolean>()) null else downloaded[secondArg<NovelChapter>().id]
+        }
         every { deleteChapters(any()) } answers { deletedAfterRead += firstArg<List<NovelChapter>>().map { it.id } }
         coEvery { downloadChapters(any()) } answers { queued += firstArg<List<NovelChapter>>().map { it.id } }
         // A renamed novel's row is written through its folder move, as the real manager does.
@@ -569,8 +572,8 @@ class NovelReaderViewModelHarness private constructor(
             mockk(relaxed = true) {
                 every { addChapters(any()) } answers { pendingDeletes += firstArg<List<NovelChapter>>() }
                 // What leaving drains, as the real store hands over and forgets its queue.
-                every { takePendingChapterIds() } answers
-                    { pendingDeletes.map { it.id }.also { pendingDeletes.clear() } }
+                every { takePendingChapters() } answers
+                    { pendingDeletes.associate { it.id to it.deletionFingerprint() }.also { pendingDeletes.clear() } }
             },
             libraryPreferences,
             copyMarks,

@@ -5,6 +5,7 @@ import androidx.sqlite.execSQL
 import androidx.test.platform.app.InstrumentationRegistry
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlSchema
+import com.hippo.unifile.UniFile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
@@ -25,8 +26,13 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import reikai.data.MAX_SQL_IDS_PER_QUERY
+import reikai.data.chapter.ChapterFiles
+import reikai.data.chapter.FileBinding
+import reikai.data.chapter.ReleaseLedger
+import reikai.data.chapter.ReleaseTransfers
 import reikai.data.chapter.UnavailableChapter
 import reikai.data.chapter.UnavailableChapters
+import reikai.data.chapter.binding
 import reikai.data.recovery.checkDatabase
 import reikai.data.recovery.connection
 import reikai.data.recovery.number
@@ -41,6 +47,8 @@ import reikai.domain.backup.RestoredChapterState
 import reikai.domain.library.StoredType
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 @RunWith(Parameterized::class)
 class ReleaseBackupDeviceTest(private val type: StoredType) {
@@ -67,6 +75,50 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
                     "VALUES (10, 'copy', 1, NULL, 'other', 7)",
             )
             it.checkDatabase(BASELINE)
+        }
+    }
+
+    @Test
+    fun undoTargetStaysLocalAndDoesNotHideGenuineUnavailableChapters() {
+        file.connection().use { db ->
+            when (type) {
+                StoredType.MANGA -> db.execSQL(
+                    "INSERT INTO chapter(id, manga_id, remote_url, remote_name, remote_chapter_number, " +
+                        "remote_order, remote_memo, user_read, user_bookmark, user_last_page_read, state_date_fetch) " +
+                        "VALUES (40, 1, '/new', 'Plain', 3, 5, X'7B7D', 0, 0, 0, 0)",
+                )
+                StoredType.NOVELS -> db.execSQL(
+                    "INSERT INTO novel_chapters(_id, novel_id, url, name, chapter_number, source_order, " +
+                        "read, bookmark, date_fetch, page) VALUES (40, 1, '/new', 'Plain', 3, 5, 0, 0, 0, 'Volume 2')",
+                )
+            }
+        }
+        withStore { store, db ->
+            val ledger = ReleaseLedger(db)
+            ledger.atomic {
+                val plain = ledger.rows(type, 1).single { it.id == 30L }
+                val _ = ledger.retain(type, plain, 800, confirm = true)
+                val rows = ledger.rows(type, 1).associateBy { it.id }
+                val _ = ledger.link(
+                    type, rows.getValue(30L), "/new", rows.getValue(40L), "manual", 900, false, false, null,
+                )
+            }
+            assertEquals(setOf(40L), store.placeholders(type, owners))
+            assertEquals(listOf(10L), UnavailableChapters(db).observe(type, owners).first().map { it.id })
+            store.snapshot(type, owners, withHistory = true) { rows, activity ->
+                val portable = rows.getValue(1L).keys - store.placeholders(type, owners)
+                assertEquals(setOf(10L, 20L, 30L), portable)
+                assertEquals(3, activity.getValue(1L).size)
+            }
+        }
+        file.connection().use { db ->
+            when (type) {
+                StoredType.MANGA -> assertEquals(5L, db.number("SELECT remote_order FROM chapter WHERE id = 30"))
+                StoredType.NOVELS -> assertEquals(
+                    5L,
+                    db.number("SELECT source_order FROM novel_chapters WHERE _id = 30 AND page = 'Volume 2'"),
+                )
+            }
         }
     }
 
@@ -433,6 +485,205 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
         upgrade(117)
     }
 
+    @Test
+    fun movingAndUndoingAConfirmedRemovalKeepLaterReadingActivity() = transferTrial { files, binding ->
+        val id = withLedger { ledger ->
+            val id = ledger.queueMove(binding)
+            ledger.finishMove(id, files, binding, fresh = true)
+            assertEquals(setOf("/plain"), ledger.aliases(type, 1)[30L])
+            assertTrue(ReleaseTransfers(ledger).claims(id).isEmpty())
+            assertFalse(files.present(binding.from))
+            assertEquals(binding.proof, files.proof(binding.to))
+            id
+        }
+        file.connection().use { db ->
+            when (type) {
+                StoredType.MANGA -> {
+                    db.execSQL("UPDATE chapter SET user_bookmark = 1, user_last_page_read = 7 WHERE id = 30")
+                    db.execSQL("UPDATE history SET read_at = 2400, read_duration = 55 WHERE chapter_id = 30")
+                }
+                StoredType.NOVELS -> {
+                    db.execSQL("UPDATE novel_chapters SET bookmark = 1, last_text_progress = 7 WHERE _id = 30")
+                    db.execSQL("UPDATE novel_history SET last_read = 2400, time_read = 55 WHERE chapter_id = 30")
+                }
+            }
+        }
+        withLedger { ledger ->
+            val transfers = ReleaseTransfers(ledger)
+            val beforeUndo = ledger.plain()
+            assertEquals("/moved", beforeUndo.url)
+            assertNull(beforeUndo.confirmed)
+            assertNull(beforeUndo.since)
+            val back = binding.copy(from = binding.to, to = binding.from)
+            ledger.atomic {
+                val record = checkNotNull(ledger.record(id))
+                ledger.undo(type, beforeUndo, record, shadow = null)
+                transfers.queue(id, record.sequence, back, undo = true)
+            }
+            ledger.finishMove(id, files, back, fresh = true)
+            val restored = ledger.plain()
+            assertEquals("/plain", restored.url)
+            assertEquals(1500L, restored.since)
+            assertEquals(1500L, restored.since)
+            assertNull(restored.confirmed)
+            assertEquals(beforeUndo.key, restored.key)
+            assertTrue(restored.bookmark)
+            assertEquals(7L, restored.progress)
+            assertEquals(1L, restored.visits)
+            assertEquals(0L, restored.pending)
+            assertNull(ledger.record(id))
+            assertNull(ledger.aliases(type, 1)[30L])
+            val claim = transfers.claims(id).single()
+            assertEquals(1L, claim.verified)
+            assertEquals(binding.from, claim.relative_path)
+            assertEquals(binding.proof, files.proof(binding.from))
+            assertFalse(files.present(binding.to))
+        }
+        file.connection().use { db ->
+            val history = when (type) {
+                StoredType.MANGA -> "history WHERE read_at = 2400 AND read_duration = 55"
+                StoredType.NOVELS -> "novel_history WHERE last_read = 2400 AND time_read = 55"
+            }
+            assertEquals(1L, db.number("SELECT count(*) FROM $history AND chapter_id = 30"))
+        }
+    }
+
+    @Test
+    fun restartAfterCopyReusesOnlyTheVerifiedBytes() = interruptedTransfer(afterDelete = false)
+
+    @Test
+    fun restartAfterDeleteFinishesFromTheVerifiedDestination() = interruptedTransfer(afterDelete = true)
+
+    private fun interruptedTransfer(afterDelete: Boolean) = transferTrial { files, binding ->
+        val id = withLedger { ledger ->
+            val id = ledger.queueMove(binding)
+            val interrupted = IllegalStateException("Interrupted transfer")
+            val failure = runCatching {
+                ledger.finishMove(id, files, binding, fresh = true) {
+                    if (files.present(binding.to) && files.present(binding.from) == !afterDelete) throw interrupted
+                }
+            }
+            assertEquals(interrupted, failure.exceptionOrNull())
+            assertEquals(!afterDelete, files.present(binding.from))
+            assertEquals(binding.proof, files.proof(binding.to))
+            assertEquals(2, ReleaseTransfers(ledger).claims(id).size)
+            id
+        }
+        withLedger { ledger ->
+            val reopened = storage()
+            assertEquals(1L, ledger.plain().pending)
+            ledger.finishMove(id, reopened, binding, fresh = false)
+            ledger.finishMove(id, reopened, binding, fresh = false) { error("Already completed") }
+            assertEquals(0L, ledger.plain().pending)
+            assertEquals(1L, ledger.plain().visits)
+            assertTrue(ReleaseTransfers(ledger).claims(id).isEmpty())
+            assertFalse(reopened.present(binding.from))
+            assertEquals(binding.proof, reopened.proof(binding.to))
+        }
+    }
+
+    @Test
+    fun aChangedSourceKeepsBothClaimsUntilTheOriginalIsRestored() = transferTrial { files, binding ->
+        val source = sandbox.root.resolve(binding.from)
+        val bytes = source.readBytes()
+        val id = withLedger { ledger ->
+            val id = ledger.queueMove(binding)
+            source.writeBytes(bytes.reversedArray())
+            assertTrue(runCatching { ledger.finishMove(id, files, binding, fresh = true) }.isFailure)
+            assertNotEquals(binding.proof, files.proof(binding.from))
+            assertFalse(files.present(binding.to))
+            id
+        }
+        withLedger { ledger ->
+            assertEquals(2, ReleaseTransfers(ledger).claims(id).size)
+            assertEquals(1L, ledger.plain().pending)
+            source.writeBytes(bytes)
+            ledger.finishMove(id, files, binding, fresh = false)
+            assertEquals(binding.proof, files.proof(binding.to))
+            assertFalse(files.present(binding.from))
+        }
+    }
+
+    @Test
+    fun aClaimedDestinationRollsBackTheAddressAndBothClaims() = transferTrial { files, binding ->
+        withLedger { ledger ->
+            val other = ledger.bind(type, ledger.rows(type, 1).single { it.id == 20L })
+            val transfers = ReleaseTransfers(ledger)
+            transfers.protect(other, binding.root, binding.to, binding.proof)
+            val original = ledger.plain()
+            assertTrue(runCatching { ledger.queueMove(binding) }.isFailure)
+            assertEquals(original, ledger.plain())
+            assertEquals(binding.to, transfers.claims(other).single().relative_path)
+            assertNull(ledger.aliases(type, 1)[30L])
+            assertEquals(binding.proof, files.proof(binding.from))
+            assertFalse(files.present(binding.to))
+        }
+        file.connection().use { db ->
+            assertEquals(1L, db.number("SELECT count(*) FROM chapter_file_claim"))
+            assertEquals(0L, db.number("SELECT count(*) FROM chapter_transfer"))
+            assertEquals(0L, db.number("SELECT count(*) FROM chapter_relink"))
+        }
+    }
+
+    private fun storage() = ChapterFiles(instrumentation.targetContext, checkNotNull(UniFile.fromFile(sandbox.root)))
+
+    private fun transferTrial(block: suspend (ChapterFiles, FileBinding) -> Unit) = runBlocking {
+        withTimeout(60_000) {
+            upgrade()
+            val files = storage()
+            val suffix = if (type == StoredType.MANGA) "cbz" else "html"
+            val original = sandbox.newFile("old.$suffix")
+            when (type) {
+                StoredType.MANGA -> ZipOutputStream(original.outputStream()).use {
+                    it.putNextEntry(ZipEntry("001.jpg"))
+                    it.write(ByteArray(131_073) { index -> index.toByte() })
+                    it.closeEntry()
+                }
+                StoredType.NOVELS -> original.writeText("<p>Chapter content</p>")
+            }
+            val root = sandbox.root.toURI().toString()
+            block(files, FileBinding(root, original.name, "new.$suffix", files.proof(original.name)))
+            file.connection().use { it.checkDatabase(Database.Schema.version) }
+        }
+    }
+
+    private suspend fun <T> withLedger(block: suspend (ReleaseLedger) -> T): T =
+        withDatabase { block(ReleaseLedger(it)) }
+
+    private suspend fun ReleaseLedger.plain() = rows(type, 1).single { it.id == 30L }
+
+    private suspend fun ReleaseLedger.queueMove(binding: FileBinding): Long = atomic {
+        val id = retain(type, plain(), 1500, confirm = true)
+        val transfers = ReleaseTransfers(this)
+        transfers.protect(id, binding.root, binding.from, binding.proof)
+        val retained = plain()
+        assertEquals(1500L, retained.confirmed)
+        val linked = link(
+            type, retained, "/moved", shadow = null, batch = "test", at = 2000,
+            hadAlias = false, hidden = false, file = binding,
+        )
+        assertEquals(id, linked)
+        transfers.queue(id, checkNotNull(record(id)).sequence, binding, undo = false)
+        id
+    }
+
+    private suspend fun ReleaseLedger.finishMove(
+        id: Long,
+        files: ChapterFiles,
+        binding: FileBinding,
+        fresh: Boolean,
+        interrupt: suspend () -> Unit = {},
+    ) {
+        ReleaseTransfers(this).finish(id, binding.root, files, fresh) { record, undo ->
+            val current = plain()
+            assertEquals(id, current.recovery)
+            assertEquals(if (undo) record.old_address else record.new_address, current.url)
+            assertEquals(current.id, checkTransfer(type, 1, id, record, undo))
+            assertTrue(record.binding(undo).matches(current))
+            interrupt()
+        }
+    }
+
     private suspend fun upgrade(from: Long = BASELINE) {
         file.connection().use {
             upgradeDatabase(file, it, from, it.number("PRAGMA data_version"))
@@ -443,13 +694,16 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
     private fun withStore(block: suspend (ReleaseBackupStore, Database) -> Unit) = runBlocking {
         withTimeout(60_000) {
             upgrade()
-            val driver = DatabaseBindings.upgradeDriver(file, Database.Schema)
-            try {
-                val db = DatabaseBindings.providesDatabase(driver)
-                block(ReleaseBackupStore(db), db)
-            } finally {
-                driver.close()
-            }
+            withDatabase { db -> block(ReleaseBackupStore(db), db) }
+        }
+    }
+
+    private suspend fun <T> withDatabase(block: suspend (Database) -> T): T {
+        val driver = DatabaseBindings.upgradeDriver(file, Database.Schema)
+        try {
+            return block(DatabaseBindings.providesDatabase(driver))
+        } finally {
+            driver.close()
         }
     }
 

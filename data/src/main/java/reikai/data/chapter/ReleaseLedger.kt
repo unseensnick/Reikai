@@ -1,0 +1,310 @@
+package reikai.data.chapter
+
+import app.cash.sqldelight.async.coroutines.awaitAsList
+import app.cash.sqldelight.async.coroutines.awaitAsOne
+import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
+import app.cash.sqldelight.coroutines.asFlow
+import dev.zacsweers.metro.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import reikai.data.readInChunks
+import reikai.domain.library.StoredType
+import tachiyomi.data.Chapter_relink
+import tachiyomi.data.Database
+
+data class ReleaseRow(
+    val id: Long,
+    val owner: Long,
+    val source: String,
+    val titleUrl: String,
+    val title: String,
+    val url: String,
+    val name: String,
+    val number: Double,
+    val groups: List<String>,
+    val since: Long?,
+    val read: Boolean,
+    val bookmark: Boolean,
+    val progress: Long,
+    val key: String?,
+    val recovery: Long?,
+    val confirmed: Long?,
+    val correction: Double?,
+    val marked: String?,
+    val group: Long?,
+    val visits: Long,
+    val sessions: Long,
+    val decisions: Long,
+    val translated: Long,
+    val extra: Long,
+    val moves: Long,
+    val pending: Long,
+) {
+    val edited get() = correction != null || marked != null
+    val protected get() = read || bookmark || progress != 0L || visits != 0L || sessions != 0L ||
+        extra != 0L || decisions != 0L || edited || translated != 0L || moves != 0L || pending != 0L
+}
+
+data class FileBinding(val root: String, val from: String, val to: String, val proof: String)
+
+/** Progress and history belong to the surviving release. Undo must never write older values over them. */
+@Serializable
+data class ReleaseBinding(
+    val id: Long,
+    val source: String,
+    val titleUrl: String,
+    val name: String,
+    val since: Long?,
+    val confirmed: Boolean,
+    val aliasExisted: Boolean,
+    val displaced: Long?,
+    val hidden: Boolean,
+) {
+    fun encode() = Json.encodeToString(serializer(), this).encodeToByteArray()
+
+    fun matches(row: ReleaseRow) = row.id == id && row.source == source && row.titleUrl == titleUrl &&
+        row.name == name && row.since == since
+}
+
+fun Chapter_relink.binding(previous: Boolean): ReleaseBinding {
+    check(state_version == 1L)
+    val bytes = if (previous) old_state else expected_state
+    return Json.decodeFromString(ReleaseBinding.serializer(), bytes.decodeToString())
+}
+
+data class RecentLink(
+    val type: StoredType,
+    val owner: Long,
+    val id: Long,
+    val title: String,
+    val name: String,
+    val pending: Boolean,
+    val sequence: Long,
+    val batch: String,
+)
+
+private fun releaseType(manga: String?) = if (manga == null) StoredType.NOVELS else StoredType.MANGA
+
+@Inject
+class ReleaseLedger(private val db: Database) {
+    val queries = db.release_lifecycleQueries
+    private val references = db.release_referenceQueries
+
+    suspend fun <T> atomic(block: suspend () -> T): T = db.transactionWithResult { block() }
+
+    fun observeMoves() = queries.moves { manga, owner, id, title, name, pending, seq, batch ->
+        RecentLink(releaseType(manga), owner, id, title.orEmpty(), name.orEmpty(), pending != null, seq, batch)
+    }.asFlow().map { it.awaitAsList() }.flowOn(Dispatchers.IO)
+
+    suspend fun displaced(type: StoredType, owner: Long) =
+        queries.historyForOwner(owner, type == StoredType.MANGA).awaitAsList().mapNotNullTo(hashSetOf()) {
+            it.binding(true).displaced
+        }
+
+    /** A displaced empty target is local undo state, never another release to match or export. */
+    suspend fun placeholders(type: StoredType, owners: Collection<Long>): Set<Long> = readInChunks(owners) { ids ->
+        val links = db.download_releaseQueries.downloadRelinks(ids, type == StoredType.MANGA).awaitAsList()
+        val expected = links.mapNotNull { link ->
+            link.binding(true).displaced?.let { id -> link.owner_id to (id to link.new_address) }
+        }.groupBy({ it.first }, { it.second })
+        buildList {
+            for ((owner, targets) in expected) {
+                val addresses = targets.toMap()
+                val aliases = aliases(type, owner)
+                for (row in rows(type, owner)) {
+                    if (row.since == null || row.url != addresses[row.id] || row.confirmed != null ||
+                        row.read || row.bookmark || row.progress != 0L || row.visits != 0L || row.sessions != 0L ||
+                        row.extra != 0L || row.moves != 0L || row.pending != 0L || row.decisions != 0L ||
+                        row.id in aliases
+                    ) {
+                        continue
+                    }
+                    if (row.recovery != null && queries.claims(row.recovery).awaitAsList().isEmpty()) add(row.id)
+                }
+            }
+        }
+    }.toSet()
+
+    suspend fun expired(cutoff: Long) = queries.expired(cutoff) { manga, _, owner, id ->
+        (releaseType(manga) to owner) to id
+    }.awaitAsList().groupBy({ it.first }, { it.second })
+
+    suspend fun pending() = queries.pendingOwners { manga, owner, id ->
+        Triple(releaseType(manga), owner, id)
+    }.awaitAsList()
+
+    suspend fun forget(id: Long, sequence: Long) {
+        check(queries.forget(id, sequence) == 1L)
+    }
+
+    suspend fun rows(type: StoredType, owner: Long): List<ReleaseRow> = when (type) {
+        StoredType.MANGA -> queries.reviewManga(owner, ::ReleaseRow)
+        StoredType.NOVELS -> queries.reviewNovel(owner, ::ReleaseRow)
+    }.awaitAsList()
+
+    suspend fun aliases(type: StoredType, owner: Long): Map<Long, Set<String>> = when (type) {
+        StoredType.MANGA -> references.mangaAliases(listOf(owner), ::Pair)
+        StoredType.NOVELS -> references.novelAliases(listOf(owner), ::Pair)
+    }.awaitAsList().groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() }
+
+    suspend fun retained(type: StoredType, owner: Long): Boolean = when (type) {
+        StoredType.MANGA -> queries.hasRetainedManga(owner)
+        StoredType.NOVELS -> queries.hasRetainedNovel(owner)
+    }.awaitAsOne()
+
+    suspend fun checkTransfer(
+        type: StoredType,
+        owner: Long,
+        recovery: Long,
+        record: Chapter_relink,
+        undo: Boolean,
+    ): Long {
+        val row = queries.transferOwner(recovery).awaitAsOne()
+        val binding = record.binding(undo)
+        check(releaseType(row.manga_key) == type && row.owner_id == owner && owner == record.owner_id)
+        check(record.sequence == row.sequence && row.chapter_id == binding.id && row.name == binding.name)
+        check(row.source == binding.source && row.title_address == binding.titleUrl)
+        check(row.unavailable_at == binding.since)
+        check(row.address == if (undo) record.old_address else record.new_address)
+        return binding.id
+    }
+
+    suspend fun bind(type: StoredType, row: ReleaseRow): Long {
+        row.recovery?.let { return it }
+        return when (type) {
+            StoredType.MANGA -> {
+                val _ = queries.trackManga(row.owner, row.id)
+                val _ = queries.bindManga(row.id)
+                queries.findManga(row.id).awaitAsOne()
+            }
+            StoredType.NOVELS -> {
+                val _ = queries.trackNovel(row.owner, row.id)
+                val _ = queries.bindNovel(row.id)
+                queries.findNovel(row.id).awaitAsOne()
+            }
+        }
+    }
+
+    private suspend fun address(type: StoredType, row: ReleaseRow, url: String, at: Long?) {
+        val changes = when (type) {
+            StoredType.MANGA -> queries.setMangaAddress(url, at, row.id, row.owner)
+            StoredType.NOVELS -> queries.setNovelAddress(url, at, row.id, row.owner)
+        }
+        check(changes == 1L)
+    }
+
+    suspend fun retain(type: StoredType, row: ReleaseRow, at: Long, confirm: Boolean): Long {
+        check(row.since == null && row.pending == 0L)
+        val recovery = bind(type, row)
+        address(type, row, row.url, at)
+        if (confirm) check(queries.confirm(recovery, row.owner, row.url, at) == 1L)
+        return recovery
+    }
+
+    private suspend fun moveEdits(type: StoredType, row: ReleaseRow, next: String) {
+        if (row.url == next) return
+        when (type) {
+            StoredType.MANGA -> {
+                val _ = queries.markMangaAddress(next, row.owner, row.url)
+                val _ = queries.correctMangaAddress(next, row.owner, row.url)
+            }
+            StoredType.NOVELS -> {
+                val _ = queries.markNovelAddress(next, row.owner, row.url)
+                val _ = queries.correctNovelAddress(next, row.owner, row.url)
+            }
+        }
+    }
+
+    suspend fun link(
+        type: StoredType,
+        row: ReleaseRow,
+        next: String,
+        shadow: ReleaseRow?,
+        batch: String,
+        at: Long,
+        hadAlias: Boolean,
+        hidden: Boolean,
+        file: FileBinding?,
+        order: Long? = null,
+    ): Long {
+        check(row.pending == 0L && row.translated == 0L)
+        val recovery = bind(type, row)
+        if (shadow != null) {
+            check(shadow.owner == row.owner && shadow.url == next && shadow.id != row.id && !shadow.protected)
+            retain(type, shadow, at, confirm = false)
+            val changed = when (type) {
+                StoredType.MANGA -> queries.copyMangaPosition(shadow.id, row.owner, row.id)
+                StoredType.NOVELS -> queries.copyNovelPosition(shadow.id, row.owner, row.id)
+            }
+            check(changed == 1L)
+        }
+        val before = ReleaseBinding(
+            row.id, row.source, row.titleUrl, row.name, row.since, row.confirmed != null, hadAlias, shadow?.id, hidden,
+        )
+        val after = before.copy(since = null, confirmed = false)
+        val seq = row.moves + 1
+        check(
+            queries.remember(
+                recovery, seq, batch, row.owner, row.url, next, before.encode(), after.encode(),
+                file?.root, file?.from, file?.to, file?.proof,
+            ) == 1L,
+        )
+        if (row.url != next) {
+            when (type) {
+                StoredType.MANGA -> references.putMangaAlias(row.id, row.url)
+                StoredType.NOVELS -> references.putNovelAlias(row.id, row.url)
+            }
+            moveEdits(type, row, next)
+        }
+        address(type, row, next, null)
+        if (order != null) {
+            val changed = when (type) {
+                StoredType.MANGA -> queries.moveMangaOrder(order, row.id, row.owner)
+                StoredType.NOVELS -> queries.moveNovelOrder(order, row.id, row.owner)
+            }
+            check(changed == 1L)
+        }
+        return recovery
+    }
+
+    suspend fun undo(type: StoredType, row: ReleaseRow, record: Chapter_relink, shadow: ReleaseRow?) {
+        val state = record.binding(previous = true)
+        check(record.binding(false).matches(row) && row.owner == record.owner_id && row.url == record.new_address)
+        check(row.recovery == record.recovery_id && row.moves == record.sequence && state.displaced == shadow?.id)
+        if (shadow != null) {
+            check(shadow.owner == row.owner && shadow.url == row.url && shadow.since != null)
+        }
+        moveEdits(type, row, record.old_address)
+        address(type, row, record.old_address, state.since)
+        // Undo withdraws permission to repeat the automatic move. A previous absence remains
+        // unconfirmed. For an active row, the rejected spelling is now a known former address.
+        if (state.since == null && row.url != record.old_address) {
+            when (type) {
+                StoredType.MANGA -> references.putMangaAlias(row.id, row.url)
+                StoredType.NOVELS -> references.putNovelAlias(row.id, row.url)
+            }
+        }
+        if (!state.aliasExisted && record.old_address != row.url) {
+            when (type) {
+                StoredType.MANGA -> queries.forgetMangaAlias(row.id, record.old_address)
+                StoredType.NOVELS -> queries.forgetNovelAlias(row.id, record.old_address)
+            }
+        }
+        if (shadow != null) address(type, shadow, shadow.url, null)
+    }
+
+    suspend fun record(recovery: Long) = queries.undoRecord(recovery).awaitAsOneOrNull()
+
+    suspend fun delete(type: StoredType, expected: ReleaseRow) {
+        val since = checkNotNull(expected.since)
+        check(expected.moves == 0L && expected.pending == 0L && expected.translated == 0L)
+        val changes = when (type) {
+            StoredType.MANGA -> queries.cleanupManga(expected.id, expected.owner, since)
+            StoredType.NOVELS -> queries.cleanupNovel(expected.id, expected.owner, since)
+        }
+        check(changes == 1L)
+    }
+}

@@ -8,6 +8,8 @@ import kotlin.time.Instant
 
 private const val AT = "at:"
 
+internal fun Set<String>.hasSourceMark(key: String?): Boolean = key != null && contains(key)
+
 /**
  * The key a chapter the user hid is stored under, for manga and novels alike: the source of the entry
  * that owns the copy and the chapter's url, because a backup restore keeps those where row ids change.
@@ -74,7 +76,7 @@ fun <T> Set<String>.hiddenRows(
     seenFrom: (T) -> Instant,
 ): (T) -> Boolean {
     if (isEmpty()) return { false }
-    val isKeyHidden = { copy: T -> key(copy)?.let { it in this } == true }
+    val isKeyHidden = { copy: T -> hasSourceMark(key(copy)) }
     val copies = scope.copiesIn(stitch)
     if (copies.isEmpty()) return isKeyHidden
     val times = hiddenTimes()

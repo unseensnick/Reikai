@@ -1,26 +1,35 @@
 package reikai.presentation.chapter
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.semantics
 import androidx.navigation3.runtime.NavKey
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.components.AppBar
 import kotlinx.serialization.Serializable
 import mihon.core.navigation.LocalNavigator
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.Settings
+import reikai.data.chapter.RecentLink
 import reikai.domain.entry.EntryId
+import reikai.domain.library.contentType
 import reikai.domain.reader.ChapterProgress
 import reikai.presentation.components.ContentTypeBadge
 import reikai.presentation.components.progressWhileUnread
@@ -43,45 +52,131 @@ fun UnavailableChaptersScreen(entry: EntryId?) {
         create(entry)
     }
     val rows by viewModel.state.collectAsState()
-    UnavailableChaptersContent(rows, showType = entry == null, navigateUp = navigator::pop)
+    val moves by viewModel.moves.collectAsState()
+    val dialog by viewModel.dialog.collectAsState()
+    UnavailableChaptersContent(
+        rows = if (moves == null) null else rows,
+        showType = entry == null,
+        navigateUp = navigator::pop,
+        moves = moves.orEmpty(),
+        onInspect = viewModel::inspect,
+        onMove = viewModel::select,
+        onSettings = viewModel::settings,
+    )
+    when (val current = dialog) {
+        null -> Unit
+        ReviewDialog.Working -> RecoveryWorking()
+        ReviewDialog.Failed -> RecoveryFailure(viewModel::dismiss)
+        ReviewDialog.Settings -> RecoveryOptionsDialog(viewModel.options, entry, viewModel::dismiss)
+        is ReviewDialog.Offline -> OfflineChapter(current.release, viewModel::dismiss)
+        is ReviewDialog.Undo -> UndoLink(current.move, viewModel::undo, viewModel::dismiss)
+        is ReviewDialog.Actions -> ChapterActions(
+            current,
+            onOpen = viewModel::open,
+            onRemove = viewModel::remove,
+            onLink = viewModel::link,
+            onDismiss = viewModel::dismiss,
+        )
+    }
 }
 
 @Composable
-internal fun UnavailableChaptersContent(rows: List<UnavailableRow>?, showType: Boolean, navigateUp: () -> Unit) {
+internal fun UnavailableChaptersContent(
+    rows: List<UnavailableRow>?,
+    showType: Boolean,
+    navigateUp: () -> Unit,
+    moves: List<RecentLink> = emptyList(),
+    onInspect: (UnavailableRow) -> Unit = {},
+    onMove: (RecentLink) -> Unit = {},
+    onSettings: () -> Unit = {},
+) {
+    // visibleMoves puts pending work first. A large address change must not bury the unavailable rows.
+    val firstComplete = remember(moves) { moves.indexOfFirst { !it.pending }.takeIf { it >= 0 } ?: moves.size }
     Scaffold(
         topBar = {
             AppBar(
                 title = stringResource(MR.strings.unavailable_chapters),
                 navigateUp = navigateUp,
+                actions = {
+                    IconButton(onClick = onSettings) {
+                        Icon(MaterialSymbols.Rounded.Settings, stringResource(MR.strings.action_settings))
+                    }
+                },
                 scrollBehavior = it,
             )
         },
     ) { padding ->
         when {
             rows == null -> LoadingScreen(Modifier.padding(padding))
-            rows.isEmpty() -> EmptyScreen(MR.strings.unavailable_chapters_empty, Modifier.padding(padding))
+            rows.isEmpty() && moves.isEmpty() ->
+                EmptyScreen(MR.strings.unavailable_chapters_empty, Modifier.padding(padding))
             else -> FastScrollLazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-                item(contentType = "explanation") {
-                    Text(
-                        text = stringResource(MR.strings.unavailable_chapters_explanation),
-                        modifier = Modifier.padding(MaterialTheme.padding.medium),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                recentLinks(moves.subList(0, firstComplete), showType, onMove)
+                if (rows.isNotEmpty()) {
+                    item(contentType = "explanation") {
+                        Text(
+                            text = stringResource(MR.strings.unavailable_chapters_explanation),
+                            modifier = Modifier.padding(MaterialTheme.padding.medium),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                 }
                 items(
                     items = rows,
                     key = { "${it.entry.contentType}-${it.chapter.id}" },
                     contentType = { "chapter" },
                 ) { row ->
-                    UnavailableChapterItem(row, showType)
+                    UnavailableChapterItem(row, showType, onInspect)
                 }
+                recentLinks(moves.subList(firstComplete, moves.size), showType, onMove)
             }
         }
     }
 }
 
+private fun LazyListScope.recentLinks(links: List<RecentLink>, showType: Boolean, onMove: (RecentLink) -> Unit) {
+    if (links.isEmpty()) return
+    if (!links.first().pending) {
+        item(contentType = "changes") {
+            Text(
+                stringResource(MR.strings.recovery_links),
+                Modifier.padding(MaterialTheme.padding.medium),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+    }
+    items(
+        items = links,
+        key = { "move-${it.type}-${it.owner}-${it.id}-${it.sequence}" },
+        contentType = { "move" },
+    ) { move ->
+        RecentLinkItem(move, showType, onMove)
+    }
+}
+
 @Composable
-private fun UnavailableChapterItem(row: UnavailableRow, showType: Boolean) {
+private fun RecentLinkItem(move: RecentLink, showType: Boolean, onMove: (RecentLink) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = MaterialTheme.padding.medium),
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showType) ContentTypeBadge(move.type.contentType)
+        Column(Modifier.weight(1f)) {
+            Text(move.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text(move.name, style = MaterialTheme.typography.titleSmall)
+            if (move.pending) {
+                Text(stringResource(MR.strings.recovery_pending), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        TextButton(onClick = { onMove(move) }) {
+            Text(stringResource(if (move.pending) MR.strings.action_retry else MR.strings.action_undo))
+        }
+    }
+}
+
+@Composable
+private fun UnavailableChapterItem(row: UnavailableRow, showType: Boolean, onInspect: (UnavailableRow) -> Unit) {
     val chapter = row.chapter
     val position = when (row.entry) {
         is EntryId.Manga -> ChapterProgress.Pages(chapter.progress.toInt(), chapter.pageCount)
@@ -97,7 +192,7 @@ private fun UnavailableChapterItem(row: UnavailableRow, showType: Boolean) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .semantics(mergeDescendants = true) {}
+            .clickable { onInspect(row) }
             .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
     ) {
         Row(

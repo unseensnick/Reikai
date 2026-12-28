@@ -70,6 +70,7 @@ dependencies {
     implementation(projects.core.metro)
 
     implementation(libs.metro.runtime)
+    implementation(libs.unifile) // RK: chapter recovery uses the same storage roots as downloads
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.serialization.jsonOkio)
     implementation(libs.kotlinx.serialization.protobuf)

@@ -189,6 +189,7 @@ class DownloaderSourceJobTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         mockIoDispatcher(StandardTestDispatcher(testScheduler))
         return Downloader(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = context,
             provider = DownloadProvider(

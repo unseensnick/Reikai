@@ -143,6 +143,7 @@ class NovelDownloadManagerFailureTest {
     // Built on first use, after setUp put IO on the scheduler, so its own launches run in virtual time too.
     private val manager by lazy {
         NovelDownloadManager(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = context,
             provider = mockk { every { availableSpace() } returns -1L },

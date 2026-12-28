@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
 import reikai.data.notification.isHiddenAdult
+import reikai.domain.download.ChapterFileGuard
 import reikai.domain.download.ChapterSaved
 import reikai.domain.download.DownloadPacing
 import reikai.domain.download.DownloadRetry
@@ -36,12 +37,16 @@ import reikai.domain.download.SourceContacts
 import reikai.domain.download.SourcePace
 import reikai.domain.download.deletableDownloads
 import reikai.domain.download.downloadNetworkIssue
+import reikai.domain.download.downloadOwner
+import reikai.domain.download.downloadRelease
 import reikai.domain.download.hasRoomToDownload
 import reikai.domain.download.movesDownloadFolder
 import reikai.domain.download.parallelSourcesFor
 import reikai.domain.download.sharesDownloadFolder
+import reikai.domain.download.withChapterFiles
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.GetEntryCustomInfo
+import reikai.domain.library.StoredType
 import reikai.domain.manga.AdultContentChecker
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelPreferences
@@ -68,6 +73,7 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.i18n.MR
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
@@ -100,6 +106,7 @@ class NovelDownloadManager(
     private val getEntryCustomInfo: GetEntryCustomInfo,
     private val sourceContacts: SourceContacts,
     private val chapterSaved: ChapterSaved,
+    private val fileGuard: ChapterFileGuard,
 ) {
 
     private val store = NovelDownloadStore(context, chapterRepo)
@@ -180,15 +187,29 @@ class NovelDownloadManager(
     /** True once the launch restore is in [queueState], which it updates before it completes. */
     val isQueueRestored: Boolean get() = restoreJob.isCompleted
 
+    suspend fun awaitQueueRestored() = restoreJob.join()
+
     /** How many chapters of [novel] are on disk, from the same cache the reader consults. */
     fun getDownloadCount(novel: Novel): Int = cache.getDownloadCount(novel)
 
     /** The downloaded HTML for a chapter, or null when it isn't downloaded. No host involvement. */
     // An emptied file fails to read, rather than reading or exporting blank
-    fun getChapterText(novel: Novel, chapter: NovelChapter): String? =
-        provider.readChapter(novel, chapter)?.ifBlank {
-            throw EmptyChapterException(MR.strings.novel_download_empty)
+    suspend fun getChapterText(novel: Novel, chapter: NovelChapter, fromSource: Boolean = false): String? =
+        withChapterFiles {
+            val access = fileGuard.inspect(StoredType.NOVELS, novel.downloadOwner(), listOf(chapter.downloadRelease()))
+            if (chapter.id in access.stale) throw IOException(context.stringResource(MR.strings.chapter_not_found))
+            if (fromSource || chapter.id in access.occupied) return@withChapterFiles null
+            provider.readChapter(novel, chapter)?.ifBlank {
+                throw EmptyChapterException(MR.strings.novel_download_empty)
+            }
         }
+
+    private suspend fun blocked(novel: Novel, chapter: NovelChapter) =
+        fileGuard.inspect(
+            StoredType.NOVELS,
+            novel.downloadOwner(),
+            listOf(chapter.downloadRelease()),
+        ).blocked(chapter.id)
 
     /** Queue [chapters], dropping any already on disk, as Mihon's Downloader.queueChapters does, so no
      *  caller can fetch a downloaded chapter again. Suspends to look up each chapter's own novel. */
@@ -323,8 +344,14 @@ class NovelDownloadManager(
     /** Relocate a downloaded chapter's file after a source re-title, keeping the disk index in sync.
      *  Called from the chapter sync; no-op when the chapter isn't downloaded. */
     suspend fun renameChapter(novel: Novel, oldChapter: NovelChapter, newChapter: NovelChapter) = saveLock.withLock {
-        val renamed = withIOContext { provider.renameChapter(novel, oldChapter, newChapter) }
-        if (renamed) cache.renameChapter(novel, oldChapter, newChapter)
+        withChapterFiles {
+            // Sync has already updated the row. Check the old name too before moving a file out of it.
+            if (oldChapter.url != newChapter.url || blocked(novel, newChapter)) return@withChapterFiles
+            val old = fileGuard.inspect(StoredType.NOVELS, novel.downloadOwner(), listOf(oldChapter.downloadRelease()))
+            if (oldChapter.id in old.occupied) return@withChapterFiles
+            val renamed = withIOContext { provider.renameChapter(novel, oldChapter, newChapter) }
+            if (renamed) cache.renameChapter(novel, oldChapter, newChapter)
+        }
     }
 
     /**
@@ -332,13 +359,21 @@ class NovelDownloadManager(
      * `DownloadManager.renameManga`, pinned by [movesDownloadFolder]. Both happen under the save lock: a chapter
      * saved between them takes the new title and makes its folder first, stranding the old one. As there, the
      * novel's queued chapters are dropped first, so none is written into the folder being moved. Answers what
-     * [commit] did; the folder moves only once it stored the title.
+     * [commit] did. Null defers only the title while a protected release depends on this folder.
      */
-    suspend fun renameNovel(novel: Novel, newTitle: String, commit: suspend () -> Boolean): Boolean =
+    suspend fun renameNovel(novel: Novel, newTitle: String, commit: suspend () -> Boolean): Boolean? =
         saveLock.withLock {
-            if (!commit()) return@withLock false
-            moveNovelFolder(novel, newTitle)
-            true
+            withChapterFiles {
+                val owner = novel.downloadOwner()
+                if (fileGuard.protectedFolder(StoredType.NOVELS, owner) ||
+                    fileGuard.protectedFolder(StoredType.NOVELS, owner.copy(title = newTitle))
+                ) {
+                    return@withChapterFiles null
+                }
+                if (!commit()) return@withChapterFiles false
+                moveNovelFolder(novel, newTitle)
+                true
+            }
         }
 
     // Under the save lock, which the folder is looked up under too: the chapter being saved may be creating it.
@@ -396,11 +431,13 @@ class NovelDownloadManager(
             val ids = _queueState.value.filter { it.novelId == novel.id }.mapTo(HashSet()) { it.chapterId }
             synchronized(storeLock) { store.persisted() }.filter { it.entryId == novel.id }.mapTo(ids) { it.chapterId }
             dequeue(ids)
-            if (folderIsShared(novel)) {
-                deleteChapterFiles(novel, chapterRepo.getByNovelId(novel.id))
-            } else {
-                provider.deleteNovel(novel)
-                cache.removeNovel(novel)
+            withChapterFiles {
+                if (folderIsShared(novel) || fileGuard.protectedFolder(StoredType.NOVELS, novel.downloadOwner())) {
+                    deleteChapterFiles(novel, chapterRepo.getByNovelId(novel.id))
+                } else {
+                    provider.deleteNovel(novel)
+                    cache.removeNovel(novel)
+                }
             }
         }
     }
@@ -440,13 +477,17 @@ class NovelDownloadManager(
     private suspend fun deleteChapterFiles(chapters: List<NovelChapter>) {
         val novelsById = novelRepo.ownersOf(chapters)
         chapters.groupBy { it.novelId }.forEach { (novelId, owned) ->
-            deleteChapterFiles(novelsById[novelId] ?: return@forEach, owned)
+            val novel = novelsById[novelId] ?: return@forEach
+            withChapterFiles { deleteChapterFiles(novel, owned) }
         }
     }
 
-    private fun deleteChapterFiles(novel: Novel, chapters: List<NovelChapter>) {
-        provider.deleteChapters(novel, chapters)
-        cache.removeChapters(novel, chapters)
+    private suspend fun deleteChapterFiles(novel: Novel, chapters: List<NovelChapter>) {
+        val access = fileGuard.inspect(StoredType.NOVELS, novel.downloadOwner(), chapters.map { it.downloadRelease() })
+        val safe = chapters.filterNot { access.blocked(it.id) }
+        if (safe.isEmpty()) return
+        provider.deleteChapters(novel, safe)
+        cache.removeChapters(novel, safe)
         // A novel left with nothing downloaded loses its folder, as a manga does.
         if (provider.deleteNovelIfEmpty(novel)) cache.removeNovel(novel)
     }
@@ -564,7 +605,7 @@ class NovelDownloadManager(
             adultChecker::adultNovelIdsAmong,
         )
         // A row whose novel or chapter is gone can never download, so it fails at once rather than after the retries.
-        if (novel == null || chapter == null) {
+        if (novel == null || chapter == null || chapter.url != next.url || blocked(novel, chapter)) {
             val reason = context.stringResource(
                 if (novel == null) MR.strings.details_not_found else MR.strings.chapter_not_found,
             )
@@ -602,23 +643,32 @@ class NovelDownloadManager(
         var lastError: Throwable? = null
         var connectionLost = false
         var dropped = false
+        var stale = false
         try {
             while (true) {
                 // A pause cancels the worker mid-attempt, and the last attempt has no delay to rethrow it.
                 ok = runCatchingCancellable {
+                    if (attempt > 0 && blocked(novel, chapter)) {
+                        stale = true
+                        return@runCatchingCancellable false
+                    }
                     val html = source.parseChapter(next.url).ifBlank { throw EmptyChapterException() }
                     val selfContained = saver.prepare(source, html, next.url)
                     saveLock.withLock {
                         // Cancelled, or its novel deleted or renamed, while the fetch ran: nothing to write
                         dropped = _queueState.value.none { it.chapterId == next.chapterId }
-                        // Read again, since a sync may have renamed either during the fetch and the file takes
-                        // their names. A name another chapter's download holds counts as downloaded, as manga's
-                        // downloader counts it
-                        dropped || saver.write(
-                            novelRepo.getById(novel.id) ?: novel,
-                            chapterRepo.getById(chapter.id) ?: chapter,
-                            selfContained,
-                        ) != NovelChapterSaver.SaveResult.FAILED
+                        if (dropped) return@withLock true
+                        // A sync can change the destination name during the fetch. Never write the old
+                        // response to a release that disappeared or changed address in the meantime.
+                        val owner = novelRepo.getById(novel.id)
+                        val current = chapterRepo.getById(chapter.id)
+                        if (owner == null || owner.source != novel.source || current == null ||
+                            current.url != next.url || blocked(owner, current)
+                        ) {
+                            stale = true
+                            return@withLock false
+                        }
+                        saver.write(owner, current, selfContained) != NovelChapterSaver.SaveResult.FAILED
                     }
                 }.getOrElse {
                     lastError = it
@@ -627,7 +677,7 @@ class NovelDownloadManager(
                     }
                     false
                 }
-                if (ok) break
+                if (ok || stale) break
                 // A drop mid-download is a pause, not a failure: stop retrying and let claimNext's
                 // network check wait it out, instead of spending retries (off Wi-Fi too) and erroring it.
                 if (networkIssue() != null) {
@@ -666,7 +716,10 @@ class NovelDownloadManager(
         } else if (!ok) {
             // Stays in the saved queue, as a failed manga chapter does: only a finished download
             // leaves it, so after a restart the row is back as Queued and waits for Resume.
-            val reason = if (lastError is EmptyChapterException) {
+            val reason = if (stale) {
+                removeSaved(listOf(next.chapterId))
+                context.stringResource(MR.strings.chapter_not_found)
+            } else if (lastError is EmptyChapterException) {
                 context.stringResource(MR.strings.novel_chapter_empty)
             } else {
                 lastError?.message

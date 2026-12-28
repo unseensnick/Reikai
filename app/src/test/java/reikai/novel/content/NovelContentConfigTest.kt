@@ -56,7 +56,7 @@ class NovelContentConfigTest {
             installer = mockk(relaxed = true),
             preferences = preferences,
             textCache = testChapterTextCache(),
-            readDownloaded = { _, _ -> null },
+            readDownloaded = { _, _, _ -> null },
         )
         var emissions = 0
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {

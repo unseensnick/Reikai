@@ -67,7 +67,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
-- **If a full online chapter list drops a link, Reikai pauses that title's refresh to protect progress and bookmarks.** New chapters may be delayed until the list is complete again.
+- **A missing link no longer has to hold up every new chapter.** Reikai keeps the old chapter’s progress and bookmarks separate when a replacement is uncertain.
 - **Updating a paged novel no longer deletes the chapters on its later pages when the source misreports its page count.** Their read state, bookmarks and queued downloads now survive.
 - **Library updates can fetch chapters while keeping your existing manga and novel details when automatic metadata updates are off (from Mihon).** Upstream: mihon 27cee4dfc.
 - **An extension that leaves a title blank no longer interrupts a refresh (from Mihon).** Upstream: mihon 73c521f71.
@@ -93,7 +93,9 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Added
 
-- **Review unavailable chapters restored from a backup without losing track of your progress or bookmarks.** Open Unavailable chapters from a title’s menu or from Settings -> Advanced for all titles.
+- **Read a verified download even after the source removes the chapter.** Open Unavailable chapters in the title menu to read without changing your saved position.
+- **Review and undo chapter links without losing later progress.** Choose a compatible replacement or retry an interrupted download move.
+- **Choose when Reikai tells you about missing chapters.** Set alerts and cleanup in Settings -> Advanced -> Unavailable chapters, or change alerts per title.
 
 - **Hide manga chapters with no translation group (from Mihon) and filter novels by group too.** A joint release stays visible until you hide all its groups.
 - **Series now have a character sheet, opened from Characters in the details menu or in the reader.** Each character keeps other names, a description and links to related characters, searchable by any name.
@@ -144,7 +146,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The warning beside a chapter whose number may be wrong is easier to tap without opening the chapter.**
 - **The More info link on a gallery's details page is now easier to tap, and TalkBack announces it as a button.**
 - **TalkBack now says which page a paged novel's page picker is showing.**
-- **A chapter whose number you corrected now stays read when its source moves it to a new address, in manga and novels.** It used to come back unread.
+- **Verified link repairs preserve chapter number corrections and reading progress for manga and novels.**
 
 ### Merged series
 
@@ -183,7 +185,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Correcting a novel chapter's number now also changes which chapter of a merged series it is matched with.** Where a source numbers chapters by their place in the list, one correction fixes the ones after it too.
 - **Hiding a chapter under All in a merged series now hides every source's copy, so it stays hidden when another source takes the lead.** Unhiding it there brings every copy back.
 - **A chapter you could still see when you hid another source's copy of it now stays listed when a merged series joins the two.** This covers chapters you hide from this version on.
-- **Chapters you hid stay hidden when you migrate the series to another source, or when its source gives them a new address, for manga and novels.**
+- **Migrating chapter progress keeps matching numbered chapters hidden for manga and novels.**
 - **Adding a tracker to a merged series now sends the chapter number the series shows, not the opened source's own.** For manga and novels alike.
 - **An update now announces a merged manga's new chapter when the only other copy is from a scan group you excluded.** Downloading from History or Updates no longer picks such a copy either.
 - **Migrating onto a series that is already merged now gives the whole merged series one set of chapter and reader settings.** They come from the entry you migrated.

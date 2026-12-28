@@ -34,6 +34,7 @@ class PendingDeleteTest {
         )
         val manager = spyk(
             DownloadManager(
+                fileGuard = reikai.domain.download.openDownloadGuard(),
                 context = mockk(relaxed = true),
                 provider = mockk(),
                 cache = mockk(),
@@ -66,6 +67,11 @@ class PendingDeleteTest {
     @Test
     fun `a pending chapter of an uninstalled extension is deleted`() = runTest {
         deleted(pending.copy(read = true)) shouldBe listOf(10L)
+    }
+
+    @Test
+    fun `a changed address cannot inherit a queued deletion`() = runTest {
+        deleted(pending.copy(read = true, url = "/replacement")) shouldBe emptyList()
     }
 
     @Test

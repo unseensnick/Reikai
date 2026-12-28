@@ -72,6 +72,7 @@ object Notifications {
     // RK: exporting translated manga pages as CBZ, on the common channel
     const val ID_PAGES_EXPORT_PROGRESS = -118
     const val ID_PAGES_EXPORT_RESULT = -119
+    const val ID_CHAPTER_RECOVERY = -120 // RK: one summary for both content types
 
     // RK: novel translation's background queue, on the common channel
     const val ID_TRANSLATION_PROGRESS = -114

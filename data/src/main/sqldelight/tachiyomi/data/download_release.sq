@@ -1,0 +1,91 @@
+-- Scope by title and release id separately. Reused URLs are deliberately not keys.
+
+mangaOwners:
+SELECT M.id, M.source_id, M.remote_title FROM manga M;
+
+mangaOwner:
+SELECT M.id, M.source_id, M.remote_title FROM manga M WHERE M.id = :owner;
+
+protectedMangaOwners:
+SELECT M.id, M.source_id, M.remote_title FROM manga M
+WHERE EXISTS (SELECT 1 FROM chapter C WHERE C.manga_id = M.id AND C.unavailable_at IS NOT NULL)
+OR M.id IN (
+    SELECT I.owner_id FROM chapter_file_claim F JOIN chapter_recovery_identity I ON I.recovery_id = F.recovery_id
+    WHERE I.manga_key IS NOT NULL
+);
+
+mangaDownloads:
+SELECT C.manga_id, C.id, C.remote_url, C.remote_name, C.remote_scanlator, C.unavailable_at FROM chapter C WHERE C.manga_id IN :owners;
+
+mangaTargets:
+SELECT C.manga_id, C.id, C.remote_url, C.remote_name, C.remote_scanlator, C.unavailable_at FROM chapter C WHERE C.id IN :ids AND C.manga_id = :owner;
+
+mangaClaims:
+SELECT I.chapter_id, F.storage_root, F.relative_path, F.verified
+FROM chapter_file_claim F JOIN chapter_recovery_identity I ON I.recovery_id = F.recovery_id
+WHERE I.manga_key IS NOT NULL AND I.owner_id IN :owners;
+
+novelOwners:
+SELECT M._id, M.source, M.title FROM novels M;
+
+novelOwner:
+SELECT M._id, M.source, M.title FROM novels M WHERE M._id = :owner;
+
+protectedNovelOwners:
+SELECT M._id, M.source, M.title FROM novels M
+WHERE EXISTS (SELECT 1 FROM novel_chapters C WHERE C.novel_id = M._id AND C.unavailable_at IS NOT NULL)
+OR M._id IN (
+    SELECT I.owner_id FROM chapter_file_claim F JOIN chapter_recovery_identity I ON I.recovery_id = F.recovery_id
+    WHERE I.novel_key IS NOT NULL
+);
+
+novelDownloads:
+SELECT C.novel_id, C._id, C.url, C.name, C.scanlator, C.unavailable_at FROM novel_chapters C WHERE C.novel_id IN :owners;
+
+novelTargets:
+SELECT C.novel_id, C._id, C.url, C.name, C.scanlator, C.unavailable_at FROM novel_chapters C WHERE C._id IN :ids AND C.novel_id = :owner;
+
+novelClaims:
+SELECT I.chapter_id, F.storage_root, F.relative_path, F.verified
+FROM chapter_file_claim F JOIN chapter_recovery_identity I ON I.recovery_id = F.recovery_id
+WHERE I.novel_key IS NOT NULL AND I.owner_id IN :owners;
+
+reservedMangaDownloads:
+SELECT C.manga_id, C.id, C.remote_url, C.remote_name, C.remote_scanlator, C.unavailable_at
+FROM chapter C
+WHERE C.manga_id IN :owners AND C.unavailable_at IS NOT NULL;
+
+reservedMangaAliases:
+SELECT chapter_id, address FROM manga_release_alias WHERE chapter_id IN :chapters;
+
+mangaClaimPaths:
+SELECT I.owner_id, F.relative_path
+FROM chapter_file_claim F JOIN chapter_recovery_identity I ON I.recovery_id = F.recovery_id
+WHERE I.manga_key IS NOT NULL;
+
+reservedNovelDownloads:
+SELECT C.novel_id, C._id, C.url, C.name, C.scanlator, C.unavailable_at
+FROM novel_chapters C
+WHERE C.novel_id IN :owners AND C.unavailable_at IS NOT NULL;
+
+reservedNovelAliases:
+SELECT chapter_id, address FROM novel_release_alias WHERE chapter_id IN :chapters;
+
+novelClaimPaths:
+SELECT I.owner_id, F.relative_path
+FROM chapter_file_claim F JOIN chapter_recovery_identity I ON I.recovery_id = F.recovery_id
+WHERE I.novel_key IS NOT NULL;
+
+mangaClaimsById:
+SELECT C.manga_id, C.id, C.remote_url, C.remote_name, C.remote_scanlator, C.unavailable_at
+FROM chapter C WHERE C.id IN :chapters;
+
+novelClaimsById:
+SELECT C.novel_id, C._id, C.url, C.name, C.scanlator, C.unavailable_at
+FROM novel_chapters C WHERE C._id IN :chapters;
+
+-- Only the undo record can identify the empty target of a manual link.
+downloadRelinks:
+SELECT L.* FROM chapter_relink L
+JOIN chapter_recovery_identity I ON I.recovery_id = L.recovery_id AND I.owner_id = L.owner_id
+WHERE L.owner_id IN :owners AND (I.manga_key IS NOT NULL) = :manga;

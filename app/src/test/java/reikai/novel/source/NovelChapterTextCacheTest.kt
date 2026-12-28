@@ -67,7 +67,7 @@ class NovelChapterTextCacheTest {
             installer = mockk(relaxed = true),
             preferences = NovelPreferences(InMemoryPreferenceStore()),
             textCache = cache,
-            readDownloaded = { _, _ -> null },
+            readDownloaded = { _, _, _ -> null },
         )
     }
 

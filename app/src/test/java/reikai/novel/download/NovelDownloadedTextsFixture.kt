@@ -75,7 +75,7 @@ object NovelDownloadedTextsFixture {
             },
             {
                 mockk {
-                    every { getChapterText(any(), any()) } answers {
+                    coEvery { getChapterText(any(), any(), false) } answers {
                         stored[secondArg<NovelChapter>().id] ?: throw IOException("unreadable")
                     }
                 }

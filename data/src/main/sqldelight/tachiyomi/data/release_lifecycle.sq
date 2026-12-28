@@ -1,0 +1,194 @@
+reviewManga:
+SELECT C.id, C.manga_id, CAST(T.source_id AS TEXT) AS source_key, T.remote_url AS title_address, T.remote_title AS title,
+    C.remote_url, C.remote_name, C.remote_chapter_number, C.remote_scanlators, C.unavailable_at, C.user_read, C.user_bookmark, CAST(C.user_last_page_read AS INTEGER) AS position,
+    K.release_key, R.id AS recovery_id, D.unavailable_at AS confirmed,
+    O.number AS correction, B.url AS mark_url, B.copy_group,
+    (SELECT COUNT(*) FROM history H WHERE H.chapter_id = C.id) AS visits,
+    (SELECT COUNT(*) FROM reading_session S WHERE S.chapter_id = C.id) AS sessions,
+    (SELECT COUNT(*) FROM manga_release_decision Edits WHERE Edits.chapter_id = C.id) AS decisions,
+    (SELECT COUNT(*) FROM translation_chapter DataRow WHERE DataRow.content_type = 0 AND DataRow.entry_id = C.manga_id AND DataRow.chapter_url = C.remote_url)
+      + (SELECT COUNT(*) FROM translation_fix DataRow WHERE DataRow.content_type = 0 AND DataRow.entry_id = C.manga_id AND DataRow.scope = 1 AND DataRow.key = C.remote_url)
+      + (SELECT COUNT(*) FROM translation_renewal DataRow WHERE DataRow.content_type = 0 AND DataRow.entry_id = C.manga_id AND DataRow.chapter_url = C.remote_url)
+      AS translated,
+    CAST(C.page_count AS INTEGER) AS extra_activity,
+    (SELECT COUNT(*) FROM chapter_relink L WHERE L.recovery_id = R.id) AS moves,
+    (SELECT COUNT(*) FROM chapter_transfer P WHERE P.recovery_id = R.id) AS pending
+FROM chapter C
+JOIN manga T ON T.id = C.manga_id
+LEFT JOIN manga_release_reference K ON K.chapter_id = C.id
+LEFT JOIN chapter_recovery R ON R.manga_key = K.release_key
+LEFT JOIN confirmed_removal D ON D.recovery_id = R.id
+LEFT JOIN manga_chapter_number_override O ON O.manga_id = C.manga_id AND O.url = C.remote_url
+LEFT JOIN manga_chapter_copy_mark B ON B.manga_id = C.manga_id AND B.url = C.remote_url
+WHERE C.manga_id = :owner;
+
+trackManga:
+INSERT INTO manga_release_reference(chapter_id, release_key)
+SELECT id, 'r:' || lower(hex(randomblob(16))) FROM chapter
+WHERE manga_id = :owner AND id = :id
+ON CONFLICT(chapter_id) DO NOTHING;
+
+bindManga:
+INSERT INTO chapter_recovery(manga_key) SELECT release_key FROM manga_release_reference
+WHERE chapter_id = :id ON CONFLICT(manga_key) DO NOTHING;
+
+findManga:
+SELECT R.id FROM chapter_recovery R JOIN manga_release_reference K ON K.release_key = R.manga_key WHERE K.chapter_id = ?;
+
+setMangaAddress:
+UPDATE chapter SET remote_url = :address, unavailable_at = :since WHERE id = :id AND manga_id = :owner;
+
+forgetMangaAlias:
+DELETE FROM manga_release_alias WHERE chapter_id = ? AND address = ?;
+
+markMangaAddress:
+UPDATE manga_chapter_copy_mark SET url = :next WHERE manga_id = :owner AND url = :previous;
+
+correctMangaAddress:
+UPDATE manga_chapter_number_override SET url = :next WHERE manga_id = :owner AND url = :previous;
+
+reviewNovel:
+SELECT C._id, C.novel_id, CAST(T.source AS TEXT) AS source_key, T.url AS title_address, T.title AS title,
+    C.url, C.name, C.chapter_number, C.scanlators, C.unavailable_at, C.read, C.bookmark, CAST(C.last_text_progress AS INTEGER) AS position,
+    K.release_key, R.id AS recovery_id, D.unavailable_at AS confirmed,
+    O.number AS correction, B.url AS mark_url, B.copy_group,
+    (SELECT COUNT(*) FROM novel_history H WHERE H.chapter_id = C._id) AS visits,
+    (SELECT COUNT(*) FROM novel_reading_session S WHERE S.chapter_id = C._id) AS sessions,
+    (SELECT COUNT(*) FROM novel_release_decision Edits WHERE Edits.chapter_id = C._id) AS decisions,
+    (SELECT COUNT(*) FROM translation_chapter DataRow WHERE DataRow.content_type = 1 AND DataRow.entry_id = C.novel_id AND DataRow.chapter_url = C.url)
+      + (SELECT COUNT(*) FROM translation_fix DataRow WHERE DataRow.content_type = 1 AND DataRow.entry_id = C.novel_id AND DataRow.scope = 1 AND DataRow.key = C.url)
+      + (SELECT COUNT(*) FROM translation_renewal DataRow WHERE DataRow.content_type = 1 AND DataRow.entry_id = C.novel_id AND DataRow.chapter_url = C.url)
+      AS translated,
+    (SELECT COUNT(*) FROM novel_chapter_words W WHERE W.chapter_id = C._id AND W.listened_ms > 0) AS extra_activity,
+    (SELECT COUNT(*) FROM chapter_relink L WHERE L.recovery_id = R.id) AS moves,
+    (SELECT COUNT(*) FROM chapter_transfer P WHERE P.recovery_id = R.id) AS pending
+FROM novel_chapters C
+JOIN novels T ON T._id = C.novel_id
+LEFT JOIN novel_release_reference K ON K.chapter_id = C._id
+LEFT JOIN chapter_recovery R ON R.novel_key = K.release_key
+LEFT JOIN confirmed_removal D ON D.recovery_id = R.id
+LEFT JOIN novel_chapter_number_override O ON O.novel_id = C.novel_id AND O.url = C.url
+LEFT JOIN novel_chapter_copy_mark B ON B.novel_id = C.novel_id AND B.url = C.url
+WHERE C.novel_id = :owner;
+
+trackNovel:
+INSERT INTO novel_release_reference(chapter_id, release_key)
+SELECT _id, 'r:' || lower(hex(randomblob(16))) FROM novel_chapters
+WHERE novel_id = :owner AND _id = :id
+ON CONFLICT(chapter_id) DO NOTHING;
+
+bindNovel:
+INSERT INTO chapter_recovery(novel_key) SELECT release_key FROM novel_release_reference
+WHERE chapter_id = :id ON CONFLICT(novel_key) DO NOTHING;
+
+findNovel:
+SELECT R.id FROM chapter_recovery R JOIN novel_release_reference K ON K.release_key = R.novel_key WHERE K.chapter_id = ?;
+
+setNovelAddress:
+UPDATE novel_chapters SET url = :address, unavailable_at = :since WHERE _id = :id AND novel_id = :owner;
+
+forgetNovelAlias:
+DELETE FROM novel_release_alias WHERE chapter_id = ? AND address = ?;
+
+markNovelAddress:
+UPDATE novel_chapter_copy_mark SET url = :next WHERE novel_id = :owner AND url = :previous;
+
+correctNovelAddress:
+UPDATE novel_chapter_number_override SET url = :next WHERE novel_id = :owner AND url = :previous;
+
+confirm:
+INSERT INTO confirmed_removal(recovery_id, owner_id, address, unavailable_at) VALUES (?, ?, ?, ?);
+
+remember:
+INSERT INTO chapter_relink(recovery_id, sequence, batch, owner_id, old_address, new_address, state_version,
+    old_state, expected_state, storage_root, old_path, new_path, proof)
+VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?);
+
+undoRecord:
+SELECT * FROM chapter_relink WHERE recovery_id = ? ORDER BY sequence DESC LIMIT 1;
+
+forget:
+DELETE FROM chapter_relink WHERE recovery_id = ? AND sequence = ?;
+
+moves:
+SELECT I.manga_key, I.owner_id, I.chapter_id, COALESCE(M.remote_title, N.title, '') AS title,
+    COALESCE(C.remote_name, V.name, '') AS chapter_name, P.recovery_id AS pending_id, L.sequence, L.batch
+FROM chapter_relink L JOIN chapter_recovery_identity I ON I.recovery_id = L.recovery_id
+LEFT JOIN chapter_transfer P ON P.recovery_id = L.recovery_id
+LEFT JOIN manga M ON I.manga_key IS NOT NULL AND M.id = I.owner_id
+LEFT JOIN chapter C ON M.id = C.manga_id AND C.id = I.chapter_id
+LEFT JOIN novels N ON I.novel_key IS NOT NULL AND N._id = I.owner_id
+LEFT JOIN novel_chapters V ON N._id = V.novel_id AND V._id = I.chapter_id
+WHERE L.sequence = (SELECT MAX(M.sequence) FROM chapter_relink M WHERE M.recovery_id = L.recovery_id);
+
+historyForOwner:
+SELECT L.* FROM chapter_relink L JOIN chapter_recovery_identity I ON I.recovery_id = L.recovery_id
+WHERE I.owner_id = :owner AND (I.manga_key IS NOT NULL) = :manga;
+
+claim:
+INSERT INTO chapter_file_claim(recovery_id, storage_root, path_key, relative_path, proof, verified)
+VALUES (?, ?, ?, ?, ?, ?);
+
+claims:
+SELECT * FROM chapter_file_claim WHERE recovery_id = ?;
+
+releaseClaim:
+DELETE FROM chapter_file_claim WHERE recovery_id = ? AND storage_root = ? AND path_key = ?;
+
+queue:
+INSERT INTO chapter_transfer(recovery_id, sequence, direction, phase, storage_root, from_key, to_key)
+VALUES (?, ?, ?, 'queued', ?, ?, ?);
+
+verify:
+UPDATE chapter_transfer SET phase = 'verified' WHERE recovery_id = ? AND sequence = ? AND phase = 'queued';
+
+finish:
+DELETE FROM chapter_transfer WHERE recovery_id = ? AND sequence = ?;
+
+transfer:
+SELECT * FROM chapter_transfer WHERE recovery_id = ?;
+
+expired:
+SELECT I.manga_key, I.novel_key, I.owner_id, I.chapter_id FROM confirmed_removal D
+JOIN chapter_recovery_identity I ON I.recovery_id = D.recovery_id
+WHERE D.unavailable_at = I.unavailable_at AND I.unavailable_at <= ?;
+
+hasRetainedManga:
+SELECT EXISTS(SELECT 1 FROM chapter WHERE manga_id = ? AND unavailable_at IS NOT NULL);
+
+hasRetainedNovel:
+SELECT EXISTS(SELECT 1 FROM novel_chapters WHERE novel_id = ? AND unavailable_at IS NOT NULL);
+
+cleanupManga:
+DELETE FROM chapter WHERE id = ? AND manga_id = ? AND unavailable_at = ?;
+
+cleanupNovel:
+DELETE FROM novel_chapters WHERE _id = ? AND novel_id = ? AND unavailable_at = ?;
+
+transferOwner:
+SELECT I.manga_key, I.owner_id, I.chapter_id, I.source, I.title_address, I.address, I.unavailable_at,
+    COALESCE(C.remote_name, V.name, '') AS name, T.sequence
+FROM chapter_transfer T JOIN chapter_recovery_identity I ON I.recovery_id = T.recovery_id
+LEFT JOIN chapter C ON I.manga_key IS NOT NULL AND C.id = I.chapter_id
+LEFT JOIN novel_chapters V ON I.novel_key IS NOT NULL AND V._id = I.chapter_id
+WHERE T.recovery_id = ?;
+
+copyMangaPosition:
+UPDATE chapter SET remote_order = (SELECT remote_order FROM chapter WHERE id = :target AND manga_id = :owner)
+WHERE id = :id AND manga_id = :owner;
+
+copyNovelPosition:
+UPDATE novel_chapters
+SET source_order = (SELECT source_order FROM novel_chapters WHERE _id = :target AND novel_id = :owner),
+    page = (SELECT page FROM novel_chapters WHERE _id = :target AND novel_id = :owner)
+WHERE _id = :id AND novel_id = :owner;
+
+moveMangaOrder:
+UPDATE chapter SET remote_order = ? WHERE id = ? AND manga_id = ?;
+
+moveNovelOrder:
+UPDATE novel_chapters SET source_order = ? WHERE _id = ? AND novel_id = ?;
+
+pendingOwners:
+SELECT I.manga_key, I.owner_id, I.chapter_id FROM chapter_transfer T
+JOIN chapter_recovery_identity I ON I.recovery_id = T.recovery_id;

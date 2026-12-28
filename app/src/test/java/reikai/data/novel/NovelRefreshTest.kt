@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.cache.CoverCache
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -236,6 +237,27 @@ class NovelRefreshTest {
         )
 
         coVerify { val _ = downloads.renameNovel(match { it.title == "Novel" }, "Renamed", any()) }
+    }
+
+    @Test
+    fun `a protected folder keeps its old novel title and stores refreshed details`() = runTest {
+        val novel = storedNovel()
+        val downloads = mockk<NovelDownloadManager> {
+            coEvery { renameNovel(novel, "Renamed", any()) } returns null
+        }
+        val refreshed = storeRefreshedNovel(
+            novel,
+            novel.copy(title = "Renamed", author = "Updated"),
+            novels,
+            updatingTitles,
+            downloads,
+            mockk(relaxed = true),
+        )
+
+        refreshed.title shouldBe novel.title
+        val stored = novels.getById(novel.id)!!
+        stored.title shouldBe novel.title
+        stored.author shouldBe "Updated"
     }
 
     // A plugin fills a name its page lacks with a placeholder (webnovel.ts `'No Title Found'`).

@@ -2621,4 +2621,47 @@
     <string name="glossary_export">Copy names</string>
     <string name="action_retranslate_series">Retranslate this series</string>
     <string name="retranslate_series_confirm">Each chapter is translated again as you open it. On an engine that charges, tap Translate in each to pay for it again.</string>
+    <!-- RK: Unavailable chapters -->
+    <string name="recovery_options">Chapter recovery</string>
+    <string name="recovery_title_options">Recovery notifications for this title</string>
+    <string name="recovery_notifications">Recovery notifications</string>
+    <string name="recovery_inherit">Use global setting</string>
+    <string name="recovery_quiet">Quiet · No notifications</string>
+    <string name="recovery_balanced">Balanced · Unavailable chapters and links to review</string>
+    <string name="recovery_informative">Informative · Include repaired links</string>
+    <string name="recovery_notify_unavailable">Chapters become unavailable</string>
+    <string name="recovery_notify_disputed">Links need review</string>
+    <string name="recovery_notify_repaired">Links are repaired</string>
+    <string name="recovery_review_moves">Review changes before repairing links in bulk</string>
+    <string name="recovery_cleanup">Automatic cleanup</string>
+    <string name="recovery_cleanup_hint">Remove confirmed unavailable chapters after this long. Keep chapters with reading activity, marks, downloads or pending work.</string>
+    <string name="recovery_ninety_days">90 days</string>
+    <string name="recovery_alert_titles">Titles with chapter changes</string>
+    <string name="recovery_alert_unavailable">Unavailable chapters in %1$d</string>
+    <string name="recovery_alert_disputed">To review %1$d</string>
+    <string name="recovery_alert_repaired">Repaired %1$d</string>
+    <!-- RK: end -->
+    <!-- RK: Unavailable chapter actions -->
+    <string name="recovery_read_only">Offline · Progress is not saved</string>
+    <string name="recovery_unverified">Could not open this download. Check the files and storage access.</string>
+    <string name="recovery_links">Recent chapter links</string>
+    <string name="recovery_pending">Download move unfinished</string>
+    <string name="recovery_action_failed">Could not finish this change. Check storage and review the chapter again.</string>
+    <string name="recovery_undo_link">Undo chapter link?</string>
+    <string name="recovery_undo_hint">Return to the previous address and keep later reading progress</string>
+    <string name="recovery_open">Read offline</string>
+    <string name="recovery_choose">Choose replacement</string>
+    <string name="recovery_no_target">No available chapter can be linked safely</string>
+    <string name="recovery_keep">Removal unavailable while the chapter is in use or its files cannot be verified</string>
+    <string name="recovery_confirm_link">Link these chapters?</string>
+    <string name="recovery_link_from">Unavailable · %1$s</string>
+    <string name="recovery_link_to">Replacement · %1$s</string>
+    <string name="recovery_link_hint">Only link the same release. Your progress and history will follow the new address.</string>
+    <string name="recovery_move_download">The download will move with the chapter</string>
+    <string name="recovery_link">Link chapters</string>
+    <string name="recovery_remove">Remove unavailable chapter?</string>
+    <string name="recovery_remove_hint">This permanently removes the chapter from your library</string>
+    <string name="recovery_remove_activity">Delete saved progress, bookmarks and history</string>
+    <string name="recovery_remove_download">Delete the downloaded files</string>
+    <!-- RK: end -->
 </resources>

@@ -85,6 +85,7 @@ import reikai.data.recovery.RecoveryStartup
 import reikai.data.recovery.scheduleRecoveryExpiry
 import reikai.data.work.RecoveryWorkers
 import reikai.data.work.WorkerStartFailures
+import reikai.domain.chapter.ChapterReview
 import reikai.presentation.widget.UnifiedUpdatesWidgetManager
 import reikai.util.dumpHeapOnFatalOom
 import tachiyomi.core.common.i18n.stringResource
@@ -252,7 +253,10 @@ class App :
         // RK <--
 
         // RK: a local move's stored translations a kill left behind its rows' move
-        scope.launchIO { graph.localChapterMoves.replayCarries() }
+        scope.launchIO {
+            graph.localChapterMoves.replayCarries()
+            graph.chapterReview.maintain()
+        }
 
         // RK: restore persisted cover colors for cover-based theming
         val _ = graph.mangaCoverMetadata.load()

@@ -128,10 +128,10 @@ class NovelBackupCreator(
     }
 
     override suspend fun chapters(batch: List<Pair<Novel, BackupNovel>>, withHistory: Boolean) {
-        chapterParts.chapters(batch, withHistory) { novelIds, byOwner ->
+        chapterParts.chapters(batch, withHistory) { novelIds, byOwner, placeholders ->
             val words = readingPace.novelChapterPace(novelIds).associate { it.chapterId to it.words }
             batch.writeRows(novelChapterRepository.getByNovelIds(novelIds), Novel::id) { entry, backup, chapters ->
-                backup.writeReleases(chapters, byOwner.getValue(entry.id), NovelChapter::id) {
+                backup.writeReleases(chapters, byOwner.getValue(entry.id), NovelChapter::id, placeholders) {
                     it.toBackupNovelChapter(words = words[it.id])
                 }
             }

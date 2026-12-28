@@ -15,6 +15,7 @@ data class ArrivingChapter(
     val name: String = "Chapter $number",
     val scanlator: String? = null,
     val mark: CopyMark? = null,
+    val allowDuplicate: Boolean = true,
 )
 
 /** A known chapter. Only one listed in this refresh can supply a read mark. */
@@ -82,7 +83,8 @@ fun chapterArrivals(
             ?: now
         val key = chapterNumberKey(chapter.number)
         val candidates = readByNumber[key].orEmpty() + readByGroup[(chapter.mark as? CopyMark.Group)?.key].orEmpty()
-        val duplicate = candidates.isNotEmpty() && chapter.isCopyOfAny(candidates, volumes[key].orEmpty().size > 1)
+        val duplicate = chapter.allowDuplicate && candidates.isNotEmpty() &&
+            chapter.isCopyOfAny(candidates, volumes[key].orEmpty().size > 1)
         val dateFetch = now + (added.size - index).milliseconds
         Arrival(chapter.read || duplicate, chapter.bookmark, dateFetch, dateUpload, duplicate)
     }

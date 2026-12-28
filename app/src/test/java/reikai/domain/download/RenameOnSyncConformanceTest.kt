@@ -198,6 +198,7 @@ class RenameOnSyncConformanceTest {
             }
 
             private fun manager(provider: NovelDownloadProvider) = NovelDownloadManager(
+                fileGuard = reikai.domain.download.openDownloadGuard(),
                 scope = testAppScope(),
                 context = mockk(relaxed = true) {
                     every { getSharedPreferences(any(), any()) } returns FakeSharedPreferences()

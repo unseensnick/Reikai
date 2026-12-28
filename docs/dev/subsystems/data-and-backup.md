@@ -30,11 +30,17 @@ The crash screen can request review of an existing copy without opening the libr
 
 A chapter with a null `unavailable_at` is active. Only one active chapter can own an address in a title. Lists, URL lookups, library counts and merged rankings use active chapters. Looking up a specific release by its local ID still works when the address has been reused. The two chapter tables keep their existing IDs, including links to history and reading sessions.
 
-**Unavailable chapters** in a title's menu shows the releases retained for that title and its current merged sources. Settings -> Advanced shows all retained chapters in the formats selected under Content shown. Both views list saved progress and bookmarks. They make no requests to the chapter source and never open or remove downloads.
+**Unavailable chapters** in a title's menu shows the releases retained for that title and its current merged sources. Settings -> Advanced shows all retained chapters in the formats selected under Content shown. Both views list progress, bookmarks and recent link changes. [Offline review](downloads.md#unavailable-chapters) opens a verified local copy without contacting the source or saving a new reading position.
+
+**Chapter recovery** applies global notification settings and optional per-title overrides. Balanced reports unavailable chapters and disputes. Informative also reports repairs. Quiet turns off notifications. Custom lets readers choose the events. The notification groups changes without title names or addresses. Incognito and hidden content types suppress alerts.
+
+On startup Reikai checks for confirmed removals older than 30 days by default. Advanced also offers 7 days, 90 days or no automatic cleanup. Expiry skips local files, active or uncertain rows, progress, history, bookmarks, edits, hidden marks, translations, files, queued work and records needed for undo. Manual removal checks a fresh preview and invalidates the private recovery copy. Activity and downloads each need explicit consent. A file claim, edit or other dependency that cannot be safely resolved blocks removal.
 
 A saved removal confirmation belongs to one absence. Returning to the list or changing owner, address or removal time invalidates it. Recovery records stay on the device. The database reserves a file path for one release and keeps interrupted transfers separate from completed move records. Snapshot recovery checks both databases for pending work and compares file claims and move records with their owners before switching. Older databases only have the journals their schema supports.
 
-The refresh guard still defers uncertain replacements. No automated job marks a release unavailable or relinks it. A backup assigns each release a portable key. Restore checks the format and title before accepting that key. The local chapter ID never identifies a release on another device.
+[Library refresh](library.md) can retain and relink remote releases. Undo reverses the binding and leaves later reading on the surviving release. It withdraws permission to repeat a return. For an active release the rejected spelling becomes a former address. Linking by hand requires a compatible, unused chapter of the same title. Reikai retains that empty row for undo. The row stays out of portable backups, matching and the list of unavailable chapters while it remains an empty undo record.
+
+A backup assigns each release a portable key. Restore checks the format and title before accepting that key. The local chapter ID never identifies a release on another device.
 
 After ownership checks, restore writes new Reikai keys in batches of up to 500 per title. Each batch pairs the local chapter ID with the accepted key. Other key formats go through individual inserts. A conflict with a unique constraint aborts the title's transaction, including earlier batches.
 
@@ -197,6 +203,8 @@ Inside entries, custom info rides at Komikku's and Yokai's `BackupManga` numbers
 - **A new app key that a shared backup must not set, or a retired key**: handle it in `AppPreferenceCarry`.
 
 ## Tests
+
+`ReleaseBackupDeviceTest` verifies chapter ownership, reopening a database during a transfer and rollback. `ReleaseExportTest` checks portable field selection for both formats.
 
 Recovery tests include `DatabaseRecoveryTest` on Android (committed WAL data, low space, competing writes, rollback, restore, purge and expiry), `RecoveryStartupTest` and `RecoveryMigrationsTest`.
 

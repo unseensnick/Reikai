@@ -292,6 +292,7 @@ class SourcePaceConformanceTest {
         val folder = emptyFolderFake()
         val context = mockk<Context>(relaxed = true)
         val downloader = Downloader(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = context,
             provider = DownloadProvider(
@@ -363,6 +364,7 @@ class SourcePaceConformanceTest {
             )
         }
         val manager = NovelDownloadManager(
+            fileGuard = reikai.domain.download.openDownloadGuard(),
             scope = testAppScope(),
             context = mockk<Context>(relaxed = true) {
                 every { getSharedPreferences(any(), any()) } returns FakeSharedPreferences()

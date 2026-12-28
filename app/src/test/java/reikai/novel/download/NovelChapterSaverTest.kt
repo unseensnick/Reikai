@@ -60,8 +60,10 @@ class NovelChapterSaverTest {
     private val first = chapter(id = 7L, url = "/c/1")
     private val second = chapter(id = 8L, url = "/c/2")
 
+    private val guard = reikai.domain.download.openDownloadGuard()
     private val saver by lazy {
         NovelChapterSaver(
+            fileGuard = guard,
             provider = provider,
             cache = mockk(relaxed = true),
             imageRequests = mockk { coEvery { forSource(any()) } returns mockk() },
@@ -71,6 +73,17 @@ class NovelChapterSaverTest {
     private val source = mockk<NovelSource> {
         every { id } returns "src"
         every { site } returns "https://example.org"
+    }
+
+    @Test
+    fun `a page fetch cannot overwrite a retained file even with no active sibling`() = runTest {
+        val alone = first.copy(name = "Held")
+        saver.write(novel, alone, "kept") shouldBe NovelChapterSaver.SaveResult.SAVED
+        coEvery { guard.inspect(any(), any(), any()) } returns
+            reikai.domain.download.DownloadProtection(emptySet(), setOf(alone.id))
+
+        saver.write(novel, alone, "overwritten") shouldBe NovelChapterSaver.SaveResult.FAILED
+        provider.readChapter(novel, alone) shouldBe "kept"
     }
 
     @Test

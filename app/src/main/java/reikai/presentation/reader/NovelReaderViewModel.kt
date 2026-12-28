@@ -289,7 +289,7 @@ class NovelReaderViewModel(
         installer = installer,
         preferences = novelPreferences,
         textCache = chapterTextCache,
-        readDownloaded = { novel, chapter -> downloadManager.getChapterText(novel, chapter) },
+        readDownloaded = { novel, chapter, fromSource -> downloadManager.getChapterText(novel, chapter, fromSource) },
         translation = chapterTranslation,
     )
 

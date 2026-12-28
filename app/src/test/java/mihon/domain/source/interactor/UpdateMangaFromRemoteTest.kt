@@ -1,5 +1,6 @@
 package mihon.domain.source.interactor
 
+import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.library.canFetchDetailsForChapters
 import eu.kanade.tachiyomi.data.library.legacySourceIds
 import eu.kanade.tachiyomi.extension.model.Extension
@@ -25,21 +26,53 @@ import rx.Observable
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.MangaRemoteUpdate
 import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.source.local.LocalSource
 
 class UpdateMangaFromRemoteTest {
 
-    private fun updateFromRemote(mangaRepository: MangaRepository) = UpdateMangaFromRemote(
+    private fun updateFromRemote(
+        mangaRepository: MangaRepository,
+        downloads: DownloadManager = mockk(relaxed = true),
+    ) = UpdateMangaFromRemote(
         sourceManager = mockk(relaxed = true),
         chapterRepository = mockk(relaxed = true),
         mangaRepository = mangaRepository,
         syncChaptersWithSource = mockk(relaxed = true),
         coverCache = mockk(relaxed = true),
         libraryPreferences = LibraryPreferences(InMemoryPreferenceStore()),
-        downloadManager = mockk(relaxed = true),
+        downloadManager = downloads,
         seriesLocks = LocalSeriesLocks(NoLocalVolumes).apply { open() },
     )
+
+    @Test
+    fun `a protected folder keeps the manga title without dropping other metadata`() = runTest {
+        val held = Manga.create().copy(id = 1, source = 7, title = "Old", url = "/1")
+        val updates = mutableListOf<MangaRemoteUpdate>()
+        val repository = mockk<MangaRepository> {
+            coEvery { getMangaById(1L) } returns held
+            coEvery { updateRemote(capture(updates)) } returns true
+        }
+        val downloads = mockk<DownloadManager> {
+            coEvery { renameManga(held, "Renamed", any()) } returns null
+        }
+        val source = mockk<Source> {
+            every { id } returns 7L
+            coEvery { getMangaUpdate(any(), any(), true, false) } returns SMangaUpdate(
+                SManga.create().apply {
+                    title = "Renamed"
+                    author = "Updated"
+                },
+                emptyList(),
+            )
+        }
+
+        val _ = updateFromRemote(repository, downloads)(source, held, fetchDetails = true).getOrThrow()
+
+        updates.single().title shouldBe null
+        updates.single().author shouldBe "Updated"
+    }
 
     @Test
     fun `an extension built against a missing app method fails as an Exception callers already handle`() = runTest {

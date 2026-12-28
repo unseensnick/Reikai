@@ -54,6 +54,12 @@ class HiddenChapterCarry(
         hidden.changeHidden { set -> replaced.fold(set) { carried, (key, from) -> carried.hidingAs(key, from) } }
     }
 
+    /** Recovery protects the individual source mark even when its merged row is visible. */
+    internal fun sourceMarks(type: StoredType): (String, String) -> Boolean {
+        val marks = hidden(type).get()
+        return { source, url -> marks.hasSourceMark(hiddenChapterKey(source, url)) }
+    }
+
     private fun hidden(type: StoredType) = when (type) {
         StoredType.MANGA -> mangaPreferences.hiddenChapters()
         StoredType.NOVELS -> novelPreferences.hiddenChapters()
