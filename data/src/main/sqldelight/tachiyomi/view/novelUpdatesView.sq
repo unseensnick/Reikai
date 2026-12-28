@@ -21,6 +21,7 @@ SELECT
 FROM novels JOIN novel_chapters
 ON novels._id = novel_chapters.novel_id
 WHERE novels.favorite_at IS NOT NULL
+AND novel_chapters.unavailable_at IS NULL
 AND novel_chapters.date_fetch > novels.favorite_at
 -- A series hidden from the library is left out of Updates too, as the manga view leaves it out
 AND NOT EXISTS (SELECT 1 FROM library_hidden_novel WHERE library_hidden_novel.novel_id = novels._id)

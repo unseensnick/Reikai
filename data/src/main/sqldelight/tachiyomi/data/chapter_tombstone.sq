@@ -214,13 +214,13 @@ WHERE novel_id IN :ownerIds;
 mangaSettled:
 SELECT T.url
 FROM manga_chapter_tombstone T
-INNER JOIN chapter C ON C.manga_id = T.manga_id AND C.remote_url = T.url
+INNER JOIN chapter C ON C.manga_id = T.manga_id AND C.remote_url = T.url AND C.unavailable_at IS NULL
 WHERE T.manga_id = :ownerId AND T.url IN :urls;
 
 novelSettled:
 SELECT T.url
 FROM novel_chapter_tombstone T
-INNER JOIN novel_chapters C ON C.novel_id = T.novel_id AND C.url = T.url
+INNER JOIN novel_chapters C ON C.novel_id = T.novel_id AND C.url = T.url AND C.unavailable_at IS NULL
 WHERE T.novel_id = :ownerId AND T.url IN :urls;
 
 -- The tombstone at :tombstoneUrl onto the chapter stored at :url, by the fold, in the transaction that
@@ -234,13 +234,13 @@ SET user_read = chapter.user_read OR T.read,
     state_date_fetch = MIN(chapter.state_date_fetch, T.date_fetch)
 FROM manga_chapter_tombstone T
 WHERE T.manga_id = :ownerId AND T.url = :tombstoneUrl
-AND chapter.manga_id = :ownerId AND chapter.remote_url = :url;
+AND chapter.manga_id = :ownerId AND chapter.remote_url = :url AND chapter.unavailable_at IS NULL;
 
 applyMangaHistory:
 INSERT INTO history(manga_id, chapter_id, read_at, read_duration)
 SELECT C.manga_id, C.id, T.history_read_at, T.history_read_duration
 FROM manga_chapter_tombstone T
-INNER JOIN chapter C ON C.manga_id = T.manga_id AND C.remote_url = :url
+INNER JOIN chapter C ON C.manga_id = T.manga_id AND C.remote_url = :url AND C.unavailable_at IS NULL
 WHERE T.manga_id = :ownerId AND T.url = :tombstoneUrl AND T.history_read_duration IS NOT NULL
 ON CONFLICT(chapter_id) DO UPDATE SET
     read_at = MAX(COALESCE(read_at, excluded.read_at), COALESCE(excluded.read_at, read_at)),
@@ -250,7 +250,7 @@ applyMangaSessions:
 INSERT OR IGNORE INTO reading_session(chapter_id, ended_at, duration)
 SELECT C.id, S.ended_at, S.duration
 FROM manga_chapter_tombstone_session S
-INNER JOIN chapter C ON C.manga_id = S.manga_id AND C.remote_url = :url
+INNER JOIN chapter C ON C.manga_id = S.manga_id AND C.remote_url = :url AND C.unavailable_at IS NULL
 WHERE S.manga_id = :ownerId AND S.url = :tombstoneUrl;
 
 applyNovel:
@@ -261,13 +261,13 @@ SET read = novel_chapters.read OR T.read,
     date_fetch = MIN(novel_chapters.date_fetch, T.date_fetch)
 FROM novel_chapter_tombstone T
 WHERE T.novel_id = :ownerId AND T.url = :tombstoneUrl
-AND novel_chapters.novel_id = :ownerId AND novel_chapters.url = :url;
+AND novel_chapters.novel_id = :ownerId AND novel_chapters.url = :url AND novel_chapters.unavailable_at IS NULL;
 
 applyNovelHistory:
 INSERT INTO novel_history(chapter_id, last_read, time_read)
 SELECT C._id, T.history_last_read, T.history_time_read
 FROM novel_chapter_tombstone T
-INNER JOIN novel_chapters C ON C.novel_id = T.novel_id AND C.url = :url
+INNER JOIN novel_chapters C ON C.novel_id = T.novel_id AND C.url = :url AND C.unavailable_at IS NULL
 WHERE T.novel_id = :ownerId AND T.url = :tombstoneUrl AND T.history_time_read IS NOT NULL
 ON CONFLICT(chapter_id) DO UPDATE SET
     last_read = MAX(COALESCE(last_read, excluded.last_read), COALESCE(excluded.last_read, last_read)),
@@ -277,7 +277,7 @@ applyNovelWords:
 INSERT INTO novel_chapter_words(chapter_id, words, listened_ms)
 SELECT C._id, COALESCE(T.words, 0), COALESCE(T.listened_ms, 0)
 FROM novel_chapter_tombstone T
-INNER JOIN novel_chapters C ON C.novel_id = T.novel_id AND C.url = :url
+INNER JOIN novel_chapters C ON C.novel_id = T.novel_id AND C.url = :url AND C.unavailable_at IS NULL
 WHERE T.novel_id = :ownerId AND T.url = :tombstoneUrl AND (T.words IS NOT NULL OR T.listened_ms IS NOT NULL)
 ON CONFLICT(chapter_id) DO UPDATE SET
     words = MAX(words, excluded.words),
@@ -287,7 +287,7 @@ applyNovelSessions:
 INSERT OR IGNORE INTO novel_reading_session(chapter_id, ended_at, duration)
 SELECT C._id, S.ended_at, S.duration
 FROM novel_chapter_tombstone_session S
-INNER JOIN novel_chapters C ON C.novel_id = S.novel_id AND C.url = :url
+INNER JOIN novel_chapters C ON C.novel_id = S.novel_id AND C.url = :url AND C.unavailable_at IS NULL
 WHERE S.novel_id = :ownerId AND S.url = :tombstoneUrl;
 
 -- A tombstone leaving its key: revived once, moved with its chapter's address, or dropped with files

@@ -16,13 +16,21 @@ Reikai's domain types and repository interfaces live in `:domain` (`reikai.domai
 
 ### Database recovery
 
-`needsSnapshot` in `CheckedUpgrade.kt` selects upgrades crossing `112.sqm` or `113.sqm`. Before the conversion, `DatabaseRecovery` checks free space and normally saves one private database copy. Downloaded files stay in storage. An unexpired copy requires a decision before replacement. If only the upgrade fits, the user can continue without a new copy.
+`needsSnapshot` in `CheckedUpgrade.kt` selects upgrades crossing the credit conversions in `112.sqm` and `113.sqm` or the chapter rebuild in `114.sqm`. Before the conversion, `DatabaseRecovery` checks free space and normally saves one private database copy. Downloaded files stay in storage. An unexpired copy requires a decision before replacement. If only the upgrade fits, the user can continue without a new copy.
 
-The upgrade connection checks for intervening commits before it migrates. In the same transaction, `checkReleaseState` compares the preserved fields in both directions, checks history ownership and runs the foreign key check. A changed bookmark can fail this check even when the row count is right. Startup reopens the database before retiring its predecessor.
+The upgrade connection checks for intervening commits before it migrates. In the same transaction, `checkReleaseState` compares the preserved fields in both directions, checks history ownership and runs the foreign key check. After the credit conversion, the chapter rebuild must preserve both the original label and individual groups. A changed bookmark can fail this check even when the row count is right. Startup reopens the database before retiring its predecessor.
 
-Settings -> Advanced -> Database recovery offers review at the next start, deletion and retention for 1, 7 or 30 days (default 7). The deadline runs from creation. A shorter period that would delete the copy immediately needs confirmation. Startup and `RecoveryExpiry` check it again and defer expiry during an unfinished upgrade or review. Restoring opens and checks a separate database file before switching to it. Later library changes can be lost. The restored database gets separate download queues because an old row ID may now name another chapter. Changed local paths or pending moves can block a restore.
+Settings -> Advanced -> Database recovery offers review at the next start, deletion and retention for 1, 7 or 30 days (default 7). The deadline runs from creation. A shorter period that would delete the copy immediately needs confirmation. Startup and `RecoveryExpiry` check it again and defer expiry during an unfinished upgrade or review. Restoring opens and checks a separate database file before switching to it. Later library changes can be lost. The restored library gets separate queues for downloads, pending deletions, translations and exports. A chapter ID can now belong to a different book. An old notification cannot authorize a download or mark a chapter read in the restored library. Changed local paths or pending moves can block a restore.
 
 [Clear history](recents.md#decisions) and Clear database discard the private copy before clearing live data. A failed purge stops the clear. A purge interrupted after its intent is recorded resumes at startup. Regular backups stay in place.
+
+The crash screen can request review of an existing copy without opening the library. The main process checks that the copy is still available and asks for confirmation. If a damaged unique index prevents a snapshot of a database at version 43 through 51, the upgrade runs the historical duplicate repairs on a separate copy and verifies that copy before changing the original.
+
+### Chapter addresses
+
+A chapter with a null `unavailable_at` is active. Only one active chapter can own an address in a title. Lists, URL lookups, library counts and merged rankings use active chapters. Looking up a specific release by its local ID still works when the address has been reused. The two chapter tables keep their existing IDs, including links to history and reading sessions.
+
+The refresh guard still defers uncertain replacements. No automated job marks a release unavailable or relinks it. The release reference and decision tables have no active writers. Existing manual marks and corrections still use their original tables and backup fields. A reference lookup checks the title as well as the portable key. A missing decision, a cleared decision and Never skip (a set copy mark with no group) are distinct.
 
 ### Dates
 

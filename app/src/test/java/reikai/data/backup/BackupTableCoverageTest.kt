@@ -141,6 +141,11 @@ class BackupTableCoverageTest {
 
         /** Tables a reinstall rebuilds, or that hold nothing a user set up, with why. */
         private val LEFT_OUT: Map<String, String> = mapOf(
+            // Reserved storage with no writers. Enable backup alongside the first writes.
+            "manga_release_reference" to "no portable release keys are assigned yet",
+            "novel_release_reference" to "no portable release keys are assigned yet",
+            "manga_release_decision" to "manual edits still use the chapter fields above",
+            "novel_release_decision" to "manual edits still use the chapter fields above",
             "merged_chapter_unit" to "stitch cache, restitched by ReconcileMergedChapters.afterPass after a restore",
             "merged_novel_chapter_unit" to "stitch cache, as above",
             "merged_group_ranking" to "the ranking the last stitch ran under, rebuilt with it",

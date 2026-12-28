@@ -6,7 +6,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import reikai.presentation.recovery.RecoveryActivity
 import reikai.util.MainActivityTarget
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.withUIContext
@@ -48,11 +47,7 @@ internal object RecoveryStartup {
         } else {
             null
         }
-        activity.startActivity(
-            Intent(activity, RecoveryActivity::class.java)
-                .putExtra(STARTUP, true)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        )
+        activity.startActivity(recoveryIntent(activity, pending))
     }
 
     internal class Session(

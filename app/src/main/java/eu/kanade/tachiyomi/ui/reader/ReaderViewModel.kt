@@ -653,7 +653,7 @@ class ReaderViewModel(
     // RK --> which overlapping chapter switch may land, and the pick or step Cancel can withdraw. Main thread only.
     private val chapterSwitches = ChapterSwitches()
 
-    private class ExplicitLoad(val ticket: Long, val chapterId: Long)
+    private class ExplicitLoad(val ticket: Long, val chapterId: Long, val period: ReadingActivity.Period)
 
     private var explicitLoad: ExplicitLoad? = null
 
@@ -934,7 +934,7 @@ class ReaderViewModel(
         // RK: the token of the page switch this load serves, or null for a pick, a step or the first open.
         pageSwitch: Long? = null,
         // RK: the ticket of the pick or step this load serves, which lands only while it is the latest
-        explicit: Long? = null,
+        explicit: ExplicitLoad? = null,
     ): ViewerChapters? { // RK: null when the load did not land
         loader.loadChapter(chapter)
 
@@ -961,7 +961,7 @@ class ReaderViewModel(
             // neighbour of the live set. The references run out here, once, since update re-runs its
             // block whenever a background write lands first.
             if (pageSwitch != null && !chapterSwitches.isLatest(pageSwitch)) return@withUIContext null
-            if (explicit != null && !chapterSwitches.isLatestExplicit(explicit)) {
+            if (explicit != null && !chapterSwitches.isLatestExplicit(explicit.ticket)) {
                 keepWithdrawnFetch(chapter)
                 return@withUIContext null
             }
@@ -969,7 +969,7 @@ class ReaderViewModel(
             // history and the read clock alone
             val departed = if (explicit != null) getCurrentChapter() else null
             if (departed != null) flushProgress()
-            val period = upsertHistory.activity.current
+            val period = explicit?.period ?: upsertHistory.activity.current
             val history = departed?.let { takeReadTime(it, period) }
             // Past the check, so an overtaken switch can't cancel the live chapter's preload for its own
             preloadNextChapterAfter(newChapters)
@@ -1085,7 +1085,11 @@ class ReaderViewModel(
     /**
      * Called when the user is going to load the prev/next chapter through the toolbar buttons.
      */
-    private suspend fun loadAdjacent(chapter: ReaderChapter): Boolean { // RK: whether it landed
+    // RK: capture the history period before a slow load can outlive a clear.
+    private suspend fun loadAdjacent(
+        chapter: ReaderChapter,
+        period: ReadingActivity.Period = upsertHistory.activity.current,
+    ): Boolean {
         val loader = loader ?: return false // RK
 
         logcat { "Loading adjacent ${chapter.chapter.id}" }
@@ -1093,15 +1097,15 @@ class ReaderViewModel(
         // RK -->
         // A pick or a step outranks any switch a page asked for before it, see ChapterSwitches. The read
         // clock holds while it fetches; the chapter left is stamped into history only when it lands.
-        val ticket = withUIContext {
-            chapterSwitches.beginExplicit().also {
-                explicitLoad = ExplicitLoad(it, chapter.chapter.id)
+        val request = withUIContext {
+            ExplicitLoad(chapterSwitches.beginExplicit(), chapter.chapter.id, period).also {
+                explicitLoad = it
                 loadHeld = true
                 applyReadHold()
             }
         }
         var landed = false
-        reportExplicitLoad(ticket, chapter.chapter.id, fromSource = false, isReload = false) {
+        reportExplicitLoad(request.ticket, chapter.chapter.id, fromSource = false, isReload = false) {
             // A finished chapter opens at its start, the gate ChapterLoader applies when it loads one.
             // Reset because the same instance serves the whole session, so the field still holds the
             // page it was last on. Only here: paging back into it must keep the page on screen. Before the
@@ -1110,7 +1114,7 @@ class ReaderViewModel(
             if (!ReaderResume.keepsPosition(chapter.chapter.read, readerPreferences.preserveReadingPosition.get())) {
                 chapter.requestedPage = 0
             }
-            landed = withIOContext { loadChapter(loader, chapter, explicit = ticket) } != null
+            landed = withIOContext { loadChapter(loader, chapter, explicit = request) } != null
         }
         return landed
         // RK <--
@@ -1857,6 +1861,7 @@ class ReaderViewModel(
     fun loadNewChapterFromDialog(chapter: Chapter) {
         // RK: on Main, as a step is: loadAdjacent takes its ticket and resets requestedPage, both main-thread
         // state, and moves its own load to IO
+        val period = upsertHistory.activity.current // RK
         viewModelScope.launch {
             // RK: resolve against the sheet's list, so tapping an already-read chapter actually opens it
             // instead of silently doing nothing when skip-read has removed it from the navigation list.
@@ -1865,7 +1870,7 @@ class ReaderViewModel(
                     val failure = AdjacentLoadFailure(chapter.id, null, false)
                     it.copy(adjacentLoadFailure = failure)
                 }
-            val _ = loadAdjacent(newChapter)
+            val _ = loadAdjacent(newChapter, period) // RK
         }
     }
 

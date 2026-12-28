@@ -26,6 +26,7 @@ import org.junit.runner.RunWith
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.days
@@ -54,6 +55,106 @@ class DatabaseRecoveryTest {
     private suspend fun upgraded() = start().also {
         assertTrue(it.needsCheck())
         assertNull(it.prepare(OLD_APP))
+    }
+
+    @Test
+    fun aLegacyDuplicateIsRepairedBeforeTheRecoveryCopyIsVerified() = runBlocking {
+        instrumentation.context.assets.open("43.db").use { source ->
+            original.outputStream().use { source.copyTo(it) }
+        }
+        original.connection().use {
+            it.execSQL("PRAGMA user_version = 43")
+            it.execSQL(
+                "INSERT INTO mangas(_id, source, url, title, status, favorite, initialized, viewer, chapter_flags, " +
+                    "cover_last_modified, date_added) VALUES (1, 1, '/m', 'A', 0, 1, 0, 0, 0, 0, 1000)",
+            )
+            it.execSQL(
+                "INSERT INTO chapters(_id, manga_id, url, name, read, bookmark, last_page_read, chapter_number, " +
+                    "source_order, date_fetch, date_upload) VALUES (10, 1, '/c', 'One', 1, 1, 5, 1, 0, 0, 0)",
+            )
+            it.execSQL("INSERT INTO history(_id, chapter_id, last_read, time_read) VALUES (1, 10, 500, 60)")
+            // As in SchemaChainMigrationTest.damageUniqueIndex, a damaged index no longer sees the first row.
+            it.execSQL("CREATE UNIQUE INDEX damaged ON history(chapter_id) WHERE 0")
+            it.execSQL("PRAGMA writable_schema = ON")
+            // Reuse the old index pages so the fixture models one broken index, not an orphaned b-tree.
+            it.execSQL(
+                "UPDATE sqlite_master SET name = 'spare', sql = 'CREATE INDEX spare ON history(chapter_id)' " +
+                    "WHERE name = 'sqlite_autoindex_history_1'",
+            )
+            it.execSQL(
+                "UPDATE sqlite_master SET name = 'sqlite_autoindex_history_1', sql = NULL WHERE name = 'damaged'",
+            )
+        }
+        original.connection().use {
+            it.execSQL("INSERT INTO history(_id, chapter_id, last_read, time_read) VALUES (2, 10, 700, 40)")
+            assertFalse(it.isValid(43))
+        }
+        val recovery = upgraded()
+        val saved = checkNotNull(recovery.point)
+        assertEquals(52L, saved.schema)
+        for (file in listOf(files.snapshot(saved), original)) {
+            file.connection().use {
+                it.checkDatabase(if (file == original) Database.Schema.version else saved.schema)
+                assertEquals(100L, it.number("SELECT read_duration FROM history WHERE chapter_id = 10"))
+                assertEquals(700L, it.number("SELECT read_at FROM history WHERE chapter_id = 10"))
+            }
+        }
+    }
+
+    private suspend fun upgradeTo114() {
+        val schema = object : SqlSchema<QueryResult.AsyncValue<Unit>> by Database.Schema {
+            override val version = 114L
+        }
+        val driver = DatabaseBindings.upgradeDriver(original, schema)
+        try {
+            driver.executeQuery(null, "SELECT 1", { QueryResult.Value(Unit) }, 0).await()
+        } finally {
+            driver.close()
+        }
+        original.connection().use {
+            it.checkDatabase(114)
+            it.execSQL("UPDATE chapter SET remote_scanlators = json_array('A, Inc.', 'B')")
+            it.execSQL("INSERT INTO history(id, manga_id, chapter_id, read_at, read_duration) VALUES (9, 1, 1, 4, 50)")
+            it.execSQL("INSERT INTO reading_session(_id, chapter_id, ended_at, duration) VALUES (8, 1, 4, 50)")
+        }
+    }
+
+    @Test
+    fun tableRebuildRequiresRecoveryButIndexChangesAloneDoNot() = runBlocking {
+        assertFalse(needsSnapshot(115, 116))
+        assertTrue(needsSnapshot(114, 116))
+        upgradeTo114()
+        val coordinator = upgraded()
+        val point = checkNotNull(coordinator.point)
+        assertEquals(114L, point.schema)
+        files.snapshot(point).connection().use { it.checkDatabase(114) }
+        original.connection().use {
+            it.checkDatabase(Database.Schema.version)
+            assertEquals(9L, it.number("SELECT id FROM history WHERE chapter_id = 1"))
+            assertEquals(8L, it.number("SELECT _id FROM reading_session WHERE chapter_id = 1"))
+            assertEquals(2L, it.number("SELECT json_array_length(remote_scanlators) FROM chapter"))
+            assertEquals(1L, it.number("SELECT count(*) FROM chapter WHERE unavailable_at IS NULL"))
+        }
+    }
+
+    @Test
+    fun lostCreditsDuringRebuildRollBackTheEntireTransaction() = runBlocking {
+        upgradeTo114()
+        original.connection().use {
+            it.execSQL(
+                "CREATE TRIGGER damage AFTER INSERT ON history " +
+                    "BEGIN UPDATE chapter SET remote_scanlators = '[]' WHERE id = new.chapter_id; END",
+            )
+        }
+        assertEquals(RecoveryIssue.UpgradeFailed, start().prepare(OLD_APP))
+        original.connection().use {
+            it.checkDatabase(114)
+            assertEquals(2L, it.number("SELECT json_array_length(remote_scanlators) FROM chapter"))
+            assertEquals(9L, it.number("SELECT id FROM history WHERE chapter_id = 1"))
+            assertEquals(8L, it.number("SELECT _id FROM reading_session WHERE chapter_id = 1"))
+            val query = "SELECT count(*) FROM pragma_table_info('chapter') WHERE name = 'unavailable_at'"
+            assertEquals(0L, it.number(query))
+        }
     }
 
     @Test
@@ -99,6 +200,10 @@ class DatabaseRecoveryTest {
             "active_novel_downloads",
             "chapters_to_delete",
             "novel_chapters_to_delete",
+            "epub-export",
+            "pages-export",
+            "translation_queue.json",
+            "translation_queue.unreadable.json",
         )
         assertEquals(queues, queues.map(initial::queueName))
         assertTrue(original.delete())
@@ -128,6 +233,38 @@ class DatabaseRecoveryTest {
         val afterMarker = start()
         assertNull(afterMarker.prepare(NEW_APP))
         assertEquals(NEW_APP, afterMarker.migrationFromVersion(NEW_APP))
+    }
+
+    @Test
+    fun crashProcessCanOnlyAskTheNextLaunchToReviewTheSameCopy() = runBlocking {
+        assertNull(start().crashReviewId())
+        val first = upgraded()
+        val crash = start()
+        original.writeText("unreadable")
+        val id = checkNotNull(crash.crashReviewId())
+        assertEquals(first.point?.id, id)
+        assertFalse(files.read().review)
+        assertTrue(runCatching { crash.reviewOnRestart("another-copy") }.isFailure)
+        assertFalse(files.read().review)
+
+        crash.reviewOnRestart(id)
+        assertEquals(RecoveryIssue.Review, start().prepare(NEW_APP))
+        assertEquals("unreadable", original.readText())
+        assertTrue(runCatching { crash.databaseFile() }.isFailure)
+    }
+
+    @Test
+    fun aStaleCrashScreenCannotReviveAPurgedOrMissingCopy() = runBlocking {
+        val first = upgraded()
+        val crash = start()
+        val id = checkNotNull(crash.crashReviewId())
+        assertTrue(files.snapshot(checkNotNull(first.point)).delete())
+        assertNull(start().crashReviewId())
+        assertTrue(runCatching { crash.reviewOnRestart(id) }.isFailure)
+        assertTrue(first.purge())
+        assertNull(start().crashReviewId())
+        assertTrue(runCatching { crash.reviewOnRestart(id) }.isFailure)
+        assertFalse(files.read().review)
     }
 
     @Test
@@ -347,6 +484,25 @@ class DatabaseRecoveryTest {
         val next = start()
         assertEquals(RecoveryIssue.Replace, next.prepare(NEW_APP))
         assertEquals(first, next.point)
+    }
+
+    @Test
+    fun aDamagedPendingCopyCanBeReplacedFromTheUntouchedOriginal() = runBlocking {
+        val first = checkNotNull(upgraded().point)
+        val _ = seed.copyTo(original, overwrite = true)
+        files.publish(files.read().copy(pending = true))
+        val copy = files.snapshot(first)
+        RandomAccessFile(copy, "rw").use { it.writeByte(0) }
+        assertEquals(first.bytes, copy.length())
+        val next = start()
+        assertEquals(RecoveryIssue.Replace, next.prepare(OLD_APP))
+        assertTrue(copy.exists())
+        original.connection().use { it.checkDatabase(OLD_SCHEMA) }
+        next.choose(RecoveryChoice.REPLACE)
+        assertNull(next.prepare(OLD_APP))
+        assertFalse(copy.exists())
+        files.snapshot(checkNotNull(next.point)).connection().use { it.checkDatabase(OLD_SCHEMA) }
+        original.connection().use { it.checkDatabase(Database.Schema.version) }
     }
 
     @Test

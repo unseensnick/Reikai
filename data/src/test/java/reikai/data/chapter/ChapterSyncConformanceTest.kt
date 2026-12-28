@@ -1,8 +1,12 @@
 package reikai.data.chapter
 
+import app.cash.sqldelight.async.coroutines.awaitAsOne
+import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import org.junit.jupiter.api.AfterEach
@@ -15,6 +19,7 @@ import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.chapter.ChapterRepositoryImpl
 import tachiyomi.domain.chapter.model.Chapter
+import java.sql.SQLException
 import kotlin.time.Instant
 
 /**
@@ -56,18 +61,120 @@ class ChapterSyncConformanceTest {
         type.sync(database, urls = listOf("c", "d")) shouldBe listOf("d")
     }
 
-    enum class Type {
-        MANGA {
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a reused url finds only the active chapter and keeps the old one accessible by id`(type: Type) = runTest {
+        type.seed(database, url = "c")
+        val flags = when (type) {
+            Type.MANGA -> "user_read = 1, user_bookmark = 1"
+            Type.NOVEL -> "read = 1, bookmark = 1, page = 'old'"
+        }
+        exec("UPDATE ${type.table} SET unavailable_at = 500, $flags")
+        type.urls(database) shouldBe emptyList()
+        activeId(type) shouldBe null
+
+        type.sync(database, listOf("c")) shouldBe listOf("c")
+        type.sync(database, listOf("c")) shouldBe emptyList()
+        type.urls(database) shouldBe listOf("c")
+        activeId(type) shouldBe 2L
+
+        when (type) {
+            Type.MANGA -> {
+                val chapters = ChapterRepositoryImpl(database)
+                chapters.getChapterById(1)?.bookmark shouldBe true
+                chapters.getChapterByUrl("c").map { it.id } shouldBe listOf(2L)
+                chapters.getChapterByMangaId(1, applyScanlatorFilter = true).map { it.id } shouldBe listOf(2L)
+                chapters.getChapterSummaryByMangaId(1).chapterCount shouldBe 1L
+                database.libraryViewQueries.library().awaitAsOne().run {
+                    Triple(totalCount, readCount, bookmarkCount) shouldBe Triple(1L, 0.0, 0.0)
+                }
+            }
+            Type.NOVEL -> {
+                val chapters = NovelChapterRepositoryImpl(database)
+                chapters.getById(1)?.bookmark shouldBe true
+                chapters.getByNovelId(1, applyScanlatorFilter = true).map { it.id } shouldBe listOf(2L)
+                chapters.getByNovelIdAndPageAsFlow(1, "old").first() shouldBe emptyList()
+                chapters.getDistinctPages(1) shouldBe emptyList()
+                chapters.getChapterSummaryByNovelId(1).chapterCount shouldBe 1L
+                database.novelLibraryViewQueries.novelLibrary().awaitAsOne().run {
+                    Triple(totalCount, readCount, bookmarkCount) shouldBe Triple(1L, 0.0, 0.0)
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `only one chapter at a url can be active even on reactivation`(type: Type) = runTest {
+        type.seed(database, url = "c")
+        type.sync(database, listOf("d"))
+        val url = if (type == Type.MANGA) "remote_url" else "url"
+        val reuse = "UPDATE ${type.table} SET $url = 'c' WHERE rowid = 2"
+        val reactivate = "UPDATE ${type.table} SET unavailable_at = NULL WHERE rowid = 1"
+
+        shouldThrow<SQLException> { exec(reuse) }
+        exec("UPDATE ${type.table} SET unavailable_at = 500 WHERE rowid = 1")
+        exec(reuse)
+        shouldThrow<SQLException> { exec(reactivate) }
+        activeId(type) shouldBe 2L
+
+        exec("UPDATE ${type.table} SET unavailable_at = 500 WHERE rowid = 2")
+        activeId(type) shouldBe null
+        exec(reactivate)
+        activeId(type) shouldBe 1L
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an unavailable release keeps its key and decisions until it is deleted`(type: Type) = runTest {
+        exec("PRAGMA foreign_keys = ON")
+        type.seed(database, url = "c")
+        val prefix = type.name.lowercase()
+        val keys = "${prefix}_release_reference"
+        val decisions = "${prefix}_release_decision"
+        val queries = database.release_referenceQueries
+        suspend fun resolve(owner: Long) = when (type) {
+            Type.MANGA -> queries.resolveMangaRelease("key", owner).awaitAsOneOrNull()
+            Type.NOVEL -> queries.resolveNovelRelease("key", owner).awaitAsOneOrNull()
+        }
+        exec("INSERT INTO $keys VALUES (1, 'key')")
+        exec("INSERT INTO $decisions VALUES (1, 'copy', 0, NULL, 'local', 1)")
+        exec("UPDATE ${type.table} SET unavailable_at = 42")
+        type.sync(database, listOf("c"))
+        resolve(1) shouldBe 1L
+        resolve(2) shouldBe null
+        shouldThrow<SQLException> { exec("INSERT INTO $keys VALUES (2, 'key')") }
+        shouldThrow<SQLException> { exec("INSERT INTO $decisions VALUES (1, 'copy', 1, NULL, 'local', 2)") }
+        exec("UPDATE $decisions SET cleared = 1, revision = 2")
+        shouldThrow<SQLException> { exec("UPDATE $decisions SET value = '-1'") }
+        exec("DELETE FROM ${type.table} WHERE rowid = 1")
+        resolve(1) shouldBe null
+        exec("INSERT INTO $keys VALUES (2, 'key')")
+        resolve(1) shouldBe 2L
+        activeId(type) shouldBe 2L
+    }
+
+    private suspend fun activeId(type: Type) = when (type) {
+        Type.MANGA -> ChapterRepositoryImpl(database).getChapterByUrlAndMangaId("c", 1)?.id
+        Type.NOVEL -> NovelChapterRepositoryImpl(database).getByUrlAndNovelId("c", 1)?.id
+    }
+
+    private suspend fun exec(sql: String) {
+        driver.execute(null, sql, 0).await()
+    }
+
+    enum class Type(val table: String) {
+        MANGA("chapter") {
             override suspend fun seed(database: Database, url: String) {
                 database.mangaQueries.insertReturningId(
                     sourceId = 1, remoteUrl = "m", remoteArtist = null, remoteAuthor = null, remoteDescription = null,
                     remoteGenre = null, remoteTitle = "T", remoteStatus = 0, remoteCover = null,
-                    userFavoriteAt = Instant.fromEpochMilliseconds(0),
+                    userFavoriteAt = Instant.fromEpochMilliseconds(1000),
                     stateChapterLastUpdate = null, stateChapterNextUpdate = null, stateInitialized = false,
                     userReaderFlags = 0, userChapterFlags = 0, stateCoverLastModified = null,
                     remoteUpdateStrategy = UpdateStrategy.ALWAYS_UPDATE,
                     stateChapterFetchInterval = 0, userNotes = "", remoteMemo = JsonObject(emptyMap()),
-                )
+                ).awaitAsOne()
                 sync(database, listOf(url))
             }
 
@@ -84,18 +191,16 @@ class ChapterSyncConformanceTest {
             override suspend fun urls(database: Database) =
                 ChapterRepositoryImpl(database).getChapterByMangaId(1).map { it.url }.sorted()
         },
-        NOVEL {
+        NOVEL("novel_chapters") {
             override suspend fun seed(database: Database, url: String) {
                 database.novelsQueries.insert(
                     source = "src", url = "n", title = "T", author = null, artist = null, description = null,
                     genre = null, status = 0, thumbnailUrl = null,
-                    favoriteAt = Instant.fromEpochMilliseconds(
-                        0,
-                    ),
+                    favoriteAt = Instant.fromEpochMilliseconds(1000),
                     lastUpdate = null, initialized = false,
                     chapterFlags = 0, updateStrategy = UpdateStrategy.ALWAYS_UPDATE,
                     coverLastModified = null, totalPages = 1, notes = "", viewerFlags = 0,
-                )
+                ).awaitAsOne()
                 sync(database, listOf(url))
             }
 

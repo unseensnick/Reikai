@@ -52,26 +52,26 @@ sessionsByUrlOfMangas:
 SELECT C.manga_id, C.remote_url, S.ended_at, S.duration
 FROM reading_session S
 INNER JOIN chapter C ON C.id = S.chapter_id
-WHERE C.manga_id IN :mangaIds;
+WHERE C.manga_id IN :mangaIds AND C.unavailable_at IS NULL;
 
 sessionsByUrlOfNovels:
 SELECT C.novel_id, C.url, S.ended_at, S.duration
 FROM novel_reading_session S
 INNER JOIN novel_chapters C ON C._id = S.chapter_id
-WHERE C.novel_id IN :novelIds;
+WHERE C.novel_id IN :novelIds AND C.unavailable_at IS NULL;
 
 -- A session whose chapter the restored entry no longer lists inserts nothing.
 restoreManga:
 INSERT OR IGNORE INTO reading_session(chapter_id, ended_at, duration)
 SELECT id, :endedAt, :duration
 FROM chapter
-WHERE manga_id = :mangaId AND remote_url = :url;
+WHERE manga_id = :mangaId AND remote_url = :url AND unavailable_at IS NULL;
 
 restoreNovel:
 INSERT OR IGNORE INTO novel_reading_session(chapter_id, ended_at, duration)
 SELECT _id, :endedAt, :duration
 FROM novel_chapters
-WHERE novel_id = :novelId AND url = :url;
+WHERE novel_id = :novelId AND url = :url AND unavailable_at IS NULL;
 
 -- A migration copies a chapter's sessions onto the chapter it was matched to.
 -- A session the target already holds stays once: the update skips it, and the delete clears it off the source.

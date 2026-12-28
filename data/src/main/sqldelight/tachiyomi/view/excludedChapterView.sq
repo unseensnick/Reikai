@@ -4,7 +4,8 @@ CREATE VIEW chapterScanlatorView AS
 SELECT C.id AS chapterId, C.manga_id,
     coalesce(trim(CAST(credit.value AS TEXT)), trim(C.remote_scanlator), '') AS scanlator
 FROM chapter C
-LEFT JOIN json_each(C.remote_scanlators) credit ON 1;
+LEFT JOIN json_each(C.remote_scanlators) credit ON 1
+WHERE C.unavailable_at IS NULL;
 
 CREATE VIEW availableScanlatorView AS
 SELECT DISTINCT manga_id, scanlator

@@ -292,6 +292,7 @@ fun mapNovelChapter(
     // Taken because the chapter reads select every column; only the `chapter:` search reads it
     @Suppress("UNUSED_PARAMETER") nameFolded: String?,
     scanlators: List<String>,
+    @Suppress("UNUSED_PARAMETER") unavailableAt: Long?,
 ): NovelChapter = NovelChapter(
     id = id,
     novelId = novelId,

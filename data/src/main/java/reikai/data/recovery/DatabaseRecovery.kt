@@ -176,9 +176,9 @@ class DatabaseRecovery internal constructor(
         val verified = if (copying) {
             val candidate = RecoveryPoint(UUID.randomUUID().toString(), version, appVersion, now(), 0)
             val output = files.snapshot(candidate)
-            db.snapshot(output, version)
+            val schema = db.snapshotForUpgrade(file, output, version)
             check(db.number("PRAGMA data_version") == revision)
-            candidate.copy(bytes = output.length())
+            candidate.copy(schema = schema, bytes = output.length())
         } else {
             old
         }
@@ -199,7 +199,7 @@ class DatabaseRecovery internal constructor(
     private fun sameSource(file: File, point: RecoveryPoint): Boolean {
         val copy = files.snapshot(point)
         if (copy.length() != point.bytes) return false
-        copy.connection().use { it.checkDatabase(point.schema) }
+        if (!copy.connection().use { it.isValid(point.schema) }) return false
         return file.connection().use { db ->
             db.prepare("ATTACH DATABASE ? AS saved").use {
                 it.bindText(1, copy.absolutePath)
@@ -309,8 +309,20 @@ class DatabaseRecovery internal constructor(
         }
     }
 
-    suspend fun reviewOnRestart() = locked {
-        checkNotNull(point)
+    // The crash process can request review even when a library query prevents Settings opening.
+    // Never open a database there. Recheck the same copy on tap in case expiry or a purge won.
+    suspend fun crashReviewId(): String? = locked { reviewableId() }
+
+    private fun reviewableId(): String? {
+        val saved = point ?: return null
+        if (state.purging || state.pending || state.failedBuild == build()) return null
+        if (!state.review && now() >= checkNotNull(expires)) return null
+        val copy = files.snapshot(saved)
+        return saved.id.takeIf { copy.isFile && copy.length() == saved.bytes }
+    }
+
+    suspend fun reviewOnRestart(expectedId: String? = point?.id) = locked {
+        check(expectedId != null && reviewableId() == expectedId)
         publish(state.copy(review = true))
     }
 

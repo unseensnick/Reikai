@@ -105,11 +105,12 @@ BEGIN
 END;
 
 CREATE TRIGGER merged_pending_chapter_update
-AFTER UPDATE OF remote_name, remote_chapter_number, remote_order, manga_id ON chapter
+AFTER UPDATE OF remote_name, remote_chapter_number, remote_order, manga_id, unavailable_at ON chapter
 WHEN old.remote_name IS NOT new.remote_name
 OR old.remote_chapter_number IS NOT new.remote_chapter_number
 OR old.remote_order IS NOT new.remote_order
 OR old.manga_id IS NOT new.manga_id
+OR (old.unavailable_at IS NULL) != (new.unavailable_at IS NULL)
 BEGIN
     INSERT INTO merged_group_pending(group_id)
     SELECT DISTINCT group_id FROM merge_group_manga
@@ -168,11 +169,12 @@ BEGIN
 END;
 
 CREATE TRIGGER merged_pending_novel_chapter_update
-AFTER UPDATE OF name, chapter_number, source_order, novel_id ON novel_chapters
+AFTER UPDATE OF name, chapter_number, source_order, novel_id, unavailable_at ON novel_chapters
 WHEN old.name IS NOT new.name
 OR old.chapter_number IS NOT new.chapter_number
 OR old.source_order IS NOT new.source_order
 OR old.novel_id IS NOT new.novel_id
+OR (old.unavailable_at IS NULL) != (new.unavailable_at IS NULL)
 BEGIN
     INSERT INTO merged_group_pending(group_id)
     SELECT DISTINCT group_id FROM merge_group_novel
@@ -228,7 +230,7 @@ JOIN manga M
 ON M.id = MGM.manga_id
 AND M.user_favorite_at IS NOT NULL
 JOIN chapter C
-ON C.manga_id = MGM.manga_id
+ON C.manga_id = MGM.manga_id AND C.unavailable_at IS NULL
 LEFT JOIN merged_chapter_unit U
 ON U.chapter_id = C.id
 AND U.group_id = MGM.group_id
@@ -238,7 +240,7 @@ UNION ALL
 SELECT U.group_id AS groupId
 FROM merged_chapter_unit U
 LEFT JOIN chapter C
-ON C.id = U.chapter_id
+ON C.id = U.chapter_id AND C.unavailable_at IS NULL
 LEFT JOIN merge_group_manga MGM
 ON MGM.manga_id = C.manga_id
 AND MGM.group_id = U.group_id
@@ -259,7 +261,7 @@ JOIN novels N
 ON N._id = MGN.novel_id
 AND N.favorite_at IS NOT NULL
 JOIN novel_chapters C
-ON C.novel_id = MGN.novel_id
+ON C.novel_id = MGN.novel_id AND C.unavailable_at IS NULL
 LEFT JOIN merged_novel_chapter_unit U
 ON U.chapter_id = C._id
 AND U.group_id = MGN.group_id
@@ -269,7 +271,7 @@ UNION ALL
 SELECT U.group_id AS groupId
 FROM merged_novel_chapter_unit U
 LEFT JOIN novel_chapters C
-ON C._id = U.chapter_id
+ON C._id = U.chapter_id AND C.unavailable_at IS NULL
 LEFT JOIN merge_group_novel MGN
 ON MGN.novel_id = C.novel_id
 AND MGN.group_id = U.group_id
@@ -295,7 +297,7 @@ SELECT U.group_id AS groupId, U.unit AS unit, U.chapter_id AS chapterId, C.manga
     C.remote_name AS name, C.remote_scanlator AS scanlator, C.remote_url AS url
 FROM merged_chapter_unit U
 JOIN chapter C
-ON C.id = U.chapter_id
+ON C.id = U.chapter_id AND C.unavailable_at IS NULL
 JOIN manga M
 ON M.id = C.manga_id
 AND M.user_favorite_at IS NOT NULL
@@ -307,7 +309,7 @@ SELECT U.group_id AS groupId, U.unit AS unit, U.chapter_id AS chapterId, C.novel
     C.read AS read, C.bookmark AS bookmark, C.name AS name, C.url AS url
 FROM merged_novel_chapter_unit U
 JOIN novel_chapters C
-ON C._id = U.chapter_id
+ON C._id = U.chapter_id AND C.unavailable_at IS NULL
 JOIN novels N
 ON N._id = C.novel_id
 AND N.favorite_at IS NOT NULL
@@ -413,14 +415,14 @@ INSERT OR REPLACE INTO merged_chapter_unit(
     chapter_id, group_id, unit, copy_order, derived_name, derived_number, derived_order
 )
 SELECT :chapterId, :groupId, :unit, :copyOrder, :derivedName, :derivedNumber, :derivedOrder
-WHERE EXISTS (SELECT 1 FROM chapter WHERE id = :chapterId);
+WHERE EXISTS (SELECT 1 FROM chapter WHERE id = :chapterId AND unavailable_at IS NULL);
 
 insertNovel:
 INSERT OR REPLACE INTO merged_novel_chapter_unit(
     chapter_id, group_id, unit, copy_order, derived_name, derived_number, derived_order
 )
 SELECT :chapterId, :groupId, :unit, :copyOrder, :derivedName, :derivedNumber, :derivedOrder
-WHERE EXISTS (SELECT 1 FROM novel_chapters WHERE _id = :chapterId);
+WHERE EXISTS (SELECT 1 FROM novel_chapters WHERE _id = :chapterId AND unavailable_at IS NULL);
 
 -- One group's stored stitch, for a screen about to render it. Ordered so the caller can walk it
 -- straight into a list: by merged position, then by how the stitch ranked the sources holding it.
@@ -429,6 +431,7 @@ SELECT chapter_id AS chapterId, unit, copy_order AS copyOrder
 FROM merged_chapter_unit
 WHERE group_id = :groupId
 AND unit IS NOT NULL
+AND EXISTS (SELECT 1 FROM chapter WHERE id = merged_chapter_unit.chapter_id AND unavailable_at IS NULL)
 ORDER BY unit, copy_order;
 
 stitchOfNovelGroup:
@@ -436,6 +439,7 @@ SELECT chapter_id AS chapterId, unit, copy_order AS copyOrder
 FROM merged_novel_chapter_unit
 WHERE group_id = :groupId
 AND unit IS NOT NULL
+AND EXISTS (SELECT 1 FROM novel_chapters WHERE _id = merged_novel_chapter_unit.chapter_id AND unavailable_at IS NULL)
 ORDER BY unit, copy_order;
 
 -- Deduplicated chapter counts per merge group, one unit per chapter, read from mergedUnitCopiesView
@@ -480,7 +484,7 @@ AND MGM.group_id = S.group_id;
 unsavedRecognizedChapterNumbers:
 SELECT DISTINCT C.manga_id AS mangaId, C.remote_chapter_number AS chapterNumber
 FROM chapter C
-WHERE C.remote_chapter_number >= 0
+WHERE C.unavailable_at IS NULL AND C.remote_chapter_number >= 0
 AND C.manga_id IN (
     SELECT MGM.manga_id
     FROM merge_group_manga MGM
@@ -558,7 +562,7 @@ JOIN merged_chapter_unit U2
 ON U2.group_id = U1.group_id
 AND U2.unit = U1.unit
 JOIN chapter C
-ON C.id = U2.chapter_id
+ON C.id = U2.chapter_id AND C.unavailable_at IS NULL
 JOIN manga M
 ON M.id = C.manga_id
 WHERE U1.chapter_id IN :chapterIds
@@ -591,7 +595,7 @@ JOIN merged_novel_chapter_unit U2
 ON U2.group_id = U1.group_id
 AND U2.unit = U1.unit
 JOIN novel_chapters C
-ON C._id = U2.chapter_id
+ON C._id = U2.chapter_id AND C.unavailable_at IS NULL
 JOIN novels N
 ON N._id = C.novel_id
 WHERE U1.chapter_id IN :chapterIds

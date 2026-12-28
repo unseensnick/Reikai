@@ -381,6 +381,31 @@ class NovelReaderViewModelTest {
         harness.progressOf(opened) shouldBe 9_800L
     }
 
+    @Test
+    fun `a crossing queued before a clear still lands without restoring history`() = readerTest { harness ->
+        harness.novelPreferences.readerAutoLoadNextAt().set(0)
+        val novel = harness.novel(harness.source("src"))
+        val first = harness.chapter(novel, 1.0)
+        val next = harness.chapter(novel, 2.0)
+        val model = harness.open(novel, first.id)
+        advanceUntilIdle()
+        model.rendererLanded(model.window.value.generation)
+
+        val gate = CompletableDeferred<Unit>()
+        val _ = harness.progressSlot.launch { gate.await() }
+        model.reportVisibleChapter(next.id)
+        model.saveHistory()
+        advanceUntilIdle()
+        model.chapter.value?.chapterId shouldBe first.id
+        harness.historyOf(novel) shouldBe listOf(first.id)
+        harness.clearHistory() shouldBe true
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+        model.chapter.value?.chapterId shouldBe next.id
+        harness.historyOf(novel) shouldBe emptyList()
+    }
+
     /** Manga holds the same rule in ChapterSwitches, pinned by its own test; the novel reader reads the latest report. */
     @Test
     fun `a fling into the next chapter and straight back finishes nothing`() = readerTest { harness ->

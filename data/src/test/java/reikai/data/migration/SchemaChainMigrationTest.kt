@@ -291,6 +291,45 @@ class SchemaChainMigrationTest {
         longs("SELECT chapter_flags FROM novels ORDER BY _id") shouldBe listOf(16777216L or 67108864L, 256L)
     }
 
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `the availability upgrade keeps chapter identity activity and cascades`(type: Type) = runTest {
+        stitchedGroup(type)
+        migrate(to = 114).shouldBeEmpty()
+        val manga = type == Type.MANGA
+        val chapters = if (manga) "chapter" else "novel_chapters"
+        val sessions = if (manga) "reading_session" else "novel_reading_session"
+        if (manga) {
+            exec("UPDATE chapter SET user_last_page_read = 7, page_count = 31, user_bookmark = 1 WHERE id = 10")
+            exec("INSERT INTO history(id, manga_id, chapter_id, read_at, read_duration) VALUES (21, 1, 10, 900, 60)")
+        } else {
+            exec("UPDATE novel_chapters SET last_text_progress = 700, bookmark = 1 WHERE _id = 10")
+            exec("INSERT INTO novel_history(_id, chapter_id, last_read, time_read) VALUES (21, 10, 900, 60)")
+        }
+        exec("INSERT INTO $sessions(_id, chapter_id, ended_at, duration) VALUES (32, 10, 800, 20), (33, 10, 900, 40)")
+
+        migrate(from = 114).shouldBeEmpty()
+
+        longs("SELECT rowid FROM $chapters WHERE unavailable_at IS NULL") shouldBe listOf(10L)
+        if (manga) {
+            pairs("SELECT user_last_page_read, page_count FROM chapter WHERE user_bookmark") shouldBe listOf(7L to 31L)
+        } else {
+            longs("SELECT last_text_progress FROM novel_chapters WHERE bookmark") shouldBe listOf(700L)
+        }
+        exec("DELETE FROM merged_group_pending")
+        exec("UPDATE $chapters SET unavailable_at = 1000 WHERE rowid = 10")
+        longs("SELECT group_id FROM merged_group_pending WHERE claimed = 0") shouldBe listOf(1L)
+        longs("SELECT chapter_id FROM ${type.historyTable} WHERE rowid = 21") shouldBe listOf(10L)
+        pairs(type.historyNow) shouldBe listOf(900L to 60L)
+        pairs("SELECT ended_at, duration FROM $sessions WHERE chapter_id = 10 ORDER BY _id") shouldBe
+            listOf(800L to 20L, 900L to 40L)
+
+        // A clean foreign_key_check alone cannot catch a dropped constraint or a misdirected cascade.
+        rewriteSchema("PRAGMA foreign_keys = ON", "DELETE FROM $chapters WHERE rowid = 10")
+        longs("SELECT chapter_id FROM ${type.historyTable}").shouldBeEmpty()
+        longs("SELECT chapter_id FROM $sessions").shouldBeEmpty()
+    }
+
     // A later migration that rebuilds chapter, manga or novels drops their triggers with the table.
     @Test
     fun `every trigger that lists a group for the reconcile survives the chain`() = runTest {

@@ -121,6 +121,7 @@ import mihon.core.metro.metroGraph
 import reikai.data.notification.NovelNewChaptersNotice
 import reikai.data.novel.tts.SleepTimer
 import reikai.data.recovery.RecoveryStartup
+import reikai.data.recovery.targetsCurrentLibrary
 import reikai.domain.entry.EntryId
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.tts.TtsPlayback
@@ -413,7 +414,7 @@ class ReaderActivity : BaseActivity() {
      */
     override fun onCreate(savedInstanceState: Bundle?) {
         // RK -->
-        if (!RecoveryStartup.isReady) {
+        if (!RecoveryStartup.isReady || !intent.targetsCurrentLibrary()) {
             launchRejected = true
             restartingForLaunch = true
             super.onCreate(null)
@@ -935,6 +936,7 @@ class ReaderActivity : BaseActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (!intent.targetsCurrentLibrary()) return // RK: notification from a replaced database
         val requested = intent.entryId() ?: return
         // A restart already under way: singleTask can deliver it here again while this one is dying.
         if (isFinishing) return

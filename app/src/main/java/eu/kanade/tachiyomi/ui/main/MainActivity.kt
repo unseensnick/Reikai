@@ -121,6 +121,7 @@ import mihon.domain.database.repository.DatabaseRepository
 import mihon.icons.materialsymbols.automirroredrounded.OpenInNew
 import mihon.presentation.core.util.isTabletUi
 import reikai.data.recovery.RecoveryStartup
+import reikai.data.recovery.targetsCurrentLibrary
 import reikai.data.task.AppTaskProgress
 import reikai.data.task.BannerShown
 import reikai.data.task.banner
@@ -611,6 +612,7 @@ open class MainActivity : BaseActivity() { // RK
         navigator: Navigator,
         resultEventBus: ResultEventBus,
     ): Boolean {
+        if (!intent.targetsCurrentLibrary()) return false // RK: notification from a replaced database
         val notificationId = intent.getIntExtra("notificationId", -1)
         if (notificationId > -1) {
             NotificationReceiver.dismissNotification(

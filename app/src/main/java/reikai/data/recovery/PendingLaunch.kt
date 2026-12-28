@@ -2,6 +2,7 @@ package reikai.data.recovery
 
 import android.app.Activity
 import android.app.SearchManager
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -18,10 +19,11 @@ import reikai.presentation.reader.EXTRA_NOVEL_START_POSITION
 import reikai.presentation.reader.EXTRA_SOURCE_SCOPED
 import reikai.presentation.reader.putEntryId
 import reikai.presentation.reader.readEntryId
+import reikai.presentation.recovery.RecoveryActivity
 import reikai.util.MainActivityTarget
 import tachiyomi.core.common.Constants
 
-/** Rebuild the original route only. Never dispatch an intent supplied by another app or pass along its grants. */
+/** Rebuild the original route only. Never dispatch an intent supplied by another app. */
 internal fun pendingLaunch(context: Context, target: Class<out Activity>, original: Intent): Intent? {
     if (target != MainActivityTarget::class.java && target != ReaderActivity::class.java &&
         target != InterceptActivity::class.java && target != TrackLoginActivity::class.java &&
@@ -31,6 +33,7 @@ internal fun pendingLaunch(context: Context, target: Class<out Activity>, origin
     }
     return Intent(context, target).apply {
         action = original.action
+        original.categories?.filter { it.startsWith("reikai.library.") }?.forEach { addCategory(it) }
         val _ = setDataAndType(original.data, original.type)
         if (target == ReaderActivity::class.java || target == MainActivityTarget::class.java) {
             val _ = original.readEntryId()?.let { putEntryId(it) }
@@ -60,20 +63,55 @@ internal fun pendingLaunch(context: Context, target: Class<out Activity>, origin
             )) {
                 original.getStringExtra(key)?.let { putExtra(key, it) }
             }
-            when (action) {
-                Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(original, Intent.EXTRA_STREAM, Uri::class.java)
-                    ?.takeIf { it.scheme == "content" }?.let { putExtra(Intent.EXTRA_STREAM, it) }
-                Intent.ACTION_SEND_MULTIPLE -> {
-                    val streams = IntentCompat.getParcelableArrayListExtra(
-                        original,
-                        Intent.EXTRA_STREAM,
-                        Uri::class.java,
-                    )
-                    streams?.filter { it.scheme == "content" }?.let {
-                        putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(it))
-                    }
-                }
-            }
+            carrySharedFiles(original)
         }
     }
 }
+
+// The sending activity's temporary grant ends when it finishes. Rebuild a URI-only clip for each
+// handoff, limited to the files being opened and the read access the sender actually supplied.
+private fun Intent.carrySharedFiles(original: Intent) {
+    val files = when (action) {
+        Intent.ACTION_VIEW -> listOfNotNull(original.data)
+        Intent.ACTION_SEND -> listOfNotNull(
+            IntentCompat.getParcelableExtra(original, Intent.EXTRA_STREAM, Uri::class.java),
+        )
+        Intent.ACTION_SEND_MULTIPLE ->
+            IntentCompat.getParcelableArrayListExtra(original, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        else -> return
+    }.filter { it.scheme == "content" }
+    if (files.isEmpty()) return
+
+    // A read flag also applies to Intent.data. A share only opens EXTRA_STREAM.
+    if (action != Intent.ACTION_VIEW) {
+        val _ = setDataAndType(null, original.type)
+        if (action == Intent.ACTION_SEND) {
+            putExtra(Intent.EXTRA_STREAM, files.single())
+        } else {
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(files))
+        }
+    }
+    if (original.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION == 0) return
+    val granted = buildSet {
+        original.data?.let { add(it) }
+        original.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { add(it) }
+        }
+    }
+    val readable = files.filter { it in granted }
+    if (readable.isEmpty()) return
+    clipData = ClipData.newRawUri(null, readable.first()).apply {
+        for (i in 1 until readable.size) addItem(ClipData.Item(readable[i]))
+    }
+    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+}
+
+internal fun recoveryIntent(context: Context, launch: Intent?): Intent =
+    Intent(context, RecoveryActivity::class.java).apply {
+        putExtra(RecoveryStartup.STARTUP, true)
+        addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        launch?.clipData?.let {
+            clipData = it
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }

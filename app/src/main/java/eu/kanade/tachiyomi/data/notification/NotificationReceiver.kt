@@ -26,7 +26,8 @@ import mihon.app.di.appGraph
 import mihon.core.metro.AppCoroutineScope
 import reikai.data.notification.NovelNewChaptersNotice
 import reikai.data.novel.update.NovelUpdateWorker
-import reikai.data.recovery.RecoveryStartup
+import reikai.data.recovery.awaitLibrary
+import reikai.data.recovery.forCurrentLibrary
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.interactor.SetNovelReadStatus
 import reikai.domain.novel.model.Novel
@@ -49,13 +50,13 @@ import eu.kanade.tachiyomi.BuildConfig.APPLICATION_ID as ID
  */
 class NotificationReceiver : BroadcastReceiver() {
 
-    @Inject private lateinit var getManga: GetManga
+    @Inject private lateinit var getManga: () -> GetManga
 
-    @Inject private lateinit var getChapter: GetChapter
+    @Inject private lateinit var getChapter: () -> GetChapter
 
     // RK: updateChapter, downloadPreferences and sourceManager went with markAsRead's own delete; setReadStatus below
 
-    @Inject private lateinit var downloadManager: DownloadManager
+    @Inject private lateinit var downloadManager: () -> DownloadManager
 
     // RK: the novel downloader's own manager, so its notification actions clear the queue rather than
     // only stopping the worker, which left a cancelled queue to restart on the next app open.
@@ -64,26 +65,20 @@ class NotificationReceiver : BroadcastReceiver() {
     @Inject private lateinit var novelDownloadManager: () -> NovelDownloadManager
 
     // RK: the novel update notification's mark-read and download actions resolve chapters by id.
-    @Inject private lateinit var novelChapterRepository: NovelChapterRepository
+    @Inject private lateinit var novelChapterRepository: () -> NovelChapterRepository
 
-    @Inject private lateinit var setNovelReadStatus: SetNovelReadStatus
+    @Inject private lateinit var setNovelReadStatus: () -> SetNovelReadStatus
 
     // RK: marking a manga chapter read goes through the interactor every other screen marks with.
-    @Inject private lateinit var setReadStatus: SetReadStatus
+    @Inject private lateinit var setReadStatus: () -> SetReadStatus
 
     @Inject @AppCoroutineScope
     private lateinit var scope: CoroutineScope
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (!RecoveryStartup.isReady) return // RK: stale notification actions must not act on a different library
+        // RK --> only resolve the database-backed providers after an ordinary cold start.
         context.appGraph.inject(this)
         when (intent.action) {
-            // Resume the download service
-            ACTION_RESUME_DOWNLOADS -> downloadManager.startDownloads()
-            // Pause the download service
-            ACTION_PAUSE_DOWNLOADS -> launchAsync { downloadManager.pauseDownloads() }
-            // Clear the download queue
-            ACTION_CLEAR_DOWNLOADS -> launchAsync { downloadManager.clearQueue() }
             // Launch share activity and dismiss notification
             ACTION_SHARE_IMAGE ->
                 shareImage(
@@ -100,6 +95,23 @@ class NotificationReceiver : BroadcastReceiver() {
             ACTION_CANCEL_RESTORE -> cancelRestore(context)
             // Cancel library update and dismiss notification
             ACTION_CANCEL_LIBRARY_UPDATE -> cancelLibraryUpdate(context)
+            // RK: cancel the background novel library update
+            ACTION_CANCEL_NOVEL_LIBRARY_UPDATE -> launchAsync { NovelUpdateWorker.stop(context) }
+            else -> launchAsync {
+                if (intent.awaitLibrary()) handleLibraryAction(context, intent)
+            }
+        }
+    }
+
+    private suspend fun handleLibraryAction(context: Context, intent: Intent) {
+        // RK <--
+        when (intent.action) {
+            // Resume the download service
+            ACTION_RESUME_DOWNLOADS -> downloadManager().startDownloads()
+            // Pause the download service
+            ACTION_PAUSE_DOWNLOADS -> downloadManager().pauseDownloads()
+            // Clear the download queue
+            ACTION_CLEAR_DOWNLOADS -> downloadManager().clearQueue()
             // RK: cancel the novel chapter downloader. Clears the queue too: stopping only the worker
             // left the queue and its store intact, and the manager restarts a stored queue on the next
             // app open, so Cancel deferred the downloads rather than cancelling them.
@@ -107,12 +119,10 @@ class NotificationReceiver : BroadcastReceiver() {
             // RK: the novel downloader's pause and resume, as the manga notification offers
             ACTION_PAUSE_NOVEL_DOWNLOADS -> novelDownloadManager().pauseDownloads()
             ACTION_RESUME_NOVEL_DOWNLOADS -> novelDownloadManager().startDownloads()
-            // RK: cancel the background novel library update
-            ACTION_CANCEL_NOVEL_LIBRARY_UPDATE -> launchAsync { NovelUpdateWorker.stop(context) }
             // RK: try again the chapters the translation queue could not translate
             ACTION_RETRY_TRANSLATIONS -> {
                 context.cancelNotification(Notifications.ID_TRANSLATION_FAILED)
-                launchAsync { context.appGraph.translationQueue.retry() }
+                context.appGraph.translationQueue.retry()
             }
             // Mark updated manga chapters as read
             ACTION_MARK_AS_READ -> {
@@ -166,20 +176,16 @@ class NotificationReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun markNovelChaptersAsRead(chapterIds: LongArray) {
-        launchAsync {
-            val chapters = chapterIds.toList().mapNotNull { novelChapterRepository.getById(it) }
-            // Through the interactor, so delete-after-read applies exactly as it does in the reader.
-            val _ = setNovelReadStatus.await(read = true, chapters = chapters)
-        }
+    private suspend fun markNovelChaptersAsRead(chapterIds: LongArray) {
+        val chapters = chapterIds.toList().mapNotNull { novelChapterRepository().getById(it) }
+        // Through the interactor, so delete-after-read applies exactly as it does in the reader.
+        val _ = setNovelReadStatus().await(read = true, chapters = chapters)
     }
 
-    private fun downloadNovelChapters(chapterIds: LongArray) {
-        launchAsync {
-            novelDownloadManager().downloadChapters(
-                chapterIds.toList().mapNotNull { novelChapterRepository.getById(it) },
-            )
-        }
+    private suspend fun downloadNovelChapters(chapterIds: LongArray) {
+        novelDownloadManager().downloadChapters(
+            chapterIds.toList().mapNotNull { novelChapterRepository().getById(it) },
+        )
     }
     // RK <--
 
@@ -230,15 +236,13 @@ class NotificationReceiver : BroadcastReceiver() {
      * @param chapterUrls URLs of chapter to mark as read
      * @param mangaId id of manga
      */
-    private fun markAsRead(chapterUrls: Array<String>, mangaId: Long) {
-        launchAsync {
-            // RK -->
-            // SetReadStatus deletes the rows as written, so a category kept from removal keeps them, and
-            // tells the source's own tracker.
-            val chapters = chapterUrls.mapNotNull { getChapter.await(it, mangaId) }
-            val _ = setReadStatus.await(true, *chapters.toTypedArray())
-            // RK <--
-        }
+    private suspend fun markAsRead(chapterUrls: Array<String>, mangaId: Long) {
+        // RK -->
+        // SetReadStatus deletes the rows as written, so a category kept from removal keeps them, and
+        // tells the source's own tracker.
+        val chapters = chapterUrls.mapNotNull { getChapter().await(it, mangaId) }
+        val _ = setReadStatus().await(true, *chapters.toTypedArray())
+        // RK <--
     }
 
     /**
@@ -247,12 +251,10 @@ class NotificationReceiver : BroadcastReceiver() {
      * @param chapterUrls URLs of chapter to download
      * @param mangaId id of manga
      */
-    private fun downloadChapters(chapterUrls: Array<String>, mangaId: Long) {
-        launchAsync {
-            val manga = getManga.await(mangaId) ?: return@launchAsync
-            val chapters = chapterUrls.mapNotNull { getChapter.await(it, mangaId) }
-            downloadManager.downloadChapters(manga, chapters)
-        }
+    private suspend fun downloadChapters(chapterUrls: Array<String>, mangaId: Long) {
+        val manga = getManga().await(mangaId) ?: return
+        val chapters = chapterUrls.mapNotNull { getChapter().await(it, mangaId) }
+        downloadManager().downloadChapters(manga, chapters)
     }
 
     /**
@@ -328,7 +330,7 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(
                 context,
                 0,
-                intent,
+                intent.forCurrentLibrary(),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
@@ -346,7 +348,7 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(
                 context,
                 0,
-                intent,
+                intent.forCurrentLibrary(),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
@@ -364,7 +366,7 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(
                 context,
                 0,
-                intent,
+                intent.forCurrentLibrary(),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
@@ -447,7 +449,7 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getActivity(
                 context,
                 manga.id.hashCode(),
-                newIntent,
+                newIntent.forCurrentLibrary(),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
@@ -467,7 +469,7 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getActivity(
                 context,
                 manga.id.hashCode(),
-                newIntent,
+                newIntent.forCurrentLibrary(),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
@@ -494,7 +496,7 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(
                 context,
                 manga.id.hashCode(),
-                newIntent,
+                newIntent.forCurrentLibrary(),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
@@ -521,7 +523,7 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(
                 context,
                 manga.id.hashCode(),
-                newIntent,
+                newIntent.forCurrentLibrary(),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
@@ -540,7 +542,7 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getActivity(
                 context,
                 mangaId.hashCode(),
-                newIntent,
+                newIntent.forCurrentLibrary(),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
@@ -581,7 +583,7 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getActivity(
                 context,
                 novel.id.hashCode(),
-                intent,
+                intent.forCurrentLibrary(),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
@@ -598,7 +600,7 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getActivity(
                 context,
                 novel.id.hashCode(),
-                intent,
+                intent.forCurrentLibrary(),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
@@ -616,7 +618,7 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(
                 context,
                 0,
-                intent,
+                intent.forCurrentLibrary(),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
@@ -685,7 +687,7 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(
                 context,
                 novelId.hashCode(),
-                intent,
+                intent.forCurrentLibrary(),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }

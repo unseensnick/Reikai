@@ -28,11 +28,11 @@ DELETE FROM local_move_pending WHERE _id IN :ids;
 
 moveMangaChapter:
 UPDATE chapter SET manga_id = :toOwner, remote_url = :toUrl
-WHERE manga_id = :fromOwner AND remote_url = :fromUrl;
+WHERE manga_id = :fromOwner AND remote_url = :fromUrl AND unavailable_at IS NULL;
 
 moveMangaHistory:
 UPDATE history SET manga_id = :toOwner
-WHERE chapter_id = (SELECT id FROM chapter WHERE manga_id = :toOwner AND remote_url = :toUrl);
+WHERE chapter_id = (SELECT id FROM chapter WHERE manga_id = :toOwner AND remote_url = :toUrl AND unavailable_at IS NULL);
 
 moveMangaNumberOverride:
 UPDATE OR IGNORE manga_chapter_number_override SET manga_id = :toOwner, url = :toUrl
@@ -44,7 +44,7 @@ WHERE manga_id = :fromOwner AND url = :fromUrl;
 
 moveNovelChapter:
 UPDATE novel_chapters SET novel_id = :toOwner, url = :toUrl
-WHERE novel_id = :fromOwner AND url = :fromUrl;
+WHERE novel_id = :fromOwner AND url = :fromUrl AND unavailable_at IS NULL;
 
 moveNovelNumberOverride:
 UPDATE OR IGNORE novel_chapter_number_override SET novel_id = :toOwner, url = :toUrl
@@ -58,10 +58,10 @@ WHERE novel_id = :fromOwner AND url = :fromUrl;
 -- combine gives both series one) folds onto that row as a kept state does: the arriving row is kept as a
 -- tombstone, then deleted, and what the owner already keys at the address wins over what arrives.
 mangaChapterIdAt:
-SELECT id FROM chapter WHERE manga_id = :ownerId AND remote_url = :url;
+SELECT id FROM chapter WHERE manga_id = :ownerId AND remote_url = :url AND unavailable_at IS NULL;
 
 novelChapterIdAt:
-SELECT _id FROM novel_chapters WHERE novel_id = :ownerId AND url = :url;
+SELECT _id FROM novel_chapters WHERE novel_id = :ownerId AND url = :url AND unavailable_at IS NULL;
 
 deleteMangaChapter:
 DELETE FROM chapter WHERE id = :id;
@@ -126,10 +126,10 @@ forgetTranslationExtras {
 
 -- Every chapter address a local series' rows hold, read inside a rename's transaction so none is missed.
 mangaChapterUrls:
-SELECT remote_url FROM chapter WHERE manga_id = :ownerId;
+SELECT remote_url FROM chapter WHERE manga_id = :ownerId AND unavailable_at IS NULL;
 
 novelChapterUrls:
-SELECT url FROM novel_chapters WHERE novel_id = :ownerId;
+SELECT url FROM novel_chapters WHERE novel_id = :ownerId AND unavailable_at IS NULL;
 
 -- A local series' files renamed: its address, then its volumes' saved order and labels and its picked chip,
 -- which are keyed by the folder and file names.

@@ -29,7 +29,6 @@ import reikai.domain.library.FakeLibraryHiddenRepository
 import reikai.domain.library.FakeLibraryManualOrderRepository
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.merge.MergedChapterUnitRepository.GroupStitch
-import reikai.domain.merge.MergedChapterUnitRepository.StoredUnit
 import reikai.domain.merge.MergedGroupCounts
 import reikai.domain.merge.MergedGroupStitcher
 import reikai.domain.merge.ReconcileMergedChapters
@@ -175,22 +174,21 @@ class NovelRestitchUpgradeTest {
         // directly so a failed initial reconcile cannot leave an empty fixture.
         suspend fun seedOldLists() {
             stitcher.rankings().forEach { (group, ranking) ->
-                val rows = driver.rows(
-                    "SELECT C._id, C.url, C.name, C.chapter_number, C.source_order FROM novel_chapters C " +
-                        "JOIN merge_group_novel M ON M.novel_id = C.novel_id WHERE M.group_id = $group",
-                ) { row ->
-                    val url = row.getString(1)!!
-                    val unit = LISTED_BEFORE.indexOfFirst { url in it }
-                    StoredUnit(
-                        row.getLong(0)!!,
-                        unit,
-                        LISTED_BEFORE[unit].indexOf(url),
-                        row.getString(2)!!,
-                        row.getDouble(3)!!,
-                        row.getLong(4)!!,
-                    )
+                // insertNovel also reads availability now. Populate the old cache using only
+                // the columns that existed at 110, then write its ranking and real row count.
+                LISTED_BEFORE.forEachIndexed { unit, copies ->
+                    copies.forEachIndexed { order, url ->
+                        driver.exec(
+                            "INSERT INTO merged_novel_chapter_unit(" +
+                                "chapter_id, group_id, unit, copy_order, " +
+                                "derived_name, derived_number, derived_order) " +
+                                "SELECT C._id, $group, $unit, $order, C.name, C.chapter_number, C.source_order " +
+                                "FROM novel_chapters C JOIN merge_group_novel M ON M.novel_id = C.novel_id " +
+                                "WHERE M.group_id = $group AND C.url = '$url'",
+                        )
+                    }
                 }
-                units.replaceGroup(ContentType.NOVELS, group, GroupStitch(rows, emptyMap()), ranking)
+                database.merged_chapter_unitQueries.insertNovelRanking(group, ranking)
             }
         }
 

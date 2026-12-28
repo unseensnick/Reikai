@@ -215,6 +215,8 @@ class MangaReaderViewModelHarness private constructor(
         val _ = mangas.update(MangaUpdate(id) { viewerFlags = flags })
     }
 
+    suspend fun clearHistory(): Boolean = history.deleteAllHistory()
+
     /** The chapters of [mangaId] the reader recorded in History. */
     suspend fun historyOf(mangaId: Long): List<Long> = history.getHistoryByMangaId(mangaId).map { it.chapterId }
 

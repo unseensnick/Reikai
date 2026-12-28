@@ -31,7 +31,7 @@ SELECT mangaId FROM judged WHERE groupId IN (SELECT groupId FROM unreadGroups)
 UNION
 SELECT C.manga_id
 FROM chapter C
-WHERE C.user_read = 0
+WHERE C.user_read = 0 AND C.unavailable_at IS NULL
 AND NOT EXISTS (SELECT 1 FROM excludedChapterView ES WHERE ES.id = C.id)
 AND C.manga_id NOT IN (SELECT mangaId FROM judged);
 
@@ -57,7 +57,7 @@ SELECT novelId FROM judged WHERE groupId IN (SELECT groupId FROM unreadGroups)
 UNION
 SELECT C.novel_id
 FROM novel_chapters C
-WHERE C.read = 0
+WHERE C.read = 0 AND C.unavailable_at IS NULL
 AND NOT EXISTS (SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = C._id)
 AND C.novel_id NOT IN (SELECT novelId FROM judged);
 

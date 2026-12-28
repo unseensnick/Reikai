@@ -27,17 +27,21 @@ CREATE TABLE chapter(
 -- (chapterNameFold). Read by that search alone, so no chapter read selects it (88.sqm).
     name_folded TEXT,
     remote_scanlators TEXT AS List<String> NOT NULL DEFAULT '[]', -- RK: keep the original credit for download names
-    UNIQUE(manga_id, remote_url),
+    unavailable_at INTEGER, -- RK: null while the source still lists this release
     FOREIGN KEY(manga_id) REFERENCES manga (id)
     ON DELETE CASCADE
 );
 
+-- RK: a reused address cannot identify a release that is no longer listed.
+CREATE UNIQUE INDEX chapter_active_url_index ON chapter(manga_id, remote_url) WHERE unavailable_at IS NULL;
+CREATE INDEX chapter_availability_index ON chapter(manga_id, unavailable_at);
 CREATE INDEX chapter_state_date_fetch_index ON chapter(state_date_fetch);
 CREATE INDEX chapter_unread_state_date_fetch_index ON chapter(state_date_fetch) WHERE user_read = 0;
 -- RK: getChapterByUrl looks chapters up by url alone, which UNIQUE(manga_id, remote_url) cannot serve (56.sqm)
 CREATE INDEX chapter_remote_url_index ON chapter(remote_url);
--- RK: the recents caught-up filter (recentsUnread.sq) reads every unread chapter with its scanlator (64.sqm)
-CREATE INDEX chapter_unread_by_manga_index ON chapter(manga_id, remote_scanlator) WHERE user_read = 0;
+-- RK: the recents caught-up filter (recentsUnread.sq) reads the owners of active unread chapters
+CREATE INDEX chapter_unread_by_manga_index ON chapter(manga_id)
+WHERE user_read = 0 AND unavailable_at IS NULL;
 
 -- RK: every chapter read below carries page_count and the individual scanlators last
 getChapterById:
@@ -55,6 +59,7 @@ SELECT
     C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators -- RK
 FROM chapter C
 WHERE C.manga_id = :mangaId
+AND C.unavailable_at IS NULL -- RK
 AND (
     :applyScanlatorFilter = 0
     OR NOT EXISTS (SELECT 1 FROM excludedChapterView ES WHERE ES.id = C.id) -- RK
@@ -73,7 +78,7 @@ ORDER BY manga_id, remote_url;
 getChapterSummaryByMangaId:
 SELECT count(*) AS total, max(remote_chapter_number) AS latestChapterNumber
 FROM chapter
-WHERE manga_id = :mangaId;
+WHERE manga_id = :mangaId AND unavailable_at IS NULL; -- RK
 
 getScanlatorsByMangaId:
 -- RK: all credits, including unknown and each group on a joint release
@@ -88,7 +93,8 @@ WHERE manga_id = :mangaId;
 getMangaIdsWithChapterNameLike:
 SELECT DISTINCT manga_id
 FROM chapter
-WHERE coalesce(name_folded, remote_name) LIKE :pattern ESCAPE '\';
+WHERE unavailable_at IS NULL -- RK
+AND coalesce(name_folded, remote_name) LIKE :pattern ESCAPE '\';
 
 getBookmarkedChaptersByMangaId:
 SELECT
@@ -97,6 +103,7 @@ SELECT
     user_last_page_read, state_date_fetch, page_count, remote_scanlators -- RK
 FROM chapter
 WHERE manga_id = :mangaId
+AND unavailable_at IS NULL -- RK
 AND user_bookmark;
 
 getChapterByUrlAndMangaId:
@@ -106,7 +113,7 @@ SELECT
     user_last_page_read, state_date_fetch, page_count, remote_scanlators -- RK
 FROM chapter
 WHERE manga_id = :mangaId
-AND remote_url = :remoteUrl;
+AND remote_url = :remoteUrl AND unavailable_at IS NULL; -- RK
 
 -- RK: every chapter at a url whatever its entry, backing the adult-gallery version reconciliation
 getChapterByUrl:
@@ -115,7 +122,7 @@ SELECT
     remote_date_upload, remote_order, remote_memo, user_read, user_bookmark,
     user_last_page_read, state_date_fetch, page_count, remote_scanlators -- RK
 FROM chapter
-WHERE remote_url = :remoteUrl;
+WHERE remote_url = :remoteUrl AND unavailable_at IS NULL; -- RK
 
 removeChaptersWithIds:
 DELETE FROM chapter
@@ -135,7 +142,7 @@ VALUES (
 )
 -- Two syncs of the same entry can race; the chapter the other one already stored is skipped rather
 -- than failing the whole batch
-ON CONFLICT(manga_id, remote_url) DO NOTHING
+ON CONFLICT(manga_id, remote_url) WHERE unavailable_at IS NULL DO NOTHING -- RK
 RETURNING id;
 
 update:
