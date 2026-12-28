@@ -4,6 +4,8 @@ import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import reikai.domain.reader.removeDuplicateChapters
+import tachiyomi.domain.chapter.service.ChapterRecognition
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 
@@ -28,10 +30,60 @@ class ChapterArrivalsTest {
 
     @ParameterizedTest
     @CsvSource(
-        "1.5, Ch. 1.5a, Ch. 1.5b",
+        "1.5a, 1.5b, false, true",
+        "19a, 19.1, false, true",
+        "19a, 19a, true, true",
+        "19a, 20, false, false",
+    )
+    fun `compare refresh with reader and download decisions for the same two releases`(
+        first: String,
+        second: String,
+        isCopy: Boolean,
+        isSuppressedToday: Boolean,
+    ) {
+        val read = StoredChapter(ChapterRecognition.toDouble(first), true, "Ch. $first", "A")
+        val incoming = StoredChapter(ChapterRecognition.toDouble(second), false, "Ch. $second", "B")
+        val releases = listOf(read, incoming)
+        val idOf: (StoredChapter) -> Long = { releases.indexOf(it).toLong() }
+
+        val arrival = arrive(
+            ArrivingChapter(incoming.number, name = incoming.name, scanlator = incoming.scanlator),
+            stored = listOf(read),
+        )
+        arrival.read shouldBe isCopy
+        arrival.isChangedOrDuplicate shouldBe isCopy
+
+        // Exercise both decisions independently of automatic read marks. The first two rows expose
+        // false skips. Once all three paths respect written labels, replace isSuppressedToday with isCopy.
+        val reader = releases.removeDuplicateChapters(
+            read,
+            { 0 },
+            StoredChapter::number,
+            StoredChapter::name,
+            idOf,
+            StoredChapter::scanlator,
+            { 1L },
+            StoredChapter::mark,
+        )
+        val downloads = listOf(incoming).withoutReadCopies(
+            listOf(read),
+            StoredChapter::read,
+            StoredChapter::number,
+            StoredChapter::name,
+            StoredChapter::scanlator,
+            { 1L },
+            idOf,
+            StoredChapter::mark,
+        )
+        reader.contains(read) shouldBe true
+        reader.contains(incoming) shouldBe !isSuppressedToday
+        downloads.contains(incoming) shouldBe !isSuppressedToday
+    }
+
+    @ParameterizedTest
+    @CsvSource(
         "1.5, Ch. 1.5j, Ch. 1.5k",
         "1.0, Ch. 1.0001, Ch. 1.0002",
-        "19.1, Ch. 19a, Ch. 19.1",
         "1.0, Vol. 1 Ch. 1, Vol. 2 Ch. 1",
     )
     fun `a numeric collision cannot mark another release read`(number: Double, old: String, new: String) {
