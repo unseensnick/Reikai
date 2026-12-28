@@ -131,13 +131,18 @@ object NovelChapterAggregation {
     }
 
     /** What a chapter's name says, read once: the stitch asks several times a chapter, and each is regex work. */
-    private class ReadName(chapter: NovelChapter, corrected: Double?, isRead: Boolean) {
+    private class ReadName(
+        chapter: NovelChapter,
+        corrected: Double?,
+        isRead: Boolean,
+        shown: Double? = if (corrected == null) ChapterLabel.chapterNumber(chapter.name) else null,
+    ) {
         private val isUnnumbered = isRead && corrected == null
 
         // Its own row's name where no number is left to match on, so it is placed and not dropped as unkeyable.
-        val key = chapter.match.coverage ?: matchKey(chapter, corrected)
+        val key = chapter.match.coverage ?: matchKey(chapter, corrected, shown)
             .let { if (isUnnumbered && it?.startsWith(TITLE_KEY_PREFIX) != true) "own:${chapter.id}" else it }
-        val number = if (isUnnumbered) null else corrected ?: ChapterLabel.chapterNumber(chapter.name)
+        val number = if (isUnnumbered) null else corrected ?: shown
         val volume = volumeNumberIn(chapter.name)
         val spelling by lazy(LazyThreadSafetyMode.NONE) { NovelTitleSpelling(chapter.name) }
     }
@@ -173,12 +178,15 @@ object NovelChapterAggregation {
      * falls back to the numbers for numeric-only names that have a recognized one. What the stitch pairs sources'
      * chapters on before it places the rest by position.
      */
-    fun matchKey(chapter: NovelChapter, corrected: Double? = null): String? {
+    fun matchKey(chapter: NovelChapter, corrected: Double? = null): String? =
+        matchKey(chapter, corrected, ChapterLabel.chapterNumber(chapter.name))
+
+    private fun matchKey(chapter: NovelChapter, corrected: Double?, shown: Double?): String? {
         val title = normalizedTitle(chapter.name)
         if (title.isNotEmpty()) return "$TITLE_KEY_PREFIX$title"
         if (corrected != null) return "n:$corrected"
         if (!isRecognizedChapterNumber(chapter.chapterNumber)) return null
-        return "n:${shownNumbers(chapter.name) ?: chapter.chapterNumber}"
+        return "n:${shown ?: shownNumbers(chapter.name) ?: chapter.chapterNumber}"
     }
 
     // A source may store its own list position as the number ("Chapter 320" stored as 322), so what a wordless
@@ -186,7 +194,6 @@ object NovelChapterAggregation {
     // no one chapter number keeps them all: "Chapter 3 (2)" is neither chapter 3 nor whatever is stored as 4, and
     // "Volume 3" is not chapter 3.
     private fun shownNumbers(name: String): String? {
-        ChapterLabel.chapterNumber(name)?.let { return it.toString() }
         val numbers = nameNumber.findAll(name).map { it.value.toDouble() }.distinct().toList()
         val volumeOnly = numbers.size == 1 && volumeNumberIn(name) != null
         return numbers.joinToString(" ", prefix = if (volumeOnly) "v" else "").ifEmpty { null }

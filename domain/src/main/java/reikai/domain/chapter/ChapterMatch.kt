@@ -109,11 +109,8 @@ class ChapterConflicts {
     var multipleVolumes = false
         private set
     private var multipleLanguages = false
-    var count = 0
-        private set
 
     fun include(label: ChapterIdentity) {
-        count++
         label.volume?.let {
             if (volume != null && volume != it) multipleVolumes = true
             volume = it
@@ -140,9 +137,14 @@ class ChapterCandidates<T>(
     private val ambiguous = Collections.newSetFromMap(IdentityHashMap<T, Boolean>())
 
     init {
+        val needed = if (chapters.size > MAX_VARIANTS) rejectOversized(chapters, number, key) else emptySet()
         val buckets = mutableMapOf<Any, ChapterConflicts>()
         for (chapter in chapters) {
-            val identity = ChapterIdentity(name(chapter), number(chapter), match(chapter))
+            val value = number(chapter)
+            // A rejected title can still supply volume or language evidence to a different title
+            // sharing its number. Only skip parsing if no remaining candidate needs that evidence.
+            if (chapter in ambiguous && chapterNumberKey(value) !in needed) continue
+            val identity = ChapterIdentity(name(chapter), value, match(chapter))
             labels[chapter] = identity
             if (isRecognizedChapterNumber(identity.number)) {
                 buckets.getOrPut(chapterNumberKey(identity.number), ::ChapterConflicts).include(identity)
@@ -150,15 +152,41 @@ class ChapterCandidates<T>(
             key(chapter)?.let { buckets.getOrPut(it, ::ChapterConflicts).include(identity) }
         }
         for (chapter in chapters) {
+            if (chapter in ambiguous) continue
             val identity = labels.getValue(chapter)
-            val primary = key(chapter) ?: chapterNumberKey(identity.number)
-            if ((buckets[primary]?.count ?: 0) > MAX_VARIANTS ||
-                buckets[chapterNumberKey(identity.number)]?.ambiguous(identity) == true ||
+            if (buckets[chapterNumberKey(identity.number)]?.ambiguous(identity) == true ||
                 key(chapter)?.let { buckets[it]?.ambiguous(identity) } == true
             ) {
                 ambiguous.add(chapter)
             }
         }
+    }
+
+    private fun rejectOversized(chapters: List<T>, number: (T) -> Double, key: (T) -> Any?): Set<Float> {
+        val sizes = HashMap<Any, Int>()
+        var oversized = false
+        fun count(value: Any) {
+            val size = (sizes[value] ?: 0) + 1
+            sizes[value] = size
+            if (size > MAX_VARIANTS) oversized = true
+        }
+        for (chapter in chapters) {
+            val value = number(chapter)
+            if (isRecognizedChapterNumber(value)) count(chapterNumberKey(value))
+            key(chapter)?.let(::count)
+        }
+        if (!oversized) return emptySet()
+
+        val needed = HashSet<Float>()
+        for (chapter in chapters) {
+            val numeric = chapterNumberKey(number(chapter))
+            if ((sizes[key(chapter) ?: numeric] ?: 0) > MAX_VARIANTS) {
+                ambiguous.add(chapter)
+            } else {
+                needed.add(numeric)
+            }
+        }
+        return needed
     }
 
     fun eligible(item: T): Boolean = item !in ambiguous

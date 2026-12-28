@@ -280,6 +280,19 @@ class ChapterAggregationTest {
     }
 
     @Test
+    fun `a hand join wins even when too many copies share the number`() {
+        val first = List(128) { chapter(1L, 5.0) }
+        val other = listOf(chapter(2L, 5.0))
+        val same = CopyMark.Group(1L)
+        val result = merged(first, other, marks = mapOf(first.last() to same, other.single() to same))
+
+        result.chapters.size shouldBe 128
+        result.units.size shouldBe 129
+        result.units.filter { it.chapterId in setOf(first.last().id, other.single().id) }
+            .map { it.unit }.distinct().size shouldBe 1
+    }
+
+    @Test
     fun `a side story counted beside the chapters has its own row`() {
         val trunk = listOf(chapter(1L, 1.0), chapter(1L, 2.0))
         val other = listOf(chapter(2L, 1.0), chapter(2L, 2.0), named(2L, 1.0, "Side Story 1"))

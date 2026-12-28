@@ -6,6 +6,64 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 
 class ChapterIdentityTest {
+    private data class Release(val volume: String?, val key: String? = null, val language: String? = null)
+
+    @Test
+    fun `the candidate limit is inclusive and rejected buckets do not parse their labels`() {
+        for (size in listOf(128, 129, 10_000)) {
+            val chapters = List(size) { Release(it.toString()) }
+            var parsed = 0
+            val candidates = ChapterCandidates(
+                chapters,
+                { 1.0 },
+                {
+                    parsed++
+                    "Vol. ${it.volume} Chapter 1"
+                },
+                { ChapterMatch.Empty },
+            )
+            val allowed = size <= 128
+            chapters.all { candidates.eligible(it) == allowed } shouldBe true
+            parsed shouldBe if (allowed) size else 0
+        }
+    }
+
+    @Test
+    fun `oversized titles can still disprove a match using the same number`() {
+        val bare = Release(null, "a")
+        val one = Release("1", "a", "en")
+        val other = List(129) { Release("2", "b", "fr") }
+        for (rows in listOf(other + one + bare, listOf(one, bare) + other)) {
+            val index = ChapterCandidates(
+                rows,
+                { 5.0 },
+                { "Chapter 5" },
+                { ChapterMatch(volume = it.volume, language = it.language) },
+                Release::key,
+            )
+            index.eligible(one) shouldBe true
+            index.eligible(other.first()) shouldBe false
+            index.eligible(bare) shouldBe false
+            index.compatible(one, bare, title = true) shouldBe false
+        }
+    }
+
+    @Test
+    fun `a different title can depend on evidence in a rejected numeric bucket`() {
+        val bare = Release(null, "title")
+        val two = Release("2", "title")
+        val rows = List(129) { Release("1") } + bare + two
+        val index = ChapterCandidates(
+            rows,
+            { 5.0 },
+            { "Chapter 5" },
+            { ChapterMatch(volume = it.volume) },
+            Release::key,
+        )
+        index.eligible(two) shouldBe true
+        index.eligible(bare) shouldBe false
+    }
+
     @ParameterizedTest
     @CsvSource(
         "1.5a,1.5b,1.5",

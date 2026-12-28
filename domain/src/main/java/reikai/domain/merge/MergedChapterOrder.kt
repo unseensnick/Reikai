@@ -182,11 +182,13 @@ class MergedChapterOrder<T>(
         val volumes = chapters.map(volumeOf)
         // A corrected number is the series' own, whatever its source counts in.
         val uncorrected = chapters.indices.filterNot { isCorrected(chapters[it]) }
-        val shownIn = uncorrected.groupBy({ numbers[it] }, { volumes[it] })
         val laterVolumes = uncorrected.filter { (volumes[it] ?: 1.0) > 1 }
-        val startsOver = laterVolumes.any { index ->
-            val number = numbers[index] ?: return@any false
-            number <= 1 || shownIn.getValue(number).any { it != volumes[index] }
+        if (laterVolumes.isEmpty()) return
+        // Compare each occurrence with one representative. Rechecking the entire list for every
+        // copy of the same number in one volume makes a repeated release quadratic.
+        val startsOver = uncorrected.groupBy { numbers[it] }.any { (number, rows) ->
+            number != null && rows.any { (volumes[it] ?: 1.0) > 1 } &&
+                (number <= 1 || rows.any { volumes[it] != volumes[rows.first()] })
         }
         if (startsOver) laterVolumes.mapTo(countedInVolume) { chapters[it] }
     }
@@ -402,6 +404,10 @@ class MergedChapterOrder<T>(
      */
     private fun joinGroups(): Stitched<T> {
         val shown = order.map { it.item }
+        // Without an explicit join the walk already emitted every copy in source order.
+        if (shown.none { groupOf(it) != null } && copies.none { groupOf(it.first) != null }) {
+            return Stitched(shown, copies.toList())
+        }
         val rowOf = IdentityHashMap<T, Int>()
         shown.forEachIndexed { row, item -> rowOf[item] = row }
         val rowOfGroup = HashMap<Long, Int>()

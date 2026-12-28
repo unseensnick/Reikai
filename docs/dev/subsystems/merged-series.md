@@ -56,6 +56,8 @@ The stored rows are a cache. The stale views (`mergedChapterStaleView`, `mergedN
 
 `ChapterCandidates` checks the full lists before display filters choose a copy. `ChapterIdentity` checks the proposed match against the row and its other copies. Conflicting volumes or seasons, languages, suffixes, parts, ranges and extras can veto a match. A missing volume or language cannot break a tie. A single known source language fills a missing release language. A multilingual source supplies no default. Confirmed coverage gives a part or combined release its own key.
 
+If more than 128 releases share the same matching key, the automatic matcher leaves them separate. Manual joins still apply. The matcher counts keys before parsing labels. A release over the limit can still disprove another match if it shares a number with a smaller set, so the matcher keeps its volume and language evidence in that case.
+
 The two formats find candidates differently.
 
 - **Manga** (`ChapterAggregation`) looks up recognized numbers at source `Float` precision so a widened number still finds its candidates. Explicit labels can distinguish numbers that round to the same value. A repeated number can move the cursor back, since some sources list each translator's run separately. Only the trunk and manually marked chapters keep unrecognized numbers outside galleries. Gallery chapters stand alone even when each has number 1. An extra counted next to a regular chapter can have a separate key (`extrasCountedApart`). A label like "Extra.68.5" can still mean the ordinary fractional chapter.
