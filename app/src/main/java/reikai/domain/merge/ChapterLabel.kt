@@ -20,11 +20,14 @@ internal object ChapterLabel {
      */
     private val token = Regex("""(?:[a-z0-9]|(?<=[0-9])\.(?=[0-9]))+""")
 
-    fun tokens(name: String): List<String> = token.findAll(name.lowercase()).map { it.value }.toList()
+    fun tokens(name: String): List<String> = buildList {
+        val matcher = token.toPattern().matcher(name.lowercase())
+        while (matcher.find()) add(matcher.group())
+    }
 
     /** Where the label starts, past a leading volume: "Vol.1 Ch.14" from its third token, "S2 Ch.14" its second. */
     fun startOf(tokens: List<String>): Int = when {
-        tokens.isEmpty() -> 0
+        tokens.isEmpty() || tokens[0] in chapterWords -> 0
         volumeNumberIn(tokens[0]) != null -> 1
         tokens.size > 1 && plainNumber.matches(tokens[1]) && volumeNumberIn("${tokens[0]} ${tokens[1]}") != null -> 2
         else -> 0
@@ -50,10 +53,20 @@ internal object ChapterLabel {
      */
     fun chapterNumber(name: String): Double? {
         val tokens = tokens(inEnglish(name) ?: return null)
-        val rest = tokens.drop(startOf(tokens))
-        val label = rest.takeWhile { it in chapterWords || plainNumber.matches(it) }
-        if (label.none { it in chapterWords } || rest.getOrNull(label.size) in partWords) return null
-        if (label.size == rest.size && partNumber.containsMatchIn(name)) return null
-        return label.filter(plainNumber::matches).map(String::toDouble).distinct().singleOrNull()
+        var hasWord = false
+        var number: Double? = null
+        for (index in startOf(tokens) until tokens.size) {
+            val word = tokens[index]
+            when {
+                word in chapterWords -> hasWord = true
+                plainNumber.matches(word) -> {
+                    val value = word.toDouble()
+                    if (number != null && number != value) return null
+                    number = value
+                }
+                else -> return number.takeIf { hasWord && word !in partWords }
+            }
+        }
+        return number.takeIf { hasWord && !partNumber.containsMatchIn(name) }
     }
 }

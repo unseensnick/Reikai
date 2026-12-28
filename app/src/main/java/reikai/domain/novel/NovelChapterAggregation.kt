@@ -8,6 +8,7 @@ import reikai.domain.chapter.eastAsianChapter
 import reikai.domain.chapter.foreignChapterWords
 import reikai.domain.chapter.isMatchedByHand
 import reikai.domain.chapter.isRecognizedChapterNumber
+import reikai.domain.chapter.plainChapterNumber
 import reikai.domain.chapter.volumeNumberIn
 import reikai.domain.merge.ChapterLabel
 import reikai.domain.merge.GroupRanking
@@ -62,11 +63,16 @@ object NovelChapterAggregation {
 
         // No usable keys on the trunk -> no reliable cross-source matching, so just show its full list.
         val trunk = ranked.first()
+        val labels = HashMap<String, ParsedName>()
+        fun labelOf(chapter: NovelChapter) = labels.getOrPut(chapter.name) { ParsedName(chapter.name) }
+
         val corrected = ranked.fold(emptyMap<Long, Double?>()) { all, source ->
-            all + carriedCorrections(source.chapters, corrections)
+            all + carriedCorrections(source.chapters, corrections) { labelOf(it).shown }
         }
-        val names = ranked.flatMap { it.chapters }
-            .associate { it.id to ReadName(it, corrected[it.id], isRead = it.id in corrected) }
+        val chapters = ranked.flatMap { it.chapters }
+        val names = chapters.associate { chapter ->
+            chapter.id to ReadName(chapter, labelOf(chapter), corrected[chapter.id], isRead = chapter.id in corrected)
+        }
         if (trunk.chapters.none {
                 names.getValue(it.id).key != null
             }
@@ -80,7 +86,7 @@ object NovelChapterAggregation {
             }
         }
         val candidates = ChapterCandidates(
-            ranked.flatMap { it.chapters },
+            chapters,
             { names.getValue(it.id).number ?: it.chapterNumber },
             { it.name },
             {
@@ -130,21 +136,26 @@ object NovelChapterAggregation {
         return MergedChapters(merged, stitched.units { it.id })
     }
 
-    /** What a chapter's name says, read once: the stitch asks several times a chapter, and each is regex work. */
-    private class ReadName(
-        chapter: NovelChapter,
-        corrected: Double?,
-        isRead: Boolean,
-        shown: Double? = if (corrected == null) ChapterLabel.chapterNumber(chapter.name) else null,
-    ) {
+    // Identical text can describe different releases. Share only facts from the text,
+    // keeping stored numbers, corrections and manual coverage on each release.
+    private class ParsedName(name: String) {
+        private val plain = plainChapterNumber(name)
+        val shown = plain ?: ChapterLabel.chapterNumber(name)
+        val title = if (plain != null) "" else normalizedTitle(name)
+        val volume = if (plain != null) null else volumeNumberIn(name)
+        val fallback by lazy(LazyThreadSafetyMode.NONE) { shownNumbers(name, volume) }
+        val spelling by lazy(LazyThreadSafetyMode.NONE) { NovelTitleSpelling(name) }
+    }
+
+    private class ReadName(chapter: NovelChapter, private val label: ParsedName, corrected: Double?, isRead: Boolean) {
         private val isUnnumbered = isRead && corrected == null
 
         // Its own row's name where no number is left to match on, so it is placed and not dropped as unkeyable.
-        val key = chapter.match.coverage ?: matchKey(chapter, corrected, shown)
+        val key = chapter.match.coverage ?: matchKey(chapter, corrected, label)
             .let { if (isUnnumbered && it?.startsWith(TITLE_KEY_PREFIX) != true) "own:${chapter.id}" else it }
-        val number = if (isUnnumbered) null else corrected ?: shown
-        val volume = volumeNumberIn(chapter.name)
-        val spelling by lazy(LazyThreadSafetyMode.NONE) { NovelTitleSpelling(chapter.name) }
+        val number = if (isUnnumbered) null else corrected ?: label.shown
+        val volume = label.volume
+        val spelling get() = label.spelling
     }
 
     /**
@@ -153,11 +164,18 @@ object NovelChapterAggregation {
      * nothing but the user can say so. A chapter corrected to a part ("39.5") takes no number from those after it.
      * Null is a chapter before the first correction whose place a corrected one now has, so it is no such chapter.
      */
-    fun carriedCorrections(chapters: List<NovelChapter>, corrections: Map<Long, Double>): Map<Long, Double?> {
+    fun carriedCorrections(chapters: List<NovelChapter>, corrections: Map<Long, Double>): Map<Long, Double?> =
+        carriedCorrections(chapters, corrections) { ChapterLabel.chapterNumber(it.name) }
+
+    private inline fun carriedCorrections(
+        chapters: List<NovelChapter>,
+        corrections: Map<Long, Double>,
+        shown: (NovelChapter) -> Double?,
+    ): Map<Long, Double?> {
+        if (corrections.isEmpty()) return emptyMap()
         val own = corrections.filterKeys(chapters.mapTo(HashSet()) { it.id }::contains)
         if (own.isEmpty()) return own
-        val shown = chapters.map { ChapterLabel.chapterNumber(it.name) }
-        if (shown.withIndex().any { (index, number) -> number != index + 1.0 }) return own
+        if (chapters.indices.any { shown(chapters[it]) != it + 1.0 }) return own
         var shift: Double? = null
         val carried = chapters.indices.mapNotNull { index ->
             val place = index + 1.0
@@ -179,23 +197,23 @@ object NovelChapterAggregation {
      * chapters on before it places the rest by position.
      */
     fun matchKey(chapter: NovelChapter, corrected: Double? = null): String? =
-        matchKey(chapter, corrected, ChapterLabel.chapterNumber(chapter.name))
+        matchKey(chapter, corrected, ParsedName(chapter.name))
 
-    private fun matchKey(chapter: NovelChapter, corrected: Double?, shown: Double?): String? {
-        val title = normalizedTitle(chapter.name)
+    private fun matchKey(chapter: NovelChapter, corrected: Double?, label: ParsedName): String? {
+        val title = label.title
         if (title.isNotEmpty()) return "$TITLE_KEY_PREFIX$title"
         if (corrected != null) return "n:$corrected"
         if (!isRecognizedChapterNumber(chapter.chapterNumber)) return null
-        return "n:${shown ?: shownNumbers(chapter.name) ?: chapter.chapterNumber}"
+        return "n:${label.shown ?: label.fallback ?: chapter.chapterNumber}"
     }
 
     // A source may store its own list position as the number ("Chapter 320" stored as 322), so what a wordless
     // name shows is the identity, and the stored number only stands in for a name showing none. A name that states
     // no one chapter number keeps them all: "Chapter 3 (2)" is neither chapter 3 nor whatever is stored as 4, and
     // "Volume 3" is not chapter 3.
-    private fun shownNumbers(name: String): String? {
+    private fun shownNumbers(name: String, volume: Double?): String? {
         val numbers = nameNumber.findAll(name).map { it.value.toDouble() }.distinct().toList()
-        val volumeOnly = numbers.size == 1 && volumeNumberIn(name) != null
+        val volumeOnly = numbers.size == 1 && volume != null
         return numbers.joinToString(" ", prefix = if (volumeOnly) "v" else "").ifEmpty { null }
     }
 
@@ -230,8 +248,8 @@ object NovelChapterAggregation {
         for (token in words.trim().split(' ')) {
             when {
                 token.isEmpty() || token in labelWords -> {}
+                token.all { it in '0'..'9' } -> if (seenWord) out.add(token)
                 !seenWord && (token in foreignLabelWords || volumeNumberIn(token) != null) -> {}
-                ChapterLabel.plainNumber.matches(token) -> if (seenWord) out.add(token)
                 else -> {
                     out.add(token)
                     seenWord = true

@@ -54,6 +54,21 @@ class NovelChapterAggregationTest {
     private fun List<NovelChapter>.numbers(): List<Double> = map { it.chapterNumber }.sorted()
 
     @Test
+    fun `identical labels keep each release's own correction`() {
+        val first = chapter(1, 7.0, "Chapter 7")
+        val other = chapter(2, 7.0, "Chapter 7")
+        val sources = mapOf(1L to listOf(first), 2L to listOf(other))
+        for (preferred in sources.keys) {
+            val result = NovelChapterAggregation.merge(
+                sources,
+                memberRanking = listOf(preferred) + (sources.keys - preferred),
+                corrections = mapOf(other.id to 9.0),
+            )
+            result.chapters.map { it.id }.toSet() shouldBe setOf(first.id, other.id)
+        }
+    }
+
+    @Test
     fun `trunk is the source with the most chapters`() {
         val source1 = listOf(chapter(1L, 1.0), chapter(1L, 2.0), chapter(1L, 3.0))
         val source2 = listOf(chapter(2L, 1.0), chapter(2L, 2.0), chapter(2L, 3.0), chapter(2L, 4.0), chapter(2L, 5.0))

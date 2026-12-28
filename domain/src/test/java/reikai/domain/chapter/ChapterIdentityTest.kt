@@ -75,6 +75,37 @@ class ChapterIdentityTest {
         listOf(a, b).chapterCopySets({ number }, { "Chapter $it" }, { it }, { 0L }, { null }).size shouldBe 2
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        "Chapter 0012,12",
+        "Ch.12,12",
+        "EPISODE: 12!,12",
+        "Chapter 12.5a,",
+        "Chapter 12-14,",
+        "Chapter 12 (2),",
+        "Volume 2 Chapter 12,",
+        "Chapter 12 Extra,",
+        "12,",
+    )
+    fun `only unambiguous whole chapter labels can bypass the full parser`(name: String, expected: Double?) {
+        plainChapterNumber(name) shouldBe expected
+    }
+
+    @Test
+    fun `identical text does not override a different correction or source language`() {
+        val first = Release(null, language = "en")
+        val translated = Release(null, language = "fr")
+        val renumbered = Release(null, language = "en")
+        val index = ChapterCandidates(
+            listOf(first, translated, first, renumbered),
+            { if (it === renumbered) 3.0 else 2.0 },
+            { "Chapter 1" },
+            { ChapterMatch(language = it.language, corrected = true) },
+        )
+        index.compatible(first, renumbered, title = true) shouldBe false
+        index.compatible(first, translated, title = true) shouldBe false
+    }
+
     @Test
     fun `a saved numeric prefix cannot erase the exact suffix still present in a name`() {
         val restored = ChapterMatch(exactNumber = "1.5")

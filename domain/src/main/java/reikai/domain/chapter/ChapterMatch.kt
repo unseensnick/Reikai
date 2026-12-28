@@ -39,18 +39,35 @@ private val decimal = Regex("""[0-9]+(?:\.[0-9]+)?""")
 private fun String.normalizedNumber(): String =
     if (length <= 48 && decimal.matches(this)) toBigDecimal().stripTrailingZeros().toPlainString() else this
 
+// Only an explicit chapter word and a whole number. Bare numbers, volumes, parts and
+// suffixes need the full readers, which interpret those cases differently.
+private val numberedLabel = Regex("""(?:${chapterWords.joinToString("|")})[ .:]+([0-9]+)[ .!?:]*""")
+
+fun plainChapterNumber(name: String): Double? =
+    numberedLabel.matchEntire(name.lowercase())?.groupValues?.get(1)?.toDouble()
+
 /** Constraints are resolved before selecting a visible copy. An unknown must never bridge two known values. */
 class ChapterIdentity(name: String, val number: Double, val match: ChapterMatch) {
     private val lower = name.lowercase()
+    private val plain = plainChapterNumber(lower)
     val volume = match.volume?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()?.let {
         volumeNumberIn(it)?.toString() ?: it
-    }?.normalizedNumber() ?: (volumeNumberIn(lower) ?: leadingVolume(lower))?.toString()?.normalizedNumber()
+    }?.normalizedNumber() ?: if (plain == null) {
+        (volumeNumberIn(lower) ?: leadingVolume(lower))?.toString()?.normalizedNumber()
+    } else {
+        null
+    }
     val language = match.language?.trim()?.lowercase()?.replace('_', '-')?.takeIf { it.isNotEmpty() }
 
     // Some sources write ordinary fractional numbers as Extra.68.5. A side story mentioned
     // after an explicit chapter label also need not be the work that the source counted.
-    val extra = isExtraChapter(lower) && !fractionalExtra.matches(lower) && !namedSideStory.matches(lower)
-    private val written = if (match.corrected) null else ChapterRecognition.writtenNumber(partLabel.replace(lower, " "))
+    val extra =
+        plain == null && isExtraChapter(lower) && !fractionalExtra.matches(lower) && !namedSideStory.matches(lower)
+    private val written = when {
+        match.corrected -> null
+        plain != null -> plain.toString()
+        else -> ChapterRecognition.writtenNumber(partLabel.replace(lower, " "))
+    }
     val exact = when {
         match.corrected -> number.toString()
         match.exactNumber == "" -> ""
@@ -60,7 +77,7 @@ class ChapterIdentity(name: String, val number: Double, val match: ChapterMatch)
         match.exactNumber != null -> match.exactNumber.trim().lowercase()
         else -> written
     }?.normalizedNumber()
-    private val shape = match.coverage ?: if (!lower.any(Char::isDigit)) {
+    private val shape = match.coverage ?: if (plain != null || !lower.any(Char::isDigit)) {
         null
     } else {
         partLabel.find(lower)?.let { part ->
@@ -138,13 +155,21 @@ class ChapterCandidates<T>(
 
     init {
         val needed = if (chapters.size > MAX_VARIANTS) rejectOversized(chapters, number, key) else emptySet()
+        // Sources often use identical labels. Keep only the last interpretation of a name
+        // during this pass. Every release still contributes to the conflict checks.
+        val parsed = HashMap<String, ChapterIdentity>()
         val buckets = mutableMapOf<Any, ChapterConflicts>()
         for (chapter in chapters) {
             val value = number(chapter)
             // A rejected title can still supply volume or language evidence to a different title
             // sharing its number. Only skip parsing if no remaining candidate needs that evidence.
             if (chapter in ambiguous && chapterNumberKey(value) !in needed) continue
-            val identity = ChapterIdentity(name(chapter), value, match(chapter))
+            // ChapterIdentity reads the lower-case form throughout. Title spelling and
+            // case-sensitive novel annotations are handled separately from this index.
+            val text = name(chapter).lowercase()
+            val facts = match(chapter)
+            val identity = parsed[text]?.takeIf { it.number.toBits() == value.toBits() && it.match == facts }
+                ?: ChapterIdentity(text, value, facts).also { parsed[text] = it }
             labels[chapter] = identity
             if (isRecognizedChapterNumber(identity.number)) {
                 buckets.getOrPut(chapterNumberKey(identity.number), ::ChapterConflicts).include(identity)

@@ -58,6 +58,8 @@ The stored rows are a cache. The stale views (`mergedChapterStaleView`, `mergedN
 
 If more than 128 releases share the same matching key, the automatic matcher leaves them separate. Manual joins still apply. The matcher counts keys before parsing labels. A release over the limit can still disprove another match if it shares a number with a smaller set, so the matcher keeps its volume and language evidence in that case.
 
+During a merge, `NovelChapterAggregation` shares the parsed title, displayed number and volume between releases with identical names. It applies corrections and part or range decisions to each release separately. `ChapterCandidates` can reuse a parsed identity only when the lower-case name, effective number and matching metadata agree. It still counts every release. Both lookups expire at the end of the merge.
+
 The two formats find candidates differently.
 
 - **Manga** (`ChapterAggregation`) looks up recognized numbers at source `Float` precision so a widened number still finds its candidates. Explicit labels can distinguish numbers that round to the same value. A repeated number can move the cursor back, since some sources list each translator's run separately. Only the trunk and manually marked chapters keep unrecognized numbers outside galleries. Gallery chapters stand alone even when each has number 1. An extra counted next to a regular chapter can have a separate key (`extrasCountedApart`). A label like "Extra.68.5" can still mean the ordinary fractional chapter.

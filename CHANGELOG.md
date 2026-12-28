@@ -163,6 +163,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Long merged novels rebuild their chapter lists faster.** The biggest gains come when sources use the same names or simple labels such as "Chapter 12".
 - **Reikai builds merged chapter lists faster when many volumes repeat the same chapter number.** Your manual matches still apply.
 - **A merged novel now lists each chapter once when one source shows only chapter numbers and another adds titles.** Existing merged series rebuild their chapter list once after the update.
 - **A merged novel no longer hides a chapter behind the same number of another volume, or loses side chapters named in Chinese, Korean, Japanese or Russian.**
