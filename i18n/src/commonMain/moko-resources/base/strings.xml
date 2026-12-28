@@ -1750,6 +1750,10 @@
     <string name="recent_manga_time">Ch. %1$s - %2$s</string>
     <string name="recovery_purge_warning">The database recovery copy will also be deleted</string>
     <string name="recovery_purge_failed">Could not remove the recovery copy. Try again.</string>
+    <!-- RK: unavailable chapters -->
+    <string name="unavailable_chapters">Unavailable chapters</string>
+    <string name="unavailable_chapters_empty">No unavailable chapters</string>
+    <string name="unavailable_chapters_explanation">Unavailable chapters keep their own progress and bookmarks</string>
     <string name="database_recovery">Database recovery</string>
     <string name="recovery_retention">Keep recovery copy</string>
     <string name="recovery_explanation">Before major database changes, keep one private copy without downloads</string>

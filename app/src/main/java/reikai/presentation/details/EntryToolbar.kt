@@ -104,6 +104,7 @@ fun EntryToolbar(
     onHide: () -> Unit,
     onUnhide: () -> Unit,
     onToggleShowHidden: () -> Unit,
+    onUnavailableChapters: () -> Unit,
 
     titleAlphaProvider: () -> Float,
     backgroundAlphaProvider: () -> Float,
@@ -469,6 +470,12 @@ fun EntryToolbar(
                             ),
                         )
                     }
+                    add(
+                        AppBar.OverflowAction(
+                            title = stringResource(MR.strings.unavailable_chapters),
+                            onClick = onUnavailableChapters,
+                        ),
+                    )
                     if (jumps != null && jumpsInMenu) {
                         add(
                             AppBar.OverflowAction(

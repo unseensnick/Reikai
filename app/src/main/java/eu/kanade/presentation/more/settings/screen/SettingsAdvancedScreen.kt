@@ -59,6 +59,7 @@ import reikai.data.chapter.writeCopyMarkReport
 import reikai.domain.library.ContentType
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.translate.TranslationSwitch
+import reikai.presentation.chapter.UnavailableChaptersRoute
 import reikai.presentation.settings.bypassPreferenceItems
 import reikai.presentation.settings.forgetAllWebStorage
 import reikai.util.applyWebContentsDebugging
@@ -97,6 +98,10 @@ data object SettingsAdvancedScreen : SearchableSettings {
                 onClick = {
                     context.startActivity(Intent(context, reikai.presentation.recovery.RecoveryActivity::class.java))
                 },
+            ),
+            Preference.PreferenceItem.TextPreference(
+                title = stringResource(MR.strings.unavailable_chapters),
+                onClick = { navigator.push(UnavailableChaptersRoute()) },
             ),
             // RK <--
             // RK --> upstream's loose rows at the top grouped under what they have in common (see

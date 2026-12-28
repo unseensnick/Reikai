@@ -1,0 +1,24 @@
+-- Drive global review from titles so SQLite can seek unavailable rows in each owner's index.
+allManga:
+SELECT M.id AS owner, C.id, M.remote_title, M.source_id, C.remote_name, C.unavailable_at,
+    C.user_read, C.user_bookmark, C.user_last_page_read, C.page_count
+FROM manga M CROSS JOIN chapter C ON C.manga_id = M.id
+WHERE C.unavailable_at IS NOT NULL;
+
+mangaForOwners:
+SELECT M.id AS owner, C.id, M.remote_title, M.source_id, C.remote_name, C.unavailable_at,
+    C.user_read, C.user_bookmark, C.user_last_page_read, C.page_count
+FROM manga M CROSS JOIN chapter C ON C.manga_id = M.id
+WHERE M.id IN :owners AND C.unavailable_at IS NOT NULL;
+
+allNovels:
+SELECT N._id AS owner, C._id, N.title, N.source, C.name, C.unavailable_at,
+    C.read, C.bookmark, C.last_text_progress
+FROM novels N CROSS JOIN novel_chapters C ON C.novel_id = N._id
+WHERE C.unavailable_at IS NOT NULL;
+
+novelsForOwners:
+SELECT N._id AS owner, C._id, N.title, N.source, C.name, C.unavailable_at,
+    C.read, C.bookmark, C.last_text_progress
+FROM novels N CROSS JOIN novel_chapters C ON C.novel_id = N._id
+WHERE N._id IN :owners AND C.unavailable_at IS NOT NULL;

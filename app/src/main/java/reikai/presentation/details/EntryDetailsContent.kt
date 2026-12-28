@@ -725,6 +725,7 @@ private fun EntryDetailsToolbar(
         jumpsInMenu = chrome.jumpsInMenu,
         onHide = behavior::hideSelected,
         onUnhide = behavior::unhideSelected,
+        onUnavailableChapters = nav.shared.onUnavailableChapters,
         onToggleShowHidden = behavior::toggleShowHidden,
         onCorrectChapterNumber = { behavior.showChapterNumberDialog() }.takeIf { state.selection.size == 1 },
         copyMarkActions = rememberCopyMarkActions(behavior, nav.perType.onOpenCopy, state.selection.size)

@@ -5,6 +5,10 @@ import androidx.sqlite.execSQL
 import androidx.test.platform.app.InstrumentationRegistry
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlSchema
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -20,6 +24,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
+import reikai.data.MAX_SQL_IDS_PER_QUERY
+import reikai.data.chapter.UnavailableChapter
+import reikai.data.chapter.UnavailableChapters
 import reikai.data.recovery.checkDatabase
 import reikai.data.recovery.connection
 import reikai.data.recovery.number
@@ -61,6 +68,55 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
             )
             it.checkDatabase(BASELINE)
         }
+    }
+
+    @Test
+    fun reviewKeepsBothUnavailableCopiesAtAnActiveAddress() {
+        file.connection().use {
+            when (type) {
+                StoredType.MANGA -> it.execSQL(
+                    "UPDATE chapter SET remote_url = '/same', unavailable_at = 901, user_bookmark = 1, " +
+                        "user_last_page_read = 7, page_count = 80 WHERE id = 30",
+                )
+                StoredType.NOVELS -> it.execSQL(
+                    "UPDATE novel_chapters SET url = '/same', unavailable_at = 901, bookmark = 1, " +
+                        "last_text_progress = 7 WHERE _id = 30",
+                )
+            }
+        }
+        withStore { _, db ->
+            val review = UnavailableChapters(db)
+            val (source, pages) = when (type) {
+                StoredType.MANGA -> "1" to 80
+                StoredType.NOVELS -> "local" to 0
+            }
+            val expected = listOf(
+                UnavailableChapter(1, 10, "Book", source, "Old", 900, true, false, 0),
+                UnavailableChapter(1, 30, "Book", source, "Plain", 901, false, true, 7, pages),
+            )
+            assertEquals(expected, review.observe(type, null).first().sortedBy { it.id })
+            val largeGroup = List(MAX_SQL_IDS_PER_QUERY) { it + 2L } + owners + owners
+            assertEquals(expected, review.observe(type, largeGroup).first().sortedBy { it.id })
+            assertTrue(review.observe(type, listOf(2L)).first().isEmpty())
+            assertTrue(review.observe(type, emptyList()).first().isEmpty())
+        }
+    }
+
+    @Test
+    fun openReviewDropsARemovedCopy() = withStore { _, db ->
+        val changes = UnavailableChapters(db).observe(type, owners)
+            .onEach { rows ->
+                if (rows.isNotEmpty()) {
+                    when (type) {
+                        StoredType.MANGA -> db.local_moveQueries.deleteMangaChapter(10)
+                        StoredType.NOVELS -> db.local_moveQueries.deleteNovelChapter(10)
+                    }
+                }
+            }
+            .take(2)
+            .toList()
+        assertEquals(10L, changes.first().single().id)
+        assertTrue(changes.last().isEmpty())
     }
 
     @Test

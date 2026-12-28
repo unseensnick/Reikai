@@ -39,6 +39,8 @@ import reikai.presentation.browse.globalsearch.EntryGlobalSearchScreen
 import reikai.presentation.browse.source.EntrySourcesFilterRoute
 import reikai.presentation.browse.source.EntrySourcesFilterScreen
 import reikai.presentation.browse.source.NovelSourcePreferencesRoute
+import reikai.presentation.chapter.UnavailableChaptersRoute
+import reikai.presentation.chapter.UnavailableChaptersScreen
 import reikai.presentation.character.CharacterSheetRoute
 import reikai.presentation.character.CharacterSheetScreen
 import reikai.presentation.library.hidden.HiddenEntriesRoute
@@ -134,6 +136,7 @@ fun EntryProviderScope<NavKey>.reikaiEntries() {
     entry<SettingsRecommendationsScreen> { SettingsRecommendationsScreen.Content() }
     entry<SettingsTranslationScreen> { SettingsTranslationScreen.Content() }
 
+    entry<UnavailableChaptersRoute> { UnavailableChaptersScreen(it.entry) }
     entry<BatchAddRoute> { BatchAddScreen() }
     entry<CharacterSheetRoute> { CharacterSheetScreen(it.entry) }
     entry<GlossaryRoute> { GlossaryScreen(it.entry) }

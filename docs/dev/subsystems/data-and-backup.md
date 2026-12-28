@@ -30,6 +30,8 @@ The crash screen can request review of an existing copy without opening the libr
 
 A chapter with a null `unavailable_at` is active. Only one active chapter can own an address in a title. Lists, URL lookups, library counts and merged rankings use active chapters. Looking up a specific release by its local ID still works when the address has been reused. The two chapter tables keep their existing IDs, including links to history and reading sessions.
 
+**Unavailable chapters** in a title's menu shows the releases retained for that title and its current merged sources. Settings -> Advanced shows all retained chapters in the formats selected under Content shown. Both views list saved progress and bookmarks. They make no requests to the chapter source and never open or remove downloads.
+
 The refresh guard still defers uncertain replacements. No automated job marks a release unavailable or relinks it. A backup assigns each release a portable key. Restore checks the format and title before accepting that key. The local chapter ID never identifies a release on another device.
 
 After ownership checks, restore writes new Reikai keys in batches of up to 500 per title. Each batch pairs the local chapter ID with the accepted key. Other key formats go through individual inserts. A conflict with a unique constraint aborts the title's transaction, including earlier batches.

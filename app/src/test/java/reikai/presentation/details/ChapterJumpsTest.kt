@@ -72,6 +72,7 @@ class ChapterJumpsTest {
                     onHide = {},
                     onUnhide = {},
                     onToggleShowHidden = {},
+                    onUnavailableChapters = {},
                     titleAlphaProvider = { 1f },
                     backgroundAlphaProvider = { 1f },
                 )
