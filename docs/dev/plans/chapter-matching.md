@@ -2,11 +2,11 @@
 
 ## Goal
 
-Preserve every release and its reading state when links change. Show confirmed copies together. Design based on `3f899a1ef9`, awaiting implementation approval.
+Preserve every release and its reading state when links change. Show confirmed copies together. Design based on `3f899a1ef9`. The first two steps protect refreshes without changing the database.
 
 ## Why
 
-Rebuild the matching core around the existing reader, order and storage. Numbers can repeat across volumes or encode positions. Today a removed chapter can donate its bookmark to a different volume. Stopping that transfer alone still deletes history.
+Rebuild the matching core around the existing reader, order and storage. Numbers can repeat across volumes or encode positions. The original refresh could give a removed chapter's bookmark to a different volume. Stopping that transfer alone still loses history if the original row is deleted.
 
 ## Approach
 
@@ -38,7 +38,7 @@ An uncertain newcomer stays unread. Retain the old row and files outside automat
 
 ## Examples to preserve
 
-| Input | Current risk | Required outcome |
+| Input | Risk before the guard | Required outcome |
 |---|---|---|
 | Volume 1 chapter 1 removed, volume 2 chapter 1 added | Flags transfer even with automatic marking off | New unread, old recoverable |
 | 1.5a and 1.5b, or 19a and 19.1 | Numeric collision | Separate unless joined by hand |
@@ -48,13 +48,14 @@ An uncertain newcomer stays unread. Retain the old row and files outside automat
 
 ## Key files
 
+- [ChapterRefresh.kt](../../../app/src/main/java/reikai/domain/chapter/ChapterRefresh.kt) (`checkChapterRefresh`) and [NovelPageWalk.kt](../../../app/src/main/java/reikai/data/novel/NovelPageWalk.kt) (`walkNovelPages`).
 - [RecognizedNumber.kt](../../../domain/src/main/java/reikai/domain/chapter/RecognizedNumber.kt) (`recognizeChapterNumbers`) and [ChapterArrivals.kt](../../../app/src/main/java/reikai/domain/chapter/ChapterArrivals.kt) (`chapterArrivals`).
 - [ChapterCopies.kt](../../../domain/src/main/java/reikai/domain/chapter/ChapterCopies.kt) (`chapterCopySets`) and [MergedChapterOrder.kt](../../../domain/src/main/java/reikai/domain/merge/MergedChapterOrder.kt) (`runMatchesByPosition`).
 - [LocalChapterMoveRepositoryImpl.kt](../../../data/src/main/java/reikai/data/local/LocalChapterMoveRepositoryImpl.kt) (`carrying`) and [merged series](../subsystems/merged-series.md).
 
 ## Open questions
 
-Approve the design for the first slice or revise the continuity rules first? No implementation or new migrations authorized by this plan.
+Step 3 needs a storage proposal and approval before adding any migration. Keep steps 3 through 5 together for release. A shrinking novel can require a full walk again on the next scheduled update. Decide whether to delay automatic retries for that title while keeping manual retry available.
 
 ## Decisions & tradeoffs
 
@@ -62,11 +63,11 @@ The owner chose unread on ambiguity, per-title recovery and optional cleanup in 
 
 ## Steps
 
-All implementation pending. Steps 3 through 5 ship together. Request approval before additional migrations.
+The temporary guard can delay even a genuine release if the same complete remote list removes an old address. Partial novel pages retain unlisted rows. Local files keep their separate recovery checks. No automatic remote moves or recovery controls yet. See [library refresh](../subsystems/library.md).
 
-1. **Next, pin behavior and performance.** Replay suffixes, volume resets, manual marks, missing pages and old Float backups. Baseline large titles on the same release build and hardware. A throwaway experiment rejected uniqueness alone.
-2. **Guard refresh independently.** Fail closed before cancellation, file moves or writes for ambiguous batches. Keep the previous snapshot. Exclude removed candidates from duplicate marking. Report the deferred refresh so the user knows the list may be stale. Ship no partial flag fix. Test concurrent reads, rollback and full link changes.
-3. **Store facts and recovery records.** Test upgrades, repeated legacy restore and minified extension round trips.
+1. **Done, pin behavior and performance** (`4da71aa296`, `a53646ed37`). Covered suffixes, volume resets, manual marks, missing pages and old Float values. Compared minified builds on the same devices with 2,000 chapters per title and three titles per merge. A unique matching number alone failed when numbering restarted in another volume.
+2. **Done, guard refresh independently** (`a53646ed37`). Check incoming links and written labels before changing chapters, cancelling downloads or moving files. Keep the previous listing on a conflict and explain the pause. Only still-listed chapters can supply read state. Exercised reads alongside rejected refreshes, transaction rollback and full link changes. Checking only read rows missed conflicting volumes on unvisited pages. Comparing every raw number literally rejected rounded backups. Checking only titles missed single-row number changes. The manga check uses the source row to distinguish explicit numbers from inferred positions.
+3. **Next, store facts and recovery records.** Test upgrades, repeated legacy restore and minified extension round trips.
 4. **Deliver recovery controls before activating retention.** Test cancellation, missing storage and concurrent cleanup.
 5. **Move proven releases.** Interrupt each external effect. Check collisions, replay and offline opening.
 6. **Unify copies.** Index once per title, bound ambiguous buckets, version both mapping stamps, update triggers and stale checks, requeue affected groups. Flags alone never rebuild. Reject regressions in warm and cold latency, memory or query counts.
