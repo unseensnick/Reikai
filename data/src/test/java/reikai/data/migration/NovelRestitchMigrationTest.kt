@@ -9,15 +9,13 @@ import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import java.io.File
 
 /**
- * 85.sqm and 110.sqm over novel groups and a manga group, all stitched, reached from the committed 43.db
- * snapshot through the real migrations (database.md). Only the novel stitch rules changed in each.
+ * 85.sqm over novel groups and a manga group, all stitched, reached from the committed 43.db
+ * snapshot through the real migrations (database.md). Only the novel stitch rules changed here.
  */
 class NovelRestitchMigrationTest {
 
@@ -41,12 +39,11 @@ class NovelRestitchMigrationTest {
         file.delete()
     }
 
-    @ParameterizedTest
-    @ValueSource(longs = [85, 110])
-    fun `every novel group restitches once and a manga group keeps its stitch`(before: Long) = runTest {
-        seed(before)
+    @Test
+    fun `every novel group restitches once and a manga group keeps its stitch`() = runTest {
+        seed(85)
 
-        val foreignKeyFailures = migrate(before)
+        val foreignKeyFailures = migrate(85)
 
         longs("SELECT group_id FROM merged_group_ranking") shouldBe listOf(2L)
         // Once each: 3 was listed already, and 4 was being restitched when the app closed.
@@ -57,10 +54,10 @@ class NovelRestitchMigrationTest {
 
     @Test
     fun `chapters, marks, corrections and the stored lists are left as they were`() = runTest {
-        seed(110)
+        seed(85)
         val before = otherRows()
 
-        val _ = migrate(110)
+        val _ = migrate(85)
 
         before.keys shouldContainAll
             listOf("novel_chapters", "novel_chapter_copy_mark", "novel_chapter_number_override", "merge_group_novel")

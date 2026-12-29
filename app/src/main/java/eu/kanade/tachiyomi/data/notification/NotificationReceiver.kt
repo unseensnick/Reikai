@@ -26,6 +26,7 @@ import mihon.core.metro.AppCoroutineScope
 import reikai.data.notification.NovelNewChaptersNotice
 import reikai.data.notification.OpenChapterNoticeActivity
 import reikai.data.notification.putNoticeChapters
+import reikai.data.notification.reportSkippedChapters
 import reikai.data.novel.update.NovelUpdateWorker
 import reikai.data.recovery.awaitLibrary
 import reikai.data.recovery.forCurrentLibrary
@@ -117,7 +118,9 @@ class NotificationReceiver : BroadcastReceiver() {
             }
             // RK --> Validate the posted batch before either action can mark a row or start a downloader.
             ACTION_MARK_AS_READ, ACTION_DOWNLOAD_CHAPTER -> {
-                val (owner, chapters) = context.appGraph.chapterNotice.manga(intent) ?: return
+                val resolved = context.appGraph.chapterNotice.manga(intent)
+                intent.reportSkippedChapters(context, resolved?.second?.size ?: 0)
+                val (owner, chapters) = resolved ?: return
                 dismissUpdate(context, intent)
                 if (intent.action == ACTION_MARK_AS_READ) {
                     val _ = setReadStatus().await(true, *chapters.toTypedArray())
@@ -126,7 +129,9 @@ class NotificationReceiver : BroadcastReceiver() {
                 }
             }
             ACTION_MARK_NOVEL_AS_READ, ACTION_DOWNLOAD_NOVEL_CHAPTER -> {
-                val chapters = context.appGraph.chapterNotice.novel(intent) ?: return
+                val chapters = context.appGraph.chapterNotice.novel(intent)
+                intent.reportSkippedChapters(context, chapters?.size ?: 0)
+                if (chapters == null) return
                 dismissUpdate(context, intent, NovelNewChaptersNotice.TAG)
                 if (intent.action == ACTION_MARK_NOVEL_AS_READ) {
                     val _ = setNovelReadStatus().await(read = true, chapters = chapters)

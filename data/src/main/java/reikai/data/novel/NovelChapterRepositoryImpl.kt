@@ -11,11 +11,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import logcat.LogPriority
+import reikai.data.ChapterBatches
 import reikai.data.chapterNameFold
 import reikai.data.foldCase
 import reikai.data.likeContaining
-import reikai.data.readByOwner
 import reikai.data.readInChunks
+import reikai.domain.library.StoredType
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.model.NovelChapter
 import tachiyomi.core.common.util.lang.toLong
@@ -30,6 +31,15 @@ import tachiyomi.domain.chapter.model.ChapterSummary
 class NovelChapterRepositoryImpl(
     private val database: Database,
 ) : NovelChapterRepository {
+
+    private val batches = ChapterBatches(
+        database,
+        StoredType.NOVELS,
+        NovelChapter::novelId,
+        NovelChapter::id,
+        select = { ids, retained -> database.novel_chaptersQueries.getByNovelIds(ids, retained, ::mapNovelChapter) },
+        export = { database.novel_chaptersQueries.getForBackup(it, ::mapNovelChapter) },
+    )
 
     override suspend fun getByNovelId(novelId: Long, applyScanlatorFilter: Boolean): List<NovelChapter> =
         database.novel_chaptersQueries.getByNovelId(novelId, applyScanlatorFilter.toLong(), ::mapNovelChapter)
@@ -70,16 +80,12 @@ class NovelChapterRepositoryImpl(
         }
     }
 
-    // Chunked: a select-all over a big library passes more ids than older SQLite binds in one statement.
-    override suspend fun getByNovelIds(novelIds: List<Long>): Map<Long, List<NovelChapter>> =
-        readByOwner(novelIds, NovelChapter::novelId) {
-            database.novel_chaptersQueries.getByNovelIds(it, ::mapNovelChapter).awaitAsList()
-        }
+    override suspend fun getByNovelIds(
+        novelIds: List<Long>,
+        includeUnavailable: Boolean,
+    ) = batches.read(novelIds, includeUnavailable)
 
-    override suspend fun getForBackup(novelIds: List<Long>): Map<Long, List<NovelChapter>> =
-        readByOwner(novelIds, NovelChapter::novelId) {
-            database.novel_chaptersQueries.getForBackup(it, ::mapNovelChapter).awaitAsList()
-        }
+    override suspend fun getForBackup(novelIds: List<Long>) = batches.backup(novelIds)
 
     override fun getByNovelIdAsFlow(novelId: Long, applyScanlatorFilter: Boolean): Flow<List<NovelChapter>> =
         database.novel_chaptersQueries.getByNovelId(novelId, applyScanlatorFilter.toLong(), ::mapNovelChapter)

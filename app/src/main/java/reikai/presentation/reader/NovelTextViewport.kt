@@ -623,10 +623,11 @@ class NovelTextViewport(
 
         override suspend fun firstVisibleParagraph(): ReadAloudPosition? = withContext(Dispatchers.Main.immediate) {
             awaitRedraws()
-            firstParagraphOnScreen()
+            firstParagraphOnScreen()?.also { cancelProvisional() }
         }
 
         override fun highlight(position: ReadAloudPosition?, range: IntRange?, follows: Boolean) {
+            if (position != null && follows) cancelProvisional()
             spokenParagraph = position
             spokenRange = range
             drawSpokenParagraph()
@@ -792,7 +793,6 @@ class NovelTextViewport(
         val bounds = boundsOf(spoken.view, spoken.start, spoken.end)
         if (bounds == null) {
             val item = adapter.positionOf(slot).takeIf { it >= 0 && retry } ?: return
-            cancelProvisional()
             pageLine = null
             (recycler.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(item, 0)
             recycler.post { if (spokenParagraph == position) followSpokenParagraph(position, retry = false) }
@@ -810,7 +810,6 @@ class NovelTextViewport(
             return
         }
         if (top >= visibleTop && bottom <= visibleBottom) return
-        cancelProvisional()
         val available = visibleBottom - visibleTop
         val target = if (current.ttsScrollToTop || bottom - top >= available) {
             visibleTop
@@ -1259,6 +1258,7 @@ class NovelTextViewport(
                 // A share landing waits for the chapter's images and for a layout to measure it in, and
                 // each arrives as a layout of the column, so this is where a held one is applied.
                 if (slot.provisional != null && !block.imagesLoading && slot in slots) {
+                    pageLine = null
                     slot.landing = Landing.Share(checkNotNull(slot.provisional))
                     slot.provisional = null
                 }
@@ -1577,7 +1577,7 @@ class NovelTextViewport(
             sink(slot.chapter.chapterId, it)
             return
         }
-        if (slot.landing == null && !onSeam()) {
+        if (slot.landing == null && !pageJumpPending && !onSeam()) {
             sink(slot.chapter.chapterId, progressOf(slot))
             reportTopLine(slot)
         }
@@ -1693,7 +1693,9 @@ class NovelTextViewport(
 
     /** Paged, by the page shown rather than the screen (NovelPaging.showsEnd). */
     private fun reportPagedEnd() {
+        if (pageJumpPending) return
         val at = pageAt() ?: return
+        if (at.slot.provisional != null || at.slot.landing != null) return
         val id = at.slot.chapter.chapterId
         if (!at.slot.rendered || at.slot.block.imagesLoading || id in reportedEnds) return
         if (!NovelPaging.showsEnd(at.pages, readTo(at.pages, at.index))) return
@@ -1873,6 +1875,7 @@ class NovelTextViewport(
      *  stepping chapters, as a scroll's swipe does. */
     private fun turnPage(forward: Boolean, byReader: Boolean = true) {
         if (resumeVeil.isUp || redraw != null) return
+        cancelProvisional()
         if (byReader) callbacks.onReaderTurned() else callbacks.onAutoScrolled()
         if (settings?.pageTransitions == true) {
             slide.turn(leftward = forward != pageLayout.isRtl) { turnPageNow(forward) }
@@ -2117,7 +2120,7 @@ class NovelTextViewport(
                 cancelImageWait(slot)
                 // Before the scroll, so the report the scroll sends is the landed position's.
                 slot.landing = null
-                if (!paged && share > 0 && slot.block.imagesLoading && slot.imageWaitOver) {
+                if (share > 0 && slot.block.imagesLoading && slot.imageWaitOver) {
                     slot.provisional = landing.progress as? ChapterProgress.Percent
                 }
                 val before = scrolled

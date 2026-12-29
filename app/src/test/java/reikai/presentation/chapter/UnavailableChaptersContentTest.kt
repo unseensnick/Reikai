@@ -29,6 +29,11 @@ class UnavailableChaptersContentTest {
         progress = 3L,
     )
 
+    private fun status(source: String, progress: String) =
+        "$source • ${java.text.DateFormat.getDateInstance().format(
+            java.util.Date(chapter.since),
+        )} • Needs review • $progress"
+
     @Test
     fun `the same chapter id in each format keeps its own source and progress`() {
         val rows = listOf(
@@ -39,8 +44,8 @@ class UnavailableChaptersContentTest {
             ComposeTestHost { UnavailableChaptersContent(rows, showType = true, navigateUp = {}) }
         }
 
-        compose.onNodeWithText("Source A • Page: 4 • Bookmarked").assertExists()
-        compose.onNodeWithText("Source B • 42%").assertExists()
+        compose.onNodeWithText(status("Source A", "Page: 4 • Bookmarked")).assertExists()
+        compose.onNodeWithText(status("Source B", "42%")).assertExists()
     }
 
     @Test
@@ -50,7 +55,7 @@ class UnavailableChaptersContentTest {
             ComposeTestHost { UnavailableChaptersContent(listOf(row), showType = false, navigateUp = {}) }
         }
 
-        compose.onNodeWithText("Source A • Page: 4/200 • Bookmarked").assertExists()
+        compose.onNodeWithText(status("Source A", "Page: 4/200 • Bookmarked")).assertExists()
     }
 
     @Test
@@ -60,7 +65,7 @@ class UnavailableChaptersContentTest {
         compose.setContent {
             ComposeTestHost { UnavailableChaptersContent(rows.value, showType = false, navigateUp = {}) }
         }
-        compose.onNodeWithText("Source A • Read").assertExists()
+        compose.onNodeWithText(status("Source A", "Read")).assertExists()
 
         compose.runOnIdle { rows.value = emptyList() }
 

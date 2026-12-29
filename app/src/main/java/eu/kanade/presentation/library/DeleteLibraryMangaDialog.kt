@@ -2,6 +2,7 @@ package eu.kanade.presentation.library
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -86,6 +87,11 @@ fun DeleteLibraryMangaDialog(
                     )
                 }
                 GroupedSourcesCheckbox(grouped) // RK
+                // RK -->
+                if (list.any { it.value == MR.strings.downloaded_chapters && it.isChecked }) {
+                    Text(stringResource(MR.strings.recovery_downloads_kept), style = MaterialTheme.typography.bodySmall)
+                }
+                // RK <--
             }
         },
     )

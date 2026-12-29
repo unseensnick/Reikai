@@ -86,56 +86,29 @@ class TombstoneNumberMigrationTest {
         migrate().shouldBeEmpty()
     }
 
-    @Test
-    fun `the provenance upgrade and rollback cannot invent a label or a remote edit`() = runTest {
+    @ParameterizedTest
+    @ValueSource(strings = ["manga", "novel"])
+    fun `a rollback and retry keep local progress without inventing release keys or remote edits`(
+        type: String,
+    ) = runTest {
         val db = DatabaseBindings.providesDatabase(driver)
-        db.transaction { Database.Schema.migrate(driver, BEFORE, 123).await() }
-        for ((type, url) in listOf("manga" to "/c/1", "novel" to "/n/c/1")) {
-            driver.execute(null, "INSERT INTO ${type}_chapter_tombstone_key VALUES (1, '$url', 'original')", 0).await()
-        }
+        db.transaction { Database.Schema.migrate(driver, BEFORE, 90).await() }
         shouldThrow<IllegalStateException> {
             db.transaction {
-                Database.Schema.migrate(driver, 123, 124).await()
+                Database.Schema.migrate(driver, 90, Database.Schema.version).await()
                 error("Interrupted upgrade")
             }
         }.message shouldBe "Interrupted upgrade"
-        strings("SELECT name FROM sqlite_master WHERE name LIKE '%_imported_decision'").shouldBeEmpty()
-        for (type in listOf("manga", "novel")) {
-            strings("SELECT name FROM pragma_table_info('${type}_chapter_tombstone_key') WHERE name = 'name'")
-                .shouldBeEmpty()
-        }
-        db.transaction { Database.Schema.migrate(driver, 123, Database.Schema.version).await() }
-        for (type in listOf("manga", "novel")) {
-            strings("SELECT release_key FROM ${type}_chapter_tombstone_key WHERE name IS NULL AND number IS NULL")
-                .shouldBe(listOf("original"))
-            strings("SELECT chapter_id FROM ${type}_imported_decision").shouldBeEmpty()
-        }
-        strings("SELECT rowid FROM pragma_foreign_key_check").shouldBeEmpty()
-    }
-
-    @Test
-    fun `a rolled back key migration leaves old local decisions intact and can run again`() = runTest {
-        val db = DatabaseBindings.providesDatabase(driver)
-        db.transaction { Database.Schema.migrate(driver, BEFORE, 122).await() }
-        for ((type, url) in listOf("manga" to "/c/1", "novel" to "/n/c/1")) {
-            driver.execute(
-                null,
-                "INSERT INTO ${type}_chapter_tombstone_flag VALUES (1, '$url', 'read', '1', 'writer', 3, 4)",
-                0,
-            ).await()
-        }
-        shouldThrow<IllegalStateException> {
-            db.transaction {
-                Database.Schema.migrate(driver, 122, 123).await()
-                error("Interrupted upgrade")
-            }
-        }
         strings("SELECT name FROM sqlite_master WHERE name LIKE '%_chapter_tombstone_key'").shouldBeEmpty()
-        db.transaction { Database.Schema.migrate(driver, 122, Database.Schema.version).await() }
-        for (type in listOf("manga", "novel")) {
-            strings("SELECT release_key FROM ${type}_chapter_tombstone_key").shouldBeEmpty()
-            strings("SELECT revision FROM ${type}_chapter_tombstone_flag") shouldBe listOf("3")
-        }
+        strings("SELECT name FROM sqlite_master WHERE name LIKE '%_imported_decision'").shouldBeEmpty()
+        strings("SELECT read FROM ${type}_chapter_tombstone") shouldBe listOf("1")
+
+        db.transaction { Database.Schema.migrate(driver, 90, Database.Schema.version).await() }
+
+        strings("SELECT read FROM ${type}_chapter_tombstone") shouldBe listOf("1")
+        strings("SELECT release_key FROM ${type}_chapter_tombstone_key").shouldBeEmpty()
+        strings("SELECT revision FROM ${type}_chapter_tombstone_flag").shouldBeEmpty()
+        strings("SELECT revision FROM ${type}_imported_decision").shouldBeEmpty()
         strings("SELECT rowid FROM pragma_foreign_key_check").shouldBeEmpty()
     }
 

@@ -313,7 +313,8 @@ object ChapterRecognition {
         return parseNumber(withoutVolume, keepSuffix)
     }
 
-    private fun parsePart(part: String): Int = part.toIntOrNull() ?: (romanNumerals.indexOf(part) + 1)
+    // RK: tracker uses the same Roman numerals as the chapter parser.
+    internal fun parsePart(part: String): Int = part.toIntOrNull() ?: (romanNumerals.indexOf(part) + 1)
 
     /**
      * Returns the number after "ch." or else the first one, leaving out version tags when there are several.

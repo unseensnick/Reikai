@@ -122,6 +122,26 @@ class DownloaderSourceJobTest {
     }
 
     @Test
+    fun `a title folder removed during a page list fetch is recreated before the first page`() = runTest {
+        val vanished = folderFake(manga.title)
+        val current = folderFake(manga.title)
+        val parent = folderFake("source")
+        every { folder.findFile(any()) } returns parent
+        every { parent.findFile(manga.title) } returns vanished
+        every { vanished.createDirectory(any()) } returns null
+        fetch = {
+            every { parent.findFile(manga.title) } returns current
+            listOf(Page(0, imageUrl = "$it/0"))
+        }
+        val downloader = downloader()
+        val _ = downloader.queueChapters(manga, listOf(first), autoStart = false)
+        val _ = downloader.start()
+        testScheduler.advanceUntilIdle()
+        downloader.queueState.value.single().status shouldBe Download.State.DOWNLOADING
+        downloader.pause()
+    }
+
+    @Test
     fun `a source's next chapter starts while the last pages of the current one download`() = runTest {
         fetch = { listOf(Page(0, imageUrl = "$it/0")) }
         val downloader = downloader()

@@ -1,6 +1,5 @@
 package reikai.data.chapter
 
-import app.cash.sqldelight.async.coroutines.awaitAsOne
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
@@ -71,11 +70,9 @@ class ChapterTombstoneFoldConformanceTest {
         }
 
         type.decision(returned) shouldBe edit
-        val key = when (type) {
-            Type.MANGA -> database.release_referenceQueries.resolveMangaRelease("local", OWNER)
-            Type.NOVEL -> database.release_referenceQueries.resolveNovelRelease("local", OWNER)
-        }
-        key.awaitAsOne() shouldBe returned
+        val keys = if (type == Type.MANGA) "manga_release_reference" else "novel_release_reference"
+        driver.rows("SELECT chapter_id FROM $keys WHERE release_key = 'local'") { it.getLong(0) }.single() shouldBe
+            returned
         type.count(driver, "${type.tombstoneTable}_key") shouldBe 0L
         type.count(driver, "${type.tombstoneTable}_coverage") shouldBe 0L
     }

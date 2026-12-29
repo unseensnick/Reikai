@@ -44,19 +44,20 @@ class ChapterNoticeTest(private val scenario: String) {
     private val texts = mockk<NovelChapterRepository>()
     private val resolver = ChapterNotice(GetManga(mangas), chapters, novels, texts)
 
-    private fun notice(series: String = "series", url: String = "old"): Intent {
+    private fun notice(series: String = "series", url: String = "old", batch: Boolean = false): Intent {
         val comic = manga.copy(url = series)
         val book = novel.copy(url = series)
-        val pages = chapter.copy(url = url)
-        val prose = text.copy(url = url)
+        val ids = if (batch) listOf(5L, 4L, 6L) else listOf(4L)
+        val pages = ids.map { chapter.copy(id = it, url = url) }.toTypedArray()
+        val prose = ids.map { text.copy(id = it, url = url) }
         val pending = with(NotificationReceiver.Companion) {
             when (scenario) {
-                "manga read" -> markAsReadPendingBroadcast(app, comic, arrayOf(pages), 10)
-                "manga download" -> downloadChaptersPendingBroadcast(app, comic, arrayOf(pages), 10)
-                "manga open" -> openChapterPendingActivity(app, comic, pages)
-                "novel read" -> markNovelAsReadPendingBroadcast(app, book, listOf(prose), 10)
-                "novel download" -> downloadNovelChaptersPendingBroadcast(app, book, listOf(prose), 10)
-                "novel open" -> openNovelChapterPendingActivity(app, book, prose)
+                "manga read" -> markAsReadPendingBroadcast(app, comic, pages, 10)
+                "manga download" -> downloadChaptersPendingBroadcast(app, comic, pages, 10)
+                "manga open" -> openChapterPendingActivity(app, comic, pages.single())
+                "novel read" -> markNovelAsReadPendingBroadcast(app, book, prose, 10)
+                "novel download" -> downloadNovelChaptersPendingBroadcast(app, book, prose, 10)
+                "novel open" -> openNovelChapterPendingActivity(app, book, prose.single())
                 else -> error(scenario)
             }
         }
@@ -78,8 +79,8 @@ class ChapterNoticeTest(private val scenario: String) {
         val later = Instant.fromEpochMilliseconds(123_456L)
         val pages = chapter.copy(mangaId = owner, url = url, dateFetch = if (replaced) later else chapter.dateFetch)
         val prose = text.copy(novelId = owner, url = url, dateFetch = if (replaced) later else text.dateFetch)
-        coEvery { chapters.getChapterByMangaId(1L) } returns listOf(pages)
-        coEvery { texts.getByNovelId(1L) } returns listOf(prose)
+        coEvery { chapters.getChapterByMangaId(1L) } returns listOf(pages, pages.copy(id = 5L, name = "Renamed"))
+        coEvery { texts.getByNovelId(1L) } returns listOf(prose, prose.copy(id = 5L, name = "Renamed"))
         return when (scenario) {
             "manga open", "novel open" -> resolver.reader(app, this)?.let {
                 it.readEntryId() shouldBe if (scenario == "manga open") EntryId.Manga(1L) else EntryId.Novel(1L)
@@ -89,6 +90,17 @@ class ChapterNoticeTest(private val scenario: String) {
             "manga read", "manga download" -> resolver.manga(this)?.second?.single()?.id
             else -> resolver.novel(this)?.single()?.id
         }
+    }
+
+    @Test
+    fun `batch actions retain a matching chapter when a sibling changed and another disappeared`() = runTest {
+        org.junit.Assume.assumeFalse(scenario.endsWith("open"))
+        val posted = notice(batch = true)
+        posted.resolved() shouldBe 4L
+        posted.resolved(replaced = true) shouldBe null
+        posted.resolved(source = 12L) shouldBe null
+        posted.resolved(series = "replacement") shouldBe null
+        posted.resolved(url = "replacement") shouldBe null
     }
 
     @Test

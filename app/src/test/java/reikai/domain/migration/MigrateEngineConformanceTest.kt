@@ -440,6 +440,37 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
+    fun `a translated list with two uploads per chapter carries only the read flag to both`(engine: MigrateEngine) =
+        runTest {
+            val source = (1L..50L).map {
+                Ch(it, it.toDouble(), read = true, bookmark = true, dateFetch = 123, name = "Chapter $it: Morning")
+            }
+            val target = source.flatMap {
+                val first = Ch(it.id + 100L, it.number, name = "Chapter ${it.id}: Matin")
+                listOf(first, first.copy(id = it.id + 200L))
+            }
+            val setup = Setup(
+                sourceChapters = source,
+                targetChapters = target,
+                sourceLanguage = "en",
+                targetLanguage = "fr",
+                history = listOf(Hist(1, readAt = 200, duration = 60)),
+                marks = mapOf(1L to CopyMark.KeepSeparate),
+                hidden = listOf(Hide(1, at = 5)),
+            )
+
+            val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+            outcome.error shouldBe null
+            outcome.targetChapters.sortedBy { it.id } shouldBe target.map { it.copy(read = true) }.sortedBy { it.id }
+            outcome.targetHistory shouldBe emptyList()
+            outcome.targetMarks shouldBe emptyMap()
+            outcome.sessionMoves shouldBe emptyMap()
+            outcome.hidden.filter { "2|u" in it } shouldBe emptyList()
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
     fun `a title found at another number cannot be explained as a translation`(engine: MigrateEngine) = runTest {
         val source = (1L..4L).map { Ch(it, it.toDouble(), read = true, name = "Chapter $it: Day $it") }
         val target = source.map { it.copy(id = 10 + it.id, read = false) }.toMutableList()
@@ -1405,6 +1436,9 @@ class MangaEngine : MigrateEngine {
             coEvery { await(any(), any()) } answers { chapters.values.filter { it.mangaId == firstArg<Long>() } }
         }
         val chapterRepository = mockk<ChapterRepository> {
+            coEvery { getChaptersByMangaIds(any(), true) } answers {
+                chapters.values.filter { it.mangaId in firstArg<List<Long>>() }.groupBy { it.mangaId }
+            }
             coEvery { updateAll(any()) } answers {
                 if (setup.carryWriteFails) throw Injected()
                 firstArg<List<ChapterUpdate>>().forEach { u ->
@@ -1627,6 +1661,9 @@ class NovelEngine(private val targetSource: NovelSource? = null) : MigrateEngine
         coEvery { sourceManager.get("1") } returns original.takeUnless { setup.sourceUninstalled }
         coEvery { sourceManager.langOf("1") } returns setup.sourceLanguage
         val chapterRepository = mockk<NovelChapterRepository>(relaxed = true) {
+            coEvery { getByNovelIds(any(), true) } answers {
+                chapters.values.filter { it.novelId in firstArg<List<Long>>() }.groupBy { it.novelId }
+            }
             coEvery { getByNovelId(any()) } answers { chapters.values.filter { it.novelId == firstArg<Long>() } }
             coEvery { updateAll(any()) } answers {
                 if (setup.carryWriteFails) {

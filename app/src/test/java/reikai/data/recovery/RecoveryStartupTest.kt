@@ -3,6 +3,7 @@ package reikai.data.recovery
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -29,6 +30,34 @@ class RecoveryStartupTest {
     }
 
     @Test
+    fun `workers wait for selection and a saved launch follows only its own generation`() = runTest {
+        val selection = CompletableDeferred<RecoveryIssue?>()
+        val session = RecoveryStartup.Session(this, { selection.await() }) {}
+        session.start(check = true)
+        val worker = async { session.awaitWorker() }
+        runCurrent()
+        worker.isCompleted shouldBe false
+
+        val _ = selection.complete(null)
+        worker.await() shouldBe true
+        session.canResume("same", "same", waiting = true) shouldBe true
+        session.canResume("before", "after", waiting = true) shouldBe false
+        session.canResume("before", "after", waiting = false) shouldBe false
+    }
+
+    @Test
+    fun `a worker can retry if the upgrade is still copying the library`() = runTest {
+        val selection = CompletableDeferred<RecoveryIssue?>()
+        val session = RecoveryStartup.Session(this, { selection.await() }) {}
+        session.start(check = true)
+
+        session.awaitWorker() shouldBe false
+        val _ = selection.complete(null)
+        advanceUntilIdle()
+        session.state.value shouldBe State.Ready
+    }
+
+    @Test
     fun `workers and replay stay behind a decision and repeated retries cannot start the app twice`() = runTest {
         val first = CompletableDeferred<RecoveryIssue?>()
         val second = CompletableDeferred<RecoveryIssue?>()
@@ -46,6 +75,7 @@ class RecoveryStartupTest {
         advanceUntilIdle()
         session.state.value shouldBe State.Blocked(RecoveryIssue.Failure)
         session.requiredDecision shouldBe true
+        session.awaitWorker() shouldBe false
         statesAtStart shouldBe emptyList()
 
         session.retry()
@@ -58,6 +88,7 @@ class RecoveryStartupTest {
         advanceUntilIdle()
 
         statesAtStart shouldBe listOf(State.Preparing)
+        session.canResume("same", "same", waiting = true) shouldBe false
         session.state.value shouldBe State.Ready
     }
 

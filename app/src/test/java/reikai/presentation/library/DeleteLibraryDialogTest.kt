@@ -19,6 +19,23 @@ class DeleteLibraryDialogTest {
     val compose = createComposeRule()
 
     @Test
+    fun `selecting downloads explains how to remove a protected copy`() {
+        compose.setContent {
+            ComposeTestHost {
+                DeleteLibraryMangaDialog(
+                    containsLocalManga = false,
+                    onDismissRequest = {},
+                    onConfirm = { _, _, _, _ -> },
+                )
+            }
+        }
+        val warning = compose.onNodeWithText("Unavailable chapters", substring = true)
+        warning.assertDoesNotExist()
+        compose.onNodeWithText("Downloaded chapters").performClick()
+        warning.assertExists()
+    }
+
+    @Test
     fun `Translated chapters on a local selection deletes translations and never downloads`() {
         val confirmed = mutableListOf<List<Boolean>>()
         compose.setContent {

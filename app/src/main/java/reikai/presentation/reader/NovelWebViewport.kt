@@ -387,7 +387,9 @@ class NovelWebViewport(
     override fun seekTo(progress: ChapterProgress) {
         if (progress is ChapterProgress.Pages && !paged) return
         if (paged) {
-            scope.launch { paging.withLock { seekPage(progress) } }
+            scope.launch {
+                paging.withLock { seekPage(progress, where(cancelResume = true) ?: return@withLock) }
+            }
             return
         }
         val chapterId = visibleChapterId ?: return
@@ -665,12 +667,13 @@ class NovelWebViewport(
         val chapterId: Long,
         val y: Float,
         val columnY: Float,
+        val resume: ChapterProgress.Percent?,
         val heights: Map<Long, Double>,
         val contentHeight: Double,
     )
 
-    private suspend fun where(): Where? {
-        val json = query("rkReader.paged.where();") ?: return null
+    private suspend fun where(cancelResume: Boolean = false): Where? {
+        val json = query("rkReader.paged.where($cancelResume);") ?: return null
         return runCatching {
             val at = JSONObject(json)
             val heights = at.getJSONObject("heights")
@@ -678,6 +681,7 @@ class NovelWebViewport(
                 chapterId = at.getString("id").toLong(),
                 y = at.getDouble("y").toFloat(),
                 columnY = at.getDouble("columnY").toFloat(),
+                resume = at.optDouble("resume").takeIf { it in 0.0..1.0 }?.let { ChapterProgress.Percent.of(it) },
                 heights = heights.keys().asSequence().associate { it.toLong() to heights.getDouble(it) },
                 contentHeight = at.getDouble("contentHeight"),
             )
@@ -717,7 +721,7 @@ class NovelWebViewport(
         if (byReader) callbacks.onReaderTurned() else callbacks.onAutoScrolled()
         scope.launch {
             paging.withLock {
-                val at = where() ?: return@withLock
+                val at = where(cancelResume = true) ?: return@withLock
                 val pages = pagesOf(at.chapterId, at) ?: return@withLock
                 val index = NovelPaging.pageAt(pages, at.y)
                 val window = held.map { it.chapterId }
@@ -754,8 +758,7 @@ class NovelWebViewport(
         }
     }
 
-    private suspend fun seekPage(progress: ChapterProgress) {
-        val at = where() ?: return
+    private suspend fun seekPage(progress: ChapterProgress, at: Where) {
         val shownPages = pagesOf(at.chapterId, at) ?: return
         // On a seam's page the slider is the chapter last reported, which the reader has not left.
         val onSeam = NovelPaging.isSeam(shownPages, NovelPaging.pageAt(shownPages, at.y))
@@ -768,7 +771,7 @@ class NovelWebViewport(
                 NovelPaging.landingIndex(pages, progress, measured.textTop, measured.scrollable)
             }
         }
-        showPage(chapterId, pages, index)
+        showPage(chapterId, pages, index, finishResume = at.resume != null)
     }
 
     /** Puts the page holding the reading line back on screen whole, after anything but a page being shown moved
@@ -780,12 +783,15 @@ class NovelWebViewport(
             paging.withLock {
                 snapQueued = false
                 val joinsSeen = opening?.joins
-                openingShare?.let { share ->
+                val at = where() ?: return@withLock
+                // A late picture changes the page containing the saved percentage. Measure it again
+                // even if its placeholder had the same height.
+                (at.resume ?: openingShare)?.let { share ->
                     openingShare = null
-                    seekPage(share)
+                    if (at.resume != null) measuredPages.remove(at.chapterId)
+                    seekPage(share, at)
                     return@withLock
                 }
-                val at = where() ?: return@withLock
                 val pages = pagesOf(at.chapterId, at) ?: return@withLock
                 val index = leftOf(pages, NovelPaging.pageAt(pages, at.y))
                 val shown = shownPage.value.key == (at.chapterId to index)
@@ -866,6 +872,7 @@ class NovelWebViewport(
         picked: Int,
         sliding: Boolean = false,
         keepLine: Boolean = false,
+        finishResume: Boolean = false,
     ) {
         // Gone only once a new document cleared them, which leaves nothing of this chapter to show.
         val measured = measuredPages[chapterId] ?: return
@@ -887,14 +894,15 @@ class NovelWebViewport(
         runOrQueue(
             "rkReader.paged.show(${JSONObject.quote(chapterId.toString())}, ${page.top}, ${page.height}, " +
                 "${progress.hundredths.toDouble() / ChapterProgress.Percent.FULL}, $keepLine, " +
-                "${NovelPaging.isSeam(pages, index)}, $secondJs);",
+                "${NovelPaging.isSeam(pages, index)}, $secondJs, $finishResume);",
         ) { answer ->
             val shown = answer?.let { runCatching { JSONObject(it) }.getOrNull() }
+            if (finishResume && shown == null) return@runOrQueue
             shownPage.value = ShownPage(key, ready = shown?.optBoolean("landed", true) ?: true)
             count?.let { (shownIndex, of) -> callbacks.onPageShown(shownIndex, of) }
             // Paged, by the page shown (NovelPaging.showsEnd), and once the chapter's pictures have landed.
             endWaitingOnPictures = null
-            if (NovelPaging.showsEnd(pages, readTo)) {
+            if (shown?.optBoolean("provisional") != true && NovelPaging.showsEnd(pages, readTo)) {
                 if (shown?.optBoolean("landed", true) !=
                     false
                 ) {

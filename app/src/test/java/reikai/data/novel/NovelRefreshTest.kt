@@ -371,6 +371,20 @@ class NovelRefreshTest {
     }
 
     @Test
+    fun `unknown page count holds only the renumbered chapter and still receives new arrivals`() = runTest {
+        val novel = storedPages(mark = 4L, last = 4)
+        val prior = rowsFor(novel, "/c/4").single()
+        val source = PagedSource(
+            listOf(chapter("/c/1", 1.0)),
+            mapOf("4" to listOf(chapter("/c/4", 6.0), chapter("/new", 7.0))),
+            totalPages = 0,
+        )
+        refresh(novel, source).newChapters.map { it.url } shouldBe listOf("/new")
+        rowsFor(novel, "/c/4").single() shouldBe prior
+        source.fetchedPages shouldBe listOf("4")
+    }
+
+    @Test
     fun `an unknown page count checks skipped pages without inferring absence`() = runTest {
         val novel = storedPages(mark = 4L, last = 4)
         val source = PagedSource(
@@ -454,7 +468,7 @@ class NovelRefreshTest {
     }
 
     @Test
-    fun `a rounded backup number accepts the original precise plugin release once`() = runTest {
+    fun `a rounded backup accepts a precise plugin number and later corrections at the same link`() = runTest {
         val novel = storedNovel()
         val item = chapter("/a", 1.0001).copy(name = "Opening")
         val _ = refresh(novel, PagedSource(listOf(item)))
@@ -465,9 +479,11 @@ class NovelRefreshTest {
 
         refresh(novel, PagedSource(listOf(item))).newChapters shouldBe emptyList()
         rowsFor(novel, "/a").single() shouldBe original
-        shouldThrow<ChapterRefreshDeferred> {
-            refresh(novel, PagedSource(listOf(item.copy(chapterNumber = 1.0002))))
-        }
+        refresh(novel, PagedSource(listOf(item.copy(chapterNumber = 1.0002)))).newChapters shouldBe emptyList()
+        val corrected = rowsFor(novel, "/a").single()
+        corrected.id shouldBe original.id
+        corrected.rawChapterNumber shouldBe 1.0002
+        corrected.read shouldBe true
     }
 
     @Test

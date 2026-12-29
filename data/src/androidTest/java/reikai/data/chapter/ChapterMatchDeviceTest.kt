@@ -61,7 +61,7 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
     @Test
     fun interruptedUpgradeRollsBackTheCacheAndLeavesReadingIntact() = runBlocking {
         withTimeout(60_000) {
-            // Fail the final insert, after both unit tables and the old ranking have been cleared.
+            // Interrupt the rebuild after both unit tables and the old ranking have been cleared.
             file.connection().use {
                 it.execSQL(
                     "CREATE TRIGGER stop_rebuild BEFORE INSERT ON merged_group_pending " +
@@ -100,28 +100,29 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
         assertEquals(1L, number("SELECT count(*) FROM $table WHERE rowid = 1 AND $state"))
         val history = if (manga) "history" else "novel_history"
         assertEquals(1L, number("SELECT count(*) FROM $history WHERE chapter_id = 1"))
-        assertEquals(1L, number("SELECT count(*) FROM ${prefix}_release_facts WHERE exact_number = '1.5b'"))
+        assertEquals(1L, number("SELECT count(*) FROM $table WHERE rowid = 2"))
     }
 
     @Test
     fun ordinaryReadingIsQuietAndAConcurrentLabelChangeSurvivesTheClaim() = trial {
+        val initial = file.connection().use { it.number(revision) }
         file.connection().use { db ->
             db.execSQL("DELETE FROM merged_group_pending")
             val flags = if (manga) "user_read = 0, user_bookmark = 0" else "read = 0, bookmark = 0"
             db.execSQL("UPDATE $table SET $flags WHERE rowid = 1")
             db.execSQL("UPDATE ${prefix}_release_facts SET volume = volume WHERE chapter_id = 3")
-            assertEquals(0L, db.number("SELECT count(*) FROM merged_match_revision"))
+            assertEquals(initial, db.number(revision))
             assertEquals(0L, db.number("SELECT count(*) FROM merged_group_pending"))
 
             db.execSQL("UPDATE ${prefix}_release_facts SET language = 'fr' WHERE chapter_id = 3")
-            assertEquals(1L, db.number(revision))
+            assertEquals(initial + 1, db.number(revision))
             assertEquals(1L, db.number("SELECT count(*) FROM merged_group_pending"))
             db.execSQL("UPDATE merged_group_pending SET claimed = 1 WHERE group_id = $group")
             db.execSQL("UPDATE ${prefix}_release_facts SET exact_number = '5a' WHERE chapter_id = 3")
             db.execSQL("DELETE FROM merged_group_pending WHERE claimed = 1")
         }
         file.connection().use {
-            assertEquals(2L, it.number(revision))
+            assertEquals(initial + 2, it.number(revision))
             assertEquals(group, it.number("SELECT group_id FROM merged_group_pending WHERE claimed = 0"))
             assertEquals(1L, it.number("SELECT count(*) FROM merged_group_pending"))
             it.checkDatabase(Database.Schema.version)
@@ -230,6 +231,7 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
     @Test
     fun splitCoverageAndUndoSurviveClosingTheDatabase() = trial {
         val part = ChapterCoverage(5, 5, 1, 2)
+        val initial = file.connection().use { it.number(revision) }
         file.connection().use { it.execSQL("DELETE FROM merged_group_pending") }
         val edited = withEditor { marks ->
             val before = checkNotNull(marks.coverage(type, 1, 6, "/6"))
@@ -242,11 +244,11 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
         assertEquals(6, rows.groups().size)
         file.connection().use {
             assertEquals(group, it.number("SELECT group_id FROM merged_group_pending"))
-            assertEquals(1L, it.number(revision))
+            assertEquals(initial + 1, it.number(revision))
         }
         withEditor { marks -> checkNotNull(marks.setCoverage(edited, null)) }
         assertEquals(5, chapters().groups().size)
-        file.connection().use { assertEquals(2L, it.number(revision)) }
+        file.connection().use { assertEquals(initial + 2, it.number(revision)) }
     }
 
     @Test
@@ -378,9 +380,19 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
     }
 
     @Test
-    fun retainedLinksSurviveAFailedFlagUpgradeAndRetry() = runBlocking {
+    fun retainedLinksSurviveAFailedIndexUpgradeAndRetry() = runBlocking {
         withTimeout(60_000) {
+            val storage = object : SqlSchema<QueryResult.AsyncValue<Unit>> by Database.Schema {
+                override val version = 94L
+            }
+            val driver = DatabaseBindings.upgradeDriver(file, storage)
+            try {
+                driver.executeQuery(null, "SELECT 1", { QueryResult.Value(Unit) }, 0).await()
+            } finally {
+                driver.close()
+            }
             file.connection().use {
+                it.checkDatabase(storage.version)
                 it.execSQL("INSERT INTO ${prefix}_release_reference VALUES (1, 'key')")
                 it.execSQL("INSERT INTO ${prefix}_release_alias VALUES (1, '/former')")
                 it.execSQL("INSERT INTO chapter_recovery(id, ${prefix}_key) VALUES (1, 'key')")
@@ -389,18 +401,18 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
                         "new_address, state_version, old_state, expected_state) " +
                         "VALUES (1, 1, 'batch', 1, '/former', '/1', 1, X'0102', X'0304')",
                 )
-                it.execSQL("CREATE TABLE novel_chapter_tombstone_flag(collision INTEGER)")
+                it.execSQL("CREATE TABLE translation_file_address_index(collision INTEGER)")
             }
-            assertTrue(runCatching { upgrade() }.isFailure)
+            assertTrue(runCatching { upgrade(storage.version) }.isFailure)
             file.connection().use {
-                it.checkDatabase(BASELINE)
+                it.checkDatabase(storage.version)
                 assertEquals(
                     0L,
-                    it.number("SELECT count(*) FROM sqlite_master WHERE name = 'manga_chapter_tombstone_flag'"),
+                    it.number("SELECT count(*) FROM sqlite_master WHERE name = 'manga_character_entry_index'"),
                 )
-                it.execSQL("DROP TABLE novel_chapter_tombstone_flag")
+                it.execSQL("DROP TABLE translation_file_address_index")
             }
-            upgrade()
+            upgrade(storage.version)
             file.connection().use {
                 it.checkDatabase(Database.Schema.version)
                 it.assertReading()
@@ -418,7 +430,7 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
     @Test
     fun aFailedLocalCoverageUpgradeRestoresThePreviousVersion() = runBlocking {
         withTimeout(60_000) {
-            // Fail the second CREATE in 119. Neither the first new table nor 118's cache reset can survive.
+            // A late collision must roll back both the earlier table and the cache reset.
             file.connection().use {
                 it.execSQL("CREATE TABLE novel_chapter_tombstone_coverage(collision INTEGER)")
             }
@@ -572,19 +584,20 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
         }
     }
 
-    private suspend fun upgrade() {
-        file.connection().use { upgradeDatabase(file, it, BASELINE, it.number("PRAGMA data_version")) }
+    private suspend fun upgrade(from: Long = BASELINE) {
+        file.connection().use { upgradeDatabase(file, it, from, it.number("PRAGMA data_version")) }
     }
 
     private fun trial(block: suspend () -> Unit) = runBlocking {
         withTimeout(120_000) {
             upgrade()
+            file.connection().use { it.addLabels() }
             block()
         }
     }
 
     companion object {
-        private const val BASELINE = 118L
+        private const val BASELINE = 90L
         private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
         private val cache get() = instrumentation.targetContext.cacheDir
 
@@ -624,6 +637,21 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
             }
         }
 
+        // The public nightly had no exact-label storage. Populate it only on the upgraded database.
+        private fun SQLiteConnection.addLabels() {
+            execSQL(
+                "INSERT INTO manga_release_facts(chapter_id, volume, exact_number, language) VALUES " +
+                    "(1, NULL, '1.5a', 'en'), (2, NULL, '1.5b', 'en'), (3, '1', '5', 'en'), " +
+                    "(4, NULL, '5', 'en'), (5, '2', '5', 'en'), (6, '1', '5', 'en')",
+            )
+            execSQL(
+                "INSERT INTO novel_release_facts(chapter_id, volume, exact_number, language) " +
+                    "SELECT chapter_id, volume, exact_number, language FROM manga_release_facts",
+            )
+            assertEquals(1L, number("SELECT count(*) FROM manga_release_facts WHERE exact_number = '1.5b'"))
+            assertEquals(1L, number("SELECT count(*) FROM novel_release_facts WHERE exact_number = '1.5b'"))
+        }
+
         private fun SQLiteConnection.seedBothFormats() {
             execSQL(
                 "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, remote_update_strategy, " +
@@ -647,15 +675,6 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
             )
             execSQL("INSERT INTO history(manga_id, chapter_id, read_at, read_duration) VALUES (1, 1, 500, 60)")
             execSQL("INSERT INTO novel_history(chapter_id, last_read, time_read) VALUES (1, 500, 60)")
-            execSQL(
-                "INSERT INTO manga_release_facts(chapter_id, volume, exact_number, language) VALUES " +
-                    "(1, NULL, '1.5a', 'en'), (2, NULL, '1.5b', 'en'), (3, '1', '5', 'en'), " +
-                    "(4, NULL, '5', 'en'), (5, '2', '5', 'en'), (6, '1', '5', 'en')",
-            )
-            execSQL(
-                "INSERT INTO novel_release_facts(chapter_id, volume, exact_number, language) " +
-                    "SELECT chapter_id, volume, exact_number, language FROM manga_release_facts",
-            )
             execSQL("INSERT INTO merge_group(_id, content_type) VALUES (1, 0), (2, 1)")
             execSQL("INSERT INTO merge_group_manga(group_id, manga_id) VALUES (1, 1)")
             execSQL("INSERT INTO merge_group_novel(group_id, novel_id) VALUES (2, 1)")

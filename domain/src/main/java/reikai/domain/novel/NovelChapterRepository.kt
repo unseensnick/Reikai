@@ -19,7 +19,10 @@ interface NovelChapterRepository {
     suspend fun addExcludedScanlators(novelId: Long, excludedScanlators: Set<String>)
 
     /** [getByNovelId] for each of [novelIds], in its order; a novel with no chapters is absent. */
-    suspend fun getByNovelIds(novelIds: List<Long>): Map<Long, List<NovelChapter>>
+    suspend fun getByNovelIds(
+        novelIds: List<Long>,
+        includeUnavailable: Boolean = false,
+    ): Map<Long, List<NovelChapter>>
 
     /** Also includes unavailable chapters. The backup reads matching evidence separately. */
     suspend fun getForBackup(novelIds: List<Long>): Map<Long, List<NovelChapter>>

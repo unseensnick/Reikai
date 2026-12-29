@@ -32,8 +32,10 @@ import reikai.domain.download.sharesDownloadFolder // RK
 import reikai.domain.download.withChapterFiles // RK
 import reikai.domain.library.StoredType // RK
 import reikai.domain.source.SourceTitlesRepository // RK
+import reikai.storage.PARKED_PREFIX
 import reikai.storage.deleteIfEmpty // RK
 import reikai.storage.listOrNull // RK
+import reikai.storage.parkIfSpent
 import reikai.storage.rename // RK
 import reikai.util.inOrderOf // RK
 import tachiyomi.core.common.i18n.stringResource // RK
@@ -80,6 +82,8 @@ class DownloadManager(
 
     // RK: lets the download queue tell a queue read before the startup restore landed from one read after
     val isQueueRestored: Boolean get() = downloader.isQueueRestored
+
+    internal fun isWriting(chapterId: Long) = downloader.isWriting(chapterId) // RK
 
     suspend fun awaitQueueRestored() = downloader.awaitQueueRestored()
 
@@ -345,7 +349,7 @@ class DownloadManager(
             // RK --> recheck after dequeue, under the same lock as retention and recovery
             withChapterFiles(StoredType.MANGA, fileGuard.titleFolder(manga.title)) {
                 val mangaDir = deleteFiles(filteredChapters, manga, source)
-                if (mangaDir?.deleteIfEmpty(context) == true) {
+                if (mangaDir != null && (mangaDir.deleteIfEmpty(context) || parkSpentTitle(mangaDir, manga))) {
                     cache.removeManga(manga)
                     if (provider.deleteSourceDirIfEmpty(source)) cache.removeSource(source)
                 }
@@ -358,6 +362,18 @@ class DownloadManager(
     // deleteChapters is the manual delete and does not ask them
     suspend fun deleteRemovableChapters(chapters: List<Chapter>, manga: Manga, source: Source) {
         deleteChapters(getChaptersToDelete(chapters, manga), manga, source)
+    }
+
+    // An unverified leftover can outlive a retry. Free the title name without discarding its contents.
+    private suspend fun parkSpentTitle(folder: UniFile, manga: Manga): Boolean {
+        val left = folder.listOrNull(context) ?: return false
+        if (left.none { it.isDirectory && it.name.orEmpty().startsWith(PARKED_PREFIX) } ||
+            folderIsShared(manga, folder.name.orEmpty()) ||
+            fileGuard.protectedFolder(StoredType.MANGA, manga.downloadOwner())
+        ) {
+            return false
+        }
+        return folder.parkIfSpent(context)
     }
     // RK <--
 
@@ -472,9 +488,7 @@ class DownloadManager(
         withIOContext {
             withChapterFiles(StoredType.MANGA) {
                 val owner = manga.downloadOwner()
-                if (fileGuard.protectedFolder(StoredType.MANGA, owner) ||
-                    fileGuard.protectedFolder(StoredType.MANGA, owner.copy(title = newTitle))
-                ) {
+                if (fileGuard.blocksTitleMove(StoredType.MANGA, owner, newTitle)) {
                     return@withChapterFiles null
                 }
                 if (!commit()) return@withChapterFiles false

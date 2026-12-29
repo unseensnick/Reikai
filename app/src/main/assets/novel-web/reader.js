@@ -784,7 +784,8 @@
 
     /* The chapter at the reader's line, how far down its item that line is and the column's own reading line
        is, and each held chapter's item height, which is what the host's measured pages are keyed on. */
-    function where() {
+    function where(cancelResume) {
+      if (cancelResume) provisional = null;
       var line = pageLineTop();
       var reading = scrollTop() + readingTop();
       var probe = line === null ? reading : scrollTop() + line;
@@ -803,6 +804,7 @@
       var m = margins();
       return {
         id: at.id,
+        resume: provisional && provisional.id === at.id && imagesLanded(provisional.el) ? provisional.progress : null,
         y: at.y,
         columnY: at.columnY,
         heights: heights,
@@ -820,7 +822,10 @@
 
     /* keepLine: a page put back after the column moved, which leaves the reader's line as it was. seam: a seam's
        page, which reports no place. second: a spread's second page, its top below this one's and its height. */
-    function show(id, top, height, fraction, keepLine, seam, second) {
+    function show(id, top, height, fraction, keepLine, seam, second, finishResume) {
+      // The user can take over during the host's asynchronous page measurement.
+      if (finishResume && !provisional) return null;
+      if (finishResume) provisional = null;
       var el = chapterById(id);
       if (!el) return;
       var m = margins();
@@ -856,12 +861,15 @@
       var landed = imagesLanded(el);
       if (!landed) {
         whenImagesLanded(el, function () {
+          if (provisional) return;
           if (shown && shown.id === String(id)) bridge().onPagedPicturesLanded(DOCUMENT_TOKEN, String(id));
         });
       }
       // Whether the column moved, which the host's view only follows a moment later, and the page's top margin,
       // which a spread's host masks above both pages.
-      return { landed: landed, moved: scrollTop() !== before, marginTop: m.top };
+      return {
+        landed: landed && !provisional, provisional: !!provisional, moved: scrollTop() !== before, marginTop: m.top,
+      };
     }
 
     /* Asks the host to put a whole page back, once a frame at most. */
@@ -916,7 +924,7 @@
     framePending = false;
     if (provisional) {
       if (!provisional.el.isConnected) provisional = null;
-      else if (imagesLanded(provisional.el)) {
+      else if (!PAGED && imagesLanded(provisional.el)) {
         window.rkReader.seekWithin(provisional.id, provisional.progress);
       }
     }
@@ -1186,7 +1194,7 @@
     // read would not stop it: these listeners would send the call for it, stepping the chapter.
     document.addEventListener('touchstart', function (e) {
       if (!e.isTrusted) return;
-      if (provisional) provisional.touched = true;
+      if (!PAGED && provisional) provisional.touched = true;
       // A finger on the page takes the scroll over, as it stops a fling.
       glide.stop();
       endPress();
@@ -1576,7 +1584,6 @@
         return;
       }
       if (rect.top >= visible.top - EDGE_TOLERANCE && rect.bottom <= visible.bottom + EDGE_TOLERANCE) return;
-      provisional = null;
       var available = visible.bottom - visible.top;
       var target = options.scrollToTop || rect.height >= available
         ? visible.top
@@ -1605,6 +1612,7 @@
             // A paragraph counts while its last line can be read whole, as firstParagraphOnScreen says natively.
             var lastLine = lines[lines.length - 1];
             if (lastLine.top >= visible.top - EDGE_TOLERANCE && lines[0].top < visible.bottom) {
+              provisional = null;
               return { id: id, paragraph: i };
             }
           }
@@ -1615,6 +1623,7 @@
       highlight: function (id, index, from, to, follows) {
         spoken = id === null ? null : { id: String(id), index: index, from: from, to: to };
         draw();
+        if (id !== null && follows) provisional = null;
         if (follows) follow();
       },
       /* Read by the next choice only: following here would move the text as the chrome comes up. */
@@ -2203,7 +2212,7 @@
         rebuildBoundaries();
         var opening = boundaries[0];
         window.rkReader.seekWithin(opening.id, initial);
-        if (!PAGED && !imagesLanded(opening.el)) {
+        if (!imagesLanded(opening.el)) {
           provisional = { id: opening.id, el: opening.el, progress: initial };
         }
         reportReady();

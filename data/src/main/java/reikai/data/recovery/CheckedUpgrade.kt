@@ -49,9 +49,9 @@ internal fun SQLiteConnection.snapshot(destination: File, sourceVersion: Long) {
     destination.connection().use { it.checkDatabase(sourceVersion) }
 }
 
-// 112 and 113 normalize legacy group labels. 114 rebuilds the manga chapter table.
+// 92 normalizes legacy group labels. 93 rebuilds the manga chapter table.
 // Appending an unrelated column or index must not trigger a second snapshot.
-internal fun needsSnapshot(from: Long, to: Long): Boolean = from > 0 && (112L..114L).any { it in from..<to }
+internal fun needsSnapshot(from: Long, to: Long): Boolean = from > 0 && (92L..93L).any { it in from..<to }
 
 // A damaged unique index can admit duplicate rows that VACUUM cannot copy. Only 50 and 51 know
 // how to merge those rows. Run those repairs on a private clone before accepting it as a snapshot.
@@ -115,23 +115,23 @@ private class CheckedUpgrade(
     ) = QueryResult.AsyncValue {
         check(oldVersion == source && observer.number("PRAGMA data_version") == revision)
         // Earlier schemas have different layouts. Reach the last known layout in this same transaction.
-        val baseline = maxOf(oldVersion, 112L)
+        val baseline = maxOf(oldVersion, 90L)
         if (baseline > oldVersion) Database.Schema.migrate(driver, oldVersion, baseline).await()
-        // Migration 118 invalidates only the disposable mappings. Still compare every release and user edit.
-        val expected = if (baseline <= 118L && newVersion > 118L) {
+        // Migration 93 invalidates only the disposable mappings. Still compare every release and user edit.
+        val expected = if (93L in baseline..<newVersion) {
             preserved - "merged_chapter_unit" - "merged_novel_chapter_unit"
         } else {
             preserved
         }
         checkReleaseState(driver, expected, "before") {
-            // The group migrations can rewrite labels. Once converted, the rebuild must keep
+            // The group conversion can rewrite labels. Once converted, the rebuild must keep
             // both the original download spelling and the individual credits byte for byte.
-            if (baseline < 114L) Database.Schema.migrate(driver, baseline, 114L).await()
+            if (baseline < 93L) Database.Schema.migrate(driver, baseline, 93L).await()
             checkReleaseState(driver, credits, "credited") {
-                Database.Schema.migrate(driver, maxOf(baseline, 114L), newVersion, *callbacks).await()
+                Database.Schema.migrate(driver, maxOf(baseline, 93L), newVersion, *callbacks).await()
             }
         }
-        if (oldVersion <= 114L) {
+        if (oldVersion <= 93L) {
             driver.requireEmpty("SELECT 1 FROM chapter WHERE unavailable_at IS NOT NULL LIMIT 1")
             driver.requireEmpty("SELECT 1 FROM novel_chapters WHERE unavailable_at IS NOT NULL LIMIT 1")
         }

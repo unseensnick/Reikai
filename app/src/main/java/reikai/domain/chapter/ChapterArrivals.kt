@@ -39,6 +39,20 @@ data class Arrival(
     val isChangedOrDuplicate: Boolean,
 )
 
+/** Pair once so both syncs exclude the same chapters from alerts and automatic downloads. */
+internal inline fun <T> List<T>.applyArrivals(
+    arrivals: List<Arrival>,
+    quiet: MutableSet<String>,
+    url: (T) -> String,
+    update: (T, Arrival) -> T,
+): List<T> {
+    check(size == arrivals.size)
+    return zip(arrivals) { chapter, arrival ->
+        if (arrival.isChangedOrDuplicate) quiet += url(chapter)
+        update(chapter, arrival)
+    }
+}
+
 /**
  * Whether a sync's [arrivals] are a release the next update is counted from, upstream
  * `SyncChaptersWithSource`'s rule both syncs call. A first fetch ([hadChapters] false) lists the back

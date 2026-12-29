@@ -46,11 +46,14 @@ class MigrationSwapEffects(
         fromSource: String,
         toSource: String,
         matches: List<ChapterTransfer>,
+        originalUrls: List<String>,
         replace: Boolean,
     ) {
         if (matches.isEmpty()) return
         val type = to.storedType
-        val replacements = matches.associate { it.from.url to it.to.url }
+        // A reused address cannot say which release owned its mark.
+        val owners = originalUrls.groupingBy { it }.eachCount()
+        val replacements = matches.filter { owners[it.from.url] == 1 }.associate { it.from.url to it.to.url }
         hiddenCarry.await(type, fromSource, toSource, replacements)
         if (!replace) return
         val marks = copyMarks.loadedMarks(type, from.rawId)

@@ -427,9 +427,7 @@ class NovelDownloadManager(
         saveLock.withLock {
             withChapterFiles(StoredType.NOVELS) {
                 val owner = novel.downloadOwner()
-                if (fileGuard.protectedFolder(StoredType.NOVELS, owner) ||
-                    fileGuard.protectedFolder(StoredType.NOVELS, owner.copy(title = newTitle))
-                ) {
+                if (fileGuard.blocksTitleMove(StoredType.NOVELS, owner, newTitle)) {
                     return@withChapterFiles null
                 }
                 if (!commit()) return@withChapterFiles false

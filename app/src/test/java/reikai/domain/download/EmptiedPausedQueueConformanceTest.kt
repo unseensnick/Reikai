@@ -135,7 +135,7 @@ class EmptiedPausedQueueConformanceTest {
         ;
 
         fun guard() = openDownloadGuard().also { guard ->
-            coEvery { guard.protectedFolder(any(), any()) } returns (this == RENAME_PROTECTED)
+            coEvery { guard.blocksTitleMove(any(), any(), any()) } returns (this == RENAME_PROTECTED)
         }
     }
 

@@ -16,6 +16,7 @@ import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.domain.library.StoredType
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
+import tachiyomi.data.chapter.ChapterRepositoryImpl
 import reikai.data.library.DuplicateTitleMatchConformanceTest.Type as Duplicate
 import reikai.data.library.NonLibraryEntryConformanceTest.Type as NonLibrary
 
@@ -85,6 +86,30 @@ class RetainedChapterQueriesTest {
         addresses.reservedAddresses(type).map { it.second } shouldBe listOf("former")
         val _ = retain(type, 4L, row.id)
         addresses.reservedAddresses(type).map { it.second }.toSet() shouldBe setOf("former", row.url)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Duplicate::class)
+    fun `only migration origins include retained chapters and omit displaced targets`(type: Duplicate) = runTest {
+        seedDuplicate(type)
+        val format = when (type) {
+            Duplicate.MANGA -> StoredType.MANGA
+            Duplicate.NOVEL -> StoredType.NOVELS
+        }
+        suspend fun chapters(includeUnavailable: Boolean) = when (type) {
+            Duplicate.MANGA -> ChapterRepositoryImpl(database).getChaptersByMangaIds(listOf(2L), includeUnavailable)
+                .getValue(2L).map { it.id }.toSet()
+            Duplicate.NOVEL -> NovelChapterRepositoryImpl(database).getByNovelIds(listOf(2L), includeUnavailable)
+                .getValue(2L).map { it.id }.toSet()
+        }
+        chapters(false) shouldBe setOf(2L)
+        chapters(true) shouldBe setOf(1L, 2L)
+
+        val rows = ledger.rows(format, 2L)
+        val shadow = rows.single { it.id == 2L }
+        val _ = ledger.link(format, rows.single { it.id == 1L }, shadow.url, shadow, "batch", 3L, false, false, null)
+
+        chapters(true) shouldBe setOf(1L)
     }
 
     @ParameterizedTest

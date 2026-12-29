@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
+import android.os.Looper
+import androidx.activity.ComponentActivity
 import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
@@ -12,8 +15,13 @@ import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.setting.track.TrackerWebViewLoginActivity
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import reikai.data.notification.NovelNewChaptersNotice
@@ -28,6 +36,39 @@ import tachiyomi.domain.manga.model.Manga
 @RunWith(RobolectricTestRunner::class)
 class PendingLaunchTest {
     private val app get() = ApplicationProvider.getApplicationContext<Application>()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an ordinary cold check restores the saved chapter before opening the reader`() = runTest {
+        val saved = Bundle()
+        val original = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        RecoveryStartup.start(this, check = false, prepare = { null }) {}
+        RecoveryStartup.openWhenReady(original.get(), null) {
+            original.get().savedStateRegistry.registerSavedStateProvider("reader") {
+                Bundle().apply { putLong("chapter", 14L) }
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        original.pause().saveInstanceState(saved).stop().destroy()
+
+        val check = CompletableDeferred<RecoveryIssue?>()
+        RecoveryStartup.start(this, check = true, prepare = { check.await() }) {}
+        val restarted = Robolectric.buildActivity(ComponentActivity::class.java).create(saved).start().resume()
+        var chapter: Long? = null
+        RecoveryStartup.openWhenReady(restarted.get(), saved) {
+            chapter = restarted.get().savedStateRegistry.consumeRestoredStateForKey("reader")?.getLong("chapter")
+        }
+        runCurrent()
+        shadowOf(Looper.getMainLooper()).idle()
+        chapter shouldBe null
+
+        val _ = check.complete(null)
+        runCurrent()
+        shadowOf(Looper.getMainLooper()).idle()
+        chapter shouldBe 14L
+        restarted.pause().stop().destroy()
+        Unit
+    }
 
     @Test
     fun `a cold check keeps only the web route or tracker id`() {

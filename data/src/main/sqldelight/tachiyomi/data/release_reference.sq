@@ -127,18 +127,6 @@ AND EXISTS (
         AND D.origin = novel_imported_decision.origin AND D.revision = novel_imported_decision.revision
 );
 
-resolveMangaRelease:
-SELECT R.chapter_id
-FROM manga_release_reference R
-JOIN chapter C ON C.id = R.chapter_id
-WHERE R.release_key = :releaseKey AND C.manga_id = :ownerId;
-
-resolveNovelRelease:
-SELECT R.chapter_id
-FROM novel_release_reference R
-JOIN novel_chapters C ON C._id = R.chapter_id
-WHERE R.release_key = :releaseKey AND C.novel_id = :ownerId;
-
 -- Local revisions only compare within the database that made the edit.
 -- A restore suppresses local stamps inside its transaction and installs the original ones.
 CREATE TABLE release_writer(

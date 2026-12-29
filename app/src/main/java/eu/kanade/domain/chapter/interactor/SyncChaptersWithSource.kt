@@ -23,8 +23,8 @@ import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.chapter.StoredChapter
 import reikai.domain.chapter.SyncedChapter
 import reikai.domain.chapter.appliedTo
+import reikai.domain.chapter.applyArrivals
 import reikai.domain.chapter.chapterArrivals
-import reikai.domain.chapter.chapterNumberKey
 import reikai.domain.chapter.commitRefresh
 import reikai.domain.chapter.confirmLocalRemovals
 import reikai.domain.chapter.foundRelease
@@ -90,16 +90,8 @@ class SyncChaptersWithSource(
         val dbChapters = chapterRepository.getChapterByMangaId(manga.id)
         val dbChaptersByUrl = dbChapters.associateBy { it.url }
         val isLocal = source.isLocal()
-        val changedNumbers = mutableSetOf<String>()
         val conflicts = mutableSetOf<String>()
-        val listed = rawSourceChapters.toSourceChapters(manga, source, conflicts.takeIf { !isLocal }) { url, number ->
-            val old = dbChaptersByUrl[url]
-            if (!isLocal && old != null && old.chapterNumber >= 0.0 &&
-                chapterNumberKey(old.chapterNumber) != chapterNumberKey(number) && url !in overrides
-            ) {
-                changedNumbers += url
-            }
-        }
+        val listed = rawSourceChapters.toSourceChapters(manga, source, conflicts.takeIf { !isLocal })
         val overridden = overrides.appliedTo(
             listed,
             urlOf = { it.url },
@@ -116,7 +108,7 @@ class SyncChaptersWithSource(
             unlisted, dbChaptersByUrl, overrides,
             { it.id }, { it.url }, { it.name }, { it.chapterNumber }, { it.scanlators }, { it.sourceOrder },
             credit = { it.scanlator },
-        ) { _, next -> next.url in changedNumbers }
+        )
         val removedChapters = localTombstones.confirmLocalRemovals(
             StoredType.MANGA,
             isLocal,
@@ -125,7 +117,7 @@ class SyncChaptersWithSource(
             sourceUrls,
         ) { it.toSyncedChapter() }
         beforeWrite()
-        val corrections = overridden.moved.filterNot { remote?.skip(it.url) == true }
+        val corrections = overridden.moved.filterNot { remote?.skip(it.url) == true || remote?.replace(it.url) == true }
         // RK <--
 
         val newChapters = mutableListOf<Chapter>()
@@ -136,7 +128,10 @@ class SyncChaptersWithSource(
             if (remote?.skip(incoming.url) == true) continue // RK
             val dbChapter = dbChaptersByUrl[incoming.url]?.takeUnless { remote?.replace(incoming.url) == true }
             // RK --> Missing credits on a partial listing must not rename downloads or change exclusions.
-            val chapter = if (dbChapter != null && remote?.keepLabel(incoming.url) == true) {
+            val sourceNumber = remote?.sourceNumber(incoming.url)
+            val chapter = if (sourceNumber != null) {
+                incoming.copy(chapterNumber = sourceNumber)
+            } else if (dbChapter != null && remote?.keepLabel(incoming.url) == true) {
                 dbChapter.copy(
                     sourceOrder = incoming.sourceOrder,
                     dateUpload =
@@ -248,10 +243,8 @@ class SyncChaptersWithSource(
             markDuplicateAsRead = markDuplicateAsRead,
             now = nowInstant,
         )
-        val changedOrDuplicateReadUrls = newChapters.zip(arrivals)
-            .filter { (_, arrival) -> arrival.isChangedOrDuplicate }
-            .mapTo(mutableSetOf()) { (chapter, _) -> chapter.url }
-        val toAdd = newChapters.zip(arrivals) { chapter, arrival ->
+        val changedOrDuplicateReadUrls = mutableSetOf<String>()
+        val toAdd = newChapters.applyArrivals(arrivals, changedOrDuplicateReadUrls, Chapter::url) { chapter, arrival ->
             chapter.copy(
                 dateFetch = arrival.dateFetch,
                 dateUpload = arrival.dateUpload,
@@ -263,25 +256,38 @@ class SyncChaptersWithSource(
 
         // RK --> a local series keeps a removed chapter's reading state and gives it back when the chapter
         // returns, in the write's own transaction; a chapter that came back is not new, as the novel sync rules
-        val revived = localTombstones.around(
-            StoredType.MANGA,
-            manga.id,
-            isLocal,
-            removed = removedChapters.map { it.toSyncedChapter() },
-            arriving = toAdd.map { it.toSyncedChapter() },
-        ) {
-            remote.commitRefresh {
-                chapterNumberOverrides.updateSourceNumbers(StoredType.MANGA, manga.id, corrections)
-                chapterRepository.updateFromRemote(
-                    removedIds = removedChapters.map { it.id },
-                    added = toAdd,
-                    updated = updatedChapters,
-                )
+        val revived = withContext(NonCancellable) {
+            val result = localTombstones.around(
+                StoredType.MANGA,
+                manga.id,
+                isLocal,
+                removed = removedChapters.map { it.toSyncedChapter() },
+                arriving = toAdd.map { it.toSyncedChapter() },
+            ) {
+                remote.commitRefresh { held ->
+                    changedOrDuplicateReadUrls += held
+                    chapterNumberOverrides.updateSourceNumbers(StoredType.MANGA, manga.id, corrections)
+                    chapterRepository.updateFromRemote(
+                        removedIds = removedChapters.map { it.id },
+                        added = if (held.isEmpty()) {
+                            toAdd
+                        } else {
+                            toAdd + sourceChapters.filter { it.url in held }.map {
+                                it.copy(
+                                    dateFetch = nowInstant,
+                                    read = false,
+                                    bookmark = false,
+                                    chapterNumber = remote?.sourceNumber(it.url) ?: it.chapterNumber,
+                                )
+                            }
+                        },
+                        updated = updatedChapters,
+                    )
+                }
             }
-        }
-        withContext(NonCancellable) {
-            hiddenCarry.revived(StoredType.MANGA, manga.source.toString(), revived.origins)
+            hiddenCarry.revived(StoredType.MANGA, manga.source.toString(), result.origins)
             downloadRenames.forEach { (old, next) -> downloadManager.renameChapter(source, manga, old, next) }
+            result
         }
         val added = revived.result
         changedOrDuplicateReadUrls += revived.urls

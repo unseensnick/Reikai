@@ -55,10 +55,11 @@ data class ReleaseRow(
     private val retainedCorrection get() = since != null && savedSourceNumber != null
     val edited get() = correction != null || marked != null || retainedCorrection
 
-    // A displaced target shares its URL with the active release, including URL-based edits and translations.
-    internal val hasOwnState get() = read || bookmark || progress != 0L || visits != 0L || sessions != 0L ||
-        extra != 0L || decisions != 0L || moves != 0L || pending != 0L || retainedCorrection
-    val protected get() = hasOwnState || edited || translated != 0L
+    // A displaced target shares its URL with the active release, including URL-based edits.
+    private val activity get() = read || bookmark || progress != 0L || visits != 0L || sessions != 0L ||
+        extra != 0L || decisions != 0L || pending != 0L || retainedCorrection
+    internal val hasOwnState get() = activity || moves != 0L || translated != 0L
+    val protected get() = activity || edited || translated != 0L
 }
 
 data class FileBinding(val root: String, val from: String, val to: String, val proof: String)
@@ -77,6 +78,8 @@ data class ReleaseBinding(
     val hidden: Boolean,
     val number: Double? = null,
     val raw: Double? = null,
+    val targetCorrected: Boolean = false,
+    val targetMarked: Boolean = false,
 ) {
     fun encode() = Json.encodeToString(serializer(), this).encodeToByteArray()
 
@@ -99,6 +102,8 @@ data class RecentLink(
     val pending: Boolean,
     val sequence: Long,
     val batch: String,
+    val previousName: String? = null,
+    val changedAt: Long? = null,
 )
 
 private fun releaseType(manga: String?) = if (manga == null) StoredType.NOVELS else StoredType.MANGA
@@ -113,6 +118,68 @@ class ReleaseLedger(private val db: Database) {
     fun observeMoves() = queries.moves { manga, owner, id, title, name, pending, seq, batch ->
         RecentLink(releaseType(manga), owner, id, title.orEmpty(), name.orEmpty(), pending != null, seq, batch)
     }.asFlow().map { it.awaitAsList() }.flowOn(Dispatchers.IO)
+
+    private val labels = db.chapter_disputeQueries
+
+    fun observeChanges() = labels.labelChanges { manga, owner, id, title, name, previous, at, key ->
+        RecentLink(releaseType(manga), owner, id, title.orEmpty(), name.orEmpty(), false, key, "", previous, at)
+    }.asFlow().map { it.awaitAsList() }.flowOn(Dispatchers.IO)
+
+    suspend fun rememberLabel(type: StoredType, row: ReleaseRow, next: String, at: Long) {
+        val raw = if (type ==
+            StoredType.NOVELS
+        ) {
+            queries.novelRawNumber(row.id, row.owner).awaitAsOne().raw_chapter_number
+        } else {
+            null
+        }
+        val key = bind(type, row)
+        if (labels.labelForReview(key).awaitAsOneOrNull()?.previous_name == next) {
+            check(labels.forgetLabel(key) == 1L)
+            return
+        }
+        val _ = labels.rememberLabel(key, row.url, row.name, row.originalNumber ?: row.number, raw, at)
+    }
+
+    suspend fun decide(change: RecentLink, row: ReleaseRow, separate: Boolean) {
+        val key = checkNotNull(row.recovery)
+        val prior = labels.labelForReview(key).awaitAsOne()
+        check(
+            row.id == change.id && row.since == null && row.name == change.name && key == change.sequence &&
+                row.url == prior.address && prior.previous_name == change.previousName &&
+                prior.changed_at == change.changedAt,
+        )
+        if (separate) {
+            val type = change.type
+            val at = System.currentTimeMillis()
+            val sourceNumber = row.originalNumber ?: row.number
+            retain(
+                type,
+                row.copy(
+                    originalNumber = prior.previous_number.takeIf {
+                        row.correction != null
+                    },
+                ),
+                at,
+                confirm = false,
+            )
+            recordDispute(key, row, at, row.name, sourceNumber)
+            detachMarks(type, row)
+            when (type) {
+                StoredType.MANGA -> check(labels.separateManga(sourceNumber, row.id) == 1L)
+                StoredType.NOVELS -> check(labels.separateNovel(sourceNumber, row.id) == 1L)
+            }
+            relabel(
+                type,
+                row,
+                ReleaseBinding(
+                    row.id, row.source, row.titleUrl, prior.previous_name, at,
+                    false, false, null, false, row.correction ?: prior.previous_number, prior.previous_raw,
+                ),
+            )
+        }
+        check(labels.forgetLabel(key) == 1L)
+    }
 
     /** Only an actual local move can vouch for a former link. Portable aliases reserve it. */
     suspend fun formerLinks(type: StoredType, owner: Long, rows: List<ReleaseRow>): Map<Long, String> {
@@ -155,6 +222,11 @@ class ReleaseLedger(private val db: Database) {
         queries.historyForOwner(owner, type == StoredType.MANGA).awaitAsList().mapNotNullTo(hashSetOf()) {
             it.binding(true).displaced
         }
+
+    suspend fun displaced(type: StoredType, owners: Collection<Long>): Set<Long> = readInChunks(owners) { ids ->
+        db.download_releaseQueries.downloadRelinks(ids, type == StoredType.MANGA).awaitAsList()
+            .mapNotNull { it.binding(true).displaced }
+    }.toSet()
 
     /** A displaced empty target is local undo state, never another release to match or export. */
     suspend fun placeholders(type: StoredType, owners: Collection<Long>): Set<Long> = readInChunks(owners) { ids ->
@@ -239,6 +311,7 @@ class ReleaseLedger(private val db: Database) {
     }
 
     private suspend fun address(type: StoredType, row: ReleaseRow, url: String, at: Long?) {
+        db.moveReleaseTranslation(type, row, url, at)
         val changes = when (type) {
             StoredType.MANGA -> queries.setMangaAddress(url, at, row.id, row.owner)
             StoredType.NOVELS -> queries.setNovelAddress(url, at, row.id, row.owner)
@@ -247,8 +320,8 @@ class ReleaseLedger(private val db: Database) {
         // Undo can return a relinked release to retention after its correction changed or was cleared.
         if (at != null && (row.correction != null || row.savedSourceNumber != null)) {
             when (type) {
-                StoredType.MANGA -> queries.rememberMangaSourceNumber(row.id)
-                StoredType.NOVELS -> queries.rememberNovelSourceNumber(row.id)
+                StoredType.MANGA -> queries.rememberMangaSourceNumber(row.id, row.originalNumber)
+                StoredType.NOVELS -> queries.rememberNovelSourceNumber(row.id, row.originalNumber)
             }
         }
         if (at == null && row.since != null && (row.decisions > 0L || row.savedSourceNumber != null)) {
@@ -298,16 +371,37 @@ class ReleaseLedger(private val db: Database) {
         check(db.chapter_disputeQueries.recordDispute(id, row.owner, row.url, at, name, number) == 1L)
     }
 
-    private suspend fun moveEdits(type: StoredType, row: ReleaseRow, next: String) {
+    // Only the active release projects its stored decisions onto URL-based extension tables.
+    suspend fun detachMarks(type: StoredType, row: ReleaseRow) {
+        if (!row.edited) return
+        if (type == StoredType.MANGA) {
+            val _ = db.chapter_number_overrideQueries.deleteManga(row.owner, row.url)
+            val _ = db.chapter_copy_markQueries.deleteManga(row.owner, row.url)
+        } else {
+            val _ = db.chapter_number_overrideQueries.deleteNovel(row.owner, row.url)
+            val _ = db.chapter_copy_markQueries.deleteNovel(row.owner, row.url)
+        }
+    }
+
+    private suspend fun moveEdits(type: StoredType, row: ReleaseRow, next: String, binding: ReleaseBinding) {
         if (row.url == next) return
+        val _ = labels.followLabel(next, binding.id, type == StoredType.MANGA)
         when (type) {
             StoredType.MANGA -> {
-                val _ = queries.markMangaAddress(next, row.owner, row.url)
-                val _ = queries.correctMangaAddress(next, row.owner, row.url)
+                if (row.marked != null && !binding.targetMarked) queries.markMangaAddress(next, row.owner, row.url)
+                if (row.correction != null &&
+                    !binding.targetCorrected
+                ) {
+                    queries.correctMangaAddress(next, row.owner, row.url)
+                }
             }
             StoredType.NOVELS -> {
-                val _ = queries.markNovelAddress(next, row.owner, row.url)
-                val _ = queries.correctNovelAddress(next, row.owner, row.url)
+                if (row.marked != null && !binding.targetMarked) queries.markNovelAddress(next, row.owner, row.url)
+                if (row.correction != null &&
+                    !binding.targetCorrected
+                ) {
+                    queries.correctNovelAddress(next, row.owner, row.url)
+                }
             }
         }
     }
@@ -334,12 +428,17 @@ class ReleaseLedger(private val db: Database) {
         file: FileBinding?,
         order: Long? = null,
         page: String? = null,
+        newName: String? = null,
     ): Long {
-        check(row.pending == 0L && (row.translated == 0L || next == row.url))
+        check(row.pending == 0L)
         val recovery = bind(type, row)
         if (shadow != null) {
-            check(shadow.owner == row.owner && shadow.url == next && shadow.id != row.id && !shadow.protected)
+            check(shadow.owner == row.owner && shadow.url == next && shadow.id != row.id && shadow.pending == 0L)
             retain(type, shadow, at, confirm = false)
+            when (type) {
+                StoredType.MANGA -> check(labels.mergeMangaReading(shadow.id, row.id) == 1L)
+                StoredType.NOVELS -> check(labels.mergeNovelReading(shadow.id, row.id) == 1L)
+            }
             val changed = when (type) {
                 StoredType.MANGA -> queries.copyMangaPosition(shadow.id, row.owner, row.id)
                 StoredType.NOVELS -> queries.copyNovelPosition(shadow.id, row.owner, row.id)
@@ -349,21 +448,29 @@ class ReleaseLedger(private val db: Database) {
         // Manual confirmation adopts the displayed listing too. Keep the old label in the
         // same undo record so reopening the title cannot immediately dispute it again.
         val replacement = shadow?.takeIf { it.name != row.name || it.number != row.number }
-        suspend fun raw(release: ReleaseRow) = if (type == StoredType.NOVELS && replacement != null) {
+        val renamed = newName != null && newName != row.name
+        suspend fun raw(release: ReleaseRow) = if (type == StoredType.NOVELS && (replacement != null || renamed)) {
             queries.novelRawNumber(release.id, row.owner).awaitAsOne().raw_chapter_number
         } else {
             null
         }
         val before = ReleaseBinding(
             row.id, row.source, row.titleUrl, row.name, row.since, row.confirmed != null, hadAlias, shadow?.id, hidden,
-            number = replacement?.let { row.number }, raw = raw(row),
+            number = row.number.takeIf { replacement != null || renamed }, raw = raw(row),
+            targetCorrected = shadow?.correction != null,
+            targetMarked = shadow?.marked != null,
         )
         val after = before.copy(
             since = null,
             confirmed = false,
-            name = replacement?.name ?: row.name,
-            number = replacement?.let { row.correction ?: it.number },
-            raw = replacement?.let { raw(it) },
+            name = replacement?.name ?: newName ?: row.name,
+            number = replacement?.let {
+                when {
+                    row.correction != null || row.savedSourceNumber != null -> row.number
+                    else -> it.number
+                }
+            } ?: before.number,
+            raw = replacement?.let { raw(it) } ?: before.raw,
         )
         relabel(type, row, after)
         val seq = row.moves + 1
@@ -382,7 +489,7 @@ class ReleaseLedger(private val db: Database) {
                 StoredType.MANGA -> queries.forgetMangaAlias(row.id, next)
                 StoredType.NOVELS -> queries.forgetNovelAlias(row.id, next)
             }
-            moveEdits(type, row, next)
+            moveEdits(type, row, next, before)
         }
         address(type, row, next, null)
         if (order != null) {
@@ -395,10 +502,17 @@ class ReleaseLedger(private val db: Database) {
         return recovery
     }
 
-    suspend fun undo(type: StoredType, row: ReleaseRow, record: Chapter_relink, shadow: ReleaseRow?) {
+    suspend fun undo(
+        type: StoredType,
+        row: ReleaseRow,
+        record: Chapter_relink,
+        shadow: ReleaseRow?,
+        occupied: Boolean = false,
+    ) {
         val state = record.binding(previous = true)
         val expected = record.binding(false)
-        val renamed = record.storage_root == null && compatibleReleaseNames(expected.name, row.name, corrected = false)
+        val renamed = record.storage_root == null &&
+            (expected.number == row.number || compatibleReleaseNames(expected.name, row.name, corrected = false))
         check((if (renamed) expected.copy(name = row.name) else expected).matches(row))
         check(row.owner == record.owner_id && row.url == record.new_address)
         check(row.recovery == record.recovery_id && row.moves == record.sequence && state.displaced == shadow?.id)
@@ -406,7 +520,13 @@ class ReleaseLedger(private val db: Database) {
             check(shadow.owner == row.owner && shadow.url == row.url && shadow.since != null)
         }
         relabel(type, row, state)
-        moveEdits(type, row, record.old_address)
+        if (occupied && row.url != record.old_address) {
+            check(state.since != null)
+            val _ = labels.followLabel(record.old_address, row.id, type == StoredType.MANGA)
+            if (!state.targetCorrected && !state.targetMarked) detachMarks(type, row)
+        } else {
+            moveEdits(type, row, record.old_address, state)
+        }
         address(type, row, record.old_address, state.since)
         // Undo withdraws permission to repeat the automatic move. A previous absence remains
         // unconfirmed. For an active row, the rejected spelling is now a known former address.
@@ -434,7 +554,7 @@ class ReleaseLedger(private val db: Database) {
 
     suspend fun delete(type: StoredType, expected: ReleaseRow) {
         val since = checkNotNull(expected.since)
-        check(expected.moves == 0L && expected.pending == 0L && expected.translated == 0L)
+        check(expected.pending == 0L && expected.translated == 0L)
         val changes = when (type) {
             StoredType.MANGA -> queries.cleanupManga(expected.id, expected.owner, since)
             StoredType.NOVELS -> queries.cleanupNovel(expected.id, expected.owner, since)

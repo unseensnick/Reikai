@@ -14,10 +14,7 @@ import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import java.io.File
 
-/**
- * 101.sqm over rows written in the schema the real chain from the 43.db snapshot builds: manga 1 and novel 1 exist,
- * series 9 of each type was deleted with rows of its own left behind.
- */
+/** The migrated triggers must distinguish a manga and a novel with the same row id. */
 class OrphanTranslationRowsMigrationTest {
 
     private lateinit var file: File
@@ -52,7 +49,7 @@ class OrphanTranslationRowsMigrationTest {
                 "VALUES ({t}, {id}, 0, '{v}', 1)|key",
         ],
     )
-    fun `a deleted series' rows are dropped, and only a living series' later writes land`(
+    fun `only a surviving series keeps its rows and accepts late writes after an upgrade`(
         table: String,
         write: String,
         column: String,
@@ -60,18 +57,22 @@ class OrphanTranslationRowsMigrationTest {
         val database = DatabaseBindings.providesDatabase(driver)
         database.transaction { Database.Schema.migrate(driver, 43, PARENTS_SHAPE).await() }
         PARENTS.forEach { exec(it) }
-        database.transaction { Database.Schema.migrate(driver, PARENTS_SHAPE, 100).await() }
+        database.transaction { Database.Schema.migrate(driver, PARENTS_SHAPE, Database.Schema.version).await() }
         val written = { type: Int, id: Int, value: String ->
             write.replace("{t}", "$type").replace("{id}", "$id").replace("{v}", value)
         }
-        listOf(0, 1).forEach { type -> listOf(1, 9).forEach { id -> exec(written(type, id, "before")) } }
+        exec(written(0, 1, "before"))
+        exec(written(1, 1, "before"))
 
-        database.transaction { Database.Schema.migrate(driver, 100, Database.Schema.version).await() }
-        listOf(0, 1).forEach { type -> listOf(1, 9).forEach { id -> exec(written(type, id, "after")) } }
+        exec("DELETE FROM manga WHERE id = 1")
+        ids("SELECT content_type, entry_id FROM $table") shouldBe listOf(1L to 1L)
+        exec(written(0, 1, "after"))
+        exec(written(1, 1, "after"))
+        ids("SELECT content_type, entry_id FROM $table WHERE $column = 'after'") shouldBe listOf(1L to 1L)
 
-        ids("SELECT DISTINCT content_type, entry_id FROM $table ORDER BY 1, 2") shouldBe listOf(0L to 1L, 1L to 1L)
-        ids("SELECT content_type, entry_id FROM $table WHERE $column = 'after' ORDER BY 1, 2") shouldBe
-            listOf(0L to 1L, 1L to 1L)
+        exec("DELETE FROM novels WHERE _id = 1")
+        exec(written(1, 1, "late"))
+        ids("SELECT content_type, entry_id FROM $table").shouldBeEmpty()
         ids("SELECT 0, 0 FROM pragma_foreign_key_check").shouldBeEmpty()
     }
 

@@ -37,7 +37,11 @@ data class RemoteListing(
     val arrivals: List<ReleaseCandidate>,
     val disputed: Set<String> = emptySet(),
     val conflicts: Map<String, ReleaseCandidate> = emptyMap(),
+    val changes: Map<String, ReleaseCandidate> = emptyMap(),
+    val surviving: Map<String, ReleaseCandidate> = emptyMap(),
 ) {
+    internal val origin = absoluteAddress(titleUrl)?.first
+
     // Each listing belongs to one refresh. Recheck the complete evidence after file inspection
     // and again inside the transaction. Only the pure label and address comparison can be reused.
     private var compared: Pair<List<RemoteEvidence>, RemoteRefreshPlan>? = null
@@ -81,7 +85,7 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
     }
     if (listing.arrivals.isEmpty()) return RemoteRefreshPlan(listing.missing, emptyList(), listing.disputed)
 
-    val origin = absoluteAddress(listing.titleUrl)?.first
+    val origin = listing.origin
     val claims = mutableMapOf<String, RemoteEvidence?>()
     val destinations = listing.arrivals.groupBy { addressKey(it.url, origin) }
     val uncertainNumbers = mutableMapOf<Float, MutableList<RemoteEvidence>>()
@@ -116,13 +120,27 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
     fun incomingIdentity(row: ReleaseCandidate) = nextLabels.getOrPut(row) {
         ChapterIdentity(row.name, row.number, ChapterMatch.Empty)
     }
+    // A title slug shared across a complete list is not a chapter edition.
+    val title = listing.titleUrl.editions().toSet()
+    fun common(urls: List<String>): Set<Pair<Char, String>> =
+        if (!listing.complete || urls.size < 2) {
+            emptySet()
+        } else {
+            urls.map { it.editions().toSet() }.reduce { a, b -> a.intersect(b) }
+        }
+    val shared = title + common(known.filter { it.unavailableAt == null }.map { it.url }) +
+        common(
+            listing.arrivals.map { it.url } +
+                known.filter { it.unavailableAt == null && it.id !in missing }.map { it.url },
+        )
+    fun editions(url: String) = url.editions().filterNot { it in shared }
     for ((key, candidates) in destinations) {
         for (candidate in candidates) {
             val earlier = uncertainNumbers[chapterNumberKey(candidate.number)] ?: continue
             // A clearly different volume or installment is a release, even during a link rewrite.
             val incoming = incomingIdentity(candidate)
             if (earlier.size > MAX_VARIANTS || earlier.any {
-                    it.url.editions() == candidate.url.editions() && previous(it).compatible(incoming)
+                    editions(it.url) == editions(candidate.url) && previous(it).compatible(incoming)
                 }
             ) {
                 keepUnread += candidate.url
@@ -141,73 +159,84 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
         moves[prior.id] = RemoteMove(prior.id, prior.url, candidate.url, candidate.order, candidate.page)
     }
     if (listing.complete && missing.isNotEmpty()) {
-        // Index both sides, including still-listed copies. A unique missing row and a unique new
-        // row are not sufficient if another active release is indistinguishable from either.
-        val priorByLabel = known.groupBy { ReleaseLabel(it.name, it.number, it.groups) }
-        val incoming = listing.arrivals.groupBy { ReleaseLabel(it.name, it.number, it.groups) }
-        val named = mutableSetOf<Long>()
-        val repeatedTitles by lazy(LazyThreadSafetyMode.NONE) { known.groupingBy { it.name }.eachCount() }
-        val incomingTitles by lazy(LazyThreadSafetyMode.NONE) { listing.arrivals.groupingBy { it.name }.eachCount() }
-        val origins = mutableMapOf<String, String?>()
-        fun site(url: String) = origins.getOrPut(url) { addressOrigin(url, origin) }
-        val pairs = incoming.mapNotNull { (label, entries) ->
-            val next = entries.singleOrNull() ?: return@mapNotNull null
-            val prior = priorByLabel[label]?.singleOrNull() ?: return@mapNotNull null
-            val key = addressKey(next.url, origin)
-            if (prior.id !in missing || prior.url in listing.disputed || prior.id in moves ||
-                key in claims || destinations[key]?.size != 1 || next.url in blocked ||
-                prior.aliases.contains(next.url) || !prior.canMoveTo(next, missing) ||
-                !prior.identifies(next, previous(prior), incomingIdentity(next)) ||
-                site(next.url) == null || site(prior.url) == null
-            ) {
-                return@mapNotNull null
-            }
-            // Without a printed number, require a unique title on both sides as well as a
-            // second chapter that independently followed this route.
-            if (previous(prior).exact == null) {
-                if (repeatedTitles[prior.name] != 1 || incomingTitles[next.name] != 1) return@mapNotNull null
-                named += prior.id
-            }
-            prior to next
+        val live = known.filter { it.unavailableAt == null }
+        val from = live.filter { it.id in missing && it.url !in listing.disputed }
+        val unchanged = live.filter { it.id !in missing }
+        val current = unchanged.map { old ->
+            listing.surviving[old.url]?.let { it.name to incomingIdentity(it) } ?: (old.name to previous(old))
         }
-        val rewrites = pairs.groupBy { (prior, next) -> site(prior.url) to site(next.url) }
-        val corroborated = rewrites.filterValues { entries ->
-            entries.any { it.first.number != entries.first().first.number }
-        }.keys
-        // A title can restart without printing a season number. A handful of coincident
-        // numbers in a new run cannot account for the disappearance of the old run.
-        val proven = pairs.filter { (prior, next) ->
-            // A generic number-only title with no credit is also how a volume restart looks.
-            // It needs corroboration from another distinct chapter in the same rewrite.
-            val route = site(prior.url) to site(next.url)
-            val generic = prior.groups.isEmpty() && prior.name.isBareNumber()
-            route in corroborated || (
-                route.first == route.second && prior.id !in named && !generic &&
-                    prior.url.selectors() == next.url.selectors()
-                )
+        val alignment = ChapterAlignment(
+            live.map { it.name to previous(it) },
+            current + listing.arrivals.map { it.name to incomingIdentity(it) },
+        )
+        val byNumber = live.groupBy { chapterNumberKey(it.number) }
+        val incoming = listing.arrivals.groupBy { chapterNumberKey(it.number) }
+        val names = live.groupingBy { it.name }.eachCount()
+        val newNames = listing.arrivals.groupingBy { it.name }.eachCount()
+        val destinationsByNumber = current.groupingBy { chapterNumberKey(it.second.number) }.eachCount()
+        val pairs = mutableListOf<Pair<RemoteEvidence, ReleaseCandidate>>()
+        for (prior in from) {
+            if (prior.id in moves || prior.name.isBlank()) continue
+            val number = chapterNumberKey(prior.number)
+            val group = byNumber.getValue(number)
+            val choices = incoming[number] ?: continue
+            if (group.size > MAX_VARIANTS || choices.size > MAX_VARIANTS) continue
+            val next = if (group.size == 1 && choices.size == 1 && number !in destinationsByNumber) {
+                choices.single()
+            } else {
+                // Never choose between two indistinguishable uploads for file ownership.
+                if (group.count { it.groups == prior.groups } != 1) continue
+                choices.singleOrNull { it.groups == prior.groups } ?: continue
+            }
+            val key = addressKey(next.url, origin)
+            if (key in claims || destinations[key]?.size != 1 || next.url in blocked ||
+                next.url in prior.aliases
+            ) {
+                continue
+            }
+            val old = previous(prior)
+            val label = incomingIdentity(next)
+            if (!prior.number.isFinite() || !isRecognizedChapterNumber(prior.number) ||
+                !old.compatible(label) || old.exact == "" || old.exact != label.exact ||
+                prior.url.fixedSelectors() != next.url.fixedSelectors() || editions(prior.url) != editions(next.url)
+            ) {
+                continue
+            }
+            if (old.exact == null && (names[prior.name] != 1 || newNames[next.name] != 1)) continue
+            val exact = prior.name == next.name && prior.groups == next.groups
+            if (alignment.contradicted || (!exact && !alignment.aligned)) continue
+            pairs += prior to next
+        }
+        val routes = pairs.groupBy { (a, b) -> addressOrigin(a.url, origin) to addressOrigin(b.url, origin) }
+        val proven = routes.flatMap { (route, entries) ->
+            when {
+                route.first == null || route.second == null -> emptyList()
+                entries.any { it.first.number != entries.first().first.number } && alignment.aligned -> entries
+                route.first != route.second -> emptyList()
+                else -> entries.filter { (prior, next) ->
+                    prior.name == next.name && prior.groups == next.groups && previous(prior).exact != null &&
+                        (prior.groups.isNotEmpty() || !prior.name.isBareNumber()) &&
+                        prior.url.selectors() == next.url.selectors()
+                }
+            }
         }
         val accounted = moves.keys.count { it in missing }
-        if (accounted + proven.size > missing.size / 2) {
+        if (accounted + proven.size > from.size / 2 && alignment.sameText) {
             for ((prior, next) in proven) {
                 moves[prior.id] = RemoteMove(prior.id, prior.url, next.url, next.order, next.page)
             }
         }
-        // Renumbering and moving together permits review by title, never automatic transfer.
-        val titles = known.filter { it.id in missing && it.name.isNotBlank() }.groupBy { it.name }
+        val titles = from.filter { it.name.isNotBlank() }.associateBy { it.name }
         for (next in listing.arrivals) {
-            val prior = titles[next.name]?.singleOrNull() ?: continue
-            if (prior.groups == next.groups && prior.url.editions() == next.url.editions() &&
-                repeatedTitles[prior.name] == 1 && incomingTitles[next.name] == 1
-            ) {
+            val prior = titles[next.name] ?: continue
+            if (names[prior.name] == 1 && newNames[next.name] == 1 && editions(prior.url) == editions(next.url)) {
                 keepUnread += next.url
             }
         }
-        if ((keepUnread.size + accounted) * 2 < missing.size) keepUnread.clear()
+        if ((keepUnread.size + accounted) * 2 < from.size) keepUnread.clear()
     }
     return RemoteRefreshPlan(listing.missing.filterNot { it.id in moves }, moves.values.toList(), blocked, keepUnread)
 }
-
-private data class ReleaseLabel(val name: String, val number: Double, val groups: List<String>)
 
 private val bareLabel = Regex("""(?i)^(?:(?:ch|chap|chapter|ep|episode)[. ]*#?)?[0-9]+(?:\.[0-9]+)?$""")
 
@@ -243,20 +272,6 @@ private fun String.editions() = edition.findAll(
     kind to it.groupValues[2].trimStart('0')
 }.toList()
 
-private fun RemoteEvidence.identifies(
-    next: ReleaseCandidate,
-    old: ChapterIdentity,
-    incoming: ChapterIdentity,
-): Boolean {
-    if (!number.isFinite() || !isRecognizedChapterNumber(number)) return false
-    if (!old.compatible(incoming) || old.volume != incoming.volume) return false
-    if (old.exact == "" || old.exact != incoming.exact) return false
-    // Changing a language or part selector is not evidence of a renamed path.
-    val from = url.editions()
-    val to = next.url.editions()
-    return from == to && url.fixedSelectors() == next.url.fixedSelectors()
-}
-
 private fun RemoteEvidence.canMoveTo(candidate: ReleaseCandidate, missing: Map<Long, String>): Boolean {
     if (unavailableAt != null) {
         if (!confirmed) return false
@@ -277,6 +292,10 @@ private fun addressOrigin(url: String, origin: String?): String? {
     if (uri.isAbsolute) return absoluteAddress(url)?.first
     return if (uri.rawPath.isNullOrEmpty()) null else origin.orEmpty()
 }
+
+/** A busy download can keep using a link that resolves to the same address as the listing. */
+internal fun RemoteMove.sameAddress(listing: RemoteListing) =
+    addressKey(from, listing.origin) == addressKey(to, listing.origin)
 
 // Keep every path, query and fragment byte. SharedLink's broader www and slash rules are for browsing.
 private fun addressKey(url: String, origin: String?): String {

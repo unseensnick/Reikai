@@ -74,7 +74,7 @@ internal fun MigrationFlowAdapter.chapterPreviewFlow(pairs: List<Pair<MigrationE
 // A candidate keeps a weak reference to its unstored listing so it can be reused while available.
 internal suspend fun <T> List<Pair<MigrationEntry, MigrationCandidate>>.migrationPreview(
     targetId: (MigrationCandidate) -> Long?,
-    load: suspend (List<Long>) -> Map<Long, List<T>>,
+    load: suspend (List<Long>, Boolean) -> Map<Long, List<T>>,
     listed: (MigrationCandidate) -> List<T>?,
     language: suspend (String) -> String,
     convert: (T, ChapterLanguage) -> MigrationChapter,
@@ -92,21 +92,23 @@ internal suspend fun <T> List<Pair<MigrationEntry, MigrationCandidate>>.migratio
     var total = 0
     var incomplete = false
     for (batch in chunked(16)) {
-        val ids = batch.flatMap { (entry, target) -> listOfNotNull(entry.id.rawId, targetId(target)) }
         context.ensureActive()
-        val stored = runCatchingCancellable { load(ids.distinct()) }.getOrNull()
-        if (stored == null) {
+        val origins = runCatchingCancellable { load(batch.map { it.first.id.rawId }.distinct(), true) }.getOrNull()
+        val targets = runCatchingCancellable { load(batch.mapNotNull { targetId(it.second) }.distinct(), false) }
+            .getOrNull()
+        if (origins == null || targets == null) {
             incomplete = true
             continue
         }
         for ((entry, target) in batch) {
             context.ensureActive()
-            val current = stored[entry.id.rawId].orEmpty()
+            val current = origins[entry.id.rawId].orEmpty()
             val count = runCatchingCancellable {
                 if (current.isEmpty()) return@runCatchingCancellable null
-                val other = targetId(target)?.let(stored::get)?.takeIf { it.isNotEmpty() } ?: listed(target)
+                val other = targetId(target)?.let(targets::get)?.takeIf { it.isNotEmpty() } ?: listed(target)
                 if (other.isNullOrEmpty()) return@runCatchingCancellable null
-                matchedSourceChapters(chapters(current, entry.sourceKey), chapters(other, target.sourceKey)).size
+                matchedSourceChapters(chapters(current, entry.sourceKey), chapters(other, target.sourceKey))
+                    .mapTo(hashSetOf()) { it.from }.size
             }.getOrNull()
             if (count == null) {
                 incomplete = true

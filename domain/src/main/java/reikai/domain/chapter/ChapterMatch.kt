@@ -8,6 +8,7 @@ import java.util.IdentityHashMap
 /** Accept additional subtitle text only when both labels identify the same chapter.
  * A shared list index alone cannot connect two entirely different titles. */
 fun compatibleReleaseNames(previous: String, next: String, corrected: Boolean): Boolean {
+    if (previous.length > 1024 || next.length > 1024) return previous == next
     val old = previous.trim().lowercase()
     val new = next.trim().lowercase()
     if (old.isBlank() || new.isBlank()) return false
@@ -25,7 +26,8 @@ fun compatibleReleaseNames(previous: String, next: String, corrected: Boolean): 
 }
 
 // Strip only the leading label. A volume or chapter mentioned in the subtitle can distinguish two releases.
-private fun releaseTitle(name: String): String {
+fun releaseTitle(name: String): String {
+    if (name.length > 1024) return name
     val label = canonicalChapterLabel(name)
     val volume = ChapterRecognition.volume.matchAt(label, 0)
     val chapter = if (volume != null) label.substring(volume.range.last + 1).trim() else label
@@ -113,7 +115,8 @@ class WrittenLabel(name: String) {
     internal val standaloneMarker: Boolean
 
     init {
-        val lower = canonicalChapterLabel(name.trim().lowercase())
+        // Bound backtracking in part and range searches without treating a truncated number as fact.
+        val lower = if (name.length <= 1024) canonicalChapterLabel(name.trim().lowercase()) else ""
         val plain = plainChapterNumber(lower)
         if (plain != null) {
             volume = null

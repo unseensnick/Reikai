@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +29,7 @@ import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Settings
 import reikai.data.chapter.RecentLink
+import reikai.domain.chapter.ReviewAction
 import reikai.domain.entry.EntryId
 import reikai.domain.library.contentType
 import reikai.domain.reader.ChapterProgress
@@ -41,6 +43,8 @@ import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
+import java.text.DateFormat
+import java.util.Date
 
 @Serializable
 data class UnavailableChaptersRoute(val entry: EntryId? = null) : NavKey
@@ -61,6 +65,8 @@ fun UnavailableChaptersScreen(entry: EntryId?) {
         moves = moves.orEmpty(),
         onInspect = viewModel::inspect,
         onMove = viewModel::select,
+        onDecide = viewModel::decide,
+        onBatch = viewModel::preview,
         onSettings = viewModel::settings,
     )
     when (val current = dialog) {
@@ -69,6 +75,12 @@ fun UnavailableChaptersScreen(entry: EntryId?) {
         ReviewDialog.Failed -> RecoveryFailure(viewModel::dismiss)
         ReviewDialog.Settings -> RecoveryOptionsDialog(viewModel.options, entry, viewModel::dismiss)
         is ReviewDialog.Offline -> OfflineChapter(current.release, viewModel::dismiss)
+        is ReviewDialog.Batch -> ReviewBatchDialog(current.batch, viewModel::applyBatch, viewModel::dismiss)
+        is ReviewDialog.Skipped -> AlertDialog(
+            onDismissRequest = viewModel::dismiss,
+            text = { Text(stringResource(MR.strings.recovery_skipped_count, current.count)) },
+            confirmButton = { TextButton(onClick = viewModel::dismiss) { Text(stringResource(MR.strings.action_ok)) } },
+        )
         is ReviewDialog.Undo -> UndoLink(current.move, viewModel::undo, viewModel::dismiss)
         is ReviewDialog.Actions -> ChapterActions(
             current,
@@ -89,9 +101,12 @@ internal fun UnavailableChaptersContent(
     onInspect: (UnavailableRow) -> Unit = {},
     onMove: (RecentLink) -> Unit = {},
     onSettings: () -> Unit = {},
+    onDecide: (RecentLink, Boolean) -> Unit = { _, _ -> },
+    onBatch: (EntryId, ReviewAction) -> Unit = { _, _ -> },
 ) {
     // visibleMoves puts pending work first. A large address change must not bury the unavailable rows.
-    val firstComplete = remember(moves) { moves.indexOfFirst { !it.pending }.takeIf { it >= 0 } ?: moves.size }
+    val changes = remember(moves) { moves.filter { it.previousName != null } }
+    val completed = remember(moves) { moves.filter { !it.pending && it.previousName == null } }
     Scaffold(
         topBar = {
             AppBar(
@@ -111,7 +126,50 @@ internal fun UnavailableChaptersContent(
             rows.isEmpty() && moves.isEmpty() ->
                 EmptyScreen(MR.strings.unavailable_chapters_empty, Modifier.padding(padding))
             else -> FastScrollLazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-                recentLinks(moves.subList(0, firstComplete), showType, onMove)
+                recentLinks(moves.filter { it.pending }, showType, onMove)
+                if (changes.isNotEmpty()) {
+                    item {
+                        Text(
+                            stringResource(MR.strings.recovery_changed_by_source),
+                            Modifier.padding(MaterialTheme.padding.medium),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                    items(changes, key = { "label-${it.sequence}" }) { change ->
+                        Column(Modifier.fillMaxWidth().padding(horizontal = MaterialTheme.padding.medium)) {
+                            Text(change.title, style = MaterialTheme.typography.labelMedium)
+                            Text("${change.previousName} → ${change.name}")
+                            Text(
+                                DateFormat.getDateInstance().format(Date(checkNotNull(change.changedAt))),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Row {
+                                TextButton(onClick = {
+                                    onDecide(change, false)
+                                }) { Text(stringResource(MR.strings.recovery_accept)) }
+                                TextButton(onClick = {
+                                    onDecide(change, true)
+                                }) { Text(stringResource(MR.strings.recovery_separate)) }
+                            }
+                        }
+                    }
+                }
+                val owners = rows.groupBy { it.entry }
+                for ((owner, records) in owners) {
+                    if (records.size > 1) {
+                        item {
+                            Column(Modifier.padding(horizontal = MaterialTheme.padding.medium)) {
+                                Text(records.first().chapter.title, style = MaterialTheme.typography.titleSmall)
+                                TextButton(onClick = {
+                                    onBatch(owner, ReviewAction.LINK)
+                                }) { Text(stringResource(MR.strings.recovery_bulk_link)) }
+                                TextButton(onClick = {
+                                    onBatch(owner, ReviewAction.REMOVE)
+                                }) { Text(stringResource(MR.strings.recovery_bulk_remove)) }
+                            }
+                        }
+                    }
+                }
                 if (rows.isNotEmpty()) {
                     item(contentType = "explanation") {
                         Text(
@@ -128,7 +186,23 @@ internal fun UnavailableChaptersContent(
                 ) { row ->
                     UnavailableChapterItem(row, showType, onInspect)
                 }
-                recentLinks(moves.subList(firstComplete, moves.size), showType, onMove)
+                for ((key, links) in completed.groupBy { it.type to it.owner }) {
+                    if (links.size > 1) {
+                        item {
+                            val owner = if (key.first ==
+                                reikai.domain.library.StoredType.MANGA
+                            ) {
+                                EntryId.Manga(key.second)
+                            } else {
+                                EntryId.Novel(key.second)
+                            }
+                            TextButton(onClick = { onBatch(owner, ReviewAction.UNDO) }) {
+                                Text(links.first().title + " · " + stringResource(MR.strings.recovery_bulk_undo))
+                            }
+                        }
+                    }
+                }
+                recentLinks(completed, showType, onMove)
             }
         }
     }
@@ -206,6 +280,11 @@ private fun UnavailableChapterItem(row: UnavailableRow, showType: Boolean, onIns
         Text(
             text = listOfNotNull(
                 row.sourceName,
+                DateFormat.getDateInstance().format(Date(chapter.since)),
+                stringResource(
+                    if (chapter.confirmed) MR.strings.recovery_removed else MR.strings.recovery_review_needed,
+                ),
+                if (chapter.downloaded) stringResource(MR.strings.recovery_file_kept) else null,
                 status,
                 if (chapter.bookmark) stringResource(MR.strings.action_filter_bookmarked) else null,
             ).joinToString(" • "),

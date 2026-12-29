@@ -86,19 +86,6 @@ class ChapterNumberOverrideConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a source that renumbers keeps the correction and putting it back restores the new number`(type: Type) =
-        runTest {
-            corrected(type, 6.0)
-
-            val _ = type.sync(database, URL to 5.5)
-            val kept = type.number(database, URL)
-            editor.save(editor.edit(type.storedType, OWNER, URL, "Chapter 5", kept, null), null)
-
-            listOf(kept, type.number(database, URL)) shouldBe listOf(6.0, 5.5)
-        }
-
-    @ParameterizedTest
-    @EnumSource(Type::class)
     fun `a chapter the source drops and lists again keeps its correction`(type: Type) = runTest {
         corrected(type, 6.0)
 

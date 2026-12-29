@@ -24,7 +24,9 @@ abstract class RecoveryFixture : DefaultTask() {
 
 androidComponents.onVariants { variant ->
     variant.androidTest?.sources?.assets?.let { assets ->
-        val fixture = tasks.register<RecoveryFixture>("prepare${variant.name.replaceFirstChar(Char::uppercase)}RecoveryFixture") {
+        val fixture = tasks.register<RecoveryFixture>(
+            "prepare${variant.name.replaceFirstChar(Char::uppercase)}RecoveryFixture",
+        ) {
             database.set(layout.projectDirectory.file("src/main/sqldelight/43.db"))
         }
         assets.addGeneratedSourceDirectory(fixture, RecoveryFixture::assets)

@@ -29,6 +29,8 @@ data class UnavailableChapter(
     val bookmark: Boolean,
     val progress: Long,
     val pageCount: Int = 0,
+    val confirmed: Boolean = false,
+    val downloaded: Boolean = false,
 )
 
 @Inject
@@ -77,6 +79,8 @@ class UnavailableChapters(database: Database) {
         bookmark: Boolean,
         progress: Int,
         pageCount: Int,
+        confirmed: Long,
+        downloaded: Long,
     ) = UnavailableChapter(
         owner,
         id,
@@ -88,6 +92,8 @@ class UnavailableChapters(database: Database) {
         bookmark,
         progress.toLong(),
         pageCount,
+        confirmed > 0,
+        downloaded > 0,
     )
 
     private fun novel(
@@ -100,5 +106,10 @@ class UnavailableChapters(database: Database) {
         read: Boolean,
         bookmark: Boolean,
         progress: Long,
-    ) = UnavailableChapter(owner, id, title, source, name, checkNotNull(since), read, bookmark, progress)
+        confirmed: Long,
+        downloaded: Long,
+    ) = UnavailableChapter(
+        owner, id, title, source, name, checkNotNull(since), read, bookmark, progress, 0,
+        confirmed > 0, downloaded > 0,
+    )
 }

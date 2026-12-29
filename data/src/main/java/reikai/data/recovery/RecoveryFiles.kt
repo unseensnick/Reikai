@@ -51,8 +51,19 @@ internal class RecoveryFiles(private val original: File, val root: File) {
         return root.resolve("$prefix-$id.db")
     }
 
-    fun needsCheck(version: Long): Boolean = record.exists() || root.resolve("selected").exists() ||
-        (original.exists() && !root.resolve("verified-$version").exists())
+    // The only synchronous shortcut needs no record read and cannot select a restored database.
+    fun canUseOriginal(version: Long): Boolean = !record.exists() && !root.resolve("selected").exists() &&
+        (!original.exists() || root.resolve("verified-$version").isFile)
+
+    fun needsCheck(version: Long, state: RecoveryState): Boolean {
+        if (state.pending || state.skipped || state.purging || state.review || state.failedBuild != null ||
+            state.previous != null || state.marker != null || !root.resolve("verified-$version").isFile
+        ) {
+            return true
+        }
+        val live = selected(state.active)
+        return !live.isFile || live.length() == 0L
+    }
 
     fun verified(version: Long) {
         val _ = root.resolve("verified-$version").createNewFile()
@@ -75,6 +86,7 @@ internal class RecoveryFiles(private val original: File, val root: File) {
         return Json.decodeFromString<RecoveryState>(record.readText()).also {
             require(it.days in setOf(1, 7, 30))
             require(it.previous != it.active && it.damaged != it.active)
+            check(it.active.isNotEmpty() || !root.resolve("selected").exists())
             val _ = selected(it.active)
             it.point?.let { point -> snapshot(point) }
         }

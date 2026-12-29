@@ -69,11 +69,6 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
                 StoredType.MANGA -> it.seedManga()
                 StoredType.NOVELS -> it.seedNovel()
             }
-            it.execSQL("INSERT INTO ${prefix}_release_reference(chapter_id, release_key) VALUES (10, 'old-key')")
-            it.execSQL(
-                "INSERT INTO ${prefix}_release_decision(chapter_id, field, cleared, value, origin, revision) " +
-                    "VALUES (10, 'copy', 1, NULL, 'other', 7)",
-            )
             it.checkDatabase(BASELINE)
         }
     }
@@ -123,7 +118,7 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
     }
 
     @Test
-    fun reviewKeepsBothUnavailableCopiesAtAnActiveAddress() {
+    fun reviewKeepsBothUnavailableCopiesAtAnActiveAddress() = withStore { _, db ->
         file.connection().use {
             when (type) {
                 StoredType.MANGA -> it.execSQL(
@@ -136,22 +131,20 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
                 )
             }
         }
-        withStore { _, db ->
-            val review = UnavailableChapters(db)
-            val (source, pages) = when (type) {
-                StoredType.MANGA -> "1" to 80
-                StoredType.NOVELS -> "local" to 0
-            }
-            val expected = listOf(
-                UnavailableChapter(1, 10, "Book", source, "Old", 900, true, false, 0),
-                UnavailableChapter(1, 30, "Book", source, "Plain", 901, false, true, 7, pages),
-            )
-            assertEquals(expected, review.observe(type, null).first().sortedBy { it.id })
-            val largeGroup = List(MAX_SQL_IDS_PER_QUERY) { it + 2L } + owners + owners
-            assertEquals(expected, review.observe(type, largeGroup).first().sortedBy { it.id })
-            assertTrue(review.observe(type, listOf(2L)).first().isEmpty())
-            assertTrue(review.observe(type, emptyList()).first().isEmpty())
+        val review = UnavailableChapters(db)
+        val (source, pages) = when (type) {
+            StoredType.MANGA -> "1" to 80
+            StoredType.NOVELS -> "local" to 0
         }
+        val expected = listOf(
+            UnavailableChapter(1, 10, "Book", source, "Old", 900, true, false, 0),
+            UnavailableChapter(1, 30, "Book", source, "Plain", 901, false, true, 7, pages),
+        )
+        assertEquals(expected, review.observe(type, null).first().sortedBy { it.id })
+        val largeGroup = List(MAX_SQL_IDS_PER_QUERY) { it + 2L } + owners + owners
+        assertEquals(expected, review.observe(type, largeGroup).first().sortedBy { it.id })
+        assertTrue(review.observe(type, listOf(2L)).first().isEmpty())
+        assertTrue(review.observe(type, emptyList()).first().isEmpty())
     }
 
     @Test
@@ -365,19 +358,32 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
     }
 
     @Test
-    fun aFailedUpgradeLeavesTheEarlierSchemaAndReleaseKeyIntact() = runBlocking {
+    fun aFailedUpgradeRestoresThePublishedLibraryBeforeRetry() = runBlocking {
         withTimeout(60_000) {
-            // Fail after release_writer has been created, before all the triggers are installed.
-            file.connection().use { it.execSQL("CREATE TABLE ${prefix}_release_alias(blocker TEXT)") }
-            assertTrue(runCatching { upgrade() }.isFailure)
-            file.connection().use {
-                it.checkDatabase(BASELINE)
-                assertEquals(0L, it.number("SELECT count(*) FROM sqlite_master WHERE name = 'release_writer'"))
-                val keyCount = "SELECT count(*) FROM ${prefix}_release_reference WHERE release_key = 'old-key'"
-                assertEquals(1L, it.number(keyCount))
-                it.execSQL("DROP TABLE ${prefix}_release_alias")
+            for (table in listOf("${prefix}_release_alias", "chapter_transfer")) {
+                file.connection().use { it.execSQL("CREATE TABLE $table(blocker TEXT)") }
+                assertTrue(runCatching { upgrade() }.isFailure)
+                file.connection().use {
+                    it.checkDatabase(BASELINE)
+                    it.assertOriginalReading()
+                    val tables = "SELECT count(*) FROM sqlite_master " +
+                        "WHERE name IN ('release_writer', 'chapter_recovery')"
+                    assertEquals(0L, it.number(tables))
+                    it.execSQL("DROP TABLE $table")
+                }
             }
             upgrade()
+        }
+    }
+
+    private fun SQLiteConnection.assertOriginalReading() {
+        val history = if (type == StoredType.MANGA) "history" else "novel_history"
+        val duration = if (type == StoredType.MANGA) "read_duration" else "time_read"
+        val sessions = if (type == StoredType.MANGA) "reading_session" else "novel_reading_session"
+        assertEquals(60L, number("SELECT $duration FROM $history WHERE chapter_id = 10"))
+        assertEquals(60L, number("SELECT duration FROM $sessions WHERE chapter_id = 10"))
+        if (type == StoredType.NOVELS) {
+            assertEquals(17L, number("SELECT listened_ms FROM novel_chapter_words WHERE chapter_id = 10"))
         }
     }
 
@@ -490,9 +496,9 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
     }
 
     @Test
-    fun failedRecoveryMigrationPreservesThePreviousVersionOnDisk() = runBlocking {
+    fun aFailedIndexUpgradePreservesReleaseKeysAndDecisionsOnDisk() = runBlocking {
         val previous = object : SqlSchema<QueryResult.AsyncValue<Unit>> by Database.Schema {
-            override val version = 117L
+            override val version = 94L
         }
         val driver = DatabaseBindings.upgradeDriver(file, previous)
         try {
@@ -501,20 +507,27 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
             driver.close()
         }
         file.connection().use { db ->
-            db.checkDatabase(117)
-            db.execSQL("CREATE TABLE chapter_transfer(blocker TEXT)")
+            db.checkDatabase(94)
+            db.seedDecisions()
+            db.execSQL("CREATE INDEX translation_file_address_index ON chapter(remote_name)")
         }
-        assertTrue(runCatching { upgrade(117) }.isFailure)
+        assertTrue(runCatching { upgradeFrom(94) }.isFailure)
         file.connection().use { db ->
-            db.checkDatabase(117)
-            assertEquals(0L, db.number("SELECT count(*) FROM sqlite_master WHERE name = 'chapter_recovery'"))
-            assertEquals(
-                1L,
-                db.number("SELECT count(*) FROM ${prefix}_release_reference WHERE release_key = 'old-key'"),
-            )
-            db.execSQL("DROP TABLE chapter_transfer")
+            db.checkDatabase(94)
+            assertEquals(0L, db.number("SELECT count(*) FROM sqlite_master WHERE name = 'chapter_active_url_index'"))
+            db.assertOriginalReading()
+            db.assertDecisions()
+            db.execSQL("DROP INDEX translation_file_address_index")
         }
-        upgrade(117)
+        upgradeFrom(94)
+        file.connection().use { it.assertDecisions() }
+    }
+
+    private fun SQLiteConnection.assertDecisions() {
+        val keys = "SELECT count(*) FROM ${prefix}_release_reference WHERE chapter_id = 10 AND release_key = 'old-key'"
+        val decision = "SELECT revision FROM ${prefix}_release_decision WHERE chapter_id = 10 AND field = 'copy'"
+        assertEquals(1L, number(keys))
+        assertEquals(7L, number(decision))
     }
 
     @Test
@@ -716,11 +729,34 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
         }
     }
 
-    private suspend fun upgrade(from: Long = BASELINE) {
+    private suspend fun upgradeFrom(from: Long) {
         file.connection().use {
             upgradeDatabase(file, it, from, it.number("PRAGMA data_version"))
             it.checkDatabase(Database.Schema.version)
+            it.assertOriginalReading()
         }
+    }
+
+    // A published library cannot yet have two releases at one address. Let the source reuse
+    // the link only after upgrading, so the test also exercises the new active-only index.
+    private suspend fun upgrade() {
+        upgradeFrom(BASELINE)
+        file.connection().use {
+            val table = if (type == StoredType.MANGA) "chapter" else "novel_chapters"
+            val address = if (type == StoredType.MANGA) "remote_url" else "url"
+            it.execSQL("UPDATE $table SET unavailable_at = 900 WHERE rowid = 10")
+            it.execSQL("UPDATE $table SET $address = '/same' WHERE rowid = 20")
+            it.seedDecisions()
+            it.checkDatabase(Database.Schema.version)
+        }
+    }
+
+    private fun SQLiteConnection.seedDecisions() {
+        execSQL("INSERT INTO ${prefix}_release_reference(chapter_id, release_key) VALUES (10, 'old-key')")
+        execSQL(
+            "INSERT INTO ${prefix}_release_decision(chapter_id, field, cleared, value, origin, revision) " +
+                "VALUES (10, 'copy', 1, NULL, 'other', 7)",
+        )
     }
 
     private fun withStore(block: suspend (ReleaseBackupStore, Database) -> Unit) = runBlocking {
@@ -747,10 +783,10 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
         )
         execSQL(
             "INSERT INTO chapter(id, manga_id, remote_url, remote_name, remote_chapter_number, remote_order, " +
-                "remote_memo, user_read, user_bookmark, user_last_page_read, state_date_fetch, unavailable_at) " +
-                "VALUES (10, 1, '/same', 'Old', 1.5, 0, X'7B7D', 1, 0, 0, 0, 900), " +
-                "(20, 1, '/same', 'New', 2, 1, X'7B7D', 0, 0, 0, 0, NULL), " +
-                "(30, 1, '/plain', 'Plain', 3, 2, X'7B7D', 0, 0, 0, 0, NULL)",
+                "remote_memo, user_read, user_bookmark, user_last_page_read, state_date_fetch) " +
+                "VALUES (10, 1, '/same', 'Old', 1.5, 0, X'7B7D', 1, 0, 0, 0), " +
+                "(20, 1, '/next', 'New', 2, 1, X'7B7D', 0, 0, 0, 0), " +
+                "(30, 1, '/plain', 'Plain', 3, 2, X'7B7D', 0, 0, 0, 0)",
         )
         execSQL(
             "INSERT INTO history(manga_id, chapter_id, read_at, read_duration) VALUES " +
@@ -766,8 +802,8 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
         )
         execSQL(
             "INSERT INTO novel_chapters(_id, novel_id, url, name, chapter_number, source_order, read, bookmark, " +
-                "date_fetch, unavailable_at) VALUES (10, 1, '/same', 'Old', 1.5, 0, 1, 0, 0, 900), " +
-                "(20, 1, '/same', 'New', 2, 1, 0, 0, 0, NULL), (30, 1, '/plain', 'Plain', 3, 2, 0, 0, 0, NULL)",
+                "date_fetch) VALUES (10, 1, '/same', 'Old', 1.5, 0, 1, 0, 0), " +
+                "(20, 1, '/next', 'New', 2, 1, 0, 0, 0), (30, 1, '/plain', 'Plain', 3, 2, 0, 0, 0)",
         )
         execSQL(
             "INSERT INTO novel_history(chapter_id, last_read, time_read) VALUES " +
@@ -778,7 +814,7 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
     }
 
     companion object {
-        private const val BASELINE = 116L
+        private const val BASELINE = 90L
         private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
         private val cache get() = instrumentation.targetContext.cacheDir
 

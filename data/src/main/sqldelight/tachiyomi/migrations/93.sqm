@@ -1,1 +1,1062 @@
-CREATE INDEX translation_segment_last_used_index ON translation_segment(last_used);
+ALTER TABLE novel_chapters ADD COLUMN unavailable_at INTEGER;
+
+DROP VIEW mergedNovelUnitCopiesView;
+DROP VIEW mergedUnitCopiesView;
+DROP VIEW mergedNovelCountedUnitView;
+DROP VIEW mergedCountedUnitView;
+DROP VIEW mergedNovelChapterStaleView;
+DROP VIEW mergedChapterStaleView;
+DROP VIEW novelUpdatesView;
+DROP VIEW updatesView;
+DROP VIEW novelLibraryView;
+DROP VIEW libraryView;
+
+DROP TRIGGER merged_pending_chapter_insert;
+DROP TRIGGER merged_pending_chapter_delete;
+DROP TRIGGER merged_pending_chapter_update;
+DROP TRIGGER merged_pending_novel_chapter_update;
+
+-- The previous mapping used a different copy rule. Rebuild from the chapters themselves.
+DELETE FROM merged_chapter_unit;
+DELETE FROM merged_novel_chapter_unit;
+DELETE FROM merged_member_count;
+DELETE FROM merged_group_ranking;
+DELETE FROM merged_group_pending;
+INSERT INTO merged_group_pending(group_id) SELECT _id FROM merge_group;
+
+-- Keep the parent name so foreign keys still target chapter. Empty its children explicitly
+-- because the migration verifier and app may differ on foreign key enforcement.
+CREATE TEMP TABLE saved_chapter AS SELECT
+    id, manga_id, remote_url, remote_name, remote_scanlator, remote_chapter_number, remote_date_upload,
+    remote_order, remote_memo, user_read, user_bookmark, user_last_page_read,
+    state_date_fetch, page_count, name_folded, remote_scanlators
+FROM chapter;
+CREATE TEMP TABLE saved_history AS SELECT * FROM history;
+CREATE TEMP TABLE saved_sessions AS SELECT * FROM reading_session;
+DELETE FROM history;
+DELETE FROM reading_session;
+DROP TABLE chapter;
+
+CREATE TABLE chapter(
+    id INTEGER NOT NULL PRIMARY KEY,
+    manga_id INTEGER NOT NULL,
+    remote_url TEXT NOT NULL,
+    remote_name TEXT NOT NULL,
+    remote_scanlator TEXT,
+    remote_chapter_number REAL NOT NULL,
+    remote_date_upload INTEGER,
+    remote_order INTEGER NOT NULL,
+    remote_memo BLOB NOT NULL,
+    user_read INTEGER NOT NULL,
+    user_bookmark INTEGER NOT NULL,
+    user_last_page_read INTEGER NOT NULL,
+    state_date_fetch INTEGER NOT NULL,
+    page_count INTEGER NOT NULL DEFAULT 0,
+    name_folded TEXT,
+    remote_scanlators TEXT NOT NULL DEFAULT '[]',
+    unavailable_at INTEGER,
+    FOREIGN KEY(manga_id) REFERENCES manga (id)
+    ON DELETE CASCADE
+);
+
+INSERT INTO chapter(
+    id, manga_id, remote_url, remote_name, remote_scanlator, remote_chapter_number, remote_date_upload,
+    remote_order, remote_memo, user_read, user_bookmark, user_last_page_read,
+    state_date_fetch, page_count, name_folded, remote_scanlators
+)
+SELECT * FROM saved_chapter;
+INSERT INTO history SELECT * FROM saved_history;
+INSERT INTO reading_session SELECT * FROM saved_sessions;
+DROP TABLE saved_chapter;
+DROP TABLE saved_history;
+DROP TABLE saved_sessions;
+
+CREATE TABLE manga_release_reference(
+    chapter_id INTEGER NOT NULL PRIMARY KEY,
+    release_key TEXT NOT NULL UNIQUE,
+    FOREIGN KEY(chapter_id) REFERENCES chapter (id) ON DELETE CASCADE
+);
+
+CREATE TABLE manga_release_decision(
+    chapter_id INTEGER NOT NULL,
+    field TEXT NOT NULL,
+    cleared INTEGER NOT NULL CHECK (cleared IN (0, 1)),
+    value TEXT,
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    PRIMARY KEY(chapter_id, field),
+    CHECK (cleared = 0 OR value IS NULL),
+    FOREIGN KEY(chapter_id) REFERENCES chapter (id) ON DELETE CASCADE
+);
+
+CREATE TABLE novel_release_reference(
+    chapter_id INTEGER NOT NULL PRIMARY KEY,
+    release_key TEXT NOT NULL UNIQUE,
+    FOREIGN KEY(chapter_id) REFERENCES novel_chapters (_id) ON DELETE CASCADE
+);
+
+CREATE TABLE novel_release_decision(
+    chapter_id INTEGER NOT NULL,
+    field TEXT NOT NULL,
+    cleared INTEGER NOT NULL CHECK (cleared IN (0, 1)),
+    value TEXT,
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    PRIMARY KEY(chapter_id, field),
+    CHECK (cleared = 0 OR value IS NULL),
+    FOREIGN KEY(chapter_id) REFERENCES novel_chapters (_id) ON DELETE CASCADE
+);
+
+CREATE TRIGGER merged_pending_chapter_insert AFTER INSERT ON chapter
+BEGIN
+    INSERT INTO merged_group_pending(group_id)
+    SELECT group_id FROM merge_group_manga
+    WHERE manga_id = new.manga_id
+    AND group_id NOT IN (SELECT group_id FROM merged_group_pending WHERE claimed = 0);
+END;
+
+CREATE TRIGGER merged_pending_chapter_delete AFTER DELETE ON chapter
+BEGIN
+    INSERT INTO merged_group_pending(group_id)
+    SELECT group_id FROM merge_group_manga
+    WHERE manga_id = old.manga_id
+    AND group_id NOT IN (SELECT group_id FROM merged_group_pending WHERE claimed = 0);
+END;
+
+CREATE TRIGGER merged_pending_chapter_update
+AFTER UPDATE OF remote_name, remote_chapter_number, remote_order, manga_id, unavailable_at ON chapter
+WHEN old.remote_name IS NOT new.remote_name
+OR old.remote_chapter_number IS NOT new.remote_chapter_number
+OR old.remote_order IS NOT new.remote_order
+OR old.manga_id IS NOT new.manga_id
+OR (old.unavailable_at IS NULL) != (new.unavailable_at IS NULL)
+BEGIN
+    INSERT INTO merged_group_pending(group_id)
+    SELECT DISTINCT group_id FROM merge_group_manga
+    WHERE manga_id IN (old.manga_id, new.manga_id)
+    AND group_id NOT IN (SELECT group_id FROM merged_group_pending WHERE claimed = 0);
+END;
+
+CREATE TRIGGER merged_pending_novel_chapter_update
+AFTER UPDATE OF name, chapter_number, source_order, novel_id, unavailable_at ON novel_chapters
+WHEN old.name IS NOT new.name
+OR old.chapter_number IS NOT new.chapter_number
+OR old.source_order IS NOT new.source_order
+OR old.novel_id IS NOT new.novel_id
+OR (old.unavailable_at IS NULL) != (new.unavailable_at IS NULL)
+BEGIN
+    INSERT INTO merged_group_pending(group_id)
+    SELECT DISTINCT group_id FROM merge_group_novel
+    WHERE novel_id IN (old.novel_id, new.novel_id)
+    AND group_id NOT IN (SELECT group_id FROM merged_group_pending WHERE claimed = 0);
+END;
+
+CREATE VIEW chapterScanlatorView AS
+SELECT C.id AS chapterId, C.manga_id,
+    coalesce(trim(CAST(credit.value AS TEXT)), trim(C.remote_scanlator), '') AS scanlator
+FROM chapter C
+LEFT JOIN json_each(C.remote_scanlators) credit ON 1
+WHERE C.unavailable_at IS NULL;
+
+CREATE VIEW availableScanlatorView AS
+SELECT DISTINCT manga_id, scanlator
+FROM chapterScanlatorView;
+
+CREATE VIEW excludedChapterView AS
+SELECT C.id AS id, coalesce(C.remote_scanlator, '') AS excludedScanlator
+FROM chapter C
+WHERE CASE WHEN EXISTS (SELECT 1 FROM excluded_scanlator ES WHERE ES.manga_id = C.manga_id)
+THEN NOT EXISTS (
+    SELECT 1 FROM chapterScanlatorView S
+    WHERE S.chapterId = C.id
+    AND NOT EXISTS (
+        SELECT 1 FROM excluded_scanlator ES
+        WHERE ES.manga_id = C.manga_id AND ES.scanlator = S.scanlator
+    )
+) ELSE 0 END;
+
+CREATE VIEW novelChapterScanlatorView AS
+SELECT C._id AS chapterId, C.novel_id,
+    coalesce(trim(CAST(credit.value AS TEXT)), trim(C.scanlator), '') AS scanlator
+FROM novel_chapters C
+LEFT JOIN json_each(C.scanlators) credit ON 1
+WHERE C.unavailable_at IS NULL;
+
+CREATE VIEW novelAvailableScanlatorView AS
+SELECT DISTINCT novel_id, scanlator
+FROM novelChapterScanlatorView;
+
+CREATE VIEW novelExcludedChapterView AS
+SELECT C._id AS id, coalesce(C.scanlator, '') AS excludedScanlator
+FROM novel_chapters C
+WHERE CASE WHEN EXISTS (SELECT 1 FROM novel_excluded_scanlator ES WHERE ES.novel_id = C.novel_id)
+THEN NOT EXISTS (
+    SELECT 1 FROM novelChapterScanlatorView S
+    WHERE S.chapterId = C._id
+    AND NOT EXISTS (
+        SELECT 1 FROM novel_excluded_scanlator ES
+        WHERE ES.novel_id = C.novel_id AND ES.scanlator = S.scanlator
+    )
+) ELSE 0 END;
+
+CREATE VIEW libraryView AS
+SELECT
+    M.*,
+    coalesce(C.total, 0) AS totalCount,
+    coalesce(C.readCount, 0) AS readCount,
+    C.latestUpload AS latestUpload,
+    C.fetchedAt AS chapterFetchedAt,
+    C.lastRead AS lastRead,
+    coalesce(C.bookmarkCount, 0) AS bookmarkCount,
+    coalesce(MC.categories, '0') AS categories
+FROM manga M
+LEFT JOIN (
+    SELECT
+        chapter.manga_id,
+        count(*) AS total,
+        max(history.read_at) AS lastRead,
+        sum(user_read) AS readCount,
+        max(chapter.remote_date_upload) AS latestUpload,
+        max(chapter.state_date_fetch) AS fetchedAt,
+        sum(chapter.user_bookmark) AS bookmarkCount
+    FROM chapter
+    LEFT JOIN history ON history.chapter_id = chapter.id AND history.manga_id = chapter.manga_id
+    WHERE chapter.unavailable_at IS NULL
+    AND (
+        chapter.manga_id NOT IN (SELECT manga_id FROM excluded_scanlator)
+        OR NOT EXISTS (SELECT 1 FROM excludedChapterView ES WHERE ES.id = chapter.id)
+    )
+    AND chapter.manga_id IN (SELECT id FROM manga WHERE user_favorite_at IS NOT NULL)
+    GROUP BY chapter.manga_id
+) AS C
+ON M.id = C.manga_id
+LEFT JOIN (
+    SELECT manga_id, group_concat(category_id) AS categories
+    FROM manga_category
+    WHERE manga_id IN (SELECT id FROM manga WHERE user_favorite_at IS NOT NULL)
+    GROUP BY manga_id
+) AS MC
+ON MC.manga_id = M.id
+WHERE M.user_favorite_at IS NOT NULL;
+
+CREATE VIEW novelLibraryView AS
+SELECT
+    N.*,
+    coalesce(C.total, 0) AS totalCount,
+    coalesce(C.readCount, 0) AS readCount,
+    C.latestUpload AS latestUpload,
+    C.fetchedAt AS chapterFetchedAt,
+    C.lastRead AS lastRead,
+    coalesce(C.bookmarkCount, 0) AS bookmarkCount,
+    coalesce(NC.categories, '0') AS categories
+FROM novels N
+LEFT JOIN (
+    SELECT
+        novel_chapters.novel_id,
+        count(*) AS total,
+        max(novel_history.last_read) AS lastRead,
+        sum(read) AS readCount,
+        max(novel_chapters.date_upload) AS latestUpload,
+        max(novel_chapters.date_fetch) AS fetchedAt,
+        sum(novel_chapters.bookmark) AS bookmarkCount
+    FROM novel_chapters
+    LEFT JOIN novel_history ON novel_history.chapter_id = novel_chapters._id
+    WHERE novel_chapters.unavailable_at IS NULL
+    AND novel_chapters.novel_id IN (SELECT _id FROM novels WHERE favorite_at IS NOT NULL)
+    AND (
+        novel_chapters.novel_id NOT IN (SELECT novel_id FROM novel_excluded_scanlator)
+        OR NOT EXISTS (SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = novel_chapters._id)
+    )
+    GROUP BY novel_chapters.novel_id
+) AS C
+ON N._id = C.novel_id
+LEFT JOIN (
+    SELECT novel_id, group_concat(category_id) AS categories
+    FROM novels_categories
+    WHERE novel_id IN (SELECT _id FROM novels WHERE favorite_at IS NOT NULL)
+    GROUP BY novel_id
+) AS NC
+ON NC.novel_id = N._id
+WHERE N.favorite_at IS NOT NULL;
+
+CREATE VIEW updatesView AS
+SELECT
+    manga.id AS mangaId,
+    manga.remote_title AS mangaTitle,
+    chapter.id AS chapterId,
+    chapter.remote_name AS chapterName,
+    chapter.remote_scanlator AS scanlator,
+    chapter.remote_url AS chapterUrl,
+    chapter.user_read AS read,
+    chapter.user_bookmark AS bookmark,
+    chapter.user_last_page_read AS lastPageRead,
+    chapter.page_count AS pageCount,
+    manga.source_id AS sourceId,
+    manga.user_favorite_at IS NOT NULL AS favorite,
+    manga.remote_cover AS thumbnailUrl,
+    manga.state_cover_last_modified AS coverLastModified,
+    chapter.remote_date_upload AS dateUpload,
+    chapter.state_date_fetch AS dateFetch,
+    ES.excludedScanlator
+FROM manga JOIN chapter
+ON manga.id = chapter.manga_id
+LEFT JOIN excludedChapterView ES ON ES.id = chapter.id
+WHERE user_favorite_at IS NOT NULL
+AND chapter.unavailable_at IS NULL
+AND state_date_fetch > user_favorite_at
+AND NOT EXISTS (SELECT 1 FROM library_hidden_manga WHERE library_hidden_manga.manga_id = manga.id)
+ORDER BY state_date_fetch DESC;
+
+CREATE VIEW novelUpdatesView AS
+SELECT
+    novels._id AS novelId,
+    novels.title AS novelTitle,
+    novel_chapters._id AS chapterId,
+    novel_chapters.name AS chapterName,
+    novel_chapters.url AS chapterUrl,
+    novel_chapters.read,
+    novel_chapters.bookmark,
+    novel_chapters.last_text_progress AS lastTextProgress,
+    novels.source,
+    novels.favorite_at IS NOT NULL AS favorite,
+    novels.thumbnail_url AS thumbnailUrl,
+    novels.cover_last_modified AS coverLastModified,
+    novel_chapters.date_fetch AS dateFetch,
+    novels.url AS novelUrl
+FROM novels JOIN novel_chapters
+ON novels._id = novel_chapters.novel_id
+WHERE novels.favorite_at IS NOT NULL
+AND novel_chapters.unavailable_at IS NULL
+AND novel_chapters.date_fetch > novels.favorite_at
+AND NOT EXISTS (SELECT 1 FROM library_hidden_novel WHERE library_hidden_novel.novel_id = novels._id)
+ORDER BY novel_chapters.date_fetch DESC;
+
+CREATE VIEW mergedChapterStaleView AS
+SELECT MGM.group_id AS groupId
+FROM merge_group_manga MGM
+JOIN manga M
+ON M.id = MGM.manga_id
+AND M.user_favorite_at IS NOT NULL
+JOIN chapter C
+ON C.manga_id = MGM.manga_id AND C.unavailable_at IS NULL
+LEFT JOIN merged_chapter_unit U
+ON U.chapter_id = C.id
+AND U.group_id = MGM.group_id
+WHERE U.chapter_id IS NULL OR U.derived_name != C.remote_name OR U.derived_number != C.remote_chapter_number
+OR U.derived_order != C.remote_order
+UNION ALL
+SELECT U.group_id AS groupId
+FROM merged_chapter_unit U
+LEFT JOIN chapter C
+ON C.id = U.chapter_id AND C.unavailable_at IS NULL
+LEFT JOIN merge_group_manga MGM
+ON MGM.manga_id = C.manga_id
+AND MGM.group_id = U.group_id
+LEFT JOIN manga M
+ON M.id = MGM.manga_id
+AND M.user_favorite_at IS NOT NULL
+WHERE M.id IS NULL
+UNION ALL
+SELECT R.group_id AS groupId
+FROM merged_group_ranking R
+WHERE EXISTS (SELECT 1 FROM merge_group_manga MGM WHERE MGM.group_id = R.group_id)
+AND R.chapter_count != (SELECT count(*) FROM merged_chapter_unit U WHERE U.group_id = R.group_id);
+
+CREATE VIEW mergedNovelChapterStaleView AS
+SELECT MGN.group_id AS groupId
+FROM merge_group_novel MGN
+JOIN novels N
+ON N._id = MGN.novel_id
+AND N.favorite_at IS NOT NULL
+JOIN novel_chapters C
+ON C.novel_id = MGN.novel_id AND C.unavailable_at IS NULL
+LEFT JOIN merged_novel_chapter_unit U
+ON U.chapter_id = C._id
+AND U.group_id = MGN.group_id
+WHERE U.chapter_id IS NULL OR U.derived_name != C.name OR U.derived_number != C.chapter_number
+OR U.derived_order != C.source_order
+UNION ALL
+SELECT U.group_id AS groupId
+FROM merged_novel_chapter_unit U
+LEFT JOIN novel_chapters C
+ON C._id = U.chapter_id AND C.unavailable_at IS NULL
+LEFT JOIN merge_group_novel MGN
+ON MGN.novel_id = C.novel_id
+AND MGN.group_id = U.group_id
+LEFT JOIN novels N
+ON N._id = MGN.novel_id
+AND N.favorite_at IS NOT NULL
+WHERE N._id IS NULL
+UNION ALL
+SELECT R.group_id AS groupId
+FROM merged_group_ranking R
+WHERE EXISTS (SELECT 1 FROM merge_group_novel MGN WHERE MGN.group_id = R.group_id)
+AND R.chapter_count != (SELECT count(*) FROM merged_novel_chapter_unit U WHERE U.group_id = R.group_id);
+
+CREATE VIEW mergedCountedUnitView AS
+SELECT U.group_id AS groupId, U.unit AS unit, U.chapter_id AS chapterId, C.manga_id AS ownerId,
+    C.user_read AS read, C.user_bookmark AS bookmark,
+    C.remote_name AS name, C.remote_scanlator AS scanlator, C.remote_url AS url
+FROM merged_chapter_unit U
+JOIN chapter C
+ON C.id = U.chapter_id AND C.unavailable_at IS NULL
+JOIN manga M
+ON M.id = C.manga_id
+AND M.user_favorite_at IS NOT NULL
+WHERE U.unit IS NOT NULL
+AND NOT EXISTS (SELECT 1 FROM excludedChapterView ES WHERE ES.id = C.id);
+
+CREATE VIEW mergedNovelCountedUnitView AS
+SELECT U.group_id AS groupId, U.unit AS unit, U.chapter_id AS chapterId, C.novel_id AS ownerId,
+    C.read AS read, C.bookmark AS bookmark, C.name AS name, C.url AS url
+FROM merged_novel_chapter_unit U
+JOIN novel_chapters C
+ON C._id = U.chapter_id AND C.unavailable_at IS NULL
+JOIN novels N
+ON N._id = C.novel_id
+AND N.favorite_at IS NOT NULL
+WHERE U.unit IS NOT NULL
+AND NOT EXISTS (SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = C._id);
+
+CREATE VIEW mergedUnitCopiesView AS
+SELECT groupId, unit,
+    sum(CASE WHEN read = 1 THEN 1 ELSE 0 END) AS readCopies,
+    sum(CASE WHEN bookmark = 1 THEN 1 ELSE 0 END) AS bookmarkedCopies
+FROM mergedCountedUnitView
+GROUP BY groupId, unit;
+
+CREATE VIEW mergedNovelUnitCopiesView AS
+SELECT groupId, unit,
+    sum(CASE WHEN read = 1 THEN 1 ELSE 0 END) AS readCopies,
+    sum(CASE WHEN bookmark = 1 THEN 1 ELSE 0 END) AS bookmarkedCopies
+FROM mergedNovelCountedUnitView
+GROUP BY groupId, unit;
+
+-- Local revisions only compare within the database that made the edit.
+-- A restore suppresses local stamps inside its transaction and installs the original ones.
+CREATE TABLE release_writer(
+    singleton INTEGER NOT NULL PRIMARY KEY CHECK(singleton = 1),
+    origin TEXT NOT NULL,
+    restoring INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE manga_release_facts(
+    chapter_id INTEGER NOT NULL PRIMARY KEY,
+    volume TEXT,
+    exact_number TEXT,
+    language TEXT,
+    source_number REAL,
+    FOREIGN KEY(chapter_id) REFERENCES chapter (id) ON DELETE CASCADE
+);
+
+CREATE TABLE manga_release_alias(
+    chapter_id INTEGER NOT NULL,
+    address TEXT NOT NULL,
+    PRIMARY KEY(chapter_id, address),
+    FOREIGN KEY(chapter_id) REFERENCES chapter (id) ON DELETE CASCADE
+);
+
+CREATE TRIGGER manga_read_decision
+AFTER UPDATE OF user_read ON chapter
+WHEN new.user_read != old.user_read
+AND NOT EXISTS (SELECT 1 FROM release_writer WHERE restoring = 1)
+BEGIN
+    INSERT OR IGNORE INTO release_writer(singleton, origin) VALUES (1, lower(hex(randomblob(16))));
+    INSERT INTO manga_release_decision(chapter_id, field, cleared, value, origin, revision)
+    SELECT new.id, 'read', 0, CAST(new.user_read AS TEXT), origin, 1 FROM release_writer WHERE singleton = 1
+    ON CONFLICT(chapter_id, field) DO UPDATE SET
+        value = excluded.value, cleared = 0, origin = excluded.origin,
+        revision = CASE WHEN origin = excluded.origin THEN revision + 1 ELSE 1 END;
+END;
+
+CREATE TRIGGER manga_bookmark_decision
+AFTER UPDATE OF user_bookmark ON chapter
+WHEN new.user_bookmark != old.user_bookmark
+AND NOT EXISTS (SELECT 1 FROM release_writer WHERE restoring = 1)
+BEGIN
+    INSERT OR IGNORE INTO release_writer(singleton, origin) VALUES (1, lower(hex(randomblob(16))));
+    INSERT INTO manga_release_decision(chapter_id, field, cleared, value, origin, revision)
+    SELECT new.id, 'bookmark', 0, CAST(new.user_bookmark AS TEXT), origin, 1 FROM release_writer WHERE singleton = 1
+    ON CONFLICT(chapter_id, field) DO UPDATE SET
+        value = excluded.value, cleared = 0, origin = excluded.origin,
+        revision = CASE WHEN origin = excluded.origin THEN revision + 1 ELSE 1 END;
+END;
+
+CREATE TABLE novel_release_facts(
+    chapter_id INTEGER NOT NULL PRIMARY KEY,
+    volume TEXT,
+    exact_number TEXT,
+    language TEXT,
+    source_number REAL,
+    FOREIGN KEY(chapter_id) REFERENCES novel_chapters (_id) ON DELETE CASCADE
+);
+
+CREATE TABLE novel_release_alias(
+    chapter_id INTEGER NOT NULL,
+    address TEXT NOT NULL,
+    PRIMARY KEY(chapter_id, address),
+    FOREIGN KEY(chapter_id) REFERENCES novel_chapters (_id) ON DELETE CASCADE
+);
+
+CREATE TRIGGER novel_read_decision
+AFTER UPDATE OF read ON novel_chapters
+WHEN new.read != old.read
+AND NOT EXISTS (SELECT 1 FROM release_writer WHERE restoring = 1)
+BEGIN
+    INSERT OR IGNORE INTO release_writer(singleton, origin) VALUES (1, lower(hex(randomblob(16))));
+    INSERT INTO novel_release_decision(chapter_id, field, cleared, value, origin, revision)
+    SELECT new._id, 'read', 0, CAST(new.read AS TEXT), origin, 1 FROM release_writer WHERE singleton = 1
+    ON CONFLICT(chapter_id, field) DO UPDATE SET
+        value = excluded.value, cleared = 0, origin = excluded.origin,
+        revision = CASE WHEN origin = excluded.origin THEN revision + 1 ELSE 1 END;
+END;
+
+CREATE TRIGGER novel_bookmark_decision
+AFTER UPDATE OF bookmark ON novel_chapters
+WHEN new.bookmark != old.bookmark
+AND NOT EXISTS (SELECT 1 FROM release_writer WHERE restoring = 1)
+BEGIN
+    INSERT OR IGNORE INTO release_writer(singleton, origin) VALUES (1, lower(hex(randomblob(16))));
+    INSERT INTO novel_release_decision(chapter_id, field, cleared, value, origin, revision)
+    SELECT new._id, 'bookmark', 0, CAST(new.bookmark AS TEXT), origin, 1 FROM release_writer WHERE singleton = 1
+    ON CONFLICT(chapter_id, field) DO UPDATE SET
+        value = excluded.value, cleared = 0, origin = excluded.origin,
+        revision = CASE WHEN origin = excluded.origin THEN revision + 1 ELSE 1 END;
+END;
+
+-- Recovery is local to this installation. Restoring a release key never confirms a removal.
+CREATE TABLE chapter_recovery (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    manga_key TEXT UNIQUE REFERENCES manga_release_reference(release_key) ON DELETE CASCADE,
+    novel_key TEXT UNIQUE REFERENCES novel_release_reference(release_key) ON DELETE CASCADE,
+    CHECK ((manga_key IS NULL) != (novel_key IS NULL))
+);
+
+-- A portable key can survive a change to the title or source that now owns the release.
+CREATE VIEW chapter_recovery_identity AS
+SELECT R.id AS recovery_id, R.manga_key, R.novel_key, C.id AS chapter_id, C.manga_id AS owner_id,
+    CAST(M.source_id AS TEXT) AS source, M.remote_url AS title_address,
+    C.remote_url AS address, C.unavailable_at
+FROM chapter_recovery R
+JOIN manga_release_reference K ON K.release_key = R.manga_key
+JOIN chapter C ON C.id = K.chapter_id
+JOIN manga M ON M.id = C.manga_id
+UNION ALL
+SELECT R.id, R.manga_key, R.novel_key, C._id, C.novel_id, N.source, N.url, C.url, C.unavailable_at
+FROM chapter_recovery R
+JOIN novel_release_reference K ON K.release_key = R.novel_key
+JOIN novel_chapters C ON C._id = K.chapter_id
+JOIN novels N ON N._id = C.novel_id;
+
+CREATE TABLE confirmed_removal (
+    recovery_id INTEGER NOT NULL PRIMARY KEY REFERENCES chapter_recovery(id) ON DELETE CASCADE,
+    owner_id INTEGER NOT NULL,
+    address TEXT NOT NULL,
+    unavailable_at INTEGER NOT NULL CHECK (unavailable_at > 0)
+);
+
+-- A confirmation belongs to one absence, even when a later absence gets the same timestamp.
+CREATE TRIGGER confirm_current_removal BEFORE INSERT ON confirmed_removal
+WHEN NOT EXISTS (
+    SELECT 1 FROM chapter_recovery_identity I
+    WHERE I.recovery_id = new.recovery_id AND I.owner_id = new.owner_id
+    AND I.address = new.address AND I.unavailable_at = new.unavailable_at
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Stale chapter removal');
+END;
+
+CREATE TRIGGER fixed_removal BEFORE UPDATE ON confirmed_removal
+BEGIN
+    SELECT RAISE(ABORT, 'Confirm a new removal instead');
+END;
+
+CREATE TRIGGER fixed_recovery BEFORE UPDATE ON chapter_recovery
+BEGIN
+    SELECT RAISE(ABORT, 'A recovery record cannot change releases');
+END;
+
+CREATE TRIGGER invalidate_manga_removal AFTER UPDATE OF manga_id, remote_url, unavailable_at ON chapter
+WHEN old.unavailable_at IS NOT NULL AND (
+    old.manga_id != new.manga_id OR old.remote_url != new.remote_url OR old.unavailable_at IS NOT new.unavailable_at
+)
+BEGIN
+    DELETE FROM confirmed_removal WHERE recovery_id = (
+        SELECT R.id FROM manga_release_reference K JOIN chapter_recovery R ON R.manga_key = K.release_key
+        WHERE K.chapter_id = new.id
+    );
+END;
+
+CREATE TRIGGER invalidate_novel_removal AFTER UPDATE OF novel_id, url, unavailable_at ON novel_chapters
+WHEN old.unavailable_at IS NOT NULL AND (
+    old.novel_id != new.novel_id OR old.url != new.url OR old.unavailable_at IS NOT new.unavailable_at
+)
+BEGIN
+    DELETE FROM confirmed_removal WHERE recovery_id = (
+        SELECT R.id FROM novel_release_reference K JOIN chapter_recovery R ON R.novel_key = K.release_key
+        WHERE K.chapter_id = new._id
+    );
+END;
+
+-- Keep completed moves for undo. The two states include the edits and address bindings to recheck.
+CREATE TABLE chapter_relink (
+    recovery_id INTEGER NOT NULL REFERENCES chapter_recovery(id) ON DELETE CASCADE,
+    sequence INTEGER NOT NULL CHECK (sequence > 0),
+    batch TEXT NOT NULL CHECK (length(batch) > 0),
+    owner_id INTEGER NOT NULL,
+    old_address TEXT NOT NULL,
+    new_address TEXT NOT NULL,
+    state_version INTEGER NOT NULL CHECK (state_version > 0),
+    old_state BLOB NOT NULL CHECK (length(old_state) > 0),
+    expected_state BLOB NOT NULL CHECK (length(expected_state) > 0),
+    storage_root TEXT,
+    old_path TEXT,
+    new_path TEXT,
+    proof TEXT,
+    CHECK (
+        (storage_root IS NULL AND old_path IS NULL AND new_path IS NULL AND proof IS NULL)
+        OR (coalesce(length(storage_root), 0) > 0 AND coalesce(length(old_path), 0) > 0
+            AND coalesce(length(new_path), 0) > 0 AND coalesce(length(proof), 0) > 0 AND old_path != new_path)
+    ),
+    PRIMARY KEY (recovery_id, sequence)
+);
+
+-- Reserve the destination in the same namespace as verified files before copying anything.
+CREATE TABLE chapter_file_claim (
+    recovery_id INTEGER NOT NULL REFERENCES chapter_recovery(id) ON DELETE RESTRICT,
+    storage_root TEXT NOT NULL CHECK (length(storage_root) > 0),
+    path_key TEXT NOT NULL COLLATE NOCASE CHECK (length(path_key) > 0),
+    relative_path TEXT NOT NULL CHECK (length(relative_path) > 0),
+    proof TEXT NOT NULL CHECK (length(proof) > 0),
+    verified INTEGER NOT NULL CHECK (verified IN (0, 1)),
+    PRIMARY KEY (recovery_id, storage_root, path_key),
+    UNIQUE (storage_root, path_key),
+    UNIQUE (storage_root, relative_path)
+);
+
+-- The journal pins both claims and the undo record until the operation finishes or is cancelled.
+CREATE TABLE chapter_transfer (
+    recovery_id INTEGER NOT NULL PRIMARY KEY,
+    sequence INTEGER NOT NULL,
+    direction TEXT NOT NULL CHECK (direction IN ('forward', 'undo')),
+    phase TEXT NOT NULL CHECK (phase IN ('queued', 'verified')),
+    storage_root TEXT NOT NULL,
+    from_key TEXT NOT NULL COLLATE NOCASE,
+    to_key TEXT NOT NULL COLLATE NOCASE,
+    CHECK (from_key != to_key),
+    FOREIGN KEY (recovery_id, sequence) REFERENCES chapter_relink(recovery_id, sequence) ON DELETE RESTRICT,
+    FOREIGN KEY (recovery_id, storage_root, from_key)
+        REFERENCES chapter_file_claim(recovery_id, storage_root, path_key) ON DELETE RESTRICT,
+    FOREIGN KEY (recovery_id, storage_root, to_key)
+        REFERENCES chapter_file_claim(recovery_id, storage_root, path_key) ON DELETE RESTRICT
+);
+
+CREATE TRIGGER check_relink BEFORE INSERT ON chapter_relink
+WHEN NOT EXISTS (
+    SELECT 1 FROM chapter_recovery_identity I
+    WHERE I.recovery_id = new.recovery_id AND I.owner_id = new.owner_id
+    AND I.address IN (new.old_address, new.new_address)
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Stale chapter binding');
+END;
+
+CREATE TRIGGER check_transfer BEFORE INSERT ON chapter_transfer
+WHEN new.phase != 'queued' OR NOT EXISTS (
+    SELECT 1 FROM chapter_relink M
+    JOIN chapter_recovery_identity I ON I.recovery_id = M.recovery_id AND I.owner_id = M.owner_id
+    JOIN chapter_file_claim A ON A.recovery_id = M.recovery_id AND A.storage_root = M.storage_root
+    JOIN chapter_file_claim B ON B.recovery_id = M.recovery_id AND B.storage_root = M.storage_root
+    WHERE M.recovery_id = new.recovery_id AND M.sequence = new.sequence AND M.storage_root = new.storage_root
+    AND I.address IN (M.old_address, M.new_address)
+    AND A.path_key = new.from_key AND B.path_key = new.to_key
+    AND A.verified = 1 AND B.verified = 0 AND A.proof = M.proof AND B.proof = M.proof
+    AND A.relative_path = CASE WHEN new.direction = 'forward' THEN M.old_path ELSE M.new_path END
+    AND B.relative_path = CASE WHEN new.direction = 'forward' THEN M.new_path ELSE M.old_path END
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Invalid chapter transfer');
+END;
+
+CREATE TRIGGER fixed_transfer BEFORE UPDATE ON chapter_transfer
+WHEN old.phase != 'queued' OR new.phase != 'verified' OR old.recovery_id != new.recovery_id
+OR old.sequence != new.sequence OR old.direction != new.direction OR old.storage_root != new.storage_root
+OR old.from_key != new.from_key OR old.to_key != new.to_key
+BEGIN
+    SELECT RAISE(ABORT, 'Invalid chapter transfer change');
+END;
+
+CREATE TRIGGER fixed_relink BEFORE UPDATE ON chapter_relink
+BEGIN
+    SELECT RAISE(ABORT, 'A recorded move cannot change');
+END;
+
+CREATE TRIGGER fixed_claim BEFORE UPDATE ON chapter_file_claim
+BEGIN
+    SELECT RAISE(ABORT, 'Replace a claim after settling its transfer');
+END;
+
+CREATE TRIGGER match_manga_release_facts_insert AFTER INSERT ON manga_release_facts
+WHEN (new.exact_number IS NOT NULL OR new.volume IS NOT NULL OR new.language IS NOT NULL)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    JOIN chapter C ON C.manga_id = G.manga_id
+    WHERE C.id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_release_facts_update AFTER UPDATE ON manga_release_facts
+WHEN (old.exact_number IS NOT new.exact_number OR old.volume IS NOT new.volume OR old.language IS NOT new.language)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    JOIN chapter C ON C.manga_id = G.manga_id
+    WHERE C.id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_release_facts_delete AFTER DELETE ON manga_release_facts
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    JOIN chapter C ON C.manga_id = G.manga_id
+    WHERE C.id = old.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_release_decision_insert AFTER INSERT ON manga_release_decision
+WHEN new.field = 'coverage'
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    JOIN chapter C ON C.manga_id = G.manga_id
+    WHERE C.id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_release_decision_update AFTER UPDATE ON manga_release_decision
+WHEN new.field = 'coverage' AND (old.cleared IS NOT new.cleared OR old.value IS NOT new.value)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    JOIN chapter C ON C.manga_id = G.manga_id
+    WHERE C.id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_release_decision_delete AFTER DELETE ON manga_release_decision
+WHEN old.field = 'coverage'
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    JOIN chapter C ON C.manga_id = G.manga_id
+    WHERE C.id = old.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_chapter_number_override_insert AFTER INSERT ON manga_chapter_number_override
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    WHERE G.manga_id = new.manga_id
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_chapter_number_override_update AFTER UPDATE ON manga_chapter_number_override
+WHEN (old.number IS NOT new.number)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    WHERE G.manga_id = new.manga_id
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_manga_chapter_number_override_delete AFTER DELETE ON manga_chapter_number_override
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_manga G
+    WHERE G.manga_id = old.manga_id
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_release_facts_insert AFTER INSERT ON novel_release_facts
+WHEN (new.exact_number IS NOT NULL OR new.volume IS NOT NULL OR new.language IS NOT NULL)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    JOIN novel_chapters C ON C.novel_id = G.novel_id
+    WHERE C._id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_release_facts_update AFTER UPDATE ON novel_release_facts
+WHEN (old.exact_number IS NOT new.exact_number OR old.volume IS NOT new.volume OR old.language IS NOT new.language)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    JOIN novel_chapters C ON C.novel_id = G.novel_id
+    WHERE C._id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_release_facts_delete AFTER DELETE ON novel_release_facts
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    JOIN novel_chapters C ON C.novel_id = G.novel_id
+    WHERE C._id = old.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_release_decision_insert AFTER INSERT ON novel_release_decision
+WHEN new.field = 'coverage'
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    JOIN novel_chapters C ON C.novel_id = G.novel_id
+    WHERE C._id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_release_decision_update AFTER UPDATE ON novel_release_decision
+WHEN new.field = 'coverage' AND (old.cleared IS NOT new.cleared OR old.value IS NOT new.value)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    JOIN novel_chapters C ON C.novel_id = G.novel_id
+    WHERE C._id = new.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_release_decision_delete AFTER DELETE ON novel_release_decision
+WHEN old.field = 'coverage'
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    JOIN novel_chapters C ON C.novel_id = G.novel_id
+    WHERE C._id = old.chapter_id AND C.unavailable_at IS NULL
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_chapter_number_override_insert AFTER INSERT ON novel_chapter_number_override
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    WHERE G.novel_id = new.novel_id
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_chapter_number_override_update AFTER UPDATE ON novel_chapter_number_override
+WHEN (old.number IS NOT new.number)
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    WHERE G.novel_id = new.novel_id
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+CREATE TRIGGER match_novel_chapter_number_override_delete AFTER DELETE ON novel_chapter_number_override
+BEGIN
+    INSERT INTO merged_match_revision(group_id, revision)
+    SELECT G.group_id, 1 FROM merge_group_novel G
+    WHERE G.novel_id = old.novel_id
+    ON CONFLICT(group_id) DO UPDATE SET revision = revision + 1;
+END;
+
+-- No child row means no decision. A row with NULL value is an explicit reset.
+CREATE TABLE manga_chapter_tombstone_coverage(
+    manga_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    value TEXT,
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    PRIMARY KEY(manga_id, url),
+    FOREIGN KEY(manga_id, url) REFERENCES manga_chapter_tombstone (manga_id, url)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE novel_chapter_tombstone_coverage(
+    novel_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    value TEXT,
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    PRIMARY KEY(novel_id, url),
+    FOREIGN KEY(novel_id, url) REFERENCES novel_chapter_tombstone (novel_id, url)
+    ON DELETE CASCADE
+);
+
+CREATE TABLE manga_chapter_tombstone_flag(
+    manga_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    field TEXT NOT NULL CHECK (field IN ('read', 'bookmark')),
+    value TEXT NOT NULL CHECK (value IN ('0', '1')),
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    progress INTEGER NOT NULL,
+    PRIMARY KEY(manga_id, url, field),
+    FOREIGN KEY(manga_id, url) REFERENCES manga_chapter_tombstone (manga_id, url) ON DELETE CASCADE
+);
+
+CREATE TABLE novel_chapter_tombstone_flag(
+    novel_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    field TEXT NOT NULL CHECK (field IN ('read', 'bookmark')),
+    value TEXT NOT NULL CHECK (value IN ('0', '1')),
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    progress INTEGER NOT NULL,
+    PRIMARY KEY(novel_id, url, field),
+    FOREIGN KEY(novel_id, url) REFERENCES novel_chapter_tombstone (novel_id, url) ON DELETE CASCADE
+);
+
+-- Only local evidence of an observed address conflict can reverse it. Neither a backup
+-- timestamp nor a displaced target left by Undo establishes that evidence.
+CREATE TABLE chapter_dispute (
+    recovery_id INTEGER NOT NULL PRIMARY KEY REFERENCES chapter_recovery(id) ON DELETE CASCADE,
+    owner_id INTEGER NOT NULL,
+    address TEXT NOT NULL,
+    unavailable_at INTEGER NOT NULL,
+    listed_name TEXT NOT NULL,
+    listed_number REAL NOT NULL
+);
+
+CREATE TRIGGER invalidate_manga_dispute AFTER UPDATE OF manga_id, remote_url, unavailable_at ON chapter
+WHEN old.unavailable_at IS NOT NULL AND (
+    old.manga_id != new.manga_id OR old.remote_url != new.remote_url OR old.unavailable_at IS NOT new.unavailable_at
+)
+BEGIN
+    DELETE FROM chapter_dispute WHERE recovery_id = (
+        SELECT R.id FROM manga_release_reference K JOIN chapter_recovery R ON R.manga_key = K.release_key
+        WHERE K.chapter_id = new.id
+    );
+END;
+
+CREATE TRIGGER invalidate_novel_dispute AFTER UPDATE OF novel_id, url, unavailable_at ON novel_chapters
+WHEN old.unavailable_at IS NOT NULL AND (
+    old.novel_id != new.novel_id OR old.url != new.url OR old.unavailable_at IS NOT new.unavailable_at
+)
+BEGIN
+    DELETE FROM chapter_dispute WHERE recovery_id = (
+        SELECT R.id FROM novel_release_reference K JOIN chapter_recovery R ON R.novel_key = K.release_key
+        WHERE K.chapter_id = new._id
+    );
+END;
+
+-- Reversing A -> B -> A leaves the first move in history. Its former address must
+-- no longer authorize the return that the reader just rejected.
+CREATE TABLE chapter_return_rejection (
+    recovery_id INTEGER NOT NULL,
+    sequence INTEGER NOT NULL,
+    PRIMARY KEY (recovery_id, sequence),
+    FOREIGN KEY (recovery_id, sequence) REFERENCES chapter_relink(recovery_id, sequence) ON DELETE CASCADE
+);
+
+-- Earlier tombstones have no evidence of the release that issued their decisions.
+CREATE TABLE manga_chapter_tombstone_key(
+    manga_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    release_key TEXT NOT NULL UNIQUE,
+    name TEXT,
+    number REAL,
+    volume TEXT,
+    exact_number TEXT,
+    language TEXT,
+    credit TEXT,
+    PRIMARY KEY(manga_id, url),
+    FOREIGN KEY(manga_id, url) REFERENCES manga_chapter_tombstone (manga_id, url) ON DELETE CASCADE
+);
+
+CREATE TABLE novel_chapter_tombstone_key(
+    novel_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    release_key TEXT NOT NULL UNIQUE,
+    name TEXT,
+    number REAL,
+    volume TEXT,
+    exact_number TEXT,
+    language TEXT,
+    credit TEXT,
+    PRIMARY KEY(novel_id, url),
+    FOREIGN KEY(novel_id, url) REFERENCES novel_chapter_tombstone (novel_id, url) ON DELETE CASCADE
+);
+
+CREATE TABLE manga_imported_decision(
+    chapter_id INTEGER,
+    missing_key TEXT,
+    field TEXT NOT NULL,
+    local_key TEXT NOT NULL,
+    incoming_key TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    UNIQUE(chapter_id, field),
+    UNIQUE(missing_key, field),
+    CHECK ((chapter_id IS NULL) != (missing_key IS NULL)),
+    CHECK (missing_key IS NULL OR missing_key = local_key),
+    FOREIGN KEY(missing_key) REFERENCES manga_chapter_tombstone_key (release_key) ON DELETE CASCADE,
+    FOREIGN KEY(chapter_id, field) REFERENCES manga_release_decision (chapter_id, field) ON DELETE CASCADE
+);
+
+CREATE TABLE novel_imported_decision(
+    chapter_id INTEGER,
+    missing_key TEXT,
+    field TEXT NOT NULL,
+    local_key TEXT NOT NULL,
+    incoming_key TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    UNIQUE(chapter_id, field),
+    UNIQUE(missing_key, field),
+    CHECK ((chapter_id IS NULL) != (missing_key IS NULL)),
+    CHECK (missing_key IS NULL OR missing_key = local_key),
+    FOREIGN KEY(missing_key) REFERENCES novel_chapter_tombstone_key (release_key) ON DELETE CASCADE,
+    FOREIGN KEY(chapter_id, field) REFERENCES novel_release_decision (chapter_id, field) ON DELETE CASCADE
+);
+-- An observed label correction is reversible until the reader accepts or separates it.
+CREATE TABLE chapter_label_change (
+    recovery_id INTEGER NOT NULL PRIMARY KEY REFERENCES chapter_recovery(id) ON DELETE CASCADE,
+    address TEXT NOT NULL,
+    previous_name TEXT NOT NULL,
+    previous_number REAL NOT NULL,
+    previous_raw REAL,
+    changed_at INTEGER NOT NULL
+);
+
+-- Keep remote translations at their first address through link changes and undo. A later
+-- occupant must never read, overwrite or delete the previous release's files.
+CREATE TABLE translation_file_binding (
+    manga_chapter INTEGER UNIQUE REFERENCES chapter(id) ON DELETE CASCADE,
+    novel_chapter INTEGER UNIQUE REFERENCES novel_chapters(_id) ON DELETE CASCADE,
+    owner_id INTEGER NOT NULL,
+    file_address TEXT NOT NULL,
+    CHECK ((manga_chapter IS NULL) != (novel_chapter IS NULL))
+);
+
+CREATE TRIGGER bind_translation_file AFTER INSERT ON chapter_recovery
+BEGIN
+    INSERT OR IGNORE INTO translation_file_binding(manga_chapter, novel_chapter, owner_id, file_address)
+    SELECT CASE WHEN manga_key IS NOT NULL THEN chapter_id END,
+           CASE WHEN novel_key IS NOT NULL THEN chapter_id END, owner_id, address
+    FROM chapter_recovery_identity WHERE recovery_id = new.id;
+END;
+
+CREATE TRIGGER separate_manga_translation AFTER INSERT ON chapter
+WHEN new.unavailable_at IS NOT NULL OR EXISTS (
+    SELECT 1 FROM translation_file_binding
+    WHERE owner_id = new.manga_id AND file_address = new.remote_url AND manga_chapter IS NOT NULL
+)
+BEGIN
+    INSERT INTO translation_file_binding(manga_chapter, owner_id, file_address)
+    VALUES (new.id, new.manga_id, 'r:' || lower(hex(randomblob(16))));
+END;
+
+CREATE TRIGGER separate_novel_translation AFTER INSERT ON novel_chapters
+WHEN new.unavailable_at IS NOT NULL OR EXISTS (
+    SELECT 1 FROM translation_file_binding
+    WHERE owner_id = new.novel_id AND file_address = new.url AND novel_chapter IS NOT NULL
+)
+BEGIN
+    INSERT INTO translation_file_binding(novel_chapter, owner_id, file_address)
+    VALUES (new._id, new.novel_id, 'r:' || lower(hex(randomblob(16))));
+END;

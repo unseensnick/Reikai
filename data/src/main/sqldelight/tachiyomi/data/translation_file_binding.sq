@@ -1,0 +1,54 @@
+-- Keep remote translations at their first address through link changes and undo. A later
+-- occupant must never read, overwrite or delete the previous release's files.
+CREATE TABLE translation_file_binding (
+    manga_chapter INTEGER UNIQUE REFERENCES chapter(id) ON DELETE CASCADE,
+    novel_chapter INTEGER UNIQUE REFERENCES novel_chapters(_id) ON DELETE CASCADE,
+    owner_id INTEGER NOT NULL,
+    file_address TEXT NOT NULL,
+    CHECK ((manga_chapter IS NULL) != (novel_chapter IS NULL))
+);
+
+CREATE INDEX translation_file_address_index ON translation_file_binding(owner_id, file_address);
+
+CREATE TRIGGER bind_translation_file AFTER INSERT ON chapter_recovery
+BEGIN
+    INSERT OR IGNORE INTO translation_file_binding(manga_chapter, novel_chapter, owner_id, file_address)
+    SELECT CASE WHEN manga_key IS NOT NULL THEN chapter_id END,
+           CASE WHEN novel_key IS NOT NULL THEN chapter_id END, owner_id, address
+    FROM chapter_recovery_identity WHERE recovery_id = new.id;
+END;
+
+CREATE TRIGGER separate_manga_translation AFTER INSERT ON chapter
+WHEN new.unavailable_at IS NOT NULL OR EXISTS (
+    SELECT 1 FROM translation_file_binding
+    WHERE owner_id = new.manga_id AND file_address = new.remote_url AND manga_chapter IS NOT NULL
+)
+BEGIN
+    INSERT INTO translation_file_binding(manga_chapter, owner_id, file_address)
+    VALUES (new.id, new.manga_id, 'r:' || lower(hex(randomblob(16))));
+END;
+
+CREATE TRIGGER separate_novel_translation AFTER INSERT ON novel_chapters
+WHEN new.unavailable_at IS NOT NULL OR EXISTS (
+    SELECT 1 FROM translation_file_binding
+    WHERE owner_id = new.novel_id AND file_address = new.url AND novel_chapter IS NOT NULL
+)
+BEGIN
+    INSERT INTO translation_file_binding(novel_chapter, owner_id, file_address)
+    VALUES (new._id, new.novel_id, 'r:' || lower(hex(randomblob(16))));
+END;
+
+fileBindings:
+SELECT manga_chapter, novel_chapter, owner_id, file_address FROM translation_file_binding;
+
+mangaFileLinks:
+SELECT B.file_address, C.remote_url
+FROM translation_file_binding B JOIN chapter C ON C.id = B.manga_chapter
+WHERE B.owner_id = :owner AND C.manga_id = :owner
+  AND C.unavailable_at IS NULL AND C.remote_url != B.file_address;
+
+novelFileLinks:
+SELECT B.file_address, C.url
+FROM translation_file_binding B JOIN novel_chapters C ON C._id = B.novel_chapter
+WHERE B.owner_id = :owner AND C.novel_id = :owner
+  AND C.unavailable_at IS NULL AND C.url != B.file_address;

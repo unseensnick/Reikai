@@ -21,7 +21,6 @@ fun List<SChapter>.toSourceChapters(
     manga: Manga,
     source: Source,
     conflicts: MutableSet<String>? = mutableSetOf(),
-    checkSuppliedNumber: (String, Double) -> Unit = { _, _ -> },
 ): List<Chapter> =
     distinctChapters({ it.url }, { it.chapter_number.toDouble() }, conflicts) {
         with(ChapterSanitizer) { it.name.sanitize(manga.title) }
@@ -37,8 +36,6 @@ fun List<SChapter>.toSourceChapters(
         .distinctChapters({ it.url }, { it.chapterNumber }, conflicts) { it.name }
         .let { chapters ->
             recognizeChapterNumbers(manga.title, chapters, { it.name }, { it.chapterNumber }) { chapter, number ->
-                // Only the prepared source row tells an explicit number from a position filled by recognition.
-                if (chapter.chapterNumber >= 0.0) checkSuppliedNumber(chapter.url, number)
                 chapter.copy(chapterNumber = number)
             }
         }

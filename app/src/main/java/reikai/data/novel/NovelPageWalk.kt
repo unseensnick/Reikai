@@ -77,6 +77,7 @@ suspend fun walkNovelPages(
         syncRules,
         novelDownloadManager = novelDownloadManager,
         walkFrom = walkedThrough,
+        unknownTotal = !knownCount,
         keepUnlisted = failed || !knownCount || pages.size.toLong() != toPage,
         beforeWrite = beforeWrite,
     )

@@ -287,7 +287,7 @@ class RecoveryDownloadIndexTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a returning chapter keeps its progress when the download folder changed without moving the files`(
+    fun `a competing download shows a separate unread listing until the user links the verified original`(
         type: Type,
     ) = runTest {
         withCopies(type, confirmed = true) {
@@ -304,14 +304,23 @@ class RecoveryDownloadIndexTest {
             conflict.readText() shouldBe "different"
             conflict.delete() shouldBe true
             refresh()
-            val active = ledger.rows(format, 1).single { it.url == "/gone" }
+            val interim = ledger.rows(format, 1).single { it.url == "/gone" && it.since == null }
+            interim.read shouldBe false
+            every { storage.getDownloadsDirectory() } returns directory
+            every { storage.getNovelDownloadsDirectory() } returns directory
+            val item = review.inspect(format, 1, original.id, checkNotNull(original.since))
+            item.downloaded shouldBe true
+            review.link(item, item.candidates.single { it.id == interim.id })
+            val active = ledger.rows(format, 1).single { it.url == "/gone" && it.since == null }
             active.id shouldBe original.id
             active.since shouldBe null
             active.read shouldBe true
-            legacy.readText() shouldBe "retained"
+            open("/gone") shouldBe "retained"
+            open("/a") shouldBe "live"
             review.undo(review.moves().first().single())
             ledger.rows(format, 1).single { it.id == original.id }.since shouldBe original.since
             legacy.readText() shouldBe "retained"
+            open("/a") shouldBe "live"
         }
     }
 
@@ -392,7 +401,7 @@ class RecoveryDownloadIndexTest {
 
     @ParameterizedTest
     @ValueSource(booleans = [true, false])
-    fun `only a failed job can set aside its partial folder for a verified repair`(hashed: Boolean) = runTest {
+    fun `a failed job can set aside its partial folder for a verified repair`(hashed: Boolean) = runTest {
         names.enableChapterNameHash.set(hashed)
         withDatabase(Type.MANGA) {
             val old = "https://reader.test/a"
@@ -425,6 +434,47 @@ class RecoveryDownloadIndexTest {
     }
 
     @Test
+    fun `a cleared job can repair its link only after the last page writer exits`() = runTest {
+        withDatabase(Type.MANGA) {
+            val old = "https://reader.test/a"
+            val _ = Type.MANGA.sync(db, Listed(old, 5.0, name = "Chapter 5"))
+            val chapter = checkNotNull(ChapterRepositoryImpl(db).getChapterByUrlAndMangaId(old, 1))
+            val base = manga.getChapterDirName(chapter.name, chapter.scanlator, old)
+            val partial = File(root, "src/T/$base$IN_FLIGHT_SUFFIX").apply { mkdirs() }
+            val page = File(partial, "001.jpg").apply { writeText("unfinished") }
+            every { mangaQueue.isWriting(chapter.id) } returns true
+            repair()
+            ledger.rows(format, 1).single().url shouldBe old
+            page.readText() shouldBe "unfinished"
+            every { mangaQueue.isWriting(chapter.id) } returns false
+            repair()
+            ledger.rows(format, 1).single().url shouldBe "https://READER.test/a"
+            partial.exists() shouldBe false
+            val kept = partial.parentFile!!.listFiles()!!.single { it.name.startsWith(PARKED_PREFIX) }
+            File(kept, "001.jpg").readText() shouldBe "unfinished"
+        }
+    }
+
+    @Test
+    fun `a retry frees only a parked attempt whose pages it reproduced`() = runTest {
+        val files = ChapterFiles(context, directory)
+        val path = "src/T/Chapter$IN_FLIGHT_SUFFIX"
+        val folder = File(root, path).apply { mkdirs() }
+        File(folder, "001.jpg").writeText("old")
+        files.parkPartial(path, 4)
+        val parked = File(folder.parentFile, ChapterFiles.partialName(4))
+        folder.mkdirs()
+        val retry = File(folder, "001.jpg").apply { writeText("new") }
+        shouldThrow<IOException> { files.removeCopiedPartial(path, 4) }
+        File(parked, "001.jpg").readText() shouldBe "old"
+        retry.writeText("old")
+        File(folder, "002.jpg").writeText("more")
+        files.removeCopiedPartial(path, 4)
+        parked.exists() shouldBe false
+        retry.readText() shouldBe "old"
+    }
+
+    @Test
     fun `an empty failed folder is recoverable but a shared name cannot authorize the move`() = runTest {
         names.enableChapterNameHash.set(false)
         withDatabase(Type.MANGA) {
@@ -446,6 +496,7 @@ class RecoveryDownloadIndexTest {
             repair()
             ledger.rows(format, 1).single { it.id == row.id }.url shouldBe "https://READER.test/a"
             partial.exists() shouldBe false
+            partial.parentFile!!.listFiles()!!.toList() shouldBe emptyList<File>()
         }
     }
 
@@ -482,6 +533,7 @@ class RecoveryDownloadIndexTest {
             coEvery { awaitQueueRestored() } returns Unit
             every { isQueueRestored } returns true
             every { getQueuedDownloadOrNull(any()) } returns null
+            every { isWriting(any()) } returns false
         }
         val novelQueue = mockk<NovelDownloadManager>(relaxUnitFun = true) {
             coEvery { awaitQueueRestored() } returns Unit

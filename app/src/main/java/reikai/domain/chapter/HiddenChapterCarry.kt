@@ -1,6 +1,9 @@
 package reikai.domain.chapter
 
 import dev.zacsweers.metro.Inject
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import reikai.data.chapter.ReleaseRow
 import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaPreferences
 import reikai.domain.novel.NovelPreferences
@@ -45,6 +48,45 @@ class HiddenChapterCarry(
             hiddenChapterKey(fromSource, old) to hiddenChapterKey(toSource, url)
         }
         hidden.changeHidden { it.hidingAs(keys) }
+    }
+
+    // A source can reuse a link. While another edition occupies it, keep the original hide and
+    // its timestamp on the release. No such key can collide with a source|URL preference.
+    private fun ReleaseRow.parkedKey() = key?.let { "release:" + it.replace("%", "%25").replace("|", "%7C") }
+
+    internal fun parked(type: StoredType, row: ReleaseRow) = hidden(type).get().hasSourceMark(row.parkedKey())
+
+    /** Called while owner writes are still serialized, only after the release transaction committed. */
+    internal suspend fun reconcile(type: StoredType, before: List<ReleaseRow>, after: suspend () -> List<ReleaseRow>) {
+        val preference = hidden(type)
+        val marks = preference.get()
+        if (marks.isEmpty() || before.none {
+                marks.hasSourceMark(hiddenChapterKey(it.source, it.url)) || marks.hasSourceMark(it.parkedKey())
+            }
+        ) {
+            return
+        }
+        withContext(NonCancellable) {
+            val current = after().associateBy { it.id }
+            val live = current.values.filter { it.since == null }.associateBy { it.url }
+            val owners = before.groupingBy { it.url }.eachCount()
+            val moves = buildMap {
+                for (prior in before) {
+                    val row = current[prior.id] ?: continue
+                    val parked = row.parkedKey() ?: continue
+                    if (row.since == null && prior.since != null) {
+                        put(parked, hiddenChapterKey(row.source, row.url))
+                    } else if (row.since != null && row.url in live &&
+                        (prior.since == null || owners.getValue(prior.url) == 1)
+                    ) {
+                        put(hiddenChapterKey(prior.source, prior.url), parked)
+                    }
+                }
+            }
+            if (moves.isNotEmpty()) {
+                preference.changeHidden { set -> set.movingHidden(moves.filterKeys { it in set }) }
+            }
+        }
     }
 
     /** Recovery protects the individual source mark even when its merged row is visible. */

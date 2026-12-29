@@ -620,14 +620,16 @@ class ReleaseRestoreTest {
             activity().single().duration shouldBe 50L
             val next = later.single()
             val label = checkNotNull(next.label)
-            restore(emptyList(), listOf(next.copy(label = label.copy(name = "Other"))))
-            restore(emptyList(), listOf(next.copy(label = label.copy(sourceNumber = 2.0))))
+            restore(emptyList(), listOf(next.copy(label = label.copy(name = "Other", sourceNumber = 3.0))))
             activity().single().duration shouldBe 50L
-            conflicts shouldBe 2
+            conflicts shouldBe 1
+            // An unchanged caption at a new inferred position follows the same rule as refresh.
+            restore(emptyList(), listOf(next.copy(label = label.copy(sourceNumber = 2.0))))
+            activity().single().duration shouldBe 100L
             repeat(2) { restore(emptyList(), later) }
             activity().single().duration shouldBe 100L
             export().values.single().key shouldBe local.key
-            conflicts shouldBe 2
+            conflicts shouldBe 1
         }
 
     @ParameterizedTest
@@ -940,7 +942,6 @@ class ReleaseRestoreTest {
             incoming.drop(1),
             incoming + second,
             listOf(intro, first, second.copy(number = 4.0, name = "Chapter 4")),
-            listOf(intro, first, second.copy(credit = "Different")),
             listOf(intro, first, second.copy(info = label.copy(sourceNumber = 2.0))),
             listOf(intro, first, second.copy(info = label.copy(unsafe = true))),
             listOf(intro, first, second.copy(info = first.info)),
@@ -975,20 +976,55 @@ class ReleaseRestoreTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
-    fun `an unnumbered rename at a stable address checks the credit`(type: StoredType) =
+    fun `a credit and caption change at a stable link preserve progress`(type: StoredType) =
         checkRestore(type) {
             restore(listOf(Row(null, name = "Dusk", number = 24.0, credit = "Moon")))
             val local = export().values.single()
             val other = ReleaseInfo("r:0123456789abcdef0123456789abcdef")
             val before = Row(other, true, name = "Nightfall", number = 24.0, credit = "Moon")
             restore(listOf(before.copy(credit = "Sun")))
-            state().read shouldBe false
-            conflicts shouldBe 1
+            state().read shouldBe true
+            conflicts shouldBe 0
             restore(listOf(before))
             state() shouldBe RestoredChapterState(true, true, 4)
             export().values.single().key shouldBe local.key
-            conflicts shouldBe 1
+            conflicts shouldBe 0
         }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `unchanged empty labels and a later volume keep progress and history on repeat`(type: StoredType) {
+        for ((phone, old) in listOf("" to "", "Vol. 2 Ch. 12" to "Ch. 12")) {
+            checkRestore(type) {
+                restore(listOf(Row(null, name = phone, number = 12.0)))
+                val saved = Row(ReleaseInfo("backup"), true, name = old, number = 12.0)
+                repeat(2) {
+                    restore(listOf(saved), listOf(ReleaseActivity("backup", "c", 300, 50)))
+                    state() shouldBe RestoredChapterState(true, true, 4)
+                    activity().single().duration shouldBe 50L
+                    conflicts shouldBe 0
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `the same caption can move from a guessed fractional position to a supplied number`(type: StoredType) {
+        for ((phone, backup) in listOf(100.5 to 101.0, 101.0 to 100.5)) {
+            checkRestore(type) {
+                restore(listOf(Row(null, name = "Opening", number = phone)))
+                val local = export().values.single()
+                val other = ReleaseInfo("r:0123456789abcdef0123456789abcdef")
+                repeat(2) {
+                    restore(listOf(Row(other, true, name = "Opening", number = backup)))
+                    state().read shouldBe true
+                    export().values.single().key shouldBe local.key
+                    conflicts shouldBe 0
+                }
+            }
+        }
+    }
 
     @ParameterizedTest
     @EnumSource(StoredType::class)

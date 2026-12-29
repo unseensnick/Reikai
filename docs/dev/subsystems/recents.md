@@ -61,6 +61,8 @@ The lane dispatch is `resolveRecentsTarget` in `RecentsTarget.kt`. Every provide
 
 Tab reselect on a mode with a read lane resumes the newest read across the active providers (`resumeLatest`), from each type's unfiltered latest-history query; in Updates mode it opens the download queue.
 
+`ChapterNotice` verifies the source, title and posted chapters again when an update notification is used. Batches of 2 to 8,192 chapters carry per-chapter keys. A changed or missing chapter can be skipped while the others still work. Older notifications and larger batches must still match as a whole.
+
 ### Rows
 
 Updates draws the 56dp row (`UpdatesRowShell`), with group and child rows from `RecentsRows.kt`. History and the combined modes draw `RecentsCombinedRow`: title, chapter with unread dot, a time line with the lane's verb, and the progress line. In the combined modes a row older than today shows a date from `relativeDateText`; History and Updates rows show the clock time under their day header. The trailing control follows the lane: an update downloads, a read row downloads its chapter and deletes its record (and offers add-to-library when the entry is not a favorite), an added row has neither. Swipe (`ChapterSwipeBox`, the details list's two swipe preferences through `ChapterSwipeActions`) attaches to updated-lane rows only and leaves a running selection alone.

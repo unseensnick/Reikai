@@ -127,7 +127,7 @@ class MigrateNovelUseCaseTest {
     ) = runTest {
         val periods = ReadingActivity()
         val repo = mockk<NovelChapterRepository>(relaxed = true) {
-            coEvery { getByNovelId(1L) } returns listOf(chapter(1, 1.0, read = true))
+            coEvery { getByNovelIds(listOf(1L), true) } returns mapOf(1L to listOf(chapter(1, 1.0, read = true)))
             coEvery { getByNovelId(2L) } returns listOf(chapter(10, 1.0))
             coEvery { updateAll(any()) } returns true
         }
@@ -168,6 +168,41 @@ class MigrateNovelUseCaseTest {
         dateUpload = null,
         page = "",
     )
+
+    @ParameterizedTest
+    @CsvSource(
+        "1,1,Matin,true",
+        "1,-1,Chapter 1,true",
+        "-1,1,Matin,false",
+        "1,-1,Matin,false",
+        ",1,Matin,false",
+        "1,,Matin,false",
+        "2,1,Matin,false",
+        "1,1,Chapter 2,false",
+    )
+    fun `only source or written numbers align translated captions`(
+        original: Double?,
+        translated: Double?,
+        caption: String,
+        expected: Boolean,
+    ) {
+        val source = listOf(
+            chapter(1, 1.0, read = true).copy(name = "Morning", rawChapterNumber = original),
+            chapter(2, 2.0, read = true).copy(name = "Night", rawChapterNumber = 2.0),
+        )
+        val target = listOf(
+            chapter(11, 1.0).copy(name = caption, rawChapterNumber = translated),
+            chapter(12, 2.0).copy(name = "Nuit", rawChapterNumber = 2.0),
+        )
+
+        val matches = matchedSourceChapters(
+            source.map { it.forMigration(ChapterLanguage("en")) },
+            target.map { it.forMigration(ChapterLanguage("fr")) },
+        )
+        val carried = computeChapterMigration(matches, target)
+        carried.any { it.id == 11L && it.read } shouldBe expected
+        carried.any { it.id == 12L && it.read } shouldBe true
+    }
 
     @Test
     fun `a target chapter whose state already matches is not returned`() {

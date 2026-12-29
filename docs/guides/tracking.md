@@ -31,7 +31,7 @@ A tracking sheet lists only the services whose catalogue holds that kind of entr
 :::info Tracker behavior in Reikai
 * Reikai sends reading progress to trackers. [Enhanced trackers](#enhanced-trackers) can also bring progress back from your server.
 * Status changes automatically when you start & complete a series, and so do the start & finish dates on a service that stores them.
-* With automatic updates on, finishing a chapter or marking it read can advance the tracker. Reikai skips uncertain chapter numbers and numbers the tracker cannot store. A chapter split into confirmed parts counts once you finish all its parts.
+* With automatic updates on, finishing a chapter or marking it read can advance the tracker. A combined release can count through its last chapter. Reikai can recognize numbered parts and ranges from chapter names. If you set the parts yourself, every part must be read. Reikai skips uncertain chapter numbers and numbers the tracker cannot store.
 * For a series you haven’t merged, the library counts each visible release separately. Reading all three parts of chapter 45 adds three read items to the library and completes chapter 45 once on the tracker.
 * By default, reading an earlier chapter leaves the tracker where it is. Reikai retries offline updates when you reconnect and checks that the chapter still counts as read.
 * Reikai uses the scoring system you selected on the tracker, if the tracker lets you pick one (AniList, Kitsu, MangaBaka).
@@ -59,7 +59,7 @@ Three of the services are built for novels rather than manga. They work like eve
 * **Use my own NovelUpdates lists** in <nav to="tracking"> sends each status to one of your own reading lists instead of the five NovelUpdates starts with. Pick the list for each status under **Match statuses to lists**.
 * **Novels from NovelUpdates' own app or plugin track themselves.** While you are signed in, adding one to your library binds it to its NovelUpdates page with no search. A novel from any other source binds through the tracking dialog like any tracker, and its chapters move your bookmark when their number matches a release.
 * **Never move progress back** is on by default: reading an earlier chapter leaves NovelUpdates where it is. Turn it off to let NovelUpdates follow rereads.
-* **Move back on unread** is off by default. Turn it on to let NovelUpdates move back to your highest completed chapter when you mark a later one unread. Reading only some parts of a split chapter does not complete it.
+* **Move back on unread** is off by default. Turn it on to let NovelUpdates move back to your highest completed chapter when you mark a later one unread. A chapter you divided into parts needs every part to count as complete.
 
 These NovelUpdates rows show in <nav to="tracking"> only while you are signed in to it.
 ::::

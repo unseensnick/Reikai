@@ -9,13 +9,14 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.JsonObject
+import reikai.data.ChapterBatches
 import reikai.data.chapter.mapChapterMatch
 import reikai.data.chapterNameFold
 import reikai.data.foldCase
 import reikai.data.likeContaining
-import reikai.data.readByOwner
 import reikai.data.readInChunks
 import reikai.domain.chapter.chapterGroups
+import reikai.domain.library.StoredType
 import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
@@ -32,6 +33,17 @@ import kotlin.time.Instant
 class ChapterRepositoryImpl(
     private val database: Database,
 ) : ChapterRepository {
+
+    // RK -->
+    private val batches = ChapterBatches(
+        database,
+        StoredType.MANGA,
+        Chapter::mangaId,
+        Chapter::id,
+        select = { ids, retained -> database.chapterQueries.getChaptersByMangaIds(ids, retained, ::mapChapter) },
+        export = { database.chapterQueries.getForBackup(it, ::mapChapter) },
+    )
+    // RK <--
 
     override suspend fun update(chapterUpdate: ChapterUpdate) {
         partialUpdate(chapterUpdate)
@@ -124,15 +136,12 @@ class ChapterRepositoryImpl(
     }
 
     // RK -->
-    override suspend fun getChaptersByMangaIds(mangaIds: List<Long>): Map<Long, List<Chapter>> =
-        readByOwner(mangaIds, Chapter::mangaId) {
-            database.chapterQueries.getChaptersByMangaIds(it, ::mapChapter).awaitAsList()
-        }
+    override suspend fun getChaptersByMangaIds(
+        mangaIds: List<Long>,
+        includeUnavailable: Boolean,
+    ) = batches.read(mangaIds, includeUnavailable)
 
-    override suspend fun getForBackup(mangaIds: List<Long>): Map<Long, List<Chapter>> =
-        readByOwner(mangaIds, Chapter::mangaId) {
-            database.chapterQueries.getForBackup(it, ::mapChapter).awaitAsList()
-        }
+    override suspend fun getForBackup(mangaIds: List<Long>) = batches.backup(mangaIds)
     // RK <--
 
     override suspend fun getChapterSummaryByMangaId(mangaId: Long): ChapterSummary {

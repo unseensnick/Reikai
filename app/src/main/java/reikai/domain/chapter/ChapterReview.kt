@@ -29,7 +29,9 @@ data class ReviewItem internal constructor(
     val protected: Boolean,
     val hasCopy: Boolean,
     internal val file: VerifiedDownload?,
+    val others: List<ReleaseRow> = emptyList(),
 ) {
+    val targets get() = candidates + others
     val downloaded get() = file != null
 }
 
@@ -40,6 +42,17 @@ private fun ReleaseRow.local(type: StoredType) = when (type) {
 
 private fun ReleaseRow.hidden(marked: (String, String) -> Boolean) = marked(source, url)
 
+internal enum class ReviewAction { LINK, UNDO, REMOVE }
+
+internal data class ReviewChange(val row: ReleaseRow, val target: ReleaseRow? = null, val move: RecentLink? = null)
+
+internal data class ReviewBatch(
+    val type: StoredType,
+    val action: ReviewAction,
+    val changes: List<ReviewChange>,
+    val hasCopy: Boolean,
+)
+
 @Inject
 class ChapterReview(
     private val ledger: ReleaseLedger,
@@ -49,7 +62,194 @@ class ChapterReview(
     private val purge: RecoveryPurge,
     private val options: RecoveryOptions,
 ) {
-    fun moves(): Flow<List<RecentLink>> = ledger.observeMoves()
+    fun moves(): Flow<List<RecentLink>> = kotlinx.coroutines.flow.combine(
+        ledger.observeChanges(),
+        ledger.observeMoves(),
+    ) { changes, moves -> changes + moves }
+
+    internal suspend fun batch(type: StoredType, owner: Long, action: ReviewAction): ReviewBatch = locked(type, owner) {
+        val rows = ledger.rows(type, owner)
+        val keys = recovery.hidden(type)
+        val parked = ledger.placeholders(type, listOf(owner))
+        val pending = rows.filter { it.since != null && it.id !in parked && it.pending == 0L && !it.hidden(keys) }
+        val changes = when (action) {
+            ReviewAction.UNDO -> {
+                val byId = rows.associateBy { it.id }
+                ledger.observeMoves().first().filter { it.type == type && it.owner == owner && !it.pending }
+                    .mapNotNull { move -> byId[move.id]?.let { ReviewChange(it, move = move) } }
+            }
+            ReviewAction.REMOVE -> {
+                val folder = downloads.scan(type, owner)
+                val addresses = rows.groupingBy { it.url }.eachCount()
+                val displaced = ledger.displaced(type, owner)
+                pending.filter {
+                    it.confirmed != null && !it.protected && !recovery.parkedHidden(type, it) && !it.local(type) &&
+                        it.id !in displaced &&
+                        addresses[it.url] == 1 && downloads.ready(type, it.id) &&
+                        runCatchingCancellable { folder.locate(it) == null }.getOrDefault(false)
+                }.map { ReviewChange(it) }
+            }
+            ReviewAction.LINK -> {
+                val candidates = rows.filter { it.since == null }
+                fun ReleaseRow.identity() = ChapterIdentity(name, number, ChapterMatch(exactNumber, volume, language))
+                val old = pending.groupBy { chapterNumberKey(it.number) }
+                val live = candidates.groupBy { chapterNumberKey(it.number) }
+                val alignment = ChapterAlignment(
+                    pending.map { it.name to it.identity() },
+                    candidates.map { it.name to it.identity() },
+                )
+                if (!alignment.aligned) {
+                    emptyList()
+                } else {
+                    old.mapNotNull { (key, group) ->
+                        val from = group.singleOrNull() ?: return@mapNotNull null
+                        val to = live[key]?.singleOrNull() ?: return@mapNotNull null
+                        if (from.url == to.url || to.hidden(keys) || to.pending != 0L || from.local(type) ||
+                            !isRecognizedChapterNumber(from.number) || !from.identity().compatible(to.identity())
+                        ) {
+                            return@mapNotNull null
+                        }
+                        ReviewChange(from, target = to)
+                    }
+                }
+            }
+        }
+        ReviewBatch(type, action, changes, purge.hasCopy())
+    }
+
+    // A title-wide link change may involve thousands of releases. Plan independent edits from one
+    // folder listing. File transfers and overlapping paths still need their individual journals.
+    private suspend fun applyWithoutFiles(batch: ReviewBatch): Boolean {
+        val type = batch.type
+        val owner = batch.changes.first().row.owner
+        return locked(type, owner) {
+            val rows = ledger.rows(type, owner)
+            val byId = rows.associateBy { it.id }
+            val counts = rows.groupingBy { it.url }.eachCount()
+            val aliases = ledger.aliases(type, owner)
+            val reserved = aliases.values.flatten().toSet()
+            val displaced = ledger.displaced(type, owner)
+            val folder = downloads.scan(type, owner)
+            val touched = hashSetOf<String>()
+            val participants = mutableListOf<ReleaseRow>()
+            val edits = mutableListOf<suspend () -> Unit>()
+            val token = UUID.randomUUID().toString()
+            val at = System.currentTimeMillis()
+            val hidden = recovery.hidden(type)
+            fun ready(row: ReleaseRow): Boolean {
+                check(byId[row.id] == row && row.owner == owner)
+                participants += row
+                return row.pending == 0L && !row.local(type) && !row.hidden(hidden) &&
+                    !recovery.parkedHidden(type, row) && downloads.ready(type, row.id)
+            }
+            for ((row, target, move) in batch.changes) {
+                if (!ready(row) || row.id in displaced || !touched.add(row.url)) return@locked false
+                if (!runCatchingCancellable { folder.locate(row) == null }.getOrDefault(false)) return@locked false
+                when (batch.action) {
+                    ReviewAction.LINK -> {
+                        check(row.since != null && target != null && target.since == null && move == null)
+                        if (!ready(target) || counts[row.url] != 1 || counts[target.url] != 1 ||
+                            target.url in reserved || !touched.add(target.url)
+                        ) {
+                            return@locked false
+                        }
+                        if (runCatchingCancellable { folder.ensureEmpty(target, null) }.isFailure) return@locked false
+                        edits.add {
+                            val _ = ledger.link(
+                                type, row, target.url, target, token, at,
+                                row.url in aliases[row.id].orEmpty(), false, null,
+                            )
+                        }
+                    }
+                    ReviewAction.UNDO -> {
+                        check(move != null && move.type == type && move.owner == owner && move.id == row.id)
+                        val id = checkNotNull(row.recovery)
+                        val record = checkNotNull(ledger.record(id))
+                        check(
+                            !move.pending && record.batch == move.batch && record.sequence == move.sequence &&
+                                row.moves == move.sequence,
+                        )
+                        val prior = record.binding(true)
+                        val shadow = prior.displaced?.let { byId.getValue(it) }
+                        if (record.storage_root != null || prior.hidden || hidden(row.source, record.old_address) ||
+                            (shadow != null && !ready(shadow)) || record.old_address in counts ||
+                            !touched.add(record.old_address)
+                        ) {
+                            return@locked false
+                        }
+                        edits.add {
+                            check(!recovery.hidden(type)(row.source, record.old_address))
+                            ledger.undo(type, row, record, shadow)
+                            ledger.forget(id, move.sequence)
+                        }
+                    }
+                    ReviewAction.REMOVE -> {
+                        check(row.since != null && row.confirmed != null && !row.protected && counts[row.url] == 1)
+                        edits.add { ledger.delete(type, row) }
+                    }
+                }
+            }
+            if (batch.action == ReviewAction.REMOVE) {
+                check(batch.hasCopy || !purge.hasCopy())
+                check(purge.purge())
+            }
+            ledger.atomic {
+                check(rows == ledger.rows(type, owner) && aliases == ledger.aliases(type, owner))
+                check(displaced == ledger.displaced(type, owner))
+                val marks = recovery.hidden(type)
+                for (row in participants) {
+                    check(downloads.ready(type, row.id) && !row.hidden(marks) && !recovery.parkedHidden(type, row))
+                    row.recovery?.let { check(transfers.claims(it).isEmpty()) }
+                }
+                for (edit in edits) edit()
+            }
+            if (batch.action != ReviewAction.REMOVE) recovery.reconcileHidden(type, rows)
+            true
+        }
+    }
+
+    internal suspend fun apply(batch: ReviewBatch): Int {
+        if (batch.changes.size > 1) {
+            val applied = runCatchingCancellable { applyWithoutFiles(batch) }
+                .getOrElse { return batch.changes.size }
+            if (applied) return 0
+        }
+        // Check both endpoints again after the preview. Each move retains its own durable undo.
+        return batch.changes.count { change ->
+            runCatchingCancellable {
+                val row = change.row
+                if (change.move != null) {
+                    undo(change.move)
+                } else {
+                    val item = inspect(batch.type, row.owner, row.id, checkNotNull(row.since))
+                    check(item.row == row)
+                    if (change.target != null) {
+                        link(item, change.target)
+                    } else {
+                        check(!item.protected && !item.downloaded && (!item.hasCopy || batch.hasCopy))
+                        remove(item, files = false)
+                    }
+                }
+            }.isFailure
+        }
+    }
+
+    suspend fun decide(change: RecentLink, separate: Boolean) = locked(change.type, change.owner) {
+        val before = ledger.rows(change.type, change.owner)
+        val row = before.single { it.id == change.id }
+        val file = if (separate) {
+            check(row.pending == 0L && downloads.ready(change.type, row.id))
+            downloads.scan(change.type, change.owner).locate(row)
+        } else {
+            null
+        }
+        ledger.atomic {
+            check(row == ledger.rows(change.type, change.owner).single { it.id == change.id })
+            if (file != null) transfers.protect(checkNotNull(row.recovery), file.root, file.path, file.proof)
+            ledger.decide(change, row, separate)
+        }
+        if (separate) recovery.reconcileHidden(change.type, before)
+    }
 
     private suspend fun <T> locked(type: StoredType, owner: Long, block: suspend () -> T): T =
         withIOContext { downloads.withOwnerFiles(type, owner, block) }
@@ -86,29 +286,22 @@ class ChapterReview(
             row.recovery != null &&
                 transfers.claims(checkNotNull(row.recovery)).size == 1
         }
-        val verified = found?.isSuccess == true && found.getOrNull() == file && row.translated == 0L &&
-            !row.hidden(keys) && id !in ledger.displaced(type, owner)
+        val occupied = rows.any { it.since == null && it.url == row.url }
+        val verified = found?.isSuccess == true && found.getOrNull() == file &&
+            (occupied || !row.hidden(keys)) && id !in ledger.displaced(type, owner)
         val sameAddress = rows.filter { it.url == row.url && it.id !in parked }
         val safe = verified && sameAddress.size == 1
-        val candidates = if (verified) {
-            val reserved = aliases.filterKeys { it != row.id }.values.flatten().toSet()
-            val eligible = rows.filter {
-                it.since == null && !it.protected && !it.hidden(keys) &&
-                    it.id !in aliases && it.url !in reserved && it.groups == row.groups
-            }
-            eligible.filter {
-                it.url == row.url || (safe && row.name.isNotBlank() && it.name == row.name)
-            }.ifEmpty {
-                // A link and subtitle can both change. Offer the reader a choice only
-                // when no exact candidate exists. Never authorize an automatic move.
-                eligible.filter {
-                    safe && it.number == row.number && compatibleReleaseNames(row.name, it.name, row.edited)
-                }
+        val eligible = if (verified) {
+            rows.filter {
+                it.since == null && it.pending == 0L && !it.hidden(keys)
             }
         } else {
             emptyList()
         }
-        val deletable = safe && row.moves == 0L && !row.edited && id !in aliases
+        val exact = eligible.filter { row.name.isNotBlank() && it.name == row.name }
+        val candidates = exact.ifEmpty { eligible.filter { it.url == row.url || it.number == row.number } }
+        val suggested = candidates.mapTo(hashSetOf()) { it.id }
+        val deletable = safe && !recovery.parkedHidden(type, row) && !row.edited && row.translated == 0L
         // After undoing a reversal both former editions may be retained. An explicit
         // choice can revive one without transferring state or deleting the other.
         val canRestore =
@@ -124,6 +317,7 @@ class ChapterReview(
             row.protected || row.hidden(keys),
             purge.hasCopy(),
             file,
+            eligible.filterNot { it.id in suggested },
         )
     }
 
@@ -158,9 +352,11 @@ class ChapterReview(
             try {
                 ledger.atomic {
                     check(ledger.rows(item.type, row.owner).single { it.id == row.id } == row)
-                    check(!row.hidden(recovery.hidden(item.type)) && downloads.ready(item.type, row.id))
+                    check(
+                        !recovery.parkedHidden(item.type, row) && !row.hidden(recovery.hidden(item.type)) &&
+                            downloads.ready(item.type, row.id),
+                    )
                     check(row.id !in ledger.displaced(item.type, row.owner))
-                    check(row.id !in ledger.aliases(item.type, row.owner))
                     if (file != null) {
                         val claim = transfers.claims(checkNotNull(row.recovery)).single()
                         check(
@@ -182,24 +378,24 @@ class ChapterReview(
     suspend fun link(item: ReviewItem, target: ReleaseRow) = locked(item.type, item.row.owner) {
         validate(item)
         val restore = target == item.row
-        check(if (restore) item.canRestore else target in item.candidates)
+        check(if (restore) item.canRestore else target in item.targets)
         val type = item.type
         val row = item.row
         val folder = downloads.scan(type, row.owner)
         check(downloads.ready(type, target.id))
         if (!restore) folder.ensureEmpty(target, item.file)
         val file = item.file?.let { folder.destination(row, target.url, it, target.id.takeUnless { restore }) }
-        val id = ledger.atomic {
+        val (before, id) = ledger.atomic {
             val rows = ledger.rows(type, row.owner)
             check(rows.single { it.id == row.id } == row && rows.single { it.id == target.id } == target)
             if (restore) check(rows.none { it.id != row.id && it.url == row.url && it.since == null })
             check(downloads.ready(type, row.id) && downloads.ready(type, target.id))
             val keys = recovery.hidden(type)
-            check(!row.hidden(keys) && !target.hidden(keys))
+            check((!row.hidden(keys) || rows.any { it.since == null && it.url == row.url }) && !target.hidden(keys))
             val aliases = ledger.aliases(type, row.owner)
             check(
-                (restore || target.id !in aliases) && aliases.none { (id, urls) ->
-                    id != row.id && target.url in urls
+                aliases.none { (id, urls) ->
+                    id != row.id && id != target.id && target.url in urls
                 },
             )
             val id = ledger.link(
@@ -208,15 +404,16 @@ class ChapterReview(
                     restore
                 },
                 UUID.randomUUID().toString(), System.currentTimeMillis(),
-                row.url in aliases[row.id].orEmpty(), false, file,
+                row.url in aliases[row.id].orEmpty(), recovery.parkedHidden(type, row), file,
             )
             if (file != null) {
                 transfers.queue(id, row.moves + 1, file, undo = false)
             } else {
                 transfers.claims(id).forEach { transfers.release(it) }
             }
-            id
+            rows to id
         }
+        recovery.reconcileHidden(type, before)
         if (file != null) downloads.finish(type, row.owner, id, fresh = true)
     }
 
@@ -241,10 +438,10 @@ class ChapterReview(
         val prior = record.binding(true)
         val rows = ledger.rows(type, row.owner)
         val shadow = prior.displaced?.let { other -> rows.single { it.id == other } }
-        check(row.translated == 0L && !row.hidden(recovery.hidden(type)))
-        check(!recovery.hidden(type)(row.source, record.old_address))
+        check(prior.hidden || !row.hidden(recovery.hidden(type)))
+        check(prior.since != null || !recovery.hidden(type)(row.source, record.old_address))
         val parked = ledger.placeholders(type, listOf(row.owner))
-        if (row.url != record.old_address) {
+        if (prior.since == null && row.url != record.old_address) {
             check(rows.none { it.id != row.id && it.id !in parked && it.url == record.old_address })
         }
         check(shadow == null || downloads.ready(type, shadow.id))
@@ -268,7 +465,15 @@ class ChapterReview(
         }
         ledger.atomic {
             check(current(move, pending = false) == row && ledger.rows(type, row.owner) == rows)
-            ledger.undo(type, row, record, shadow)
+            ledger.undo(
+                type,
+                row,
+                record,
+                shadow,
+                occupied = rows.any {
+                    it.id != row.id && it.url == record.old_address && it.since == null
+                },
+            )
             if (file != null) {
                 transfers.queue(id, move.sequence, file, undo = true)
             } else {
@@ -276,6 +481,7 @@ class ChapterReview(
                 ledger.forget(id, move.sequence)
             }
         }
+        recovery.reconcileHidden(type, rows)
         if (file != null) downloads.finish(type, row.owner, id, fresh = true)
     }
 
@@ -311,7 +517,8 @@ class ChapterReview(
         val keys = recovery.hidden(type)
         val expired = rows.filter { row ->
             row.id in ids && row.since != null && row.since == row.confirmed && checkNotNull(row.since) <= cutoff &&
-                !row.protected && !row.local(type) && !row.hidden(keys) && row.id !in aliases &&
+                !row.protected && !recovery.parkedHidden(type, row) && !row.local(type) && !row.hidden(keys) &&
+                (row.id !in aliases || row.moves > 0L) &&
                 row.id !in displaced && unique[row.url] == 1 && downloads.ready(type, row.id) &&
                 runCatchingCancellable { folder.locate(row) == null }.getOrDefault(false)
         }

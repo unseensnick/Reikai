@@ -1257,6 +1257,55 @@ class PagedReadingTest(private val renderer: Renderer) {
         assertEquals("[$renderer] the page shown", 0, shownPage.get()!!.first)
     }
 
+    private fun openWithPicturesHeld() {
+        build(NovelPageLayout.PAGED_LTR)
+        val server = PngServer(borderedPng(600, 2400), held = true).also { pictureServer = it }
+        val pictures = (1..4).joinToString("") { "<p><img src=\"${server.url("late$it")}\"></p>" }
+        onMain { viewport.load(chapter(1L, long("text") + pictures, 53, null), readerTestSettings) }
+        awaitWhile { shownPage.get() == null || settled.isEmpty() }
+        assertTrue("[$renderer] no provisional page", shownPage.get() != null && settled.isNotEmpty())
+        assertEquals("[$renderer] pictures served before release", 0, server.served.get())
+        awaitTurnCopyGone()
+    }
+
+    private fun releasePictures() {
+        checkNotNull(pictureServer).release()
+        awaitWhile { !fits.containsKey(1L) }
+        assertTrue("[$renderer] pictures never landed", fits.containsKey(1L))
+        awaitTurnCopyGone()
+    }
+
+    @Test
+    fun aSavedShareWaitsForTheFinalPagesWithoutSavingTheTemporaryPage() {
+        openWithPicturesHeld()
+        assertTrue("[$renderer] temporary page saved: $settled", settled.toList().all { it.second == 53 })
+        assertTrue("[$renderer] temporary line saved: $topLines", topLines.isEmpty())
+        releasePictures()
+        val corrected = checkNotNull(shownPage.get())
+        val before = settled.size
+        onMain { (viewport as ReaderViewport).seekTo(ChapterProgress.Percent.ofWhole(53)) }
+        awaitWhile { settled.size == before }
+        assertTrue("[$renderer] did not seek", settled.size > before)
+        assertEquals("[$renderer] reopened on a different page than the rail selects", corrected, shownPage.get())
+    }
+
+    @Test
+    fun aTurnWhileThePicturesAreLoadingKeepsThePageChosenByTheReader() {
+        openWithPicturesHeld()
+        forwardTap()
+        val chosen = checkNotNull(shownPage.get()).first
+        releasePictures()
+        assertEquals("[$renderer] the opening seek took the reader back", chosen, shownPage.get()?.first)
+    }
+
+    @Test
+    fun startingReadAloudOnTheVisiblePageCancelsTheOpeningSeek() {
+        openWithPicturesHeld()
+        val spoken = checkNotNull(onMain { viewport.readAloud.firstVisibleParagraph() })
+        releasePictures()
+        assertEquals(spoken, onMain { viewport.readAloud.firstVisibleParagraph() })
+    }
+
     private fun firstPictureShowsWhole(spread: Boolean) {
         build(NovelPageLayout.PAGED_LTR, spread = spread)
         open(1L, paragraphs(3))

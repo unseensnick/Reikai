@@ -1,7 +1,7 @@
 package reikai.data.chapter
 
+import app.cash.sqldelight.async.coroutines.awaitAsList
 import app.cash.sqldelight.async.coroutines.awaitAsOne
-import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import io.kotest.assertions.throwables.shouldThrow
@@ -136,8 +136,12 @@ class ChapterSyncConformanceTest {
         val decisions = "${prefix}_release_decision"
         val queries = database.release_referenceQueries
         suspend fun resolve(owner: Long) = when (type) {
-            Type.MANGA -> queries.resolveMangaRelease("key", owner).awaitAsOneOrNull()
-            Type.NOVEL -> queries.resolveNovelRelease("key", owner).awaitAsOneOrNull()
+            Type.MANGA -> queries.mangaReleases(listOf(owner)).awaitAsList().singleOrNull {
+                it.release_key == "key"
+            }?.id
+            Type.NOVEL -> queries.novelReleases(listOf(owner)).awaitAsList().singleOrNull {
+                it.release_key == "key"
+            }?._id
         }
         exec("INSERT INTO $keys VALUES (1, 'key')")
         exec("INSERT INTO $decisions VALUES (1, 'copy', 0, NULL, 'local', 1)")

@@ -19,6 +19,8 @@ import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.novel.LnSourceIdentity
 import reikai.domain.novel.NovelHistoryRepository
 import reikai.domain.novel.NovelPreferences
@@ -215,17 +217,28 @@ class ClearDatabaseViewModelTest {
         model.viewModelScope.cancel()
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `a clear reports entries kept in the selected source`(manga: Boolean) = runTest {
+        val source = Source(id = 1L, lang = "en", name = "Site", supportsLatest = false, isStub = false)
+        val model = readyModel(manga = listOf(SourceWithCount(source, 1L)), novels = listOf("p1" to 1L))
+        if (manga) model.toggleSelection(source) else model.toggleNovelSelection("p1")
+
+        model.removeMangaBySourceId(keepReadManga = false) shouldBe ClearDatabaseViewModel.ClearResult.KeptEntries
+        model.viewModelScope.cancel()
+    }
+
     private suspend fun readyModel(
         manga: List<SourceWithCount> = emptyList(),
         novels: List<Pair<String, Long>> = emptyList(),
     ) = ClearDatabaseViewModel(
         appScope = testAppScope(),
         recoveryPurge = recoveryPurge,
-        mangaRepository = mockk(),
-        historyRepository = mockk(),
-        novelHistoryRepository = mockk(),
+        mangaRepository = mockk(relaxUnitFun = true),
+        historyRepository = mockk(relaxUnitFun = true),
+        novelHistoryRepository = mockk(relaxUnitFun = true),
         getSourcesWithNonLibraryManga = mockk { every { subscribe() } returns flowOf(manga) },
-        novelRepository = mockk<NovelRepository> {
+        novelRepository = mockk<NovelRepository>(relaxUnitFun = true) {
             every { getSourcesWithNonLibraryNovelAsFlow() } returns flowOf(novels)
         },
         novelSourceManager = manager(seen = emptyMap()),

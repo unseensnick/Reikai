@@ -167,14 +167,30 @@ class ChapterFiles(private val context: Context, private val root: UniFile) {
     }
 
     /** Keep the failed attempt intact. A retry at a new address must never reuse pages by ordinal. */
-    suspend fun parkPartial(path: String): Unit = onDisk(path) {
+    suspend fun parkPartial(path: String, chapterId: Long): Unit = onDisk(path) {
         val name = path.substringAfterLast('/')
         if (!name.endsWith(IN_FLIGHT_SUFFIX)) uncertain()
         val folder = parent(path)
         val partial = find(folder, name)?.takeIf { it.isDirectory } ?: uncertain()
-        val proof = snapshot(partial, allowEmpty = true).proof
-        val parked = move(folder, partial, "$PARKED_PREFIX${UUID.randomUUID()}")
-        if (snapshot(parked, allowEmpty = true).proof != proof || find(folder, name) != null) uncertain()
+        val item = snapshot(partial, allowEmpty = true)
+        if (item.children?.isEmpty() == true) {
+            // Only a raw folder has a non-recursive delete. SAF keeps a hidden skeleton.
+            purge(folder, item)
+            return@onDisk
+        }
+        val target = partialName(chapterId)
+        val free = if (find(folder, target) == null) target else "$PARKED_PREFIX${UUID.randomUUID()}"
+        val parked = move(folder, partial, free)
+        if (snapshot(parked, allowEmpty = true).proof != item.proof || find(folder, name) != null) uncertain()
+    }
+
+    /** A retry may have different pages. Only a byte-for-byte subset of the completed copy can go. */
+    suspend fun removeCopiedPartial(path: String, chapterId: Long) = onDisk(path) {
+        val folder = parent(path)
+        val parked = find(folder, partialName(chapterId)) ?: return@onDisk
+        val completed = resolve(path)
+        if (!parked.isDirectory || !completed.isDirectory || parked.uri == completed.uri) uncertain()
+        purgeRemainder(folder, snapshot(completed), parked, partialWrite = false)
     }
 
     /** Publish the whole absence at once. Until the database commits the chapter can be put back intact. */
@@ -411,6 +427,8 @@ class ChapterFiles(private val context: Context, private val root: UniFile) {
         )
 
         fun isScratch(name: String): Boolean = scratch.matches(name)
+
+        fun partialName(chapterId: Long) = "${PARKED_PREFIX}reikai-$chapterId"
 
         private fun key(path: String, proof: String): String = MessageDigest.getInstance("SHA-256")
             .digest("$path\u0000$proof".encodeToByteArray()).toHexString()

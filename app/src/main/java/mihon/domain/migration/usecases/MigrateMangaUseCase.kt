@@ -110,27 +110,30 @@ class MigrateMangaUseCase(
                 val _ = updateMangaFromRemote(target, fetchChapters = true).getOrThrow()
             }
             // RK: a local target may list none without failing, and would replace a series that has them
-            if (getChaptersByMangaId.await(target.id).isEmpty()) throw NoChaptersException()
+            val mangaChapters = getChaptersByMangaId.await(target.id)
+            if (mangaChapters.isEmpty()) throw NoChaptersException() // RK
 
             // Update chapters read, bookmark and dateFetch
             if (MigrationFlag.CHAPTER in flags) {
-                val prevMangaChapters = getChaptersByMangaId.await(current.id)
-                val mangaChapters = getChaptersByMangaId.await(target.id)
-
-                // RK --> The same one-to-one decision drives activity, history and manual marks.
+                // RK --> Include retained originals, but only history with a unique destination.
+                val prevMangaChapters = chapterRepository.getChaptersByMangaIds(
+                    listOf(current.id),
+                    includeUnavailable = true,
+                )[current.id].orEmpty()
                 val fromLanguage = ChapterLanguage((currentSource ?: sourceManager.getOrStub(current.source)).lang)
                 val toLanguage = ChapterLanguage(targetSource.lang)
-                val matches = matchedSourceChapters(
+                val transfers = matchedSourceChapters(
                     prevMangaChapters.map { it.forMigration(fromLanguage) },
                     mangaChapters.map { it.forMigration(toLanguage) },
                 )
+                val matches = transfers.filterNot { it.readOnly }
                 val period = historyRepository.activity.current
                 val prevHistory = getHistory.await(current.id).associateBy { it.chapterId }
                 val targetHistory = getHistory.await(target.id).associateBy { it.chapterId }
                 val historyUpdates = mutableListOf<HistoryUpdate>()
                 val sessionSources = matches.map { it.to.id to it.from.id }
 
-                val chapterUpdates = matches.map { transfer ->
+                matches.forEach { transfer ->
                     val targetId = transfer.to.id
                     prevHistory[transfer.from.id]?.let { history ->
                         val readAt = history.readAt ?: return@let
@@ -143,9 +146,10 @@ class MigrateMangaUseCase(
                         )
                         historyUpdates += HistoryUpdate(targetId, mergedReadAt ?: readAt, addedDuration)
                     }
-
-                    ChapterUpdate(targetId) {
-                        dateFetch = transfer.from.dateFetch
+                }
+                val chapterUpdates = transfers.map { transfer ->
+                    ChapterUpdate(transfer.to.id) {
+                        dateFetch = transfer.dateFetch
                         if (transfer.bookmark && !transfer.to.bookmark) bookmark = true
                         if (transfer.read && !transfer.to.read) read = true
                     }
@@ -169,6 +173,7 @@ class MigrateMangaUseCase(
                     current.source.toString(),
                     target.source.toString(),
                     matches,
+                    prevMangaChapters.map { it.url },
                     replace,
                 )
                 // RK <--

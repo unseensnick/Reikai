@@ -76,7 +76,7 @@ class ChapterActionsTest {
         actions(item.copy(canRestore = true), onLink = { _, picked -> selected = picked })
         compose.onNodeWithText("Restore original link").performScrollTo().performClick()
         assertNull(selected)
-        compose.onNodeWithText("Check that the source", substring = true).assertExists()
+        compose.onNodeWithText("Check that the link still opens the same chapter", substring = true).assertExists()
         compose.onNodeWithText("Cancel").performClick()
         assertNull(selected)
         compose.onNodeWithText("Restore original link").performScrollTo().performClick()

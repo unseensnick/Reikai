@@ -130,17 +130,20 @@ class MigrateNovelUseCase(
             if (targetChapters.isEmpty()) throw NoChaptersException()
 
             if (NovelMigrationFlag.CHAPTER in flags) {
-                val currentChapters = novelChapterRepository.getByNovelId(current.id)
+                val currentChapters = novelChapterRepository.getByNovelIds(
+                    listOf(current.id),
+                    includeUnavailable = true,
+                )[current.id].orEmpty()
                 val fromLanguage =
                     ChapterLanguage(
                         sourceManager.get(current.source)?.lang?.toLangCode() ?: sourceManager.langOf(current.source),
                     )
                 val toLanguage = ChapterLanguage(targetSource.lang.toLangCode())
-                val matches = matchedSourceChapters(
+                val transfers = matchedSourceChapters(
                     currentChapters.map { it.forMigration(fromLanguage) },
                     targetChapters.map { it.forMigration(toLanguage) },
                 )
-                val carried = computeChapterMigration(matches, targetChapters)
+                val carried = computeChapterMigration(transfers, targetChapters)
                 // One transaction, the twin of the manga carry's repository write, and checked: a
                 // half-carried read state is exactly what the Failed row + retry exist to prevent. The
                 // check is pinned by MigrateEngineConformanceTest's failed-carry case.
@@ -149,6 +152,7 @@ class MigrateNovelUseCase(
                         "Chapter-state carry failed (${current.id} -> ${target.id})"
                     }
                 }
+                val matches = transfers.filterNot { it.readOnly }
                 val period = novelHistoryRepository.activity.current
                 val history = computeHistoryMigration(
                     matches,
@@ -168,6 +172,7 @@ class MigrateNovelUseCase(
                     current.source,
                     target.source,
                     matches,
+                    currentChapters.map { it.url },
                     replace,
                 )
                 // The listened share of the history time carried above, so a listened chapter stays one.
@@ -282,7 +287,7 @@ internal fun computeChapterMigration(
         val updated = target.copy(
             read = transfer.read,
             bookmark = transfer.bookmark,
-            dateFetch = transfer.from.dateFetch,
+            dateFetch = transfer.dateFetch,
         )
         updated.takeIf { it != target }
     }

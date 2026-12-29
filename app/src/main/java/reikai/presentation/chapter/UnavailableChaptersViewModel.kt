@@ -31,6 +31,8 @@ import reikai.data.chapter.UnavailableChapters
 import reikai.domain.chapter.ChapterReview
 import reikai.domain.chapter.OfflineRelease
 import reikai.domain.chapter.RecoveryOptions
+import reikai.domain.chapter.ReviewAction
+import reikai.domain.chapter.ReviewBatch
 import reikai.domain.chapter.ReviewItem
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.GetEntryCustomInfo
@@ -51,6 +53,8 @@ import tachiyomi.domain.source.service.SourceManager
 data class UnavailableRow(val entry: EntryId, val chapter: UnavailableChapter, val sourceName: String)
 
 internal sealed interface ReviewDialog {
+    data class Batch(val batch: ReviewBatch) : ReviewDialog
+    data class Skipped(val count: Int) : ReviewDialog
     data object Working : ReviewDialog
     data object Failed : ReviewDialog
     data object Settings : ReviewDialog
@@ -152,6 +156,20 @@ class UnavailableChaptersViewModel(
     internal fun undo(move: RecentLink) = work {
         review.undo(move)
         null
+    }
+
+    internal fun decide(change: RecentLink, separate: Boolean) = work {
+        review.decide(change, separate)
+        null
+    }
+
+    internal fun preview(entry: EntryId, action: ReviewAction) = work {
+        ReviewDialog.Batch(review.batch(entry.storedType, entry.rawId, action))
+    }
+
+    internal fun applyBatch(batch: ReviewBatch) = work {
+        val count = review.apply(batch)
+        if (count == 0) null else ReviewDialog.Skipped(count)
     }
 
     internal fun settings() {

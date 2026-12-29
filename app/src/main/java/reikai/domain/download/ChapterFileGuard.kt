@@ -19,6 +19,7 @@ import reikai.novel.download.NovelDownloadProvider
 import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.storage.listOrNull
 import reikai.storage.rename
+import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
@@ -192,6 +193,18 @@ class ChapterFileGuard(
 ) {
     internal fun titleFolder(title: String) = manga.getMangaDirName(title)
 
+    internal suspend fun removeCopiedPartial(folder: UniFile, partial: UniFile, chapterId: Long) {
+        // Avoid a listing or a hash of every successful download when there is no prior attempt.
+        if (folder.findFile(ChapterFiles.partialName(chapterId)) == null) return
+        val root = storage.getDownloadsDirectory() ?: return
+        if (folder.parentFile?.parentFile?.uri != root.uri) return
+        val path = listOfNotNull(folder.parentFile?.name, folder.name, partial.name)
+        if (path.size != 3) return
+        val parked = path.take(2).plus(ChapterFiles.partialName(chapterId)).joinToString("/")
+        if (store.claimPaths(StoredType.MANGA).any { it.second.equals(parked, true) }) return
+        ChapterFiles(context, root).removeCopiedPartial(path.joinToString("/"), chapterId)
+    }
+
     internal suspend fun owner(type: StoredType, id: Long) = store.owner(type, id)
 
     internal suspend fun verifiedMove(type: StoredType, owner: DownloadOwner, id: Long, from: String, to: String) =
@@ -363,6 +376,22 @@ class ChapterFileGuard(
 
     suspend fun protectedFolder(type: StoredType, title: DownloadOwner): Boolean =
         sharing(type, title, protectedOnly = true).isNotEmpty()
+
+    // A missing chapter reserves names for download and deletion, but only a file or an unresolved
+    // claim ties a title to its old folder. A move can also bring a file into a sibling's reserved name.
+    internal suspend fun blocksTitleMove(type: StoredType, owner: DownloadOwner, newTitle: String): Boolean {
+        val folders = listOf(owner, owner.copy(title = newTitle))
+        val ids = folders.flatMap { sharing(type, it, protectedOnly = true) }.distinct()
+        if (ids.isEmpty()) return false
+        val rows = store.reserved(type, ids)
+        if (rows.any { it.claims.isNotEmpty() }) return true
+        val reserved = rows.flatMapTo(sortedSetOf(String.CASE_INSENSITIVE_ORDER)) { names(type, it) }
+        return folders.any { folder ->
+            runCatchingCancellable {
+                files(type, folder, emptyList(), strict = true)?.any { checkNotNull(it.name) in reserved } != false
+            }.getOrDefault(true)
+        }
+    }
 
     suspend fun protectedMangaSource(sourceId: Long, folder: String): Boolean =
         store.claimPaths(StoredType.MANGA).any { it.second.substringBefore('/').equals(folder, true) } ||

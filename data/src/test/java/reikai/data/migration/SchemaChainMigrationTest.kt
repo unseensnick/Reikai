@@ -53,13 +53,13 @@ class SchemaChainMigrationTest {
             exec(type.entry(1, "/book", true))
             for (id in 1L..2L) exec(type.chapter(id, 1, "/$id", false))
         }
-        migrate(to = 112).shouldBeEmpty()
+        migrate(to = 90).shouldBeEmpty()
         exec("UPDATE chapter SET remote_scanlator = char(9) || 'A, Inc.' WHERE id = 1")
         exec("INSERT INTO excluded_scanlator VALUES (1, char(9) || 'A, Inc.'), (1, 'A, Inc.')")
         exec("UPDATE novel_chapters SET scanlator = 'A, Inc.' || char(160) WHERE _id = 1")
         exec("UPDATE novel_chapters SET scanlator = char(9, 160) WHERE _id = 2")
 
-        migrate(from = 112).shouldBeEmpty()
+        migrate(from = 90).shouldBeEmpty()
 
         strings("SELECT scanlator FROM availableScanlatorView ORDER BY scanlator") shouldBe listOf("", "A, Inc.")
         strings("SELECT scanlator FROM novelAvailableScanlatorView ORDER BY scanlator") shouldBe listOf("", "A, Inc.")
@@ -212,11 +212,11 @@ class SchemaChainMigrationTest {
     fun `a novel merge group the dedupe did not touch keeps its stitch`() = runTest {
         stitchedGroup(Type.NOVEL)
 
-        migrate(to = 118)
+        migrate(to = 90)
         longs("SELECT chapter_id FROM ${Type.NOVEL.unitTable}") shouldBe listOf(10L)
 
         // The identity rule invalidates every cached mapping, including this unaffected group.
-        migrate(from = 118)
+        migrate(from = 90)
         longs("SELECT chapter_id FROM ${Type.NOVEL.unitTable}").shouldBeEmpty()
         longs("SELECT group_id FROM merged_group_pending WHERE claimed = 0") shouldBe listOf(1L)
     }
@@ -297,24 +297,25 @@ class SchemaChainMigrationTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a dispute upgrade and rollback preserve old unavailable rows without authorizing a return`(
+    fun `a rolled back rebuild keeps the original chapter and can run again without a dispute`(
         type: Type,
     ) = runTest {
         stitchedGroup(type)
-        migrate(to = 121).shouldBeEmpty()
+        migrate(to = 90).shouldBeEmpty()
         val table = if (type == Type.MANGA) "chapter" else "novel_chapters"
-        exec("UPDATE $table SET unavailable_at = 1234 WHERE rowid = 10")
         val database = DatabaseBindings.providesDatabase(driver)
         shouldThrowAny {
             database.transaction {
-                Database.Schema.migrate(driver, 121, 122).await()
-                longs("SELECT count(*) FROM chapter_dispute") shouldBe listOf(0L)
+                Database.Schema.migrate(driver, 90, Database.Schema.version).await()
+                longs("SELECT rowid FROM $table WHERE unavailable_at IS NULL") shouldBe listOf(10L)
                 error("Interrupted upgrade")
             }
         }.message shouldBe "Interrupted upgrade"
         longs("SELECT count(*) FROM sqlite_master WHERE name = 'chapter_dispute'") shouldBe listOf(0L)
-        migrate(from = 121).shouldBeEmpty()
-        longs("SELECT unavailable_at FROM $table WHERE rowid = 10") shouldBe listOf(1234L)
+        longs("SELECT rowid FROM $table") shouldBe listOf(10L)
+
+        migrate(from = 90).shouldBeEmpty()
+        longs("SELECT rowid FROM $table WHERE unavailable_at IS NULL") shouldBe listOf(10L)
         longs("SELECT count(*) FROM chapter_dispute") shouldBe listOf(0L)
     }
 
@@ -322,7 +323,7 @@ class SchemaChainMigrationTest {
     @EnumSource(Type::class)
     fun `the availability upgrade keeps chapter identity activity and cascades`(type: Type) = runTest {
         stitchedGroup(type)
-        migrate(to = 114).shouldBeEmpty()
+        migrate(to = 90).shouldBeEmpty()
         val manga = type == Type.MANGA
         val chapters = if (manga) "chapter" else "novel_chapters"
         val sessions = if (manga) "reading_session" else "novel_reading_session"
@@ -335,7 +336,7 @@ class SchemaChainMigrationTest {
         }
         exec("INSERT INTO $sessions(_id, chapter_id, ended_at, duration) VALUES (32, 10, 800, 20), (33, 10, 900, 40)")
 
-        migrate(from = 114).shouldBeEmpty()
+        migrate(from = 90).shouldBeEmpty()
 
         longs("SELECT rowid FROM $chapters WHERE unavailable_at IS NULL") shouldBe listOf(10L)
         if (manga) {
@@ -380,11 +381,11 @@ class SchemaChainMigrationTest {
     @EnumSource(Type::class)
     fun `a stitch recorded under the older rules is dropped and listed to be made again`(type: Type) = runTest {
         stitchedGroup(type)
-        migrate(to = 109)
+        migrate(to = 90)
         exec("INSERT INTO merged_group_ranking(group_id, ranking) VALUES (1, '1,2')")
         exec("DELETE FROM merged_group_pending WHERE group_id = 1")
 
-        migrate(from = 109)
+        migrate(from = 90)
 
         longs("SELECT group_id FROM merged_group_ranking").shouldBeEmpty()
         longs("SELECT group_id FROM merged_group_pending WHERE claimed = 0") shouldBe listOf(1L)

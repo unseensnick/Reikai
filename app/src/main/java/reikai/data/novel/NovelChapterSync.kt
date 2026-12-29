@@ -12,6 +12,7 @@ import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.chapter.StoredChapter
 import reikai.domain.chapter.SyncedChapter
 import reikai.domain.chapter.appliedTo
+import reikai.domain.chapter.applyArrivals
 import reikai.domain.chapter.chapterArrivals
 import reikai.domain.chapter.commitRefresh
 import reikai.domain.chapter.confirmLocalRemovals
@@ -54,6 +55,7 @@ suspend fun syncChaptersWithNovelSource(
     walkFrom: Long? = null,
     beforeWrite: suspend () -> Unit = {},
     keepUnlisted: Boolean = false,
+    unknownTotal: Boolean = false,
 ): NovelChapterSyncResult =
     // One sync of a novel at a time: each renumbers every stored page from the list it read, so a details page
     // fetch beside an update walk wrote back the order the other had already moved.
@@ -61,7 +63,7 @@ suspend fun syncChaptersWithNovelSource(
         syncUnlocked(
             rawSourceChapters, novel, novelChapterRepository, novelRepository, libraryPreferences, syncRules,
             page, pageOpened, novelDownloadManager, walkFrom, beforeWrite,
-            keepUnlisted || rawSourceChapters.isPartialListing,
+            keepUnlisted || rawSourceChapters.isPartialListing, unknownTotal,
         )
     }
 
@@ -106,6 +108,7 @@ private suspend fun syncUnlocked(
     walkFrom: Long?,
     beforeWrite: suspend () -> Unit,
     keepUnlisted: Boolean,
+    unknownTotal: Boolean,
 ): NovelChapterSyncResult {
     if (rawSourceChapters.isEmpty()) throw NoChaptersException()
 
@@ -175,7 +178,10 @@ private suspend fun syncUnlocked(
             val labels = missing.mapTo(hashSetOf()) { it.name }
             val numbers = missing.mapTo(hashSetOf()) { it.chapterNumber }
             if (draftUrls.none { it in dbByUrl } ||
-                sourceChapters.any { it.url !in dbByUrl && (it.name in labels || it.chapterNumber in numbers) }
+                (
+                    !unknownTotal &&
+                        sourceChapters.any { it.url !in dbByUrl && (it.name in labels || it.chapterNumber in numbers) }
+                    )
             ) {
                 throw ChapterRefreshDeferred(needsFullListing = true)
             }
@@ -188,13 +194,8 @@ private suspend fun syncUnlocked(
         credit = { it.scanlator },
         rawNumber = { it.rawChapterNumber },
         page = { it.page },
-    ) { old, next ->
-        val was = old.rawChapterNumber
-        val now = next.rawChapterNumber
-        // Uncorrected backups seed the raw value from the rounded display number.
-        val restored = was == old.chapterNumber && old.name == next.name && old.chapterNumber == next.chapterNumber
-        was != null && was > 0.0 && was != now && !restored
-    }
+        deferIncomplete = !unknownTotal,
+    )
     val toDelete = tombstones.confirmLocalRemovals(
         StoredType.NOVELS,
         isLocal,
@@ -203,7 +204,7 @@ private suspend fun syncUnlocked(
         draftUrls,
     ) { it.toSyncedChapter() }
     beforeWrite()
-    val corrections = overridden.moved.filterNot { remote?.skip(it.url) == true }
+    val corrections = overridden.moved.filterNot { remote?.skip(it.url) == true || remote?.replace(it.url) == true }
 
     val managedUrls = mutableSetOf<String>()
     for (sourceChapter in sourceChapters) {
@@ -212,7 +213,8 @@ private suspend fun syncUnlocked(
 
         val dbChapter = dbByUrl[sourceChapter.url]?.takeUnless { remote?.replace(sourceChapter.url) == true }
         if (dbChapter == null) {
-            toAdd.add(sourceChapter)
+            val supplied = remote?.sourceNumber(sourceChapter.url)
+            toAdd.add(if (supplied == null) sourceChapter else sourceChapter.copy(chapterNumber = supplied))
             continue
         }
         // A source that stops dating a chapter or naming its group keeps the stored value, as manga's
@@ -302,10 +304,11 @@ private suspend fun syncUnlocked(
         markDuplicateAsRead = markDuplicateAsRead,
         now = now,
     ).asReversed()
-    val changedOrDuplicateReadUrls = toAdd.zip(arrivals)
-        .filter { (_, arrival) -> arrival.isChangedOrDuplicate }
-        .mapTo(mutableSetOf()) { (chapter, _) -> chapter.url }
-    val updatedToAdd = toAdd.zip(arrivals) { chapter, arrival ->
+    val changedOrDuplicateReadUrls = mutableSetOf<String>()
+    val updatedToAdd = toAdd.applyArrivals(arrivals, changedOrDuplicateReadUrls, NovelChapter::url) {
+            chapter,
+            arrival,
+        ->
         chapter.copy(
             dateFetch = arrival.dateFetch,
             dateUpload = arrival.dateUpload,
@@ -316,27 +319,42 @@ private suspend fun syncUnlocked(
 
     // A local book keeps a removed chapter's reading state and gives it back when the chapter returns, in
     // the write's own transaction; a chapter that came back is not new.
-    val revived = tombstones.around(
-        StoredType.NOVELS,
-        novelId,
-        isLocal,
-        removed = toDelete.map { it.toSyncedChapter() },
-        arriving = updatedToAdd.map { it.toSyncedChapter() },
-    ) {
-        remote.commitRefresh {
-            numberOverrides.updateSourceNumbers(StoredType.NOVELS, novelId, corrections)
-            novelChapterRepository.updateFromRemote(toDelete.map { it.id }, updatedToAdd, toChange)
+    val revived = withContext(NonCancellable) {
+        val result = tombstones.around(
+            StoredType.NOVELS,
+            novelId,
+            isLocal,
+            removed = toDelete.map { it.toSyncedChapter() },
+            arriving = updatedToAdd.map { it.toSyncedChapter() },
+        ) {
+            remote.commitRefresh { held ->
+                changedOrDuplicateReadUrls += held
+                val additions = if (held.isEmpty()) {
+                    updatedToAdd
+                } else {
+                    updatedToAdd +
+                        sourceChapters.filter { it.url in held }.map {
+                            it.copy(
+                                dateFetch = now,
+                                read = false,
+                                bookmark = false,
+                                chapterNumber = remote?.sourceNumber(it.url) ?: it.chapterNumber,
+                            )
+                        }
+                }
+                numberOverrides.updateSourceNumbers(StoredType.NOVELS, novelId, corrections)
+                novelChapterRepository.updateFromRemote(toDelete.map { it.id }, additions, toChange)
+            }
         }
-    }
-    // Both formats commit the release ownership first. Finish immediately because another sync
-    // would see the new label and have no reason to move a download still under the old name.
-    withContext(NonCancellable) {
-        hiddenCarry.revived(StoredType.NOVELS, novel.source, revived.origins)
+        // Both formats commit the release ownership first. Finish immediately because another sync
+        // would see the new label and have no reason to move a download still under the old name.
+        hiddenCarry.revived(StoredType.NOVELS, novel.source, result.origins)
         if (downloadRenames.isNotEmpty()) {
             // A protected title folder can have vetoed the requested rename in beforeWrite.
-            val storedOwner = novelRepository.getById(novelId) ?: return@withContext
+            val storedOwner = novelRepository.getById(novelId) ?: return@withContext result
             downloadRenames.forEach { (old, new) -> novelDownloadManager.renameChapter(storedOwner, old, new) }
         }
+        result
     }
     val insertedChapters = revived.result
     changedOrDuplicateReadUrls += revived.urls

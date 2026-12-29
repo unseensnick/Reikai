@@ -6,9 +6,12 @@ SELECT C.id, C.manga_id, CAST(T.source_id AS TEXT) AS source_key, T.remote_url A
     (SELECT COUNT(*) FROM history H WHERE H.chapter_id = C.id) AS visits,
     (SELECT COUNT(*) FROM reading_session S WHERE S.chapter_id = C.id) AS sessions,
     (SELECT COUNT(*) FROM manga_release_decision Edits WHERE Edits.chapter_id = C.id) AS decisions,
-    (SELECT COUNT(*) FROM translation_chapter DataRow WHERE DataRow.content_type = 0 AND DataRow.entry_id = C.manga_id AND DataRow.chapter_url = C.remote_url)
-      + (SELECT COUNT(*) FROM translation_fix DataRow WHERE DataRow.content_type = 0 AND DataRow.entry_id = C.manga_id AND DataRow.scope = 1 AND DataRow.key = C.remote_url)
-      + (SELECT COUNT(*) FROM translation_renewal DataRow WHERE DataRow.content_type = 0 AND DataRow.entry_id = C.manga_id AND DataRow.chapter_url = C.remote_url)
+    (SELECT COUNT(*) FROM translation_chapter DataRow WHERE DataRow.content_type = 0 AND DataRow.entry_id = C.manga_id AND DataRow.chapter_url =
+          CASE WHEN C.unavailable_at IS NULL THEN C.remote_url ELSE char(1) || K.release_key END)
+      + (SELECT COUNT(*) FROM translation_fix DataRow WHERE DataRow.content_type = 0 AND DataRow.entry_id = C.manga_id AND DataRow.scope = 1 AND DataRow.key =
+          CASE WHEN C.unavailable_at IS NULL THEN C.remote_url ELSE char(1) || K.release_key END)
+      + (SELECT COUNT(*) FROM translation_renewal DataRow WHERE DataRow.content_type = 0 AND DataRow.entry_id = C.manga_id AND DataRow.chapter_url =
+          CASE WHEN C.unavailable_at IS NULL THEN C.remote_url ELSE char(1) || K.release_key END)
       AS translated,
     CAST(C.page_count AS INTEGER) AS extra_activity,
     (SELECT COUNT(*) FROM chapter_relink L WHERE L.recovery_id = R.id) AS moves,
@@ -22,7 +25,15 @@ LEFT JOIN chapter_recovery R ON R.manga_key = K.release_key
 LEFT JOIN confirmed_removal D ON D.recovery_id = R.id
 LEFT JOIN chapter_dispute X ON X.recovery_id = R.id AND X.unavailable_at = C.unavailable_at
 LEFT JOIN manga_chapter_number_override O ON O.manga_id = C.manga_id AND O.url = C.remote_url
+    AND (C.unavailable_at IS NULL OR NOT EXISTS (
+        SELECT 1 FROM chapter Live
+        WHERE Live.manga_id = C.manga_id AND Live.remote_url = C.remote_url AND Live.unavailable_at IS NULL
+    ))
 LEFT JOIN manga_chapter_copy_mark B ON B.manga_id = C.manga_id AND B.url = C.remote_url
+    AND (C.unavailable_at IS NULL OR NOT EXISTS (
+        SELECT 1 FROM chapter Live
+        WHERE Live.manga_id = C.manga_id AND Live.remote_url = C.remote_url AND Live.unavailable_at IS NULL
+    ))
 WHERE C.manga_id IN :owners;
 
 trackManga:
@@ -58,9 +69,12 @@ SELECT C._id, C.novel_id, CAST(T.source AS TEXT) AS source_key, T.url AS title_a
     (SELECT COUNT(*) FROM novel_history H WHERE H.chapter_id = C._id) AS visits,
     (SELECT COUNT(*) FROM novel_reading_session S WHERE S.chapter_id = C._id) AS sessions,
     (SELECT COUNT(*) FROM novel_release_decision Edits WHERE Edits.chapter_id = C._id) AS decisions,
-    (SELECT COUNT(*) FROM translation_chapter DataRow WHERE DataRow.content_type = 1 AND DataRow.entry_id = C.novel_id AND DataRow.chapter_url = C.url)
-      + (SELECT COUNT(*) FROM translation_fix DataRow WHERE DataRow.content_type = 1 AND DataRow.entry_id = C.novel_id AND DataRow.scope = 1 AND DataRow.key = C.url)
-      + (SELECT COUNT(*) FROM translation_renewal DataRow WHERE DataRow.content_type = 1 AND DataRow.entry_id = C.novel_id AND DataRow.chapter_url = C.url)
+    (SELECT COUNT(*) FROM translation_chapter DataRow WHERE DataRow.content_type = 1 AND DataRow.entry_id = C.novel_id AND DataRow.chapter_url =
+          CASE WHEN C.unavailable_at IS NULL THEN C.url ELSE char(1) || K.release_key END)
+      + (SELECT COUNT(*) FROM translation_fix DataRow WHERE DataRow.content_type = 1 AND DataRow.entry_id = C.novel_id AND DataRow.scope = 1 AND DataRow.key =
+          CASE WHEN C.unavailable_at IS NULL THEN C.url ELSE char(1) || K.release_key END)
+      + (SELECT COUNT(*) FROM translation_renewal DataRow WHERE DataRow.content_type = 1 AND DataRow.entry_id = C.novel_id AND DataRow.chapter_url =
+          CASE WHEN C.unavailable_at IS NULL THEN C.url ELSE char(1) || K.release_key END)
       AS translated,
     (SELECT COUNT(*) FROM novel_chapter_words W WHERE W.chapter_id = C._id AND W.listened_ms > 0) AS extra_activity,
     (SELECT COUNT(*) FROM chapter_relink L WHERE L.recovery_id = R.id) AS moves,
@@ -74,7 +88,15 @@ LEFT JOIN chapter_recovery R ON R.novel_key = K.release_key
 LEFT JOIN confirmed_removal D ON D.recovery_id = R.id
 LEFT JOIN chapter_dispute X ON X.recovery_id = R.id AND X.unavailable_at = C.unavailable_at
 LEFT JOIN novel_chapter_number_override O ON O.novel_id = C.novel_id AND O.url = C.url
+    AND (C.unavailable_at IS NULL OR NOT EXISTS (
+        SELECT 1 FROM novel_chapters Live
+        WHERE Live.novel_id = C.novel_id AND Live.url = C.url AND Live.unavailable_at IS NULL
+    ))
 LEFT JOIN novel_chapter_copy_mark B ON B.novel_id = C.novel_id AND B.url = C.url
+    AND (C.unavailable_at IS NULL OR NOT EXISTS (
+        SELECT 1 FROM novel_chapters Live
+        WHERE Live.novel_id = C.novel_id AND Live.url = C.url AND Live.unavailable_at IS NULL
+    ))
 WHERE C.novel_id IN :owners;
 
 trackNovel:
@@ -224,16 +246,12 @@ JOIN chapter_recovery_identity I ON I.recovery_id = T.recovery_id;
 
 rememberMangaSourceNumber:
 INSERT INTO manga_release_facts(chapter_id, source_number)
-SELECT C.id, O.source_number FROM chapter C
-LEFT JOIN manga_chapter_number_override O ON O.manga_id = C.manga_id AND O.url = C.remote_url
-WHERE C.id = :id AND C.unavailable_at IS NOT NULL
+VALUES (:id, :sourceNumber)
 ON CONFLICT(chapter_id) DO UPDATE SET source_number = excluded.source_number;
 
 rememberNovelSourceNumber:
 INSERT INTO novel_release_facts(chapter_id, source_number)
-SELECT C._id, O.source_number FROM novel_chapters C
-LEFT JOIN novel_chapter_number_override O ON O.novel_id = C.novel_id AND O.url = C.url
-WHERE C._id = :id AND C.unavailable_at IS NOT NULL
+VALUES (:id, :sourceNumber)
 ON CONFLICT(chapter_id) DO UPDATE SET source_number = excluded.source_number;
 
 claimedRecoveries:
@@ -250,3 +268,23 @@ retainedNovelEdits:
 SELECT D.field, D.cleared, D.value
 FROM novel_release_decision D
 WHERE D.chapter_id = :id AND D.field IN ('number', 'copy');
+
+-- The first retention can assign a key after the review snapshot. Only that case needs a lookup.
+mangaTranslationKey:
+SELECT release_key FROM manga_release_reference WHERE chapter_id = ?;
+
+novelTranslationKey:
+SELECT release_key FROM novel_release_reference WHERE chapter_id = ?;
+
+-- The destination was vacated earlier in the same transaction. An unexpected collision
+-- aborts the link instead of replacing a different edition's settings or renewal receipts.
+relocateTranslation {
+    UPDATE translation_chapter SET chapter_url = :destination
+    WHERE content_type = :kind AND entry_id = :owner AND chapter_url = :origin;
+    UPDATE translation_fix SET key = :destination
+    WHERE content_type = :kind AND entry_id = :owner AND scope = 1 AND key = :origin;
+    UPDATE translation_renewal SET chapter_url = :destination
+    WHERE content_type = :kind AND entry_id = :owner AND chapter_url = :origin;
+    UPDATE translation_renewed SET chapter_url = :destination
+    WHERE content_type = :kind AND entry_id = :owner AND chapter_url = :origin;
+}

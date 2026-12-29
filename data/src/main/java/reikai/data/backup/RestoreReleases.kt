@@ -121,6 +121,11 @@ class ReleaseSelection internal constructor(
     private fun canRestore(url: String, field: String) = protected[url]?.contains(field) != true
 }
 
+private fun sameSourceNumber(a: Double, b: Double): Boolean {
+    val rounded = chapterNumberKey(a).toDouble()
+    return a == b || (rounded == chapterNumberKey(b).toDouble() && (a == rounded || b == rounded))
+}
+
 internal class MissingFile(
     val state: RestoredChapterState,
     val key: String?,
@@ -138,7 +143,7 @@ internal class MissingFile(
         // Pre-upgrade records lack a label and retain the legacy keyless restore path.
         if (label == null) return incoming.key.isEmpty()
         return label.name.isNotBlank() && label.name == input.name &&
-            label.sourceNumber == (incoming.sourceNumber ?: input.number) &&
+            sameSourceNumber(label.sourceNumber, incoming.sourceNumber ?: input.number) &&
             label.groups.toSet() == input.groups.toSet() &&
             !incoming.contradicts(ReleaseInfo(volume = label.volume, number = label.number, language = label.language))
     }
@@ -218,8 +223,8 @@ private class Ownership(
             if (!unambiguous) {
                 false
             } else {
-                val device = rows.map { ChapterPosition(it.url, it.name, it.number, it.groups) }
-                val backup = inputs.map { ChapterPosition(it.url, it.name, it.number, it.groups) }
+                val device = rows.map { ChapterPosition(it.url, it.name, it.number) }
+                val backup = inputs.map { ChapterPosition(it.url, it.name, it.number) }
                 if (device.size > backup.size) positionsShifted(backup, device) else positionsShifted(device, backup)
             }
         }
@@ -242,7 +247,7 @@ private class Ownership(
                 repair != null -> activeClaims[input.url]?.size != 1 || repair.url in activeClaims ||
                     repair.url in disputed || repair.info.contradicts(info) ||
                     !repair.name.trim().equals(input.name.trim(), ignoreCase = true) ||
-                    !repair.canAdopt("", input.name, info.sourceNumber ?: input.number, input.groups, false)
+                    !repair.canAdopt("", input.name, info.sourceNumber ?: input.number, false)
                 // Inserting the wrong release would consume the missing file and make its
                 // replacement's title evidence for the next restore.
                 file != null && key.isEmpty() && (activeClaims[input.url]?.size != 1 || !file.accepts(input)) -> true
@@ -255,7 +260,6 @@ private class Ownership(
                     key,
                     input.name,
                     info.sourceNumber ?: input.number,
-                    input.groups,
                     info.sourceNumber != null,
                 ) && !shifted
             }
@@ -348,7 +352,6 @@ private fun StoredRelease.canAdopt(
     key: String,
     otherName: String,
     otherNumber: Double,
-    otherGroups: List<String>,
     corrected: Boolean,
 ): Boolean {
     if (key.isNotEmpty() && info.key.isNotEmpty() && (!generatedKey.matches(info.key) || !generatedKey.matches(key))) {
@@ -356,17 +359,19 @@ private fun StoredRelease.canAdopt(
     }
     val source = info.sourceNumber ?: number
     if (!source.isFinite() || !otherNumber.isFinite()) return false
-    // A legacy float can match its precise counterpart, never two different precise values.
-    val rounded = chapterNumberKey(source).toDouble()
-    val legacy = rounded == chapterNumberKey(otherNumber).toDouble() && (source == rounded || otherNumber == rounded)
-    return sameChapterAtAddress(
-        name,
-        otherName,
-        source,
-        if (legacy) source else otherNumber,
-        corrected || info.sourceNumber != null,
-        groups != otherGroups && groups.toSet() != otherGroups.toSet(),
-    )
+    // A legacy or locally generated key can describe the same caption at an inferred fractional position.
+    // Foreign keys still require corroboration from the source number.
+    if (!sameSourceNumber(source, otherNumber) && !corrected && info.sourceNumber == null &&
+        (
+            name != otherName || (
+                key.isNotEmpty() && !generatedKey.matches(key) &&
+                    (source % 1.0 != 0.0 || otherNumber % 1.0 != 0.0)
+                )
+            )
+    ) {
+        return false
+    }
+    return sameChapterAtAddress(name, otherName)
 }
 
 private fun StoredRelease.acceptsActivity(key: String, label: ReleaseLabel?, known: Boolean): Boolean {
@@ -374,7 +379,7 @@ private fun StoredRelease.acceptsActivity(key: String, label: ReleaseLabel?, kno
     if (info.contradicts(ReleaseInfo(volume = label.volume, number = label.number, language = label.language))) {
         return false
     }
-    return known || canAdopt(key, label.name, label.sourceNumber, label.groups, label.corrected)
+    return known || canAdopt(key, label.name, label.sourceNumber, label.corrected)
 }
 
 private fun ReleaseInfo.editedLabel() = sourceNumber != null || copyMark != null ||

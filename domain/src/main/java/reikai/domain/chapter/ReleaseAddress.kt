@@ -2,15 +2,29 @@ package reikai.domain.chapter
 
 enum class LabelChange { NONE, INCOMPLETE, CONFLICT }
 
-fun labelChange(previous: String, next: String, corrected: Boolean): LabelChange {
+private fun WrittenLabel.installment() = shape.takeUnless { subtitlePart || standaloneMarker }
+
+fun installmentChanged(previous: String, next: String) =
+    WrittenLabel(previous).let { a ->
+        WrittenLabel(next).let { b ->
+            a.installment() != b.installment() || (a.shape != null && b.shape != null && a.shape != b.shape)
+        }
+    }
+
+fun labelChange(previous: String, next: String): LabelChange {
     if (previous == next) return LabelChange.NONE
     val old = WrittenLabel(previous)
     val new = WrittenLabel(next)
-    if (old.extra != new.extra || old.shape != new.shape) return LabelChange.CONFLICT
+    // A trailing "(2)" or "Bonus" is often editorial. Explicit split listings still differ.
+    if (old.installment() != new.installment() ||
+        (old.shape != null && new.shape != null && old.shape != new.shape)
+    ) {
+        return LabelChange.CONFLICT
+    }
     if (old.volume != null && new.volume != null && old.volume != new.volume) return LabelChange.CONFLICT
     val from = old.number
     val to = new.number
-    if (from != null && to != null && from != to && (!corrected || from.last().isLetter() || to.last().isLetter())) {
+    if (from != null && to != null && from != to) {
         return LabelChange.CONFLICT
     }
     // Replacing a known label with a bare one could let a later refresh reuse the address.
@@ -18,39 +32,14 @@ fun labelChange(previous: String, next: String, corrected: Boolean): LabelChange
     return LabelChange.NONE
 }
 
-private val unnamed = Regex("""(?i)^(?:chapter|ch|episode|ep)\.?$""")
-
-/** A release at an unchanged source address may gain a subtitle or a new list position.
- * Callers with raw source evidence can distinguish a changed number from display rounding. */
-fun sameChapterAtAddress(
-    previous: String,
-    next: String,
-    previousNumber: Double,
-    nextNumber: Double,
-    corrected: Boolean,
-    creditChanged: Boolean,
-    numbersConflict: Boolean = previousNumber != nextNumber,
-): Boolean {
-    if (previous.isBlank() || next.isBlank()) return false
-    if (previous != next) {
-        if ((creditChanged && !compatibleReleaseNames(previous, next, corrected)) || unnamed.matches(previous.trim()) ||
-            unnamed.matches(next.trim())
-        ) {
-            return false
-        }
-        if (labelChange(previous, next, corrected) != LabelChange.NONE) return false
-    }
-    if (corrected || !numbersConflict) return true
-    // List positions can shift, but a changed fraction can designate a different installment.
-    return !creditChanged && previous == next && previousNumber % 1.0 == 0.0 && nextNumber % 1.0 == 0.0
-}
+/** Source wording is not identity. In particular a backup can be less specific than the live list. */
+fun sameChapterAtAddress(previous: String, next: String): Boolean =
+    labelChange(previous, next) != LabelChange.CONFLICT
 
 class ChapterPosition(
     val url: String,
     val name: String,
     val number: Double,
-    val groups: List<String>,
-    val credit: String? = null,
 ) {
     fun index(): Int {
         val position = number.toInt()
@@ -59,9 +48,10 @@ class ChapterPosition(
 }
 
 /** Some sources number chapters by list position. Only a complete ordered run of
- * unedited labels with at least two shifted addresses can establish an insertion. */
+ * unedited labels with at least one shifted address can establish an insertion or removal. */
 fun positionsShifted(previous: List<ChapterPosition>, expanded: List<ChapterPosition>): Boolean {
-    if (previous.size < 2 || expanded.size < previous.size) return false
+    if (expanded.size < previous.size) return positionsShifted(expanded, previous)
+    if (previous.size < 2) return false
     val old = previous.associateBy { it.url }
     if (old.size != previous.size) return false
     val seen = hashSetOf<String>()
@@ -77,14 +67,14 @@ fun positionsShifted(previous: List<ChapterPosition>, expanded: List<ChapterPosi
             continue
         }
         val before = prior.index()
-        if (before !in 1..next || prior.groups != entry.groups || prior.credit != entry.credit) return false
+        if (before !in 1..next) return false
         positions[next - 1] = before
         if (before != next) {
             shifted++
             first = minOf(first, next)
         }
     }
-    if (shifted < 2 || !seen.containsAll(old.keys)) return false
+    if (shifted == 0 || !seen.containsAll(old.keys)) return false
     // A restore adds the prologue but keeps existing download names. On replay only
     // the already inserted prefix can repeat positions in the otherwise intact run.
     val replay = previous.size == expanded.size

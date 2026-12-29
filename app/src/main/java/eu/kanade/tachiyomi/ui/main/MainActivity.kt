@@ -222,21 +222,20 @@ open class MainActivity : BaseActivity() { // RK
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // RK -->
-        if (!RecoveryStartup.isReady) {
-            super.onCreate(null)
-            RecoveryStartup.redirect(this)
-            finish()
-            return
-        }
-        // RK <--
-        graph.inject(this)
         val isLaunch = savedInstanceState == null
 
         // Prevent splash screen showing up on configuration changes
         val splashScreen = if (isLaunch) installSplashScreen() else null
 
         super.onCreate(savedInstanceState)
+        // RK -->
+        RecoveryStartup.openWhenReady(this, savedInstanceState) { openLibrary(isLaunch, splashScreen) }
+    }
+
+    private fun openLibrary(isLaunch: Boolean, splashScreen: SplashScreen?) {
+        graph.inject(this)
+        isAppMigrating.value = Migrator.isRunning
+        // RK <--
 
         lifecycleScope.launch {
             Migrator.awaitAndRelease()

@@ -69,10 +69,24 @@ class DatabaseRecovery internal constructor(
     val expires get() = point?.created?.plus(days.days.inWholeMilliseconds)
     override fun hasCopy() = point != null || state.purging || state.previous != null || state.damaged != null
 
-    fun needsCheck(): Boolean {
-        val check = files.needsCheck(Database.Schema.version)
-        if (!check) admitted = true
-        return check
+    fun admitOriginal(): Boolean {
+        admitted = files.canUseOriginal(Database.Schema.version)
+        return admitted
+    }
+
+    // A verified library still needs its selected file, queue namespace and copy retention loaded
+    // together under the lock. Read these on IO before any repository is constructed.
+    suspend fun needsCheck(): Boolean = try {
+        locked {
+            val check = choice != null || files.needsCheck(Database.Schema.version, state) ||
+                expires?.let { it <= now() } == true
+            admitted = !check
+            check
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        true
     }
 
     internal fun databaseFile(): File {
@@ -300,14 +314,14 @@ class DatabaseRecovery internal constructor(
         val liveVersion = number("PRAGMA current.user_version")
         // An interrupted upgrade can leave the original older than either local journal.
         if ((liveVersion >= 76 && number("SELECT EXISTS(SELECT 1 FROM current.local_file_journal)") != 0L) ||
-            (liveVersion >= 106 && number("SELECT EXISTS(SELECT 1 FROM current.local_move_pending)") != 0L) ||
-            (liveVersion >= 118 && number("SELECT EXISTS(SELECT 1 FROM current.chapter_transfer)") != 0L)
+            (liveVersion >= 92 && number("SELECT EXISTS(SELECT 1 FROM current.local_move_pending)") != 0L) ||
+            (liveVersion >= 94 && number("SELECT EXISTS(SELECT 1 FROM current.chapter_transfer)") != 0L)
         ) {
             return RecoveryIssue.PendingMove
         }
         if (liveVersion < 51 && keepDamaged) return RecoveryIssue.FileConflict.takeUnless { unclaimed }
-        // Migration 117 introduced these tables. A recovery id alone can name different releases.
-        if (liveVersion < 118L) {
+        // Migration 93 introduced these tables. A recovery id alone can name different releases.
+        if (liveVersion < 94L) {
             if (!unclaimed) return RecoveryIssue.FileConflict
         } else {
             for (table in listOf("chapter_file_claim", "chapter_relink")) {

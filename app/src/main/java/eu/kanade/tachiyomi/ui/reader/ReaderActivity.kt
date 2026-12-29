@@ -59,6 +59,7 @@ import androidx.core.transition.doOnEnd
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
@@ -396,8 +397,8 @@ class ReaderActivity : BaseActivity() {
     var isScrollingThroughPages = false
         private set
 
-    /** RK: set when the launch named no entry, so teardown does not build a session that never opened. */
-    private var launchRejected = false
+    // RK: callbacks must not construct a reader while its library is being selected.
+    private var readerOpened = false
 
     /**
      * RK: which viewer implementation is running, for the settings sheet. A manga question, so it
@@ -416,16 +417,13 @@ class ReaderActivity : BaseActivity() {
         // RK -->
         // Current notices validate in OpenChapterNoticeActivity. A direct notice from an older
         // build only carries ids, which may already have been reused in this library.
-        if (!RecoveryStartup.isReady || intent.libraryGeneration() != null) {
-            launchRejected = true
-            restartingForLaunch = true
+        if (intent.libraryGeneration() != null) {
             super.onCreate(null)
             RecoveryStartup.redirect(this)
             finish()
             return
         }
         // RK <--
-        graph.inject(this)
         registerSecureActivity(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(
@@ -445,19 +443,30 @@ class ReaderActivity : BaseActivity() {
         windowInsetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 
         super.onCreate(savedInstanceState)
+        // RK -->
+        RecoveryStartup.openWhenReady(this, savedInstanceState, ::openReader)
+    }
+
+    private fun openReader() {
+        restartingForLaunch = false
+        graph.inject(this)
+        // RK <--
 
         // RK --> asked of the intent rather than of the manga model, which is what lets a launch name a
         // novel, and asked before the overlay is installed, since the overlay renders against a model an
         // unusable launch never fills.
         val launchedEntry = intent.entryId()
         if (launchedEntry == null || intent.getLongExtra("chapter", -1L) == -1L) {
-            launchRejected = true
             finish()
             return
         }
         // The session wires itself in: a session whose viewport is ready now shows it through
         // showViewport, and manga's waits for updateViewer below, once its manga is in state.
+        readerOpened = true
         engine.provider.attach(this)
+        // An asynchronous check may have finished after either lifecycle callback.
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) engine.setOnScreen(true)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) engine.provider.restartReadTimer()
         // RK <--
 
         setComposeContent { ReaderContent() } // RK
@@ -870,7 +879,7 @@ class ReaderActivity : BaseActivity() {
         // RK: a rejected launch never built the engine, and reading it here would build one (and a model
         // under it) against a store that is already cleared, for a session that never opened.
         // RK -->
-        if (!launchRejected) {
+        if (readerOpened) {
             // The session lets go of the viewport first, since it can outlive this Activity.
             engine.destroyViewport()
         }
@@ -929,7 +938,7 @@ class ReaderActivity : BaseActivity() {
     // instead of building a new instance. Without this the new intent was dropped and the reader
     // stayed on whatever it was already showing, which a second content type makes far likelier to
     // hit. Restarting is the honest answer: the entry a session is for is read once, at construction.
-    private var restartingForLaunch = false
+    private var restartingForLaunch = true
 
     private fun Intent.novelStartPosition(): ChapterProgress.Percent? =
         getLongExtra(EXTRA_NOVEL_START_POSITION, -1L)
@@ -942,6 +951,11 @@ class ReaderActivity : BaseActivity() {
         val requested = intent.entryId() ?: return
         // A restart already under way: singleTask can deliver it here again while this one is dying.
         if (isFinishing) return
+        if (!readerOpened) {
+            finish()
+            startActivity(intent)
+            return
+        }
         val requestedChapter = intent.getLongExtra("chapter", NO_ID)
         // The reader's own view, which a follow can have taken from read aloud rather than from its launch.
         val (openEntry, openSourceScoped) = openView(
@@ -999,6 +1013,7 @@ class ReaderActivity : BaseActivity() {
     // RK <--
 
     override fun onPause() {
+        if (!readerOpened) return super.onPause() // RK
         chapterLinkJob?.cancel() // RK
         // RK: a session that defers its position writes flushes them here, or being backgrounded and
         // killed loses the pending one.
@@ -1011,11 +1026,11 @@ class ReaderActivity : BaseActivity() {
     // RK --> whether the reader is on screen, which pauses auto-scroll behind another app.
     override fun onStart() {
         super.onStart()
-        engine.setOnScreen(true)
+        if (readerOpened) engine.setOnScreen(true)
     }
 
     override fun onStop() {
-        engine.setOnScreen(false)
+        if (readerOpened) engine.setOnScreen(false)
         super.onStop()
     }
     // RK <--
@@ -1026,6 +1041,7 @@ class ReaderActivity : BaseActivity() {
      */
     override fun onResume() {
         super.onResume()
+        if (!readerOpened) return // RK
         // RK: the session restarts its own clock, as onPause stamps its own history.
         engine.provider.restartReadTimer()
         setMenuVisibility(viewModel.state.value.menuVisible)
@@ -1037,13 +1053,14 @@ class ReaderActivity : BaseActivity() {
      */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
+        if (hasFocus && readerOpened) { // RK
             setMenuVisibility(viewModel.state.value.menuVisible)
         }
     }
 
     override fun onProvideAssistContent(outContent: AssistContent) {
         super.onProvideAssistContent(outContent)
+        if (!readerOpened) return // RK
         // RK: the session's URL, which a novel answers too; upstream's was set from manga's chapter only.
         engine.webUrl.value?.let { outContent.webUri = it.toUri() }
     }
@@ -1054,7 +1071,7 @@ class ReaderActivity : BaseActivity() {
      */
     override fun finish() {
         // RK: the session runs its own deferred deletions; a rejected launch built no session to ask.
-        if (!launchRejected) engine.provider.onActivityFinish()
+        if (readerOpened) engine.provider.onActivityFinish() // RK
         // RK --> a reader opened on its own task (the read aloud notification) leaves to the library,
         // not out of the app; a restart for a new launch is no leaving.
         if (isTaskRoot && !restartingForLaunch) startActivity(Intent(this, MainActivityTarget::class.java))
@@ -1074,6 +1091,7 @@ class ReaderActivity : BaseActivity() {
 
     // RK --> keys stay at the Activity's dispatch, see upstream-sync.md
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (!readerOpened) return super.onKeyUp(keyCode, event)
         if (keyCode == KeyEvent.KEYCODE_N) {
             engine.nextChapter() // RK: through the engine
             return true
@@ -1088,6 +1106,7 @@ class ReaderActivity : BaseActivity() {
      * Dispatches a key event. If the viewer doesn't handle it, call the default implementation.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!readerOpened) return super.dispatchKeyEvent(event)
         val handled = engine.dispatchKey(event)
         // RK: a key the page takes scrolls it, which is the reader moving it.
         if (handled) engine.provider.onReaderMoved()
@@ -1102,6 +1121,7 @@ class ReaderActivity : BaseActivity() {
     private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (!readerOpened) return super.dispatchTouchEvent(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 engine.setTouching(true)
@@ -1142,6 +1162,7 @@ class ReaderActivity : BaseActivity() {
      * implementation.
      */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (!readerOpened) return super.dispatchGenericMotionEvent(event) // RK
         val handled = engine.viewport.value?.handleGenericMotionEvent(event) ?: false // RK: the engine's viewport
         if (handled) engine.provider.onReaderMoved() // RK: a paged novel's wheel turn is the reader moving it
         return handled || super.dispatchGenericMotionEvent(event)

@@ -49,8 +49,8 @@ internal class ChapterListing<T : Any>(
         val incoming = number(chapter)
         val stored = number(previous)
         if ((incoming != stored && (incoming?.let { it >= 0 } == true || stored?.let { it >= 0 } == true)) ||
-            labelChange(name(chapter), name(previous), corrected = false) != LabelChange.NONE ||
-            labelChange(name(previous), name(chapter), corrected = false) != LabelChange.NONE
+            labelChange(name(chapter), name(previous)) != LabelChange.NONE ||
+            labelChange(name(previous), name(chapter)) != LabelChange.NONE
         ) {
             if (conflicts == null) throw ChapterRefreshDeferred()
             conflicts += key
@@ -75,6 +75,11 @@ internal class RemoteRefresh(
 
     fun skip(url: String): Boolean = url in skipped && url !in plan.replacements
 
+    private val sources by lazy(LazyThreadSafetyMode.NONE) { listing.arrivals.associate { it.url to it.number } }
+
+    fun sourceNumber(url: String) = listing.conflicts[url]?.number
+        ?: if (replace(url) || skip(url)) sources[url] else null
+
     fun replace(url: String) = url in plan.replacements
 
     fun keepLabel(url: String) = url in incomplete
@@ -83,8 +88,8 @@ internal class RemoteRefresh(
 
     fun quiet(url: String): Boolean = url in plan.keepUnread && url !in plan.fresh
 
-    suspend fun <T> commit(write: suspend () -> T): T =
-        if (recovery == null) write() else recovery.commit(listing, plan, write)
+    suspend fun <T> commit(write: suspend (Set<String>) -> T): T =
+        if (recovery == null) write(emptySet()) else recovery.commit(listing, plan, write)
 }
 
 /** Local file absence is checked independently and the local write keeps a tombstone. */
@@ -98,7 +103,7 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     complete: Boolean,
     missing: List<T>,
     stored: Map<String, T>,
-    corrections: Map<String, *>,
+    corrections: Map<String, ChapterNumberOverride>,
     id: (T) -> Long,
     url: (T) -> String,
     name: (T) -> String,
@@ -108,22 +113,28 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     credit: (T) -> String?,
     rawNumber: ((T) -> Double?)? = null,
     page: ((T) -> String)? = null,
-    numbersConflict: (T, T) -> Boolean,
+    deferIncomplete: Boolean = true,
 ): RemoteRefresh? {
     if (local) return null
     val disputed = mutableSetOf<String>()
     val preserve = mutableSetOf<String>()
     val incomplete = mutableSetOf<String>()
     val conflicts = mutableMapOf<String, ReleaseCandidate>()
+    val changes = mutableMapOf<String, ReleaseCandidate>()
     val arrivals = mutableListOf<ReleaseCandidate>()
     val absent = missing.mapTo(mutableListOf()) { SyncedChapter(id(it), url(it)) }
-    val renumbered: Set<String> = if (moved.isEmpty()) emptySet() else moved.mapTo(hashSetOf()) { it.url }
+    val updates = moved.associate { it.url to it.sourceNumber }
     val shifted by lazy(LazyThreadSafetyMode.NONE) {
-        fun position(row: T) = ChapterPosition(url(row), name(row), number(row), groups(row), credit(row))
-        complete && missing.isEmpty() && stored.size >= 2 && chapters.size >= stored.size &&
+        fun position(row: T) = ChapterPosition(url(row), name(row), number(row))
+        complete && stored.size >= 2 &&
             chapters.none { url(it) in corrections } &&
             positionsShifted(stored.values.map(::position), chapters.map(::position))
     }
+    val visibleNames by lazy(LazyThreadSafetyMode.NONE) { chapters.groupingBy(name).eachCount() }
+    val priorNames by lazy(LazyThreadSafetyMode.NONE) { stored.values.groupingBy(name).eachCount() }
+    fun movedElsewhere(old: String, current: String) = complete && old != current && old.isNotBlank() &&
+        visibleNames[old] == 1 && priorNames[old] == 1
+
     var manager: ChapterRecovery? = null
     var pending = emptySet<Long>()
     for (chapter in chapters) {
@@ -133,7 +144,7 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
             arrivals += ReleaseCandidate(
                 key,
                 name(chapter),
-                number(chapter),
+                updates[key] ?: corrections[key]?.sourceNumber ?: number(chapter),
                 groups(chapter),
                 order(chapter),
                 page?.invoke(chapter),
@@ -146,7 +157,7 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
         val creditChanged = (credits.isNotEmpty() || credit(chapter) != null) &&
             (groups(previous) != credits || credit(previous) != credit(chapter))
         val releaseChanged = creditChanged || name(previous) != name(chapter) ||
-            number(previous) != number(chapter) || key in renumbered ||
+            number(previous) != number(chapter) || key in updates ||
             (rawNumber != null && rawNumber(previous) != rawNumber(chapter))
         if (releaseChanged && recovery != null) {
             if (manager == null) {
@@ -158,40 +169,60 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
                 continue
             }
         }
-        val corrected = key in corrections
-        val conflict = !corrected && numbersConflict(previous, chapter)
-        if (sameChapterAtAddress(
-                name(previous),
-                name(chapter),
-                rawNumber?.invoke(previous) ?: number(previous),
-                rawNumber?.invoke(chapter) ?: number(chapter),
-                corrected,
-                creditChanged,
-                conflict,
-            )
-        ) {
-            continue
-        }
-        if (shifted) continue
-        // A shorter response cannot erase the last known volume or number.
-        if (!conflict && labelChange(name(previous), name(chapter), corrected) == LabelChange.INCOMPLETE) {
+        val change = labelChange(name(previous), name(chapter))
+        val relocated = movedElsewhere(name(previous), name(chapter))
+        if ((change == LabelChange.NONE && !relocated) || shifted) continue
+        if (change == LabelChange.INCOMPLETE && !relocated) {
             incomplete += key
             continue
         }
-        if (!complete) throw ChapterRefreshDeferred(needsFullListing = true)
-        if (recovery == null) throw ChapterRefreshDeferred()
-        disputed += key
-        conflicts[key] =
+        if (!complete) {
+            if (deferIncomplete) throw ChapterRefreshDeferred(needsFullListing = true)
+            preserve += key
+            continue
+        }
+        changes[key] =
             ReleaseCandidate(key, name(chapter), number(chapter), credits, order(chapter), page?.invoke(chapter))
-        absent += SyncedChapter(id(previous), key)
     }
-    if (absent.isEmpty() && arrivals.isEmpty() && preserve.isEmpty() && incomplete.isEmpty()) return null
-    val writer = if (absent.isEmpty() && arrivals.isEmpty()) null else manager ?: recovery?.invoke()
-    if (writer == null && absent.isNotEmpty()) throw ChapterRefreshDeferred()
-    val listing = RemoteListing(type, owner, source, titleUrl, complete, absent, arrivals, disputed, conflicts)
+    if (changes.isNotEmpty()) {
+        // A whole run changing together is stronger evidence than one corrected chapter.
+        val reset = changes.size > 1 && changes.size > stored.size / 2
+        val returning = manager?.returning(type, owner, changes).orEmpty()
+        fun previousNumber(row: T) = corrections[url(row)]?.sourceNumber ?: number(row)
+        fun sourceNumber(row: T) = updates[url(row)] ?: previousNumber(row)
+        val largest = stored.values.maxOf(::previousNumber)
+        val visibleNumbers = chapters.mapTo(hashSetOf(), ::sourceNumber)
+        for ((key, next) in changes.toMap()) {
+            val old = stored.getValue(key)
+            val elsewhere = movedElsewhere(name(old), next.name)
+            val written = WrittenLabel(next.name).number?.toDoubleOrNull()
+            val latest = written != null && written > largest &&
+                WrittenLabel(name(old)).number != null && previousNumber(old) !in visibleNumbers
+            val part = installmentChanged(name(old), next.name)
+            if (!reset && !elsewhere && !latest && !part && key !in returning) continue
+            changes.remove(key)
+            disputed += key
+            conflicts[key] = next.copy(number = updates[key] ?: corrections[key]?.sourceNumber ?: next.number)
+            absent += SyncedChapter(id(old), key)
+        }
+    }
+    val needsLedger = absent.isNotEmpty() || arrivals.isNotEmpty() || changes.isNotEmpty()
+    if (!needsLedger && preserve.isEmpty() && incomplete.isEmpty()) return null
+    val writer = if (needsLedger) manager ?: recovery?.invoke() else null
+    if (writer == null && (absent.isNotEmpty() || changes.isNotEmpty())) throw ChapterRefreshDeferred()
+    val surviving = if (complete && absent.isNotEmpty() && arrivals.isNotEmpty()) {
+        chapters.filter { url(it) in stored && url(it) !in disputed }.associate { row ->
+            url(row) to ReleaseCandidate(url(row), name(row), number(row), groups(row))
+        }
+    } else {
+        emptyMap()
+    }
+    val listing = RemoteListing(
+        type, owner, source, titleUrl, complete, absent, arrivals, disputed, conflicts, changes, surviving,
+    )
     val plan = writer?.prepare(listing) ?: RemoteRefreshPlan(emptyList(), emptyList(), emptySet())
     return RemoteRefresh(writer, listing, plan, preserve, incomplete)
 }
 
-internal suspend fun <T> RemoteRefresh?.commitRefresh(write: suspend () -> T): T =
-    if (this == null) write() else commit(write)
+internal suspend fun <T> RemoteRefresh?.commitRefresh(write: suspend (Set<String>) -> T): T =
+    if (this == null) write(emptySet()) else commit(write)

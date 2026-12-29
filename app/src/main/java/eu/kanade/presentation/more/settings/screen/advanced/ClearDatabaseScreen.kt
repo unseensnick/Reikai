@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import mihon.core.metro.AppCoroutineScope
 import mihon.core.navigation.LocalNavigator
@@ -98,6 +99,7 @@ fun ClearDatabaseScreen() {
                             verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
                         ) {
                             Text(text = stringResource(MR.strings.clear_database_text))
+                            Text(text = stringResource(MR.strings.recovery_database_hint)) // RK
                             RecoveryPurgeWarning(viewModel.hasRecoveryCopy()) // RK
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -128,11 +130,20 @@ fun ClearDatabaseScreen() {
                             onClick = {
                                 scope.launchUI {
                                     // RK -->
-                                    when (viewModel.removeMangaBySourceId(keepReadManga)) {
-                                        ClearDatabaseViewModel.ClearResult.Cleared -> {
+                                    val result = viewModel.removeMangaBySourceId(keepReadManga)
+                                    when (result) {
+                                        ClearDatabaseViewModel.ClearResult.Cleared,
+                                        ClearDatabaseViewModel.ClearResult.KeptEntries,
+                                        -> {
                                             viewModel.clearSelection()
                                             viewModel.hideConfirmation()
-                                            context.toast(MR.strings.clear_database_completed)
+                                            context.toast(
+                                                if (result == ClearDatabaseViewModel.ClearResult.KeptEntries) {
+                                                    MR.strings.recovery_database_kept
+                                                } else {
+                                                    MR.strings.clear_database_completed
+                                                },
+                                            )
                                         }
                                         ClearDatabaseViewModel.ClearResult.RecoveryBlocked ->
                                             context.toast(MR.strings.recovery_purge_failed)
@@ -348,7 +359,7 @@ class ClearDatabaseViewModel(
     // RK -->
     fun hasRecoveryCopy(): Boolean = recoveryPurge.hasCopy()
 
-    enum class ClearResult { Cleared, RecoveryBlocked, Failed }
+    enum class ClearResult { Cleared, KeptEntries, RecoveryBlocked, Failed }
 
     suspend fun removeMangaBySourceId(keepReadManga: Boolean): ClearResult {
         val state = state.value as? State.Ready ?: return ClearResult.Failed
@@ -364,7 +375,14 @@ class ClearDatabaseViewModel(
                     novelRepository.deleteNonLibraryNovels(state.novelSelection, keepReadManga)
                 }
                 novelHistoryRepository.deleteResetNovelHistory()
-                ClearResult.Cleared
+                // The screen's collector can still hold the counts from before the deletes.
+                val keptManga = state.selection.isNotEmpty() &&
+                    getSourcesWithNonLibraryManga.subscribe().first().any { it.id in state.selection }
+                val keptNovels = state.novelSelection.isNotEmpty() &&
+                    novelRepository.getSourcesWithNonLibraryNovelAsFlow().first().any {
+                        it.first in state.novelSelection
+                    }
+                if (keptManga || keptNovels) ClearResult.KeptEntries else ClearResult.Cleared
             }.getOrDefault(ClearResult.Failed)
         }.await()
     }

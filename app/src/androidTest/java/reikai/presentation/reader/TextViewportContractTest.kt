@@ -1254,14 +1254,27 @@ class TextViewportContractTest(private val renderer: Renderer) {
         assertEquals(SAVED_PERCENT.toFloat(), landedPercent(), LANDING_SLACK_PERCENT)
     }
 
-    @Test
-    fun aSavedPlaceSurvivesPicturesArrivingAfterTheWaitWithoutReaderInput() {
+    private fun awaitProvisionalLanding() {
         // With pictures distributed evenly, the wrong line can still round to the saved percent.
         val lead = ("<p>" + "lorem ipsum dolor sit amet ".repeat(8) + "</p>").repeat(100)
         onMain { viewport.load(illustratedChapter(SAVED_PERCENT, before = lead, held = true), readerTestSettings) }
         awaitWhile { reports.none { it.chapterId == FIRST } }
         assertTrue("no provisional landing", reports.any { it.chapterId == FIRST })
         assertTrue(!imagesArrived())
+    }
+
+    @Test
+    fun readAloudKeepsTheVisibleParagraphWhenThePicturesFinallyArrive() {
+        awaitProvisionalLanding()
+        val spoken = checkNotNull(firstVisibleParagraph())
+        checkNotNull(server).release()
+        awaitIllustratedLanding()
+        assertEquals(spoken, firstVisibleParagraph())
+    }
+
+    @Test
+    fun aSavedPlaceSurvivesPicturesArrivingAfterTheWaitWithoutReaderInput() {
+        awaitProvisionalLanding()
         checkNotNull(server).release()
         awaitIllustratedLanding()
         assertEquals(SAVED_PERCENT.toFloat(), landedPercent(), LANDING_SLACK_PERCENT)

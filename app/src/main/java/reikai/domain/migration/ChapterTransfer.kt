@@ -1,5 +1,6 @@
 package reikai.domain.migration
 
+import reikai.domain.chapter.ChapterAlignment
 import reikai.domain.chapter.ChapterConflicts
 import reikai.domain.chapter.ChapterIdentity
 import reikai.domain.chapter.ChapterLanguage
@@ -8,8 +9,6 @@ import reikai.domain.chapter.MAX_VARIANTS
 import reikai.domain.chapter.chapterNumberKey
 import reikai.domain.chapter.compatibleReleaseNames
 import reikai.domain.chapter.isRecognizedChapterNumber
-import reikai.domain.merge.ChapterLabel
-import reikai.domain.novel.NovelChapterAggregation
 import reikai.domain.novel.model.NovelChapter
 import tachiyomi.domain.chapter.model.Chapter
 import kotlin.time.Instant
@@ -25,23 +24,35 @@ internal class MigrationChapter(
     val bookmark: Boolean,
     val dateFetch: Instant,
     val groups: List<String>,
+    rawNumber: Double?,
 ) {
     val identity = ChapterIdentity(name, number, match)
+
+    // Recognition can fill a position for a caption with no number. Only an agreeing plugin
+    // number can replace a missing label, and only for the whole-list comparison.
+    val alignedNumber = identity.exact ?: rawNumber?.takeIf { it == number }?.toLong()?.toString()
 }
 
 internal fun Chapter.forMigration(language: ChapterLanguage) =
-    MigrationChapter(id, url, name, chapterNumber, language.resolve(match), read, bookmark, dateFetch, scanlators)
+    MigrationChapter(id, url, name, chapterNumber, language.resolve(match), read, bookmark, dateFetch, scanlators, null)
 
 internal fun NovelChapter.forMigration(language: ChapterLanguage) =
-    MigrationChapter(id, url, name, chapterNumber, language.resolve(match), read, bookmark, dateFetch, scanlators)
+    MigrationChapter(
+        id, url, name, chapterNumber, language.resolve(match), read, bookmark, dateFetch, scanlators, rawChapterNumber,
+    )
 
-internal class ChapterTransfer(val from: MigrationChapter, val to: MigrationChapter) {
+internal class ChapterTransfer(
+    val from: MigrationChapter,
+    val to: MigrationChapter,
+    val readOnly: Boolean = false,
+) {
     val read = to.read || (from.read && !to.identity.match.explicitUnread)
-    val bookmark = to.bookmark || from.bookmark
+    val bookmark = to.bookmark || (!readOnly && from.bookmark)
+    val dateFetch = if (readOnly) to.dateFetch else from.dateFetch
 }
 
-/** A number narrows the search. Each side must independently point to the other.
- * Exact titles and credits can resolve competing translations, never a conflicting volume or part. */
+/** Only one-to-one matches can carry release-specific activity. If a number has several uploads
+ * on the chosen source, an aligned list can still establish that the chapter was read. */
 internal fun matchedSourceChapters(
     current: List<MigrationChapter>,
     target: List<MigrationChapter>,
@@ -57,52 +68,33 @@ internal fun matchedSourceChapters(
 
     val sources = current.index()
     val results = mutableListOf<ChapterTransfer>()
-    val anchors = mutableMapOf<Double, ChapterIdentity>()
-    val renamed = mutableListOf<ChapterTransfer>()
+    val alignment = ChapterAlignment(current.map { it.name to it.identity }, target.map { it.name to it.identity })
+    fun List<MigrationChapter>.singleLanguage() = mapNotNullTo(hashSetOf()) { it.identity.language }.size <= 1
+    val translated = alignment.aligned && current.singleLanguage() && target.singleLanguage()
     for ((number, destinations) in target.index()) {
         val origins = sources[number] ?: continue
         val conflict = conflicts.getValue(number)
         // A broken extension can give its entire list the same number.
         if (origins.size > MAX_VARIANTS || destinations.size > MAX_VARIANTS) continue
-        if (origins.size == 1 && destinations.size == 1) {
-            val from = origins.single()
-            val to = destinations.single()
-            if (from.ordinaryNumber() && to.ordinaryNumber() && from.identity.compatible(to.identity) &&
-                from.identity.volume == to.identity.volume && from.identity.language == to.identity.language
-            ) {
-                val pair = ChapterTransfer(from, to)
-                if (compatibleReleaseNames(from.name, to.name, corrected = false)) {
-                    anchors[from.identity.number] = from.identity
-                    results += pair
-                } else {
-                    renamed += pair
-                }
-                continue
-            }
-        }
+        val primary = origins.singleOrNull()
         for (to in destinations) {
-            val from = to.bestMatch(origins, conflict) ?: continue
-            if (from.bestMatch(destinations, conflict) === to) results += ChapterTransfer(from, to)
-        }
-    }
-    if (renamed.isNotEmpty() && anchors.size >= 2) {
-        val before = current.mapTo(hashSetOf()) { NovelChapterAggregation.normalizedTitle(it.name) }
-        val after = target.mapTo(hashSetOf()) { NovelChapterAggregation.normalizedTitle(it.name) }
-        for (pair in renamed) {
-            // A translated caption may differ. A caption present under another number signals a shifted list.
-            val release = pair.from.identity
-            fun aligned(offset: Int): Boolean {
-                val anchor = anchors[release.number + offset] ?: return false
-                return anchor.volume == release.volume && anchor.language == release.language
-            }
-            val earlier = aligned(-1) && (aligned(-2) || aligned(1))
-            if (!earlier && !(aligned(1) && aligned(2))) continue
-            if (NovelChapterAggregation.normalizedTitle(pair.from.name) in after ||
-                NovelChapterAggregation.normalizedTitle(pair.to.name) in before
-            ) {
+            val from = to.bestMatch(origins, conflict)
+            if (from != null && from.bestMatch(destinations, conflict) === to) {
+                results += ChapterTransfer(from, to)
                 continue
             }
-            results += pair
+            // The reader explicitly chose another source. A different language or several
+            // translators are normal, but never select one of several conflicting originals.
+            if (alignment.aligned && primary != null && primary.ordinaryNumber() && to.ordinaryNumber() &&
+                primary.alignedNumber == to.alignedNumber && !conflict.ambiguous(to.identity) &&
+                !conflict.ambiguous(primary.identity) &&
+                (translated || primary.identity.language == to.identity.language)
+            ) {
+                val readOnly = destinations.size > 1
+                if (!readOnly || (primary.read && !to.identity.match.explicitUnread)) {
+                    results += ChapterTransfer(primary, to, readOnly)
+                }
+            }
         }
     }
 
@@ -125,7 +117,7 @@ internal fun matchedSourceChapters(
 private fun MigrationChapter.ordinaryNumber(): Boolean =
     !identity.extra && !identity.partial && !identity.match.corrected &&
         identity.number > 0 && identity.number % 1 == 0.0 &&
-        identity.exact?.toDoubleOrNull() == identity.number && ChapterLabel.chapterNumber(name) == identity.number
+        alignedNumber?.toDoubleOrNull() == identity.number
 
 private fun MigrationChapter.bestMatch(
     choices: List<MigrationChapter>,

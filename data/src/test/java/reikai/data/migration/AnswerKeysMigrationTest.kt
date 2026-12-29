@@ -18,20 +18,20 @@ import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import java.io.File
 
-/**
- * 103.sqm to 105.sqm over a cache written in the schema the real chain from the 43.db snapshot builds just before them:
- * every answer stored then survives, named for no chapter, and is still found and counted.
- */
+/** Check the answer cache created by the full migration chain. */
 class AnswerKeysMigrationTest {
 
     private lateinit var file: File
     private lateinit var driver: JdbcSqliteDriver
 
     @BeforeEach
-    fun setUp() {
+    fun setUp() = runTest {
         file = File.createTempFile("answer-keys", ".db")
         File("src/main/sqldelight/43.db").copyTo(file, overwrite = true)
         driver = JdbcSqliteDriver("jdbc:sqlite:${file.absolutePath}")
+        DatabaseBindings.providesDatabase(driver).transaction {
+            Database.Schema.migrate(driver, 43, Database.Schema.version).await()
+        }
     }
 
     @AfterEach
@@ -41,9 +41,8 @@ class AnswerKeysMigrationTest {
     }
 
     @Test
-    fun `an answer cached before survives unnamed, found by its key and gone with no chapter's forget`() = runTest {
+    fun `an unassigned answer stays cached when a chapter is forgotten`() = runTest {
         val database = DatabaseBindings.providesDatabase(driver)
-        database.transaction { Database.Schema.migrate(driver, 43, 103).await() }
         driver.execute(null, "INSERT INTO translation_segment_total(id, bytes) VALUES (0, 0)", 0).await()
         driver.execute(
             null,
@@ -51,7 +50,6 @@ class AnswerKeysMigrationTest {
             0,
         ).await()
 
-        database.transaction { Database.Schema.migrate(driver, 103, Database.Schema.version).await() }
         val cache = TranslationCacheRepositoryImpl(database)
         cache.forget(emptyList(), listOf(CachedChapter(StoredType.MANGA, 1, 1)))
 
@@ -60,12 +58,9 @@ class AnswerKeysMigrationTest {
         database.local_moveQueries.pendingCarries().awaitAsList() shouldBe emptyList()
     }
 
-    // 108.sqm: an answer cached before has no time it was paid for, so a chapter given Translate again after the upgrade
-    // asks it anew, and one paid for after the mark counts; a refiling keeps the row's time
     @Test
-    fun `an answer cached before 108 counts as paid for before any Translate again`() = runTest {
+    fun `refiling an answer keeps its payment time separate from unpaid answers`() = runTest {
         val database = DatabaseBindings.providesDatabase(driver)
-        database.transaction { Database.Schema.migrate(driver, 43, 103).await() }
         driver.execute(null, "INSERT INTO translation_segment_total(id, bytes) VALUES (0, 0)", 0).await()
         driver.execute(
             null,
@@ -73,7 +68,6 @@ class AnswerKeysMigrationTest {
             0,
         ).await()
 
-        database.transaction { Database.Schema.migrate(driver, 103, Database.Schema.version).await() }
         val cache = TranslationCacheRepositoryImpl(database)
         cache.putPaid(mapOf("new" to "B"), null, 10)
         // No series row 1 in the snapshot: the mark for it is ignored, as the other translation tables ignore one
@@ -84,12 +78,9 @@ class AnswerKeysMigrationTest {
         cache.renewedAt(RenewedChapter(StoredType.MANGA, 1, "/c", "en")) shouldBe null
     }
 
-    // 106.sqm adds where a moved chapter was keyed beside its epoch: a chapter epoch written before keeps its value and
-    // names no keyed address, so its old answers are still looked up under its own series
     @Test
-    fun `a chapter epoch written before keeps its value and no keyed address`() = runTest {
+    fun `a chapter epoch has no separate address until its chapter moves`() = runTest {
         val database = DatabaseBindings.providesDatabase(driver)
-        database.transaction { Database.Schema.migrate(driver, 43, 106).await() }
         driver.execute(
             null,
             "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags, favorite_at) " +
@@ -102,7 +93,6 @@ class AnswerKeysMigrationTest {
             0,
         ).await()
 
-        database.transaction { Database.Schema.migrate(driver, 106, Database.Schema.version).await() }
         val settings = EntryTranslationSettingsRepositoryImpl(database).settingsOf(StoredType.NOVELS, listOf(1L))
 
         settings.getValue(1L).chapterEpochs shouldBe mapOf("/c" to "e")

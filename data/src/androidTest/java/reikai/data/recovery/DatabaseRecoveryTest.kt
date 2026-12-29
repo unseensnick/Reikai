@@ -133,10 +133,10 @@ class DatabaseRecoveryTest {
         }
     }
 
-    private suspend fun upgradeTo114() {
-        upgradeTo(114L)
+    private suspend fun prepareCreditedChapters() {
+        upgradeTo(93L)
         original.connection().use {
-            it.checkDatabase(114)
+            it.checkDatabase(93)
             it.execSQL("UPDATE chapter SET remote_scanlators = json_array('A, Inc.', 'B')")
             it.execSQL("INSERT INTO history(id, manga_id, chapter_id, read_at, read_duration) VALUES (9, 1, 1, 4, 50)")
             it.execSQL("INSERT INTO reading_session(_id, chapter_id, ended_at, duration) VALUES (8, 1, 4, 50)")
@@ -145,13 +145,14 @@ class DatabaseRecoveryTest {
 
     @Test
     fun tableRebuildRequiresRecoveryButIndexChangesAloneDoNot() = runBlocking {
-        assertFalse(needsSnapshot(115, 116))
-        assertTrue(needsSnapshot(114, 116))
-        upgradeTo114()
+        assertFalse(needsSnapshot(94, 95))
+        assertTrue(needsSnapshot(92, 93))
+        assertTrue(needsSnapshot(93, 95))
+        prepareCreditedChapters()
         val coordinator = upgraded()
         val point = checkNotNull(coordinator.point)
-        assertEquals(114L, point.schema)
-        files.snapshot(point).connection().use { it.checkDatabase(114) }
+        assertEquals(93L, point.schema)
+        files.snapshot(point).connection().use { it.checkDatabase(93) }
         original.connection().use {
             it.checkDatabase(Database.Schema.version)
             assertEquals(9L, it.number("SELECT id FROM history WHERE chapter_id = 1"))
@@ -163,7 +164,7 @@ class DatabaseRecoveryTest {
 
     @Test
     fun lostCreditsDuringRebuildRollBackTheEntireTransaction() = runBlocking {
-        upgradeTo114()
+        prepareCreditedChapters()
         original.connection().use {
             it.execSQL(
                 "CREATE TRIGGER damage AFTER INSERT ON history " +
@@ -172,7 +173,7 @@ class DatabaseRecoveryTest {
         }
         assertEquals(RecoveryIssue.UpgradeFailed, start().prepare(OLD_APP))
         original.connection().use {
-            it.checkDatabase(114)
+            it.checkDatabase(93)
             assertEquals(2L, it.number("SELECT json_array_length(remote_scanlators) FROM chapter"))
             assertEquals(9L, it.number("SELECT id FROM history WHERE chapter_id = 1"))
             assertEquals(8L, it.number("SELECT _id FROM reading_session WHERE chapter_id = 1"))
@@ -212,7 +213,9 @@ class DatabaseRecoveryTest {
             assertEquals(0L, it.number("SELECT json_array_length(scanlators) FROM novel_chapters WHERE _id = 1"))
         }
         val foreground = start()
-        assertNull(foreground.prepare(NEW_APP))
+        assertFalse(foreground.admitOriginal())
+        assertFalse(foreground.needsCheck())
+        assertEquals(original, foreground.databaseFile())
         assertEquals(point, foreground.point)
     }
 
@@ -233,6 +236,7 @@ class DatabaseRecoveryTest {
         assertTrue(original.delete())
 
         val worker = start()
+        assertTrue(worker.needsCheck())
         assertEquals(RecoveryIssue.Review, worker.prepare(NEW_APP))
         assertTrue(runCatching { worker.databaseFile() }.isFailure)
         assertTrue(runCatching { worker.queueName(queues.first()) }.isFailure)
@@ -255,7 +259,10 @@ class DatabaseRecoveryTest {
         assertEquals(OLD_APP, next.migrationFromVersion(NEW_APP))
         next.markerApplied()
         val afterMarker = start()
-        assertNull(afterMarker.prepare(NEW_APP))
+        assertFalse(afterMarker.admitOriginal())
+        assertFalse(afterMarker.needsCheck())
+        assertEquals(selected, afterMarker.databaseFile())
+        assertEquals(restored, queues.map(afterMarker::queueName))
         assertEquals(NEW_APP, afterMarker.migrationFromVersion(NEW_APP))
     }
 
@@ -272,7 +279,9 @@ class DatabaseRecoveryTest {
         assertFalse(files.read().review)
 
         crash.reviewOnRestart(id)
-        assertEquals(RecoveryIssue.Review, start().prepare(NEW_APP))
+        val restart = start()
+        assertTrue(restart.needsCheck())
+        assertEquals(RecoveryIssue.Review, restart.prepare(NEW_APP))
         assertEquals("unreadable", original.readText())
         assertTrue(runCatching { crash.databaseFile() }.isFailure)
     }
@@ -570,7 +579,7 @@ class DatabaseRecoveryTest {
     fun interruptedUpgradeBeforeTheFileJournalCanRecover() = runBlocking { restoreOlderLibrary(75) }
 
     @Test
-    fun interruptedUpgradeBeforeTheMoveQueueCanRecover() = runBlocking { restoreOlderLibrary(105) }
+    fun interruptedUpgradeBeforeTheMoveQueueCanRecover() = runBlocking { restoreOlderLibrary(91) }
 
     private suspend fun restoreOlderLibrary(version: Long) {
         createHistoricalDatabase(original, version)
@@ -702,7 +711,7 @@ class DatabaseRecoveryTest {
     fun aCommittedUpgradeFromAnOlderBuildFinishesBeforeRetiringItsSnapshot() = runBlocking {
         val saved = checkNotNull(upgraded().point)
         val _ = seed.copyTo(original, overwrite = true)
-        upgradeTo(118L)
+        upgradeTo(94L)
         files.publish(files.read().copy(pending = true))
         val next = start()
         assertNull(next.prepare(NEW_APP))
@@ -834,7 +843,7 @@ class DatabaseRecoveryTest {
     }
 
     companion object {
-        private const val OLD_SCHEMA = 112L
+        private const val OLD_SCHEMA = 90L
         private const val OLD_APP = 206
         private const val NEW_APP = 217
         private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
@@ -862,7 +871,7 @@ class DatabaseRecoveryTest {
             }
         }
 
-        // Build the pre-filter schema once, using the same migrations and bundled engine as the app.
+        // Build the last public nightly schema once, using the same migrations and bundled engine as the app.
         @BeforeClass
         @JvmStatic
         fun prepareSeed() = runBlocking {

@@ -18,6 +18,51 @@ class ChapterCoverageProgressTest {
     private fun part(at: Int, total: Int = 3, language: String = "en", read: Boolean = true) =
         Release(45.0, ChapterMatch(coverage = "45:45:$at:$total", language = language), read)
 
+    @ParameterizedTest
+    @CsvSource(
+        "Part 1,Part 2,45",
+        "Part I,Part II,45",
+        "(1/2),(2/2),45",
+        "Part 1 of 3,Part 2 of 3,-1",
+        "Part 1,Part 3,-1",
+        "Part 1 of 2,Part 2 of 3,-1",
+    )
+    fun `listed parts advance only as a complete set`(first: String, second: String, expected: Double) {
+        val start = Release(45.1, ChapterMatch.Empty, name = "Chapter 45 $first")
+        val end = Release(45.2, ChapterMatch.Empty, name = "Chapter 45 $second")
+        listOf(start, end.copy(read = false)).numbers() shouldBe listOf(-1.0, -1.0)
+        listOf(start, end).numbers() shouldBe listOf(expected, expected)
+    }
+
+    @Test
+    fun `reading the first part of 46 reports started 45 while 46 remains incomplete`() {
+        val first = Release(45.0, ChapterMatch.Empty, name = "Chapter 45 Part 1")
+        val last = first.copy(name = "Chapter 45 Part 2", read = false)
+        val next = Release(46.0, ChapterMatch.Empty, name = "Chapter 46 Part 1 of 2")
+        listOf(next, last, first).numbers() shouldBe listOf(45.0, -1.0, 45.0)
+    }
+
+    @ParameterizedTest
+    @CsvSource("Chapter 45-46,46", "Chapter 45-999999,-1", "Chapter 45: 50-60,-1")
+    fun `a read numbered range advances through its bounded end`(title: String, expected: Double) {
+        val span = Release(45.0, ChapterMatch.Empty, name = title)
+        listOf(span.copy(read = false), span).numbers() shouldBe listOf(-1.0, expected)
+    }
+
+    @Test
+    fun `consecutive ranges still count when their dashes became decimal points`() {
+        val first = Release(45.46, ChapterMatch.Empty, name = "Chapter 45-46")
+        val next = Release(47.48, ChapterMatch.Empty, name = "Chapter 47-48", read = false)
+        listOf(first, next).numbers() shouldBe listOf(46.0, -1.0)
+    }
+
+    @Test
+    fun `continuous source numbers track across volumes even if the chapter labels restart`() {
+        val first = Release(1.0, ChapterMatch.Empty, name = "Vol 1 Chapter 1")
+        val next = Release(21.0, ChapterMatch.Empty, name = "Vol 2 Chapter 1")
+        listOf(first, next).numbers() shouldBe listOf(1.0, 21.0)
+    }
+
     @Test
     fun `finishing 46 does not close a missing part of 45`() {
         val early = listOf(part(1), part(3), Release(46.0, ChapterMatch.Empty))

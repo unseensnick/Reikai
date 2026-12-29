@@ -4,7 +4,7 @@ description: Move a series between sources and check which chapters can carry ov
 ---
 
 # Source migration
-Migration moves a series to another source. When you transfer chapter progress, Reikai copies read marks and bookmarks only for chapters it can match individually. A chapter can still match if one source adds a subtitle. Matching titles and credits help Reikai choose between copies. When several matches remain, Reikai skips that chapter. Page and text positions stay with the original copy, so a new copy opens at the beginning.
+Migration moves a series to another source. Reikai checks the chapters you still have and those the old source removed. Different translations can match when the chapter numbers line up across both lists. If several copies on the new source tie, Reikai can mark them read but keeps bookmarks and history for individual matches. A chapter you explicitly marked unread stays unread. Page and text positions stay with the original copy, so a new copy opens at the beginning.
 It is most often used when a source stops working or another source is more up to date.
 
 These are the steps in **Reikai**.

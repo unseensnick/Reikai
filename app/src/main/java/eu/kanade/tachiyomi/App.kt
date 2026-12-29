@@ -145,7 +145,7 @@ class App :
     // RenamedWorkers still runs work an older build queued under a retired *Job class name.
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
-            .setWorkerFactory(RecoveryWorkers { RecoveryStartup.isReady })
+            .setWorkerFactory(RecoveryWorkers { RecoveryStartup.awaitWorker() })
             .setWorkerInitializationExceptionHandler(
                 WorkerStartFailures { tag, workerName ->
                     val notice = notificationBuilder(Notifications.CHANNEL_COMMON) {
@@ -223,12 +223,15 @@ class App :
         setupNotificationChannels()
 
         val recovery = DatabaseRecovery.get(this)
-        val check = recovery.needsCheck()
+        var checked = false
         RecoveryStartup.start(
             scope = scope,
-            check = check,
-            prepare = { recovery.prepare(versionMarker()) },
-            onReady = { startMainProcess(recovery, check) },
+            check = !recovery.admitOriginal(),
+            prepare = {
+                checked = recovery.needsCheck()
+                if (checked) recovery.prepare(versionMarker()) else null
+            },
+            onReady = { startMainProcess(recovery, checked) },
         )
     }
 

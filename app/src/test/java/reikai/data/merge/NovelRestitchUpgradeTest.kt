@@ -48,7 +48,7 @@ import tachiyomi.data.DatabaseBindings
 import java.io.File
 
 /**
- * 110.sqm on two merged novels whose stored lists show a misspelled title twice, through the real stitcher and
+ * The upgrade on two merged novels whose stored lists show a misspelled title twice, through the real stitcher and
  * SQL. Reached from the 43.db snapshot, so the rows are in the shape an update finds them in.
  */
 class NovelRestitchUpgradeTest {
@@ -77,17 +77,17 @@ class NovelRestitchUpgradeTest {
     }
 
     @Test
-    fun `without the update nothing restitches a group`() = runTest {
+    fun `the upgrade clears both old lists and queues each group`() = runTest {
         val library = stitchedBefore()
 
-        // Version 110 predates the new input queries. Check its original queue and the change
-        // 110.sqm makes to the cached rows before continuing the rest of the chain.
         library.pending() shouldBe emptyList()
         library.stitched shouldBe emptyList()
         library.lists() shouldBe listOf(LISTED_BEFORE, LISTED_BEFORE)
-        library.database.transaction { Database.Schema.migrate(library.driver, BEFORE, BEFORE + 1).await() }
+
+        library.migrate()
+
         library.pending() shouldBe listOf(1L, 2L)
-        library.lists() shouldBe listOf(LISTED_BEFORE, LISTED_BEFORE)
+        library.lists() shouldBe emptyList()
     }
 
     @Test
@@ -97,7 +97,7 @@ class NovelRestitchUpgradeTest {
 
         library.cutOffAt = 2L
         val _ = shouldThrow<CancellationException> { library.reconcile() }
-        // Migration 118 discarded the incompatible old rows. The second group is still pending.
+        // Migration 93 discarded the incompatible old rows. The second group is still pending.
         library.lists() shouldBe listOf(LISTED)
         library.pending() shouldBe listOf(2L)
         library.cutOffAt = null
@@ -180,14 +180,14 @@ class NovelRestitchUpgradeTest {
         // A new one each time, as after a restart
         suspend fun reconcile() = ReconcileMergedChapters(units, setOf(counting)).await()
 
-        // Current chapter queries need columns missing at version 110. Seed the actual old mapping
+        // Current chapter queries need columns missing at version 90. Seed the actual old mapping
         // directly so a failed initial reconcile cannot leave an empty fixture.
         suspend fun seedOldLists() {
             driver.exec("DELETE FROM merged_group_pending WHERE group_id IN (1, 2)")
             for (group in 1L..2L) {
                 val ranking = "legacy-$group"
                 // insertNovel also reads availability now. Populate the old cache using only
-                // the columns that existed at 110, then write its ranking and real row count.
+                // the columns that existed at 90, then write its ranking and real row count.
                 LISTED_BEFORE.forEachIndexed { unit, copies ->
                     copies.forEachIndexed { order, url ->
                         driver.exec(
@@ -276,8 +276,8 @@ class NovelRestitchUpgradeTest {
     }
 
     companion object {
-        /** The schema version 110.sqm migrates from. */
-        private const val BEFORE = 110L
+        /** The last public schema before the chapter rebuild. */
+        private const val BEFORE = 90L
 
         /** By source, each chapter's shown number and title. The second source's 5 is listed as 15. */
         private val FIRST = listOf(

@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -22,12 +23,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import reikai.data.chapter.RecentLink
 import reikai.data.chapter.ReleaseRow
+import reikai.domain.chapter.ReviewAction
+import reikai.domain.chapter.ReviewBatch
 import reikai.domain.chapter.ReviewItem
 import reikai.domain.reader.ChapterTitleFormat
 import reikai.presentation.components.RecoveryPurgeWarning
@@ -50,6 +54,54 @@ internal fun RecoveryFailure(onDismiss: () -> Unit) {
         text = { Text(stringResource(MR.strings.recovery_action_failed)) },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_ok)) } },
     )
+}
+
+@Composable
+internal fun ReviewBatchDialog(batch: ReviewBatch, apply: (ReviewBatch) -> Unit, onDismiss: () -> Unit) {
+    val removing = batch.action == ReviewAction.REMOVE
+    var selected by remember(batch) {
+        mutableStateOf(if (removing) emptySet() else batch.changes.mapTo(mutableSetOf()) { it.row.id })
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(batch.action.label())) },
+        text = {
+            Column {
+                if (batch.changes.isEmpty()) Text(stringResource(MR.strings.recovery_none_eligible))
+                if (removing) {
+                    Text(stringResource(MR.strings.recovery_cleanup_safe))
+                    RecoveryPurgeWarning(batch.hasCopy)
+                }
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(batch.changes, key = { it.row.id }) { change ->
+                        val row = change.row
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(
+                                checked = row.id in selected,
+                                onCheckedChange = { selected = if (it) selected + row.id else selected - row.id },
+                            )
+                            Column {
+                                Text(row.label(distinguish = true))
+                                change.target?.let { Text(stringResource(MR.strings.recovery_link_to, it.label(true))) }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = selected.isNotEmpty(), onClick = {
+                apply(batch.copy(changes = batch.changes.filter { it.row.id in selected }))
+            }) { Text(stringResource(batch.action.label())) }
+        },
+        dismissButton = { CancelReview(onDismiss) },
+    )
+}
+
+internal fun ReviewAction.label() = when (this) {
+    ReviewAction.LINK -> MR.strings.recovery_bulk_link
+    ReviewAction.UNDO -> MR.strings.recovery_bulk_undo
+    ReviewAction.REMOVE -> MR.strings.recovery_bulk_remove
 }
 
 @Composable
@@ -102,7 +154,7 @@ internal fun ChapterActions(
     var choice by remember(current) { mutableStateOf(ChapterChoice.ACTIONS) }
     var target by remember(current) { mutableStateOf<ReleaseRow?>(null) }
     val selected = target
-    val repeated = remember(item) { item.candidates.groupingBy { it.name }.eachCount().filterValues { it > 1 }.keys }
+    val repeated = remember(item) { item.targets.groupingBy { it.name }.eachCount().filterValues { it > 1 }.keys }
     when {
         selected == item.row -> AlertDialog(
             onDismissRequest = { target = null },
@@ -157,7 +209,7 @@ internal fun ChapterActions(
                             Text(stringResource(MR.strings.recovery_restore_address))
                         }
                     }
-                    if (item.candidates.isNotEmpty()) {
+                    if (item.targets.isNotEmpty()) {
                         TextButton(onClick = { choice = ChapterChoice.PICK }) {
                             Text(stringResource(MR.strings.recovery_choose))
                         }
@@ -188,9 +240,9 @@ private fun PickChapter(
     var query by remember(item) { mutableStateOf("") }
     val candidates = remember(item, query) {
         if (query.isBlank()) {
-            item.candidates
+            item.targets
         } else {
-            item.candidates.filter { row ->
+            item.targets.filter { row ->
                 row.name.contains(query, ignoreCase = true) || row.groups.any { it.contains(query, ignoreCase = true) }
             }
         }

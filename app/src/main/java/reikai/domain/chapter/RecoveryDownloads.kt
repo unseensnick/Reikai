@@ -47,7 +47,7 @@ class ReleaseFiles(
     private val releases: Map<Long, DownloadRelease>,
     private val entries: Map<String, UniFile>?,
     private val transfers: ReleaseTransfers,
-    private val failedAttempt: (ReleaseRow) -> Boolean = { false },
+    private val canPark: (ReleaseRow) -> Boolean = { false },
 ) {
     private val storage get() = ChapterFiles(context, checkNotNull(root))
     internal val rootId get() = checkNotNull(root).uri.toString()
@@ -73,9 +73,10 @@ class ReleaseFiles(
     }
 
     private suspend fun parkFailedPartial(row: ReleaseRow, release: DownloadRelease, next: String) {
-        if (type != StoredType.MANGA || unfinished.isEmpty() || !failedAttempt(row)) return
+        if (type != StoredType.MANGA || unfinished.isEmpty()) return
         val names = guard.names(type, release.copy(aliases = emptyList()))
         val base = names.singleOrNull { it in unfinished } ?: return
+        if (!canPark(row)) return
         val name = base + IN_FLIGHT_SUFFIX
         val listed = checkNotNull(entries)
         val partial = listed.getValue(name)
@@ -88,7 +89,7 @@ class ReleaseFiles(
         check(type.downloadForms(base).all { owners.destinationFree(row.id, it) })
         val folder = checkNotNull(partial.parentFile)
         val path = listOf(checkNotNull(folder.parentFile?.name), checkNotNull(folder.name), name).joinToString("/")
-        storage.parkPartial(path)
+        storage.parkPartial(path, row.id)
         unfinished.remove(base)
     }
 
@@ -133,7 +134,7 @@ class ReleaseFiles(
     /** A matching legacy name is harmless only when it is the original release's verified file. */
     suspend fun ensureEmpty(target: ReleaseRow, original: VerifiedDownload?) {
         val release = releases.getValue(target.id)
-        check(target.since == null && !target.protected && target.owner == release.owner && target.url == release.url)
+        check(target.since == null && target.owner == release.owner && target.url == release.url)
         check(release.unavailableAt == null && release.claims.isEmpty() && release.aliases.isEmpty())
         val files = matches(release)
         if (files.isEmpty()) return
@@ -247,12 +248,16 @@ class RecoveryDownloads(
         }
         check(root?.uri == root(type)?.uri)
         return ReleaseFiles(context, root, type, guard, releases, files, transfers) { row ->
-            val job = manga().getQueuedDownloadOrNull(row.id)
-            job != null && job.status == Download.State.ERROR &&
-                job.chapter.id == row.id && job.chapter.url == row.url && job.chapter.name == row.name &&
-                job.chapter.mangaId == owner && job.chapter.scanlator == releases[row.id]?.scanlator &&
-                job.manga.id == owner && job.manga.source.toString() == row.source && job.manga.title == row.title &&
-                root?.uri == root(type)?.uri
+            val manager = manga()
+            if (!manager.isQueueRestored || manager.isWriting(row.id) || root?.uri != root(type)?.uri) {
+                return@ReleaseFiles false
+            }
+            // A cancelled or cleared attempt no longer has a queue row. A remaining job must match in full.
+            val job = manager.getQueuedDownloadOrNull(row.id) ?: return@ReleaseFiles true
+            job.status == Download.State.ERROR && job.chapter.id == row.id && job.chapter.url == row.url &&
+                job.chapter.name == row.name && job.chapter.mangaId == owner &&
+                job.chapter.scanlator == releases[row.id]?.scanlator && job.manga.id == owner &&
+                job.manga.source.toString() == row.source && job.manga.title == row.title
         }
     }
 

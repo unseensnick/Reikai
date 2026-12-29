@@ -80,13 +80,13 @@ SELECT
     C.id, C.manga_id, C.remote_url, C.remote_name, C.remote_scanlator, C.remote_chapter_number,
     C.remote_date_upload, C.remote_order, C.remote_memo, C.user_read, C.user_bookmark,
     C.user_last_page_read, C.state_date_fetch, C.page_count, C.remote_scanlators,
-    F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
+    F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, CASE WHEN C.unavailable_at IS NULL THEN O.number ELSE F.source_number END AS correction
 FROM chapter C
 LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
 LEFT JOIN manga_release_decision P ON P.chapter_id = C.id AND P.field = 'coverage' AND P.cleared = 0
 LEFT JOIN manga_release_decision R ON R.chapter_id = C.id AND R.field = 'read' AND R.cleared = 0
 LEFT JOIN manga_chapter_number_override O ON O.manga_id = C.manga_id AND O.url = C.remote_url AND C.unavailable_at IS NULL
-WHERE C.unavailable_at IS NULL AND C.manga_id IN :mangaIds
+WHERE C.manga_id IN :mangaIds AND (C.unavailable_at IS NULL OR :includeUnavailable = 1)
 ORDER BY C.manga_id, C.remote_url;
 
 -- RK: Sync only needs the occupied addresses while checking another refresh did not insert the same rows.

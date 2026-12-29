@@ -212,14 +212,15 @@ class ResolveNovelLinkTest {
     @ParameterizedTest
     @NullSource
     @ValueSource(doubles = [2.0])
-    fun `a retitle that drops or changes the number defers refresh without moving files`(number: Double?) = runTest {
+    fun `a new caption and inferred number still open the requested chapter and rename the file`(
+        number: Double?,
+    ) = runTest {
         val (novel, source) = retitledChapter(number)
 
-        resolver(source).byHook(LINK) shouldBe NovelLinkTarget.Novel(novel.id)
-
-        chapters.getByUrlAndNovelId("/c/1", novel.id)?.name shouldBe "Old"
-        chapters.getByUrlAndNovelId("/c/9", novel.id) shouldBe null
-        coVerify(exactly = 0) { downloads.renameChapter(any(), any(), any()) }
+        val target = resolver(source).byHook(LINK) as NovelLinkTarget.Chapter
+        target.chapterId shouldBe chapters.getByUrlAndNovelId("/c/9", novel.id)!!.id
+        chapters.getByUrlAndNovelId("/c/1", novel.id)?.name shouldBe "New"
+        coVerify { downloads.renameChapter(any(), match { it.name == "Old" }, match { it.name == "New" }) }
     }
 
     @Test

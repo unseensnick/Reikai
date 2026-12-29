@@ -168,7 +168,7 @@ class MigrationAdapterConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
-    fun `a migration preview counts unresolved source chapters without resolving the pick`(probe: Probe) = runTest {
+    fun `a preview includes retained originals and counts each once across live uploads`(probe: Probe) = runTest {
         val adapter = probe.adapter(chapters = 3)
         val current = probe.entry(probe.oldSource)
         val target = adapter.storedCandidate(PICK_ID)!!
@@ -526,10 +526,11 @@ object MangaProbe : Probe {
                 }
             },
             getChaptersByMangaId = mockk<GetChaptersByMangaId> {
-                coEvery { awaitMany(any()) } answers {
+                coEvery { awaitMany(any(), any()) } answers {
+                    val includeUnavailable = secondArg<Boolean>()
                     firstArg<List<Long>>().filter { it == stored.id || it == picked.id }.associateWith { id ->
-                        List(if (id == stored.id) 3 else 2) {
-                            Chapter.create().copy(name = "Chapter ${it + 1}", chapterNumber = it + 1.0)
+                        previewNumbers(id == stored.id, includeUnavailable).map {
+                            Chapter.create().copy(name = "Chapter $it", chapterNumber = it.toDouble(), read = true)
                         }
                     }
                 }
@@ -700,9 +701,12 @@ object NovelProbe : Probe {
                 }
             },
             chapterRepository = mockk<NovelChapterRepository> {
-                coEvery { getByNovelIds(any()) } answers {
+                coEvery { getByNovelIds(any(), any()) } answers {
+                    val includeUnavailable = secondArg<Boolean>()
                     firstArg<List<Long>>().filter { it == stored.id || it == picked.id }.associateWith { id ->
-                        List(if (id == stored.id) 3 else 2) { storedChapter(id, it + 1.0) }
+                        previewNumbers(id == stored.id, includeUnavailable).map {
+                            storedChapter(id, it.toDouble()).copy(read = true)
+                        }
                     }
                 }
                 coEvery { getByNovelId(any()) } answers {
@@ -775,6 +779,13 @@ class Reads {
 }
 
 private fun <T> Flow<T>.counted(reads: Reads): Flow<T> = onStart { reads.customInfo++ }
+
+private fun previewNumbers(origin: Boolean, includeUnavailable: Boolean) = when {
+    origin && includeUnavailable -> listOf(1, 2, 3)
+    origin -> listOf(1, 3)
+    includeUnavailable -> listOf(1, 1, 2, 3)
+    else -> listOf(1, 1, 2)
+}
 
 /** The entry's merge group: itself and the sibling when there is one, as computeRelatedIds answers. */
 private fun relatedIds(id: Long, siblingTitle: String?): LongArray =

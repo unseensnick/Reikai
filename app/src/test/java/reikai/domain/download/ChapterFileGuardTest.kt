@@ -127,6 +127,32 @@ class ChapterFileGuardTest {
     }
 
     @Test
+    fun `a title can move past an unavailable chapter only when its download is known absent`() = runTest {
+        val type = StoredType.NOVELS
+        every { storage.getNovelDownloadsDirectory() } returns UniFile.fromFile(root)
+        coEvery { store.owners(type, true) } returns listOf(owner)
+        coEvery { store.reserved(type, listOf(owner.id)) } returns listOf(retained)
+        val name = guard.primary(type, retained)
+        val folder = File(root, "123/A title").apply { mkdirs() }
+        File(folder, guard.primary(type, other)).writeText("unrelated")
+        guard.blocksTitleMove(type, owner, "New") shouldBe false
+        val file = File(folder, name).apply { writeText("kept") }
+        guard.blocksTitleMove(type, owner, "New") shouldBe true
+        val target = File(root, "123/New/$name").apply { parentFile!!.mkdirs() }
+        file.renameTo(target) shouldBe true
+        guard.blocksTitleMove(type, owner, "New") shouldBe true
+        target.delete() shouldBe true
+        every { storage.getNovelDownloadsDirectory() } returns null
+        guard.blocksTitleMove(type, owner, "New") shouldBe true
+        every { storage.getNovelDownloadsDirectory() } throws SecurityException("Permission denied")
+        guard.blocksTitleMove(type, owner, "New") shouldBe true
+        val claim = DownloadClaim(retained.id, "previous-root", "123/A title/$name", true)
+        coEvery { store.reserved(type, listOf(owner.id)) } returns listOf(retained.copy(claims = listOf(claim)))
+        every { storage.getNovelDownloadsDirectory() } returns UniFile.fromFile(root)
+        guard.blocksTitleMove(type, owner, "New") shouldBe true
+    }
+
+    @Test
     fun `two source folders or an unfinished file cannot prove absence`() = runTest {
         val type = StoredType.NOVELS
         every { storage.getNovelDownloadsDirectory() } returns UniFile.fromFile(root)
@@ -397,9 +423,9 @@ class ChapterFileGuardTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
-    fun `a matching name on an empty target must resolve to the original proven file`(type: StoredType) = runTest {
+    fun `a target with progress must still resolve a matching name to the proven file`(type: StoredType) = runTest {
         stubChapterFileUris()
-        val target = activeRow()
+        val target = activeRow().copy(progress = 1L)
         val rootFile = File(root, type.name).apply { mkdirs() }
         val directory = requireNotNull(UniFile.fromFile(rootFile))
         every { storage.getDownloadsDirectory() } returns directory

@@ -70,7 +70,7 @@ class RemoteRefreshTest {
     }
 
     @Test
-    fun `a volume change in the path defeats even a corroborated rewrite`() {
+    fun `a volume shared throughout the path is not independent chapter evidence`() {
         val before = (1..2).map { i ->
             old.copy(id = i.toLong(), url = "/volume/1/chapter/$i", name = "Chapter $i", number = i.toDouble())
         }
@@ -78,7 +78,7 @@ class RemoteRefreshTest {
             missing = before.map { SyncedChapter(it.id, it.url) },
             arrivals = before.map { next.copy(url = "/volume/2/chapter/${it.id}", name = it.name, number = it.number) },
         )
-        planRemoteRefresh(input, before).moves.shouldBeEmpty()
+        planRemoteRefresh(input, before).moves.size shouldBe 2
     }
 
     @Test

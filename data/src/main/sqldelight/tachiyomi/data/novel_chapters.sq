@@ -64,13 +64,13 @@ getByNovelIds:
 SELECT
     C._id, C.novel_id, C.url, C.name, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
     C.source_order, C.date_fetch, C.date_upload, C.page, C.scanlator, C.raw_chapter_number, C.scanlators,
-    F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, O.number AS correction
+    F.exact_number, F.volume, F.language, P.value AS coverage, R.value AS read_decision, CASE WHEN C.unavailable_at IS NULL THEN O.number ELSE F.source_number END AS correction
 FROM novel_chapters C
 LEFT JOIN novel_release_facts F ON F.chapter_id = C._id
 LEFT JOIN novel_release_decision P ON P.chapter_id = C._id AND P.field = 'coverage' AND P.cleared = 0
 LEFT JOIN novel_release_decision R ON R.chapter_id = C._id AND R.field = 'read' AND R.cleared = 0
 LEFT JOIN novel_chapter_number_override O ON O.novel_id = C.novel_id AND O.url = C.url AND C.unavailable_at IS NULL
-WHERE C.unavailable_at IS NULL AND C.novel_id IN :novelIds
+WHERE C.novel_id IN :novelIds AND (C.unavailable_at IS NULL OR :includeUnavailable = 1)
 ORDER BY C.novel_id, C.source_order;
 
 -- Sync only needs the occupied addresses while checking another refresh did not insert the same rows.
