@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
 import com.hippo.unifile.UniFile
+import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -26,6 +27,8 @@ import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.download.ChapterSaved
 import reikai.domain.download.DownloadProtection
 import reikai.domain.download.downloadRelease
@@ -186,6 +189,31 @@ class DownloaderSourceJobTest {
         testScheduler.advanceUntilIdle()
 
         (saved to downloader.queueState.value) shouldBe (listOf(first.id) to emptyList())
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `retrying a failed manga download follows only a verified link`(verified: Boolean) = runTest {
+        val downloader = downloader()
+        val _ = downloader.queueChapters(manga, listOf(first), autoStart = false)
+        downloader.queueState.value.single().status = Download.State.ERROR
+        val updated = first.copy(url = "/moved")
+        val current = DownloadStore(
+            context,
+            mockk(),
+            mockk(),
+            mockk(),
+            mockk { coEvery { await(first.id) } returns updated },
+        )
+        coEvery { store.retitled(any()) } coAnswers { current.retitled(firstArg()) }
+        coEvery { guard.inspect(any(), any(), listOf(first.downloadRelease())) } returns
+            DownloadProtection(setOf(first.id), emptySet())
+        coEvery { guard.verifiedMove(any(), any(), first.id, first.url, updated.url) } returns verified
+        fetch = { awaitCancellation() }
+        val _ = downloader.start()
+        testScheduler.advanceUntilIdle()
+        fetched shouldBe if (verified) listOf(updated.url) else emptyList()
+        downloader.pause()
     }
 
     @Test

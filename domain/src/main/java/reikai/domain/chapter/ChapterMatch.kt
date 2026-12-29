@@ -30,7 +30,8 @@ private fun releaseTitle(name: String): String {
     val volume = ChapterRecognition.volume.matchAt(label, 0)
     val chapter = if (volume != null) label.substring(volume.range.last + 1).trim() else label
     if (plainChapterNumber(chapter) != null || chapter.toDoubleOrNull() != null) return ""
-    return numberedTitle.matchEntire(chapter)?.groupValues?.get(2) ?: chapter
+    return (numberedTitle.matchEntire(chapter)?.groupValues?.get(2) ?: chapter)
+        .replace('’', '\'').replace('‘', '\'').trimEnd('.', '!', '?', '。', '！', '？')
 }
 
 /** Facts that a numeric sort key cannot represent. Empty exact number means explicitly unnumbered. */
@@ -75,9 +76,14 @@ private val partLabel =
 private val rangeLabel = Regex("""(\d+)\s*[-–~]\s*(\d+)\b""")
 
 // A subtitle can describe an ordinary day as special or start with a number of years.
-private val numberedTitle =
-    Regex("""^(?:(?:ch|chap|chapter|ep|episode)\.?\s*#?\s*)?(\d+(?:\.\d+)?[a-z]?)(?:\s*(?:[:：]|\s+-\s+)\s*(.+))?$""")
-private val specialTitle = Regex("""special\s+\p{L}.*""")
+private val numberedTitle = Regex(
+    """^(?:(?:ch|chap|chapter|ep|episode)\.?\s*#?\s*)?(\d+(?:\.\d+)?[a-z]?)(?:(?:\s*[:：]\s*|\s+-\s+|\s+)(.+))?$""",
+)
+private val ordinaryTitle = Regex("""(?:special|bonus|extra)\s+\p{L}.*""")
+private val extraContent = Regex(
+    """(?:special|bonus|extra)\s[\p{L}\s]*\b""" +
+        """(?:art|chapters?|episodes?|illustrations?|pages?|(?:side ?)?stor(?:y|ies))\b""",
+)
 private val numericSubtitle = Regex("""^\d+\s+\p{L}.*""")
 
 fun startsNumericSubtitle(title: String) = numericSubtitle.matches(title)
@@ -104,6 +110,7 @@ class WrittenLabel(name: String) {
     val extra: Boolean
     val shape: String?
     internal val subtitlePart: Boolean
+    internal val standaloneMarker: Boolean
 
     init {
         val lower = canonicalChapterLabel(name.trim().lowercase())
@@ -114,6 +121,7 @@ class WrittenLabel(name: String) {
             extra = false
             shape = null
             subtitlePart = false
+            standaloneMarker = false
         } else {
             val namedVolume = volumeNumberIn(lower)
             volume = namedVolume ?: leadingVolume(lower)
@@ -125,15 +133,18 @@ class WrittenLabel(name: String) {
                 else -> lower
             }
             val part = partLabel.find(chapter)
-            val subtitle = if (':' in chapter || '-' in chapter || '：' in chapter) {
-                numberedTitle.matchEntire(chapter.trim())?.groups?.get(2)?.value
-            } else {
-                null
-            }
+            val subtitle = numberedTitle.matchEntire(chapter.trim())?.groups?.get(2)?.value
             // "The Fight (2)" can be a title. "(2)" alone and "(2/3)" still identify parts.
             subtitlePart = part != null && subtitle != null && part.groupValues[3].isNotEmpty() &&
                 part.groupValues[4].isEmpty() && subtitle.endsWith(part.value) &&
                 subtitle.dropLast(part.value.length).any(Char::isLetter)
+            // A lone marker can be a title, but it supplies no evidence for moving or skipping a release.
+            val marker = subtitle ?: chapter.trim()
+            standaloneMarker = marker == "bonus" || marker == "extra" ||
+                (
+                    part != null && marker == part.value && part.groupValues[3].isNotEmpty() &&
+                        part.groupValues[4].isEmpty()
+                    )
             val numberedProse = subtitle != null && startsNumericSubtitle(subtitle)
             val label = if (numberedProse) chapter.substringBefore(" - ") else chapter
             number = ChapterRecognition.writtenNumber(if (part == null) label else partLabel.replace(label, " "))
@@ -154,8 +165,12 @@ class WrittenLabel(name: String) {
             }
             // Some sources write ordinary fractional numbers as Extra.68.5 or mention a
             // side story after an explicit chapter label.
-            extra = isExtraChapter(lower) && !fractionalExtra.matches(lower) && !namedSideStory.matches(lower) &&
-                (subtitle == null || (extraWord.matchesAt(subtitle, 0) && !specialTitle.matches(subtitle)))
+            extra = when {
+                !isExtraChapter(lower) || fractionalExtra.matches(lower) || namedSideStory.matches(lower) -> false
+                subtitle == null -> true
+                !extraWord.matchesAt(subtitle, 0) -> false
+                else -> !ordinaryTitle.matches(subtitle) || extraContent.matchesAt(subtitle, 0)
+            }
         }
     }
 }
@@ -168,6 +183,7 @@ class ChapterIdentity(name: String, val number: Double, val match: ChapterMatch)
     val exact: String?
     internal val shape: String?
     val partial get() = shape != null
+    internal val standaloneTitle: Boolean
     internal val subtitlePart: Boolean
     private val suffix: Char?
     private val unnumberedTitle: String?
@@ -182,6 +198,7 @@ class ChapterIdentity(name: String, val number: Double, val match: ChapterMatch)
         extra = label.extra && !match.corrected
         shape = match.coverage ?: label.shape
         subtitlePart = match.coverage == null && label.subtitlePart
+        standaloneTitle = subtitlePart || (match.coverage == null && label.standaloneMarker)
         val written = label.number
         val source = when {
             match.exactNumber == "" -> ""

@@ -40,6 +40,7 @@ private class ReservedChapter(
 
 @Serializable
 private class ReleaseAliases(
+    @ProtoNumber(1) val key: String = "",
     @ProtoNumber(2) val unavailableAt: Long? = null,
     @ProtoNumber(6) val aliases: List<String> = emptyList(),
     @ProtoNumber(8) val unsafe: Boolean = false,
@@ -47,6 +48,7 @@ private class ReleaseAliases(
 
 @Serializable
 private class ReservedActivity(
+    @ProtoNumber(1) val key: String = "",
     @ProtoNumber(2) val url: String,
     @ProtoNumber(7) val unsafe: Boolean = false,
 )
@@ -70,29 +72,45 @@ class IncomingHiddenMarks {
         val source = row.source.toString()
         fun reserve(chapter: ReservedChapter, separate: Boolean) {
             if (separate || chapter.release?.unsafe == true || chapter.release?.unavailableAt != null) {
-                addresses.add(source, chapter.url)
+                val owner = chapter.release?.takeIf { it.unavailableAt != null }?.key
+                addresses.add(source, chapter.url, owner)
             }
             chapter.release?.aliases?.forEach { addresses.add(source, it) }
         }
         for (chapter in row.chapters) reserve(chapter, separate = false)
         for (chapter in row.separate) reserve(chapter, separate = true)
-        for (activity in row.activity) if (activity.unsafe) addresses.add(source, activity.url)
+        for (activity in row.activity) {
+            if (activity.unsafe) addresses.add(source, activity.url, activity.key, history = true)
+        }
     }
 
     // Null skips and reports just this setting if the evidence is unreadable or too large.
     internal fun reserved(type: StoredType): Set<String>? = byType.getValue(type).keys
 
+    internal fun retained(type: StoredType): Map<String, String> = byType.getValue(type).retained
+
+    internal val deferred = mutableMapOf<StoredType, Set<String>>()
+
     private class Addresses {
         var keys: MutableSet<String>? = hashSetOf()
+        val retained = mutableMapOf<String, String>()
         private var remaining = 2 * 1024 * 1024
 
-        fun add(source: String, url: String) {
+        fun add(source: String, url: String, owner: String? = null, history: Boolean = false) {
             val current = keys ?: return
+            val address = hiddenChapterKey(source, url)
+            if (address in current) {
+                if (!history || retained[address] != owner) retained.remove(address)
+                return
+            }
             // Charge a minimum per key so a file full of short aliases is bounded too.
-            val cost = source.length + url.length + 64
+            val cost = address.length + (owner?.length ?: 0) + 96
             if (cost > remaining) {
                 keys = null
-            } else if (current.add(hiddenChapterKey(source, url))) {
+                retained.clear()
+            } else {
+                current += address
+                if (!history && !owner.isNullOrBlank()) retained[address] = owner
                 remaining -= cost
             }
         }

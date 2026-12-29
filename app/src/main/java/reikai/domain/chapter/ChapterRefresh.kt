@@ -22,24 +22,6 @@ internal suspend fun <T> LocalChapterTombstones.confirmLocalRemovals(
     return removed
 }
 
-private enum class LabelChange { NONE, INCOMPLETE, CONFLICT }
-
-private fun labelChange(previous: String, next: String, corrected: Boolean): LabelChange {
-    if (previous == next) return LabelChange.NONE
-    val old = WrittenLabel(previous)
-    val new = WrittenLabel(next)
-    if (old.extra != new.extra || old.shape != new.shape) return LabelChange.CONFLICT
-    if (old.volume != null && new.volume != null && old.volume != new.volume) return LabelChange.CONFLICT
-    val from = old.number
-    val to = new.number
-    if (from != null && to != null && from != to && (!corrected || from.last().isLetter() || to.last().isLetter())) {
-        return LabelChange.CONFLICT
-    }
-    // Replacing a known label with a bare one could let a later refresh reuse the address.
-    if ((old.volume != null && new.volume == null) || (from != null && to == null)) return LabelChange.INCOMPLETE
-    return LabelChange.NONE
-}
-
 /** Preserve the first listing as before, unless two different releases occupy the same address. */
 internal fun <T : Any> List<T>.distinctChapters(
     url: (T) -> String,
@@ -62,6 +44,7 @@ internal class ChapterListing<T : Any>(
     fun add(key: String, chapter: T) {
         if (conflicts?.contains(key) == true) return
         val previous = distinct.putIfAbsent(key, chapter) ?: return
+        if (name(previous).isNotBlank() && name(previous) == name(chapter)) return
         // Keeping the bare label could mask a later row's conflict with the stored release.
         val incoming = number(chapter)
         val stored = number(previous)
@@ -96,7 +79,9 @@ internal class RemoteRefresh(
 
     fun keepLabel(url: String) = url in incomplete
 
-    fun keepUnread(url: String): Boolean = url in plan.keepUnread
+    fun keepUnread(url: String): Boolean = url in plan.keepUnread || url in plan.fresh
+
+    fun quiet(url: String): Boolean = url in plan.keepUnread && url !in plan.fresh
 
     suspend fun <T> commit(write: suspend () -> T): T =
         if (recovery == null) write() else recovery.commit(listing, plan, write)
@@ -133,6 +118,12 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     val arrivals = mutableListOf<ReleaseCandidate>()
     val absent = missing.mapTo(mutableListOf()) { SyncedChapter(id(it), url(it)) }
     val renumbered: Set<String> = if (moved.isEmpty()) emptySet() else moved.mapTo(hashSetOf()) { it.url }
+    val shifted by lazy(LazyThreadSafetyMode.NONE) {
+        fun position(row: T) = ChapterPosition(url(row), name(row), number(row), groups(row), credit(row))
+        complete && missing.isEmpty() && stored.size >= 2 && chapters.size >= stored.size &&
+            chapters.none { url(it) in corrections } &&
+            positionsShifted(stored.values.map(::position), chapters.map(::position))
+    }
     var manager: ChapterRecovery? = null
     var pending = emptySet<Long>()
     for (chapter in chapters) {
@@ -168,15 +159,22 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
             }
         }
         val corrected = key in corrections
-        val change = labelChange(name(previous), name(chapter), corrected)
-        // A list index is mutable. An inserted prologue can shift the whole run by one.
-        val stable = name(previous).isNotBlank() && name(previous) == name(chapter) && !creditChanged &&
-            (rawNumber?.invoke(previous) ?: number(previous)) % 1.0 == 0.0 &&
-            (rawNumber?.invoke(chapter) ?: number(chapter)) % 1.0 == 0.0
-        val conflict = !corrected && !stable && numbersConflict(previous, chapter)
-        if (change == LabelChange.NONE && !conflict) continue
-        // Missing labels on a shorter response cannot erase the last known volume or number.
-        if (!conflict && change == LabelChange.INCOMPLETE) {
+        val conflict = !corrected && numbersConflict(previous, chapter)
+        if (sameChapterAtAddress(
+                name(previous),
+                name(chapter),
+                rawNumber?.invoke(previous) ?: number(previous),
+                rawNumber?.invoke(chapter) ?: number(chapter),
+                corrected,
+                creditChanged,
+                conflict,
+            )
+        ) {
+            continue
+        }
+        if (shifted) continue
+        // A shorter response cannot erase the last known volume or number.
+        if (!conflict && labelChange(name(previous), name(chapter), corrected) == LabelChange.INCOMPLETE) {
             incomplete += key
             continue
         }

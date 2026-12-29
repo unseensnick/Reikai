@@ -49,6 +49,8 @@ data class ReleaseLabel(
     @ProtoNumber(3) val volume: String? = null,
     @ProtoNumber(4) val number: String? = null,
     @ProtoNumber(5) val language: String? = null,
+    @ProtoNumber(6) val groups: List<String> = emptyList(),
+    @ProtoNumber(7) val corrected: Boolean = false,
 )
 
 @Serializable
@@ -66,4 +68,5 @@ data class ReleaseInput(
     val words: Long = 0,
     val name: String = "",
     val pageCount: Int = 0,
+    val groups: List<String> = emptyList(),
 )

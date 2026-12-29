@@ -90,6 +90,20 @@ SELECT R.manga_key, L.owner_id, L.old_path
 FROM chapter_relink L JOIN chapter_recovery R ON R.id = L.recovery_id
 WHERE L.old_address = L.new_address AND L.old_path IS NOT NULL;
 
+-- A cached reader or failed download may follow an address change only on this installation.
+-- An imported alias alone cannot prove that a live chapter replaced the cached one.
+verifiedDownloadMoves:
+SELECT L.sequence, L.old_address, L.new_address,
+    (SELECT MAX(M.sequence) FROM chapter_relink M WHERE M.recovery_id = I.recovery_id) AS latest
+FROM chapter_recovery_identity I JOIN chapter_relink L ON L.recovery_id = I.recovery_id
+WHERE I.chapter_id = :chapter AND I.owner_id = :owner AND I.source = :source
+AND (I.manga_key IS NOT NULL) = :manga AND I.unavailable_at IS NULL
+AND L.owner_id = I.owner_id AND I.address = :currentAddress
+AND NOT EXISTS (
+    SELECT 1 FROM chapter_return_rejection R WHERE R.recovery_id = L.recovery_id AND R.sequence = L.sequence
+)
+ORDER BY L.sequence DESC;
+
 -- Only the undo record can identify the empty target of a manual link.
 downloadRelinks:
 SELECT L.* FROM chapter_relink L

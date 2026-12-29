@@ -135,6 +135,9 @@
   // Whether the reader has moved the page, and whether the opening seek is still waiting on images.
   var readerMoved = false;
   var seekWaiting = false;
+  // The deadline lets the reader interact. Keep the requested fraction until
+  // the opening chapter has its final height or another action takes over.
+  var provisional = null;
 
   // Held from before the chapter's scripts run, so one of them replacing the global cannot stand in
   // for the bridge and read what the engine sends.
@@ -285,6 +288,7 @@
 
   /* Which chapter the reader is in and how far through it, rather than through the document. */
   function state() {
+    if (provisional && provisional.el.isConnected) return provisional;
     // Paged, the margin above the page is masked and still shows the page before's last lines.
     var top = scrollTop() + readingTop();
     var viewport = viewportHeight();
@@ -394,6 +398,9 @@
       // as theirs, it moved them up a second time.
       var maxTop = document.documentElement.scrollHeight - windowHeight();
       if (scrolled < 0 && scrollTop() >= maxTop - 1) scrolled = 0;
+      // A WebView may take over a drag before its passive touchmove listener sees it.
+      // The held line separates that scroll from the movement caused by a taller picture.
+      if (provisional && provisional.touched && Math.abs(scrolled) > 1) provisional = null;
       var shift = top - (held.y - scrolled);
       if (Math.abs(shift) <= 0.5) return false;
       window.scrollBy({ top: shift, behavior: 'instant' });
@@ -907,6 +914,12 @@
 
   function onFrame() {
     framePending = false;
+    if (provisional) {
+      if (!provisional.el.isConnected) provisional = null;
+      else if (imagesLanded(provisional.el)) {
+        window.rkReader.seekWithin(provisional.id, provisional.progress);
+      }
+    }
     // A layout change this frame has not rebuilt the boundaries for yet, and measured against the old
     // ones the corrected offset read as a place far down the chapter.
     if (place.sync() || imageSettled) {
@@ -926,7 +939,7 @@
     }
 
     reportProgress(s);
-    topLine.report(s.id);
+    if (!provisional) topLine.report(s.id);
     // Here as well as on a rebuild, since an image landing without moving the layout reaches only
     // this frame, and it is what releases a chapter either report is holding.
     reportFits();
@@ -1173,6 +1186,7 @@
     // read would not stop it: these listeners would send the call for it, stepping the chapter.
     document.addEventListener('touchstart', function (e) {
       if (!e.isTrusted) return;
+      if (provisional) provisional.touched = true;
       // A finger on the page takes the scroll over, as it stops a fling.
       glide.stop();
       endPress();
@@ -1338,6 +1352,7 @@
           var before = window.scrollY;
           window.scrollBy({ top: whole, behavior: 'instant' });
           var moved = window.scrollY - before;
+          if (moved !== 0) provisional = null;
           carry = moved === 0 ? 0 : carry - moved;
         }
       }
@@ -1561,6 +1576,7 @@
         return;
       }
       if (rect.top >= visible.top - EDGE_TOLERANCE && rect.bottom <= visible.bottom + EDGE_TOLERANCE) return;
+      provisional = null;
       var available = visible.bottom - visible.top;
       var target = options.scrollToTop || rect.height >= available
         ? visible.top
@@ -1655,6 +1671,7 @@
     /* Scrolls so a chapter's own fraction is the reading position, which is how a restore and the
        rail both land somewhere inside one chapter of a window rather than of the document. */
     seekWithin: function (chapterId, fraction) {
+      provisional = null;
       topLine.forget();
       rebuildBoundaries();
       for (var i = 0; i < boundaries.length; i++) {
@@ -2184,7 +2201,11 @@
         if (!seekWaiting) return;
         seekWaiting = false;
         rebuildBoundaries();
-        window.rkReader.seekWithin(boundaries[0].id, initial);
+        var opening = boundaries[0];
+        window.rkReader.seekWithin(opening.id, initial);
+        if (!PAGED && !imagesLanded(opening.el)) {
+          provisional = { id: opening.id, el: opening.el, progress: initial };
+        }
         reportReady();
       });
       return;
@@ -2198,6 +2219,7 @@
    * they ask for counts; auto-scroll, a read-aloud follow and a host seek move the page on their behalf.
    */
   function onReaderMove() {
+    provisional = null;
     readerMoved = true;
     topLine.forget();
     if (!seekWaiting) return;

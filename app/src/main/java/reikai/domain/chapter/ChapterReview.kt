@@ -90,12 +90,20 @@ class ChapterReview(
             !row.hidden(keys) && id !in ledger.displaced(type, owner)
         val sameAddress = rows.filter { it.url == row.url && it.id !in parked }
         val safe = verified && sameAddress.size == 1
-        val candidates = if (safe) {
+        val candidates = if (verified) {
             val reserved = aliases.filterKeys { it != row.id }.values.flatten().toSet()
-            rows.filter {
+            val eligible = rows.filter {
                 it.since == null && !it.protected && !it.hidden(keys) &&
-                    it.id !in aliases && it.url !in reserved && it.url != row.url &&
-                    it.name == row.name && it.groups == row.groups && it.number == row.number
+                    it.id !in aliases && it.url !in reserved && it.groups == row.groups
+            }
+            eligible.filter {
+                it.url == row.url || (safe && row.name.isNotBlank() && it.name == row.name)
+            }.ifEmpty {
+                // A link and subtitle can both change. Offer the reader a choice only
+                // when no exact candidate exists. Never authorize an automatic move.
+                eligible.filter {
+                    safe && it.number == row.number && compatibleReleaseNames(row.name, it.name, row.edited)
+                }
             }
         } else {
             emptyList()

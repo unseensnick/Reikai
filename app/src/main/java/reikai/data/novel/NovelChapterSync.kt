@@ -275,6 +275,7 @@ private suspend fun syncUnlocked(
                 it.scanlator,
                 marks[it.url],
                 allowDuplicate = remote?.keepUnread(it.url) != true,
+                quiet = remote?.quiet(it.url) == true,
                 match = it.match,
             )
         },
@@ -327,25 +328,22 @@ private suspend fun syncUnlocked(
             novelChapterRepository.updateFromRemote(toDelete.map { it.id }, updatedToAdd, toChange)
         }
     }
-    hiddenCarry.revived(StoredType.NOVELS, novel.source, revived.origins)
-    val insertedChapters = revived.result
-    changedOrDuplicateReadUrls += revived.urls
-
-    // novels.last_update tracks the last time the chapter list changed at all; only on a real change.
-    val _ = novelRepository.update(NovelUpdate(novel.id) { lastUpdate = now })
-
-    // Relocate any downloaded file whose chapter was re-titled, so recognition follows the new name
-    // (mirrors the manga rename-on-sync, pinned by RenameOnSyncConformanceTest). No-op when the chapter
-    // isn't downloaded.
-    // After the commit, not before it as manga does: a chapter a lane saves before the commit lands under the old
-    // name, and this moves it. Not cancellable, since a later sync sees no change of name and would strand the file.
+    // Both formats commit the release ownership first. Finish immediately because another sync
+    // would see the new label and have no reason to move a download still under the old name.
     withContext(NonCancellable) {
+        hiddenCarry.revived(StoredType.NOVELS, novel.source, revived.origins)
         if (downloadRenames.isNotEmpty()) {
             // A protected title folder can have vetoed the requested rename in beforeWrite.
             val storedOwner = novelRepository.getById(novelId) ?: return@withContext
             downloadRenames.forEach { (old, new) -> novelDownloadManager.renameChapter(storedOwner, old, new) }
         }
     }
+    val insertedChapters = revived.result
+    changedOrDuplicateReadUrls += revived.urls
+
+    // novels.last_update tracks the last time the chapter list changed at all; only on a real change.
+    val _ = novelRepository.update(NovelUpdate(novel.id) { lastUpdate = now })
+
     // The source no longer lists these, so their queued downloads could only fail, as the manga sync
     // cancels them too (RemovedChapterQueueConformanceTest).
     novelDownloadManager.cancelDownloads(toDelete.map { it.id })
@@ -375,7 +373,7 @@ private suspend fun syncUnlocked(
         foundRelease(
             dbChapters.isNotEmpty(),
             toAdd.zip(arrivals).filter { (chapter, _) ->
-                hadChapters(chapter) && chapter.url !in revived.urls && remote?.keepUnread(chapter.url) != true &&
+                hadChapters(chapter) && chapter.url !in revived.urls && remote?.quiet(chapter.url) != true &&
                     !groupsExcluded(chapter.scanlators, excluded)
             }.map { it.second },
         ),

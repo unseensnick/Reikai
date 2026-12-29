@@ -162,6 +162,10 @@ class NovelTextViewport(
          *  the chapter was headed. */
         var landing: Landing? = null
 
+        // The timeout lifts the veil, but a percentage measured on placeholders is
+        // provisional until the pictures finish or a reader action supersedes it.
+        var provisional: ChapterProgress.Percent? = null
+
         /** Before the text is set there is nothing to be a percentage of. */
         var rendered = false
 
@@ -525,7 +529,10 @@ class NovelTextViewport(
         addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
                 scrolled += dy
-                if (autoScrollFrame && !resumeVeil.isUp && dy != 0) callbacks.onAutoScrolled()
+                if (autoScrollFrame && !resumeVeil.isUp && dy != 0) {
+                    cancelProvisional()
+                    callbacks.onAutoScrolled()
+                }
                 requestSnap()
                 callbacks.onScrolled(dy, view.scrollState == RecyclerView.SCROLL_STATE_DRAGGING)
                 showTallPictures()
@@ -785,6 +792,7 @@ class NovelTextViewport(
         val bounds = boundsOf(spoken.view, spoken.start, spoken.end)
         if (bounds == null) {
             val item = adapter.positionOf(slot).takeIf { it >= 0 && retry } ?: return
+            cancelProvisional()
             pageLine = null
             (recycler.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(item, 0)
             recycler.post { if (spokenParagraph == position) followSpokenParagraph(position, retry = false) }
@@ -802,6 +810,7 @@ class NovelTextViewport(
             return
         }
         if (top >= visibleTop && bottom <= visibleBottom) return
+        cancelProvisional()
         val available = visibleBottom - visibleTop
         val target = if (current.ttsScrollToTop || bottom - top >= available) {
             visibleTop
@@ -940,14 +949,17 @@ class NovelTextViewport(
     private fun startRedraw() {
         redrawJob?.cancel()
         // A chapter on its way to a position is where the reader is headed; failing that, the layout.
-        val seeking = slots.firstOrNull { it.landing != null }
+        val seeking = slots.firstOrNull { it.landing != null || it.provisional != null }
         val short = slots.firstOrNull { it.stillShort() != null }
         val visible = visibleSlot()
         val pending = redraw
         val plan = Redraw(
             chapters = pending?.chapters ?: slots.mapTo(mutableListOf()) { it.chapter },
             readingId = (seeking ?: short ?: visible)?.chapter?.chapterId ?: pending?.readingId,
-            landing = seeking?.landing ?: short?.stillShort() ?: visible?.let(::landingOf) ?: pending?.landing,
+            landing =
+            seeking?.landing ?: seeking?.provisional?.let { Landing.Share(it) } ?: short?.stillShort()
+                ?: visible?.let(::landingOf)
+                ?: pending?.landing,
         )
         redraw = plan
         redrawJob = scope.launch {
@@ -1246,6 +1258,10 @@ class NovelTextViewport(
             recycler.post {
                 // A share landing waits for the chapter's images and for a layout to measure it in, and
                 // each arrives as a layout of the column, so this is where a held one is applied.
+                if (slot.provisional != null && !block.imagesLoading && slot in slots) {
+                    slot.landing = Landing.Share(checkNotNull(slot.provisional))
+                    slot.provisional = null
+                }
                 if (slot.landing is Landing.Share || slot.landing is Landing.Text) land(slot)
                 // The chapter's text was just set, which a redraw does afresh without the mark, or an image
                 // re-set it from a copy that can carry a mark the reader has since moved past.
@@ -1311,6 +1327,7 @@ class NovelTextViewport(
         // page holding that share of the scroll, as a reopen does. The twin reads both alike.
         if (progress is ChapterProgress.Pages && !paged) return
         // A seek names a place of its own, which a short line landing again would take the reader from.
+        cancelProvisional()
         slots.forEach { it.shortLanding = null }
         // On a seam's page the slider is the chapter last reported, which the reader has not left.
         val slot =
@@ -1556,6 +1573,10 @@ class NovelTextViewport(
      */
     private fun report(sink: (Long, ChapterProgress.Percent) -> Unit) {
         val slot = visibleSlot() ?: return
+        slot.provisional?.let {
+            sink(slot.chapter.chapterId, it)
+            return
+        }
         if (slot.landing == null && !onSeam()) {
             sink(slot.chapter.chapterId, progressOf(slot))
             reportTopLine(slot)
@@ -1601,12 +1622,17 @@ class NovelTextViewport(
      * behalf, and a seek names a landing of its own.
      */
     private fun readerMoved() {
+        cancelProvisional()
         pageLine = null
         slots.forEach {
             it.landing = null
             it.shortLanding = null
             cancelImageWait(it)
         }
+    }
+
+    private fun cancelProvisional() {
+        slots.forEach { it.provisional = null }
     }
 
     /** Lands [slot]'s share without its pictures once [CHAPTER_IMAGE_WAIT_MS] has passed. A main-looper
@@ -2091,6 +2117,9 @@ class NovelTextViewport(
                 cancelImageWait(slot)
                 // Before the scroll, so the report the scroll sends is the landed position's.
                 slot.landing = null
+                if (!paged && share > 0 && slot.block.imagesLoading && slot.imageWaitOver) {
+                    slot.provisional = landing.progress as? ChapterProgress.Percent
+                }
                 val before = scrolled
                 scrollWithin(slot, landing.progress)
                 // A chapter with no room to move sends no scroll, and a scroll is all that reports, so the

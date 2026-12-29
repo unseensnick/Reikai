@@ -1,6 +1,8 @@
 package reikai.domain.chapter
 
 import dev.zacsweers.metro.Inject
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import reikai.data.chapter.FileBinding
 import reikai.data.chapter.ReleaseLedger
 import reikai.data.chapter.ReleaseRow
@@ -56,7 +58,8 @@ class ChapterRecovery(
         val plan = listing.match(
             rows.filterNot { it.id in parked }.map {
                 RemoteEvidence(
-                    it.id, it.url, it.name, it.number, it.groups, it.correction != null, it.since,
+                    it.id, it.url, it.name, it.originalNumber ?: it.savedSourceNumber ?: it.number,
+                    it.groups, it.correction != null, it.since,
                     aliases[it.id].orEmpty(), it.confirmed != null,
                     ChapterMatch(it.exactNumber, it.volume, it.language),
                     former[it.id],
@@ -101,7 +104,8 @@ class ChapterRecovery(
             guarded.copy(
                 blocked = guarded.blocked - offered.keys,
                 review = guarded.review + offered.values.filter { it in held },
-                keepUnread = guarded.keepUnread + offered.keys,
+                keepUnread = guarded.keepUnread + offered.filterValues { it in held }.keys,
+                fresh = guarded.fresh + offered.filterValues { it !in held }.keys,
             )
         }
     }
@@ -168,7 +172,8 @@ class ChapterRecovery(
         return plan.copy(
             moves = moves,
             replacements = replacements,
-            keepUnread = plan.keepUnread + replacements,
+            keepUnread = plan.keepUnread + replacements.intersect(listing.disputed),
+            fresh = replacements - listing.disputed,
         )
     }
 
@@ -242,7 +247,7 @@ class ChapterRecovery(
                     val row = rows.getValue(move.id)
                     val result = runCatchingCancellable {
                         check(downloads.ready(type, row.id))
-                        val download = checkNotNull(folder).locate(row)
+                        val download = checkNotNull(folder).locate(row, returningAt = move.to)
                         if (download == null) {
                             null
                         } else {
@@ -283,20 +288,31 @@ class ChapterRecovery(
                             transfers.queue(id, row.moves + 1, file, undo = false)
                             pending += id
                         } else {
-                            transfers.claims(id).forEach { transfers.release(it) }
+                            transfers.claims(id).forEach { claim ->
+                                // The user may have changed storage while we inspected the other rows.
+                                val _ = downloads.files(type, checkNotNull(folder).rootId)
+                                transfers.release(claim)
+                            }
                         }
                     }
                     write()
                 }
-                var moved = false
-                try {
-                    for (id in pending) {
-                        if (runCatchingCancellable { downloads.transfer(type, owner, id, fresh = true) }.isSuccess) {
-                            moved = true
+                // The addresses are committed. Leaving the screen cannot abandon the remaining
+                // files under their old names. Provider failures still leave a retryable journal.
+                if (pending.isNotEmpty()) {
+                    withContext(NonCancellable) {
+                        var moved = false
+                        try {
+                            for (id in pending) {
+                                val attempt = runCatchingCancellable {
+                                    downloads.transfer(type, owner, id, fresh = true)
+                                }
+                                if (attempt.isSuccess) moved = true
+                            }
+                        } finally {
+                            if (moved) downloads.reindex(type)
                         }
                     }
-                } finally {
-                    if (moved) downloads.reindex(type)
                 }
                 options.notify(
                     type,

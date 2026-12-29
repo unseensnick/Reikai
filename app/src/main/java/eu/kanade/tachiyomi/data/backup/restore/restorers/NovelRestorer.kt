@@ -166,6 +166,7 @@ class NovelRestorer(
                 chapter.chapterNumber,
                 encoded[index].words,
                 chapter.name,
+                groups = chapter.scanlators,
             )
         }
         val lastRead = backupNovel.lastReadAt?.toInstantOrNull()?.takeIf {
@@ -203,13 +204,18 @@ class NovelRestorer(
                     if (words > 0) readingPace.keepLength(byUrl.getValue(url), words)
                 }
                 selection.restoreEdits(StoredType.NOVELS, novelId, inputs, chapterNumberOverrides, copyMarks)
-                val history = backupNovel.history.filter { selection.legacyActivity(it.url) }
+                val history = backupNovel.history.mapNotNull { row ->
+                    val url = selection.activityAddress(row.url) ?: return@mapNotNull null
+                    if (url == row.url) row else BackupNovelHistory(url, row.lastRead, row.readDuration, row.listenedMs)
+                }
                 restoreHistory(novelId, restoredChapters, history)
                 readingLog.restore(
                     ContentType.NOVELS,
                     novelId,
-                    backupNovel.readingSessions.mapNotNull {
-                        if (selection.legacyActivity(it.url)) it.toUrlReadingSession() else null
+                    backupNovel.readingSessions.mapNotNull { session ->
+                        val url = selection.activityAddress(session.url) ?: return@mapNotNull null
+                        val restoredSession = session.toUrlReadingSession()
+                        if (url == session.url) restoredSession else restoredSession.copy(chapterUrl = url)
                     },
                 )
                 tombstones.restore(

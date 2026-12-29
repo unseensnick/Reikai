@@ -63,6 +63,7 @@ data class RemoteRefreshPlan(
     val keepUnread: Set<String> = emptySet(),
     val review: Set<Long> = emptySet(),
     val replacements: Set<String> = emptySet(),
+    val fresh: Set<String> = emptySet(),
 )
 
 /** Match equivalent addresses first. A changed link requires independent evidence from
@@ -85,7 +86,7 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
     val destinations = listing.arrivals.groupBy { addressKey(it.url, origin) }
     val uncertainNumbers = mutableMapOf<Float, MutableList<RemoteEvidence>>()
     for (row in known) {
-        if (row.unavailableAt != null || row.id in missing) {
+        if (row.id in missing && row.url !in listing.disputed) {
             uncertainNumbers.getOrPut(chapterNumberKey(row.number)) { mutableListOf() } += row
         }
         val key = addressKey(row.url, origin)
@@ -121,7 +122,7 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
             // A clearly different volume or installment is a release, even during a link rewrite.
             val incoming = incomingIdentity(candidate)
             if (earlier.size > MAX_VARIANTS || earlier.any {
-                    previous(it).compatible(incoming)
+                    it.url.editions() == candidate.url.editions() && previous(it).compatible(incoming)
                 }
             ) {
                 keepUnread += candidate.url
@@ -155,7 +156,7 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
             val key = addressKey(next.url, origin)
             if (prior.id !in missing || prior.url in listing.disputed || prior.id in moves ||
                 key in claims || destinations[key]?.size != 1 || next.url in blocked ||
-                prior.corrected || prior.aliases.contains(next.url) || !prior.canMoveTo(next, missing) ||
+                prior.aliases.contains(next.url) || !prior.canMoveTo(next, missing) ||
                 !prior.identifies(next, previous(prior), incomingIdentity(next)) ||
                 site(next.url) == null || site(prior.url) == null
             ) {
@@ -173,18 +174,35 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
         val corroborated = rewrites.filterValues { entries ->
             entries.any { it.first.number != entries.first().first.number }
         }.keys
-        for ((prior, next) in pairs) {
+        // A title can restart without printing a season number. A handful of coincident
+        // numbers in a new run cannot account for the disappearance of the old run.
+        val proven = pairs.filter { (prior, next) ->
             // A generic number-only title with no credit is also how a volume restart looks.
             // It needs corroboration from another distinct chapter in the same rewrite.
             val route = site(prior.url) to site(next.url)
             val generic = prior.groups.isEmpty() && prior.name.isBareNumber()
-            if ((route.first != route.second || prior.id in named || generic) &&
-                route !in corroborated
-            ) {
-                continue
-            }
-            moves[prior.id] = RemoteMove(prior.id, prior.url, next.url, next.order, next.page)
+            route in corroborated || (
+                route.first == route.second && prior.id !in named && !generic &&
+                    prior.url.selectors() == next.url.selectors()
+                )
         }
+        val accounted = moves.keys.count { it in missing }
+        if (accounted + proven.size > missing.size / 2) {
+            for ((prior, next) in proven) {
+                moves[prior.id] = RemoteMove(prior.id, prior.url, next.url, next.order, next.page)
+            }
+        }
+        // Renumbering and moving together permits review by title, never automatic transfer.
+        val titles = known.filter { it.id in missing && it.name.isNotBlank() }.groupBy { it.name }
+        for (next in listing.arrivals) {
+            val prior = titles[next.name]?.singleOrNull() ?: continue
+            if (prior.groups == next.groups && prior.url.editions() == next.url.editions() &&
+                repeatedTitles[prior.name] == 1 && incomingTitles[next.name] == 1
+            ) {
+                keepUnread += next.url
+            }
+        }
+        if ((keepUnread.size + accounted) * 2 < missing.size) keepUnread.clear()
     }
     return RemoteRefreshPlan(listing.missing.filterNot { it.id in moves }, moves.values.toList(), blocked, keepUnread)
 }
@@ -197,9 +215,30 @@ private fun String.isBareNumber() = bareLabel.matches(trim())
 
 // A whole title can restart at one. Host and index agreement cannot outweigh an
 // explicit edition change in the source path.
-private val edition = Regex("""(?i)(?:^|[/_-])(vol(?:ume)?|v|season|s|part|pt)[/_.-]*(\d+)(?=[/_.-]|$)""")
+private val edition = Regex("""(?i)(?:^|[/ _-])(vol(?:ume)?|v|season|s|part|pt)[/ _.-]*(\d+(?:\.\d+)?)(?=[/ _.-]|$)""")
 
-private fun String.editions() = edition.findAll(substringBefore('?').substringBefore('#')).map {
+private val apiVersion = Regex("""(?i)(^|/)api/v[0-9]+(?=/|$)""")
+private val chapterId = Regex("""(?i)(?:id|chapter_?id|chapter)=[0-9]+""")
+private val fragmentId = Regex("""[0-9]+""")
+
+private fun String.selectors() = substringAfter('?', "").substringBefore('#') to substringAfter('#', "")
+
+// Preserve language, part and other selectors verbatim. Only a simple ID can be
+// corroborated by the rest of a rewrite.
+private fun String.fixedSelectors(): Pair<List<String>, String> {
+    val (query, fragment) = selectors()
+    return query.split('&').filterNot { it.isEmpty() || chapterId.matches(it) } to
+        fragment.takeUnless(fragmentId::matches).orEmpty()
+}
+
+private fun String.editions() = edition.findAll(
+    // Decode only for edition detection. Address ownership still uses the original string.
+    try {
+        URI(replace(" ", "%20")).path
+    } catch (_: URISyntaxException) {
+        null
+    }?.replace(apiVersion, "$1api") ?: substringBefore('?').substringBefore('#'),
+).map {
     val kind = it.groupValues[1].first().lowercaseChar()
     kind to it.groupValues[2].trimStart('0')
 }.toList()
@@ -215,13 +254,7 @@ private fun RemoteEvidence.identifies(
     // Changing a language or part selector is not evidence of a renamed path.
     val from = url.editions()
     val to = next.url.editions()
-    if ((from.isNotEmpty() && to.isNotEmpty() && from != to) ||
-        url.substringAfter('?', "") != next.url.substringAfter('?', "") ||
-        url.substringAfter('#', "") != next.url.substringAfter('#', "")
-    ) {
-        return false
-    }
-    return true
+    return from == to && url.fixedSelectors() == next.url.fixedSelectors()
 }
 
 private fun RemoteEvidence.canMoveTo(candidate: ReleaseCandidate, missing: Map<Long, String>): Boolean {
@@ -235,9 +268,9 @@ private fun RemoteEvidence.canMoveTo(candidate: ReleaseCandidate, missing: Map<L
 }
 
 private fun addressOrigin(url: String, origin: String?): String? {
-    if (url.isBlank() || url.startsWith("//")) return null
+    if (url.isBlank() || url.startsWith("//") || (' ' in url && '/' !in url)) return null
     val uri = try {
-        URI(url)
+        URI(url.replace(" ", "%20"))
     } catch (_: URISyntaxException) {
         return null
     }
@@ -255,7 +288,7 @@ private fun addressKey(url: String, origin: String?): String {
 
 private fun absoluteAddress(url: String): Pair<String, String>? {
     val uri = try {
-        URI(url)
+        URI(url.replace(" ", "%20"))
     } catch (_: URISyntaxException) {
         return null
     }

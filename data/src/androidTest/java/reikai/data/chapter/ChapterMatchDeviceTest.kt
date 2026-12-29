@@ -331,6 +331,28 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
         }
 
     @Test
+    fun aProvenanceStorageFailureRollsBackAndRetryPreservesBothLibraries() = runBlocking {
+        withTimeout(60_000) {
+            file.connection().use {
+                it.execSQL("CREATE TABLE novel_imported_decision(collision INTEGER)")
+            }
+            assertTrue(runCatching { upgrade() }.isFailure)
+            file.connection().use {
+                it.checkDatabase(BASELINE)
+                it.assertReading()
+                assertEquals(0L, it.number("SELECT count(*) FROM sqlite_master WHERE name = 'manga_imported_decision'"))
+                it.execSQL("DROP TABLE novel_imported_decision")
+            }
+            upgrade()
+            file.connection().use {
+                it.checkDatabase(Database.Schema.version)
+                it.assertReading()
+                assertEquals(0L, it.number("SELECT count(*) FROM ${prefix}_imported_decision"))
+            }
+        }
+    }
+
+    @Test
     fun aKeyStorageFailureRollsBackAndRetryPreservesBothLibraries() = runBlocking {
         withTimeout(60_000) {
             file.connection().use {

@@ -15,6 +15,20 @@ import java.util.concurrent.atomic.AtomicLong
 
 data class DownloadOwner(val id: Long, val source: String, val title: String)
 
+data class VerifiedLink(val sequence: Long, val from: String, val to: String)
+
+/** Walk permitted local moves newest first. A rejection leaves a gap, even at the newest link. */
+fun Iterable<VerifiedLink>.verifiedPredecessors(current: String, latest: Long): Set<String> = buildSet {
+    var sequence = latest
+    var address = current
+    for (link in this@verifiedPredecessors) {
+        if (link.sequence != sequence || link.to != address) break
+        address = link.from
+        if (address != current) add(address)
+        sequence--
+    }
+}
+
 data class DownloadClaim(val chapterId: Long, val root: String, val path: String, val verified: Boolean)
 
 data class DownloadRelease(
@@ -106,6 +120,19 @@ class DownloadReleases(database: Database) {
             StoredType.MANGA -> queries.mangaTargets(batch, owner, ::mangaRelease)
             StoredType.NOVELS -> queries.novelTargets(batch, owner, ::release)
         }.awaitAsList()
+    }
+
+    suspend fun verifiedMove(type: StoredType, owner: DownloadOwner, id: Long, from: String, to: String): Boolean {
+        val links = queries.verifiedDownloadMoves(
+            id,
+            owner.id,
+            owner.source,
+            type == StoredType.MANGA,
+            to,
+        ).awaitAsList()
+        val latest = links.firstOrNull()?.latest ?: return false
+        return from in links.map { VerifiedLink(it.sequence, it.old_address, it.new_address) }
+            .verifiedPredecessors(to, latest)
     }
 
     suspend fun claimPaths(type: StoredType): List<Pair<Long, String>> = when (type) {

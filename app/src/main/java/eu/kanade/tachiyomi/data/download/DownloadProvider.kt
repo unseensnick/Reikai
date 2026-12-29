@@ -15,8 +15,10 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
+import reikai.data.chapter.ChapterFileLocks // RK
 import reikai.domain.download.filesByName
 import reikai.domain.download.listsForLookups
+import reikai.storage.deleteIfEmpty // RK
 import reikai.storage.findFolderRecovering
 import reikai.storage.findOrMakeFolder
 import reikai.storage.folderRecovering
@@ -51,6 +53,15 @@ class DownloadProvider(
     private val downloadsDir: UniFile?
         get() = storageManager.getDownloadsDirectory()
 
+    // RK --> A picked folder's delete takes its children too. Keep source cleanup and folder creation
+    // together without blocking unrelated chapter reads while deleting a title.
+    private val sourceLocks = ChapterFileLocks()
+
+    internal suspend fun deleteSourceDirIfEmpty(source: Source) = sourceLocks.withFolder(getSourceDirName(source)) {
+        findSourceDir(source)?.deleteIfEmpty(context) == true
+    }
+    // RK <--
+
     /**
      * Returns the download directory for a manga. For internal use only.
      *
@@ -58,7 +69,9 @@ class DownloadProvider(
      * @param source the source of the manga.
      */
     internal suspend fun getMangaDir(mangaTitle: String, source: Source): Result<UniFile> =
-        withIOContext { createMangaDir(mangaTitle, source) }
+        withIOContext {
+            sourceLocks.withFolder(getSourceDirName(source)) { createMangaDir(mangaTitle, source) } // RK
+        }
 
     private fun createMangaDir(mangaTitle: String, source: Source): Result<UniFile> {
         val downloadsDir = downloadsDir

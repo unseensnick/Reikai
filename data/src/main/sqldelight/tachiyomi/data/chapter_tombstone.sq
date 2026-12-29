@@ -112,6 +112,12 @@ CREATE TABLE manga_chapter_tombstone_key(
     manga_id INTEGER NOT NULL,
     url TEXT NOT NULL,
     release_key TEXT NOT NULL UNIQUE,
+    name TEXT,
+    number REAL,
+    volume TEXT,
+    exact_number TEXT,
+    language TEXT,
+    credit TEXT,
     PRIMARY KEY(manga_id, url),
     FOREIGN KEY(manga_id, url) REFERENCES manga_chapter_tombstone (manga_id, url) ON DELETE CASCADE
 );
@@ -120,6 +126,12 @@ CREATE TABLE novel_chapter_tombstone_key(
     novel_id INTEGER NOT NULL,
     url TEXT NOT NULL,
     release_key TEXT NOT NULL UNIQUE,
+    name TEXT,
+    number REAL,
+    volume TEXT,
+    exact_number TEXT,
+    language TEXT,
+    credit TEXT,
     PRIMARY KEY(novel_id, url),
     FOREIGN KEY(novel_id, url) REFERENCES novel_chapter_tombstone (novel_id, url) ON DELETE CASCADE
 );
@@ -145,9 +157,17 @@ ON CONFLICT(manga_id, url) DO UPDATE SET
     removed_at = MAX(removed_at, excluded.removed_at);
 
 captureMangaKey:
-INSERT OR IGNORE INTO manga_chapter_tombstone_key(manga_id, url, release_key)
-SELECT C.manga_id, C.remote_url, K.release_key
-FROM chapter C JOIN manga_release_reference K ON K.chapter_id = C.id
+INSERT OR IGNORE INTO manga_chapter_tombstone_key(
+    manga_id, url, release_key, name, number, volume, exact_number, language, credit
+)
+SELECT C.manga_id, C.remote_url, COALESCE(K.release_key, 'r:' || lower(hex(randomblob(16)))),
+    C.remote_name, COALESCE(O.source_number, C.remote_chapter_number),
+    F.volume, F.exact_number, F.language,
+    CASE WHEN C.remote_scanlators = '[]' AND trim(C.remote_scanlator) != ''
+        THEN json_array(trim(C.remote_scanlator)) ELSE C.remote_scanlators END
+FROM chapter C LEFT JOIN manga_release_reference K ON K.chapter_id = C.id
+LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
+LEFT JOIN manga_chapter_number_override O ON O.manga_id = C.manga_id AND O.url = C.remote_url
 WHERE C.id IN :ids;
 
 foldMangaKey:
@@ -196,9 +216,17 @@ ON CONFLICT(novel_id, url) DO UPDATE SET
     removed_at = MAX(removed_at, excluded.removed_at);
 
 captureNovelKey:
-INSERT OR IGNORE INTO novel_chapter_tombstone_key(novel_id, url, release_key)
-SELECT C.novel_id, C.url, K.release_key
-FROM novel_chapters C JOIN novel_release_reference K ON K.chapter_id = C._id
+INSERT OR IGNORE INTO novel_chapter_tombstone_key(
+    novel_id, url, release_key, name, number, volume, exact_number, language, credit
+)
+SELECT C.novel_id, C.url, COALESCE(K.release_key, 'r:' || lower(hex(randomblob(16)))),
+    C.name, COALESCE(O.source_number, C.chapter_number),
+    F.volume, F.exact_number, F.language,
+    CASE WHEN C.scanlators = '[]' AND trim(C.scanlator) != ''
+        THEN json_array(trim(C.scanlator)) ELSE C.scanlators END
+FROM novel_chapters C LEFT JOIN novel_release_reference K ON K.chapter_id = C._id
+LEFT JOIN novel_release_facts F ON F.chapter_id = C._id
+LEFT JOIN novel_chapter_number_override O ON O.novel_id = C.novel_id AND O.url = C.url
 WHERE C._id IN :ids;
 
 foldNovelKey:
@@ -580,7 +608,7 @@ WHERE origin = excluded.origin AND revision < excluded.revision;
 -- own revision is compared by writer instead of using the older OR/MAX values.
 unstampedMangaActivity:
 SELECT T.url, T.read, T.bookmark, T.last_page_read, R.field AS read_flag, B.field AS bookmark_flag,
-    K.release_key, D.origin AS coverage_origin
+    K.release_key, D.origin AS coverage_origin, K.name, K.number, K.volume, K.exact_number, K.language, K.credit
 FROM manga_chapter_tombstone T
 LEFT JOIN manga_chapter_tombstone_coverage D ON D.manga_id = T.manga_id AND D.url = T.url
 LEFT JOIN manga_chapter_tombstone_key K ON K.manga_id = T.manga_id AND K.url = T.url
@@ -590,7 +618,7 @@ WHERE T.manga_id = :ownerId;
 
 unstampedNovelActivity:
 SELECT T.url, T.read, T.bookmark, T.last_text_progress, R.field AS read_flag, B.field AS bookmark_flag,
-    K.release_key, D.origin AS coverage_origin
+    K.release_key, D.origin AS coverage_origin, K.name, K.number, K.volume, K.exact_number, K.language, K.credit
 FROM novel_chapter_tombstone T
 LEFT JOIN novel_chapter_tombstone_coverage D ON D.novel_id = T.novel_id AND D.url = T.url
 LEFT JOIN novel_chapter_tombstone_key K ON K.novel_id = T.novel_id AND K.url = T.url

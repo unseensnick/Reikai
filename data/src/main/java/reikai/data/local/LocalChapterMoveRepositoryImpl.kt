@@ -233,11 +233,17 @@ class LocalChapterMoveRepositoryImpl(
         setAddress(type, rename.id, rename.toSeries)
         ownerQueries.renameOwner(rename.toSeries, dbType, rename.fromSeries)
         // A kept state's address follows the rename as a row's does, so a chapter that comes back finds it.
-        val urls = chapterUrls(type, rename.id) + tombstones.byOwner(type, rename.id)
+        val urls = (chapterUrls(type, rename.id) + tombstones.byOwner(type, rename.id)).toSet()
         // A chapter whose own address stays still moves when its series' does, since its translation is kept by both
-        val moves = urls.distinct()
+        val moves = urls
             .map { MovedChapter(rename.id, rename.fromSeries, it, rename.id, rename.toSeries, movedUrl(it)) }
             .filter { it.fromUrl != it.toUrl || it.fromSeries != it.toSeries }
+        // Regrouping the same path can settle the same file. Renaming onto a saved path
+        // could settle a different file, even if the storage provider sees no collision.
+        val targets = hashSetOf<String>()
+        check(moves.all { targets.add(it.toUrl) && (it.fromUrl == it.toUrl || it.toUrl !in urls) }) {
+            "A chapter already has reading state at the destination"
+        }
         moves.forEach { moveChapter(type, moved, it) }
         rename.volumes.forEach { (from, to) ->
             if (to != from) queries.forgetVolume(dbType, rename.fromSeries, to)

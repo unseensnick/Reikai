@@ -17,6 +17,9 @@ class ChapterIdentityTest {
     @CsvSource(
         "Том 1. Глава 5,Глава 5,5",
         "[S2] Ep. 5 (ch. 85),Chapter 85,85",
+        "Chapter 45: Bonus Stage,Chapter 45,45",
+        "Chapter 45 A Special Day,Chapter 45,45",
+        "Chapter 512 The Fight (2),Chapter 512,512",
         "Chapter 512: The Fight (2),Chapter 512,512",
     )
     fun `one numbered subtitle or local episode does not veto a chapter match`(name: String, bare: String, n: Double) {

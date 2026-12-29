@@ -85,7 +85,9 @@ suspend fun walkNovelPages(
     } catch (e: ChapterRefreshDeferred) {
         // Only a pre-write request for more evidence warrants another walk. Never retry a failed
         // commit or use an incomplete network result to claim any chapter is missing.
-        if (!e.needsFullListing || failed || !knownCount || pages.size.toLong() >= toPage) throw e
+        // With an unknown total the skipped pages can still account for every old URL.
+        // sync keeps unlisted rows protected unless the source actually confirmed its end.
+        if (!e.needsFullListing || failed || pages.size.toLong() >= toPage) throw e
         for (page in 1L..toPage) if (page !in pages) collect(page, required = true)
         sync()
     }

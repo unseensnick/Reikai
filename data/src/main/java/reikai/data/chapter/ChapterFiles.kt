@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import reikai.storage.IN_FLIGHT_SUFFIX
+import reikai.storage.PARKED_PREFIX
 import reikai.storage.createNew
 import reikai.storage.deleteFile
 import reikai.storage.listOrNull
@@ -163,6 +164,17 @@ class ChapterFiles(private val context: Context, private val root: UniFile) {
             uncertain()
         }
         return find(parent, name) ?: uncertain()
+    }
+
+    /** Keep the failed attempt intact. A retry at a new address must never reuse pages by ordinal. */
+    suspend fun parkPartial(path: String): Unit = onDisk(path) {
+        val name = path.substringAfterLast('/')
+        if (!name.endsWith(IN_FLIGHT_SUFFIX)) uncertain()
+        val folder = parent(path)
+        val partial = find(folder, name)?.takeIf { it.isDirectory } ?: uncertain()
+        val proof = snapshot(partial, allowEmpty = true).proof
+        val parked = move(folder, partial, "$PARKED_PREFIX${UUID.randomUUID()}")
+        if (snapshot(parked, allowEmpty = true).proof != proof || find(folder, name) != null) uncertain()
     }
 
     /** Publish the whole absence at once. Until the database commits the chapter can be put back intact. */

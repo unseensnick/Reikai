@@ -108,6 +108,7 @@ class MangaRestorer(
                         chapter.chapterNumber,
                         name = chapter.name,
                         pageCount = chapter.pageCount,
+                        groups = chapter.scanlators,
                     )
                 },
                 activity = backupManga.releaseActivity,

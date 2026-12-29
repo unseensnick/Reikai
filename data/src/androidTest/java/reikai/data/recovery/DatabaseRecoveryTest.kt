@@ -584,6 +584,47 @@ class DatabaseRecoveryTest {
     }
 
     @Test
+    fun aDatabaseOnlyLinkRepairLeavesTheSnapshotUsable() = runBlocking {
+        upgraded()
+        original.connection().use {
+            it.execSQL("INSERT INTO manga_release_reference VALUES (1, 'release')")
+            it.execSQL("INSERT INTO chapter_recovery(id, manga_key) VALUES (1, 'release')")
+            it.execSQL(
+                "INSERT INTO chapter_relink VALUES (1, 1, 'batch', 1, '/before', '/m/1', 1, X'01', X'02', " +
+                    "NULL, NULL, NULL, NULL)",
+            )
+        }
+        val restore = start()
+        restore.choose(RecoveryChoice.RESTORE)
+        assertNull(restore.prepare(NEW_APP))
+        restore.databaseFile().connection().use { assertEquals(0L, it.number("SELECT count(*) FROM chapter_relink")) }
+    }
+
+    @Test
+    fun newlyDiscoveredLocalSeriesLeaveTheSnapshotUsable() = runBlocking {
+        upgraded()
+        original.connection().use {
+            it.execSQL(
+                "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, remote_update_strategy, " +
+                    "remote_memo, user_favorite_at, user_notes, user_reader_flags, user_chapter_flags, " +
+                    "state_chapter_fetch_interval, state_initialized) " +
+                    "VALUES (2, 0, '/new', 'Added', 0, 0, X'7B7D', 1, '', 0, 0, 1, 1)",
+            )
+            it.execSQL(
+                "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags, favorite_at) " +
+                    "VALUES (2, 'local', '/new', 'Added', 0, 1, 0, 1)",
+            )
+        }
+        val restore = start()
+        restore.choose(RecoveryChoice.RESTORE)
+        assertNull(restore.prepare(NEW_APP))
+        restore.databaseFile().connection().use {
+            assertEquals(1L, it.number("SELECT count(*) FROM manga"))
+            assertEquals(1L, it.number("SELECT count(*) FROM novels"))
+        }
+    }
+
+    @Test
     fun matchingClaimsAndUndoRecordsAllowRecovery() = runBlocking {
         prepareTransfer()
         saveCurrentGeneration()

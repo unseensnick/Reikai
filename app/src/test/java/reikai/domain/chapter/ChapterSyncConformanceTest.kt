@@ -7,6 +7,7 @@ import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
+import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
@@ -15,10 +16,13 @@ import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.chapter.ChapterFiles
 import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.data.chapter.DownloadReleases
@@ -26,6 +30,7 @@ import reikai.data.chapter.FileBinding
 import reikai.data.chapter.ReleaseLedger
 import reikai.data.chapter.ReleaseRow
 import reikai.data.chapter.ReleaseTransfers
+import reikai.data.library.UpdateRunLedger
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelChapterSyncRules
 import reikai.data.novel.NovelRepositoryImpl
@@ -35,6 +40,7 @@ import reikai.domain.download.downloadRelease
 import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaPreferences
 import reikai.domain.novel.NovelPreferences
+import reikai.domain.novel.interactor.FilterNovelChaptersForDownload
 import reikai.domain.recovery.FakeRecoveryPurge
 import reikai.novel.download.NovelDownloadProvider
 import reikai.novel.host.ChapterItem
@@ -44,10 +50,13 @@ import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreferen
 import tachiyomi.data.Database
 import tachiyomi.data.DatabaseBindings
 import tachiyomi.data.chapter.ChapterRepositoryImpl
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.ShouldUpdateDbChapter
+import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import java.sql.SQLException
+import kotlin.time.Instant
 
 /**
  * What each type's real sync over a real database reports back: whether it found a release, which the
@@ -243,7 +252,7 @@ class ChapterSyncConformanceTest {
         type.markRead(driver, first.url)
 
         type.sync(database, first.copy(number = 20.0)).newUrls shouldBe emptyList()
-        shouldThrow<ChapterRefreshDeferred> { type.sync(database, first, first.copy(number = 2.0)) }
+        type.sync(database, first, first.copy(number = 2.0)).newUrls shouldBe emptyList()
         shouldThrow<ChapterRefreshDeferred> { type.sync(database, first.copy(name = "Finale", number = 21.0)) }
         type.isRead(database, first.url) shouldBe true
     }
@@ -823,7 +832,7 @@ class ChapterSyncConformanceTest {
     ) = runTest {
         type.seed(driver)
         val h = RecoveryHarness(type)
-        val old = Listed("/v1/ch5", 5.0, "A", "Vol 1 Chapter 5: Return")
+        val old = Listed("/old/ch5", 5.0, "A", "Vol 1 Chapter 5: Return")
         val next = old.copy(url = "/read/chapter-five")
         val _ = type.sync(database, old)
         type.markRead(driver, old.url)
@@ -842,7 +851,7 @@ class ChapterSyncConformanceTest {
     fun `a source can reverse its own rewrite but an undo needs confirmation`(type: Type) = runTest {
         type.seed(driver)
         val h = RecoveryHarness(type)
-        val old = Listed("/v1/ch5", 5.0, "A", "Vol 1 Chapter 5: Return")
+        val old = Listed("/old/ch5", 5.0, "A", "Vol 1 Chapter 5: Return")
         val next = old.copy(url = "/new/ch5")
         val _ = h.sync(old)
         type.markRead(driver, old.url)
@@ -1040,6 +1049,229 @@ class ChapterSyncConformanceTest {
         h.order(old.id) shouldBe 1L
     }
 
+    private suspend fun delivered(type: Type, result: Synced): Pair<Set<String>, Set<String>> {
+        val store = EmittingPreferenceStore()
+        val marks = InMemoryChapterCopyMarks()
+        val at = Instant.fromEpochMilliseconds(1)
+        fun <T> record(rows: List<T>, download: List<T>, url: (T) -> String): Pair<Set<String>, Set<String>> {
+            val ledger = UpdateRunLedger<Long, T> { _, _ -> }
+            ledger.arrived(OWNER, rows, download)
+            return ledger.arrivals.flatMap { it.second.map(url) }.toSet() to
+                ledger.downloads.flatMap { it.second.map(url) }.toSet()
+        }
+        return when (type) {
+            Type.MANGA -> {
+                val chapters = GetChaptersByMangaId(ChapterRepositoryImpl(database))
+                val prefs = DownloadPreferences(store)
+                prefs.downloadNewChapters.set(true)
+                val filter = FilterChaptersForDownload(
+                    chapters,
+                    prefs,
+                    mockk { coEvery { await(any<Long>()) } returns emptyList() },
+                    marks,
+                )
+                val rows = chapters.await(OWNER).filter { it.url in result.newUrls }
+                val title = Manga.create().copy(id = OWNER, favoriteAt = at)
+                record(rows, filter.await(title, rows)) { it.url }
+            }
+            Type.NOVEL -> {
+                val chapters = NovelChapterRepositoryImpl(database)
+                val prefs = NovelPreferences(store)
+                prefs.downloadNewChapters().set(true)
+                val filter = FilterNovelChaptersForDownload(chapters, prefs, mockk(), marks)
+                val rows = chapters.getByNovelId(OWNER).filter { it.url in result.newUrls }
+                val title = checkNotNull(NovelRepositoryImpl(database).getById(OWNER)).copy(favoriteAt = at)
+                record(rows, filter.await(title, rows)) { it.url }
+            }
+        }
+    }
+
+    enum class Change {
+        UNCHANGED,
+        HOST,
+        PATH,
+        QUERY_ID,
+        FRAGMENT_ID,
+        PATH_TO_QUERY,
+        API_VERSION,
+        SPACE,
+        CORRECTED,
+        INDEX_SHIFT,
+        POSITION_NAMES,
+        INDEX_AND_PATH,
+        SUBTITLE,
+        BONUS_TITLE,
+        VOLUME,
+        NUMBER,
+        PART,
+        SEASON_PATH,
+        SEASON_OVERLAP,
+        WEEKLY_SEASON,
+        HALF,
+        MAJORITY,
+        LANGUAGE,
+        DUPLICATE,
+        DUPLICATE_NEW,
+        VOLUME_PATH,
+        ENCODED_SEASON,
+        DECIMAL_VOLUME,
+        WEEKLY_REUSE,
+        LINK_AND_SUBTITLE,
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("changes")
+    fun `weekly source changes retain only proven progress`(type: Type, change: Change) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val first = when (change) {
+            Change.VOLUME -> "Vol.10 Ch.85"
+            Change.NUMBER -> "Chapter 11"
+            Change.PART -> "Chapter 85: Home"
+            Change.SUBTITLE, Change.BONUS_TITLE -> "Chapter 85"
+            Change.INDEX_SHIFT, Change.INDEX_AND_PATH -> "Opening"
+            else -> "Chapter 1"
+        }
+        val n = when (change) {
+            Change.VOLUME, Change.SUBTITLE, Change.PART, Change.BONUS_TITLE -> 85.0
+            Change.NUMBER -> 11.0
+            else -> 1.0
+        }
+        val watch = if (change == Change.SEASON_OVERLAP) 4 else 1
+        val original = (1..if (change == Change.SEASON_OVERLAP) 20 else 4).map { i ->
+            val url = when (change) {
+                Change.DECIMAL_VOLUME -> "/volume-1.5/ch-$i"
+                Change.HOST -> "https://old.test/ch/$i"
+                Change.QUERY_ID -> "slug?id=${i + 100}"
+                Change.FRAGMENT_ID -> "slug#${i + 100}"
+                Change.API_VERSION -> "/api/v1/$i"
+                Change.LANGUAGE -> "/ch/$i?lang=en"
+                else -> "/read/$i"
+            }
+            Listed(url, if (i == 1) n else i.toDouble(), "A", if (i == 1) first else "Chapter $i")
+        }
+        val old = original[watch - 1]
+        val prior = if (change == Change.SEASON_OVERLAP) {
+            (1..3).map {
+                Listed("/next/$it", it.toDouble(), "A", "Chapter $it")
+            }
+        } else {
+            emptyList()
+        }
+        val _ = h.sync(*(original + prior).toTypedArray())
+        type.markRead(driver, old.url)
+        val before = h.row(old.url)
+        h.progress(before.id, 37)
+        val corrections = ChapterNumberOverrideRepositoryImpl(database)
+        if (change == Change.CORRECTED) corrections.set(type.contentType, OWNER, old.url, 42.0)
+        val moved = original.mapIndexed { index, row ->
+            val i = index + 1
+            when (change) {
+                Change.HOST -> row.copy(url = "https://new.test/read/$i")
+                Change.QUERY_ID -> row.copy(url = "slug?id=${i + 200}")
+                Change.FRAGMENT_ID -> row.copy(url = "slug#${i + 200}")
+                Change.PATH_TO_QUERY -> row.copy(url = "/read?id=$i")
+                Change.API_VERSION -> row.copy(url = "/api/v2/$i")
+                Change.SPACE -> row.copy(url = "/new path/$i")
+                Change.ENCODED_SEASON -> row.copy(url = "/Season%202/ch-$i")
+                Change.DECIMAL_VOLUME -> row.copy(url = "/volume-1.6/ch-$i")
+                Change.WEEKLY_REUSE -> row.copy(name = "Vol. 2 Chapter $i")
+                Change.LINK_AND_SUBTITLE -> row.copy(url = "/next/$i", name = "Chapter $i: Home")
+                Change.SEASON_PATH -> row.copy(url = "/season-2/ch-$i")
+                Change.VOLUME_PATH -> row.copy(url = "/volume-2/ch-$i")
+                Change.DUPLICATE_NEW -> row
+                Change.LANGUAGE -> row.copy(url = "/ch/$i?lang=fr")
+                Change.INDEX_SHIFT -> row.copy(number = i + 1.0)
+                Change.POSITION_NAMES -> row.copy(name = "Chapter ${i + 1}", number = i + 1.0)
+                Change.INDEX_AND_PATH -> row.copy(url = "/new/$i", number = i + 1.0)
+                Change.SUBTITLE -> if (i == 1) row.copy(name = "Chapter 85: Home") else row
+                Change.BONUS_TITLE -> if (i == 1) row.copy(name = "Chapter 85: Bonus Stage") else row
+                Change.PART -> if (i == 1) row.copy(name = "Chapter 85 Part 1: Home") else row
+                Change.VOLUME -> if (i == 1) row.copy(name = "Vol.11 Ch.85") else row
+                Change.NUMBER -> if (i == 1) row.copy(name = "Chapter 10.5", number = 10.5) else row
+                Change.UNCHANGED, Change.DUPLICATE -> row
+                else -> row.copy(url = "/next/$i")
+            }
+        }
+        val keep = Listed("/still", 99.0, name = "Chapter 99")
+        val incoming = when (change) {
+            Change.HALF -> moved.take(2)
+            Change.MAJORITY -> moved.take(3)
+            Change.SEASON_OVERLAP -> moved.take(6)
+            Change.DUPLICATE -> moved + old.copy(number = 51.0)
+            Change.DUPLICATE_NEW -> moved + keep + keep.copy(number = 101.0)
+            Change.WEEKLY_REUSE, Change.WEEKLY_SEASON -> {
+                val _ = h.sync(keep)
+                listOf(keep, moved.first())
+            }
+            Change.INDEX_SHIFT, Change.POSITION_NAMES -> listOf(Listed("/intro", 1.0, "A", "Chapter 1")) + moved
+            else -> moved
+        }
+        val manual = change in setOf(
+            Change.HALF, Change.SEASON_OVERLAP, Change.SEASON_PATH, Change.VOLUME_PATH,
+            Change.VOLUME, Change.NUMBER, Change.PART,
+            Change.LANGUAGE, Change.INDEX_AND_PATH, Change.ENCODED_SEASON, Change.DECIMAL_VOLUME,
+            Change.LINK_AND_SUBTITLE,
+        )
+        val automatic = change in setOf(
+            Change.PATH, Change.HOST, Change.QUERY_ID, Change.FRAGMENT_ID, Change.PATH_TO_QUERY, Change.API_VERSION,
+            Change.SPACE, Change.CORRECTED, Change.MAJORITY,
+        )
+        val fresh = when (change) {
+            Change.SEASON_OVERLAP -> moved.drop(3).take(3)
+            Change.WEEKLY_REUSE, Change.WEEKLY_SEASON -> moved.take(1)
+            Change.DUPLICATE_NEW -> listOf(keep)
+            Change.SEASON_PATH, Change.VOLUME_PATH, Change.ENCODED_SEASON, Change.DECIMAL_VOLUME -> moved
+            Change.INDEX_SHIFT, Change.POSITION_NAMES -> incoming.take(1)
+            else -> emptyList()
+        }.map { it.url }.toSet()
+        val next = moved[watch - 1]
+        val result = h.sync(*incoming.toTypedArray())
+        val (alerts, downloads) = delivered(type, result)
+        val live = h.rows().singleOrNull { it.since == null && it.url == next.url }
+        val saved = h.rows().single { it.id == before.id }
+        val moves = h.review.moves().first()
+        val weekly = change == Change.WEEKLY_SEASON || change == Change.WEEKLY_REUSE
+        val retained = manual || weekly
+        val target = if (manual && saved.since != null) h.inspect(saved) else null
+        assertSoftly {
+            result.newUrls.toSet() shouldBe fresh
+            alerts shouldBe fresh
+            downloads shouldBe fresh
+            saved.read shouldBe true
+            saved.progress shouldBe 37L
+            (saved.since != null) shouldBe retained
+            live?.read shouldBe !retained
+            live?.progress shouldBe if (retained) 0L else 37L
+            moves.any { it.id == before.id } shouldBe automatic
+            if (manual) target?.candidates?.any { it.id == live?.id } shouldBe true
+            if (change == Change.CORRECTED) live?.correction shouldBe 42.0
+        }
+        if (manual) {
+            h.review.link(checkNotNull(target), checkNotNull(live))
+            val _ = h.sync(*incoming.toTypedArray())
+            h.rows().single { it.url == next.url && it.since == null }.name shouldBe next.name
+            h.rows().single { it.id == before.id && it.since == null }.progress shouldBe 37L
+            if (change == Change.NUMBER) {
+                val _ = h.sync(next.copy(name = "${next.name}: Updated"), *incoming.drop(1).toTypedArray())
+            }
+        }
+        if (manual || automatic) {
+            h.review.undo(h.review.moves().first().single { it.id == before.id })
+            val returned = h.rows().single { it.id == before.id }
+            returned.url shouldBe old.url
+            returned.progress shouldBe 37L
+            if (manual) h.rows().single { it.id == live?.id }.read shouldBe false
+        }
+        if (weekly) {
+            for (week in 2..4) {
+                val later = h.sync(keep, *moved.take(week).toTypedArray())
+                val expected = setOf(moved[week - 1].url)
+                delivered(type, later) shouldBe (expected to expected)
+            }
+        }
+    }
+
     private inner class RecoveryHarness(private val type: Type, bulk: Boolean = false) {
         private val format = type.contentType
         val ledger = ReleaseLedger(database)
@@ -1048,7 +1280,7 @@ class ChapterSyncConformanceTest {
         val copies = mutableMapOf<Long, VerifiedDownload>()
         var storageAvailable = true
         private val folder = mockk<ReleaseFiles> {
-            coEvery { locate(any()) } answers {
+            coEvery { locate(any(), any()) } answers {
                 check(storageAvailable)
                 copies[firstArg<ReleaseRow>().id]
             }
@@ -1276,6 +1508,9 @@ class ChapterSyncConformanceTest {
     }
 
     private companion object {
+        @JvmStatic
+        fun changes() = Type.entries.flatMap { type -> Change.entries.map { Arguments.of(type, it) } }
+
         const val OWNER = 1L
         const val EXCLUDED = "Excluded group"
 

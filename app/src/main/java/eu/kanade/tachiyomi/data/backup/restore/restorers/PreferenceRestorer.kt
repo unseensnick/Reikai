@@ -74,6 +74,13 @@ class PreferenceRestorer(
                 backupCategories,
                 backupNovelCategories,
             )
+            for (preference in toWrite) {
+                val type = hidden.hiddenType(preference.key) ?: continue
+                val marks = (preference.value as? StringSetPreferenceValue)?.value ?: continue
+                if (preference.key !in failed && incoming.retained(type).keys.any { it in marks }) {
+                    incoming.deferred[type] = marks
+                }
+            }
         }
         // An older backup carries plugin settings here rather than in Source settings, read when an engine is built
         preferences.mapNotNullTo(HashSet()) { pluginStorageScope(it.key)?.let(::lnPluginIdOf) }
@@ -106,6 +113,18 @@ class PreferenceRestorer(
     }
 
     // RK <--
+
+    // Defer the marks whose portable release must first prove sole ownership in the restored library.
+    suspend fun restoreUnavailableMarks(incoming: IncomingHiddenMarks) {
+        for ((type, marks) in incoming.deferred) {
+            val retained = incoming.retained(type)
+            val owned = releases.soleUnavailable(type).mapNotNullTo(hashSetOf()) { (source, url, owner) ->
+                val address = hiddenChapterKey(source, url)
+                address.takeIf { it in marks && retained[it] == owner }
+            }
+            if (owned.isNotEmpty()) hidden.restoreUnavailable(type, marks, owned)
+        }
+    }
 
     // RK: returns the keys that failed, for the restore report
     suspend fun restoreSource(preferences: List<BackupSourcePreferences>): List<String> = buildList {

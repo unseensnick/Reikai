@@ -417,6 +417,59 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
+    fun `punctuation and translation changes on aligned chapter lists preserve activity`(engine: MigrateEngine) =
+        runTest {
+            val source = listOf(
+                Ch(1, 5.0, name = "Chapter 5 Title"),
+                Ch(2, 6.0, name = "Chapter 6: The Owl’s Nest"),
+                Ch(3, 7.0, name = "Chapter 7: Return!"),
+                Ch(4, 8.0, name = "Chapter 8: Reunited"),
+            ).map { it.copy(read = true, bookmark = true) }
+            val target = listOf(
+                Ch(11, 5.0, name = "Chapter 5: Title"),
+                Ch(12, 6.0, name = "Chapter 6: The Owl's Nest"),
+                Ch(13, 7.0, name = "Chapter 7: Return"),
+                Ch(14, 8.0, name = "Chapter 8: Together again"),
+            )
+            val setup = Setup(sourceChapters = source, targetChapters = target)
+            val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+            outcome.error shouldBe null
+            outcome.targetChapters.filter { it.read && it.bookmark }.map { it.id } shouldBe target.map { it.id }
+        }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a title found at another number cannot be explained as a translation`(engine: MigrateEngine) = runTest {
+        val source = (1L..4L).map { Ch(it, it.toDouble(), read = true, name = "Chapter $it: Day $it") }
+        val target = source.map { it.copy(id = 10 + it.id, read = false) }.toMutableList()
+        target[2] = target[2].copy(name = "Chapter 3: Day 4")
+        target[3] = target[3].copy(name = "Chapter 4: Day 3")
+        val setup = Setup(sourceChapters = source, targetChapters = target)
+
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+        outcome.targetChapters.filter { it.read }.map { it.id } shouldBe listOf(11L, 12L)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `an unnumbered title must identify one release on each side`(engine: MigrateEngine) = runTest {
+        val source = listOf("The Glass Castle", "The Crossing", "The Crossing", "Homecoming").mapIndexed { i, name ->
+            Ch(i + 1L, -1.0, name = name, read = true, bookmark = true)
+        }
+        val target = listOf("The Glass Castle", "The Crossing", "Homecoming", "Homecoming").mapIndexed { i, name ->
+            Ch(i + 11L, -1.0, name = name)
+        }
+        val setup = Setup(sourceChapters = source, targetChapters = target)
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+        outcome.error shouldBe null
+        outcome.targetChapters.filter { it.read || it.bookmark }.map { it.id } shouldBe listOf(11L)
+        outcome.targetChapters.first().let { it.read && it.bookmark } shouldBe true
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
     fun `volume labels fractions and corrections can identify the same release`(engine: MigrateEngine) = runTest {
         val corrected = ChapterMatch(corrected = true)
         val source = listOf(

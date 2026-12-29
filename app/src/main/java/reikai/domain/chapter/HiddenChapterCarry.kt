@@ -62,6 +62,13 @@ class HiddenChapterCarry(
         return incoming.unhiding(reserved) + (current - current.unhiding(reserved))
     }
 
+    internal suspend fun restoreUnavailable(type: StoredType, incoming: Set<String>, owners: Set<String>) {
+        hidden(type).changeHidden { current ->
+            val missing = owners - current
+            current + (incoming - incoming.unhiding(missing))
+        }
+    }
+
     private fun hidden(type: StoredType) = when (type) {
         StoredType.MANGA -> mangaPreferences.hiddenChapters()
         StoredType.NOVELS -> novelPreferences.hiddenChapters()

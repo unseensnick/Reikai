@@ -79,7 +79,7 @@ internal fun <T> trackedEdition(
 }
 
 // A stitched number can be a coincidence, especially on a source that counts list positions.
-// Require independent matches on both sides of a continuous run in the source's own order.
+// Require two agreeing positions and an unbroken run, even beyond the leading source's newest release.
 private fun <T> alignedGaps(
     trunk: List<T>,
     members: Collection<List<T>>,
@@ -113,7 +113,7 @@ private fun <T> alignedGaps(
         }
         if (label.number <= 0 || label.number.toInt().toDouble() != label.number) return false
         if (label.exact?.toDoubleOrNull() != label.number) return false
-        val written = ChapterLabel.chapterNumber(name(row))
+        val written = name(row).trim().toDoubleOrNull() ?: ChapterLabel.chapterNumber(name(row))
         return written == label.number || (written == null && label.match.exactNumber != null)
     }
 
@@ -121,18 +121,29 @@ private fun <T> alignedGaps(
         val group = mark(row) as? CopyMark.Group
         if (group != null && (mark(other) as? CopyMark.Group)?.key == group.key) return "group:${group.key}"
         val title = NovelChapterAggregation.normalizedTitle(name(row))
-        if (title.isEmpty() || title != NovelChapterAggregation.normalizedTitle(name(other))) return null
-        // Repeated labels like "Title 2" and "Title 4" add no evidence beyond the numbers.
+        val otherTitle = NovelChapterAggregation.normalizedTitle(name(other))
+        if (title.isEmpty() || otherTitle.isEmpty()) return "number:${number(row)}"
+        if (title != otherTitle) return null
+        // Repeated captions like "Title 2" and "Title 4" can describe a generic placeholder.
         return title.filter(Char::isLetter).ifEmpty { null }
     }
 
     val primary = trunk.sortedBy(order)
     val positions = primary.indices.groupBy { unit(primary[it]) }
     val claimed = claims(primary)
+    val latest = primary.maxOf(number)
     val result = mutableMapOf<Long, Double>()
     for (member in members) {
         if (member.size < 3 || member.none { unit(it) !in occupied }) continue
         val rows = member.sortedBy(order)
+        // A shared unit numbered differently anywhere in this edition rules out extrapolation.
+        if (rows.any { row ->
+                val shared = positions[unit(row) ?: return@any false] ?: return@any false
+                shared.size != 1 || number(row) != number(primary[shared.single()])
+            }
+        ) {
+            continue
+        }
         val counts = claims(rows)
         var from = -1
         for (end in rows.indices) {
@@ -140,10 +151,11 @@ private fun <T> alignedGaps(
             if (current != null && current !in occupied) continue
             val start = from
             from = end
-            if (start < 0 || start + 1 == end || current == null) continue
+            if (start < 0 || current == null) continue
+            if (start + 1 == end && number(rows[start]) != latest && number(rows[end]) != latest) continue
             val first = positions[unit(rows[start]) ?: continue]?.singleOrNull() ?: continue
             val last = positions[current]?.singleOrNull() ?: continue
-            if (last != first + 1 || order(primary[first]) == order(primary[last])) continue
+            if (kotlin.math.abs(last - first) != 1 || order(primary[first]) == order(primary[last])) continue
             val left = rows[start]
             val right = rows[end]
             val step = (number(right) - number(left)) / (end - start)
@@ -167,6 +179,23 @@ private fun <T> alignedGaps(
             val after = anchor(right, primary[last]) ?: continue
             if (before == after) continue
             for (i in start + 1 until end) result[id(rows[i])] = number(rows[i])
+
+            val direction = step.toInt()
+            var previous = if (direction > 0) end else start
+            if (number(rows[previous]) != latest) continue
+            while (previous + direction in rows.indices) {
+                val index = previous + direction
+                val row = rows[index]
+                val key = chapterNumberKey(number(row))
+                if (number(row) != number(rows[previous]) + 1 || order(row) == order(rows[previous]) ||
+                    unit(row) == null || key in claimed || counts[key] != 1 || mark(row) != null ||
+                    !ordinary(row, edition)
+                ) {
+                    break
+                }
+                result[id(row)] = number(row)
+                previous = index
+            }
         }
     }
     return result

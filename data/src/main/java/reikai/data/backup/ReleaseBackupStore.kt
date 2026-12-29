@@ -10,6 +10,7 @@ import reikai.domain.backup.ReleaseInfo
 import reikai.domain.backup.ReleaseLabel
 import reikai.domain.backup.ReleaseSession
 import reikai.domain.backup.RestoredChapterState
+import reikai.domain.chapter.chapterGroups
 import reikai.domain.library.StoredType
 import tachiyomi.data.Database
 import kotlin.time.Instant
@@ -22,9 +23,18 @@ internal data class StoredRelease(
     val state: RestoredChapterState,
     val number: Double,
     val info: ReleaseInfo,
+    val groups: List<String>,
     val isPlaceholder: Boolean = false,
 ) {
-    fun label() = ReleaseLabel(name, info.sourceNumber ?: number, info.volume, info.number, info.language)
+    fun label() = ReleaseLabel(
+        name,
+        info.sourceNumber ?: number,
+        info.volume,
+        info.number,
+        info.language,
+        groups,
+        info.sourceNumber != null,
+    )
 }
 
 /** Chapter ids stay inside a transaction. Only the portable key crosses the backup boundary. */
@@ -43,6 +53,11 @@ class ReleaseBackupStore(internal val database: Database) {
     }
 
     private data class Reserved(val source: String, val address: String, val owner: Long, val id: Long)
+
+    suspend fun soleUnavailable(type: StoredType): List<Triple<String, String, String>> = when (type) {
+        StoredType.MANGA -> queries.soleUnavailableManga(::Triple)
+        StoredType.NOVELS -> queries.soleUnavailableNovel(::Triple)
+    }.awaitAsList()
 
     suspend fun snapshot(
         type: StoredType,
@@ -140,10 +155,13 @@ class ReleaseBackupStore(internal val database: Database) {
                         original,
                         marked,
                         group,
+                        groups,
+                        legacy,
                     ->
                     row(
                         owner, id, url, name, gone, RestoredChapterState(read, mark, page.toLong()), number, key,
                         volume, exact, language, source, corrected, original, marked, group,
+                        chapterGroups(groups, legacy),
                     )
                 }
                 StoredType.NOVELS -> queries.novelReleases(ids) {
@@ -165,10 +183,13 @@ class ReleaseBackupStore(internal val database: Database) {
                         original,
                         marked,
                         group,
+                        groups,
+                        legacy,
                     ->
                     row(
                         owner, id, url, name, gone, RestoredChapterState(read, mark, progress), number, key,
                         volume, exact, language, source, corrected, original, marked, group,
+                        chapterGroups(groups, legacy),
                     )
                 }
             }.awaitAsList()
@@ -221,6 +242,7 @@ class ReleaseBackupStore(internal val database: Database) {
         original: Double?,
         marked: String?,
         group: Long?,
+        groups: List<String>,
     ) = StoredRelease(
         owner,
         id,
@@ -237,6 +259,7 @@ class ReleaseBackupStore(internal val database: Database) {
             sourceNumber = if (gone != null) source else original.takeIf { corrected != null },
             copyMark = if (marked == null) null else group ?: 0L,
         ),
+        groups,
     )
 
     private fun decision(id: Long, field: String, cleared: Long, value: String?, origin: String, revision: Long) =

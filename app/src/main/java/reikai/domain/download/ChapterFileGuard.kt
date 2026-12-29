@@ -53,7 +53,7 @@ internal suspend fun ChapterFileGuard.readableDownloads(
     return found.mapNotNullTo(hashSetOf()) { row -> row.id.takeIf(access::readable) }
 }
 
-/** A reader may refresh a stale label. A queue or an operation on another address must never do this. */
+/** Readers can reload a renamed release. A changed address needs proof from the local move journal. */
 internal suspend fun <T> ChapterFileGuard.readerAccess(
     type: StoredType,
     owner: DownloadOwner,
@@ -66,7 +66,8 @@ internal suspend fun <T> ChapterFileGuard.readerAccess(
     if (previous.id !in access.stale) return cached to access
     val current = reload(previous.id) ?: return null
     val fresh = release(current)
-    if (fresh.id != previous.id || fresh.owner != previous.owner || fresh.url != previous.url) return null
+    if (fresh.id != previous.id || fresh.owner != previous.owner) return null
+    if (fresh.url != previous.url && !verifiedMove(type, owner, fresh.id, previous.url, fresh.url)) return null
     val checked = inspect(type, owner, listOf(fresh))
     return if (fresh.id in checked.stale) null else current to checked
 }
@@ -192,6 +193,9 @@ class ChapterFileGuard(
     internal fun titleFolder(title: String) = manga.getMangaDirName(title)
 
     internal suspend fun owner(type: StoredType, id: Long) = store.owner(type, id)
+
+    internal suspend fun verifiedMove(type: StoredType, owner: DownloadOwner, id: Long, from: String, to: String) =
+        store.verifiedMove(type, owner, id, from, to)
 
     suspend fun owners(type: StoredType, owner: Long): List<DownloadRelease> = store.all(type, listOf(owner))
 

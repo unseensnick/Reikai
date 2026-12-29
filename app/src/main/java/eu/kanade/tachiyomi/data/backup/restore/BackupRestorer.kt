@@ -288,6 +288,11 @@ class BackupRestorer(
 
             // TODO: optionally trigger online library + tracker update
         }
+        if (options.libraryEntries && incoming.deferred.isNotEmpty()) {
+            restoreIsolated(RestoreSection.APP_SETTINGS, "hidden chapters") {
+                preferenceRestorer.restoreUnavailableMarks(incoming)
+            }
+        }
         restoreExtensions(summary, options, trusted) // RK
     }
 

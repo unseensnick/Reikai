@@ -5,6 +5,9 @@ import com.hippo.unifile.UniFile
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.tachiyomi.data.download.model.Download
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import reikai.data.chapter.ChapterFiles
 import reikai.data.chapter.DownloadRelease
 import reikai.data.chapter.FileBinding
@@ -18,8 +21,10 @@ import reikai.domain.download.downloadBase
 import reikai.domain.download.downloadForms
 import reikai.domain.download.withChapterFiles
 import reikai.domain.library.StoredType
+import reikai.novel.download.NovelDownload
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadManager
+import reikai.storage.IN_FLIGHT_SUFFIX
 import tachiyomi.data.Chapter_file_claim
 import tachiyomi.domain.storage.service.StorageManager
 
@@ -42,8 +47,10 @@ class ReleaseFiles(
     private val releases: Map<Long, DownloadRelease>,
     private val entries: Map<String, UniFile>?,
     private val transfers: ReleaseTransfers,
+    private val failedAttempt: (ReleaseRow) -> Boolean = { false },
 ) {
     private val storage get() = ChapterFiles(context, checkNotNull(root))
+    internal val rootId get() = checkNotNull(root).uri.toString()
     private var index: DownloadOwnership? = null
     private val unfinished = entries?.keys.orEmpty().mapNotNullTo(sortedSetOf(String.CASE_INSENSITIVE_ORDER)) {
         DownloadIndexRules.unfinishedBase(it)
@@ -65,13 +72,41 @@ class ReleaseFiles(
         return names.mapNotNull { listed[it] }.distinctBy { it.name }
     }
 
+    private suspend fun parkFailedPartial(row: ReleaseRow, release: DownloadRelease, next: String) {
+        if (type != StoredType.MANGA || unfinished.isEmpty() || !failedAttempt(row)) return
+        val names = guard.names(type, release.copy(aliases = emptyList()))
+        val base = names.singleOrNull { it in unfinished } ?: return
+        val name = base + IN_FLIGHT_SUFFIX
+        val listed = checkNotNull(entries)
+        val partial = listed.getValue(name)
+        check(partial.name == name && partial.isDirectory && row.since == null && release.claims.isEmpty())
+        check(listed.keys.none { it != name && DownloadIndexRules.unfinishedBase(it).equals(base, true) })
+        check(guard.names(type, release.copy(url = next)).none { it != base && it in unfinished })
+        val owners = ownership(row.owner)
+        // The partial itself could be another chapter's actual name. Never touch shared legacy names.
+        check(!owners.reservedByOther(row.id, name, null))
+        check(type.downloadForms(base).all { owners.destinationFree(row.id, it) })
+        val folder = checkNotNull(partial.parentFile)
+        val path = listOf(checkNotNull(folder.parentFile?.name), checkNotNull(folder.name), name).joinToString("/")
+        storage.parkPartial(path)
+        unfinished.remove(base)
+    }
+
     /** Only a successfully enumerated parent can prove absence. A filename alone never overrides a claim. */
-    suspend fun locate(row: ReleaseRow): VerifiedDownload? {
+    suspend fun locate(row: ReleaseRow, returningAt: String? = null): VerifiedDownload? {
         val release = releases.getValue(row.id)
         check(release.owner == row.owner && release.url == row.url && release.unavailableAt == row.since)
+        if (returningAt != null && returningAt != row.url) parkFailedPartial(row, release, returningAt)
         val matches = matches(release)
         if (matches.isEmpty()) {
-            check(release.claims.isEmpty())
+            if (release.claims.isNotEmpty()) {
+                // Refresh may reactivate a retained row without touching bytes left in another root.
+                // Deletion, undo and manual review still require a verified claim in the current root.
+                val claim = release.claims.single()
+                check(returningAt != null && row.since != null && row.pending == 0L)
+                check(claim.verified && claim.root != rootId)
+                if (returningAt != row.url) check(matches(release.copy(url = returningAt)).isEmpty())
+            }
             return null
         }
         val file = if (matches.size == 1) {
@@ -84,7 +119,6 @@ class ReleaseFiles(
         check(ownership(row.owner).exclusive(row.id, name))
         val folder = checkNotNull(file.parentFile)
         val path = listOf(checkNotNull(folder.parentFile?.name), checkNotNull(folder.name), name).joinToString("/")
-        val rootId = checkNotNull(root).uri.toString()
         val proof = storage.proof(path)
         if (release.claims.isNotEmpty()) {
             val claim = transfers.claims(checkNotNull(row.recovery)).single()
@@ -126,12 +160,12 @@ class ReleaseFiles(
         val current = releases.getValue(row.id)
         if (displacing != null) check(releases.getValue(displacing).url == next)
         val owners = ownership(row.owner)
-        val target = current.copy(url = next)
+        val target = current.copy(url = next, name = displacing?.let { releases.getValue(it).name } ?: current.name)
         val source = saved.path.substringAfterLast('/')
         val sourceBase = type.downloadBase(source)
         // An unchanged address may still need a move. Releasing a claim would let a live sibling
         // read the shared legacy file, even if that sibling has its own hashed copy.
-        val preferred = if (current.url != next) guard.primary(type, target) else sourceBase
+        val preferred = if (current != target) guard.primary(type, target) else sourceBase
         val base = if (type.downloadForms(preferred).any { owners.reservedByOther(row.id, it, displacing) }) {
             guard.hashed(type, target)
         } else {
@@ -190,11 +224,16 @@ class RecoveryDownloads(
         }
     }
 
+    // Failed jobs no longer own a writer. Both engines recheck the live release before retrying.
     fun ready(type: StoredType, id: Long): Boolean = when (type) {
-        StoredType.MANGA -> manga().let { it.isQueueRestored && it.getQueuedDownloadOrNull(id) == null }
+        StoredType.MANGA -> manga().let {
+            it.isQueueRestored && it.getQueuedDownloadOrNull(id)?.status.let { state ->
+                state == null || state == Download.State.ERROR
+            }
+        }
         StoredType.NOVELS -> novels().let {
             it.isQueueRestored &&
-                it.queueState.value.none { job -> job.chapterId == id }
+                it.queueState.value.none { job -> job.chapterId == id && job.state != NovelDownload.State.ERROR }
         }
     }
 
@@ -207,7 +246,14 @@ class RecoveryDownloads(
             checkNotNull(it.name)
         }
         check(root?.uri == root(type)?.uri)
-        return ReleaseFiles(context, root, type, guard, releases, files, transfers)
+        return ReleaseFiles(context, root, type, guard, releases, files, transfers) { row ->
+            val job = manga().getQueuedDownloadOrNull(row.id)
+            job != null && job.status == Download.State.ERROR &&
+                job.chapter.id == row.id && job.chapter.url == row.url && job.chapter.name == row.name &&
+                job.chapter.mangaId == owner && job.chapter.scanlator == releases[row.id]?.scanlator &&
+                job.manga.id == owner && job.manga.source.toString() == row.source && job.manga.title == row.title &&
+                root?.uri == root(type)?.uri
+        }
     }
 
     /** Called by explicit review only. A new root is never evidence that the old copy was deleted. */
@@ -254,8 +300,10 @@ class RecoveryDownloads(
     }
 
     suspend fun finish(type: StoredType, owner: Long, recovery: Long, fresh: Boolean) {
-        transfer(type, owner, recovery, fresh)
-        reindex(type)
+        withContext(NonCancellable) {
+            transfer(type, owner, recovery, fresh)
+            reindex(type)
+        }
     }
 
     internal suspend fun transfer(type: StoredType, owner: Long, recovery: Long, fresh: Boolean) {

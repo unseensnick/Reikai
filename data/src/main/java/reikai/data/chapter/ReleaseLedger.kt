@@ -10,7 +10,9 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import reikai.data.chapterNameFold
 import reikai.data.readInChunks
+import reikai.domain.chapter.compatibleReleaseNames
 import reikai.domain.library.StoredType
 import tachiyomi.data.Chapter_relink
 import tachiyomi.data.Database
@@ -48,6 +50,7 @@ data class ReleaseRow(
     val language: String? = null,
     val disputedName: String? = null,
     val disputedNumber: Double? = null,
+    val originalNumber: Double? = null,
 ) {
     private val retainedCorrection get() = since != null && savedSourceNumber != null
     val edited get() = correction != null || marked != null || retainedCorrection
@@ -72,11 +75,13 @@ data class ReleaseBinding(
     val aliasExisted: Boolean,
     val displaced: Long?,
     val hidden: Boolean,
+    val number: Double? = null,
+    val raw: Double? = null,
 ) {
     fun encode() = Json.encodeToString(serializer(), this).encodeToByteArray()
 
     fun matches(row: ReleaseRow) = row.id == id && row.source == source && row.titleUrl == titleUrl &&
-        row.name == name && row.since == since
+        row.name == name && row.since == since && (number == null || number == row.number)
 }
 
 fun Chapter_relink.binding(previous: Boolean): ReleaseBinding {
@@ -124,6 +129,24 @@ class ReleaseLedger(private val db: Database) {
                 if (expected.copy(since = row.since).matches(row) && expected.displaced == null) {
                     put(row.id, move.old_address)
                 }
+            }
+        }
+    }
+
+    /** Older backups know only a URL. A contiguous chain of permitted local repairs
+     * can vouch for it, never an imported alias or a link the reader undid. */
+    suspend fun repairHistory(type: StoredType, owner: Long, rows: List<ReleaseRow>): Map<Long, Set<String>> {
+        val moves = queries.permittedMoves(owner, type == StoredType.MANGA).awaitAsList().groupBy { it.recovery_id }
+        return buildMap {
+            for (row in rows) {
+                if (row.since != null || row.pending != 0L) continue
+                val path = moves[row.recovery] ?: continue
+                val links = path.sortedByDescending { it.sequence }.mapNotNull { move ->
+                    val expected = move.binding(false)
+                    if (expected.displaced != null || !expected.matches(row)) return@mapNotNull null
+                    VerifiedLink(move.sequence, move.old_address, move.new_address)
+                }
+                put(row.id, links.verifiedPredecessors(row.url, row.moves))
             }
         }
     }
@@ -289,6 +312,16 @@ class ReleaseLedger(private val db: Database) {
         }
     }
 
+    private suspend fun relabel(type: StoredType, row: ReleaseRow, state: ReleaseBinding) {
+        val number = state.number ?: return
+        val folded = chapterNameFold(state.name)
+        val changed = when (type) {
+            StoredType.MANGA -> queries.relabelManga(state.name, folded, number, row.id, row.owner)
+            StoredType.NOVELS -> queries.relabelNovel(state.name, folded, number, state.raw, row.id, row.owner)
+        }
+        check(changed == 1L)
+    }
+
     suspend fun link(
         type: StoredType,
         row: ReleaseRow,
@@ -313,10 +346,26 @@ class ReleaseLedger(private val db: Database) {
             }
             check(changed == 1L)
         }
+        // Manual confirmation adopts the displayed listing too. Keep the old label in the
+        // same undo record so reopening the title cannot immediately dispute it again.
+        val replacement = shadow?.takeIf { it.name != row.name || it.number != row.number }
+        suspend fun raw(release: ReleaseRow) = if (type == StoredType.NOVELS && replacement != null) {
+            queries.novelRawNumber(release.id, row.owner).awaitAsOne().raw_chapter_number
+        } else {
+            null
+        }
         val before = ReleaseBinding(
             row.id, row.source, row.titleUrl, row.name, row.since, row.confirmed != null, hadAlias, shadow?.id, hidden,
+            number = replacement?.let { row.number }, raw = raw(row),
         )
-        val after = before.copy(since = null, confirmed = false)
+        val after = before.copy(
+            since = null,
+            confirmed = false,
+            name = replacement?.name ?: row.name,
+            number = replacement?.let { row.correction ?: it.number },
+            raw = replacement?.let { raw(it) },
+        )
+        relabel(type, row, after)
         val seq = row.moves + 1
         check(
             queries.remember(
@@ -348,11 +397,15 @@ class ReleaseLedger(private val db: Database) {
 
     suspend fun undo(type: StoredType, row: ReleaseRow, record: Chapter_relink, shadow: ReleaseRow?) {
         val state = record.binding(previous = true)
-        check(record.binding(false).matches(row) && row.owner == record.owner_id && row.url == record.new_address)
+        val expected = record.binding(false)
+        val renamed = record.storage_root == null && compatibleReleaseNames(expected.name, row.name, corrected = false)
+        check((if (renamed) expected.copy(name = row.name) else expected).matches(row))
+        check(row.owner == record.owner_id && row.url == record.new_address)
         check(row.recovery == record.recovery_id && row.moves == record.sequence && state.displaced == shadow?.id)
         if (shadow != null) {
             check(shadow.owner == row.owner && shadow.url == row.url && shadow.since != null)
         }
+        relabel(type, row, state)
         moveEdits(type, row, record.old_address)
         address(type, row, record.old_address, state.since)
         // Undo withdraws permission to repeat the automatic move. A previous absence remains

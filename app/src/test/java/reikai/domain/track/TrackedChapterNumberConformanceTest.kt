@@ -114,8 +114,8 @@ class TrackedChapterNumberConformanceTest {
     }
 
     @ParameterizedTest
-    @CsvSource("MANGA,true,3", "NOVELS,true,3", "MANGA,false,-1", "NOVELS,false,-1")
-    fun `only matching titles and numbers on both sides support a missing chapter`(
+    @CsvSource("MANGA,true,3", "NOVELS,true,3", "MANGA,false,3", "NOVELS,false,3")
+    fun `matching numbers on both sides support a missing chapter with or without titles`(
         side: Side,
         titled: Boolean,
         expected: Double,
@@ -133,7 +133,7 @@ class TrackedChapterNumberConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Side::class)
-    fun `matching by hand supplies evidence only after both sides of the gap agree`(side: Side) = runTest {
+    fun `matching by hand supplements aligned bare numbers`(side: Side) = runTest {
         side.entry(this@TrackedChapterNumberConformanceTest, TRUNK, plainRows(TRUNK, listOf(1, 2, 4, 5), 0))
         side.entry(this@TrackedChapterNumberConformanceTest, SIBLING, plainRows(SIBLING, 2..4, 0))
         val _ = groups.createGroup(side.type, listOf(TRUNK, SIBLING))
@@ -145,9 +145,44 @@ class TrackedChapterNumberConformanceTest {
         }
 
         join(2)
-        side.tracked(this@TrackedChapterNumberConformanceTest, SIBLING_COPY) shouldBe -1.0
+        side.tracked(this@TrackedChapterNumberConformanceTest, SIBLING_COPY) shouldBe 3.0
         join(4)
         side.tracked(this@TrackedChapterNumberConformanceTest, SIBLING_COPY) shouldBe 3.0
+    }
+
+    @ParameterizedTest
+    @CsvSource("MANGA,true", "NOVELS,true", "MANGA,false", "NOVELS,false")
+    fun `new releases continue the shared numbering in either order`(side: Side, newestFirst: Boolean) = runTest {
+        fun ordered(rows: List<Row>) = if (newestFirst) rows.reversed() else rows
+        side.entry(this@TrackedChapterNumberConformanceTest, TRUNK, ordered(plainRows(TRUNK, 1..5, 0)))
+        side.entry(this@TrackedChapterNumberConformanceTest, SIBLING, ordered(plainRows(SIBLING, 4..7, 0)))
+        val _ = groups.createGroup(side.type, listOf(TRUNK, SIBLING))
+
+        for (number in 6..7) {
+            val id = chapterId(SIBLING, number)
+            side.tracked(this@TrackedChapterNumberConformanceTest, id) shouldBe number.toDouble()
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Side::class)
+    fun `a changed volume stops extrapolating even after two shared numbers`(side: Side) = runTest {
+        side.entry(this@TrackedChapterNumberConformanceTest, TRUNK, plainRows(TRUNK, 1..5, 0))
+        val sibling = plainRows(SIBLING, 4..5, 0) + Row(chapterId(SIBLING, 6), "Volume 2 Chapter 6", 6.0)
+        side.entry(this@TrackedChapterNumberConformanceTest, SIBLING, sibling)
+        val _ = groups.createGroup(side.type, listOf(TRUNK, SIBLING))
+
+        side.tracked(this@TrackedChapterNumberConformanceTest, chapterId(SIBLING, 6)) shouldBe -1.0
+    }
+
+    @ParameterizedTest
+    @EnumSource(Side::class)
+    fun `one shared chapter cannot establish the numbering for a newer one`(side: Side) = runTest {
+        side.entry(this@TrackedChapterNumberConformanceTest, TRUNK, plainRows(TRUNK, 1..5, 0))
+        side.entry(this@TrackedChapterNumberConformanceTest, SIBLING, plainRows(SIBLING, 5..7, 0))
+        val _ = groups.createGroup(side.type, listOf(TRUNK, SIBLING))
+
+        side.tracked(this@TrackedChapterNumberConformanceTest, chapterId(SIBLING, 6)) shouldBe -1.0
     }
 
     @ParameterizedTest

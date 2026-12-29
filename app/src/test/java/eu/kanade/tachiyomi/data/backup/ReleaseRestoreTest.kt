@@ -901,6 +901,97 @@ class ReleaseRestoreTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
+    fun `both restore directions recognize a prologue insertion across later backups`(type: StoredType) {
+        for (expanded in listOf(false, true)) {
+            checkRestore(type) {
+                val local = if (expanded) listOf("p", "a", "b") else listOf("a", "b")
+                val incoming = if (expanded) listOf("a", "b") else listOf("p", "a", "b")
+                restore(positions(local))
+                val earlier = export().keys
+                val rows = positions(incoming, keyed = true)
+                for (progress in listOf(3L, 7L)) {
+                    val entries = rows.map { if (it.url == "a") it.copy(progress = progress) else it }
+                    val key = checkNotNull(rows.single { it.url == "a" }.info).key
+                    restore(entries.reversed(), listOf(ReleaseActivity(key, "a", 300L, progress)))
+                    state("a").progress shouldBe progress
+                    state("b").read shouldBe false
+                    state("p").progress shouldBe 0L
+                    activity().single().duration shouldBe progress
+                    activity().single().url shouldBe "a"
+                    export().keys.containsAll(earlier) shouldBe true
+                    conflicts shouldBe 0
+                }
+            }
+        }
+    }
+
+    private fun positions(urls: List<String>, keyed: Boolean = false) = urls.mapIndexed { index, url ->
+        val key = if (keyed) ReleaseInfo("r:" + url.first().code.toString(16).padStart(32, '0')) else null
+        Row(key, url = url, number = index + 1.0, name = "Chapter ${index + 1}")
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a broken or disputed run cannot authorize a restore by list position`(type: StoredType) {
+        val incoming = positions(listOf("p", "a", "b"), keyed = true)
+        val (intro, first, second) = incoming
+        val label = checkNotNull(second.info)
+        val cases = listOf(
+            incoming.drop(1),
+            incoming + second,
+            listOf(intro, first, second.copy(number = 4.0, name = "Chapter 4")),
+            listOf(intro, first, second.copy(credit = "Different")),
+            listOf(intro, first, second.copy(info = label.copy(sourceNumber = 2.0))),
+            listOf(intro, first, second.copy(info = label.copy(unsafe = true))),
+            listOf(intro, first, second.copy(info = first.info)),
+            listOf(intro, first, second.copy(name = "Volume 2 Chapter 3")),
+        )
+        for (rows in cases) {
+            checkRestore(type) {
+                restore(positions(listOf("a", "b")))
+                restore(rows.map { if (it.url == "a") it.copy(progress = 9) else it })
+                state("a").progress shouldBe 0L
+                (conflicts > 0) shouldBe true
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a shifted list position keeps progress and history across devices`(type: StoredType) =
+        checkRestore(type) {
+            restore(listOf(Row(null, name = "Nightfall", number = 25.0)))
+            val local = export().values.single()
+            val other = ReleaseInfo("r:0123456789abcdef0123456789abcdef")
+            val before = Row(other, true, name = "Nightfall", number = 24.0)
+            val history = ReleaseActivity(other.key, "c", 300, 50, label = ReleaseLabel(before.name, before.number))
+            restore(emptyList(), listOf(history))
+            restore(listOf(before))
+            state() shouldBe RestoredChapterState(true, true, 4)
+            activity().single().duration shouldBe 50L
+            export().values.single().key shouldBe local.key
+            conflicts shouldBe 0
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `an unnumbered rename at a stable address checks the credit`(type: StoredType) =
+        checkRestore(type) {
+            restore(listOf(Row(null, name = "Dusk", number = 24.0, credit = "Moon")))
+            val local = export().values.single()
+            val other = ReleaseInfo("r:0123456789abcdef0123456789abcdef")
+            val before = Row(other, true, name = "Nightfall", number = 24.0, credit = "Moon")
+            restore(listOf(before.copy(credit = "Sun")))
+            state().read shouldBe false
+            conflicts shouldBe 1
+            restore(listOf(before))
+            state() shouldBe RestoredChapterState(true, true, 4)
+            export().values.single().key shouldBe local.key
+            conflicts shouldBe 1
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
     fun `a subtitle change at an undisputed address keeps progress and history`(type: StoredType) =
         checkRestore(type) {
             restore(listOf(Row(null, name = "Chapter 1.5: Morning")))
@@ -910,6 +1001,49 @@ class ReleaseRestoreTest {
             state() shouldBe RestoredChapterState(true, true, 4)
             activity().single().duration shouldBe 50L
             conflicts shouldBe 0
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `two different legacy addresses cannot both claim one repaired release`(type: StoredType) =
+        checkRestore(type) {
+            val name = "Chapter 1.5"
+            restore(listOf(Row(ReleaseInfo("release"), name = name)))
+            val ledger = ReleaseLedger(device.database)
+            for (address in listOf("middle", "now")) {
+                val current = ledger.rows(type, 1L).single()
+                val _ = ledger.link(type, current, address, null, address, 200, false, false, null)
+            }
+            val claims = listOf(Row(null, true, name = name), Row(null, false, url = "middle", name = name))
+            for (rows in listOf(claims, claims.reversed())) {
+                restore(rows, legacyHistory = true)
+                state("now").read shouldBe false
+                activity().isEmpty() shouldBe true
+            }
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a pre-key backup follows a verified repair but not a portable alias`(type: StoredType) =
+        checkRestore(type) {
+            val name = "Chapter 1.5"
+            val original = Row(ReleaseInfo("release", aliases = listOf("copied")), name = name)
+            restore(listOf(original))
+            val ledger = ReleaseLedger(device.database)
+            val row = ledger.rows(type, 1L).single()
+            val _ = ledger.link(type, row, "middle", null, "repair", 200, false, false, null)
+            val middle = ledger.rows(type, 1L).single()
+            val _ = ledger.link(type, middle, "now", null, "again", 300, false, false, null)
+            val old = Row(null, true, name = name)
+            restore(listOf(old.copy(url = "copied")))
+            restore(listOf(old.copy(name = "Chapter 1.5b")))
+            state("now").read shouldBe false
+            repeat(2) { restore(listOf(old), legacyHistory = true) }
+            state("now") shouldBe RestoredChapterState(true, true, 4)
+            activity().single().url shouldBe "now"
+            activity().single().duration shouldBe 50L
+            export().values.single().key shouldBe "release"
+            conflicts shouldBe 2
         }
 
     @ParameterizedTest
@@ -927,6 +1061,101 @@ class ReleaseRestoreTest {
             restore(listOf(Row(other, true)))
             state() shouldBe RestoredChapterState(true, true, 4)
             conflicts shouldBe 0
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a second edit from the same phone needs the same foreign release`(type: StoredType) =
+        checkRestore(type) {
+            val _ = device.driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
+            restore(listOf(Row(null)))
+            val local = export().values.single().key
+            val key = "r:0123456789abcdef0123456789abcdef"
+            val first = edited(true, 1).copy(key = key)
+            val later = edited(false, 2).copy(key = key)
+            restore(listOf(Row(first, true)))
+            restore(listOf(Row(later.copy(key = "r:fedcba9876543210fedcba9876543210"))))
+            state() shouldBe RestoredChapterState(true, true, 4)
+            export().values.single().decisions.toSet() shouldBe first.decisions.toSet()
+            conflicts shouldBe 4
+            repeat(2) {
+                restore(listOf(Row(later)))
+                restore(listOf(Row(first, true)))
+            }
+            state() shouldBe RestoredChapterState(false, false, 0)
+            val saved = export().values.single()
+            saved.key shouldBe local
+            saved.decisions.toSet() shouldBe later.decisions.toSet()
+            saved.sourceNumber shouldBe null
+            saved.copyMark shouldBe null
+            conflicts shouldBe 4
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `keyless backups cannot consume a differently labelled missing file even before export`(type: StoredType) {
+        for (exported in listOf(false, true)) {
+            checkRestore(type) {
+                val _ = device.driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
+                val original = Row(null, name = "Chapter 1.5", progress = 2)
+                restore(listOf(original), local = true)
+                val id = if (exported) {
+                    export().keys.single()
+                } else {
+                    ReleaseLedger(device.database).rows(type, 1).single().id
+                }
+                val _ = removeLocal(id)
+                val backup = original.copy(progress = 9)
+                rejectFormer { restore(listOf(backup.copy(name = "Chapter 1.5b")), legacyHistory = true, local = true) }
+                restore(listOf(backup), legacyHistory = true, local = true)
+                state().progress shouldBe 9L
+                activity().single().duration shouldBe 50L
+                conflicts shouldBe 2
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a returning file still recognizes a later edit from the same remote release`(type: StoredType) =
+        checkRestore(type) {
+            val _ = device.driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
+            val original = Row(null, name = "Chapter 1.5")
+            restore(listOf(original), local = true)
+            val (id, local) = export().entries.single()
+            val key = "r:0123456789abcdef0123456789abcdef"
+            fun remote(set: Boolean, revision: Long) = original.copy(
+                info = ReleaseInfo(key, decisions = edited(set, revision).decisions.take(2)),
+                read = set,
+            )
+            restore(listOf(remote(true, 1)), local = true)
+            state().read shouldBe true
+            val _ = removeLocal(id)
+            restore(listOf(original), local = true)
+            export().values.single().key shouldBe local.key
+            state().read shouldBe true
+            restore(listOf(remote(false, 2)), local = true)
+            state() shouldBe RestoredChapterState(false, false, 0)
+            conflicts shouldBe 0
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a missing local file can accept progress only with its original label`(type: StoredType) =
+        checkRestore(type) {
+            val _ = device.driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
+            val original = Row(null, name = "Chapter 1.5", progress = 2, credit = "Moon, Sun")
+            restore(listOf(original), local = true)
+            val (id, local) = export().entries.single()
+            val _ = removeLocal(id)
+            val remote = ReleaseInfo("r:0123456789abcdef0123456789abcdef")
+            val update = original.copy(info = remote, progress = 9)
+            rejectFormer { restore(listOf(update.copy(name = "Chapter 1.5b")), local = true) }
+            rejectFormer { restore(listOf(update.copy(groups = listOf("Moon", "Sun"))), local = true) }
+            repeat(2) { restore(listOf(update), local = true) }
+            state() shouldBe RestoredChapterState(false, false, 9)
+            export().values.single().key shouldBe local.key
+            conflicts shouldBe 4
         }
 
     @ParameterizedTest
@@ -986,6 +1215,8 @@ class ReleaseRestoreTest {
         val progress: Long = if (read) 4L else 0L,
         val number: Double = if (info?.sourceNumber != null) 5.0 else 1.5,
         val name: String = "Chapter",
+        val credit: String? = null,
+        val groups: List<String> = emptyList(),
     )
 
     private fun checkRestore(type: StoredType, body: suspend Device.() -> Unit) = runTest {
@@ -1111,6 +1342,8 @@ class ReleaseRestoreTest {
                     fun chapter(row: Row) = BackupChapter(
                         row.url,
                         row.name,
+                        scanlator = row.credit,
+                        scanlators = row.groups,
                         read = row.read,
                         bookmark = row.read,
                         lastPageRead = row.progress,
@@ -1133,6 +1366,8 @@ class ReleaseRestoreTest {
                     fun chapter(row: Row) = BackupNovelChapter(
                         row.url,
                         row.name,
+                        scanlator = row.credit,
+                        scanlators = row.groups,
                         read = row.read,
                         bookmark = row.read,
                         lastTextProgress = row.progress,

@@ -140,12 +140,12 @@ class DownloadStore(
         // RK <--
     }
 
-    // RK --> A refresh may retitle a queued chapter, but must not redirect it to another release.
+    // RK --> A refresh can rename or move a failed download. The caller verifies any address change.
     internal suspend fun retitled(download: Download): Download? {
         val old = download.chapter
         val current = getChapter.await(old.id) ?: return null
-        if (current.mangaId != download.manga.id || current.url != old.url ||
-            (current.name == old.name && current.scanlator == old.scanlator)
+        if (current.mangaId != download.manga.id ||
+            (current.url == old.url && current.name == old.name && current.scanlator == old.scanlator)
         ) {
             return null
         }

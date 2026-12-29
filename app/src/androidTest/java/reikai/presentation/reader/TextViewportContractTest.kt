@@ -1254,6 +1254,21 @@ class TextViewportContractTest(private val renderer: Renderer) {
         assertEquals(SAVED_PERCENT.toFloat(), landedPercent(), LANDING_SLACK_PERCENT)
     }
 
+    @Test
+    fun aSavedPlaceSurvivesPicturesArrivingAfterTheWaitWithoutReaderInput() {
+        // With pictures distributed evenly, the wrong line can still round to the saved percent.
+        val lead = ("<p>" + "lorem ipsum dolor sit amet ".repeat(8) + "</p>").repeat(100)
+        onMain { viewport.load(illustratedChapter(SAVED_PERCENT, before = lead, held = true), readerTestSettings) }
+        awaitWhile { reports.none { it.chapterId == FIRST } }
+        assertTrue("no provisional landing", reports.any { it.chapterId == FIRST })
+        assertTrue(!imagesArrived())
+        checkNotNull(server).release()
+        awaitIllustratedLanding()
+        assertEquals(SAVED_PERCENT.toFloat(), landedPercent(), LANDING_SLACK_PERCENT)
+        assertEquals(SAVED_PERCENT.toFloat(), lastReported(FIRST), LANDING_SLACK_PERCENT)
+        assertTrue(reportsShortOf(FIRST, SAVED_PERCENT).isEmpty())
+    }
+
     /**
      * Pictures slower than the image wait: the saved place lands without them once the wait runs out, which lifts
      * the veil, and a reader who scrolls on from there has taken over. The pictures arriving later keep the line

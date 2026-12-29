@@ -125,8 +125,13 @@ class RenameOnSyncConformanceTest {
                 val renames = mutableListOf<Pair<String, String>>()
                 val downloads = mockk<DownloadManager>(relaxed = true) {
                     every { isChapterDownloaded(any(), any(), any(), any(), any()) } returns downloaded
-                    coEvery { renameChapter(any(), any(), any(), any()) } answers
-                        { renames += thirdArg<Chapter>().name to arg<Chapter>(3).name }
+                    coEvery { renameChapter(any(), any(), any(), any()) } coAnswers {
+                        val old = thirdArg<Chapter>()
+                        val next = arg<Chapter>(3)
+                        // Recovery must have inspected and claimed the old names before a rename uses them.
+                        ChapterRepositoryImpl(database).getChapterById(old.id)?.name shouldBe next.name
+                        renames += old.name to next.name
+                    }
                 }
                 sync(database, newName, downloads)
                 return renames

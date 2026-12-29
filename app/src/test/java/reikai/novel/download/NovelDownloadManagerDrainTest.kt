@@ -33,6 +33,8 @@ import kotlinx.coroutines.withContext
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRepository
@@ -134,6 +136,7 @@ class NovelDownloadManagerDrainTest {
         coEvery { getById(2L) } returns otherNovel
     }
     private val downloadPreferences = DownloadPreferences(EmittingPreferenceStore())
+    private val guard = reikai.domain.download.openDownloadGuard()
 
     private lateinit var manager: NovelDownloadManager
 
@@ -150,7 +153,7 @@ class NovelDownloadManagerDrainTest {
     private fun newManager(sourceLimit: Int): NovelDownloadManager {
         downloadPreferences.parallelSourceLimit.set(sourceLimit)
         return NovelDownloadManager(
-            fileGuard = reikai.domain.download.openDownloadGuard(),
+            fileGuard = guard,
             scope = testAppScope(),
             context = context,
             provider = provider,
@@ -463,6 +466,29 @@ class NovelDownloadManagerDrainTest {
         advanceUntilIdle()
 
         state shouldBe NovelDownload.State.DOWNLOADING
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `retrying a failed novel download follows only a verified link`(verified: Boolean) = runTest(io) {
+        val old = chapters.last()
+        val next = old.copy(url = "/moved")
+        coEvery { source.parseChapter(old.url) } throws IOException("gone")
+        manager.downloadChapters(listOf(old))
+        val drain = launch { manager.runQueue(onProgress = {}, onError = { _, _, _, _ -> }) }
+        advanceUntilIdle()
+        drain.cancel()
+        manager.queueState.value.single().state shouldBe NovelDownload.State.ERROR
+        coEvery { chapterRepo.getById(old.id) } returns next
+        coEvery { guard.verifiedMove(any(), any(), old.id, old.url, next.url) } returns verified
+        val fetched = mutableListOf<String>()
+        coEvery { source.parseChapter(capture(fetched)) } returns "text"
+        manager.reorderQueue(manager.queueState.value)
+        val retry = launch { manager.runQueue(onProgress = {}, onError = { _, _, _, _ -> }) }
+        advanceUntilIdle()
+        retry.cancel()
+        fetched shouldBe if (verified) listOf(next.url) else emptyList()
+        written shouldBe if (verified) listOf(old.id) else emptyList()
     }
 
     /** Manga's reorder is upstream's updateQueue, which queues every chapter it orders, a failed one included. */

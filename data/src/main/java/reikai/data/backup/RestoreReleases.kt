@@ -4,6 +4,7 @@ import app.cash.sqldelight.async.coroutines.awaitAsList
 import app.cash.sqldelight.async.coroutines.awaitAsOne
 import kotlinx.serialization.json.Json
 import reikai.data.MAX_SQL_IDS_PER_QUERY
+import reikai.data.chapter.ReleaseLedger
 import reikai.data.chapterNameFold
 import reikai.data.readInChunks
 import reikai.domain.backup.ReleaseActivity
@@ -17,16 +18,19 @@ import reikai.domain.backup.restoredHistoryValues
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
+import reikai.domain.chapter.ChapterPosition
 import reikai.domain.chapter.ChapterTombstone
-import reikai.domain.chapter.WrittenLabel
 import reikai.domain.chapter.backedUpCopyMarks
 import reikai.domain.chapter.backedUpOverrides
 import reikai.domain.chapter.chapterNumberKey
+import reikai.domain.chapter.positionsShifted
+import reikai.domain.chapter.sameChapterAtAddress
 import reikai.domain.chapter.validCoverage
 import reikai.domain.library.StoredType
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.readinglog.isLoggableSession
 import tachiyomi.data.Database
+import tachiyomi.data.JsonStringListColumnAdapter
 import tachiyomi.domain.backup.model.RestoredHistory
 import kotlin.time.Instant
 
@@ -35,6 +39,7 @@ class ReleaseSelection internal constructor(
     val active: Map<Int, String>,
     private val disputed: Set<String>,
     private val keyedActivity: Set<String>,
+    private val repairs: Map<String, String>,
     private val protected: Map<String, Set<String>>,
     private val live: Map<String, StoredRelease>,
     private val missing: Map<String, MissingFile>,
@@ -47,6 +52,9 @@ class ReleaseSelection internal constructor(
     val tombstones = removed.filterNot { it.url in blocked }.mapNotNull(::tombstone)
 
     fun legacyActivity(url: String) = url !in keyedActivity && legacyAddress(url)
+
+    fun activityAddress(url: String): String? =
+        repairs[url] ?: url.takeIf { legacyActivity(it) }
 
     fun legacyAddress(url: String): Boolean {
         if (safe(url)) return true
@@ -113,7 +121,28 @@ class ReleaseSelection internal constructor(
     private fun canRestore(url: String, field: String) = protected[url]?.contains(field) != true
 }
 
-internal class MissingFile(val state: RestoredChapterState, val key: String?, val edited: Boolean)
+internal class MissingFile(
+    val state: RestoredChapterState,
+    val key: String?,
+    val edited: Boolean,
+    private val label: ReleaseLabel?,
+) {
+    // A path can be reused while a file is absent. Require the original label and never
+    // use a different key to settle an explicit local decision or an unlabelled old backup.
+    fun accepts(input: ReleaseInput): Boolean {
+        val incoming = input.info
+        if (incoming.unsafe) return false
+        if (incoming.key.isNotEmpty()) {
+            if (edited || key == null || !generatedKey.matches(key) || !generatedKey.matches(incoming.key)) return false
+        }
+        // Pre-upgrade records lack a label and retain the legacy keyless restore path.
+        if (label == null) return incoming.key.isEmpty()
+        return label.name.isNotBlank() && label.name == input.name &&
+            label.sourceNumber == (incoming.sourceNumber ?: input.number) &&
+            label.groups.toSet() == input.groups.toSet() &&
+            !incoming.contradicts(ReleaseInfo(volume = label.volume, number = label.number, language = label.language))
+    }
+}
 
 private data class Match(val index: Int, val input: ReleaseInput, val device: StoredRelease?) {
     val url = device?.url ?: input.url
@@ -128,6 +157,7 @@ private class Ownership(
     activity: List<ReleaseActivity>,
     missing: Map<String, MissingFile>,
     removed: List<ChapterTombstone>,
+    repairs: Map<String, StoredRelease>,
 ) {
     val disputed = mutableSetOf<String>()
     val rejected = mutableSetOf<String>()
@@ -174,13 +204,34 @@ private class Ownership(
                     copies.mapNotNull { it.info.language }.distinct().size > 1
                 )
         }.keys
+        val shifted by lazy(LazyThreadSafetyMode.NONE) {
+            val unambiguous = disputed.isEmpty() && missing.isEmpty() && removed.isEmpty() &&
+                foreignKeys.isEmpty() && claims.values.all { it == 1 } && activeClaims.size == inputs.size &&
+                rows.size == active.size && active.size >= 2 && inputs.size >= 2 &&
+                rows.none { it.info.editedLabel() } && inputs.none { input ->
+                    val current = active[input.url]?.info
+                    val key = input.info.key
+                    input.info.editedLabel() || current?.contradicts(input.info) == true ||
+                        (key.isNotEmpty() && !generatedKey.matches(key) && current?.key != key) ||
+                        (current != null && input.info.differentKey(current.key) && !generatedKey.matches(current.key))
+                }
+            if (!unambiguous) {
+                false
+            } else {
+                val device = rows.map { ChapterPosition(it.url, it.name, it.number, it.groups) }
+                val backup = inputs.map { ChapterPosition(it.url, it.name, it.number, it.groups) }
+                if (device.size > backup.size) positionsShifted(backup, device) else positionsShifted(device, backup)
+            }
+        }
         val candidates = inputs.mapIndexedNotNull { index, input ->
             val info = input.info
             val key = info.key
             val found = keyed[key]
-            val current = active[input.url]
+            val repair = if (key.isEmpty() && !info.unsafe && info.unavailableAt == null) repairs[input.url] else null
+            val current = repair ?: active[input.url]
             val retained = info.unavailableAt != null
             val target = found ?: current.takeUnless { retained }
+            val file = missing[input.url]
             val blocked = when {
                 key.isNotEmpty() && key.isBlank() -> true
                 key in held && (retained || held[key] != input.url) -> true
@@ -188,14 +239,25 @@ private class Ownership(
                 !retained && input.url in collisions -> true
                 found != null -> found.info.contradicts(info)
                 retained -> key.isBlank()
+                repair != null -> activeClaims[input.url]?.size != 1 || repair.url in activeClaims ||
+                    repair.url in disputed || repair.info.contradicts(info) ||
+                    !repair.name.trim().equals(input.name.trim(), ignoreCase = true) ||
+                    !repair.canAdopt("", input.name, info.sourceNumber ?: input.number, input.groups, false)
                 // Inserting the wrong release would consume the missing file and make its
                 // replacement's title evidence for the next restore.
-                info.differentKey(missing[input.url]?.key) -> true
+                file != null && key.isEmpty() && (activeClaims[input.url]?.size != 1 || !file.accepts(input)) -> true
+                file != null && info.differentKey(file.key) &&
+                    (current != null || input.url in disputed || !file.accepts(input)) -> true
                 input.url in disputed && (key.isBlank() || current != null) -> true
                 current == null -> false
                 current.info.contradicts(info) -> true
-                key.isEmpty() -> false
-                else -> !current.canAdopt(key, input.name, info.sourceNumber ?: input.number)
+                else -> !current.canAdopt(
+                    key,
+                    input.name,
+                    info.sourceNumber ?: input.number,
+                    input.groups,
+                    info.sourceNumber != null,
+                ) && !shifted
             }
             if (blocked) {
                 reject(input)
@@ -205,7 +267,13 @@ private class Ownership(
             }
         }
         val doubleClaims = candidates.filterNot { it.retained }.groupBy { it.url }
-            .filterValues { group -> group.size > 1 && group.any { it.input.info.key.isNotEmpty() } }.keys
+            .filterValues { group ->
+                // Legacy duplicates at one address can fold together. Different addresses
+                // claiming the same repair could instead belong to separate releases.
+                group.size > 1 && group.any {
+                    it.input.info.key.isNotEmpty() || it.input.url != group.first().input.url
+                }
+            }.keys
         matches = candidates.filter {
             if (!it.retained && it.url in doubleClaims) {
                 reject(it.input)
@@ -245,6 +313,8 @@ private class Ownership(
             selected,
             disputed,
             activity.mapTo(mutableSetOf()) { it.url },
+            matches.filter { it.input.info.key.isEmpty() && it.url != it.input.url }
+                .associate { it.input.url to it.url },
             protected,
             active,
             missing,
@@ -274,26 +344,29 @@ private class Ownership(
 // take this path, after ruling out former addresses, reuse, competing claims and conflicting facts.
 private val generatedKey = Regex("r:[0-9a-f]{32}")
 
-private fun StoredRelease.canAdopt(key: String, otherName: String, otherNumber: Double): Boolean {
-    if (info.key.isNotEmpty() && (!generatedKey.matches(info.key) || !generatedKey.matches(key))) return false
-    if (name.isBlank() || otherName.isBlank()) return false
-    if (!name.trim().equals(otherName.trim(), ignoreCase = true)) {
-        // At a unique live address a changed subtitle is weaker evidence than the written
-        // number. Do not extend this to two inferred list positions or different installments.
-        val old = WrittenLabel(name)
-        val new = WrittenLabel(otherName)
-        if (old.number == null || old.number != new.number || old.extra != new.extra || old.shape != new.shape ||
-            (old.volume != null && new.volume != null && old.volume != new.volume)
-        ) {
-            return false
-        }
+private fun StoredRelease.canAdopt(
+    key: String,
+    otherName: String,
+    otherNumber: Double,
+    otherGroups: List<String>,
+    corrected: Boolean,
+): Boolean {
+    if (key.isNotEmpty() && info.key.isNotEmpty() && (!generatedKey.matches(info.key) || !generatedKey.matches(key))) {
+        return false
     }
     val source = info.sourceNumber ?: number
     if (!source.isFinite() || !otherNumber.isFinite()) return false
-    if (source == otherNumber) return true
     // A legacy float can match its precise counterpart, never two different precise values.
     val rounded = chapterNumberKey(source).toDouble()
-    return rounded == chapterNumberKey(otherNumber).toDouble() && (source == rounded || otherNumber == rounded)
+    val legacy = rounded == chapterNumberKey(otherNumber).toDouble() && (source == rounded || otherNumber == rounded)
+    return sameChapterAtAddress(
+        name,
+        otherName,
+        source,
+        if (legacy) source else otherNumber,
+        corrected || info.sourceNumber != null,
+        groups != otherGroups && groups.toSet() != otherGroups.toSet(),
+    )
 }
 
 private fun StoredRelease.acceptsActivity(key: String, label: ReleaseLabel?, known: Boolean): Boolean {
@@ -301,8 +374,11 @@ private fun StoredRelease.acceptsActivity(key: String, label: ReleaseLabel?, kno
     if (info.contradicts(ReleaseInfo(volume = label.volume, number = label.number, language = label.language))) {
         return false
     }
-    return known || canAdopt(key, label.name, label.sourceNumber)
+    return known || canAdopt(key, label.name, label.sourceNumber, label.groups, label.corrected)
 }
+
+private fun ReleaseInfo.editedLabel() = sourceNumber != null || copyMark != null ||
+    decisions.any { it.field == "number" || it.field == "copy" || it.field == "coverage" }
 
 private fun ReleaseInfo.differentKey(local: String?) = !local.isNullOrEmpty() && key.isNotEmpty() && key != local
 
@@ -334,13 +410,25 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
             bookmark: String?,
             key: String?,
             coverage: String?,
+            name: String?,
+            number: Double?,
+            volume: String?,
+            exact: String?,
+            language: String?,
+            credit: String?,
         ): Pair<String, MissingFile> {
             val state = RestoredChapterState(
                 read = reading == null && read != 0L,
                 bookmark = bookmark == null && mark != 0L,
                 progress = if (reading == null) progress else 0L,
             )
-            return url to MissingFile(state, key, reading != null || bookmark != null || coverage != null)
+            val label = if (name != null && number != null && credit != null) {
+                ReleaseLabel(name, number, volume, exact, language, JsonStringListColumnAdapter.decode(credit))
+            } else {
+                null
+            }
+            val edited = reading != null || bookmark != null || coverage != null
+            return url to MissingFile(state, key, edited, label)
         }
         when (type) {
             StoredType.MANGA -> unstampedMangaActivity(owner, ::unstamped)
@@ -357,7 +445,27 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
             StoredType.NOVELS -> queries.claimedNovelKeys(it)
         }.awaitAsList()
     }.toSet()
-    val ownership = Ownership(stored, inputs, foreign, activity, missing, removed)
+    val repairs = if (stored.any { it.info.aliases.isNotEmpty() } && inputs.any { it.info.key.isEmpty() }) {
+        val ledger = ReleaseLedger(database)
+        val moves = ledger.repairHistory(type, owner, ledger.rows(type, owner))
+        val occupied = stored.mapTo(hashSetOf()) { it.url }
+        occupied += activity.map { it.url }
+        occupied += missing.keys
+        occupied += removed.map { it.url }
+        val aliases = stored.flatMap { it.info.aliases }.groupingBy { it }.eachCount()
+        buildMap {
+            for (row in stored) {
+                if (row.info.unavailableAt != null) continue
+                val verified = moves[row.id] ?: continue
+                for (old in row.info.aliases) {
+                    if (old in verified && old !in occupied && aliases[old] == 1) put(old, row)
+                }
+            }
+        }
+    } else {
+        emptyMap()
+    }
+    val ownership = Ownership(stored, inputs, foreign, activity, missing, removed, repairs)
     val retainedIds = ownership.matches.filter { it.retained && it.device == null }.associate {
         it.index to insertRetained(it.index, checkNotNull(it.input.info.unavailableAt))
     }
@@ -366,7 +474,21 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
     val byId = updated.associateBy { it.id }
     val byUrl = updated.filter { it.info.unavailableAt == null }.associateBy { it.url }
     val byKey = updated.filter { it.info.key.isNotEmpty() }.associateBy { it.info.key }.toMutableMap()
-    val writer = ReleaseWriter(database, type, owner)
+    val compare = ownership.matches.mapNotNull { match ->
+        val prior = match.device ?: return@mapNotNull null
+        prior.id.takeIf {
+            prior.info.decisions.isNotEmpty() && match.input.info.decisions.isNotEmpty() &&
+                match.input.info.differentKey(prior.info.key)
+        }
+    }
+    val imports = readInChunks(compare) { ids ->
+        fun proof(id: Long, field: String, key: String) = (id to field) to key
+        when (type) {
+            StoredType.MANGA -> queries.mangaImports(ids, ::proof)
+            StoredType.NOVELS -> queries.novelImports(ids, ::proof)
+        }.awaitAsList()
+    }.toMap()
+    val writer = ReleaseWriter(database, type, owner, imports)
     val claimed = mutableSetOf<Long>()
     ownership.matches.forEach { match ->
         val id = match.device?.id ?: retainedIds[match.index]
@@ -374,7 +496,7 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
         if (row != null) {
             val info = match.input.info
             claimed += row.id
-            if (match.device == null && info.differentKey(row.info.key)) {
+            if (match.device == null && info.differentKey(row.info.key) && missing[row.url]?.key != row.info.key) {
                 ownership.rejected += info.key
                 ownership.conflicts++
                 return@forEach
@@ -424,7 +546,12 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
 // Adopting the backup key on a locally edited row would make unrelated revisions comparable on replay.
 private val StoredRelease.canTakeKey get() = info.key.isEmpty() && info.decisions.isEmpty()
 
-private class ReleaseWriter(val db: Database, type: StoredType, val owner: Long) {
+private class ReleaseWriter(
+    val db: Database,
+    type: StoredType,
+    val owner: Long,
+    private val imports: Map<Pair<Long, String>, String>,
+) {
     private val q = db.release_referenceQueries
     private val manga = type == StoredType.MANGA
     var conflicts = 0
@@ -506,12 +633,12 @@ private class ReleaseWriter(val db: Database, type: StoredType, val owner: Long)
             }
             val prior = edits[field]
             if (prior == null && (field == "number" || field == "copy") &&
-                (incoming.differentKey(row.info.key) || (saved != null && row.unorderedConflict(edit)))
+                saved != null && row.unorderedConflict(edit)
             ) {
                 conflicts++
                 continue
             }
-            val ordered = sameRelease && prior?.origin == edit.origin
+            val ordered = prior?.origin == edit.origin && (sameRelease || imports[id to field] == incoming.key)
             if (prior != null && (!ordered || prior.revision >= edit.revision)) {
                 if (!ordered || prior.revision == edit.revision) {
                     if (prior.value != edit.value || prior.cleared != edit.cleared) conflicts++
@@ -527,6 +654,13 @@ private class ReleaseWriter(val db: Database, type: StoredType, val owner: Long)
                 q.putMangaDecision(id, field, reset, edit.value, edit.origin, edit.revision)
             } else {
                 q.putNovelDecision(id, field, reset, edit.value, edit.origin, edit.revision)
+            }
+            if (incoming.differentKey(row.info.key)) {
+                if (manga) {
+                    q.putMangaImport(id, field, row.info.key, incoming.key, edit.origin, edit.revision)
+                } else {
+                    q.putNovelImport(id, field, row.info.key, incoming.key, edit.origin, edit.revision)
+                }
             }
             edits[field] = edit
             if (!match.retained) project(edit, row, old, incoming)
@@ -566,7 +700,8 @@ private class ReleaseWriter(val db: Database, type: StoredType, val owner: Long)
             val progress = when {
                 read -> state.progress
                 savedProgress == null -> match.input.state.progress
-                sameRelease && incoming.decisions.singleOrNull { it.field == "read" } == reading &&
+                (sameRelease || imports[id to "read"] == incoming.key) &&
+                    incoming.decisions.singleOrNull { it.field == "read" } == reading &&
                     reading.valid(match.input) ->
                     maxOf(savedProgress, match.input.state.progress)
                 else -> savedProgress

@@ -7,6 +7,8 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
+import kotlinx.coroutines.NonCancellable // RK
+import kotlinx.coroutines.withContext // RK
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
@@ -128,6 +130,7 @@ class SyncChaptersWithSource(
 
         val newChapters = mutableListOf<Chapter>()
         val updatedChapters = mutableListOf<ChapterRemoteUpdate>()
+        val downloadRenames = mutableListOf<Pair<Chapter, Chapter>>() // RK
 
         for (incoming in sourceChapters) { // RK: already prepared and recognized
             if (remote?.skip(incoming.url) == true) continue // RK
@@ -160,7 +163,8 @@ class SyncChaptersWithSource(
                         )
 
                     if (shouldRenameChapter) {
-                        downloadManager.renameChapter(source, manga, dbChapter, chapter)
+                        // RK: recovery must claim the original names before a rename can reuse them.
+                        downloadRenames += dbChapter to chapter.copy(id = dbChapter.id, mangaId = manga.id)
                     }
 
                     updatedChapters.add(
@@ -224,6 +228,7 @@ class SyncChaptersWithSource(
                     it.scanlator,
                     marks[it.url],
                     allowDuplicate = remote?.keepUnread(it.url) != true,
+                    quiet = remote?.quiet(it.url) == true,
                     match = it.match,
                 )
             },
@@ -274,7 +279,10 @@ class SyncChaptersWithSource(
                 )
             }
         }
-        hiddenCarry.revived(StoredType.MANGA, manga.source.toString(), revived.origins)
+        withContext(NonCancellable) {
+            hiddenCarry.revived(StoredType.MANGA, manga.source.toString(), revived.origins)
+            downloadRenames.forEach { (old, next) -> downloadManager.renameChapter(source, manga, old, next) }
+        }
         val added = revived.result
         changedOrDuplicateReadUrls += revived.urls
         // RK <--
@@ -288,7 +296,7 @@ class SyncChaptersWithSource(
                 .filter { (chapter, _) ->
                     // RK: same unknown and joint groups as the chapter list
                     !groupsExcluded(chapter.scanlators, excludedScanlators) && chapter.url !in revived.urls &&
-                        remote?.keepUnread(chapter.url) != true
+                        remote?.quiet(chapter.url) != true
                 }
                 .map { (_, arrival) -> arrival },
         )

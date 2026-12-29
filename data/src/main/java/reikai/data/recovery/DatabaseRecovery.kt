@@ -283,7 +283,8 @@ class DatabaseRecovery internal constructor(
             return RecoveryIssue.PendingMove
         }
         val unclaimed = number(
-            "SELECT NOT EXISTS(SELECT 1 FROM chapter_file_claim) AND NOT EXISTS(SELECT 1 FROM chapter_relink)",
+            "SELECT NOT EXISTS(SELECT 1 FROM chapter_file_claim) " +
+                "AND NOT EXISTS(SELECT 1 FROM chapter_relink WHERE storage_root IS NOT NULL)",
         ) != 0L
         if (live.length() == 0L) return RecoveryIssue.FileConflict.takeUnless { !state.localChange && unclaimed }
         try {
@@ -305,26 +306,31 @@ class DatabaseRecovery internal constructor(
             return RecoveryIssue.PendingMove
         }
         if (liveVersion < 51 && keepDamaged) return RecoveryIssue.FileConflict.takeUnless { unclaimed }
-        val queries = mutableListOf(
-            "SELECT id, remote_url FROM #manga WHERE source_id = 0",
-            "SELECT _id, url FROM #novels WHERE source = 'local'",
-        )
         // Migration 117 introduced these tables. A recovery id alone can name different releases.
         if (liveVersion < 118L) {
             if (!unclaimed) return RecoveryIssue.FileConflict
         } else {
             for (table in listOf("chapter_file_claim", "chapter_relink")) {
-                queries += "SELECT F.*, I.* FROM #$table F " +
-                    "LEFT JOIN #chapter_recovery_identity I ON I.recovery_id = F.recovery_id"
+                // Link repairs with no file can roll back with the database. File ownership cannot.
+                val files = if (table == "chapter_relink") " WHERE F.storage_root IS NOT NULL" else ""
+                val query = "SELECT F.*, I.* FROM #$table F " +
+                    "LEFT JOIN #chapter_recovery_identity I ON I.recovery_id = F.recovery_id$files"
+                val before = query.replace("#", "main.")
+                val current = query.replace("#", "current.")
+                if (number("SELECT EXISTS($before EXCEPT $current) OR EXISTS($current EXCEPT $before)") != 0L) {
+                    return RecoveryIssue.FileConflict
+                }
             }
         }
-        for (query in queries) {
-            val before = query.replace("#", "main.")
-            val current = query.replace("#", "current.")
-            if (number("SELECT EXISTS($before EXCEPT $current) OR EXISTS($current EXCEPT $before)") != 0L) {
-                return RecoveryIssue.FileConflict
-            }
-        }
+        val mangaSeries = sameLocalPaths(
+            "SELECT id, source_id, remote_url FROM #manga WHERE id IN local_ids",
+            "SELECT id FROM #manga WHERE source_id = 0",
+        )
+        val novelSeries = sameLocalPaths(
+            "SELECT _id, source, url FROM #novels WHERE _id IN local_ids",
+            "SELECT _id FROM #novels WHERE source = 'local'",
+        )
+        if (!mangaSeries || !novelSeries) return RecoveryIssue.FileConflict
         val manga = sameLocalPaths(
             "SELECT id, manga_id, remote_url FROM #chapter WHERE id IN local_ids",
             "SELECT id FROM #chapter WHERE manga_id IN (SELECT id FROM #manga WHERE source_id = 0)",

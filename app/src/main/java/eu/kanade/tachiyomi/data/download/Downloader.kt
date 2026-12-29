@@ -556,10 +556,23 @@ class Downloader(
      */
     private suspend fun downloadChapter(download: Download, slots: Semaphore, pagesStarted: CompletableDeferred<Unit>) {
         // RK -->
-        val chapterDirname = destination(download)
+        // A failed attempt may be set aside while retry is queued. Check its binding after that handoff.
+        val chapterDirname = withChapterFiles(StoredType.MANGA, fileGuard.titleFolder(download.manga.title)) {
+            destination(download)
+        }
         if (chapterDirname == null) {
             val replacement = store.retitled(download)
-            if (replacement == null) {
+            val old = download.chapter
+            if (replacement == null || (
+                    old.url != replacement.chapter.url && !fileGuard.verifiedMove(
+                        StoredType.MANGA,
+                        download.manga.downloadOwner(),
+                        old.id,
+                        old.url,
+                        replacement.chapter.url,
+                    )
+                    )
+            ) {
                 fail(download, context.stringResource(MR.strings.chapter_not_found))
             } else {
                 // The chapter is also a job-map key. Replace it, then let the next job validate the new name.
@@ -596,8 +609,6 @@ class Downloader(
             return
         }
 
-        val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)!!
-
         try {
             // If the page list already exists, start from the file
             val pageList = download.pages ?: run {
@@ -613,6 +624,8 @@ class Downloader(
                 reIndexedPages
             }
 
+            // RK: a dead page-list link should not leave an empty partial blocking its own repair.
+            val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)!!
             download.status = Download.State.DOWNLOADING
 
             // Start downloading images, consider we can have downloaded images already

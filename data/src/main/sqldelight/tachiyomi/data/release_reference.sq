@@ -37,6 +37,96 @@ CREATE TABLE novel_release_decision(
     FOREIGN KEY(chapter_id) REFERENCES novel_chapters (_id) ON DELETE CASCADE
 );
 
+-- Only an edit previously imported here establishes an order across independently minted keys.
+-- A new local edit changes the writer or revision and invalidates the proof.
+CREATE TABLE manga_imported_decision(
+    chapter_id INTEGER,
+    missing_key TEXT,
+    field TEXT NOT NULL,
+    local_key TEXT NOT NULL,
+    incoming_key TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    UNIQUE(chapter_id, field),
+    UNIQUE(missing_key, field),
+    CHECK ((chapter_id IS NULL) != (missing_key IS NULL)),
+    CHECK (missing_key IS NULL OR missing_key = local_key),
+    FOREIGN KEY(missing_key) REFERENCES manga_chapter_tombstone_key (release_key) ON DELETE CASCADE,
+    FOREIGN KEY(chapter_id, field) REFERENCES manga_release_decision (chapter_id, field) ON DELETE CASCADE
+);
+
+CREATE TABLE novel_imported_decision(
+    chapter_id INTEGER,
+    missing_key TEXT,
+    field TEXT NOT NULL,
+    local_key TEXT NOT NULL,
+    incoming_key TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    UNIQUE(chapter_id, field),
+    UNIQUE(missing_key, field),
+    CHECK ((chapter_id IS NULL) != (missing_key IS NULL)),
+    CHECK (missing_key IS NULL OR missing_key = local_key),
+    FOREIGN KEY(missing_key) REFERENCES novel_chapter_tombstone_key (release_key) ON DELETE CASCADE,
+    FOREIGN KEY(chapter_id, field) REFERENCES novel_release_decision (chapter_id, field) ON DELETE CASCADE
+);
+
+putMangaImport:
+INSERT OR REPLACE INTO manga_imported_decision(chapter_id, field, local_key, incoming_key, origin, revision)
+VALUES (?, ?, ?, ?, ?, ?);
+
+mangaImports:
+SELECT D.chapter_id, I.field, I.incoming_key FROM manga_imported_decision I
+JOIN manga_release_reference R ON R.chapter_id = I.chapter_id AND R.release_key = I.local_key
+JOIN manga_release_decision D ON D.chapter_id = I.chapter_id AND D.field = I.field
+    AND D.origin = I.origin AND D.revision = I.revision
+WHERE I.chapter_id IN :ids;
+
+parkMangaImports:
+UPDATE manga_imported_decision SET chapter_id = NULL, missing_key = local_key
+WHERE chapter_id IN :ids AND EXISTS (
+    SELECT 1 FROM manga_chapter_tombstone_key K WHERE K.release_key = manga_imported_decision.local_key
+);
+
+resumeMangaImports:
+UPDATE manga_imported_decision SET chapter_id = (
+    SELECT R.chapter_id FROM manga_release_reference R WHERE R.release_key = manga_imported_decision.local_key
+), missing_key = NULL
+WHERE missing_key = (SELECT release_key FROM manga_chapter_tombstone_key WHERE manga_id = :owner AND url = :url)
+AND EXISTS (
+    SELECT 1 FROM manga_release_reference R JOIN manga_release_decision D ON D.chapter_id = R.chapter_id
+    WHERE R.release_key = manga_imported_decision.local_key AND D.field = manga_imported_decision.field
+        AND D.origin = manga_imported_decision.origin AND D.revision = manga_imported_decision.revision
+);
+
+putNovelImport:
+INSERT OR REPLACE INTO novel_imported_decision(chapter_id, field, local_key, incoming_key, origin, revision)
+VALUES (?, ?, ?, ?, ?, ?);
+
+novelImports:
+SELECT D.chapter_id, I.field, I.incoming_key FROM novel_imported_decision I
+JOIN novel_release_reference R ON R.chapter_id = I.chapter_id AND R.release_key = I.local_key
+JOIN novel_release_decision D ON D.chapter_id = I.chapter_id AND D.field = I.field
+    AND D.origin = I.origin AND D.revision = I.revision
+WHERE I.chapter_id IN :ids;
+
+parkNovelImports:
+UPDATE novel_imported_decision SET chapter_id = NULL, missing_key = local_key
+WHERE chapter_id IN :ids AND EXISTS (
+    SELECT 1 FROM novel_chapter_tombstone_key K WHERE K.release_key = novel_imported_decision.local_key
+);
+
+resumeNovelImports:
+UPDATE novel_imported_decision SET chapter_id = (
+    SELECT R.chapter_id FROM novel_release_reference R WHERE R.release_key = novel_imported_decision.local_key
+), missing_key = NULL
+WHERE missing_key = (SELECT release_key FROM novel_chapter_tombstone_key WHERE novel_id = :owner AND url = :url)
+AND EXISTS (
+    SELECT 1 FROM novel_release_reference R JOIN novel_release_decision D ON D.chapter_id = R.chapter_id
+    WHERE R.release_key = novel_imported_decision.local_key AND D.field = novel_imported_decision.field
+        AND D.origin = novel_imported_decision.origin AND D.revision = novel_imported_decision.revision
+);
+
 resolveMangaRelease:
 SELECT R.chapter_id
 FROM manga_release_reference R
@@ -160,7 +250,7 @@ WHERE C.manga_id IN :owners AND R.chapter_id IS NULL;
 mangaReleases:
 SELECT C.manga_id, C.id, C.remote_url, C.remote_name, C.unavailable_at, C.user_read, C.user_bookmark, C.user_last_page_read, C.remote_chapter_number,
        R.release_key, F.volume, F.exact_number, F.language, F.source_number,
-       O.number, O.source_number AS original, M.url AS marked, M.copy_group
+       O.number, O.source_number AS original, M.url AS marked, M.copy_group, C.remote_scanlators, C.remote_scanlator
 FROM chapter C
 LEFT JOIN manga_release_reference R ON R.chapter_id = C.id
 LEFT JOIN manga_release_facts F ON F.chapter_id = C.id
@@ -241,7 +331,7 @@ WHERE C.novel_id IN :owners AND R.chapter_id IS NULL;
 novelReleases:
 SELECT C.novel_id, C._id, C.url, C.name, C.unavailable_at, C.read, C.bookmark, C.last_text_progress, C.chapter_number,
        R.release_key, F.volume, F.exact_number, F.language, F.source_number,
-       O.number, O.source_number AS original, M.url AS marked, M.copy_group
+       O.number, O.source_number AS original, M.url AS marked, M.copy_group, C.scanlators, C.scanlator
 FROM novel_chapters C
 LEFT JOIN novel_release_reference R ON R.chapter_id = C._id
 LEFT JOIN novel_release_facts F ON F.chapter_id = C._id
@@ -342,6 +432,36 @@ ON CONFLICT(chapter_id, field) DO UPDATE SET
 
 keepMangaPageCount:
 UPDATE chapter SET page_count = :pages WHERE id = :id AND unavailable_at IS NOT NULL AND page_count < :pages;
+
+-- A hidden mark is keyed by source and address, even across titles. Count live copies and
+-- aliases too so restoring a retained chapter cannot hide a different occupant.
+soleUnavailableManga:
+WITH occupied AS (
+    SELECT M.source_id AS source, C.remote_url AS address FROM chapter C JOIN manga M ON M.id = C.manga_id
+    UNION ALL
+    SELECT M.source_id, A.address FROM manga_release_alias A
+    JOIN chapter C ON C.id = A.chapter_id JOIN manga M ON M.id = C.manga_id
+)
+SELECT CAST(M.source_id AS TEXT), C.remote_url, R.release_key FROM chapter C
+JOIN manga M ON M.id = C.manga_id
+JOIN manga_release_reference R ON R.chapter_id = C.id
+JOIN occupied O ON O.source = M.source_id AND O.address = C.remote_url
+WHERE C.unavailable_at IS NOT NULL
+GROUP BY C.id HAVING COUNT(*) = 1;
+
+soleUnavailableNovel:
+WITH occupied AS (
+    SELECT N.source, C.url AS address FROM novel_chapters C JOIN novels N ON N._id = C.novel_id
+    UNION ALL
+    SELECT N.source, A.address FROM novel_release_alias A
+    JOIN novel_chapters C ON C._id = A.chapter_id JOIN novels N ON N._id = C.novel_id
+)
+SELECT N.source, C.url, R.release_key FROM novel_chapters C
+JOIN novels N ON N._id = C.novel_id
+JOIN novel_release_reference R ON R.chapter_id = C._id
+JOIN occupied O ON O.source = N.source AND O.address = C.url
+WHERE C.unavailable_at IS NOT NULL
+GROUP BY C._id HAVING COUNT(*) = 1;
 
 -- The generic settings restore cannot identify which release a former address represented.
 reservedMangaAddresses:

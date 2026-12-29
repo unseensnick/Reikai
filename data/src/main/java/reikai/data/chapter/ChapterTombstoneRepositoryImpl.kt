@@ -141,12 +141,14 @@ class ChapterTombstoneRepositoryImpl(
             if (type == StoredType.NOVELS) {
                 queries.captureNovel(now, removedIds)
                 queries.captureNovelKey(removedIds)
+                database.release_referenceQueries.parkNovelImports(removedIds)
                 queries.captureNovelSessions(removedIds)
                 queries.captureNovelCoverage(removedIds)
                 queries.captureNovelFlags(removedIds)
             } else {
                 queries.captureManga(now, removedIds)
                 queries.captureMangaKey(removedIds)
+                database.release_referenceQueries.parkMangaImports(removedIds)
                 queries.captureMangaSessions(removedIds)
                 queries.captureMangaCoverage(removedIds)
                 queries.captureMangaFlags(removedIds)
@@ -256,6 +258,7 @@ class ChapterTombstoneRepositoryImpl(
             queries.applyNovelWords(url, ownerId, tombstoneUrl)
             queries.applyNovelSessions(url, ownerId, tombstoneUrl)
             queries.applyNovelCoverage(url, ownerId, tombstoneUrl)
+            database.release_referenceQueries.resumeNovelImports(ownerId, tombstoneUrl)
         } else {
             queries.applyMangaKey(url, ownerId, tombstoneUrl)
             queries.applyMangaFlags(url, ownerId, tombstoneUrl)
@@ -263,6 +266,7 @@ class ChapterTombstoneRepositoryImpl(
             queries.applyMangaHistory(url, ownerId, tombstoneUrl)
             queries.applyMangaSessions(url, ownerId, tombstoneUrl)
             queries.applyMangaCoverage(url, ownerId, tombstoneUrl)
+            database.release_referenceQueries.resumeMangaImports(ownerId, tombstoneUrl)
         }
         if (pause) database.release_referenceQueries.endRestore()
         consume(type, ownerId, tombstoneUrl)

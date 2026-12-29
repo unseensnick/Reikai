@@ -16,6 +16,7 @@ data class ArrivingChapter(
     val scanlator: String? = null,
     val mark: CopyMark? = null,
     val allowDuplicate: Boolean = true,
+    val quiet: Boolean = false,
     val match: ChapterMatch = ChapterMatch.Empty,
 )
 
@@ -87,7 +88,7 @@ fun chapterArrivals(
             chapter.bookmark,
             dateFetch,
             dateUpload,
-            duplicate || !chapter.allowDuplicate,
+            duplicate || chapter.quiet,
         )
     }
 }

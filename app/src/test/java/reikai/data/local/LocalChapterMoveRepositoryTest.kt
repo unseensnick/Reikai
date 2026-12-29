@@ -2,6 +2,7 @@ package reikai.data.local
 
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
@@ -224,7 +225,13 @@ class LocalChapterMoveRepositoryTest {
             // Opening the coverage editor assigns a key. Model the older record that predates key capture.
             val _ = exec("DELETE FROM ${prefix}_release_reference WHERE chapter_id = 20")
         }
-        if (destinationMissing) remove(1, 20)
+        if (destinationMissing) {
+            remove(1, 20)
+            // Current capture assigns a key even before the first export. A legacy tombstone has none.
+            if (!destinationKeyed) {
+                val _ = exec("DELETE FROM ${prefix}_chapter_tombstone_key WHERE ${prefix}_id = 1 AND url = '$url'")
+            }
+        }
 
         regroup(stored)
 
@@ -305,6 +312,21 @@ class LocalChapterMoveRepositoryTest {
     }
 
     /** The default keeps no row, so the setting a gone series left at the new name must not pass to this one. */
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `organizing a file cannot take a missing file's saved address`(type: Type) = runTest {
+        type.seed.forEach { val _ = exec(it) }
+        val _ = exec(type.tombstone(2, "Bee/c1"))
+        var movedFiles = false
+        shouldThrow<IllegalStateException> {
+            repository().organize(type.storedType, RENAME, emptyList(), emptyList(), { movedFiles = true }, ::toBee)
+        }
+        movedFiles shouldBe false
+        one(type.seriesQuery) shouldBe "B"
+        one(type.chapterQuery) shouldBe "2|B/c1|1"
+        rows(type.ownerAndUrl) shouldBe listOf("2|B/c1", "2|Bee/c1")
+    }
+
     @Test
     fun `a manga series renamed with the default Loose files setting drops one left at the new name`() = runTest {
         Type.MANGA.seed.forEach { val _ = exec(it) }

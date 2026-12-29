@@ -18,6 +18,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -26,6 +28,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.ParameterizedRobolectricTestRunner.Parameters
+import reikai.domain.library.StoredType
 import reikai.domain.novel.LnSourceIdentity
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRepository
@@ -76,6 +79,24 @@ class EmptiedFolderDeleteConformanceTest(private val half: Half) {
     }
 
     private fun picked(): UniFile = FakeSafProvider.picked(context, downloads)
+
+    @Test
+    fun `a busy sibling folder does not stall a chapter or series delete`() = runTest {
+        half.chapter(downloads, "Ch 1")
+        half.chapter(downloads, "Ch 2")
+        File(downloads, "${half.sourceFolder}/Other/Ch 1").mkdirs()
+        val type = if (half is MangaHalf) StoredType.MANGA else StoredType.NOVELS
+        withContext(Dispatchers.Default) {
+            withTimeout(10_000) {
+                withChapterFiles(type, "Other") {
+                    half.deleteChapter(context, picked(), "Ch 1")
+                    half.hasChapter(downloads, "Ch 1") shouldBe false
+                    half.deleteSeries(context, picked())
+                    half.hasChapter(downloads, "Ch 2") shouldBe false
+                }
+            }
+        }
+    }
 
     @Test
     fun `deleting a chapter while the series folder lists short keeps the series' other chapter`() = runTest {

@@ -68,6 +68,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Get alerts and automatic downloads for new chapters even when a previous season used the same numbers.** If a source changes its links, Reikai keeps progress on clear matches and lets you review uncertain ones in Unavailable chapters.
 - **Old chapter notifications no longer open, download or mark chapters read in another series.**
 - **Refreshing a series keeps different parts of a chapter separate even when they share a number.** Reikai also prefers an explicit chapter label over a translation group's number.
 - **Refreshing a series keeps your progress and bookmarks when Reikai can match changed chapter links.** Possible replacements stay unread and skip new chapter alerts and automatic downloads.
@@ -166,6 +167,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Keep your tracker up to date when another source posts the newest chapters first.** The sources must agree on how the shared chapters are numbered.
 - **When you reach a split chapter in a merged series, the reader now prefers the same translation for the next part.** A download or a part you've started still takes priority.
 - **Long merged novels rebuild their chapter lists faster.** The biggest gains come when sources use the same names or simple labels such as "Chapter 12".
 - **Reikai builds merged chapter lists faster when many volumes repeat the same chapter number.** Your manual matches still apply.
@@ -298,6 +300,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Reopen an illustrated novel at your saved percentage even when pictures load late.** If you scroll first, the reader keeps your new place.
 - **Keep reading when the high quality renderer can’t start or its device is lost.** Manga pages, covers and novel pictures switch to the classic viewer without changing your saved choice.
 - **The high quality renderer now recovers when Android takes its screen away, as when you leave the app while a page is drawing.**
 - **Grayscale, invert and contrast now work in Webtoon and Continuous vertical with the high quality renderer.**

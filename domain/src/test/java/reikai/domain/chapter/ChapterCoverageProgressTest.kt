@@ -46,7 +46,7 @@ class ChapterCoverageProgressTest {
     }
 
     @ParameterizedTest
-    @CsvSource("1.5a,1.5", "19a,19.1", "1-2,1.2", "3 (1),3")
+    @CsvSource("1.5a,1.5", "19a,19.1", "1-2,1.2")
     fun `an unconfirmed label has no reversible tracker number`(label: String, number: Double) {
         listOf(Release(number, ChapterMatch.Empty, name = "Chapter $label")).numbers() shouldBe listOf(-1.0)
     }
@@ -67,6 +67,19 @@ class ChapterCoverageProgressTest {
     @CsvSource(
         "Chapter 6: An Extra Day,6",
         "Chapter 6: A Special Gift,6",
+        "Chapter 6: Bonus Stage,6",
+        "Chapter 6 A Special Day,6",
+        "Bonus,6",
+        "Extra,6",
+        "(1),6",
+        "Chapter 6: Bonus Chapter,-1",
+        "Chapter 6: Extra Pages,-1",
+        "Chapter 6: Extra Color Pages,-1",
+        "Chapter 6: Bonus Character Illustrations,-1",
+        "Chapter 6 Bonus,6",
+        "Chapter 6: Extra,6",
+        "Chapter 6 (1),6",
+        "Chapter 6 The Fight (2),6",
         "Chapter 6: Bonus Art,-1",
         "Chapter 6: Side Story Home,-1",
         "Chapter 6: 番外,-1",
@@ -89,6 +102,13 @@ class ChapterCoverageProgressTest {
     )
     fun `a lone subtitle is not proof of partial progress`(name: String, expected: Double) {
         listOf(Release(6.0, ChapterMatch.Empty, name = name)).numbers() shouldBe listOf(expected)
+    }
+
+    @ParameterizedTest
+    @CsvSource("Chapter 6 Bonus", "Chapter 6: Extra", "Chapter 6 (1)", "Chapter 6 The Fight (2)")
+    fun `a second release makes an ambiguous subtitle unsafe to count`(name: String) {
+        val chapter = Release(6.0, ChapterMatch.Empty, name = "Chapter 6")
+        listOf(chapter, chapter.copy(name = name)).numbers() shouldBe listOf(6.0, -1.0)
     }
 
     @Test

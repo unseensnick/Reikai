@@ -70,7 +70,7 @@ private fun <T> List<T>.evaluateProgress(
             part != null -> if (read(this[i])) part.last.toDouble() else -1.0
             !value.isFinite() || !isRecognizedChapterNumber(value) -> -1.0
             label.match.corrected && label.match.coverage == null && conflicts.releases == 1 -> value
-            label.extra || (label.partial && !(label.subtitlePart && conflicts.releases == 1)) -> -1.0
+            (label.extra || label.partial) && !(label.standaloneTitle && conflicts.releases == 1) -> -1.0
             label.exact == null || (label.match.exactNumber == null && label.exact.toDoubleOrNull() != null) -> value
             else -> label.exact.toDoubleOrNull()?.takeIf {
                 it.isFinite() && chapterNumberKey(it) == chapterNumberKey(value)

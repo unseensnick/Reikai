@@ -371,6 +371,32 @@ class NovelRefreshTest {
     }
 
     @Test
+    fun `an unknown page count checks skipped pages without inferring absence`() = runTest {
+        val novel = storedPages(mark = 4L, last = 4)
+        val source = PagedSource(
+            listOf(chapter("/new1", 1.0)),
+            (2..4).associate { "$it" to listOf(chapter("/new$it", it.toDouble())) },
+            totalPages = 0,
+        )
+        shouldThrow<ChapterRefreshDeferred> { refresh(novel, source) }
+        source.fetchedPages.sorted() shouldBe listOf("2", "3", "4")
+        storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3", "/c/4")
+
+        // The missing URL can be on an unvisited middle page after an insertion.
+        val shifted = PagedSource(
+            listOf(chapter("/new1", 1.0)),
+            mapOf(
+                "2" to listOf(chapter("/c/1", 1.0), chapter("/c/2", 2.0)),
+                "3" to listOf(chapter("/c/3", 3.0)),
+                "4" to listOf(chapter("/c/4", 4.0)),
+            ),
+            totalPages = 0,
+        )
+        val _ = refresh(novel, shifted)
+        storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3", "/c/4", "/new1")
+    }
+
+    @Test
     fun `one surviving link cannot conceal a rewrite on the other visited page`() = runTest {
         val novel = storedPages(mark = 4L, last = 4)
         val source = PagedSource(

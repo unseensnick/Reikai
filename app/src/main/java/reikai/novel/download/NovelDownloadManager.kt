@@ -493,7 +493,7 @@ class NovelDownloadManager(
             val ids = _queueState.value.filter { it.novelId == novel.id }.mapTo(HashSet()) { it.chapterId }
             synchronized(storeLock) { store.persisted() }.filter { it.entryId == novel.id }.mapTo(ids) { it.chapterId }
             dequeue(ids)
-            withChapterFiles(StoredType.NOVELS) {
+            withChapterFiles(StoredType.NOVELS, fileGuard.titleFolder(novel.title)) {
                 if (folderIsShared(novel) || fileGuard.protectedFolder(StoredType.NOVELS, novel.downloadOwner())) {
                     deleteChapterFiles(novel, chapterRepo.getByNovelId(novel.id))
                 } else {
@@ -540,7 +540,9 @@ class NovelDownloadManager(
         val novelsById = novelRepo.ownersOf(chapters)
         chapters.groupBy { it.novelId }.forEach { (novelId, owned) ->
             val novel = novelsById[novelId] ?: return@forEach
-            withChapterFiles(StoredType.NOVELS) { deleteChapterFiles(novel, owned) }
+            withChapterFiles(StoredType.NOVELS, fileGuard.titleFolder(novel.title)) {
+                deleteChapterFiles(novel, owned)
+            }
         }
     }
 
@@ -670,7 +672,17 @@ class NovelDownloadManager(
             adultChecker::adultNovelIdsAmong,
         )
         // A row whose novel or chapter is gone can never download, so it fails at once rather than after the retries.
-        if (novel == null || chapter == null || chapter.url != next.url || blocked(novel, chapter)) {
+        if (novel == null || chapter == null || chapter.novelId != next.novelId ||
+            (
+                chapter.url != next.url && !fileGuard.verifiedMove(
+                    StoredType.NOVELS,
+                    novel.downloadOwner(),
+                    chapter.id,
+                    next.url,
+                    chapter.url,
+                )
+                ) || blocked(novel, chapter)
+        ) {
             val reason = context.stringResource(
                 if (novel == null) MR.strings.details_not_found else MR.strings.chapter_not_found,
             )
@@ -717,8 +729,8 @@ class NovelDownloadManager(
                         stale = true
                         return@runCatchingCancellable false
                     }
-                    val html = source.parseChapter(next.url).ifBlank { throw EmptyChapterException() }
-                    val selfContained = saver.prepare(source, html, next.url)
+                    val html = source.parseChapter(chapter.url).ifBlank { throw EmptyChapterException() }
+                    val selfContained = saver.prepare(source, html, chapter.url)
                     saveLock.withLock {
                         // Cancelled, or its novel deleted or renamed, while the fetch ran: nothing to write
                         dropped = _queueState.value.none { it.chapterId == next.chapterId }
@@ -728,7 +740,7 @@ class NovelDownloadManager(
                         val owner = novelRepo.getById(novel.id)
                         val current = chapterRepo.getById(chapter.id)
                         if (owner == null || owner.source != novel.source || current == null ||
-                            current.url != next.url || blocked(owner, current)
+                            current.url != chapter.url || blocked(owner, current)
                         ) {
                             stale = true
                             return@withLock false

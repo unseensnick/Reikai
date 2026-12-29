@@ -121,12 +121,17 @@ class RestoreRepositoryImpl(
             }
             restoreChapters(manga, active)
             selection.restoreEdits(StoredType.MANGA, manga.id, entry.releases, chapterNumberOverrides, copyMarks)
-            restoreHistory(manga, entry.history.filter { selection.legacyActivity(it.chapterUrl) })
+            val history = entry.history.mapNotNull { row ->
+                val url = selection.activityAddress(row.chapterUrl) ?: return@mapNotNull null
+                if (url == row.chapterUrl) row else row.copy(chapterUrl = url)
+            }
+            restoreHistory(manga, history)
             readingLog.restore(
                 ContentType.MANGA,
                 manga.id,
-                entry.readingSessions.filter {
-                    selection.legacyActivity(it.chapterUrl)
+                entry.readingSessions.mapNotNull { session ->
+                    val url = selection.activityAddress(session.chapterUrl) ?: return@mapNotNull null
+                    if (url == session.chapterUrl) session else session.copy(chapterUrl = url)
                 },
             )
             tombstones.restore(
