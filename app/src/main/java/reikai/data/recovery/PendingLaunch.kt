@@ -12,6 +12,8 @@ import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.setting.track.TrackLoginActivity
 import exh.md.MangaDexLoginActivity
 import exh.ui.intercept.InterceptActivity
+import reikai.data.notification.OpenChapterNoticeActivity
+import reikai.data.notification.copyNoticeFrom
 import reikai.presentation.reader.EXTRA_FOLLOW_SESSION
 import reikai.presentation.reader.EXTRA_LAUNCH_PAGE
 import reikai.presentation.reader.EXTRA_NOVEL_SEARCH_PREVIEW
@@ -27,13 +29,17 @@ import tachiyomi.core.common.Constants
 internal fun pendingLaunch(context: Context, target: Class<out Activity>, original: Intent): Intent? {
     if (target != MainActivityTarget::class.java && target != ReaderActivity::class.java &&
         target != InterceptActivity::class.java && target != TrackLoginActivity::class.java &&
-        target != MangaDexLoginActivity::class.java
+        target != MangaDexLoginActivity::class.java && target != OpenChapterNoticeActivity::class.java
     ) {
         return null
     }
     return Intent(context, target).apply {
         action = original.action
         original.categories?.filter { it.startsWith("reikai.library.") }?.forEach { addCategory(it) }
+        if (target == OpenChapterNoticeActivity::class.java) {
+            copyNoticeFrom(original)
+            return@apply
+        }
         val _ = setDataAndType(original.data, original.type)
         if (target == ReaderActivity::class.java || target == MainActivityTarget::class.java) {
             val _ = original.readEntryId()?.let { putEntryId(it) }
@@ -62,6 +68,13 @@ internal fun pendingLaunch(context: Context, target: Class<out Activity>, origin
                 Intent.EXTRA_TEXT,
             )) {
                 original.getStringExtra(key)?.let { putExtra(key, it) }
+            }
+            // A View chapters tap dismisses its own notice and, for the last child, the group summary.
+            if (action == Constants.SHORTCUT_MANGA || action == Constants.SHORTCUT_NOVEL) {
+                for (key in listOf("notificationId", "groupId")) {
+                    if (original.hasExtra(key)) putExtra(key, original.getIntExtra(key, -1))
+                }
+                original.getStringExtra("notificationTag")?.let { putExtra("notificationTag", it) }
             }
             carrySharedFiles(original)
         }

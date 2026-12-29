@@ -17,6 +17,7 @@ import reikai.domain.backup.restoredHistoryValues
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
+import reikai.domain.chapter.ChapterTombstone
 import reikai.domain.chapter.backedUpCopyMarks
 import reikai.domain.chapter.backedUpOverrides
 import reikai.domain.chapter.chapterNumberKey
@@ -34,6 +35,8 @@ class ReleaseSelection internal constructor(
     private val disputed: Set<String>,
     private val keyedActivity: Set<String>,
     private val protected: Map<String, Set<String>>,
+    private val live: Map<String, StoredRelease>,
+    private val missing: Map<String, RestoredChapterState>,
 ) {
     fun safe(url: String) = url !in disputed
 
@@ -45,6 +48,19 @@ class ReleaseSelection internal constructor(
         if (safe(url)) return true
         skipped += url
         return false
+    }
+
+    // Compare imported decisions with the device before merging the backup's active rows.
+    // A reset captured on this device while the file was missing still settles normally.
+    fun tombstone(removed: ChapterTombstone): ChapterTombstone? {
+        if (!legacyAddress(removed.url)) return null
+        val prior = live[removed.url]?.state ?: missing[removed.url] ?: return removed
+        val flags = removed.flags.filterNot { edit ->
+            canRestore(removed.url, edit.field) && prior.rejectsReset(edit)
+        }
+        if (flags.size == removed.flags.size) return removed
+        skipped += removed.url
+        return removed.copy(flags = flags)
     }
 
     fun canSeedHistory() = disputed.isEmpty()
@@ -88,6 +104,7 @@ private class Ownership(
     inputs: List<ReleaseInput>,
     foreignKeys: Set<String>,
     activity: List<ReleaseActivity>,
+    missing: Map<String, RestoredChapterState>,
 ) {
     val disputed = mutableSetOf<String>()
     val rejected = mutableSetOf<String>()
@@ -172,7 +189,14 @@ private class Ownership(
         val protected = active.filterValues { it.info.decisions.isNotEmpty() }
             .mapValues { (_, row) -> row.info.decisions.mapTo(mutableSetOf()) { it.field } }
         val selected = matches.filterNot { it.retained }.associate { it.index to it.url }
-        selection = ReleaseSelection(selected, disputed, activity.mapTo(mutableSetOf()) { it.url }, protected)
+        selection = ReleaseSelection(
+            selected,
+            disputed,
+            activity.mapTo(mutableSetOf()) { it.url },
+            protected,
+            active,
+            missing,
+        )
 
         // The active merge can change progress. Only decisions and retained copies need that new state.
         // An unknown history key can also depend on a number corrected during the merge.
@@ -239,7 +263,19 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
             StoredType.NOVELS -> queries.claimedNovelKeys(it)
         }.awaitAsList()
     }.toSet()
-    val ownership = Ownership(stored, inputs, foreign, activity)
+    val missing = database.chapter_tombstoneQueries.run {
+        fun unstamped(url: String, read: Long, mark: Long, progress: Long, reading: String?, bookmark: String?) =
+            url to RestoredChapterState(
+                read = reading == null && read != 0L,
+                bookmark = bookmark == null && mark != 0L,
+                progress = if (reading == null) progress else 0L,
+            )
+        when (type) {
+            StoredType.MANGA -> unstampedMangaActivity(owner, ::unstamped)
+            StoredType.NOVELS -> unstampedNovelActivity(owner, ::unstamped)
+        }.awaitAsList().toMap()
+    }
+    val ownership = Ownership(stored, inputs, foreign, activity, missing)
     val retainedIds = ownership.matches.filter { it.retained && it.device == null }.associate {
         it.index to insertRetained(it.index, checkNotNull(it.input.info.unavailableAt))
     }
@@ -257,7 +293,8 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
             val info = match.input.info
             claimed += row.id
             if (info.key.isNotEmpty()) byKey[info.key] = row
-            writer.merge(match, row)
+            val saved = missing[row.url]?.takeIf { !match.retained && ownership.selection.safe(row.url) }
+            writer.merge(match, row, saved)
         }
     }
     // A local-file tombstone can settle without an accompanying chapter in the backup.
@@ -328,15 +365,20 @@ private class ReleaseWriter(val db: Database, type: StoredType, val owner: Long)
         if (row.state == prior.state) return
         var state = row.state
         for (edit in prior.info.decisions) {
+            // Settlement may have advanced this field independently of the other flag.
+            if (edit !in row.info.decisions) continue
             when (edit.field) {
-                "read" -> state = state.copy(read = prior.state.read, progress = prior.state.progress)
+                "read" -> state = state.copy(
+                    read = prior.state.read,
+                    progress = maxOf(prior.state.progress, row.state.progress),
+                )
                 "bookmark" -> state = state.copy(bookmark = prior.state.bookmark)
             }
         }
         updateState(row, state)
     }
 
-    suspend fun merge(match: Match, row: StoredRelease) {
+    suspend fun merge(match: Match, row: StoredRelease, saved: RestoredChapterState?) {
         val id = row.id
         val incoming = match.input.info
         val local = match.device?.info
@@ -346,7 +388,7 @@ private class ReleaseWriter(val db: Database, type: StoredType, val owner: Long)
         val volume = local?.volume ?: incoming.volume
         val exact = local?.number ?: incoming.number
         val language = local?.language ?: incoming.language
-        var source = if (match.retained) local?.sourceNumber ?: incoming.sourceNumber else null
+        var source = if (match.retained) local?.sourceNumber else null
         if (incoming.key.isNotBlank() && (incoming.aliases.isNotEmpty() || match.input.url != row.url)) {
             val aliases = incoming.aliases + match.input.url
             aliases.filter { it.isNotBlank() && it != row.url }.distinct().forEach {
@@ -361,8 +403,8 @@ private class ReleaseWriter(val db: Database, type: StoredType, val owner: Long)
         val old = match.device
         var state = if (match.retained) row.state.foldBackup(match.input.state) else row.state
         val edits = local?.decisions.orEmpty().associateBy { it.field }.toMutableMap()
-        // Restoring a local file can settle a newer coverage decision after the initial snapshot.
-        row.info.decisions.firstOrNull { it.field == "coverage" }?.let { edits[it.field] = it }
+        // Restoring a local file can settle newer decisions after the initial snapshot.
+        row.info.decisions.filter { it.field in setOf("coverage", "read", "bookmark") }.forEach { edits[it.field] = it }
         for ((field, choices) in incoming.decisions.groupBy { it.field }) {
             val edit = choices.singleOrNull()
             if (edit == null || !edit.valid(match.input)) {
@@ -376,7 +418,7 @@ private class ReleaseWriter(val db: Database, type: StoredType, val owner: Long)
                 }
                 continue
             }
-            if (prior == null && old != null && old.unorderedConflict(edit)) {
+            if (prior == null && (old?.unorderedConflict(edit) == true || saved?.rejectsReset(edit) == true)) {
                 conflicts++
                 continue
             }
@@ -390,11 +432,18 @@ private class ReleaseWriter(val db: Database, type: StoredType, val owner: Long)
             if (!match.retained) project(edit, row, old, incoming)
         }
         if (match.retained) {
-            edits["number"]?.let { edit ->
+            val edit = edits["number"]
+            if (edit != null) {
                 val original = local?.sourceNumber ?: old?.number ?: incoming.sourceNumber ?: row.number
                 source = original.takeUnless { edit.cleared }
                 val number = if (edit.cleared) original else checkNotNull(edit.value).toDouble()
                 if (number != row.number) updateNumber(id, number)
+            } else if (source == null && incoming.sourceNumber?.isFinite() == true &&
+                match.input.number.isFinite() && incoming.decisions.none { it.field == "number" }
+            ) {
+                // A legacy backup has no decision. Keep its correction and reset value together.
+                source = incoming.sourceNumber
+                if (match.input.number != row.number) updateNumber(id, match.input.number)
             }
         }
         if (volume != local?.volume || exact != local?.number || language != local?.language ||
@@ -409,17 +458,25 @@ private class ReleaseWriter(val db: Database, type: StoredType, val owner: Long)
         val reading = edits["read"]
         if (reading != null) {
             val read = reading.value == "1"
+            val savedProgress = when {
+                old != null && reading in old.info.decisions -> old.state.progress
+                reading in row.info.decisions -> row.state.progress
+                else -> null
+            }
             val progress = when {
                 read -> state.progress
-                local?.decisions?.contains(reading) != true -> match.input.state.progress
+                savedProgress == null -> match.input.state.progress
                 incoming.decisions.singleOrNull { it.field == "read" } == reading && reading.valid(match.input) ->
-                    maxOf(checkNotNull(old).state.progress, match.input.state.progress)
-                else -> checkNotNull(old).state.progress
+                    maxOf(savedProgress, match.input.state.progress)
+                else -> savedProgress
             }
             state = state.copy(read = read, progress = progress)
         }
         edits["bookmark"]?.let { state = state.copy(bookmark = it.value == "1") }
         updateState(row, state)
+        if (manga && match.retained && match.device != null && match.input.pageCount > 0) {
+            q.keepMangaPageCount(match.input.pageCount, id)
+        }
         if (!manga && match.retained && match.input.words > 0L) {
             db.reading_paceQueries.keepNovelWords(id, match.input.words)
         }
@@ -515,9 +572,14 @@ private fun ReleaseDecision.valid(input: ReleaseInput): Boolean {
     }
 }
 
+private fun RestoredChapterState.rejectsReset(edit: ReleaseDecision) = edit.value == "0" && when (edit.field) {
+    "read" -> read || progress > 0L
+    "bookmark" -> bookmark
+    else -> false
+}
+
 private fun StoredRelease.unorderedConflict(edit: ReleaseDecision) = when (edit.field) {
-    "read" -> (state.read || state.progress > 0L) && edit.value == "0"
-    "bookmark" -> state.bookmark && edit.value == "0"
+    "read", "bookmark" -> state.rejectsReset(edit)
     "coverage" -> false // The decision is the only stored value. No legacy mark can conflict.
     "copy" -> info.copyMark != null && (edit.cleared || info.copyMark != (edit.value?.toLongOrNull() ?: 0L))
     "number" -> info.sourceNumber != null && (edit.cleared || number != edit.value?.toDoubleOrNull())

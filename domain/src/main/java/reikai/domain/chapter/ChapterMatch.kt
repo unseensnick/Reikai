@@ -46,50 +46,90 @@ private val numberedLabel = Regex("""(?:${chapterWords.joinToString("|")})[ .:]+
 fun plainChapterNumber(name: String): Double? =
     numberedLabel.matchEntire(name.lowercase())?.groupValues?.get(1)?.toDouble()
 
-/** Constraints are resolved before selecting a visible copy. An unknown must never bridge two known values. */
-class ChapterIdentity(name: String, val number: Double, val match: ChapterMatch) {
-    private val lower = name.lowercase()
-    private val plain = plainChapterNumber(lower)
-    val volume = match.volume?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()?.let {
-        volumeNumberIn(it)?.toString() ?: it
-    }?.normalizedNumber() ?: if (plain == null) {
-        (volumeNumberIn(lower) ?: leadingVolume(lower))?.toString()?.normalizedNumber()
-    } else {
-        null
-    }
-    val language = match.language?.trim()?.lowercase()?.replace('_', '-')?.takeIf { it.isNotEmpty() }
+/** Read the source's label before applying corrections or inferred numbers. Refresh and copy matching
+ * must agree on which parts and ranges the name distinguishes. */
+class WrittenLabel(name: String) {
+    val volume: Double?
+    val number: String?
+    val extra: Boolean
+    val shape: String?
 
-    // Some sources write ordinary fractional numbers as Extra.68.5. A side story mentioned
-    // after an explicit chapter label also need not be the work that the source counted.
-    val extra =
-        plain == null && isExtraChapter(lower) && !fractionalExtra.matches(lower) && !namedSideStory.matches(lower)
-    private val written = when {
-        match.corrected -> null
-        plain != null -> plain.toString()
-        else -> ChapterRecognition.writtenNumber(partLabel.replace(lower, " "))
-    }
-    val exact = when {
-        match.corrected -> number.toString()
-        match.exactNumber == "" -> ""
-        // An older backup may have kept only the numeric prefix. Do not discard stronger
-        // evidence still present in the name, even when the stored sort key looks exact.
-        written?.lastOrNull()?.isLetter() == true -> written
-        match.exactNumber != null -> match.exactNumber.trim().lowercase()
-        else -> written
-    }?.normalizedNumber()
-    private val shape = match.coverage ?: if (plain != null || !lower.any(Char::isDigit)) {
-        null
-    } else {
-        partLabel.find(lower)?.let { part ->
-            val (_, index, count, bracket, bound) = part.groupValues
-            "part:" + index.ifEmpty { bracket } + ":" + count.ifEmpty { bound }
-        } ?: rangeLabel.find(lower)?.let { span ->
-            val (start, end) = span.destructured
-            if ((end.toLongOrNull() ?: 0) > (start.toLongOrNull() ?: Long.MAX_VALUE)) "range:$start:$end" else null
+    init {
+        val lower = name.lowercase()
+        val plain = plainChapterNumber(lower)
+        if (plain != null) {
+            volume = null
+            number = plain.toString()
+            extra = false
+            shape = null
+        } else {
+            val namedVolume = volumeNumberIn(lower)
+            volume = namedVolume ?: leadingVolume(lower)
+            // A local folder can prefix a bare chapter file, as in "Vol. 1 - 004".
+            // Its separator is not the start of a range, but the file itself can be one.
+            val chapter = when {
+                namedVolume != null -> ChapterRecognition.volume.replace(lower, " ")
+                volume != null -> leadingNumber.replaceFirst(lower, "")
+                else -> lower
+            }
+            val part = partLabel.find(chapter)
+            number = ChapterRecognition.writtenNumber(if (part == null) chapter else partLabel.replace(chapter, " "))
+            shape = if (part != null) {
+                val (_, index, count, bracket, bound) = part.groupValues
+                "part:" + index.ifEmpty { bracket } + ":" + count.ifEmpty { bound }
+            } else {
+                // An inferred numeric prefix alone cannot prove that "45 - 46" starts with a volume.
+                rangeLabel.find(if (namedVolume == null) lower else chapter)?.let { span ->
+                    val (start, end) = span.destructured
+                    if ((end.toLongOrNull() ?: 0) > (start.toLongOrNull() ?: Long.MAX_VALUE)) {
+                        "range:$start:$end"
+                    } else {
+                        null
+                    }
+                }
+            }
+            // Some sources write ordinary fractional numbers as Extra.68.5 or mention a
+            // side story after an explicit chapter label.
+            extra = isExtraChapter(lower) && !fractionalExtra.matches(lower) && !namedSideStory.matches(lower)
         }
     }
+}
+
+/** Constraints are resolved before selecting a visible copy. An unknown must never bridge two known values. */
+class ChapterIdentity(name: String, val number: Double, val match: ChapterMatch) {
+    val volume: String?
+    val language = match.language?.trim()?.lowercase()?.replace('_', '-')?.takeIf { it.isNotEmpty() }
+    val extra: Boolean
+    val exact: String?
+    private val shape: String?
     val partial get() = shape != null
-    private val suffix = exact?.lastOrNull()?.takeIf { it.isLetter() }
+    private val suffix: Char?
+
+    init {
+        val label = WrittenLabel(name)
+        volume = (
+            match.volume?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()?.let {
+                volumeNumberIn(it)?.toString() ?: it
+            } ?: label.volume?.toString()
+            )?.normalizedNumber()
+        extra = label.extra
+        shape = match.coverage ?: label.shape
+        val written = label.number
+        val source = when {
+            match.exactNumber == "" -> ""
+            // An older backup may have kept only the numeric prefix.
+            written?.lastOrNull()?.isLetter() == true -> written
+            match.exactNumber != null -> match.exactNumber.trim().lowercase()
+            else -> written
+        }
+        suffix = source?.lastOrNull()?.takeIf { it.isLetter() }
+        // A correction replaces the number, not an explicit distinction between releases.
+        exact = if (match.corrected) {
+            if (suffix == null) number.toString().normalizedNumber() else "$number$suffix"
+        } else {
+            source?.normalizedNumber()
+        }
+    }
 
     fun compatible(other: ChapterIdentity, titleAnchor: Boolean = false): Boolean {
         if (shape != other.shape || extra != other.extra) return false

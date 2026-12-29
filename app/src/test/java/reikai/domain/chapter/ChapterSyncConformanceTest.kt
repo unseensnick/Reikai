@@ -406,6 +406,31 @@ class ChapterSyncConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
+    fun `a second part at the same address leaves the bookmark and download on the first`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val first = Listed("/same", 5.0, name = "Chapter 5 (1)")
+        val _ = type.sync(database, first)
+        val bookmark = when (type) {
+            Type.MANGA -> "UPDATE chapter SET user_bookmark = 1"
+            Type.NOVEL -> "UPDATE novel_chapters SET bookmark = 1"
+        }
+        driver.execute(null, bookmark, 0).await() shouldBe 1L
+        val previous = h.row(first.url)
+        previous.pending shouldBe 0L
+        h.copies[previous.id] = VerifiedDownload("storage", "source/title/copy", "proof")
+
+        h.sync(first.copy(name = "Chapter 5 (2)")).newUrls shouldBe emptyList()
+
+        val retained = h.row(first.url)
+        retained.id shouldBe previous.id
+        retained.name shouldBe first.name
+        retained.bookmark shouldBe true
+        h.inspect(retained).downloaded shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
     fun `an interrupted arrival rolls back retention in the enclosing transaction`(type: Type) = runTest {
         type.seed(driver)
         val h = RecoveryHarness(type)
@@ -771,7 +796,7 @@ class ChapterSyncConformanceTest {
         private val downloads = mockk<RecoveryDownloads> {
             every { ready(format, any()) } returns true
             coEvery { awaitReady(format) } returns Unit
-            coEvery { scan(format, OWNER) } returns folder
+            coEvery { scan(format, OWNER, any()) } returns folder
         }
         private val prefs = EmittingPreferenceStore()
         private val options = mockk<RecoveryOptions>(relaxUnitFun = true) {

@@ -148,6 +148,7 @@ class ChapterReview(
                     ledger.delete(item.type, row)
                 }
                 committed = true
+                if (retired != null) downloads.reindex(item.type)
             } finally {
                 if (committed) retired?.finish() else retired?.restore()
             }

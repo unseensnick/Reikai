@@ -10,11 +10,14 @@ import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.data.merge.MergeGroupRepositoryImpl
@@ -25,6 +28,7 @@ import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.library.StoredType
+import reikai.domain.manga.DropUnreadProgress
 import reikai.domain.manga.MangaGroupStitcher
 import reikai.domain.manga.MangaMergeManager
 import reikai.domain.merge.ReconcileMergedChapters
@@ -32,8 +36,11 @@ import reikai.domain.novel.NovelGroupStitcher
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.model.NovelTrack
 import reikai.domain.novel.track.NovelDelayedTrackingStore
+import reikai.domain.novel.track.PushNovelUnread
 import reikai.domain.novel.track.TrackNovelChapter
 import reikai.novel.source.NovelSourceManager
+import reikai.util.mockIoDispatcher
+import reikai.util.resetIoDispatcher
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
 import tachiyomi.data.Database
@@ -158,6 +165,7 @@ class TrackedChapterNumberConformanceTest {
             .set(StoredType.NOVELS, TRUNK, chapters.getById(chapterId(TRUNK, 2))!!.url, 1.0)
 
         Side.NOVELS.tracked(this@TrackedChapterNumberConformanceTest, TRUNK_COPY) shouldBe 2.0
+        Side.NOVELS.tracked(this@TrackedChapterNumberConformanceTest, chapterId(TRUNK, 1)) shouldBe -1.0
     }
 
     /** The trunk ends at 5, and correcting the sibling's 3 to 8 makes its 4 a 9 its name does not show. */
@@ -253,6 +261,121 @@ class TrackedChapterNumberConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Side::class)
+    fun `undoing a combined release restores the lower pending read`(side: Side) = runTest {
+        side.entry(this@TrackedChapterNumberConformanceTest, TRUNK, plainRows(TRUNK, listOf(44, 45), 0))
+        val range = chapterId(TRUNK, 45)
+        val decisions = if (side == Side.MANGA) "manga_release_decision" else "novel_release_decision"
+        exec("INSERT INTO $decisions VALUES ($range, 'coverage', 0, '45:46:1:1', 'local', 1)")
+        val queue = side.newStore()
+        queue.add(TRACK_ID, 44.0, titleKey(TRACKER_ID, 9L))
+        queue.add(TRACK_ID, 46.0, titleKey(TRACKER_ID, 9L))
+
+        when (side) {
+            Side.MANGA -> {
+                exec("UPDATE chapter SET user_read = 1 WHERE id != $range")
+                val repository = ChapterRepositoryImpl(database)
+                val drop = mangaUndo(repository, queue)
+                drop.recheck(listOf(repository.getChapterById(range)!!.copy(read = true)))
+            }
+            Side.NOVELS -> {
+                exec("UPDATE novel_chapters SET read = 1 WHERE _id != $range")
+                val repository = NovelChapterRepositoryImpl(database)
+                val drop = novelUndo(repository, queue)
+                drop.recheck(listOf(repository.getById(range)!!.copy(read = true)))
+            }
+        }
+
+        queue.waiting(TRACK_ID)?.chapter shouldBe 44.0
+    }
+
+    @ParameterizedTest
+    @CsvSource("MANGA, false, 44", "NOVELS, false, 44", "MANGA, true, 45", "NOVELS, true, 45")
+    fun `separate part unreads waiting on the queue preserve the highest completed read`(
+        side: Side,
+        otherCopy: Boolean,
+        expected: Double,
+    ) = runTest {
+        val ids = listOf(chapterId(TRUNK, 45), chapterId(TRUNK, 46))
+        val rows = buildList {
+            add(Row(chapterId(TRUNK, 44), "Chapter 44", 44.0))
+            ids.forEachIndexed { index, id -> add(Row(id, "Chapter 45 part ${index + 1}", 45.0)) }
+            if (otherCopy) add(Row(chapterId(TRUNK, 47), "Chapter 45", 45.0))
+        }
+        side.entry(this@TrackedChapterNumberConformanceTest, TRUNK, rows)
+        val decisions = if (side == Side.MANGA) "manga_release_decision" else "novel_release_decision"
+        val update = if (side == Side.MANGA) "UPDATE chapter SET user_read" else "UPDATE novel_chapters SET read"
+        for ((index, id) in ids.withIndex()) {
+            exec("INSERT INTO $decisions VALUES ($id, 'coverage', 0, '45:45:${index + 1}:2', 'local', 1)")
+        }
+        exec("$update = 1")
+        val queue = side.newStore()
+        queue.add(TRACK_ID, 44.0, titleKey(TRACKER_ID, 9L))
+        queue.add(TRACK_ID, 45.0, titleKey(TRACKER_ID, 9L))
+
+        mockIoDispatcher(StandardTestDispatcher(testScheduler))
+        try {
+            queue.settled {
+                when (side) {
+                    Side.MANGA -> {
+                        val repository = ChapterRepositoryImpl(database)
+                        val drop = mangaUndo(repository, queue)
+                        for (id in ids) {
+                            val chapter = repository.getChapterById(id)!!
+                            exec("$update = 0 WHERE rowid = $id")
+                            drop.launch(listOf(chapter))
+                        }
+                    }
+                    Side.NOVELS -> {
+                        val repository = NovelChapterRepositoryImpl(database)
+                        val drop = novelUndo(repository, queue)
+                        for (id in ids) {
+                            val chapter = repository.getById(id)!!
+                            exec("$update = 0 WHERE rowid = $id")
+                            drop.launch(listOf(chapter))
+                        }
+                    }
+                }
+            }
+            testScheduler.advanceUntilIdle()
+            queue.waiting(TRACK_ID)?.chapter shouldBe expected
+        } finally {
+            resetIoDispatcher()
+        }
+    }
+
+    private fun TestScope.mangaUndo(repository: ChapterRepositoryImpl, queue: DelayedTrackingStore) =
+        DropUnreadProgress(
+            this,
+            mockk {
+                coEvery { await(TRUNK) } returns listOf(mangaTrack(TRUNK))
+                coEvery { groupIds(TRUNK) } returns listOf(TRUNK)
+                coEvery { awaitOne(TRACK_ID) } returns null
+            },
+            mockk(),
+            repository,
+            subject(),
+            refusingTracker(),
+            queue,
+        )
+
+    private fun TestScope.novelUndo(repository: NovelChapterRepositoryImpl, queue: DelayedTrackingStore) =
+        PushNovelUnread(
+            this,
+            mockk {
+                coEvery { awaitGroup(TRUNK) } returns listOf(novelTrack(TRUNK))
+                coEvery { groupIds(TRUNK) } returns listOf(TRUNK)
+                coEvery { awaitOne(TRACK_ID) } returns null
+            },
+            repository,
+            mockk(),
+            subject(),
+            refusingTracker(),
+            mockk(),
+            queue as NovelDelayedTrackingStore,
+        )
+
+    @ParameterizedTest
+    @EnumSource(Side::class)
     fun `one part on each source completes a shared release without marking its copies`(side: Side) = runTest {
         val decisions = if (side == Side.MANGA) "manga_release_decision" else "novel_release_decision"
         for (owner in listOf(TRUNK, SIBLING)) {
@@ -271,6 +394,9 @@ class TrackedChapterNumberConformanceTest {
             }
         }
         val _ = groups.createGroup(side.type, listOf(TRUNK, SIBLING))
+        // One source recovered the release language from backup. The other gets it from its source.
+        val facts = if (side == Side.MANGA) "manga_release_facts" else "novel_release_facts"
+        exec("INSERT INTO $facts (chapter_id, language) VALUES (202, 'en')")
         val update = if (side == Side.MANGA) "UPDATE chapter SET user_read" else "UPDATE novel_chapters SET read"
         exec("$update = 1 WHERE rowid = 101")
         side.tracked(this@TrackedChapterNumberConformanceTest, 101L) shouldBe -1.0
@@ -455,7 +581,7 @@ class TrackedChapterNumberConformanceTest {
                 groups,
                 GetMangaWithChapters(MangaRepositoryImpl(database), mangaChapters),
                 mangaMerge,
-                mockk<SourceManager> { coEvery { get(any<Long>()) } returns null },
+                mockk<SourceManager> { coEvery { get(any<Long>()) } returns mockk { every { lang } returns "en" } },
                 preferences,
                 InMemoryChapterCopyMarks(),
             ),
@@ -467,7 +593,10 @@ class TrackedChapterNumberConformanceTest {
                 preferences,
                 ChapterNumberOverrideRepositoryImpl(database),
                 InMemoryChapterCopyMarks(),
-                mockk<NovelSourceManager>().also { manager -> coEvery { manager.get(any()) } returns null },
+                mockk<NovelSourceManager> {
+                    coEvery { this@mockk.get(any<String>()) } returns
+                        mockk<reikai.novel.source.NovelSource> { every { lang } returns "en" }
+                },
             ),
         )
         return TrackedChapterNumber(

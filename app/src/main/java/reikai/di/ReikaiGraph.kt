@@ -19,6 +19,7 @@ import mihon.core.migration.migrations.ChapterNameFoldMigration
 import mihon.core.migration.migrations.MergedDuplicateCarryMigration
 import reikai.data.backup.RestoreReportStore
 import reikai.data.local.LocalFileJournalReplay
+import reikai.data.notification.ChapterNotice
 import reikai.data.novel.update.NovelUpdateWorker
 import reikai.data.task.AppTaskProgress
 import reikai.data.track.TrackerRefreshWorker
@@ -123,6 +124,7 @@ interface ReikaiGraph {
     val translationPreferences: TranslationPreferences
     val translationEngines: TranslationEngines
     val paidRequests: PaidRequests
+    val chapterNotice: ChapterNotice
     val translationPlanning: TranslationPlanning
     val translationActions: TranslationActions
     val mlKitTranslator: MlKitTranslator

@@ -190,6 +190,7 @@ class NovelEpubExportWorker(
         val chosen = run?.let { chaptersInRun(onDevice, it) { chapter -> chapter.id } } ?: onDevice
         if (chosen.isEmpty()) return false
         val owners = novelRepository.ownersOf(chosen)
+        val read = downloadedTexts.reader(chosen, owners)
         // Pinned as the export begins, so the book's language and every chapter in it agree
         val pinnedTarget = translation.targetLanguage()
         // Filled as chapters are translated, read once they are all written
@@ -222,7 +223,7 @@ class NovelEpubExportWorker(
                 val sourceId = owners[chapter.novelId]?.source
                 ExportChapter(chapter.url, { imageRequests.localPicture(it, sourceId) }) {
                     // Read once: a translation prepared from this copy never fetches the chapter if it goes meanwhile
-                    val raw = storedOrNamed(chapter.name) { downloadedTexts.storedText(chapter, owners) }
+                    val raw = storedOrNamed(chapter.name) { read(chapter) }
                     val stored = downloadedTexts.htmlOf(raw, chapter)
                     if (mode == EpubTextMode.ORIGINAL) {
                         ExportText(stored, chapter.name)

@@ -107,6 +107,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         onChapterEndSeen = { endsSeen += it },
         onScrolled = { _, _ -> },
         onReaderTurned = { events += "turn" },
+        onAutoScrolled = { events += "auto" },
         onPageTurned = { turned.incrementAndGet() },
         onPageShown = { page, count -> shownPage.set(page to count) },
         onPictureOpened = { model, _ -> opened += model },
@@ -510,6 +511,8 @@ class PagedReadingTest(private val renderer: Renderer) {
         awaitWhile { turned.get() == turns }
         settle()
         assertTrue("[$renderer] auto-scroll said the reader turned: $events", "turn" !in events)
+        val moved = events.indexOf("auto")
+        assertTrue("[$renderer] auto-scroll missed progress: $events", moved in 0..<events.indexOf("progress 1"))
     }
 
     /**

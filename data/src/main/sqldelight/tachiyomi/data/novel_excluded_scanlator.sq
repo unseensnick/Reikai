@@ -36,5 +36,6 @@ ORDER BY novel_id, scanlator;
 excludedChapterNumbers:
 SELECT C.chapter_number
 FROM novel_chapters C
-WHERE C.novel_id IN (SELECT novel_id FROM novel_excluded_scanlator WHERE novel_id IN :novelIds)
+WHERE C.unavailable_at IS NULL
+AND C.novel_id IN (SELECT novel_id FROM novel_excluded_scanlator WHERE novel_id IN :novelIds)
 AND EXISTS (SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = C._id);

@@ -145,29 +145,54 @@ class CopyToOpen<T>(
         started: (T) -> Boolean,
         keepPlace: (copy: T, row: T) -> T,
     ): List<T> {
-        val current = byId[currentId] ?: return rows
-        val first = chapterCoverage(coverage(current)) ?: return rows
-        if (first.part == first.total || currentId !in unitOf) return rows
-        val source = edition(current)
-        val label = identity(current)
-        val parts = byId.values.filter { copy ->
-            val next = chapterCoverage(coverage(copy)) ?: return@filter false
-            if (next.first != first.first || next.total != first.total || next.part <= first.part) return@filter false
-            if (edition(copy) != source || fetched.idOf(id(copy)) != id(copy)) return@filter false
-            val other = identity(copy)
-            other.volume == label.volume && other.language == label.language
-        }.groupBy(coverage)
-        if (parts.isEmpty()) return rows
-        return rows.map { row ->
-            val copy = parts[coverage(row)]?.singleOrNull() ?: return@map row
-            val unit = unitOf[id(row)] ?: return@map row
-            if (id(copy) == id(row) || unit != unitOf[id(copy)] || unit in bestOnDisk ||
-                id(row) == pinnedId || started(row)
-            ) {
-                return@map row
+        if (unitOf.isEmpty() || rows.none { coverage(it) != null }) return rows
+
+        // Both readers prepare the whole walk at open. A part reached later can itself be
+        // redirected to disk, and that choice needs to lead the rest of its set too.
+        data class SetKey(val chapter: Int, val total: Int, val volume: String?, val language: String?)
+        data class Part(val set: SetKey, val index: Int)
+
+        val parts = HashMap<Long, Part>()
+        val available = HashMap<Pair<Part, Pair<Long, List<String>>>, T?>()
+        for ((chapterId, copy) in byId) {
+            val range = chapterCoverage(coverage(copy)) ?: continue
+            if (range.total == 1) continue
+            val label = identity(copy)
+            val part = Part(SetKey(range.first, range.total, label.volume, label.language), range.part)
+            parts[chapterId] = part
+            if (fetched.idOf(chapterId) == chapterId) {
+                val key = part to edition(copy)
+                available[key] = if (key in available) null else copy
             }
-            keepPlace(copy, row)
         }
+        if (parts.isEmpty()) return rows
+
+        // Manga and novels can list the parts in opposite directions. Follow their confirmed
+        // numbers and leave the row order untouched. A manual open may be absent from rows.
+        val last = HashMap<SetKey, Pair<Int, T>>()
+        val opened = parts[currentId]
+        if (opened != null && currentId in unitOf) last[opened.set] = opened.index to byId.getValue(currentId)
+        val positions = rows.indices.filter { id(rows[it]) in parts }.groupBy { parts.getValue(id(rows[it])) }
+        val result = rows.toMutableList()
+        for ((part, indices) in positions.entries.sortedBy { it.key.index }) {
+            val prior = last[part.set]
+            if (prior != null && prior.first >= part.index) continue
+            val index = indices.singleOrNull()
+            if (index == null) {
+                last.remove(part.set)
+                continue
+            }
+            val row = rows[index]
+            val unit = unitOf[id(row)] ?: continue
+            val copy = prior?.let { available[part to edition(it.second)] }
+            if (copy != null && id(copy) != id(row) && unit == unitOf[id(copy)] &&
+                unit !in bestOnDisk && id(row) != pinnedId && !started(row)
+            ) {
+                result[index] = keepPlace(copy, row)
+            }
+            last[part.set] = part.index to result[index]
+        }
+        return result
     }
 
     /** [shown] with each row swapped for the copy it opens, put in the row's place by [keepPlace]. */

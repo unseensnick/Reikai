@@ -76,7 +76,11 @@ class NovelGroupStitcher(
         return GroupStitch(units, recognizedCounts = emptyMap())
     }
 
-    override suspend fun trackedNumbers(groupId: Long, stitch: List<ChapterUnit>): TrackedNumbers {
+    override suspend fun trackedNumbers(
+        groupId: Long,
+        stitch: List<ChapterUnit>,
+        wasRead: Set<Long>,
+    ): TrackedNumbers {
         val group = load(groupId) ?: return TrackedNumbers()
         val trunk = NovelChapterAggregation.ranking.walkOrder(
             group.chaptersByNovel,
@@ -86,15 +90,17 @@ class NovelGroupStitcher(
         ).firstOrNull()?.memberId
         val chapters = group.chaptersByNovel[trunk].orEmpty()
         val corrected = NovelChapterAggregation.carriedCorrections(chapters, group.corrections)
+        val languages = languagesOf(group.sourceIdByNovel.values)
         return trackedEdition(
             chapters,
             group.chaptersByNovel.values,
             stitch,
             NovelChapter::id,
             NovelChapter::name,
-            { corrected[it.id] ?: it.chapterNumber },
-            NovelChapter::match,
-            NovelChapter::read,
+            // An explicit null means another chapter took this position.
+            { corrected.getOrDefault(it.id, it.chapterNumber) ?: -1.0 },
+            { languages.getValue(group.sourceIdByNovel.getValue(it.novelId)).resolve(it.match) },
+            { it.read || it.id in wasRead },
         )
     }
 

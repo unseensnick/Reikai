@@ -30,6 +30,7 @@ class BackupChapterTombstone(
     @ProtoNumber(11) var sessions: List<BackupTombstoneSession> = emptyList(),
     @ProtoNumber(12) var removedAt: Long = 0,
     @ProtoNumber(13) var coverage: ReleaseDecision? = null,
+    @ProtoNumber(14) var flags: List<ReleaseDecision> = emptyList(),
 ) {
     // From a file, so the progress is held to the type's own range, as a backed-up live chapter's is.
     fun toChapterTombstone(maxProgress: Long) = ChapterTombstone(
@@ -45,6 +46,11 @@ class BackupChapterTombstone(
         sessions = sessions.map { TombstoneSession(it.endedAt, it.duration) },
         removedAt = removedAt,
         coverage = coverage?.takeIf { it.validCoverage() },
+        flags = listOf("read" to read, "bookmark" to bookmark).mapNotNull { (field, state) ->
+            flags.singleOrNull { it.field == field }?.takeIf {
+                !it.cleared && it.origin.isNotBlank() && it.revision > 0 && it.value == (if (state) "1" else "0")
+            }
+        },
     )
 }
 
@@ -68,4 +74,5 @@ fun ChapterTombstone.toBackup(withHistory: Boolean) = BackupChapterTombstone(
     sessions = if (withHistory) sessions.map { BackupTombstoneSession(it.endedAt, it.duration) } else emptyList(),
     removedAt = removedAt,
     coverage = coverage,
+    flags = flags,
 )

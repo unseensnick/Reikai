@@ -27,7 +27,7 @@ Backlog, grouped by area. Unordered within an area.
 
 ### Sources
 
-- **Chapter matching** `[L]` - check source switching in long reading sessions and recovery under real storage pressure before release. [Plan](docs/dev/plans/chapter-matching.md).
+- **Chapter matching** `[L]` - check source switching in long reading sessions and compare split chapters in library counts and tracker updates. Verify recovery on removable storage and under real storage pressure before release. [Plan](docs/dev/plans/chapter-matching.md).
 - **Revive the LN plugin fork, starting with a volume-paged chapter list** `[M]` - one English translation site now puts only the first volume's chapters on a novel's page and loads the rest per volume (`?tab=table_contents&lnt_volume=<id>&lnt_page=<n>`, 50 a page), so the plugin lists 32 of 610 chapters on a long series; make each volume a `parsePage` page labelled with its name, which the host already supports, after bringing `reikai-lnreader-plugins` back in step with upstream.
 
 ### Translation

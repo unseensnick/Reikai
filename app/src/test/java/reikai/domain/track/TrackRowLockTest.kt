@@ -1,7 +1,9 @@
 package reikai.domain.track
 
 import eu.kanade.tachiyomi.data.database.models.Track
+import eu.kanade.tachiyomi.data.track.Tracker
 import io.kotest.matchers.shouldBe
+import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -31,6 +33,19 @@ class TrackRowLockTest {
         advanceUntilIdle()
 
         order shouldBe listOf("other", "write")
+        TrackRowLock.held shouldBe 0
+    }
+
+    @Test
+    fun `a delayed retry leaves the next owner's queued read alone when a row id is reused`() = runTest {
+        val old = track(remoteId = 1L).apply { manga_id = 3L }
+        val next = track(remoteId = 2L).apply { manga_id = 4L }
+        val queue = mangaTrackingQueue()
+        queue.add(next.id!!, 12.0, next.titleKey)
+
+        mockk<Tracker>(relaxed = true).pushToStoredRow(old, queue, reread = { next }, save = {}, stale = { true })
+
+        queue.waiting(next.id!!)?.chapter shouldBe 12.0
         TrackRowLock.held shouldBe 0
     }
 

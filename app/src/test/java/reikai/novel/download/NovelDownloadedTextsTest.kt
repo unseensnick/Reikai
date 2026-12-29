@@ -68,8 +68,9 @@ class NovelDownloadedTextsTest {
         val local = Novel.create().copy(id = 1L, source = LocalNovelSource.ID)
         val texts = NovelDownloadedTextsFixture.texts(chapters, stored = emptyMap(), books = mapOf("u10" to "a\n\nb"))
 
-        texts.storedHtml(chapter(10, 1), mapOf(1L to local)) shouldBe
-            NovelHtmlUtils.normalizeContentForHtml("a\n\nb", "u10")
+        val row = chapter(10, 1)
+        val read = texts.reader(listOf(row), mapOf(1L to local))
+        texts.htmlOf(checkNotNull(read(row)), row) shouldBe NovelHtmlUtils.normalizeContentForHtml("a\n\nb", "u10")
     }
 
     private suspend fun visibleText(stored: String, chapter: NovelChapter): String? {

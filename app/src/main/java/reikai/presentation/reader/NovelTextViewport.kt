@@ -248,8 +248,14 @@ class NovelTextViewport(
     private var failedPrevious: NovelReaderViewModel.BoundaryFailure? = null
     private var failedNext: NovelReaderViewModel.BoundaryFailure? = null
 
+    private var autoScrollFrame = false
     private val autoScroller = FrameScroller(context.resources.displayMetrics.density) { px ->
-        scrollColumnBy(px)
+        autoScrollFrame = true
+        try {
+            scrollColumnBy(px)
+        } finally {
+            autoScrollFrame = false
+        }
         true
     }
 
@@ -511,6 +517,7 @@ class NovelTextViewport(
         addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
                 scrolled += dy
+                if (autoScrollFrame && !resumeVeil.isUp && dy != 0) callbacks.onAutoScrolled()
                 requestSnap()
                 callbacks.onScrolled(dy, view.scrollState == RecyclerView.SCROLL_STATE_DRAGGING)
                 showTallPictures()
@@ -1827,7 +1834,7 @@ class NovelTextViewport(
      *  stepping chapters, as a scroll's swipe does. */
     private fun turnPage(forward: Boolean, byReader: Boolean = true) {
         if (resumeVeil.isUp || redraw != null) return
-        if (byReader) callbacks.onReaderTurned()
+        if (byReader) callbacks.onReaderTurned() else callbacks.onAutoScrolled()
         if (settings?.pageTransitions == true) {
             slide.turn(leftward = forward != pageLayout.isRtl) { turnPageNow(forward) }
         } else {

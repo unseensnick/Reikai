@@ -4,6 +4,7 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
+import eu.kanade.tachiyomi.data.backup.create.creators.toBackupNovelChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupChapterTombstone
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
@@ -11,6 +12,8 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelHistory
+import eu.kanade.tachiyomi.data.backup.models.BackupReleaseFields
+import eu.kanade.tachiyomi.data.backup.models.toBackupChapter
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CoroutineScope
@@ -19,9 +22,14 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import reikai.data.backup.ChapterBackupParts
 import reikai.data.backup.ReleaseBackupStore
+import reikai.data.backup.writeReleases
 import reikai.data.chapter.ChapterCopyMarkRepositoryImpl
+import reikai.data.chapter.ChapterNumberOverrideRepositoryImpl
 import reikai.data.chapter.ChapterTombstoneRepositoryImpl
+import reikai.data.chapter.ReleaseLedger
+import reikai.data.chapter.ReleaseTransfers
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.domain.backup.ReleaseActivity
 import reikai.domain.backup.ReleaseDecision
@@ -173,6 +181,108 @@ class ReleaseRestoreTest {
                     ReleaseDecision("coverage", true, null, checkNotNull(reset.origin), 2)
             }
             conflicts shouldBe 0
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a restored older read cannot erase an explicit reset while a local file is missing`(type: StoredType) =
+        checkRestore(type) {
+            val _ = device.driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
+            fun flags(set: Boolean, revision: Long) = edited(set, revision).let { info ->
+                ReleaseInfo(info.key, decisions = info.decisions.take(2))
+            }
+            val old = Row(flags(true, 1), true)
+            restore(listOf(old), local = true)
+            restore(listOf(Row(flags(false, 2))), local = true)
+            val id = export().keys.single()
+            val tombstones = ChapterTombstoneRepositoryImpl(device.database)
+            tombstones.capturing(type, 1, listOf(id), emptyList()) {
+                when (type) {
+                    StoredType.MANGA -> device.database.local_moveQueries.deleteMangaChapter(id)
+                    StoredType.NOVELS -> device.database.local_moveQueries.deleteNovelChapter(id)
+                }
+            }
+            val saved = tombstones.getByOwners(type, listOf(1L)).getValue(1L).single()
+            saved.flags.map { it.revision } shouldBe listOf(2L, 2L)
+            repeat(2) {
+                restore(listOf(old), local = true)
+                state() shouldBe RestoredChapterState(false, false, 0)
+            }
+            restore(listOf(Row(flags(true, 3), true)), local = true)
+            state() shouldBe RestoredChapterState(true, true, 4)
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `settling a missing file keeps later progress under the same unread revision`(type: StoredType) =
+        checkRestore(type) {
+            val flags = edited(false, 2).decisions.take(2)
+            val removed = BackupChapterTombstone("c", progress = 2, flags = flags)
+            restore(emptyList(), removed = listOf(removed), local = true)
+            restore(listOf(Row(current.copy(decisions = flags), progress = 7)), local = true)
+            state() shouldBe RestoredChapterState(false, false, 7)
+            restore(emptyList(), removed = listOf(removed), local = true)
+            state() shouldBe RestoredChapterState(false, false, 7)
+            conflicts shouldBe 0
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a newer tombstone reset advances live flags and progress together`(type: StoredType) =
+        checkRestore(type) {
+            val before = edited(true, 1)
+            restore(listOf(Row(ReleaseInfo(before.key, decisions = before.decisions.take(2)), true)), local = true)
+            val flags = edited(false, 2).decisions.take(2)
+            val removed = BackupChapterTombstone("c", progress = 2, flags = flags)
+            repeat(2) {
+                restore(emptyList(), removed = listOf(removed), local = true)
+                state() shouldBe RestoredChapterState(false, false, 2)
+                export().values.single().decisions.toSet() shouldBe flags.toSet()
+            }
+            restore(emptyList(), removed = listOf(BackupChapterTombstone("c", flags = flags)), local = true)
+            state() shouldBe RestoredChapterState(false, false, 2)
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a reset in an imported tombstone cannot order an unstamped live read`(type: StoredType) =
+        checkRestore(type) {
+            restore(listOf(Row(null, true)), local = true)
+            val removed = BackupChapterTombstone("c", flags = edited(false, 2).decisions.take(2))
+            restore(emptyList(), removed = listOf(removed), local = true)
+            state() shouldBe RestoredChapterState(true, true, 4)
+            export().values.single().decisions.isEmpty() shouldBe true
+            conflicts shouldBe 1
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `an imported tombstone cannot reset unstamped activity while a file is missing`(type: StoredType) =
+        checkRestore(type) {
+            val saved = BackupChapterTombstone("c", read = true, bookmark = true, progress = 4)
+            restore(emptyList(), removed = listOf(saved), local = true)
+            val reset = BackupChapterTombstone("c", flags = edited(false, 2).decisions.take(2))
+            restore(emptyList(), removed = listOf(reset), local = true)
+            val kept = ChapterTombstoneRepositoryImpl(device.database)
+                .getByOwners(type, listOf(1L)).getValue(1L).single()
+            kept.read shouldBe true
+            kept.bookmark shouldBe true
+            kept.progress shouldBe 4L
+            kept.flags shouldBe emptyList()
+            conflicts shouldBe 1
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a returning file keeps unstamped progress and bookmark against an imported reset`(type: StoredType) =
+        checkRestore(type) {
+            val saved = BackupChapterTombstone("c", bookmark = true, progress = 4)
+            restore(emptyList(), removed = listOf(saved), local = true)
+            val reset = current.copy(decisions = edited(false, 2).decisions.take(2))
+            restore(listOf(Row(reset)), local = true)
+            state() shouldBe RestoredChapterState(false, true, 4)
+            export().values.single().decisions shouldBe emptyList()
+            conflicts shouldBe 2
         }
 
     @ParameterizedTest
@@ -483,6 +593,137 @@ class ReleaseRestoreTest {
             store.export(type, listOf(1L)).isEmpty() shouldBe true
         }
 
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a corrected chapter can return and be reset after a retained backup crosses devices`(type: StoredType) =
+        checkRestore(type) {
+            restore(listOf(Row(current)))
+            ChapterNumberOverrideRepositoryImpl(device.database).set(type, 1L, "c", 5.0)
+            val ledger = ReleaseLedger(device.database)
+            val _ = ledger.retain(type, ledger.rows(type, 1L).single(), at = 100, confirm = false)
+
+            val backup = backupChapters()
+            backup.separateChapters.single().sourceChapterNumber shouldBe 1.5
+            MangaRestoreHarness.create().use { fresh ->
+                val copy = Device(type, fresh, scope)
+                copy.restore(backup)
+                copy.conflicts shouldBe 0
+                val restored = ReleaseLedger(fresh.database)
+                val row = restored.rows(type, 1L).single()
+                row.since shouldBe 100L
+                val _ = restored.link(type, row, row.url, null, "return", 200, false, false, null)
+                copy.number(row.id) shouldBe 5.0
+                ChapterNumberOverrideRepositoryImpl(fresh.database).clear(type, row.owner, row.url)
+                copy.number(row.id) shouldBe 1.5
+                copy.export().values.single().sourceNumber shouldBe null
+                val active = restored.rows(type, row.owner).single()
+                val _ = restored.retain(type, active, at = 300, confirm = false)
+                copy.export().values.single().sourceNumber shouldBe null
+            }
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a legacy correction survives retention and a manual link on another device`(type: StoredType) =
+        checkRestore(type) {
+            restore(listOf(Row(current.copy(sourceNumber = 1.5))))
+            val ledger = ReleaseLedger(device.database)
+            val _ = ledger.retain(type, ledger.rows(type, 1L).single(), at = 100, confirm = false)
+            val backup = backupChapters()
+            backup.separateChapters.single().release?.decisions shouldBe emptyList()
+
+            MangaRestoreHarness.create().use { fresh ->
+                val copy = Device(type, fresh, scope)
+                copy.restore(backup)
+                copy.restore(listOf(Row(ReleaseInfo("target"), url = "next", number = 5.0)))
+                val restored = ReleaseLedger(fresh.database)
+                val rows = restored.rows(type, 1L)
+                val row = rows.single { it.since != null }
+                val target = rows.single { it.since == null }
+                val _ = restored.link(type, row, target.url, target, "manual", 200, false, false, null)
+                copy.export().getValue(row.id).sourceNumber shouldBe 1.5
+                ChapterNumberOverrideRepositoryImpl(fresh.database).clear(type, row.owner, target.url)
+                copy.number(row.id) shouldBe 1.5
+                copy.conflicts shouldBe 0
+            }
+        }
+
+    @Test
+    fun `a keyed retained manga chapter keeps the larger page count in either restore order`() =
+        checkRestore(StoredType.MANGA) {
+            restore(listOf(Row(prior)))
+            val id = export().keys.single()
+            val backup = backupChapters() as BackupManga
+            val chapter = backup.separateChapters.single()
+            chapter.pageCount = 12L
+            restore(backup)
+            device.chapters.getChapterById(id)?.pageCount shouldBe 12
+            chapter.pageCount = 42L
+            restore(backup)
+            device.chapters.getChapterById(id)?.pageCount shouldBe 42
+            chapter.pageCount = 12L
+            restore(backup)
+            device.chapters.getChapterById(id)?.pageCount shouldBe 42
+            conflicts shouldBe 0
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a retained row accepts both numbers of a legacy correction before returning`(type: StoredType) =
+        checkRestore(type) {
+            restore(listOf(Row(prior)))
+            restore(listOf(Row(prior.copy(sourceNumber = 1.5), number = 5.0)))
+            val ledger = ReleaseLedger(device.database)
+            val row = ledger.rows(type, 1L).single()
+            row.number shouldBe 5.0
+            val _ = ledger.link(type, row, row.url, null, "return", 200, false, false, null)
+            export().getValue(row.id).sourceNumber shouldBe 1.5
+            ChapterNumberOverrideRepositoryImpl(device.database).clear(type, row.owner, row.url)
+            number(row.id) shouldBe 1.5
+            conflicts shouldBe 0
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `undo keeps the original number of a correction made after linking`(type: StoredType) =
+        checkRestore(type) {
+            restore(listOf(Row(prior, url = "before"), Row(current)))
+            val ledger = ReleaseLedger(device.database)
+            val rows = ledger.rows(type, 1L)
+            val old = rows.single { it.since != null }
+            val target = rows.single { it.since == null }
+            val id = ledger.link(type, old, target.url, target, "manual", 200, false, false, null)
+            ChapterNumberOverrideRepositoryImpl(device.database).set(type, 1L, target.url, 5.0)
+            val linked = ledger.rows(type, 1L)
+            val record = checkNotNull(ledger.record(id))
+            ledger.undo(type, linked.single { it.id == old.id }, record, linked.single { it.id == target.id })
+            ledger.forget(id, record.sequence)
+            val backup = backupChapters()
+            backup.separateChapters.single().sourceChapterNumber shouldBe 1.5
+            backup.chapters.single().sourceChapterNumber shouldBe null
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `export omits the empty undo target until it gains a file claim`(type: StoredType) =
+        checkRestore(type) {
+            restore(listOf(Row(prior, url = "before"), Row(current)))
+            val ledger = ReleaseLedger(device.database)
+            val rows = ledger.rows(type, 1L)
+            val old = rows.single { it.since != null }
+            val target = rows.single { it.since == null }
+            val _ = ledger.link(type, old, target.url, target, "manual", 200, false, false, null)
+            ChapterNumberOverrideRepositoryImpl(device.database).set(type, 1L, target.url, 5.0)
+
+            val backup = backupChapters()
+            backup.chapters shouldBe emptyList()
+            backup.separateChapters.single().release?.key shouldBe prior.key
+
+            val shadow = ledger.rows(type, 1L).single { it.id == target.id }
+            ReleaseTransfers(ledger).protect(checkNotNull(shadow.recovery), "root", "source/title/c", "proof")
+            backupChapters().separateChapters.map { it.release?.key }.toSet() shouldBe setOf(prior.key, current.key)
+        }
+
     private fun keyedRows() = List(1_003) { index ->
         Row(ReleaseInfo("r:" + index.toString(16).padStart(32, '0')), url = "chapter/$index")
     }
@@ -524,6 +765,46 @@ class ReleaseRestoreTest {
         val marks = ChapterCopyMarkRepositoryImpl(database, scope)
         val store = ReleaseBackupStore(database)
         var conflicts = 0
+
+        suspend fun backupChapters(): BackupReleaseFields<*, *> {
+            val tombstones = ChapterTombstoneRepositoryImpl(database)
+            return when (type) {
+                StoredType.MANGA -> {
+                    val entry = BackupManga(1L, "book")
+                    val parts = ChapterBackupParts(
+                        type,
+                        { id: Long -> id },
+                        store,
+                        tombstones,
+                        BackupManga::chapterTombstones,
+                    ) { row, read, duration -> BackupHistory(row.url, read, duration) }
+                    parts.chapters(listOf(1L to entry), withHistory = false) { ids, releases, placeholders ->
+                        val chapters = device.chapters.getForBackup(ids).getValue(1L)
+                        entry.writeReleases(chapters, releases.getValue(1L), { it.id }, placeholders) {
+                            it.toBackupChapter()
+                        }
+                    }
+                    entry
+                }
+                StoredType.NOVELS -> {
+                    val entry = BackupNovel("src", "book")
+                    val parts = ChapterBackupParts(
+                        type,
+                        { id: Long -> id },
+                        store,
+                        tombstones,
+                        BackupNovel::chapterTombstones,
+                    ) { row, read, duration -> BackupNovelHistory(row.url, read, duration, row.listened) }
+                    parts.chapters(listOf(1L to entry), withHistory = false) { ids, releases, placeholders ->
+                        val chapters = NovelChapterRepositoryImpl(database).getForBackup(ids).getValue(1L)
+                        entry.writeReleases(chapters, releases.getValue(1L), { it.id }, placeholders) {
+                            it.toBackupNovelChapter()
+                        }
+                    }
+                    entry
+                }
+            }
+        }
 
         suspend fun rewind() {
             val id = export().keys.single()
@@ -586,9 +867,7 @@ class ReleaseRestoreTest {
                         chapterTombstones = removed,
                         history = if (legacyHistory) listOf(BackupHistory("c", 500, 50)) else emptyList(),
                     )
-                    val wire = ProtoBuf.encodeToByteArray(BackupManga.serializer(), entry)
-                    val decoded = ProtoBuf.decodeFromByteArray(BackupManga.serializer(), wire)
-                    mangaRestorer(database, copyMarks = marks).restore(listOf(decoded), emptyList()) { conflicts += it }
+                    restore(entry)
                 }
                 StoredType.NOVELS -> {
                     fun chapter(row: Row) = BackupNovelChapter(
@@ -610,10 +889,24 @@ class ReleaseRestoreTest {
                         lastReadAt = lastRead,
                         history = if (legacyHistory) listOf(BackupNovelHistory("c", 500, 50)) else emptyList(),
                     )
+                    restore(entry)
+                }
+            }
+        }
+
+        suspend fun restore(entry: BackupReleaseFields<*, *>) {
+            when (entry) {
+                is BackupManga -> {
+                    val wire = ProtoBuf.encodeToByteArray(BackupManga.serializer(), entry)
+                    val decoded = ProtoBuf.decodeFromByteArray(BackupManga.serializer(), wire)
+                    mangaRestorer(database, copyMarks = marks).restore(listOf(decoded), emptyList()) { conflicts += it }
+                }
+                is BackupNovel -> {
                     val wire = ProtoBuf.encodeToByteArray(BackupNovel.serializer(), entry)
                     val decoded = ProtoBuf.decodeFromByteArray(BackupNovel.serializer(), wire)
                     novelBackupRestorer(database, marks).restore(decoded, emptyList()) { conflicts += it }
                 }
+                else -> error("Unexpected backup type")
             }
         }
     }

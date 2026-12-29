@@ -21,6 +21,7 @@ import reikai.domain.source.refreshedTitle
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.host.ChapterItem
 import reikai.novel.host.SourceNovel
+import reikai.novel.host.isPartialListing
 import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.LockedSeriesSource
 import reikai.novel.source.NovelSource
@@ -202,8 +203,16 @@ suspend fun refreshNovelFromSource(
     val probed = probePage?.let { page -> source.listedChapters(current.url, page)?.let { page to it } }
     val disproved = knownLow || probed != null
     val dropsPages = rowsPastLast && !disproved
-    val sourcePages = sentPages?.takeUnless { disproved } ?: current.totalPages
-    if (dropsPages && sourcePages == 1L && sourceNovel.chapters.isNullOrEmpty()) throw ChapterRefreshDeferred()
+    // A failed walk can leave the high-water mark below a page it already stored.
+    val sourcePages = when {
+        disproved -> maxOf(current.totalPages, checkNotNull(sentPages) + 1L)
+        sentPages != null -> sentPages
+        else -> current.totalPages
+    }
+    if (dropsPages) {
+        if (sourceNovel.chapters?.isPartialListing == true) throw ChapterRefreshDeferred()
+        if (sourcePages == 1L && sourceNovel.chapters.isNullOrEmpty()) throw ChapterRefreshDeferred()
+    }
 
     val target = if (updateDetails) current.withDetails(parsed, libraryPreferences, details) else current
     var merged = current
@@ -254,6 +263,7 @@ suspend fun refreshNovelFromSource(
             novelDownloadManager,
             pages = 1L,
             beforeWrite = ::storeDetails,
+            confirmedSinglePage = sentPages == 1L,
         )
     }
     sentPages?.let { novelRepository.clearDisprovedPageCountUnless(current.id, it) }
@@ -338,9 +348,13 @@ suspend fun syncOpenedChapters(
     )
 }
 
-/** The chapters [page] of the novel at [novelPath] lists, null when it lists none or fails to load. */
-private suspend fun NovelSource.listedChapters(novelPath: String, page: Long): List<ChapterItem>? =
-    runCatchingCancellable { parsePage(novelPath, page.toString()) }.getOrNull()?.chapters?.takeIf { it.isNotEmpty() }
+/** Only a successful empty response can corroborate a shorter listing. */
+private suspend fun NovelSource.listedChapters(novelPath: String, page: Long): List<ChapterItem>? {
+    val listed = runCatchingCancellable { parsePage(novelPath, page.toString()) }
+        .getOrNull()?.chapters ?: throw ChapterRefreshDeferred()
+    if (listed.isPartialListing) throw ChapterRefreshDeferred()
+    return listed.takeIf { it.isNotEmpty() }
+}
 
 /**
  * Syncs the chapters [sourceNovel] parsed with [novel], or returns null when it parsed none. [pages] is the count the
@@ -356,13 +370,18 @@ private suspend fun syncFirstPage(
     novelDownloadManager: NovelDownloadManager,
     pages: Long,
     beforeWrite: suspend () -> Unit,
+    confirmedSinglePage: Boolean = false,
 ): NovelChapterSyncResult? {
     val chapters = sourceNovel.chapters?.takeIf { it.isNotEmpty() } ?: run {
         beforeWrite()
         return null
     }
     // A paged source's first page is page "1"; tag it so the page-"1" query finds these rows.
-    val pageTag = if (pages > 1L) "1" else null
+    val paged = pages > 1L || (
+        !confirmedSinglePage &&
+            novelChapterRepository.getDistinctPages(novel.id).any { (it.toLongOrNull() ?: 0L) > 1L }
+        )
+    val pageTag = if (paged) "1" else null
     return syncChaptersWithNovelSource(
         chapters,
         novel,

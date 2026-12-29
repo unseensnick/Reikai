@@ -51,6 +51,12 @@ class ChapterCoverageProgressTest {
         listOf(Release(number, ChapterMatch.Empty, name = "Chapter $label")).numbers() shouldBe listOf(-1.0)
     }
 
+    @ParameterizedTest
+    @CsvSource("Vol. 1 - 004,4", "Season 1 - 004,4", "Vol. 1 - 004-006,-1", "4 - 5,-1")
+    fun `a volume separator does not start a chapter range`(name: String, expected: Double) {
+        listOf(Release(4.0, ChapterMatch.Empty, name = name)).numbers() shouldBe listOf(expected)
+    }
+
     @Test
     fun `a combined release cannot cross a repeated number in another volume`() {
         val both = Release(45.0, ChapterMatch(volume = "1", coverage = "45:46:1:1"))

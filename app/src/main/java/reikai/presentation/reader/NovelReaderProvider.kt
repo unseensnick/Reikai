@@ -416,6 +416,7 @@ class NovelReaderProvider(
             onScrolled = { dy, touching -> if (menuHide.hides(dy.toFloat(), touching)) host.hideMenu() },
             // A turn is the reader moving, as a drag or a key is, which lets an earlier chapter be read.
             onReaderTurned = viewModel::readerMoved,
+            onAutoScrolled = viewModel::autoScrolled,
             onPageTurned = host::pageTurned,
             onWebLink = host::openNovelChapterLink,
             onPageShown = { page, count -> shownPage.value = ChapterProgress.Pages(page, count) },

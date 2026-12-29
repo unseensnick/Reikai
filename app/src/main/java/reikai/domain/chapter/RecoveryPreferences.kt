@@ -19,7 +19,7 @@ internal data class RecoveryChoices(
     val custom: Set<RecoveryAlert> = balanced,
     val retention: Int = DEFAULT_DAYS,
     val review: Boolean = false,
-) {
+) : java.io.Serializable {
     fun alerts(): Set<RecoveryAlert> = when (level) {
         RecoveryLevel.INHERIT -> error("Resolve the title override before posting")
         RecoveryLevel.QUIET -> emptySet()

@@ -20,11 +20,11 @@ class ChapterTombstoneBackupParts<E, B>(
     // The chunk the chapters part last wrote, since kept states ride under Chapters.
     private var withChapters: List<Long>? = null
 
-    // Called after the chapters are read, so one a refresh captures between the two reads lands in both, never in
-    // neither (the restore's fold spends the duplicate).
-    suspend fun chapters(batch: List<Pair<E, B>>) {
-        write(batch, withHistory = false)
-        withChapters = batch.map { id(it.first) }
+    // Chapter and history reads share the release snapshot. A separate history pass still
+    // needs to reread any local states captured since the chapter pass.
+    suspend fun chapters(batch: List<Pair<E, B>>, withHistory: Boolean = false) {
+        write(batch, withHistory)
+        withChapters = if (withHistory) null else batch.map { id(it.first) }
     }
 
     // Called after the history is read, and read again rather than reused: a chapter captured since the chapters

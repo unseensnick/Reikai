@@ -65,10 +65,11 @@ import reikai.domain.download.SeriesCompletions
 import reikai.domain.download.SourceContacts
 import reikai.domain.download.SourcePace
 import reikai.domain.download.downloadOwner // RK
-import reikai.domain.download.downloadRelease // RK
+import reikai.domain.download.downloadRelease
 import reikai.domain.download.hasRoomToDownload // RK
 import reikai.domain.download.parallelPagesFor // RK
 import reikai.domain.download.parallelSourcesFor // RK
+import reikai.domain.download.readableDownloads // RK
 import reikai.domain.download.withChapterFiles // RK
 import reikai.domain.entry.EntryId
 import reikai.domain.library.StoredType // RK
@@ -460,7 +461,16 @@ class Downloader(
         val source = sourceManager.get(manga.source) as? HttpSource ?: return false
         val wasEmpty = queueState.value.isEmpty()
         val chaptersToQueue = withIOContext {
-            val downloadedChapterIds = provider.findDownloadedChapterIds(chapters, manga, source)
+            // RK --> A reserved filename cannot complete another chapter's queue request.
+            val found = provider.findDownloadedChapterIds(chapters, manga, source)
+            val downloadedChapterIds = fileGuard.readableDownloads(
+                StoredType.MANGA,
+                manga.downloadOwner(),
+                chapters.filter {
+                    it.id in found
+                }.map { it.downloadRelease() },
+            )
+            // RK <--
             val queuedChapterIds = queueState.value.mapTo(HashSet()) { it.chapter.id }
             chapters
                 // Filter out those already downloaded.
@@ -541,7 +551,13 @@ class Downloader(
     private suspend fun downloadChapter(download: Download, slots: Semaphore, pagesStarted: CompletableDeferred<Unit>) {
         // RK -->
         if (blocked(download)) {
-            fail(download, context.stringResource(MR.strings.chapter_not_found))
+            val replacement = store.retitled(download)
+            if (replacement == null) {
+                fail(download, context.stringResource(MR.strings.chapter_not_found))
+            } else {
+                // The chapter is also a job-map key. Replace it, then let the next job validate the new name.
+                _queueState.update { queue -> queue.map { if (it === download) replacement else it } }
+            }
             return
         }
         // RK <--

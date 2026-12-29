@@ -32,13 +32,31 @@ class TrackedChapterNumber(
     private val novelChapters: NovelChapterRepository,
 ) {
 
-    suspend fun ofManga(chapters: List<Chapter>): List<Double> =
-        mangaNumbers(chapters, mangaChapters.getChaptersByMangaIds(chapters.map { it.mangaId }.distinct()))
+    // An undo arrives after the read flags changed. Replay just those reads against the current
+    // mapping to recover the number the completed part or range contributed before the undo.
+    suspend fun ofManga(chapters: List<Chapter>, beforeUnread: Boolean = false): List<Double> = mangaNumbers(
+        chapters,
+        mangaChapters.getChaptersByMangaIds(chapters.map { it.mangaId }.distinct()),
+        beforeUnread,
+    )
 
-    suspend fun ofNovels(chapters: List<NovelChapter>): List<Double> =
-        novelNumbers(chapters, novelChapters.getByNovelIds(chapters.map { it.novelId }.distinct()))
+    suspend fun ofNovels(chapters: List<NovelChapter>, beforeUnread: Boolean = false): List<Double> = novelNumbers(
+        chapters,
+        novelChapters.getByNovelIds(chapters.map { it.novelId }.distinct()),
+        beforeUnread,
+    )
 
-    private suspend fun mangaNumbers(chapters: List<Chapter>, all: Map<Long, List<Chapter>>) = of(
+    suspend fun readNovels(owners: List<Long>): List<Pair<NovelChapter, Double>> {
+        val all = novelChapters.getByNovelIds(owners)
+        val read = all.values.flatten().filter { it.read }
+        return read.zip(novelNumbers(read, all))
+    }
+
+    private suspend fun mangaNumbers(
+        chapters: List<Chapter>,
+        all: Map<Long, List<Chapter>>,
+        beforeUnread: Boolean = false,
+    ) = of(
         ContentType.MANGA,
         mangaMergeManager,
         all,
@@ -49,9 +67,14 @@ class TrackedChapterNumber(
         Chapter::chapterNumber,
         Chapter::match,
         Chapter::read,
+        beforeUnread,
     )
 
-    private suspend fun novelNumbers(chapters: List<NovelChapter>, all: Map<Long, List<NovelChapter>>) = of(
+    private suspend fun novelNumbers(
+        chapters: List<NovelChapter>,
+        all: Map<Long, List<NovelChapter>>,
+        beforeUnread: Boolean = false,
+    ) = of(
         ContentType.NOVELS,
         novelMergeManager,
         all,
@@ -62,6 +85,7 @@ class TrackedChapterNumber(
         NovelChapter::chapterNumber,
         NovelChapter::match,
         NovelChapter::read,
+        beforeUnread,
     )
 
     /** A queued number can outlive its edition, a correction or the discovery of another part. */
@@ -90,13 +114,15 @@ class TrackedChapterNumber(
         number: (T) -> Double,
         match: (T) -> ChapterMatch,
         read: (T) -> Boolean,
+        beforeUnread: Boolean,
     ): List<Double> {
+        val wasRead = if (beforeUnread) chapters.mapTo(hashSetOf(), id) else emptySet()
         val result = HashMap<Long, Double>()
         val groups = HashMap<Long, GroupNumbers>()
         chapters.groupBy(owner).forEach { (entryId, requested) ->
             // Only the active title can prove that there is no second volume or missing part.
             val all = available[entryId].orEmpty()
-            val numbers = all.trackingNumbers(name, number, match, read)
+            val numbers = all.trackingNumbers(name, number, match) { read(it) || id(it) in wasRead }
             val own = all.indices.associate { id(all[it]) to numbers[it] }
             val groupId = mergeManager.groupIdOf(entryId)
             val group = if (groupId == null) {
@@ -105,7 +131,7 @@ class TrackedChapterNumber(
                 groups.getOrPut(groupId) {
                     val stitch = reconcile.currentStitch(contentType, groupId)
                     GroupNumbers(stitch) {
-                        stitchers.single { it.contentType == contentType }.trackedNumbers(groupId, stitch)
+                        stitchers.single { it.contentType == contentType }.trackedNumbers(groupId, stitch, wasRead)
                     }
                 }
             }

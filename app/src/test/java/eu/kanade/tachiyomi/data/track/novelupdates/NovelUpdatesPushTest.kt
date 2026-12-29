@@ -20,11 +20,13 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.data.track.trackerTestDependencies
+import reikai.domain.chapter.ChapterMatch
 import reikai.domain.library.ReikaiLibraryPreferences
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.interactor.GetNovelTracks
 import reikai.domain.novel.model.NovelChapter
+import reikai.domain.track.TrackedChapterNumber
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
 import java.io.IOException
@@ -37,6 +39,7 @@ import kotlin.time.Instant
 class NovelUpdatesPushTest {
 
     private lateinit var tracker: NovelUpdates
+    private var extraReads = emptyList<NovelChapter>()
 
     private val askedFor = mutableListOf<String>()
 
@@ -90,9 +93,21 @@ class NovelUpdatesPushTest {
             coEvery { relatedIdsList(SOURCE_A) } returns listOf(SOURCE_A, SOURCE_B)
         }
         val chapters = mockk<NovelChapterRepository> {
-            coEvery { getByNovelId(SOURCE_A) } returns (1..4).map { chapter(SOURCE_A, it) }
-            coEvery { getByNovelId(SOURCE_B) } returns (1..10).map { chapter(SOURCE_B, it) }
+            coEvery { getByNovelIds(any()) } answers {
+                val current =
+                    (1..4).map { chapter(SOURCE_A, it) } + extraReads + chapter(SOURCE_A, 5).copy(read = false)
+                mapOf(SOURCE_A to current, SOURCE_B to (1..10).map { chapter(SOURCE_B, it) })
+                    .filterKeys { it in firstArg<List<Long>>() }
+            }
         }
+        val numbers = TrackedChapterNumber(
+            mockk(),
+            emptySet(),
+            mockk(),
+            mockk { coEvery { groupIdOf(any()) } returns null },
+            mockk(),
+            chapters,
+        )
         val sharingOff = ReikaiLibraryPreferences(
             InMemoryPreferenceStore(sequenceOf(InMemoryPreference("sync_tracker_links_grouped", false, true))),
         )
@@ -105,12 +120,24 @@ class NovelUpdatesPushTest {
             ),
             AppBindings.providesJson(),
             getNovelTracks = lazyOf(GetNovelTracks(mockk(), mergeManager, sharingOff)),
-            novelChapterRepository = lazyOf(chapters),
+            trackedNumbers = lazyOf(numbers),
         )
     }
 
     @Test
     fun `with sharing off an unread moves the site to the bound source's own progress`() = runTest {
+        val pushed = tracker.pushUnread(track(5.0), listOf(chapter(SOURCE_A, 5)))
+
+        pushed?.last_chapter_read shouldBe 4.0
+    }
+
+    @Test
+    fun `an unread skips incomplete parts and fractions the site cannot store`() = runTest {
+        extraReads = listOf(
+            chapter(SOURCE_A, 6).copy(match = ChapterMatch(coverage = "6:6:1:2")),
+            chapter(SOURCE_A, 7).copy(chapterNumber = 4.5),
+        )
+
         val pushed = tracker.pushUnread(track(5.0), listOf(chapter(SOURCE_A, 5)))
 
         pushed?.last_chapter_read shouldBe 4.0

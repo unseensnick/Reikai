@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,8 +39,8 @@ import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
 internal fun RecoveryOptionsDialog(options: RecoveryOptions, entry: EntryId?, onDismiss: () -> Unit) {
-    var selection by remember(options, entry) { mutableStateOf<RecoveryChoices?>(null) }
-    LaunchedEffect(options, entry) { selection = options.read(entry) }
+    var selection by rememberSaveable(options, entry) { mutableStateOf<RecoveryChoices?>(null) }
+    LaunchedEffect(options, entry) { if (selection == null) selection = options.read(entry) }
     val choices = selection ?: return
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }

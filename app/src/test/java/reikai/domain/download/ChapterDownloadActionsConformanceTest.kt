@@ -437,7 +437,7 @@ class NovelDownloadActionsHalf : DownloadActionsHalf {
             scope = testAppScope(),
             context = context,
             provider = mockk { every { availableSpace() } returns -1L },
-            cache = mockk { every { downloadedChapterIds(novel, any()) } returns emptySet() },
+            cache = mockk { coEvery { indexedChapterIds(novel, any()) } returns emptySet() },
             chapterRepo = chapterRepo,
             novelRepo = mockk<NovelRepository> {
                 byIdsFromById()

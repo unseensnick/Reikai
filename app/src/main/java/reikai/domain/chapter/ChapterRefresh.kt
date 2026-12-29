@@ -1,7 +1,6 @@
 package reikai.domain.chapter
 
 import reikai.domain.library.StoredType
-import tachiyomi.domain.chapter.service.ChapterRecognition
 
 /** Keep the previous listing until a refresh can account for the stored chapters. */
 class ChapterRefreshDeferred : Exception()
@@ -23,25 +22,23 @@ internal suspend fun <T> LocalChapterTombstones.confirmLocalRemovals(
     return removed
 }
 
-private data class WrittenLabel(val volume: Double?, val number: String?, val extra: Boolean) {
-    constructor(name: String) : this(volumeNumberIn(name), ChapterRecognition.writtenNumber(name), isExtraChapter(name))
+private enum class LabelChange { NONE, INCOMPLETE, CONFLICT }
 
-    // Replacing a known label with a bare one could let a later refresh reuse the address.
-    fun canBecome(next: WrittenLabel, corrected: Boolean): Boolean =
-        (volume == null || next.volume != null) &&
-            (number == null || next.number != null) &&
-            !conflictsWith(next, corrected)
-
-    fun conflictsWith(other: WrittenLabel, corrected: Boolean = false): Boolean {
-        if (extra != other.extra) return true
-        if (volume != null && other.volume != null && volume != other.volume) return true
-        if (number == null || other.number == null || number == other.number) return false
-        return !corrected || number.last().isLetter() || other.number.last().isLetter()
+private fun labelChange(previous: String, next: String, corrected: Boolean): LabelChange {
+    if (previous == next) return LabelChange.NONE
+    val old = WrittenLabel(previous)
+    val new = WrittenLabel(next)
+    if (old.extra != new.extra || old.shape != new.shape) return LabelChange.CONFLICT
+    if (old.volume != null && new.volume != null && old.volume != new.volume) return LabelChange.CONFLICT
+    val from = old.number
+    val to = new.number
+    if (from != null && to != null && from != to && (!corrected || from.last().isLetter() || to.last().isLetter())) {
+        return LabelChange.CONFLICT
     }
+    // Replacing a known label with a bare one could let a later refresh reuse the address.
+    if ((old.volume != null && new.volume == null) || (from != null && to == null)) return LabelChange.INCOMPLETE
+    return LabelChange.NONE
 }
-
-private fun labelChanged(previous: String, next: String, corrected: Boolean): Boolean =
-    previous != next && !WrittenLabel(previous).canBecome(WrittenLabel(next), corrected)
 
 /** Preserve the first listing as before, unless two different releases occupy the same address. */
 internal fun <T : Any> List<T>.distinctChapters(
@@ -65,7 +62,7 @@ internal class ChapterListing<T : Any>(
         // Keeping the bare label could mask a later row's conflict with the stored release.
         val incoming = number(chapter)
         if ((incoming != null && incoming >= 0.0 && incoming != number(previous)) ||
-            labelChanged(name(chapter), name(previous), corrected = false)
+            labelChange(name(chapter), name(previous), corrected = false) != LabelChange.NONE
         ) {
             throw ChapterRefreshDeferred()
         }
@@ -113,6 +110,7 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     order: (T) -> Long,
     credit: (T) -> String?,
     rawNumber: ((T) -> Double?)? = null,
+    page: ((T) -> String)? = null,
     numbersConflict: (T, T) -> Boolean,
 ): RemoteRefresh? {
     if (local) return null
@@ -127,7 +125,14 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
         val key = url(chapter)
         val previous = stored[key]
         if (previous == null) {
-            arrivals += ReleaseCandidate(key, name(chapter), number(chapter), groups(chapter), order(chapter))
+            arrivals += ReleaseCandidate(
+                key,
+                name(chapter),
+                number(chapter),
+                groups(chapter),
+                order(chapter),
+                page?.invoke(chapter),
+            )
             continue
         }
         // A transfer retry verifies the release and file names recorded at the move. Read the
@@ -149,12 +154,12 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
             }
         }
         val corrected = key in corrections
-        val changed = labelChanged(name(previous), name(chapter), corrected)
+        val change = labelChange(name(previous), name(chapter), corrected)
         val conflict = !corrected && numbersConflict(previous, chapter)
-        if (!changed && !conflict) continue
+        if (change == LabelChange.NONE && !conflict) continue
         if (recovery == null) throw ChapterRefreshDeferred()
         // Missing labels on a shorter response cannot erase the last known volume or number.
-        if (!conflict && !WrittenLabel(name(previous)).conflictsWith(WrittenLabel(name(chapter)), corrected)) {
+        if (!conflict && change == LabelChange.INCOMPLETE) {
             preserve += key
             continue
         }

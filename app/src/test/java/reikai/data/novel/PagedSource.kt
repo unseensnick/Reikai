@@ -17,7 +17,7 @@ import java.io.IOException
  */
 internal class PagedSource(
     private val firstPage: List<ChapterItem>,
-    private val otherPages: Map<String, List<ChapterItem>> = emptyMap(),
+    private val otherPages: Map<String, List<ChapterItem>?> = emptyMap(),
     private val title: String = "Novel",
     private val summary: String? = null,
     private val genres: String? = null,
@@ -52,7 +52,8 @@ internal class PagedSource(
     override suspend fun parsePage(novelPath: String, page: String): SourceNovel {
         fetchedPages += page
         if (failingOnce.remove(page)) throw IOException("page $page timed out")
-        return SourceNovel(path = novelPath, chapters = otherPages[page])
+        // A request past the end succeeds with []. An explicit null models a missing response field.
+        return SourceNovel(path = novelPath, chapters = otherPages.getOrDefault(page, emptyList()))
     }
 
     override suspend fun parseChapter(chapterPath: String): String = unused()

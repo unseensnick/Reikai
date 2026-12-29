@@ -112,6 +112,11 @@ deleteNonLibraryNovel:
 DELETE FROM novels
 WHERE favorite_at IS NULL
 AND source IN :sources
+AND novels._id NOT IN (
+    SELECT I.owner_id FROM chapter_file_claim F
+    JOIN chapter_recovery_identity I ON I.recovery_id = F.recovery_id
+    WHERE I.novel_key IS NOT NULL
+)
 AND (
     :keepReadNovel = 0
     OR _id NOT IN (
@@ -157,7 +162,8 @@ chapter_counts AS (
     FROM duplicates N
     JOIN novel_chapters C
     ON N._id = C.novel_id
-    WHERE NOT EXISTS (SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = C._id)
+    WHERE C.unavailable_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM novelExcludedChapterView ES WHERE ES.id = C._id)
     GROUP BY N._id
 )
 SELECT
@@ -240,4 +246,3 @@ UPDATE novels SET viewer_flags = (viewer_flags & ~:mask) | (:flag & :mask) WHERE
 -- The partial update's genre column, written apart because it keeps its adapter only without coalesce.
 setGenre:
 UPDATE novels SET genre = :genre WHERE _id = :id;
-

@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import mihon.core.metro.AppCoroutineScope
+import reikai.util.runCatchingCancellable
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.repository.StubSourceRepository
 import tachiyomi.domain.source.service.SourceManager
@@ -102,7 +103,8 @@ class AndroidSourceManager(
                 .combine(exhPreferences.isHentaiEnabled().changes()) { (extensions, enableExhentai), isHentaiEnabled ->
                     Triple(extensions, enableExhentai, isHentaiEnabled)
                 }
-                .collectLatest { (extensions, enableExhentai, isHentaiEnabled) ->
+                .collect { (extensions, enableExhentai, isHentaiEnabled) ->
+                    // RK: finish one folder move before the next
                     val mutableMap = ConcurrentHashMap<Long, Source>(
                         mapOf(
                             LocalSource.ID to localSource,
@@ -127,6 +129,10 @@ class AndroidSourceManager(
                     }
                     // RK: rebuilt fresh each pass so uninstalled sources drop out.
                     currentDelegatedSources.clear()
+                    // RK --> Resolve by the recorded name before any caller can see the replacement source.
+                    val recorded = sourceRepository.subscribeAll().first().associateBy { it.id }
+                    val changed = mutableMapOf<Long, StubSource>()
+                    // RK <--
                     extensions.forEach { extension ->
                         extension.sources.forEach {
                             // RK: skip the stock E-Hentai extension's sources while built-in EH is on;
@@ -136,7 +142,14 @@ class AndroidSourceManager(
                             }
                             // RK: wrap delegated adult sources so installed galleries gain metadata
                             mutableMap[it.id] = it.toEnhancedSource()
-                            registerStubSource(StubSource.from(it))
+                            // RK -->
+                            val stub = StubSource.from(it)
+                            val previous = recorded[it.id]
+                            if (previous != stub) {
+                                if (previous != null) downloadManager.value.useSourceFolder(previous)
+                                changed[it.id] = stub
+                            }
+                            // RK <--
                         }
                     }
                     // RK: derive nHentai's delegated source ids (id varies by extension version) so
@@ -145,6 +158,17 @@ class AndroidSourceManager(
                         .filterValues { it.sourceName == "NHentai" }
                         .keys.sorted()
                     sourcesMapFlow.value = mutableMap
+                    // RK --> getOrStub must be available to the file guard before moving a folder.
+                    for (source in changed.values) {
+                        val old = recorded[source.id]
+                        if (old == null || runCatchingCancellable {
+                                downloadManager.value.renameSource(old, source)
+                            }.getOrDefault(false)
+                        ) {
+                            sourceRepository.upsertStubSource(source.id, source.lang, source.name)
+                        }
+                    }
+                    // RK <--
                 }
         }
 
@@ -186,23 +210,12 @@ class AndroidSourceManager(
         return stubSourcesMap.values.filterNot { it.id in onlineSourceIds }
     }
 
-    private fun registerStubSource(source: StubSource) {
-        scope.launch {
-            val dbSource = sourceRepository.getStubSource(source.id)
-            if (dbSource == source) return@launch
-            sourceRepository.upsertStubSource(source.id, source.lang, source.name)
-            if (dbSource != null) {
-                downloadManager.value.renameSource(dbSource, source)
-            }
-        }
-    }
-
     private suspend fun createStubSource(id: Long): StubSource {
         sourceRepository.getStubSource(id)?.let {
             return it
         }
         extensionManager.getSourceData(id)?.let {
-            registerStubSource(it)
+            sourceRepository.upsertStubSource(it.id, it.lang, it.name) // RK: no previous folder to move
             return it
         }
         return StubSource(id = id, lang = "", name = "")

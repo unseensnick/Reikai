@@ -18,6 +18,8 @@ import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.source.sourcePreferences
 import exh.eh.EHentaiUpdateWorker
 import reikai.data.backup.AppPreferenceCarry
+import reikai.data.backup.IncomingHiddenMarks
+import reikai.data.backup.ReleaseBackupStore
 import reikai.data.novel.update.NovelUpdateWorker
 import reikai.data.recommendation.taste.TrackerLibraryRefreshWorker
 import reikai.domain.category.BackedUpCategory
@@ -26,6 +28,8 @@ import reikai.domain.category.CategoryIdPreferences
 import reikai.domain.category.GetNovelCategories
 import reikai.domain.category.backupCategoriesById
 import reikai.domain.category.translateCategoryId
+import reikai.domain.chapter.HiddenChapterCarry
+import reikai.domain.chapter.hiddenChapterKey
 import reikai.novel.host.LnPluginHost
 import reikai.novel.source.lnPluginIdOf
 import reikai.novel.source.pluginStorageScope
@@ -47,6 +51,8 @@ class PreferenceRestorer(
     private val getNovelCategories: GetNovelCategories,
     // RK: Reikai's carries and skips for retired and untrusted app keys
     private val appPreferenceCarry: AppPreferenceCarry,
+    private val hidden: HiddenChapterCarry, // RK
+    private val releases: ReleaseBackupStore, // RK
     // RK: a running plugin engine read its settings when built, so a restore of them starts a fresh one
     private val lnPluginHost: () -> LnPluginHost,
 ) {
@@ -55,12 +61,15 @@ class PreferenceRestorer(
         backupCategories: List<BackupCategory>?,
         // RK: restored before the settings, like the manga categories
         backupNovelCategories: List<BackupNovelCategory>? = null,
+        incoming: IncomingHiddenMarks = IncomingHiddenMarks(), // RK
     ): List<String> { // RK: the keys that failed, for the restore report
         // RK --> on the App path only, so a Source settings entry never reaches an app-wide setting
         val failed = mutableListOf<String>()
         appPreferenceCarry.restore(preferences) { toWrite ->
             failed += restorePreferences(
-                toWrite,
+                toWrite.mapNotNull { preference ->
+                    protectHiddenMarks(preference, incoming).also { if (it == null) failed += preference.key }
+                },
                 preferenceStore,
                 backupCategories,
                 backupNovelCategories,
@@ -80,6 +89,23 @@ class PreferenceRestorer(
         return failed
         // RK <--
     }
+
+    // RK --> Settings precede both library streams. Check reservations from the file and the device.
+    private suspend fun protectHiddenMarks(
+        preference: BackupPreference,
+        incoming: IncomingHiddenMarks,
+    ): BackupPreference? {
+        val restored = preference.value as? StringSetPreferenceValue ?: return preference
+        val type = hidden.hiddenType(preference.key) ?: return preference
+        val reserved = incoming.reserved(type)?.toMutableSet() ?: return null
+        releases.reservedAddresses(type).mapTo(reserved) { (source, url) ->
+            hiddenChapterKey(source, url)
+        }
+        val marks = hidden.restoredMarks(type, restored.value, reserved)
+        return preference.copy(value = StringSetPreferenceValue(marks))
+    }
+
+    // RK <--
 
     // RK: returns the keys that failed, for the restore report
     suspend fun restoreSource(preferences: List<BackupSourcePreferences>): List<String> = buildList {

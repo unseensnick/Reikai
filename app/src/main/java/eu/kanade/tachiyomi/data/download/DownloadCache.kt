@@ -45,7 +45,10 @@ import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
+import reikai.domain.download.ChapterFileGuard
 import reikai.domain.download.DownloadIndexRules
+import reikai.domain.download.DownloadReservations
+import reikai.domain.library.StoredType
 import reikai.storage.recoverInFlightRenames
 import tachiyomi.core.common.storage.extension
 import tachiyomi.core.common.storage.nameWithoutExtension
@@ -75,7 +78,13 @@ class DownloadCache(
     private val sourceManager: SourceManager,
     private val storageManager: StorageManager,
     private val downloadPreferences: DownloadPreferences, // RK
+    fileGuard: ChapterFileGuard, // RK
 ) {
+
+    // RK -->
+    @Volatile
+    private var reservations: DownloadReservations? = null
+    // RK <--
 
     private val _changes: Channel<Unit> = Channel(Channel.UNLIMITED)
     val changes = _changes.receiveAsFlow()
@@ -134,7 +143,7 @@ class DownloadCache(
                             // every launch, so an app opened more often than the renew interval never
                             // re-scans and never notices folders deleted outside it. An index written
                             // before this field existed decodes as 0, which renews once on first launch.
-                            lastRenew = diskCache.lastRenew
+                            lastRenew = if (diskCache.tracksPartials) diskCache.lastRenew else 0L
                         }
                         // RK <--
                     }
@@ -145,6 +154,12 @@ class DownloadCache(
             }
         }
 
+        // RK -->
+        fileGuard.reservations(StoredType.MANGA).onEach {
+            reservations = it
+            _changes.trySend(Unit)
+        }.launchIn(scope)
+        // RK <--
         storageManager.changes
             .onEach { invalidateCache() }
             .launchIn(scope)
@@ -160,14 +175,17 @@ class DownloadCache(
     fun getDownloadedChapterIds(chapters: List<Chapter>, mangaTitle: String, sourceId: Long): Set<Long> {
         renewCache()
 
-        val mangaDir = rootDownloadsDir.sourceDirs[sourceId]?.mangaDirs?.get(provider.getMangaDirName(mangaTitle))
+        // RK -->
+        val folder = provider.getMangaDirName(mangaTitle)
+        val mangaDir = rootDownloadsDir.sourceDirs[sourceId]?.mangaDirs?.get(folder)
         if (mangaDir == null || mangaDir.chapterDirs.isEmpty()) return emptySet()
-
+        val reserved = reservations?.forTitle(sourceId.toString(), folder) ?: return emptySet()
         return chapters
             .filter { chapter ->
-                provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url)
-                    .any { it in mangaDir.chapterDirs }
+                val names = provider.getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url)
+                DownloadReservations.matches(names, mangaDir.chapterDirs, reserved, mangaDir.unfinished)
             }
+            // RK <--
             .mapTo(HashSet()) { it.id }
     }
 
@@ -191,14 +209,13 @@ class DownloadCache(
 
         val sourceDir = rootDownloadsDir.sourceDirs[sourceId]
         if (sourceDir != null) {
-            val mangaDir = sourceDir.mangaDirs[provider.getMangaDirName(mangaTitle)]
-            if (mangaDir != null) {
-                return provider.getValidChapterDirNames(
-                    chapterName,
-                    chapterScanlator,
-                    chapterUrl,
-                ).any { it in mangaDir.chapterDirs }
-            }
+            // RK -->
+            val folder = provider.getMangaDirName(mangaTitle)
+            val mangaDir = sourceDir.mangaDirs[folder] ?: return false
+            val reserved = reservations?.forTitle(sourceId.toString(), folder) ?: return false
+            val names = provider.getValidChapterDirNames(chapterName, chapterScanlator, chapterUrl)
+            return DownloadReservations.matches(names, mangaDir.chapterDirs, reserved, mangaDir.unfinished)
+            // RK <--
         }
         return false
     }
@@ -286,6 +303,7 @@ class DownloadCache(
 
             // Save the chapter directory
             mangaDir.chapterDirs += chapterDirName
+            mangaDir.unfinished -= chapterDirName.lowercase() // RK: the in-flight folder was just published
         }
 
         notifyChanges()
@@ -354,6 +372,7 @@ class DownloadCache(
         rootDownloadsDirMutex.withLock {
             val sourceDir = rootDownloadsDir.sourceDirs[manga.source] ?: return
             val oldMangaDirName = provider.getMangaDirName(manga.title)
+            val unfinished = sourceDir.mangaDirs[oldMangaDirName]?.unfinished.orEmpty() // RK
             var oldChapterDirs: Set<String>? = null
             // Save the old name's cached chapter dirs
             if (sourceDir.mangaDirs.containsKey(oldMangaDirName)) {
@@ -369,6 +388,7 @@ class DownloadCache(
                 sourceDir.mangaDirs += newMangaDirName to mangaDir
             }
 
+            mangaDir.unfinished += unfinished // RK
             // Add the old chapters to new name's cache
             if (!oldChapterDirs.isNullOrEmpty()) {
                 mangaDir.chapterDirs += oldChapterDirs
@@ -423,7 +443,7 @@ class DownloadCache(
             val sourceIdsByDirName = sources.groupBy({ provider.getSourceDirName(it).lowercase() }, { it.id })
 
             rootDownloadsDirMutex.withLock {
-                val updatedRootDir = RootDirectory(storageManager.getDownloadsDirectory())
+                val updatedRootDir = RootDirectory(storageManager.getDownloadsDirectory(), tracksPartials = true) // RK
 
                 // RK: a source or series folder a killed case-only rename left in flight is put back first
                 updatedRootDir.sourceDirs = recoverInFlightRenames(updatedRootDir.dir?.listFiles().orEmpty().toList())
@@ -442,11 +462,13 @@ class DownloadCache(
                             .associate { it.name!! to MangaDirectory(it) }
 
                         sourceDir.mangaDirs.values.forEach { mangaDir ->
+                            val unfinished = mutableSetOf<String>() // RK
                             val chapterDirs = mangaDir.dir?.listFiles().orEmpty()
                                 .mapNotNull {
+                                    val name = it.name ?: return@mapNotNull null // RK
                                     when {
                                         // Ignore incomplete downloads
-                                        it.name?.let(DownloadIndexRules::isIndexed) == false -> null // RK
+                                        !DownloadIndexRules.index(name, unfinished) -> null // RK
                                         // Folder of images
                                         it.isDirectory -> it.name
                                         // CBZ files
@@ -458,6 +480,7 @@ class DownloadCache(
                                 .toSet()
 
                             mangaDir.chapterDirs = chapterDirs
+                            if (unfinished.isNotEmpty()) mangaDir.unfinished = unfinished // RK
                         }
                     }
                 }
@@ -532,7 +555,10 @@ internal fun <K, V : Any> Map<K, V>.linkedByFolder(folderOf: (V) -> Any?, sameCo
 
 private fun SourceDirectory.sameAs(other: SourceDirectory) =
     mangaDirs.keys == other.mangaDirs.keys &&
-        mangaDirs.all { (name, ours) -> other.mangaDirs[name]?.chapterDirs == ours.chapterDirs }
+        mangaDirs.all { (name, ours) ->
+            val theirs = other.mangaDirs.getValue(name)
+            ours.chapterDirs == theirs.chapterDirs && ours.unfinished == theirs.unfinished
+        }
 // RK <--
 
 /**
@@ -544,9 +570,9 @@ private class RootDirectory(
     val dir: UniFile?,
     @Volatile
     var sourceDirs: Map<Long, SourceDirectory> = mapOf(),
-    // RK: when this index was last checked against the filesystem. Last field on purpose, so an
-    // index written before it existed still decodes and simply reports 0.
+    // RK: when this index was last checked against the filesystem.
     var lastRenew: Long = 0L,
+    val tracksPartials: Boolean = false, // RK: older manual indexes need one scan to learn unfinished names
 )
 
 /**
@@ -570,6 +596,10 @@ private class MangaDirectory(
     // Replaced rather than changed in place, so the lock-free lookups always read a consistent set
     @Volatile
     var chapterDirs: Set<String> = emptySet(),
+    // RK -->
+    @Volatile
+    var unfinished: Set<String> = emptySet(),
+    // RK <--
 )
 
 private class UniFileAsStringSerializer(private val context: Context) : KSerializer<UniFile?> {

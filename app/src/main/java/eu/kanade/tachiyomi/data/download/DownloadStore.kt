@@ -140,6 +140,19 @@ class DownloadStore(
         // RK <--
     }
 
+    // RK --> A refresh may retitle a queued chapter, but must not redirect it to another release.
+    internal suspend fun retitled(download: Download): Download? {
+        val old = download.chapter
+        val current = getChapter.await(old.id) ?: return null
+        if (current.mangaId != download.manga.id || current.url != old.url ||
+            (current.name == old.name && current.scanlator == old.scanlator)
+        ) {
+            return null
+        }
+        return download.copy(chapter = current).also { it.status = Download.State.QUEUE }
+    }
+    // RK <--
+
     // RK --> the saved rows as they are, for MergedDuplicateDownloads to re-point after the upgrade's dedupe
     fun persisted(): List<QueuedChapter> = preferences.all.values
         .mapNotNull { (it as? String)?.let(::deserialize) }

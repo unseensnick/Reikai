@@ -98,6 +98,7 @@ class DownloadCacheChangesConformanceTest {
             every { anyConstructed<AtomicFile>().delete() } returns Unit
             every { anyConstructed<AtomicFile>().startWrite() } throws IOException("not on the JVM")
             val cache = DownloadCache(
+                fileGuard = reikai.domain.download.openDownloadGuard(),
                 scope = testAppScope(),
                 context = mockk<Context>(relaxed = true) { every { this@mockk.cacheDir } returns cacheDir },
                 provider = mockk(relaxed = true),
@@ -120,6 +121,7 @@ class DownloadCacheChangesConformanceTest {
                 every { changes } returns MutableSharedFlow()
             }
             val cache = NovelDownloadCache(
+                fileGuard = reikai.domain.download.openDownloadGuard(),
                 scope = testAppScope(),
                 context = mockk<Context>(relaxed = true) { every { this@mockk.cacheDir } returns cacheDir },
                 storageManager = storageManager,

@@ -80,6 +80,8 @@ class ChapterArrivalsTest {
     @ParameterizedTest
     @CsvSource(
         "1.5, Ch. 1.5j, Ch. 1.5k",
+        "1.5, Group 2 Chapter 1.5a, Group 2 Chapter 1.5b",
+        "1.5, Group #2 Ch. 1.5a, Group #2 Ch. 1.5b",
         "1.0, Ch. 1.0001, Ch. 1.0002",
         "1.0, Vol. 1 Ch. 1, Vol. 2 Ch. 1",
     )
@@ -90,6 +92,7 @@ class ChapterArrivalsTest {
         )
 
         arrival.read shouldBe false
+        arrival.isChangedOrDuplicate shouldBe false
     }
 
     @Test

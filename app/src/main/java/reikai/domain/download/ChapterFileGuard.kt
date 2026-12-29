@@ -4,6 +4,9 @@ import android.content.Context
 import com.hippo.unifile.UniFile
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.download.DownloadProvider
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import reikai.data.chapter.ChapterFiles
 import reikai.data.chapter.DownloadClaim
 import reikai.data.chapter.DownloadOwner
@@ -15,7 +18,6 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.novel.download.NovelDownloadProvider
 import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.storage.listOrNull
-import reikai.storage.setAsideBase
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
@@ -30,8 +32,22 @@ internal fun Chapter.downloadRelease() = DownloadRelease(mangaId, id, url, name,
 
 internal fun NovelChapter.downloadRelease() = DownloadRelease(novelId, id, url, name, scanlator, null)
 
+internal suspend fun ChapterFileGuard.readableDownloads(
+    type: StoredType,
+    title: DownloadOwner,
+    found: List<DownloadRelease>,
+): Set<Long> {
+    if (found.isEmpty()) return emptySet()
+    val access = inspect(type, title, found)
+    return found.mapNotNullTo(hashSetOf()) { row -> row.id.takeUnless(access::blocked) }
+}
+
 /** A stale release cannot use the source. A live release sharing a file can still use its own URL. */
-data class DownloadProtection(val stale: Set<Long>, val occupied: Set<Long>) {
+data class DownloadProtection(
+    val stale: Set<Long>,
+    val occupied: Set<Long>,
+    val needsListing: Set<Long> = emptySet(),
+) {
     fun blocked(id: Long) = id in stale || id in occupied
 }
 
@@ -187,16 +203,60 @@ class ChapterFileGuard(
                 for (file in disk) {
                     val name = checkNotNull(file.name)
                     present += name
-                    present += name.removeSuffix(IN_FLIGHT_SUFFIX)
-                    setAsideBase(name)?.let { present += it }
+                    DownloadIndexRules.unfinishedBase(name)?.let { present += it }
                 }
                 for ((id, shared) in ambiguous) {
                     if (shared.any { it in present || it + IN_FLIGHT_SUFFIX in present }) occupied += id
                 }
             }
         }
-        return DownloadProtection(stale, occupied)
+        return DownloadProtection(stale, occupied, ambiguous.keys)
     }
+
+    internal fun novelVersion() = store.novelVersion()
+
+    // Badge reads are synchronous. Refresh their exclusions in batches, independently of a disk rescan.
+    internal fun reservations(type: StoredType) = store.watchOwners(type)
+        .debounce(150L)
+        .map {
+            val owners = store.owners(type, protectedOnly = true).associateBy { it.id }
+            val reserved = store.reserved(type, owners.keys)
+            val sourcesById = if (type == StoredType.MANGA && reserved.isNotEmpty()) {
+                (sources.getAll() + sources.getStubSources()).associate {
+                    it.id.toString() to manga.getSourceDirName(it)
+                }
+            } else {
+                emptyMap()
+            }
+            val directories = owners.mapValues { (_, owner) ->
+                val source = sourcesById[owner.source] ?: sourceFolder(type, owner.source)
+                source to manga.getMangaDirName(owner.title)
+            }
+            Triple(sourcesById, directories, reserved)
+        }
+        // Page saves also invalidate the chapter table. Only regenerate names and hashes for changed inputs.
+        .distinctUntilChanged()
+        .map { (sourcesById, directories, reserved) ->
+            val folders = mutableMapOf<String, MutableSet<String>>()
+            fun add(source: String, title: String, names: Set<String>) {
+                folders.getOrPut("$source/$title".lowercase()) {
+                    sortedSetOf(String.CASE_INSENSITIVE_ORDER)
+                }.addAll(names)
+            }
+            for (row in reserved) {
+                val (folder, title) = directories.getValue(row.owner)
+                val names = names(type, row)
+                add(folder, title, names)
+                for (claim in row.claims) {
+                    val path = claim.path.split('/')
+                    if (path.size != 3) continue
+                    val source = if (type == StoredType.NOVELS) path[0].substringBefore(" [") else path[0]
+                    add(source, path[1], names)
+                }
+            }
+            DownloadReservations(sourcesById, folders)
+        }
+        .distinctUntilChanged()
 
     suspend fun protectedFolder(type: StoredType, title: DownloadOwner): Boolean =
         sharing(type, title, protectedOnly = true).isNotEmpty()
@@ -257,9 +317,17 @@ class ChapterFileGuard(
         ownership(type, owner)?.destinationFree(id, fileName) == true
 
     /** Null means that absence is unproven. A failed or ambiguous listing never authorizes cleanup. */
-    suspend fun listing(type: StoredType, owner: Long): List<UniFile>? {
+    suspend fun listing(type: StoredType, owner: Long): List<UniFile>? =
+        listing(type, owner, owners(type, owner), strict = true)
+
+    internal suspend fun listing(
+        type: StoredType,
+        owner: Long,
+        releases: Collection<DownloadRelease>,
+        strict: Boolean,
+    ): List<UniFile>? {
         val entry = store.owner(type, owner) ?: return null
-        return files(type, entry, owners(type, owner).flatMap { it.claims }, strict = true)
+        return files(type, entry, releases.flatMap { it.claims }, strict)
     }
 
     private suspend fun files(
@@ -297,7 +365,7 @@ class ChapterFileGuard(
         val distinct = sortedSetOf(String.CASE_INSENSITIVE_ORDER)
         for (file in files) {
             val name = file.name ?: return@withIOContext null
-            val partial = name.endsWith(IN_FLIGHT_SUFFIX) || setAsideBase(name) != null
+            val partial = DownloadIndexRules.unfinishedBase(name) != null
             if (!distinct.add(name) || (strict && partial)) {
                 return@withIOContext null
             }

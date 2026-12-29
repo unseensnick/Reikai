@@ -52,6 +52,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Tachiyomi">
 
+        <!-- RK: check the posted chapter before the reader opens a session. -->
+        <activity
+            android:name="reikai.data.notification.OpenChapterNoticeActivity"
+            android:exported="false" />
+
         <!-- RK: usable even when the library database cannot be opened. -->
         <activity
             android:name="reikai.presentation.recovery.RecoveryActivity"

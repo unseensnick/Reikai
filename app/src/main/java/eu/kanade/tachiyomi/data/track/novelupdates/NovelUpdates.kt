@@ -19,13 +19,14 @@ import reikai.data.track.MetadataAccess
 import reikai.data.track.NovelStatusTracker
 import reikai.data.track.NovelTrackerStatuses
 import reikai.data.track.TrackerSignedOutException
-import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.interactor.GetNovelTracks
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.track.UnreadPushTracker
 import reikai.domain.track.RereadPushTracker
+import reikai.domain.track.TrackedChapterNumber
 import reikai.domain.track.autobind.AutoBindEntry
 import reikai.domain.track.autobind.AutoBindTracker
+import reikai.domain.track.canReportChapter
 import reikai.domain.track.highestStillRead
 import reikai.domain.track.site.OwnedSites
 import reikai.util.runCatchingCancellable
@@ -46,7 +47,7 @@ class NovelUpdates(
     dependencies: TrackerDependencies,
     private val json: Json,
     private val getNovelTracks: Lazy<GetNovelTracks>,
-    private val novelChapterRepository: Lazy<NovelChapterRepository>,
+    private val trackedNumbers: Lazy<TrackedChapterNumber>,
 ) : BaseTracker(TrackerManager.NOVELUPDATES, NovelUpdatesApi.NAME, dependencies),
     DeletableTracker,
     CookieLoginTracker,
@@ -150,9 +151,10 @@ class NovelUpdates(
         // Read as push reads it, so a note that does not parse fails before the bookmark moves.
         val onSite = progressFrom((api.readNotes(novelId) ?: unrecognisedPage()).notes)
         // Called after the unread is written, so this is what is still read.
-        val chapters = groupChapters(track.manga_id)
-        val stillRead = highestStillRead(chapters, { it.read }, { it.chapterNumber })?.chapterNumber
-        val progress = progressAfterUnread(unread.map { it.chapterNumber }, stillRead, onSite) ?: return null
+        val chapters = groupReads(track.manga_id)
+        val stillRead = highestStillRead(chapters, { canReportChapter(it.second) }, { it.second })?.second
+        val previous = trackedNumbers.value.ofNovels(unread, beforeUnread = true)
+        val progress = progressAfterUnread(previous.filter(::canReportChapter), stillRead, onSite) ?: return null
         // With nothing still read the bookmark stays: the site has no way to move it to "none".
         if (progress > 0) bookmarkRelease(track, novelId, progress, readReleaseIds(chapters, progress))
         track.last_chapter_read = progress
@@ -266,7 +268,7 @@ class NovelUpdates(
         moveToList(novelId, track.status)
 
         if (readChapter) {
-            val readIds = readReleaseIds(groupChapters(track.manga_id), track.last_chapter_read)
+            val readIds = readReleaseIds(groupReads(track.manga_id), track.last_chapter_read)
             bookmarkRelease(track, novelId, track.last_chapter_read, readIds)
         }
         val updated = notesWithProgress(existing.notes, track.last_chapter_read.toInt())
@@ -299,13 +301,12 @@ class NovelUpdates(
     }
 
     /** The site release ids of the read chapters numbered [number]. */
-    private fun readReleaseIds(chapters: List<NovelChapter>, number: Double): Set<String> =
-        chapters.filter { it.read && it.chapterNumber == number }.mapNotNullTo(HashSet()) { releaseIdOf(it.url) }
+    private fun readReleaseIds(chapters: List<Pair<NovelChapter, Double>>, number: Double): Set<String> =
+        chapters.filter { it.second == number }.mapNotNullTo(HashSet()) { releaseIdOf(it.first.url) }
 
-    /** The chapters of every source the track reaches: the merge group, or only its own with sharing off. */
-    private suspend fun groupChapters(novelId: Long): List<NovelChapter> =
-        getNovelTracks.value.groupIds(novelId)
-            .flatMap { novelChapterRepository.value.getByNovelId(it) }
+    /** Progress and the site's bookmark have to agree on the same completed release. */
+    private suspend fun groupReads(novelId: Long) =
+        trackedNumbers.value.readNovels(getNovelTracks.value.groupIds(novelId))
 
     private fun mapping(): NovelUpdatesListMapping =
         if (trackPreferences.novelUpdatesUseCustomListMapping.get()) {

@@ -147,7 +147,7 @@ class NovelDownloadManagerFailureTest {
             scope = testAppScope(),
             context = context,
             provider = mockk { every { availableSpace() } returns -1L },
-            cache = mockk { every { downloadedChapterIds(any(), any()) } returns emptySet() },
+            cache = mockk { coEvery { indexedChapterIds(any(), any()) } returns emptySet() },
             chapterRepo = chapterRepo,
             novelRepo = mockk<NovelRepository> {
                 byIdsFromById()

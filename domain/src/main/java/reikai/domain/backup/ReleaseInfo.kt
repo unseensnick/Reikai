@@ -65,4 +65,5 @@ data class ReleaseInput(
     val number: Double,
     val words: Long = 0,
     val name: String = "",
+    val pageCount: Int = 0,
 )

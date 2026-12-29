@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
@@ -26,7 +27,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import mihon.core.metro.AppCoroutineScope
+import reikai.domain.download.ChapterFileGuard
 import reikai.domain.download.DownloadIndexRules
+import reikai.domain.download.DownloadReservations
+import reikai.domain.library.StoredType
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.storage.recoverInFlightRenames
@@ -54,7 +58,11 @@ class NovelDownloadCache(
     private val storageManager: StorageManager,
     private val provider: NovelDownloadProvider,
     private val downloadPreferences: DownloadPreferences,
+    fileGuard: ChapterFileGuard,
 ) {
+
+    @Volatile
+    private var reservations: DownloadReservations? = null
 
     private val _changes = Channel<Unit>(Channel.UNLIMITED)
     val changes = _changes.receiveAsFlow()
@@ -63,7 +71,7 @@ class NovelDownloadCache(
 
     /** source key ([NovelDownloadProvider.sourceFolderKey]) -> (novel dir -> chapter file names). Copy-on-write. */
     @Volatile
-    private var tree: Map<String, Map<String, Set<String>>> = emptyMap()
+    private var tree: Map<String, Map<String, Files>> = emptyMap()
 
     @Volatile
     private var lastRenew = 0L
@@ -86,13 +94,18 @@ class NovelDownloadCache(
     private val indexFile: File get() = File(context.cacheDir, INDEX_FILE)
 
     private var saveJob: Job? = null
+    private val initialIndex: Job
 
     init {
+        fileGuard.reservations(StoredType.NOVELS).onEach {
+            reservations = it
+            _changes.trySend(Unit)
+        }.launchIn(scope)
         // Re-scan when the storage location moves: the files relocate under the new root.
         storageManager.changes.onEach { invalidate() }.launchIn(scope)
-        scope.launch {
+        initialIndex = scope.launch {
             restoreIndex()
-            renewIfStale()
+            if (isStale()) renew()
         }
     }
 
@@ -110,8 +123,16 @@ class NovelDownloadCache(
 
     fun isChapterDownloaded(source: String, title: String, chapterName: String, chapterUrl: String): Boolean {
         renewIfStale()
-        val names = tree[provider.sourceFolderKey(source)]?.get(provider.novelDirName(title)) ?: return false
-        return provider.validChapterFileNames(chapterName, chapterUrl).any { it in names }
+        val key = provider.sourceFolderKey(source)
+        val folder = provider.novelDirName(title)
+        val files = tree[key]?.get(folder) ?: return false
+        val reserved = reservations?.forTitle(key, folder) ?: return false
+        return DownloadReservations.matches(
+            provider.validChapterFileNames(chapterName, chapterUrl),
+            files.names,
+            reserved,
+            files.unfinished,
+        )
     }
 
     /**
@@ -121,18 +142,47 @@ class NovelDownloadCache(
      * would. Result is identical to filtering with [isChapterDownloaded].
      */
     fun downloadedChapterIds(novel: Novel, chapters: List<NovelChapter>): Set<Long> {
+        return matchingChapterIds(novel, chapters, reservations ?: return emptySet())
+    }
+
+    // Search and export take one snapshot. A later badge update cannot repair an empty book.
+    internal suspend fun awaitInitialIndex() {
+        initialIndex.join()
+        if (reservations == null) changes.first { reservations != null }
+    }
+
+    // The queue checks ownership against live rows. A delayed badge update must never cause a second fetch.
+    internal suspend fun indexedChapterIds(novel: Novel, chapters: List<NovelChapter>): Set<Long> {
+        initialIndex.join()
+        return matchingChapterIds(novel, chapters, null)
+    }
+
+    private fun matchingChapterIds(
+        novel: Novel,
+        chapters: List<NovelChapter>,
+        exclusions: DownloadReservations?,
+    ): Set<Long> {
         if (chapters.isEmpty()) return emptySet()
         renewIfStale()
-        val names = tree[provider.sourceFolderKey(novel.source)]?.get(provider.novelDirName(novel.title))
-            ?: return emptySet()
+        val key = provider.sourceFolderKey(novel.source)
+        val folder = provider.novelDirName(novel.title)
+        val files = tree[key]?.get(folder) ?: return emptySet()
+        val reserved = exclusions?.forTitle(key, folder).orEmpty()
         return chapters
-            .filter { ch -> provider.validChapterFileNames(ch.name, ch.url).any { it in names } }
+            .filter { ch ->
+                DownloadReservations.matches(
+                    provider.validChapterFileNames(ch.name, ch.url),
+                    files.names,
+                    reserved,
+                    files.unfinished,
+                )
+            }
             .mapTo(HashSet()) { it.id }
     }
 
     fun getDownloadCount(novel: Novel): Int {
         renewIfStale()
-        return tree[provider.sourceFolderKey(novel.source)]?.get(provider.novelDirName(novel.title))?.size ?: 0
+        return tree[provider.sourceFolderKey(novel.source)]?.get(provider.novelDirName(novel.title))?.names?.size ?: 0
     }
 
     /** Optimistically record a just-written chapter so the UI reflects it without waiting for a scan. */
@@ -142,7 +192,7 @@ class NovelDownloadCache(
         val file = provider.chapterFileName(chapter)
         scope.launch {
             mutex.withLock {
-                tree = tree.mutateSource(source) { novels -> novels.editNovel(novelDir) { it.add(file) } }
+                tree = tree.mutateSource(source) { novels -> novels.editNovel(novelDir, file) { it.add(file) } }
             }
             notifyChanges()
         }
@@ -209,9 +259,13 @@ class NovelDownloadCache(
             notifyChanges()
         }
     }
-    private fun renewIfStale() {
+    private fun isStale(): Boolean {
         val renewHours = downloadPreferences.downloadIndexRenewHours.get()
-        if (DownloadIndexRules.isStale(lastRenew, System.currentTimeMillis(), renewHours) && !renewing.get()) {
+        return DownloadIndexRules.isStale(lastRenew, System.currentTimeMillis(), renewHours)
+    }
+
+    private fun renewIfStale() {
+        if (initialIndex.isCompleted && !renewing.get() && isStale()) {
             scope.launch { renew() }
         }
     }
@@ -244,19 +298,22 @@ class NovelDownloadCache(
         if (invalidations.get() != scannedAt) scope.launch { renew() }
     }
 
-    private fun scan(root: UniFile?): Map<String, Map<String, Set<String>>> = buildMap {
+    private fun scan(root: UniFile?): Map<String, Map<String, Files>> = buildMap {
         // A source or novel folder a killed case-only rename left in flight is put back before it is read.
         sourceFoldersById(recoverInFlightRenames(root?.listFiles().orEmpty().toList()))
             .forEach { (key, sourceDir) ->
-                val novels = buildMap<String, Set<String>> {
+                val novels = buildMap<String, Files> {
                     recoverInFlightRenames(sourceDir.listFiles().orEmpty().toList())
                         .filter { it.isDirectory && !it.name.isNullOrBlank() }
                         .forEach { novelDir ->
+                            val unfinished = mutableSetOf<String>()
                             val files = provider.recoveredFiles(novelDir)
                                 .mapNotNull { it.name }
-                                .filter(DownloadIndexRules::isIndexed)
+                                .filter { DownloadIndexRules.index(it, unfinished) }
                                 .toSet()
-                            if (files.isNotEmpty()) put(novelDir.name!!, files)
+                            if (files.isNotEmpty() || unfinished.isNotEmpty()) {
+                                put(novelDir.name!!, Files(files, unfinished.ifEmpty { emptySet() }))
+                            }
                         }
                 }
                 if (novels.isNotEmpty()) put(key, novels)
@@ -266,6 +323,8 @@ class NovelDownloadCache(
     private suspend fun restoreIndex() {
         // v1 keyed each source by its folder's full name, which no lookup asks by any more
         File(context.cacheDir, OLD_INDEX_FILE).takeIf { it.exists() }?.delete()
+        // v2 omitted interrupted writes, so a manual index also needs a fresh listing once.
+        File(context.cacheDir, "novel_dl_index_v2.json").takeIf { it.exists() }?.delete()
         val saved = try {
             indexFile.takeIf { it.exists() }?.readText()?.let { json.decodeFromString<SavedIndex>(it) }
         } catch (e: Exception) {
@@ -311,29 +370,39 @@ class NovelDownloadCache(
      * [editNovel] touches: the tree is never edited in place, so everything else can be shared. A source left
      * empty is dropped.
      */
-    private inline fun Map<String, Map<String, Set<String>>>.mutateSource(
+    private inline fun Map<String, Map<String, Files>>.mutateSource(
         source: String,
-        block: (MutableMap<String, Set<String>>) -> Unit,
-    ): Map<String, Map<String, Set<String>>> {
+        block: (MutableMap<String, Files>) -> Unit,
+    ): Map<String, Map<String, Files>> {
         val novels = this[source].orEmpty().toMutableMap()
         block(novels)
         return toMutableMap().apply { if (novels.isEmpty()) remove(source) else put(source, novels) }
     }
 
     /** [dir]'s file names edited by [block] on a copy, so a set the tree shares is never changed. Dropped once empty. */
-    private inline fun MutableMap<String, Set<String>>.editNovel(dir: String, block: (MutableSet<String>) -> Unit) {
-        val files = this[dir].orEmpty().toMutableSet().also(block)
-        if (files.isEmpty()) remove(dir) else put(dir, files)
+    private inline fun MutableMap<String, Files>.editNovel(
+        dir: String,
+        published: String? = null,
+        block: (MutableSet<String>) -> Unit,
+    ) {
+        val previous = this[dir]
+        val names = previous?.names.orEmpty().toMutableSet().also(block)
+        val partials = previous?.unfinished.orEmpty()
+        val unfinished = if (published != null && partials.isNotEmpty()) partials - published.lowercase() else partials
+        if (names.isEmpty() && unfinished.isEmpty()) remove(dir) else put(dir, Files(names, unfinished))
     }
 
     @Serializable
+    private data class Files(val names: Set<String>, val unfinished: Set<String> = emptySet())
+
+    @Serializable
     private data class SavedIndex(
-        val sources: Map<String, Map<String, Set<String>>> = emptyMap(),
+        val sources: Map<String, Map<String, Files>> = emptyMap(),
         val lastRenew: Long = 0L,
     )
 
     private companion object {
-        const val INDEX_FILE = "novel_dl_index_v2.json"
+        const val INDEX_FILE = "novel_dl_index_v3.json"
         const val OLD_INDEX_FILE = "novel_dl_index_v1.json"
         val json = Json { ignoreUnknownKeys = true }
     }

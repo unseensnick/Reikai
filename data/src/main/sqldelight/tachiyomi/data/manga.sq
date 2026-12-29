@@ -142,7 +142,7 @@ SELECT
     (
         SELECT count(*)
         FROM chapter C
-        WHERE C.manga_id = M.id
+        WHERE C.manga_id = M.id AND C.unavailable_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM excludedChapterView ES WHERE ES.id = C.id) -- RK
     ) AS chapter_count
 FROM manga M
@@ -213,6 +213,11 @@ deleteNonLibraryManga:
 DELETE FROM manga
 WHERE user_favorite_at IS NULL
 AND source_id IN :sourceIds
+AND manga.id NOT IN (
+    SELECT I.owner_id FROM chapter_file_claim F
+    JOIN chapter_recovery_identity I ON I.recovery_id = F.recovery_id
+    WHERE I.manga_key IS NOT NULL
+)
 AND (
     :keepReadManga = 0
     OR NOT EXISTS (

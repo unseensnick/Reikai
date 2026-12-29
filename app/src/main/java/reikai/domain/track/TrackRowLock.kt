@@ -38,6 +38,8 @@ object TrackRowLock {
             var moved = false
             val written = around(row) {
                 val stored = reread(id) ?: return@around null
+                // SQLite can reuse an id after removal. The caller still belongs to the old owner and service.
+                if (stored.manga_id != track.manga_id || stored.tracker_id != track.tracker_id) return@around null
                 // A refresh can give the row another remote id (Kitsu, MangaBaka), and so another lock
                 moved = stored.titleKey != row.titleKey
                 row = stored

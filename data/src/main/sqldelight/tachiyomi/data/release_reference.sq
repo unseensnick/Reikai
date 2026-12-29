@@ -333,3 +333,27 @@ WHERE C._id = :chapterId AND C.read = 0 AND C.last_text_progress > 0 AND W.resto
 ON CONFLICT(chapter_id, field) DO UPDATE SET
     cleared = 0, value = '0', origin = excluded.origin,
     revision = CASE WHEN origin = excluded.origin THEN revision + 1 ELSE 1 END;
+
+keepMangaPageCount:
+UPDATE chapter SET page_count = :pages WHERE id = :id AND unavailable_at IS NOT NULL AND page_count < :pages;
+
+-- The generic settings restore cannot identify which release a former address represented.
+reservedMangaAddresses:
+SELECT CAST(M.source_id AS TEXT) AS source, A.address AS address FROM manga_release_alias A
+JOIN chapter C ON C.id = A.chapter_id JOIN manga M ON M.id = C.manga_id
+UNION
+SELECT CAST(M.source_id AS TEXT), C.remote_url FROM chapter C JOIN manga M ON M.id = C.manga_id
+WHERE C.unavailable_at IS NOT NULL
+UNION
+SELECT CAST(M.source_id AS TEXT), C.remote_url FROM manga_release_alias A
+JOIN chapter C ON C.id = A.chapter_id JOIN manga M ON M.id = C.manga_id;
+
+reservedNovelAddresses:
+SELECT N.source AS source, A.address AS address FROM novel_release_alias A
+JOIN novel_chapters C ON C._id = A.chapter_id JOIN novels N ON N._id = C.novel_id
+UNION
+SELECT N.source, C.url FROM novel_chapters C JOIN novels N ON N._id = C.novel_id
+WHERE C.unavailable_at IS NOT NULL
+UNION
+SELECT N.source, C.url FROM novel_release_alias A
+JOIN novel_chapters C ON C._id = A.chapter_id JOIN novels N ON N._id = C.novel_id;

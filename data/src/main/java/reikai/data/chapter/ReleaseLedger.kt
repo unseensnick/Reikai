@@ -42,10 +42,15 @@ data class ReleaseRow(
     val extra: Long,
     val moves: Long,
     val pending: Long,
+    val savedSourceNumber: Double? = null,
 ) {
-    val edited get() = correction != null || marked != null
-    val protected get() = read || bookmark || progress != 0L || visits != 0L || sessions != 0L ||
-        extra != 0L || decisions != 0L || edited || translated != 0L || moves != 0L || pending != 0L
+    private val retainedCorrection get() = since != null && savedSourceNumber != null
+    val edited get() = correction != null || marked != null || retainedCorrection
+
+    // A displaced target shares its URL with the active release, including URL-based edits and translations.
+    internal val hasOwnState get() = read || bookmark || progress != 0L || visits != 0L || sessions != 0L ||
+        extra != 0L || decisions != 0L || moves != 0L || pending != 0L || retainedCorrection
+    val protected get() = hasOwnState || edited || translated != 0L
 }
 
 data class FileBinding(val root: String, val from: String, val to: String, val proof: String)
@@ -110,20 +115,14 @@ class ReleaseLedger(private val db: Database) {
         val expected = links.mapNotNull { link ->
             link.binding(true).displaced?.let { id -> link.owner_id to (id to link.new_address) }
         }.groupBy({ it.first }, { it.second })
-        buildList {
-            for ((owner, targets) in expected) {
-                val addresses = targets.toMap()
-                val aliases = aliases(type, owner)
-                for (row in rows(type, owner)) {
-                    if (row.since == null || row.url != addresses[row.id] || row.confirmed != null ||
-                        row.read || row.bookmark || row.progress != 0L || row.visits != 0L || row.sessions != 0L ||
-                        row.extra != 0L || row.moves != 0L || row.pending != 0L || row.decisions != 0L ||
-                        row.id in aliases
-                    ) {
-                        continue
-                    }
-                    if (row.recovery != null && queries.claims(row.recovery).awaitAsList().isEmpty()) add(row.id)
-                }
+        if (expected.isEmpty()) return@readInChunks emptyList()
+        val addresses = expected.mapValues { it.value.toMap() }
+        val aliases = aliases(type, expected.keys)
+        val claimed = queries.claimedRecoveries(expected.keys, type == StoredType.MANGA).awaitAsList().toSet()
+        rows(type, expected.keys).mapNotNull { row ->
+            row.id.takeIf {
+                row.since != null && row.url == addresses[row.owner]?.get(row.id) && row.confirmed == null &&
+                    !row.hasOwnState && row.id !in aliases && row.recovery != null && row.recovery !in claimed
             }
         }
     }.toSet()
@@ -140,14 +139,18 @@ class ReleaseLedger(private val db: Database) {
         check(queries.forget(id, sequence) == 1L)
     }
 
-    suspend fun rows(type: StoredType, owner: Long): List<ReleaseRow> = when (type) {
-        StoredType.MANGA -> queries.reviewManga(owner, ::ReleaseRow)
-        StoredType.NOVELS -> queries.reviewNovel(owner, ::ReleaseRow)
+    suspend fun rows(type: StoredType, owner: Long) = rows(type, listOf(owner))
+
+    private suspend fun rows(type: StoredType, owners: Collection<Long>): List<ReleaseRow> = when (type) {
+        StoredType.MANGA -> queries.reviewManga(owners, ::ReleaseRow)
+        StoredType.NOVELS -> queries.reviewNovel(owners, ::ReleaseRow)
     }.awaitAsList()
 
-    suspend fun aliases(type: StoredType, owner: Long): Map<Long, Set<String>> = when (type) {
-        StoredType.MANGA -> references.mangaAliases(listOf(owner), ::Pair)
-        StoredType.NOVELS -> references.novelAliases(listOf(owner), ::Pair)
+    suspend fun aliases(type: StoredType, owner: Long) = aliases(type, listOf(owner))
+
+    private suspend fun aliases(type: StoredType, owners: Collection<Long>): Map<Long, Set<String>> = when (type) {
+        StoredType.MANGA -> references.mangaAliases(owners, ::Pair)
+        StoredType.NOVELS -> references.novelAliases(owners, ::Pair)
     }.awaitAsList().groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() }
 
     suspend fun retained(type: StoredType, owner: Long): Boolean = when (type) {
@@ -194,6 +197,46 @@ class ReleaseLedger(private val db: Database) {
             StoredType.NOVELS -> queries.setNovelAddress(url, at, row.id, row.owner)
         }
         check(changes == 1L)
+        // Undo can return a relinked release to retention after its correction changed or was cleared.
+        if (at != null && (row.correction != null || row.savedSourceNumber != null)) {
+            when (type) {
+                StoredType.MANGA -> queries.rememberMangaSourceNumber(row.id)
+                StoredType.NOVELS -> queries.rememberNovelSourceNumber(row.id)
+            }
+        }
+        if (at == null && row.since != null && (row.decisions > 0L || row.savedSourceNumber != null)) {
+            projectEdits(type, row, url)
+        }
+    }
+
+    // A correction can predate edit revisions. Its original number still belongs to this release.
+    private suspend fun projectEdits(type: StoredType, row: ReleaseRow, url: String) {
+        val manga = type == StoredType.MANGA
+        val edits = if (manga) {
+            queries.retainedMangaEdits(row.id, ::Triple)
+        } else {
+            queries.retainedNovelEdits(row.id, ::Triple)
+        }.awaitAsList()
+        val source = row.savedSourceNumber
+        val reset = edits.any { (field, cleared) -> field == "number" && cleared != 0L }
+        with(db.chapter_number_overrideQueries) {
+            when {
+                reset && manga -> deleteManga(row.owner, url)
+                reset -> deleteNovel(row.owner, url)
+                source == null -> Unit
+                manga -> upsertManga(row.owner, url, row.number, source)
+                else -> upsertNovel(row.owner, url, row.number, source)
+            }
+        }
+        val (_, cleared, value) = edits.singleOrNull { it.first == "copy" } ?: return
+        with(db.chapter_copy_markQueries) {
+            when {
+                cleared != 0L && manga -> deleteManga(row.owner, url)
+                cleared != 0L -> deleteNovel(row.owner, url)
+                manga -> upsertManga(row.owner, url, value?.toLong())
+                else -> upsertNovel(row.owner, url, value?.toLong())
+            }
+        }
     }
 
     suspend fun retain(type: StoredType, row: ReleaseRow, at: Long, confirm: Boolean): Long {
@@ -229,6 +272,7 @@ class ReleaseLedger(private val db: Database) {
         hidden: Boolean,
         file: FileBinding?,
         order: Long? = null,
+        page: String? = null,
     ): Long {
         check(row.pending == 0L && row.translated == 0L)
         val recovery = bind(type, row)
@@ -263,7 +307,7 @@ class ReleaseLedger(private val db: Database) {
         if (order != null) {
             val changed = when (type) {
                 StoredType.MANGA -> queries.moveMangaOrder(order, row.id, row.owner)
-                StoredType.NOVELS -> queries.moveNovelOrder(order, row.id, row.owner)
+                StoredType.NOVELS -> queries.moveNovelOrder(order, checkNotNull(page), row.id, row.owner)
             }
             check(changed == 1L)
         }

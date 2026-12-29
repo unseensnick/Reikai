@@ -246,6 +246,44 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
         }
 
     @Test
+    fun retainedLinksSurviveAFailedFlagUpgradeAndRetry() = runBlocking {
+        withTimeout(60_000) {
+            file.connection().use {
+                it.execSQL("INSERT INTO ${prefix}_release_reference VALUES (1, 'key')")
+                it.execSQL("INSERT INTO ${prefix}_release_alias VALUES (1, '/former')")
+                it.execSQL("INSERT INTO chapter_recovery(id, ${prefix}_key) VALUES (1, 'key')")
+                it.execSQL(
+                    "INSERT INTO chapter_relink (recovery_id, sequence, batch, owner_id, old_address, " +
+                        "new_address, state_version, old_state, expected_state) " +
+                        "VALUES (1, 1, 'batch', 1, '/former', '/1', 1, X'0102', X'0304')",
+                )
+                it.execSQL("CREATE TABLE novel_chapter_tombstone_flag(collision INTEGER)")
+            }
+            assertTrue(runCatching { upgrade() }.isFailure)
+            file.connection().use {
+                it.checkDatabase(BASELINE)
+                assertEquals(
+                    0L,
+                    it.number("SELECT count(*) FROM sqlite_master WHERE name = 'manga_chapter_tombstone_flag'"),
+                )
+                it.execSQL("DROP TABLE novel_chapter_tombstone_flag")
+            }
+            upgrade()
+            file.connection().use {
+                it.checkDatabase(Database.Schema.version)
+                it.assertReading()
+                assertEquals(1L, it.number("SELECT count(*) FROM ${prefix}_release_alias WHERE address = '/former'"))
+                assertEquals(
+                    1L,
+                    it.number(
+                        "SELECT count(*) FROM chapter_relink WHERE old_state = X'0102' AND expected_state = X'0304'",
+                    ),
+                )
+            }
+        }
+    }
+
+    @Test
     fun aFailedLocalCoverageUpgradeRestoresThePreviousVersion() = runBlocking {
         withTimeout(60_000) {
             // Fail the second CREATE in 119. Neither the first new table nor 118's cache reset can survive.
@@ -321,7 +359,14 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
         }
         val start = System.nanoTime()
         val candidates = ChapterCandidates(rows, Row::number, Row::name, Row::match)
-        val order = MergedChapterOrder<Row>(candidates = candidates) { it.number }
+        var checks = 0
+        val order = MergedChapterOrder<Row>(
+            candidates = candidates,
+            markOf = {
+                checks++
+                null
+            },
+        ) { it.number }
         rows.chunked(2000).forEach { source ->
             order.startSource(source)
             for (chapter in source) {
@@ -330,6 +375,7 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
             }
         }
         assertEquals(rows.size, order.result().merged.size)
+        assertTrue("Checked marks $checks times for ${rows.size} releases", checks <= rows.size * 6)
         Log.i("ChapterMatchTrial", "$type repeated 10000 releases in ${(System.nanoTime() - start) / 1_000_000} ms")
     }
 

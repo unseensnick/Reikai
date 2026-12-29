@@ -27,6 +27,8 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import reikai.domain.download.ChapterSaved
+import reikai.domain.download.DownloadProtection
+import reikai.domain.download.downloadRelease
 import reikai.domain.manga.MangaPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.mockIoDispatcher
@@ -51,6 +53,8 @@ class DownloaderSourceJobTest {
     private val first = chapter(10L)
     private val second = chapter(11L)
 
+    private val guard = reikai.domain.download.openDownloadGuard()
+    private val store = mockk<DownloadStore>(relaxed = true) { coEvery { restore() } returns emptyList() }
     private val fetched = mutableListOf<String>()
     private val saved = mutableListOf<Long>()
     private var fetching = 0
@@ -184,12 +188,38 @@ class DownloaderSourceJobTest {
         (saved to downloader.queueState.value) shouldBe (listOf(first.id) to emptyList())
     }
 
+    @Test
+    fun `a paused download rechecks the new chapter name before resuming`() = runTest {
+        val downloader = downloader()
+        val _ = downloader.queueChapters(manga, listOf(first), autoStart = false)
+        val updated = first.copy(name = "Renamed")
+        val current = DownloadStore(
+            context,
+            mockk(),
+            mockk(),
+            mockk(),
+            mockk {
+                coEvery { await(first.id) } returns updated
+            },
+        )
+        coEvery { store.retitled(any()) } coAnswers { current.retitled(firstArg()) }
+        coEvery { guard.inspect(any(), any(), listOf(first.downloadRelease())) } returns
+            DownloadProtection(setOf(first.id), emptySet())
+        fetch = { awaitCancellation() }
+        val _ = downloader.start()
+        testScheduler.advanceUntilIdle()
+
+        downloader.queueState.value.single().chapter.name shouldBe updated.name
+        fetched shouldBe listOf(updated.url)
+        downloader.pause()
+    }
+
     private fun TestScope.downloader(): Downloader {
         // The downloader restores its saved queue on Main as it is built and downloads on IO, both the test's clock.
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         mockIoDispatcher(StandardTestDispatcher(testScheduler))
         return Downloader(
-            fileGuard = reikai.domain.download.openDownloadGuard(),
+            fileGuard = guard,
             scope = testAppScope(),
             context = context,
             provider = DownloadProvider(
@@ -204,7 +234,7 @@ class DownloaderSourceJobTest {
             xml = mockk(),
             getCategories = mockk(),
             getTracks = mockk(),
-            store = mockk<DownloadStore>(relaxed = true) { coEvery { restore() } returns emptyList() },
+            store = store,
             notifier = mockk(relaxed = true),
             mangaPreferences = mangaPreferences,
             sourceContacts = testScheduler.sourceContacts(),

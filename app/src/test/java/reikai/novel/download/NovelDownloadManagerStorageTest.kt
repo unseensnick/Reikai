@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.util.system.activeNetworkState
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -22,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import reikai.domain.download.DownloadProtection
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRepository
@@ -79,12 +81,13 @@ class NovelDownloadManagerStorageTest {
 
     private val provider = mockk<NovelDownloadProvider> { every { availableSpace() } returns 1024L }
 
+    private val guard = reikai.domain.download.openDownloadGuard()
     private val manager = NovelDownloadManager(
-        fileGuard = reikai.domain.download.openDownloadGuard(),
+        fileGuard = guard,
         scope = testAppScope(StandardTestDispatcher(scheduler)),
         context = context,
         provider = provider,
-        cache = mockk { every { downloadedChapterIds(novel, any()) } returns emptySet() },
+        cache = mockk { coEvery { indexedChapterIds(novel, any()) } returns emptySet() },
         chapterRepo = mockk<NovelChapterRepository> { coEvery { getById(10L) } returns chapter },
         novelRepo = mockk<NovelRepository> {
             byIdsFromById()
@@ -106,6 +109,22 @@ class NovelDownloadManagerStorageTest {
         sourceContacts = scheduler.sourceContacts(),
         chapterSaved = { _, _, _ -> },
     )
+
+    @Test
+    fun `a book checks ownership once per revision and refuses a newly reserved file`() = runTest(scheduler) {
+        val next = chapter.copy(id = 11, url = "u11", name = "Ch 11")
+        every { provider.readChapter(novel, chapter) } returns "first"
+        every { provider.readChapter(novel, next) } returns "second"
+        every { guard.novelVersion() } returns 1L
+        val read = manager.bookReader(novel, listOf(chapter, next))
+        read(chapter) shouldBe "first"
+        read(next) shouldBe "second"
+        coVerify(exactly = 1) { guard.inspect(any(), any(), any()) }
+
+        every { guard.novelVersion() } returns 2L
+        coEvery { guard.inspect(any(), any(), any()) } returns DownloadProtection(emptySet(), setOf(next.id))
+        read(next) shouldBe null
+    }
 
     // As an exported book would otherwise hold a blank chapter, and the reader show a blank page
     @Test

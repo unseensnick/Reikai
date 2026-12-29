@@ -83,7 +83,11 @@ class MangaGroupStitcher(
         return GroupStitch(units, counts)
     }
 
-    override suspend fun trackedNumbers(groupId: Long, stitch: List<ChapterUnit>): TrackedNumbers {
+    override suspend fun trackedNumbers(
+        groupId: Long,
+        stitch: List<ChapterUnit>,
+        wasRead: Set<Long>,
+    ): TrackedNumbers {
         val group = load(groupId) ?: return TrackedNumbers()
         val trunk = ChapterAggregation.ranking.walkOrder(
             group.chaptersBySource,
@@ -92,6 +96,9 @@ class MangaGroupStitcher(
             group.memberRanking,
         ).firstOrNull()?.memberId
         val chapters = group.chaptersBySource[trunk].orEmpty()
+        val languages = group.sourceIdByManga.values.distinct().associateWith {
+            ChapterLanguage(sourceManager.get(it)?.lang)
+        }
         return trackedEdition(
             chapters,
             group.chaptersBySource.values,
@@ -99,8 +106,8 @@ class MangaGroupStitcher(
             Chapter::id,
             Chapter::name,
             Chapter::chapterNumber,
-            Chapter::match,
-            Chapter::read,
+            { languages.getValue(group.sourceIdByManga.getValue(it.mangaId)).resolve(it.match) },
+            { it.read || it.id in wasRead },
         )
     }
 

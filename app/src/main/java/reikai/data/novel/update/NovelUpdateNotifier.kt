@@ -127,7 +127,6 @@ class NovelUpdateNotifier(
         val hidden = hiddenNovelIds(sourceUpdates.map { it.first })
         val updates = sourceUpdates.map { it.first }.shown().zip(sourceUpdates.map { it.second })
         val perNovel = postedEntries(updates, hideAll).map { (novel, newChapters) ->
-            val chapterIds = newChapters.map { it.id }.toLongArray()
             val isHidden = novel.id in hidden
             val cover = if (isHidden) null else context.notificationCover(novel.asNovelCover())
             val notification = context.notificationBuilder(Notifications.CHANNEL_NOVEL_LIBRARY_RESULT) {
@@ -152,8 +151,8 @@ class NovelUpdateNotifier(
                     context.stringResource(MR.strings.action_mark_as_read),
                     NotificationReceiver.markNovelAsReadPendingBroadcast(
                         context,
-                        novel.id,
-                        chapterIds,
+                        novel,
+                        newChapters,
                         NovelNewChaptersNotice.SUMMARY_ID,
                     ),
                 )
@@ -168,8 +167,8 @@ class NovelUpdateNotifier(
                         context.stringResource(MR.strings.action_download),
                         NotificationReceiver.downloadNovelChaptersPendingBroadcast(
                             context,
-                            novel.id,
-                            chapterIds,
+                            novel,
+                            newChapters,
                             NovelNewChaptersNotice.SUMMARY_ID,
                         ),
                     )

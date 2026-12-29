@@ -571,6 +571,22 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
+    fun `an uninstalled source's remembered language still matches the target`(engine: MigrateEngine) = runTest {
+        val setup = Setup(
+            sourceUninstalled = true,
+            sourceLanguage = "en",
+            targetLanguage = "en",
+            sourceChapters = listOf(Ch(1, 1.0, read = true)),
+            targetChapters = listOf(Ch(11, 1.0)),
+        )
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+        outcome.error shouldBe null
+        outcome.targetChapters.single().read shouldBe true
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
     fun `release language wins over conflicting source languages`(engine: MigrateEngine) = runTest {
         val french = ChapterMatch(language = "fr")
         val setup = Setup(
@@ -1261,7 +1277,7 @@ class MangaEngine : MigrateEngine {
         val original = mockk<Source>(relaxed = true) { every { lang } returns setup.sourceLanguage }
         coEvery { sourceManager.get(1L) } returns original
         coEvery { sourceManager.get(UNINSTALLED_SOURCE) } returns null
-        coEvery { sourceManager.getOrStub(any()) } returns source
+        coEvery { sourceManager.getOrStub(any()) } returns original
         val getChapters = mockk<GetChaptersByMangaId> {
             coEvery { await(any(), any()) } answers { chapters.values.filter { it.mangaId == firstArg<Long>() } }
         }
@@ -1486,6 +1502,7 @@ class NovelEngine(private val targetSource: NovelSource? = null) : MigrateEngine
         coEvery { sourceManager.get(any<String>()) } returns source.takeUnless { setup.targetSourceMissing }
         val original = mockk<NovelSource> { every { lang } returns setup.sourceLanguage }
         coEvery { sourceManager.get("1") } returns original.takeUnless { setup.sourceUninstalled }
+        coEvery { sourceManager.langOf("1") } returns setup.sourceLanguage
         val chapterRepository = mockk<NovelChapterRepository>(relaxed = true) {
             coEvery { getByNovelId(any()) } answers { chapters.values.filter { it.novelId == firstArg<Long>() } }
             coEvery { updateAll(any()) } answers {

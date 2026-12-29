@@ -93,7 +93,8 @@ class ChapterRecovery(
                 if (resolve(listing, before) != plan) throw ChapterRefreshDeferred()
                 val rows = before.associateBy { it.id }
                 val aliases = ledger.aliases(type, owner)
-                val folder = runCatchingCancellable { downloads.scan(type, owner) }.getOrNull()
+                // Only a partial write matching this release (or its destination) makes its file ambiguous.
+                val folder = runCatchingCancellable { downloads.scan(type, owner, strict = false) }.getOrNull()
                 val saved = plan.retain.associate { item ->
                     val row = rows.getValue(item.id)
                     row.id to runCatchingCancellable {
@@ -141,7 +142,7 @@ class ChapterRecovery(
                         check(downloads.ready(type, row.id))
                         val id = ledger.link(
                             type, row, move.to, null, batch, at,
-                            row.url in aliases[row.id].orEmpty(), false, file, move.order,
+                            row.url in aliases[row.id].orEmpty(), false, file, move.order, move.page,
                         )
                         if (file != null) {
                             transfers.queue(id, row.moves + 1, file, undo = false)
@@ -152,8 +153,15 @@ class ChapterRecovery(
                     }
                     write()
                 }
-                for (id in pending) {
-                    val _ = runCatchingCancellable { downloads.finish(type, owner, id, fresh = true) }
+                var moved = false
+                try {
+                    for (id in pending) {
+                        if (runCatchingCancellable { downloads.transfer(type, owner, id, fresh = true) }.isSuccess) {
+                            moved = true
+                        }
+                    }
+                } finally {
+                    if (moved) downloads.reindex(type)
                 }
                 options.notify(
                     type,

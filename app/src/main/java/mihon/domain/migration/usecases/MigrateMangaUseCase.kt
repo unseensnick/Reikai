@@ -118,7 +118,7 @@ class MigrateMangaUseCase(
                 val mangaChapters = getChaptersByMangaId.await(target.id)
 
                 // RK --> The same one-to-one decision drives activity, history and manual marks.
-                val fromLanguage = ChapterLanguage(currentSource?.lang)
+                val fromLanguage = ChapterLanguage((currentSource ?: sourceManager.getOrStub(current.source)).lang)
                 val toLanguage = ChapterLanguage(targetSource.lang)
                 val matches = matchedSourceChapters(
                     prevMangaChapters.map { it.forMigration(fromLanguage) },

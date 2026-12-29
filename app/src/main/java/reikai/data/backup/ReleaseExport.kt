@@ -30,7 +30,7 @@ internal class ChapterBackupParts<E, H, B : BackupReleaseFields<*, H>>(
         releases.snapshot(type, owners, withHistory) { byOwner, activity ->
             val retained = byOwner.filterValues { rows -> rows.values.any { it.unavailableAt != null } }
             write(owners, byOwner, releases.placeholders(type, retained.keys.toList()))
-            keptStates.chapters(batch)
+            keptStates.chapters(batch, withHistory)
             if (withHistory) history(batch, activity)
         }
     }

@@ -35,7 +35,9 @@ import reikai.domain.novel.model.NovelHistory
 import reikai.domain.novel.model.NovelUpdate
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.host.ChapterItem
+import reikai.novel.host.LnPluginHost
 import reikai.novel.host.NovelItem
+import reikai.novel.host.SourcePage
 import reikai.novel.source.LockedSeriesSource
 import reikai.novel.source.NovelSource
 import reikai.util.idleAppScope
@@ -237,6 +239,18 @@ class NovelRefreshTest {
         )
 
         coVerify { val _ = downloads.renameNovel(match { it.title == "Novel" }, "Renamed", any()) }
+    }
+
+    @Test
+    fun `a chapter rename uses the retained folder when a title rename is refused`() = runTest {
+        val novel = storedNovel()
+        storedChapter(novel, "/c/1", 1.0, false)
+        val downloads = mockk<NovelDownloadManager>(relaxed = true) {
+            coEvery { renameNovel(any(), "Renamed", any()) } returns null
+        }
+        val source = PagedSource(listOf(oneChapter.single().copy(name = "Chapter 1.0 New")), title = "Renamed")
+        val _ = refresh(novel, source, preferences = updatingTitles, downloadManager = downloads)
+        coVerify { downloads.renameChapter(match { it.title == novel.title }, any(), any()) }
     }
 
     @Test
@@ -825,6 +839,19 @@ class NovelRefreshTest {
         storedUrls(novel) shouldContain "/c/3b"
     }
 
+    @ParameterizedTest
+    @CsvSource("0", "1")
+    fun `a walk stalled on page one preserves a known second page across refreshes`(reported: Int) = runTest {
+        val novel = storedPages(mark = 1L, last = 2)
+        val before = rowsFor(novel, "/c/2").single()
+        repeat(2) {
+            val _ = refresh(checkNotNull(novels.getById(novel.id)), listing(2, reported))
+            val after = rowsFor(novel, "/c/2").single()
+            after.id shouldBe before.id
+            after.read shouldBe true
+        }
+    }
+
     @Test
     fun `a single page count the next page disproves keeps the later pages`() = runTest {
         val novel = storedPages(mark = 3L, last = 3)
@@ -835,10 +862,46 @@ class NovelRefreshTest {
     }
 
     @Test
+    fun `a failed probe is never evidence that a paged novel shrank`() = runTest {
+        val novel = storedPages(mark = 3L, last = 3)
+        val source = PagedSource(oneChapter, failingOnce = mutableSetOf("2"), totalPages = 1)
+
+        shouldThrow<ChapterRefreshDeferred> { refresh(novel, source) }
+
+        source.fetchedPages shouldBe listOf("2")
+        novels.getById(novel.id)?.totalPages shouldBe 3L
+        storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3")
+    }
+
+    @Test
+    fun `a missing list on the probe page cannot confirm a shrink`() = runTest {
+        val novel = storedPages(mark = 3L, last = 3)
+        val source = PagedSource(oneChapter, mapOf("2" to null), totalPages = 1)
+
+        shouldThrow<ChapterRefreshDeferred> { refresh(novel, source) }
+
+        novels.getById(novel.id)?.totalPages shouldBe 3L
+        storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3")
+    }
+
+    @Test
+    fun `a page with only malformed entries cannot confirm a shrink`() = runTest {
+        val novel = storedPages(mark = 3L, last = 3)
+        val page = LnPluginHost.JSON.decodeFromString(SourcePage.serializer(), """{"chapters":[{"path":""}]}""")
+        val source = PagedSource(oneChapter, mapOf("2" to checkNotNull(page.chapters)), totalPages = 1)
+
+        shouldThrow<ChapterRefreshDeferred> { refresh(novel, source) }
+
+        novels.getById(novel.id)?.totalPages shouldBe 3L
+        storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3")
+    }
+
+    @Test
     fun `a novel that shrank to one page keeps unaccounted chapters`() = runTest {
         val novel = storedPages(mark = 3L, last = 3)
 
-        shouldThrow<ChapterRefreshDeferred> { refresh(novel, listing(1, reported = 1)) }
+        val source = PagedSource(oneChapter, mapOf("2" to emptyList()), totalPages = 1)
+        shouldThrow<ChapterRefreshDeferred> { refresh(novel, source) }
 
         storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3")
     }

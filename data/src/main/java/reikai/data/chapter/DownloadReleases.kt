@@ -1,11 +1,17 @@
 package reikai.data.chapter
 
+import app.cash.sqldelight.Query
 import app.cash.sqldelight.async.coroutines.awaitAsList
 import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
+import app.cash.sqldelight.coroutines.asFlow
+import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.flow.combine
 import reikai.data.readInChunks
 import reikai.domain.library.StoredType
 import tachiyomi.data.Database
+import java.util.concurrent.atomic.AtomicLong
 
 data class DownloadOwner(val id: Long, val source: String, val title: String)
 
@@ -27,9 +33,36 @@ data class DownloadRelease(
 
 /** A retained release still owns its files. The ordinary chapter lists intentionally omit it. */
 @Inject
+@SingleIn(AppScope::class)
 class DownloadReleases(database: Database) {
+    private val ledger = ReleaseLedger(database)
     private val queries = database.download_releaseQueries
     private val references = database.release_referenceQueries
+
+    // A search or export may span a refresh. Watch the same tables for the lifetime of this database.
+    private val novelRevision by lazy {
+        val revision = AtomicLong()
+        val listener = Query.Listener { revision.incrementAndGet() }
+        queries.protectedNovelOwners(::DownloadOwner).addListener(listener)
+        queries.reservedNovelAliases(emptyList(), ::Pair).addListener(listener)
+        queries.downloadRelinks(emptyList(), false).addListener(listener)
+        revision
+    }
+
+    fun novelVersion(): Long = novelRevision.get()
+
+    // An alias edit or forgetting an undo record can reserve a name without changing a chapter.
+    fun watchOwners(type: StoredType) = combine(
+        when (type) {
+            StoredType.MANGA -> queries.protectedMangaOwners(::manga)
+            StoredType.NOVELS -> queries.protectedNovelOwners(::DownloadOwner)
+        }.asFlow(),
+        when (type) {
+            StoredType.MANGA -> queries.reservedMangaAliases(emptyList(), ::Pair)
+            StoredType.NOVELS -> queries.reservedNovelAliases(emptyList(), ::Pair)
+        }.asFlow(),
+        queries.downloadRelinks(emptyList(), type == StoredType.MANGA).asFlow(),
+    ) { _, _, _ -> Unit }
 
     suspend fun owner(type: StoredType, id: Long): DownloadOwner? = when (type) {
         StoredType.MANGA -> queries.mangaOwner(id, ::manga)
@@ -114,9 +147,7 @@ class DownloadReleases(database: Database) {
         claims: Map<Long, List<DownloadClaim>>,
     ): List<DownloadRelease> {
         val displaced = if (rows.any { it.unavailableAt != null && it.id !in claims }) {
-            queries.downloadRelinks(owners, type == StoredType.MANGA).awaitAsList().mapNotNullTo(hashSetOf()) { link ->
-                link.binding(true).displaced?.let { Triple(link.owner_id, it, link.new_address) }
-            }
+            ledger.placeholders(type, owners)
         } else {
             emptySet()
         }
@@ -124,8 +155,7 @@ class DownloadReleases(database: Database) {
             row.copy(
                 aliases = aliases[row.id].orEmpty(),
                 claims = claims[row.id].orEmpty(),
-                displaced = row.unavailableAt != null && row.id !in claims &&
-                    Triple(row.owner, row.id, row.url) in displaced,
+                displaced = row.id in displaced && row.id !in claims,
             )
         }
     }

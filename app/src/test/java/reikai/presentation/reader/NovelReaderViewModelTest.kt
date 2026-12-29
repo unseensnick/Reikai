@@ -596,6 +596,31 @@ class NovelReaderViewModelTest {
         model.chapterNeighbours.value.next shouldBe next.id
     }
 
+    @Test
+    fun `auto-scroll after a redirect saves the copy being read on pause`() = readTimeTest { harness, clock ->
+        val leading = harness.novel(harness.source("alpha"))
+        val other = harness.novel(harness.source("beta"))
+        val named = harness.chapter(leading, 6.0, progressPercent = 30)
+        val copy = harness.chapter(other, 6.0, progressPercent = 70)
+        harness.download(copy, "<p>Another translation</p>")
+        harness.merge(leading, other)
+        val model = harness.open(leading, named.id)
+        model.awaitIdleOn(copy)
+        model.rendererLanded(model.window.value.generation)
+        model.reportProgress(copy.id, ChapterProgress.Percent(0))
+        model.autoScrolled()
+        model.reportProgress(copy.id, ChapterProgress.Percent(125))
+        clock.advance(1.minutes)
+
+        model.flushProgress()
+        model.saveHistory()
+        advanceUntilIdle()
+
+        harness.progressOf(named) shouldBe 3000L
+        harness.progressOf(copy) shouldBe 125L
+        harness.historyOf(other) shouldBe listOf(copy.id)
+    }
+
     /** A search preview is a peek at a match, so leaving it without moving reads nothing into History. */
     @Test
     fun `a search preview left without moving puts nothing in History`() = readTimeTest { harness, clock ->
@@ -608,6 +633,10 @@ class NovelReaderViewModelTest {
             searchPreview = true,
         )
         model.awaitIdleOn(previewed)
+        model.rendererLanded(model.window.value.generation)
+        model.reportProgress(previewed.id, ChapterProgress.Percent.ofWhole(40))
+        model.autoScrolled()
+        model.reportProgress(previewed.id, ChapterProgress.Percent.ofWhole(42))
         clock.advance(10.minutes)
 
         model.saveHistory()

@@ -49,6 +49,7 @@ import logcat.LogPriority
 import reikai.data.backup.ApprovedRepos
 import reikai.data.backup.ForeignMergeReader
 import reikai.data.backup.ForeignMerges
+import reikai.data.backup.IncomingHiddenMarks
 import reikai.data.backup.RestoreCategoryOrder
 import reikai.data.backup.RestoreExtensionInstaller
 import reikai.data.backup.RestoreHiddenEntries
@@ -191,7 +192,8 @@ class BackupRestorer(
     // and counts the library entries; the entries themselves are streamed and restored one bounded
     // batch at a time in restoreMangaStream / restoreNovelsStream.
     private suspend fun restoreFromFile(uri: Uri, options: RestoreOptions, trusted: ApprovedRepos) { // RK
-        val summary = readBackupSummary(uri)
+        val incoming = IncomingHiddenMarks() // RK
+        val summary = readBackupSummary(uri, incoming.takeIf { options.appSettings }) // RK
 
         // Store source mapping for error messages
         sourceMapping = summary.backupSources.associate { it.sourceId to it.name }
@@ -238,6 +240,7 @@ class BackupRestorer(
                     summary.backupPreferences,
                     summary.backupCategories.takeIf { options.categories },
                     summary.backupNovelCategories.takeIf { options.categories }, // RK
+                    incoming, // RK
                 )
             } else {
                 null
@@ -339,7 +342,7 @@ class BackupRestorer(
 
     // RK: pass 1. Decode only the small fields (kilobytes) and count the streamed library entries, so
     // the restore never has to hold every manga / novel and their chapters in memory at once.
-    private suspend fun readBackupSummary(uri: Uri): BackupSummary {
+    private suspend fun readBackupSummary(uri: Uri, incoming: IncomingHiddenMarks?): BackupSummary { // RK
         val backupCategories = mutableListOf<BackupCategory>()
         val backupSources = mutableListOf<BackupSource>()
         val backupPreferences = mutableListOf<BackupPreference>()
@@ -370,6 +373,7 @@ class BackupRestorer(
             when (fieldNumber) {
                 BackupFields.MANGA -> {
                     mangaCount++
+                    incoming?.read(StoredType.MANGA, parser, data) // RK
                     val evidence = parser.mangaScaleEvidence(data)
                     trackScores += evidence.trackScores
                     writerFields += evidence.writer
@@ -377,6 +381,7 @@ class BackupRestorer(
                 }
                 BackupFields.NOVELS -> {
                     novelCount++
+                    incoming?.read(StoredType.NOVELS, parser, data) // RK
                     trackScores += parser.novelTrackScores(data)
                 }
                 BackupFields.CATEGORIES ->
@@ -852,12 +857,14 @@ class BackupRestorer(
         preferences: List<BackupPreference>,
         categories: List<BackupCategory>?,
         novelCategories: List<BackupNovelCategory>?, // RK
+        incoming: IncomingHiddenMarks, // RK
     ) = launch {
         ensureActive()
         preferenceRestorer.restoreApp(
             preferences,
             categories,
             novelCategories, // RK
+            incoming, // RK
         ).forEach { restoreReport.fail(RestoreSection.APP_SETTINGS, "Setting not restored: $it") } // RK
         restoreReport.done(RestoreSection.APP_SETTINGS) // RK
 

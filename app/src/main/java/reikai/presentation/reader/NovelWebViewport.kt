@@ -323,6 +323,7 @@ class NovelWebViewport(
         }
         setOnScrollChangeListener { _, _, y, _, oldY ->
             if (fingerDown && y != oldY) callbacks.onReaderTurned()
+            if (autoScrollPixelsPerFrame != 0f && !resumeVeil.isUp && y != oldY) callbacks.onAutoScrolled()
             callbacks.onScrolled(y - oldY, fingerDown)
             viewScrollCaughtUp()
         }
@@ -713,7 +714,7 @@ class NovelWebViewport(
      *  stepping chapters, as a scroll's swipe does. */
     private fun turnPage(forward: Boolean, byReader: Boolean = true) {
         if (resumeVeil.isUp) return
-        if (byReader) callbacks.onReaderTurned()
+        if (byReader) callbacks.onReaderTurned() else callbacks.onAutoScrolled()
         scope.launch {
             paging.withLock {
                 val at = where() ?: return@withLock

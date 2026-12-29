@@ -107,6 +107,7 @@ class MangaRestorer(
                         RestoredChapterState(chapter.read, chapter.bookmark, chapter.lastPageRead.toLong()),
                         chapter.chapterNumber,
                         name = chapter.name,
+                        pageCount = chapter.pageCount,
                     )
                 },
                 activity = backupManga.releaseActivity,

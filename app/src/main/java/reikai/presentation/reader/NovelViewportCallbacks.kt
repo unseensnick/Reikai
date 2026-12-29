@@ -42,6 +42,8 @@ class NovelViewportCallbacks(
     /** The reader asked for a page turn (a tap, a swipe, a key), said before the turn reports where it went.
      *  Auto-scroll's turns are not the reader's and never say it. */
     val onReaderTurned: () -> Unit,
+    /** A redirect starts saving after auto-scroll moves it, even without a manual turn. */
+    val onAutoScrolled: () -> Unit = {},
     /** A new page is on screen in paged reading, drawn, which is when an e-ink screen is flashed clean. */
     val onPageTurned: () -> Unit,
     /** The page on screen and how many the chapter has, whenever either changes in paged reading. */

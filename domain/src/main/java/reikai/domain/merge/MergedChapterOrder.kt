@@ -74,14 +74,53 @@ class MergedChapterOrder<T>(
          *  later source's copy finds it by any of them rather than by a number that source may count differently. */
         val folded = HashMap<Any, T>(0)
         val members = mutableListOf<T>()
+        var position = 0
 
         fun isNamed(other: Any): Boolean = key == other || other in folded
     }
 
-    private val order = mutableListOf<Placed<T>>()
+    // Keep a gap at the last insertion. A run inserted before another source's rows should
+    // neither shift every row on each insert nor force the name index to be rebuilt.
+    private class Rows<T> : AbstractList<Placed<T>>() {
+        private val before = ArrayList<Placed<T>>()
+        private val after = ArrayList<Placed<T>>()
 
-    /** Every identity [order] holds, so a chapter no earlier source had is answered without a scan. */
-    private val placedKeys = HashSet<Any>()
+        override val size get() = before.size + after.size
+
+        override fun get(index: Int) = if (index < before.size) before[index] else after[lastIndex - index]
+
+        // Rows after the gap count backwards from the end, so their offsets survive an insert.
+        fun position(row: Placed<T>) = if (row.position < 0) size + row.position else row.position
+
+        fun add(index: Int, row: Placed<T>) {
+            moveGap(index)
+            row.position = index
+            before.add(row)
+        }
+
+        private fun moveGap(index: Int) {
+            while (before.size > index) {
+                val row = before.removeAt(before.lastIndex)
+                row.position = -after.size - 1
+                after.add(row)
+            }
+            while (before.size < index) {
+                val row = after.removeAt(after.lastIndex)
+                row.position = before.size
+                before.add(row)
+            }
+        }
+
+        fun moveHeadToEnd(count: Int) {
+            if (count == 0 || count == size) return
+            moveGap(size)
+            Collections.rotate(before, -count)
+            before.forEachIndexed { index, row -> row.position = index }
+        }
+    }
+
+    private val order = Rows<T>()
+    private val rowsByKey = HashMap<Any, MutableList<Placed<T>>>()
 
     /** Where the last chapter this source contributed or matched sits. */
     private var cursor = -1
@@ -203,14 +242,20 @@ class MergedChapterOrder<T>(
     fun positionOf(item: T): Int {
         if (markOf(item).isApart || candidates?.eligible(item) == false) return -1
         val key = identityOf(item) ?: return -1
-        if (key !in placedKeys) return -1
-        val ahead = (cursor + 1 until order.size).firstOrNull {
-            order[it].isNamed(key) && mayName(key, item, order[it])
+        val rows = rowsByKey[key] ?: return -1
+        var ahead = order.size
+        var behind = -1
+        for (row in rows) {
+            val at = order.position(row)
+            if (at > cursor) {
+                if (at < ahead && mayName(key, item, row)) ahead = at
+            } else if (at > behind && mayName(key, item, row)) {
+                behind = at
+            }
         }
-        if (ahead != null && !laterNamesakeTakes(item, ahead)) return ahead
-        val behind =
-            (cursor downTo 0).firstOrNull { order[it].isNamed(key) && mayName(key, item, order[it]) } ?: return -1
-        return if (boundsBackwardMatch && titled(key) && order[behind] in supplied) -1 else behind
+        if (ahead < order.size && !laterNamesakeTakes(item, ahead, rows)) return ahead
+        if (behind < 0 || (boundsBackwardMatch && titled(key) && order[behind] in supplied)) return -1
+        return behind
     }
 
     /**
@@ -219,11 +264,9 @@ class MergedChapterOrder<T>(
      * later copy would land nearer to it than the cursor sits. A source repeating a title hundreds of
      * chapters apart otherwise filed its early copy under the late chapter.
      */
-    private fun laterNamesakeTakes(item: T, ahead: Int): Boolean {
+    private fun laterNamesakeTakes(item: T, ahead: Int, rows: List<Placed<T>>): Boolean {
         val gap = nextNamesake[item] ?: return false
-        val key = keyOf(item) ?: return false
-        return abs(cursor + gap - ahead) < ahead - cursor &&
-            (ahead + 1 until order.size).none { order[it].isNamed(key) }
+        return abs(cursor + gap - ahead) < ahead - cursor && rows.none { order.position(it) > ahead }
     }
 
     private fun addCopy(item: T, row: Placed<T>) {
@@ -338,8 +381,7 @@ class MergedChapterOrder<T>(
         )
         order.add(index, placed)
         supplied += placed
-        // A chapter kept separate is never matched, and naming its key here has every later search scan the whole order
-        if (key != null && !markOf(item).isApart) placedKeys.add(key)
+        if (key != null) rowsByKey.getOrPut(key) { ArrayList(1) }.add(placed)
         settle(item, placed)
     }
 
@@ -460,7 +502,7 @@ class MergedChapterOrder<T>(
      */
     private fun finishSource() {
         placeDeferred(restOfOrder(), if (countsApart) Numbering.APART else Numbering.UNPROVEN)
-        if (!anchored) Collections.rotate(order, -placedBySource)
+        if (!anchored) order.moveHeadToEnd(placedBySource)
     }
 
     /** Everything placed past the cursor, copied only when a run is waiting to be compared with it. */
@@ -473,6 +515,7 @@ class MergedChapterOrder<T>(
      * past the run shares its title and number with the order. Returns how many were placed.
      */
     private fun placeDeferred(rows: List<Placed<T>>, numbering: Numbering, closedInStep: Boolean = false): Int {
+        if (deferred.isEmpty()) return 0
         val rowOf = rowsByNumber(rows, numbering, closedInStep)
         val kept = mutableListOf<Pair<Int, T>>()
         var after = 0
@@ -501,8 +544,9 @@ class MergedChapterOrder<T>(
 
     private fun foldTitle(held: T, row: Placed<T>) {
         val title = keyOf(held)?.takeIf(::titled) ?: return
-        row.folded.putIfAbsent(title, held)
-        placedKeys.add(title)
+        if (row.folded.putIfAbsent(title, held) == null && row.key != title) {
+            rowsByKey.getOrPut(title) { ArrayList(1) }.add(row)
+        }
     }
 
     private fun clearDeferred() {

@@ -45,6 +45,7 @@ For an automatic match, every member must agree with every other member. Conflic
 - the same recognized chapter number, with compatible exact labels (`1.5a` differs from `1.5b`, and `19a` differs from `19.1`)
 - a correction, an exact number from the source, or a number written as the chapter's own, for example after a chapter word or at the start of a name
 - compatible volume labels, including leading folder numbers like "01" in "01 - Ch 001"
+- compatible part and range labels. `WrittenLabel` treats "Vol. 1 - 004" as chapter 4 in volume 1 and distinguishes "Chapter 5 (1)" from "Chapter 5 (2)" on refresh and when checking copies
 - matching extra status, so an interlude or a special stays apart from an ordinary chapter
 - different translation credits or compatible titles once the number and chapter words are dropped. One title can be empty or have all its words in the other.
 

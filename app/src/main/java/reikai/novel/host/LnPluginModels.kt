@@ -132,14 +132,21 @@ internal open class TolerantListSerializer<T>(
             if (path.isNullOrBlank()) return@mapIndexedNotNull null
             runCatching { json.json.decodeFromJsonElement(element, fill(index, item as JsonObject)) }.getOrNull()
         }
-        if (kept.size <
-            items.size
-        ) {
+        if (kept.size < items.size) {
             logcat(LogPriority.WARN) { "dropped ${items.size - kept.size} malformed plugin items" }
+            return PartialPluginList(kept)
         }
         return kept
     }
 }
+
+// Keep usable chapters for reading. A filtered list cannot establish that an older chapter is gone.
+private class PartialPluginList<T>(private val items: List<T>) : AbstractList<T>() {
+    override val size get() = items.size
+    override fun get(index: Int) = items[index]
+}
+
+internal val List<ChapterItem>.isPartialListing: Boolean get() = this is PartialPluginList<*>
 
 internal object NovelItemsSerializer : TolerantListSerializer<NovelItem>(NovelItem.serializer(), { _, item -> item })
 

@@ -53,6 +53,15 @@ class HiddenChapterCarry(
         return { source, url -> marks.hasSourceMark(hiddenChapterKey(source, url)) }
     }
 
+    internal fun hiddenType(key: String) = StoredType.entries.firstOrNull { hidden(it).key() == key }
+
+    /** A settings backup has no release keys. Keep local marks and their timestamps at disputed addresses. */
+    internal fun restoredMarks(type: StoredType, incoming: Set<String>, reserved: Set<String>): Set<String> {
+        if (reserved.isEmpty()) return incoming
+        val current = hidden(type).get()
+        return incoming.unhiding(reserved) + (current - current.unhiding(reserved))
+    }
+
     private fun hidden(type: StoredType) = when (type) {
         StoredType.MANGA -> mangaPreferences.hiddenChapters()
         StoredType.NOVELS -> novelPreferences.hiddenChapters()

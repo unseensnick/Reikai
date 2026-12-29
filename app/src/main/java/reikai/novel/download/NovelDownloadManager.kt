@@ -30,6 +30,7 @@ import reikai.data.notification.isHiddenAdult
 import reikai.domain.download.ChapterFileGuard
 import reikai.domain.download.ChapterSaved
 import reikai.domain.download.DownloadPacing
+import reikai.domain.download.DownloadProtection
 import reikai.domain.download.DownloadRetry
 import reikai.domain.download.MAX_PARALLEL_SOURCES
 import reikai.domain.download.SeriesCompletions
@@ -42,6 +43,7 @@ import reikai.domain.download.downloadRelease
 import reikai.domain.download.hasRoomToDownload
 import reikai.domain.download.movesDownloadFolder
 import reikai.domain.download.parallelSourcesFor
+import reikai.domain.download.readableDownloads
 import reikai.domain.download.sharesDownloadFolder
 import reikai.domain.download.withChapterFiles
 import reikai.domain.entry.EntryId
@@ -51,7 +53,6 @@ import reikai.domain.manga.AdultContentChecker
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRepository
-import reikai.domain.novel.downloadedChapterIds
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.withCustomInfo
@@ -62,6 +63,7 @@ import reikai.domain.source.SourceTitlesRepository
 import reikai.novel.install.LnPluginInstaller
 import reikai.novel.install.RunSources
 import reikai.novel.install.describing
+import reikai.novel.local.LocalNovelSource
 import reikai.novel.source.EmptyChapterException
 import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
@@ -199,10 +201,39 @@ class NovelDownloadManager(
             val access = fileGuard.inspect(StoredType.NOVELS, novel.downloadOwner(), listOf(chapter.downloadRelease()))
             if (chapter.id in access.stale) throw IOException(context.stringResource(MR.strings.chapter_not_found))
             if (fromSource || chapter.id in access.occupied) return@withChapterFiles null
-            provider.readChapter(novel, chapter)?.ifBlank {
-                throw EmptyChapterException(MR.strings.novel_download_empty)
+            readText(novel, chapter)
+        }
+
+    private fun readText(novel: Novel, chapter: NovelChapter): String? =
+        provider.readChapter(novel, chapter)?.ifBlank {
+            throw EmptyChapterException(MR.strings.novel_download_empty)
+        }
+
+    // Inspect the book once, but hold the lock for only one file at a time. No HTML is buffered between reads.
+    internal fun bookReader(novel: Novel, chapters: List<NovelChapter>): suspend (NovelChapter) -> String? {
+        val releases = chapters.associateBy({ it.id }, { it.downloadRelease() })
+        var version = -1L
+        var access = DownloadProtection(emptySet(), emptySet())
+        return { chapter ->
+            val release = chapter.downloadRelease()
+            check(release == releases[chapter.id])
+            withChapterFiles {
+                val current = fileGuard.novelVersion()
+                if (version != current) {
+                    access = fileGuard.inspect(StoredType.NOVELS, novel.downloadOwner(), releases.values.toList())
+                    version = current
+                }
+                val blocked = if (chapter.id in
+                    access.needsListing
+                ) {
+                    blocked(novel, chapter)
+                } else {
+                    access.blocked(chapter.id)
+                }
+                if (blocked) null else readText(novel, chapter)
             }
         }
+    }
 
     private suspend fun blocked(novel: Novel, chapter: NovelChapter) =
         fileGuard.inspect(
@@ -214,7 +245,17 @@ class NovelDownloadManager(
     /** Queue [chapters], dropping any already on disk, as Mihon's Downloader.queueChapters does, so no
      *  caller can fetch a downloaded chapter again. Suspends to look up each chapter's own novel. */
     suspend fun downloadChapters(chapters: List<NovelChapter>) {
-        val onDisk = cache.downloadedChapterIds(chapters, novelRepo.ownersOf(chapters))
+        val owners = novelRepo.ownersOf(chapters)
+        val onDisk = chapters.groupBy { it.novelId }.flatMapTo(hashSetOf()) { (id, rows) ->
+            val novel = owners[id] ?: return@flatMapTo emptySet()
+            if (LocalNovelSource.isLocal(novel.source)) {
+                rows.map { it.id }
+            } else {
+                val found = cache.indexedChapterIds(novel, rows)
+                val hits = rows.filter { it.id in found }.map { it.downloadRelease() }
+                fileGuard.readableDownloads(StoredType.NOVELS, novel.downloadOwner(), hits)
+            }
+        }
         val targets = chapters
             .filterNot { it.id in onDisk }
             .map { ch -> NovelDownload(novelId = ch.novelId, chapterId = ch.id, url = ch.url) }

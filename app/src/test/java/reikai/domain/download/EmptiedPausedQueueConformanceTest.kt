@@ -305,7 +305,7 @@ class NovelEmptiedQueueHalf : EmptiedQueueHalf {
                     every { novelDirName("New") } returns "New"
                     every { deleteNovel(novel) } answers { folderDeleted = true }
                 },
-                cache = mockk(relaxed = true) { every { downloadedChapterIds(novel, any()) } returns emptySet() },
+                cache = mockk(relaxed = true) { coEvery { indexedChapterIds(novel, any()) } returns emptySet() },
                 chapterRepo = mockk { chapters.forEach { ch -> coEvery { getById(ch.id) } returns ch } },
                 novelRepo = mockk<NovelRepository> {
                     byIdsFromById()

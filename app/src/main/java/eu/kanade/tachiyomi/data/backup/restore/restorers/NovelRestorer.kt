@@ -205,8 +205,9 @@ class NovelRestorer(
                 tombstones.restore(
                     StoredType.NOVELS,
                     novelId,
-                    backupNovel.chapterTombstones.filter { selection.legacyAddress(it.url) }
-                        .map { it.toChapterTombstone(ChapterProgress.Percent.FULL) },
+                    backupNovel.chapterTombstones.mapNotNull {
+                        selection.tombstone(it.toChapterTombstone(ChapterProgress.Percent.FULL))
+                    },
                     active.map { it.url }.filter(selection::safe),
                 )
                 // A legacy title stamp cannot identify one of two releases at the same address.

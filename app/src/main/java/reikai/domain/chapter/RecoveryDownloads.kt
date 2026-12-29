@@ -3,6 +3,7 @@ package reikai.domain.chapter
 import android.content.Context
 import com.hippo.unifile.UniFile
 import dev.zacsweers.metro.Inject
+import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import reikai.data.chapter.ChapterFiles
 import reikai.data.chapter.DownloadRelease
@@ -11,8 +12,10 @@ import reikai.data.chapter.ReleaseLedger
 import reikai.data.chapter.ReleaseRow
 import reikai.data.chapter.ReleaseTransfers
 import reikai.domain.download.ChapterFileGuard
+import reikai.domain.download.DownloadIndexRules
 import reikai.domain.download.DownloadOwnership
 import reikai.domain.library.StoredType
+import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadManager
 import tachiyomi.domain.storage.service.StorageManager
 
@@ -38,6 +41,9 @@ class ReleaseFiles(
 ) {
     private val storage get() = ChapterFiles(context, checkNotNull(root))
     private var index: DownloadOwnership? = null
+    private val unfinished = entries?.keys.orEmpty().mapNotNullTo(sortedSetOf(String.CASE_INSENSITIVE_ORDER)) {
+        DownloadIndexRules.unfinishedBase(it)
+    }
 
     private suspend fun ownership(owner: Long): DownloadOwnership = index ?: checkNotNull(
         guard.ownership(type, owner, releases, checkNotNull(entries).values),
@@ -45,7 +51,14 @@ class ReleaseFiles(
 
     private fun matches(release: DownloadRelease): List<UniFile> {
         val listed = checkNotNull(entries)
-        return guard.names(type, release).mapNotNull { listed[it] }.distinctBy { it.name }
+        val names = guard.names(type, release)
+        check(
+            names.none {
+                it in unfinished ||
+                    (it in listed && DownloadIndexRules.unfinishedBase(it) != null)
+            },
+        )
+        return names.mapNotNull { listed[it] }.distinctBy { it.name }
     }
 
     /** Only a successfully enumerated parent can prove absence. A filename alone never overrides a claim. */
@@ -103,6 +116,7 @@ class ReleaseFiles(
         val suffix = if (type == StoredType.MANGA && saved.path.endsWith(".cbz", true)) ".cbz" else ""
         val name = guard.primary(type, current.copy(url = next)) + suffix
         val path = saved.path.substringBeforeLast('/') + "/" + name
+        check(name !in unfinished)
         if (ChapterFiles.pathKey(saved.path) == ChapterFiles.pathKey(path)) return null
         check(ownership(row.owner).destinationFree(row.id, name, displacing))
         return FileBinding(saved.root, saved.path, path, saved.proof)
@@ -118,6 +132,8 @@ class RecoveryDownloads(
     private val transfers: ReleaseTransfers,
     private val manga: () -> DownloadManager,
     private val novels: () -> NovelDownloadManager,
+    private val mangaIndex: () -> DownloadCache,
+    private val novelIndex: () -> NovelDownloadCache,
 ) {
     private fun root(type: StoredType) = when (type) {
         StoredType.MANGA -> storage.getDownloadsDirectory()
@@ -139,10 +155,11 @@ class RecoveryDownloads(
         }
     }
 
-    suspend fun scan(type: StoredType, owner: Long): ReleaseFiles {
+    suspend fun scan(type: StoredType, owner: Long, strict: Boolean = true): ReleaseFiles {
         val root = root(type)
         val releases = guard.owners(type, owner).associateBy { it.id }
-        val files = guard.listing(type, owner)?.associateByTo(sortedMapOf(String.CASE_INSENSITIVE_ORDER)) {
+        val listed = guard.listing(type, owner, releases.values, strict)
+        val files = listed?.associateByTo(sortedMapOf(String.CASE_INSENSITIVE_ORDER)) {
             checkNotNull(it.name)
         }
         check(root?.uri == root(type)?.uri)
@@ -155,7 +172,17 @@ class RecoveryDownloads(
         return ChapterFiles(context, root)
     }
 
+    internal fun reindex(type: StoredType) = when (type) {
+        StoredType.MANGA -> mangaIndex().invalidateCache()
+        StoredType.NOVELS -> novelIndex().invalidate()
+    }
+
     suspend fun finish(type: StoredType, owner: Long, recovery: Long, fresh: Boolean) {
+        transfer(type, owner, recovery, fresh)
+        reindex(type)
+    }
+
+    internal suspend fun transfer(type: StoredType, owner: Long, recovery: Long, fresh: Boolean) {
         val directory = checkNotNull(root(type))
         val key = directory.uri.toString()
         transfers.finish(recovery, key, ChapterFiles(context, directory), fresh) { record, undo ->

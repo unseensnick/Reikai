@@ -69,14 +69,29 @@ class DropUnreadProgress(
 
     private suspend fun takeBack(unread: List<Chapter>) {
         unread.map { it.mangaId }.distinct().flatMap { getTracks.await(it) }.distinctBy { it.id }.forEach { track ->
+            val service = trackerManager.get(track.trackerId) ?: return@forEach
             val reach = reachOf(track)
+            val changed = unread.filter { it.mangaId in reach }
             delayedTrackingStore.lowerTakenBack(
                 track.toDbTrack(),
-                unread = { trackedChapterNumber.ofManga(unread.filter { it.mangaId in reach }) },
+                service,
+                coverage = changed.asSequence().map { it.match.coverage },
+                unread = {
+                    if (service is EnhancedTracker) {
+                        val ids = changed.mapTo(hashSetOf()) { it.id }
+                        chapterRepository.getChapterByMangaId(track.mangaId).serverNumbers(ids, beforeUnread = true)
+                    } else {
+                        trackedChapterNumber.ofManga(changed, beforeUnread = true)
+                    }
+                },
                 stillRead = { row ->
-                    val read = (reach + libraryReachOf(row)).distinct()
-                        .flatMap { chapterRepository.getChapterByMangaId(it) }.filter { it.read }
-                    trackedChapterNumber.ofManga(read)
+                    val owners = (reach + libraryReachOf(row)).distinct()
+                    val chapters = chapterRepository.getChaptersByMangaIds(owners).values
+                    if (service is EnhancedTracker) {
+                        chapters.flatMap { it.serverNumbers() }
+                    } else {
+                        trackedChapterNumber.ofManga(chapters.flatten().filter { it.read })
+                    }
                 },
             )
         }

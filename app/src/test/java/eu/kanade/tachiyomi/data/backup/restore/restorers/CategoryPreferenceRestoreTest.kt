@@ -36,7 +36,9 @@ import reikai.data.recommendation.taste.TrackerLibraryRefreshWorker
 import reikai.domain.category.CategoryContentType
 import reikai.domain.category.CategoryIdPreferences
 import reikai.domain.category.GetNovelCategories
+import reikai.domain.chapter.HiddenChapterCarry
 import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.domain.manga.MangaPreferences
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.source.ReikaiSourcePreferences
 import reikai.domain.translate.TranslationPreferences
@@ -74,6 +76,8 @@ class CategoryPreferenceRestoreTest {
     private val categoryIdPreferences = categoryIdPreferences(store)
 
     private val restorer = PreferenceRestorer(
+        hidden = HiddenChapterCarry(MangaPreferences(store), NovelPreferences(store)),
+        releases = mockk(relaxed = true),
         lnPluginHost = { mockk(relaxed = true) },
         context = mockk(),
         getCategories = mockk<GetCategories> { coEvery { await() } returns deviceCategories },

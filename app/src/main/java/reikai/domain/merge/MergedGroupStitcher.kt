@@ -19,7 +19,7 @@ interface MergedGroupStitcher {
     suspend fun stitch(groupId: Long): MergedChapterUnitRepository.GroupStitch
 
     /** The numbers [groupId]'s chapters are tracked by; empty for no group. */
-    suspend fun trackedNumbers(groupId: Long, stitch: List<ChapterUnit>): TrackedNumbers
+    suspend fun trackedNumbers(groupId: Long, stitch: List<ChapterUnit>, wasRead: Set<Long>): TrackedNumbers
 
     /** The ranking stamp every group of [contentType] would be stitched under now, keyed by group; a
      *  group with no library member is absent. See [rankingStamps]. */

@@ -28,6 +28,7 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelUpdate
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.host.ChapterItem
+import reikai.novel.host.isPartialListing
 import reikai.novel.local.LocalNovelSource
 import tachiyomi.data.chapter.ChapterSanitizer
 import tachiyomi.domain.chapter.model.NoChaptersException
@@ -59,7 +60,8 @@ suspend fun syncChaptersWithNovelSource(
     syncLocks.computeIfAbsent(novel.id) { Mutex() }.withLock {
         syncUnlocked(
             rawSourceChapters, novel, novelChapterRepository, novelRepository, libraryPreferences, syncRules,
-            page, pageOpened, novelDownloadManager, walkFrom, beforeWrite, keepUnlisted,
+            page, pageOpened, novelDownloadManager, walkFrom, beforeWrite,
+            keepUnlisted || rawSourceChapters.isPartialListing,
         )
     }
 
@@ -170,6 +172,7 @@ private suspend fun syncUnlocked(
         { it.id }, { it.url }, { it.name }, { it.chapterNumber }, { it.scanlators }, { it.sourceOrder },
         credit = { it.scanlator },
         rawNumber = { it.rawChapterNumber },
+        page = { it.page },
     ) { old, next ->
         val was = old.rawChapterNumber
         val now = next.rawChapterNumber
@@ -313,7 +316,11 @@ private suspend fun syncUnlocked(
     // After the commit, not before it as manga does: a chapter a lane saves before the commit lands under the old
     // name, and this moves it. Not cancellable, since a later sync sees no change of name and would strand the file.
     withContext(NonCancellable) {
-        downloadRenames.forEach { (old, new) -> novelDownloadManager.renameChapter(novel, old, new) }
+        if (downloadRenames.isNotEmpty()) {
+            // A protected title folder can have vetoed the requested rename in beforeWrite.
+            val storedOwner = novelRepository.getById(novelId) ?: return@withContext
+            downloadRenames.forEach { (old, new) -> novelDownloadManager.renameChapter(storedOwner, old, new) }
+        }
     }
     // The source no longer lists these, so their queued downloads could only fail, as the manga sync
     // cancels them too (RemovedChapterQueueConformanceTest).

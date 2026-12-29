@@ -19,6 +19,9 @@ import reikai.domain.download.filesByName
 import reikai.domain.download.listsForLookups
 import reikai.storage.findFolderRecovering
 import reikai.storage.findOrMakeFolder
+import reikai.storage.folderRecovering
+import reikai.storage.listOrNull
+import reikai.storage.rename
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.displayablePath
 import tachiyomi.core.common.util.lang.withIOContext
@@ -29,6 +32,7 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.i18n.MR
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * This class is used to provide the directories where the downloads should be saved.
@@ -197,12 +201,44 @@ class DownloadProvider(
         return getValidChapterDirNames(name, scanlator, url).firstNotNullOfOrNull(find)
     }
 
+    // RK --> A newly installed source can be live before its folder is safe to move.
+    private val sourceFolders = ConcurrentHashMap<Long, Source>()
+
+    internal fun useSourceFolder(source: Source) {
+        sourceFolders[source.id] = source
+    }
+
     /**
      * Returns the download directory name for a source.
      *
      * @param source the source to query.
      */
-    fun getSourceDirName(source: Source): String {
+    fun getSourceDirName(source: Source): String =
+        sourceName(if (sourceFolders.isEmpty()) source else sourceFolders[source.id] ?: source)
+
+    internal suspend fun moveSourceFolder(
+        old: Source,
+        next: Source,
+        allowed: suspend (String, String) -> Boolean,
+    ): Boolean {
+        val before = getSourceDirName(old)
+        val after = sourceName(next)
+        if (before != after) {
+            val folders = downloadsDir?.listOrNull(context) ?: return false
+            val folder = folders.folderRecovering(before)
+            if (folder != null) {
+                if (!folder.isDirectory || !allowed(before, after)) return false
+                if (folders.any { it !== folder && it.name.equals(after, true) } || !folder.rename(after)) return false
+            } else if (folders.any { it.name.equals(before + Downloader.TMP_DIR_SUFFIX, true) }) {
+                return false
+            }
+        }
+        useSourceFolder(next)
+        return true
+    }
+
+    private fun sourceName(source: Source): String {
+        // RK <--
         return DiskUtil.buildValidFilename(
             source.displayName,
             disallowNonAscii = libraryPreferences.disallowNonAsciiFilenames.get(),

@@ -7,6 +7,7 @@ import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.host.ChapterItem
+import reikai.novel.host.isPartialListing
 import reikai.novel.source.NovelSource
 import reikai.util.runCatchingCancellable
 import tachiyomi.data.chapter.ChapterSanitizer
@@ -57,6 +58,10 @@ suspend fun walkNovelPages(
             if (page in range) failed = true
             return
         }
+        if (listed.isPartialListing) {
+            if (shrinking) throw ChapterRefreshDeferred()
+            failed = true
+        }
         listed.forEach { listing.add(it.path, it.copy(page = key)) }
         seen++
         if (page in range && !failed) mark = maxOf(mark, page)
@@ -78,7 +83,7 @@ suspend fun walkNovelPages(
             syncRules,
             novelDownloadManager = novelDownloadManager,
             walkFrom = walkedThrough,
-            keepUnlisted = !knownCount || seen != toPage,
+            keepUnlisted = failed || !knownCount || seen != toPage,
             beforeWrite = beforeWrite,
         )
     }

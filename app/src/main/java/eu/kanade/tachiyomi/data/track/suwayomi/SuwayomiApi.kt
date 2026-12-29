@@ -10,17 +10,21 @@ import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.sourcePreferences
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import mihon.graphql.suwayomi.SuwayomiGetMangaQuery
 import mihon.graphql.suwayomi.SuwayomiGetMangaUnreadChaptersQuery
 import mihon.graphql.suwayomi.SuwayomiMarkAndDeleteChaptersMutation
 import mihon.graphql.suwayomi.SuwayomiMarkChaptersReadMutation
 import mihon.graphql.suwayomi.SuwayomiUpdateMangaProgressMutation
+import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.source.service.SourceManager
 import java.security.MessageDigest
 
 class SuwayomiApi(
     private val trackerId: Long,
     private val sourceManager: SourceManager,
+    private val chapters: ChapterRepository, // RK
 ) {
     @Volatile
     private var connection: Connection? = null
@@ -82,8 +86,18 @@ class SuwayomiApi(
             return getTrackSearch(mangaId)
         }
 
-        val markMutation = if (deleteDownloadsOnServer) {
-            SuwayomiMarkAndDeleteChaptersMutation(chapters = chaptersToMark)
+        // RK --> Progress covers skipped chapters too. Only the extension's server id in the memo
+        // proves which download was read. An old row without that id keeps its download.
+        val toDelete = if (deleteDownloadsOnServer) {
+            val local = chapters.getChapterByMangaId(track.manga_id)
+                .groupBy { (it.memo["id"] as? JsonPrimitive)?.intOrNull }
+            chaptersToMark.filter { local[it]?.singleOrNull()?.read == true }
+        } else {
+            emptyList()
+        }
+        val markMutation = if (toDelete.isNotEmpty()) {
+            SuwayomiMarkAndDeleteChaptersMutation(chapters = chaptersToMark, downloads = toDelete)
+            // RK <--
         } else {
             SuwayomiMarkChaptersReadMutation(chapters = chaptersToMark)
         }

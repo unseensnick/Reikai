@@ -436,40 +436,21 @@ class DownloadManager(
         }
     }
 
-    /**
-     * Renames source download folder
-     *
-     * @param oldSource the old source.
-     * @param newSource the new source.
-     */
-    suspend fun renameSource(oldSource: Source, newSource: Source) = withIOContext {
-        val oldFolder = provider.findSourceDir(oldSource) ?: return@withIOContext
-        val newName = provider.getSourceDirName(newSource)
+    // RK --> Keep using the recorded folder if a claim or a shared source prevents its move.
+    internal fun useSourceFolder(source: Source) = provider.useSourceFolder(source)
 
-        if (oldFolder.name == newName) return@withIOContext
-
-        // RK --> a source move would strand verified paths
+    suspend fun renameSource(oldSource: Source, newSource: Source): Boolean = withIOContext {
         withChapterFiles {
-            if (fileGuard.protectedMangaSource(oldSource.id, oldFolder.name.orEmpty()) ||
-                fileGuard.protectedMangaSource(newSource.id, newName)
-            ) {
-                return@withChapterFiles
-            }
-            val capitalizationChanged = oldFolder.name.equals(newName, ignoreCase = true)
-            if (capitalizationChanged) {
-                val tempName = newName + Downloader.TMP_DIR_SUFFIX
-                if (!oldFolder.renameTo(tempName)) {
-                    logcat(LogPriority.ERROR) { "Failed to rename source download folder: ${oldFolder.name}" }
-                    return@withChapterFiles
-                }
-            }
-
-            if (!oldFolder.renameTo(newName)) {
-                logcat(LogPriority.ERROR) { "Failed to rename source download folder: ${oldFolder.name}" }
-            }
+            provider.moveSourceFolder(oldSource, newSource) { before, after ->
+                !fileGuard.protectedMangaSource(oldSource.id, before) &&
+                    !fileGuard.protectedMangaSource(newSource.id, after) &&
+                    (sourceManager.getAll() + sourceManager.getStubSources()).none {
+                        it.id != oldSource.id && provider.getSourceDirName(it).equals(before, true)
+                    }
+            }.also { moved -> if (moved) cache.invalidateCache() }
         }
-        // RK <--
     }
+    // RK <--
 
     // RK --> Check the folder under the recovery lock before changing the title or dropping queued chapters.
     // Null defers the title only. A failed database write must not move the folder.

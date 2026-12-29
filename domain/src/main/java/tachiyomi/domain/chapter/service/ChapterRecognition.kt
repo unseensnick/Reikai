@@ -1,5 +1,6 @@
 package tachiyomi.domain.chapter.service
 
+import reikai.domain.chapter.chapterWords
 import tachiyomi.domain.chapter.model.Chapter
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -26,7 +27,12 @@ object ChapterRecognition {
     /**
      * Example: Mokushiroku Alice Vol.1 Ch. 4: Misrepresentation -R> 4
      */
-    private val basic = Regex("""(?<=ch\.) *$NUMBER_PATTERN""")
+    // RK --> Prefer an explicit chapter label to an earlier group number, even on a single release.
+    private val wordPrefix = """\b(?:${chapterWords.joinToString("|")})[.:]?\s*(?:#\s*)?"""
+    private const val HASH_PREFIX = """#\s*"""
+    private val labelledNumber = Regex("""$wordPrefix$NUMBER_PATTERN""")
+    private val hashNumber = Regex("""$HASH_PREFIX$NUMBER_PATTERN""")
+    // RK <--
 
     /**
      * Example: Bleach 567: Down With Snowwhite -R> 567
@@ -67,7 +73,7 @@ object ChapterRecognition {
      * Example: Oshi no Ko Chapter 5 Part 1 -R> 5a
      */
     // RK: internal, read by reikai.domain.chapter.chapterCopySets
-    internal val chapterPrefix = Regex("""(?:\b(?:ch|chap|chapter|ep|episode)\.? *|#)$""")
+    internal val chapterPrefix = Regex("""(?:$wordPrefix|$HASH_PREFIX)$""")
 
     /**
      * Example: Bonus Chapter: Beach Episode
@@ -323,7 +329,14 @@ object ChapterRecognition {
         val numbers = number.findAll(cleanName).toList()
         if (numbers.size > 1) {
             val withoutTags = unwanted.replace(cleanName, "")
-            (basic.find(withoutTags) ?: number.find(withoutTags))?.let {
+            // RK --> A colon after the first number can introduce a title containing another chapter label.
+            val labelled = (labelledNumber.find(withoutTags) ?: hashNumber.find(withoutTags))?.takeUnless { match ->
+                val first = numbers.first()
+                first.range.first == 0 && first.range.last < match.range.first &&
+                    cleanName.getOrNull(first.range.last + 1) == ':'
+            }
+            (labelled ?: number.find(withoutTags))?.let {
+                // RK <--
                 return it.toRecognizedNumber(keepSuffix && withoutTags.getOrNull(it.range.last + 1)?.isDigit() != true)
             }
         }

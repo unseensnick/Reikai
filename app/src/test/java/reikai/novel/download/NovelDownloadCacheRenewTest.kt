@@ -8,6 +8,7 @@ import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -16,10 +17,11 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import reikai.domain.download.DownloadReservations
+import reikai.domain.download.openDownloadGuard
 import reikai.domain.novel.isOnDevice
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
-import reikai.util.testAppScope
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.download.service.DownloadPreferences
 import java.io.File
@@ -70,9 +72,35 @@ class NovelDownloadCacheRenewTest {
     lateinit var cacheDir: File
 
     @Test
+    fun `a cold export waits for file exclusions before taking its only snapshot`() = runTest {
+        val exclusions = MutableSharedFlow<DownloadReservations>()
+        val guard = openDownloadGuard()
+        every { guard.reservations(any()) } returns exclusions
+        val index = NovelDownloadCache(
+            backgroundScope,
+            mockk(relaxed = true) { every { cacheDir } returns this@NovelDownloadCacheRenewTest.cacheDir },
+            mockk {
+                every { changes } returns MutableSharedFlow()
+                every { getNovelDownloadsDirectory() } returns
+                    mockk { every { listFiles() } returns arrayOf(sourceDir) }
+            },
+            provider,
+            DownloadPreferences(InMemoryPreferenceStore()),
+            guard,
+        )
+        val texts = NovelDownloadedTextsFixture.texts(listOf(onDisk), emptyMap(), cache = index)
+        val snapshot = async { texts.chaptersOf(novel.id, sourceScoped = false).onDisk }
+        runCurrent()
+        snapshot.isCompleted shouldBe false
+        exclusions.emit(DownloadReservations())
+        snapshot.await().map { it.id } shouldBe listOf(onDisk.id)
+    }
+
+    @Test
     fun `a chapter written while the index scans stays downloaded`() = runTest {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         cache = NovelDownloadCache(
+            fileGuard = openDownloadGuard(),
             scope = scope,
             context = mockk(relaxed = true) { every { cacheDir } returns this@NovelDownloadCacheRenewTest.cacheDir },
             storageManager = mockk {

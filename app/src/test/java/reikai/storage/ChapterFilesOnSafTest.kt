@@ -3,7 +3,7 @@ package reikai.storage
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import io.kotest.matchers.shouldBe
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -18,7 +18,7 @@ class ChapterFilesOnSafTest {
     val tmp = TemporaryFolder()
 
     @Test
-    fun `nested illustrations retain their exact names through a picked folder move and undo`() = runBlocking<Unit> {
+    fun `nested illustrations retain their exact names through a picked folder move and undo`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         FakeSafProvider.install(context, tmp.root)
         val root = tmp.newFolder("downloads")

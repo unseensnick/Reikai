@@ -1340,9 +1340,9 @@ class TrackWriteRaceConformanceTest {
         protected val pushedNumbers = mockk<TrackedChapterNumber> {
             coEvery { staleManga(any(), any(), any()) } answers { secondArg<Double>() == unmapped }
             coEvery { staleNovel(any(), any()) } answers { secondArg<Double>() == unmapped }
-            coEvery { ofManga(any()) } answers
+            coEvery { ofManga(any(), any()) } answers
                 { firstArg<List<Chapter>>().map { it.chapterNumber - countedAhead } }
-            coEvery { ofNovels(any()) } answers
+            coEvery { ofNovels(any(), any()) } answers
                 { firstArg<List<NovelChapter>>().map { it.chapterNumber - countedAhead } }
         }
         protected val trackerManager = mockk<TrackerManager> { every { this@mockk.get(any()) } answers { tracker } }
@@ -1454,7 +1454,7 @@ class TrackWriteRaceConformanceTest {
                         readChapters { chapters.filter { it.mangaId == firstArg<Long>() } }
                     }
                     coEvery { getChaptersByMangaIds(any()) } coAnswers
-                        { readChapters { chapters.groupBy { it.mangaId } } }
+                        { readChapters { chapters.groupBy { it.mangaId }.filterKeys { it in firstArg<List<Long>>() } } }
                 },
                 trackedChapterNumber = pushedNumbers,
                 trackerManager = trackerManager,
@@ -1557,7 +1557,8 @@ class TrackWriteRaceConformanceTest {
                     coEvery { getByNovelId(any()) } coAnswers {
                         readChapters { chapters.filter { it.novelId == firstArg<Long>() } }
                     }
-                    coEvery { getByNovelIds(any()) } coAnswers { readChapters { chapters.groupBy { it.novelId } } }
+                    coEvery { getByNovelIds(any()) } coAnswers
+                        { readChapters { chapters.groupBy { it.novelId }.filterKeys { it in firstArg<List<Long>>() } } }
                 },
                 novelRepository = mockk {
                     coEvery { getByIds(any()) } answers {

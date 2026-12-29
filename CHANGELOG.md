@@ -43,6 +43,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **A local chapter named "Vol. 1 - 004" now counts as chapter 4 when matching releases.**
 - **Local EPUBs now open the chapter list even when a book lists landmarks first or uses another prefix for its contents (from Tsundoku).**
 - **A local manga with one damaged chapter archive now still takes its details from the ComicInfo in its other archives (from Komikku).** A ComicInfo.xml whose copy fails partway is no longer left behind.
 - **Setting a smaller cover on a local manga no longer leaves part of the old picture's file behind.**
@@ -67,8 +68,10 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Old chapter notifications no longer open, download or mark chapters read in another series.**
+- **Refreshing a series keeps different parts of a chapter separate even when they share a number.** Reikai also prefers an explicit chapter label over a translation group's number.
 - **A missing link no longer has to hold up every new chapter.** Reikai keeps the old chapter’s progress and bookmarks separate when a replacement is uncertain.
-- **Updating a paged novel no longer deletes the chapters on its later pages when the source misreports its page count.** Their read state, bookmarks and queued downloads now survive.
+- **Updating a paged novel no longer deletes the chapters on its later pages when the source misreports its page count.** A failed check of a later page now pauses the update.
 - **Library updates can fetch chapters while keeping your existing manga and novel details when automatic metadata updates are off (from Mihon).** Upstream: mihon 27cee4dfc.
 - **An extension that leaves a title blank no longer interrupts a refresh (from Mihon).** Upstream: mihon 73c521f71.
 - **The bottom bar comes back when a shortcut or notification switches tabs while you are selecting in the library, Updates, History or Recents.**
@@ -104,7 +107,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Details can jump to the top, the next unread chapter or the bottom of the chapter list (from Tsundoku).** Settings -> Appearance -> Chapter list scroll actions in menu moves them off the top bar.
 - **The Start/Resume button on details can sit on the left (from Komikku).** Drag it sideways, or pick a side in Settings -> Appearance -> Resume button position.
 - **Edit info tags can be dragged into a new order (from TachiyomiSY).** Hold a tag near the top or bottom edge to scroll the form.
-- **Parts and ranges lets you identify a release as one part of a chapter or several chapters together.** Open it from the duplicate editor. A missing local file keeps your choice when it returns.
+- **Use Parts and ranges in the duplicate editor to mark a release as part of a chapter or several chapters together.** A missing local file keeps your choice when it returns.
 - **While Settings -> Advanced -> Show duplicate chapters the reader skips is on, a chapter the duplicate rule gets wrong can be kept separate, or marked the same chapter as others.** Settings -> Advanced -> Export duplicate marks saves them as a file for a report.
 - **Edit info on a merged series can collate every source's tags (from TachiyomiSY).**
 
@@ -163,6 +166,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **When you reach a split chapter in a merged series, the reader now prefers the same translation for the next part.** A download or a part you've started still takes priority.
 - **Long merged novels rebuild their chapter lists faster.** The biggest gains come when sources use the same names or simple labels such as "Chapter 12".
 - **Reikai builds merged chapter lists faster when many volumes repeat the same chapter number.** Your manual matches still apply.
 - **A merged novel now lists each chapter once when one source shows only chapter numbers and another adds titles.** Existing merged series rebuild their chapter list once after the update.
@@ -211,6 +215,9 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **A manga source that changes its name can keep using its old download folder when moving it would risk other downloads.**
+- **Download badges now refresh after you move or remove an unavailable chapter, even with manual folder checks.**
+- **A download kept for an unavailable chapter no longer makes a different chapter look downloaded.**
 - **Deleting or retitling a series no longer deletes or moves the downloads of another series sharing its download folder.** That happens when titles differ only in capitals or symbols, or, for manga, on two sources of the same name.
 - **A failed CBZ download now explains when Reikai couldn't create the archive (from Mihon).** Upstream: mihon af1cdbeb0.
 - **A storage hiccup while deleting downloads no longer removes the series' or the source's other downloads.** For manga and novels alike.
@@ -343,6 +350,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The novel reader's title now follows when you tap back into the chapter before one you just opened.**
 - **Skip duplicate chapters keeps different volumes, languages and chapter suffixes separate.** A filtered translation can no longer hide a conflict between two volumes.
 - **Skip duplicate chapters no longer hides or reorders interludes, side stories and extras that share a number with a chapter.** Mark duplicate read chapter as read follows the same rule, for manga and novels.
+- **Auto-scroll now saves your place when the novel reader switches to a copy you started earlier.**
 - **Auto-scroll in the novel reader's WebView mode now keeps the speed you set at its slowest settings.** It stood still on some fast screens and ran ahead on others.
 - **Read from here in the novel reader now skips a paragraph whose last line sits under the top bar.**
 - **Paged novels now stay on your page through a rotation or a text size or margin change.** Each change used to move you back a page.
@@ -614,6 +622,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Stopping a migration just after an entry moves no longer marks it Failed or leaves the new entry out of its categories.**
+- **Migration can match manga and novel chapters using the old source's saved language even after you uninstall it.**
 - **A migration that cannot read or carry an entry's tracker links or reading history now shows that entry as failed, so Retry can finish it.**
 - **A migration whose database write fails now shows as failed instead of reporting success.**
 - **The Copy and Migrate buttons in the migration list no longer sit under the navigation bar.**
@@ -629,7 +638,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Added
 
-- **You can restore your library from a private copy Reikai saves before major database changes.** Choose 1, 7 or 30 days in Settings -> Advanced -> Database recovery. The copy leaves out downloads.
+- **You can restore your library from a private copy Reikai saves before major database changes, excluding downloads.** Choose 1, 7 or 30 days in Settings -> Advanced -> Database recovery.
 - **Restore backup now shows how many series are new and how many are already on this device, and how many categories are new, before you restore.**
 - **Restore backup can keep the categories of series already in your library.** Tick Keep current categories; left off, the backup's categories apply as in Mihon.
 - **A restore now keeps a report of what each part of it did and which series failed, reopened from Settings -> Data and storage -> Last restore report.** It follows the restore while it runs and is still there after the app closes.
@@ -645,6 +654,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **An older backup no longer reverses your decision to mark a missing local chapter unread or remove its bookmark.**
+- **Restoring settings keeps your choice to show or hide a chapter at a link reserved for an unavailable or moved release.**
 - **Restoring a Yōkai backup no longer leaves most of its manga out.** Before, most of them failed to restore and the restore could stop partway.
 - **Automatic backups made within the same minute now have distinct names down to the second (from Mihon).** Upstream: mihonapp/mihon#4403.
 - **Merged series in a TachiyomiSY or Komikku backup now restore as merged series in your library.** Before, each came back broken with its sources hidden, and their saved gallery details were lost.
@@ -673,6 +684,9 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **Syncing a later chapter to Suwayomi with server deletion enabled now leaves skipped downloads alone.**
+- **Marking a combined release unread while offline now keeps earlier completed chapters waiting to sync.**
+- **NovelUpdates now skips unfinished split chapters when you use Move back on unread.**
 - **Finishing a later chapter can advance the tracker without marking a skipped chapter read on refresh.** A chapter split into confirmed parts counts once all its parts are read.
 - **Changing a tracker's status, score or dates no longer sends an older reading progress back to the tracker.**
 - **CMK tracking keeps fractional scores when you sync progress (from Mihon).** Upstream: mihonapp/mihon#4404.

@@ -22,6 +22,7 @@ data class ReleaseCandidate(
     val number: Double,
     val groups: List<String>,
     val order: Long? = null,
+    val page: String? = null,
 )
 
 data class RemoteListing(
@@ -35,7 +36,13 @@ data class RemoteListing(
     val disputed: Set<String> = emptySet(),
 )
 
-data class RemoteMove(val id: Long, val from: String, val to: String, val order: Long? = null)
+data class RemoteMove(
+    val id: Long,
+    val from: String,
+    val to: String,
+    val order: Long? = null,
+    val page: String? = null,
+)
 
 data class RemoteRefreshPlan(
     val retain: List<SyncedChapter>,
@@ -95,7 +102,7 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
             candidates.mapTo(blocked) { it.url }
             continue
         }
-        moves[prior.id] = RemoteMove(prior.id, prior.url, candidate.url, candidate.order)
+        moves[prior.id] = RemoteMove(prior.id, prior.url, candidate.url, candidate.order, candidate.page)
     }
     return RemoteRefreshPlan(listing.missing.filterNot { it.id in moves }, moves.values.toList(), blocked, keepUnread)
 }

@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
@@ -59,7 +60,9 @@ class RemovedChapterQueueConformanceTest {
     fun `a deferred removal leaves the queued download intact`(type: Type) = runTest {
         type.seed(database, driver)
 
-        type.cancelledOnSync(database, listOf(KEPT)) shouldBe emptyList()
+        val cancelled = mutableListOf<Long>()
+        shouldThrow<ChapterRefreshDeferred> { type.syncQueued(database, listOf(KEPT), cancelled) }
+        cancelled shouldBe emptyList()
     }
 
     @ParameterizedTest
@@ -67,7 +70,9 @@ class RemovedChapterQueueConformanceTest {
     fun `a sync that drops nothing cancels nothing`(type: Type) = runTest {
         type.seed(database, driver)
 
-        type.cancelledOnSync(database, listOf(KEPT, DROPPED)) shouldBe emptyList()
+        val cancelled = mutableListOf<Long>()
+        type.syncQueued(database, listOf(KEPT, DROPPED), cancelled)
+        cancelled shouldBe emptyList()
     }
 
     enum class Type {
@@ -84,20 +89,14 @@ class RemovedChapterQueueConformanceTest {
                 sync(database, listOf(KEPT, DROPPED), mockk(relaxed = true))
             }
 
-            override suspend fun cancelledOnSync(database: Database, urls: List<String>): List<Long> {
-                val cancelled = mutableListOf<Long>()
+            override suspend fun syncQueued(database: Database, urls: List<String>, cancelled: MutableList<Long>) {
                 val downloads = mockk<DownloadManager>(relaxed = true) {
                     every { getQueuedDownloadOrNull(any()) } answers
                         { Download(mockk(), Manga.create(), Chapter.create().copy(id = firstArg())) }
                     coEvery { cancelQueuedDownloads(any()) } answers
                         { cancelled += firstArg<List<Download>>().map { it.chapter.id } }
                 }
-                try {
-                    sync(database, urls, downloads)
-                } catch (_: ChapterRefreshDeferred) {
-                    // The queue must still be intact after deferral.
-                }
-                return cancelled
+                sync(database, urls, downloads)
             }
 
             private suspend fun sync(database: Database, urls: List<String>, downloads: DownloadManager) {
@@ -139,17 +138,11 @@ class RemovedChapterQueueConformanceTest {
                 sync(database, listOf(KEPT, DROPPED), mockk(relaxed = true))
             }
 
-            override suspend fun cancelledOnSync(database: Database, urls: List<String>): List<Long> {
-                val cancelled = mutableListOf<Long>()
+            override suspend fun syncQueued(database: Database, urls: List<String>, cancelled: MutableList<Long>) {
                 val downloads = mockk<NovelDownloadManager>(relaxed = true) {
                     every { cancelDownloads(any()) } answers { cancelled += firstArg<List<Long>>() }
                 }
-                try {
-                    sync(database, urls, downloads)
-                } catch (_: ChapterRefreshDeferred) {
-                    // The queue must still be intact after deferral.
-                }
-                return cancelled
+                sync(database, urls, downloads)
             }
 
             private suspend fun sync(database: Database, urls: List<String>, downloads: NovelDownloadManager) {
@@ -176,8 +169,7 @@ class RemovedChapterQueueConformanceTest {
         /** Store the full list before a second refresh. */
         abstract suspend fun seed(database: Database, driver: JdbcSqliteDriver)
 
-        /** Syncs a source listing [urls]; each chapter id whose queued download was cancelled. */
-        abstract suspend fun cancelledOnSync(database: Database, urls: List<String>): List<Long>
+        abstract suspend fun syncQueued(database: Database, urls: List<String>, cancelled: MutableList<Long>)
     }
 
     private companion object {

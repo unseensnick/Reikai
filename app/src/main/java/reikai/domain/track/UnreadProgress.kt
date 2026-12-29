@@ -1,6 +1,7 @@
 package reikai.domain.track
 
 import eu.kanade.domain.track.store.DelayedTrackingStore
+import eu.kanade.tachiyomi.data.track.Tracker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -9,6 +10,7 @@ import kotlinx.coroutines.launch
 import logcat.LogPriority
 import logcat.asLog
 import logcat.logcat
+import reikai.domain.chapter.chapterCoverage
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
@@ -51,15 +53,23 @@ internal fun DelayedTrackingStore.launchTakeBack(
  */
 internal suspend fun DelayedTrackingStore.lowerTakenBack(
     track: DbTrack,
+    service: Tracker,
+    coverage: Sequence<String?>,
     unread: suspend () -> List<Double>,
     stillRead: suspend (rowId: Long) -> List<Double>,
 ) {
     try {
         val rows = rowsWaitingFor(track.id!!, track.titleKey).ifEmpty { return }
-        val numbers = unread()
+        val numbers = unread().filter(service::canTrackRead)
+        // Two separate unreads can both reach the database before either reaches the queue.
+        // Replaying one part cannot reconstruct completion then. Only count its confirmed number
+        // when the queue itself shows that chapter was reached.
+        val split = coverage.mapNotNull(::chapterCoverage).filter { it.total > 1 }.map { it.first.toDouble() }.toSet()
         rows.forEach { row ->
-            val highest = highestStillRead(stillRead(row), { true }, { it })
-            if (unreadTakesBack(numbers, highest, waiting(row)?.chapter)) lower(row, highest)
+            val queued = waiting(row)?.takeIf { it.isFor(track.titleKey) }?.chapter ?: return@forEach
+            val highest = highestStillRead(stillRead(row), service::canTrackRead, { it })
+            val affected = if (queued in split) numbers + queued else numbers
+            if (unreadTakesBack(affected, highest, queued)) lower(row, highest)
         }
     } catch (e: CancellationException) {
         throw e

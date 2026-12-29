@@ -1,0 +1,23 @@
+CREATE TABLE manga_chapter_tombstone_flag(
+    manga_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    field TEXT NOT NULL CHECK (field IN ('read', 'bookmark')),
+    value TEXT NOT NULL CHECK (value IN ('0', '1')),
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    progress INTEGER NOT NULL,
+    PRIMARY KEY(manga_id, url, field),
+    FOREIGN KEY(manga_id, url) REFERENCES manga_chapter_tombstone (manga_id, url) ON DELETE CASCADE
+);
+
+CREATE TABLE novel_chapter_tombstone_flag(
+    novel_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    field TEXT NOT NULL CHECK (field IN ('read', 'bookmark')),
+    value TEXT NOT NULL CHECK (value IN ('0', '1')),
+    origin TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    progress INTEGER NOT NULL,
+    PRIMARY KEY(novel_id, url, field),
+    FOREIGN KEY(novel_id, url) REFERENCES novel_chapter_tombstone (novel_id, url) ON DELETE CASCADE
+);

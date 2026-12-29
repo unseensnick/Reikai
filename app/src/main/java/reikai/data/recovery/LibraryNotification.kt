@@ -11,11 +11,13 @@ private const val ORIGINAL = "reikai.library.original"
 
 internal fun Intent.forCurrentLibrary(): Intent = addCategory(DatabaseRecovery.queueStore(ORIGINAL))
 
+internal fun Intent.libraryGeneration(): String? = categories?.firstOrNull { it.startsWith("reikai.library.") }
+
 internal fun Intent.targetsCurrentLibrary(
     current: String = DatabaseRecovery.queueStore(ORIGINAL),
     notification: Boolean = false,
 ): Boolean {
-    val key = categories?.firstOrNull { it.startsWith("reikai.library.") }
+    val key = libraryGeneration()
     // Ordinary activity launches have no category. Broadcasts from older builds belong to the original.
     return if (key == null) !notification || current == ORIGINAL else key == current
 }

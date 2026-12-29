@@ -24,6 +24,12 @@ class RemoteRefreshTest {
     )
 
     @Test
+    fun `a novel move carries the page along with the new listing order`() {
+        val updated = listing.copy(type = StoredType.NOVELS, arrivals = listOf(next.copy(order = 12, page = "2")))
+        planRemoteRefresh(updated, listOf(old)).moves shouldBe listOf(RemoteMove(5, "/a", next.url, 12, "2"))
+    }
+
+    @Test
     fun `a lossless change for the same title preserves the release id`() {
         val plan = planRemoteRefresh(listing, listOf(old))
         plan.moves shouldBe listOf(RemoteMove(5, "/a", next.url))

@@ -137,7 +137,7 @@ fun <S> rankingStamps(members: List<RankedMember<S>>, preferredSourceIds: List<S
             .groupBy({ sourcePriority(it.memberId, it.sourceId, preferredSourceIds, memberRanking) }, { it.memberId })
             .toSortedMap()
             .values
-            .joinToString(";", prefix = "2:${group.first().matchRevision}:") { tier -> tier.sorted().joinToString(",") }
+            .joinToString(";", prefix = "3:${group.first().matchRevision}:") { tier -> tier.sorted().joinToString(",") }
     }
 
 /**

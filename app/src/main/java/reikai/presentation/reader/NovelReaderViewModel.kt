@@ -358,8 +358,10 @@ class NovelReaderViewModel(
     private var restoringAfterKill = savedState.contains(SAVED_PLACE)
     private var pendingStartPosition = startPosition.takeUnless { restoringAfterKill }
 
+    private enum class Preview { SEARCH, REDIRECT }
+
     @Volatile
-    private var searchPreview = false
+    private var preview: Preview? = null
 
     /**
      * Where leaving a series a chapter link opened brings the reader back: [chapterId], and the position only where
@@ -367,13 +369,13 @@ class NovelReaderViewModel(
      * place, which a read on in the meantime moved past the moment of the tap.
      */
     suspend fun readerReturn(chapterId: Long): ReaderReturn {
-        val keptElsewhere = !searchPreview && isRecorded(currentNovelId)
+        val keptElsewhere = preview == null && isRecorded(currentNovelId)
         return ReaderReturn(
             novelId,
             chapterId,
             sourceScoped,
             position = progress.value.hundredths.takeUnless { keptElsewhere },
-            preview = searchPreview,
+            preview = preview != null,
         )
     }
 
@@ -918,7 +920,7 @@ class NovelReaderViewModel(
     /** The renderer has started over on [generation]'s anchor, so what it reports is the reader's again. */
     fun rendererLanded(generation: Int) {
         val opened = currentChapterId
-        landing = NovelOpenLanding(opened, protectOpeningPosition = searchPreview) { id ->
+        landing = NovelOpenLanding(opened, protectOpeningPosition = preview != null) { id ->
             val index = orderedIds.indexOf(id)
             index >= 0 && index < orderedIds.indexOf(opened)
         }
@@ -943,12 +945,12 @@ class NovelReaderViewModel(
         if (window.value.chapters.none { it.chapterId == id }) return
         val clamped = ChapterProgress.Percent.clamped(reported.hundredths)
         val wasLanding = !landing.settled
-        // Search previews already require user input, so a small movement can save their place.
-        val position = if (searchPreview) clamped.hundredths.toInt() else clamped.wholePercent.toInt()
+        // A protected landing needs a movement signal, so even a small scroll can save its place.
+        val position = if (preview != null) clamped.hundredths.toInt() else clamped.wholePercent.toInt()
         if (!landing.counts(id, position)) return
         // The reader moved, so the chapter the renderer named while the landing held it now stands.
         if (wasLanding && landing.settled) {
-            searchPreview = false
+            preview = null
             requestCrossing()
         }
         latestReport = id to clamped
@@ -1294,6 +1296,11 @@ class NovelReaderViewModel(
      *  landing settles on the next report that moved, not here: a drag can scroll nothing. */
     fun readerMoved() = landing.readerMoved()
 
+    /** Auto-scroll counts as reading a redirected copy. A search result stays a preview until manual input. */
+    fun autoScrolled() {
+        if (preview == Preview.REDIRECT) landing.readerMoved()
+    }
+
     /**
      * A progress write, since the chapters a forward crossing passes are finished only here, and leaving
      * the reader mid-fling is when the last crossing is still waiting for the lane.
@@ -1477,7 +1484,7 @@ class NovelReaderViewModel(
                     val leaving = request.departure
                     val departed = chapter.value?.takeIf { leaving != null }
                     val departedIncognito = departed?.let { incognito.of(it.novelId) } == true
-                    val departedPreview = searchPreview
+                    val departedPreview = preview != null
                     var readTime: Pair<Instant, Long>? = null
                     commitOpen(row, text, bookmarked, redirected = request.target != request.requested) {
                         if (leaving != null && departed != null && !departedIncognito) {
@@ -1569,7 +1576,11 @@ class NovelReaderViewModel(
             progress.value = opened.progress
             // A position alone is only where to land: a return from a linked series carries one too.
             // Until the first real movement, a redirected landing must not overwrite the copy's own place.
-            searchPreview = (match != null && opensSearchPreview) || (redirected && saved.progress.hasStarted)
+            preview = when {
+                match != null && opensSearchPreview -> Preview.SEARCH
+                redirected && saved.progress.hasStarted -> Preview.REDIRECT
+                else -> null
+            }
             keepPlace(row.id, saved.progress)
             latestTopLine = null
         }
@@ -1629,7 +1640,7 @@ class NovelReaderViewModel(
         val duration = chapterReadSession.take(now, period)
         // A search preview is a peek at a match until the reader moves, as it keeps the saved place until then.
         // Its time is taken all the same, or the clock ran on behind the app into the first save after a move.
-        if (searchPreview) return
+        if (preview != null) return
         val id = chapter.chapterId
         if (incognito.of(chapter.novelId)) return
         writeHistory(id, now, duration, period)

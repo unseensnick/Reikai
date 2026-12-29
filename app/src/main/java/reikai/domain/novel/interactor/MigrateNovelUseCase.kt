@@ -130,7 +130,8 @@ class MigrateNovelUseCase(
 
             if (NovelMigrationFlag.CHAPTER in flags) {
                 val currentChapters = novelChapterRepository.getByNovelId(current.id)
-                val fromLanguage = ChapterLanguage(sourceManager.get(current.source)?.lang)
+                val fromLanguage =
+                    ChapterLanguage(sourceManager.get(current.source)?.lang ?: sourceManager.langOf(current.source))
                 val toLanguage = ChapterLanguage(targetSource.lang)
                 val matches = matchedSourceChapters(
                     currentChapters.map { it.forMigration(fromLanguage) },

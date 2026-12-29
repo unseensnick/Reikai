@@ -90,7 +90,7 @@ fun EntryToolbar(
     // For action mode
     // Correct chapter number, non-null only while exactly one chapter is selected.
     onCorrectChapterNumber: (() -> Unit)? = null,
-    // Corrections to the duplicate rule, non-null only while the list shows duplicates.
+    // Corrections for a selected chapter or a merged series.
     copyMarkActions: CopyMarkActions? = null,
     actionModeCounter: Int,
     onCancelActionMode: () -> Unit,

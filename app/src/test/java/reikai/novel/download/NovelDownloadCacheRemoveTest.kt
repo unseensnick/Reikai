@@ -86,6 +86,7 @@ class NovelDownloadCacheRemoveTest {
     }
 
     private fun cache() = NovelDownloadCache(
+        fileGuard = reikai.domain.download.openDownloadGuard(),
         scope = testAppScope(),
         context = mockk(relaxed = true) { every { cacheDir } returns this@NovelDownloadCacheRemoveTest.cacheDir },
         storageManager = storageManager,

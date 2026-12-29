@@ -114,6 +114,25 @@ class ChapterIdentityTest {
         a.compatible(b, titleAnchor = true) shouldBe false
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        "Group 2 Chapter 1.5a,Group 2 Chapter 1.5b,false",
+        "Group 2 Chapter 1.5a,Group 2 Chapter 1.5b,true",
+        "Group #2 Ch. 1.5a,Group #2 Ch. 1.5b,false",
+        "Group #2 Chapter #1.5a,Group #2 Chapter #1.5b,true",
+        "Group 2 Ep. 1.5a,Group 2 Ep. 1.5b,false",
+        "Group 2 Chap 1.5a,Group 2 Chap 1.5b,false",
+        "Group 2 Ch 1.5a,Group 2 Ch 1.5b,false",
+        "Group 2: Chapter # 1.5a,Group 2: Chapter # 1.5b,false",
+        "Group 2 Episode: 1.5a,Group 2 Episode: 1.5b,false",
+    )
+    fun `a prefix or correction cannot hide distinct written suffixes`(a: String, b: String, corrected: Boolean) {
+        val facts = ChapterMatch(corrected = corrected)
+        val first = ChapterIdentity(a, 1.5, facts)
+        val second = ChapterIdentity(b, 1.5, facts)
+        first.compatible(second, titleAnchor = true) shouldBe false
+    }
+
     @Test
     fun `a repeated chapter label supplies no volume`() {
         ChapterIdentity("5 Chapter 5", 5.0, ChapterMatch.Empty).volume shouldBe null

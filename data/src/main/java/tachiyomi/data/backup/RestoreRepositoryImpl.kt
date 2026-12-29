@@ -127,7 +127,7 @@ class RestoreRepositoryImpl(
             tombstones.restore(
                 StoredType.MANGA,
                 manga.id,
-                entry.chapterTombstones.filter { selection.legacyAddress(it.url) },
+                entry.chapterTombstones.mapNotNull(selection::tombstone),
                 active.map { it.url }.filter(selection::safe),
             )
         }

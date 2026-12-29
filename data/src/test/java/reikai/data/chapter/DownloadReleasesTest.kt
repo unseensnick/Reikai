@@ -2,6 +2,10 @@ package reikai.data.chapter
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -43,6 +47,51 @@ class DownloadReleasesTest {
             transfers.protect(checkNotNull(shadow.recovery), "disk", "source/title/file", "proof")
             store.reserved(format, owners).single().id shouldBe target.id
             store.all(format, owners).single { it.id == target.id }.displaced shouldBe false
+
+            transfers.release(transfers.claims(checkNotNull(shadow.recovery)).single())
+            val bookmark = if (type == Type.MANGA) "user_bookmark" else "bookmark"
+            driver.execute(null, "UPDATE ${type.table} SET $bookmark = 1 WHERE unavailable_at IS NOT NULL", 0).await()
+            store.reserved(format, owners).single().id shouldBe target.id
+            store.all(format, owners).single { it.id == target.id }.displaced shouldBe false
+        } finally {
+            driver.close()
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `forgetting a link and adding an alias refresh reserved names without chapter edits`(type: Type) = runTest {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        try {
+            Database.Schema.create(driver).await()
+            val database = DatabaseBindings.providesDatabase(driver)
+            val store = DownloadReleases(database)
+            val ledger = ReleaseLedger(database)
+            val format = if (type == Type.MANGA) StoredType.MANGA else StoredType.NOVELS
+            type.seed(database, "old")
+            val _ = ledger.retain(format, ledger.rows(format, 1).single(), 500, confirm = false)
+            type.sync(database, listOf("new"))
+            val before = ledger.rows(format, 1)
+            val retained = before.single { it.since != null }
+            val target = before.single { it.since == null }
+            val id = ledger.link(format, retained, target.url, target, "manual", 600, false, false, null)
+            var reserved: List<DownloadRelease>? = null
+            val watch = store.watchOwners(format).onEach {
+                reserved = store.reserved(format, listOf(1L))
+            }.launchIn(backgroundScope)
+            runCurrent()
+            reserved shouldBe emptyList<DownloadRelease>()
+
+            ledger.forget(id, 1)
+            runCurrent()
+            reserved?.single()?.id shouldBe target.id
+            when (format) {
+                StoredType.MANGA -> database.release_referenceQueries.putMangaAlias(target.id, "former")
+                StoredType.NOVELS -> database.release_referenceQueries.putNovelAlias(target.id, "former")
+            }
+            runCurrent()
+            reserved?.single()?.aliases shouldBe listOf("former")
+            watch.cancelAndJoin()
         } finally {
             driver.close()
         }

@@ -35,6 +35,7 @@ class PluginResultDecodingTest {
         )
 
         page.chapters.orEmpty().map { it.path } shouldBe listOf("/2")
+        page.chapters.orEmpty().isPartialListing shouldBe true
     }
 
     @Test

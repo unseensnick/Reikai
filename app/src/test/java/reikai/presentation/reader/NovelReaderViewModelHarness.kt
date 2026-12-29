@@ -318,6 +318,7 @@ class NovelReaderViewModelHarness private constructor(
     val pageSaves = MutableSharedFlow<Long>(extraBufferCapacity = 1)
 
     private val downloadCache = mockk<NovelDownloadCache> {
+        coEvery { awaitInitialIndex() } returns Unit
         every { changes } returns MutableStateFlow(Unit)
         every { isChapterDownloaded(any(), any(), any(), any()) } answers { arg<String>(3) in downloadedUrls }
         every { downloadedChapterIds(any<Novel>(), any()) } answers {

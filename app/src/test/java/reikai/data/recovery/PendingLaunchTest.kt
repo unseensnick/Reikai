@@ -7,16 +7,21 @@ import android.net.Uri
 import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
+import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import io.kotest.matchers.shouldBe
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import reikai.data.notification.NovelNewChaptersNotice
 import reikai.domain.entry.EntryId
+import reikai.domain.novel.model.Novel
 import reikai.presentation.reader.readEntryId
 import reikai.presentation.recovery.RecoveryActivity
 import reikai.util.MainActivityTarget
 import tachiyomi.core.common.Constants
+import tachiyomi.domain.manga.model.Manga
 
 @RunWith(RobolectricTestRunner::class)
 class PendingLaunchTest {
@@ -46,6 +51,24 @@ class PendingLaunchTest {
         resumed.categories shouldBe setOf("reikai.library.generation")
         recoveryIntent(app, resumed).clipData shouldBe null
         pendingLaunch(app, RecoveryActivity::class.java, original) shouldBe null
+    }
+
+    @Test
+    fun `a title tap still dismisses its own notification and summary after a cold check`() {
+        val manga = Manga.create().copy(id = 5L)
+        val novel = Novel.create().copy(id = 5L)
+        val mangaTap = shadowOf(NotificationReceiver.openChapterPendingActivity(app, manga, 42)).savedIntent
+        val novelTap = shadowOf(NotificationReceiver.openNovelPendingActivity(app, novel)).savedIntent
+
+        val comic = requireNotNull(pendingLaunch(app, MainActivityTarget::class.java, mangaTap))
+        val book = requireNotNull(pendingLaunch(app, MainActivityTarget::class.java, novelTap))
+
+        comic.getIntExtra("notificationId", -1) shouldBe manga.id.hashCode()
+        comic.getIntExtra("groupId", -1) shouldBe 42
+        comic.hasExtra("notificationTag") shouldBe false
+        book.getIntExtra("notificationId", -1) shouldBe NovelNewChaptersNotice.id(novel.id)
+        book.getIntExtra("groupId", -1) shouldBe NovelNewChaptersNotice.SUMMARY_ID
+        book.getStringExtra("notificationTag") shouldBe NovelNewChaptersNotice.TAG
     }
 
     @Test

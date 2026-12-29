@@ -154,7 +154,7 @@ class NovelDownloadManagerDrainTest {
             scope = testAppScope(),
             context = context,
             provider = provider,
-            cache = mockk(relaxed = true) { every { downloadedChapterIds(any(), any()) } returns emptySet() },
+            cache = mockk(relaxed = true) { coEvery { indexedChapterIds(any(), any()) } returns emptySet() },
             chapterRepo = chapterRepo,
             novelRepo = novelRepo,
             sourceManager = sourceManager,
