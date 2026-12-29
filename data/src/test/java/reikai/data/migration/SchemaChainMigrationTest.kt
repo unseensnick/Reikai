@@ -297,6 +297,29 @@ class SchemaChainMigrationTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
+    fun `a dispute upgrade and rollback preserve old unavailable rows without authorizing a return`(
+        type: Type,
+    ) = runTest {
+        stitchedGroup(type)
+        migrate(to = 121).shouldBeEmpty()
+        val table = if (type == Type.MANGA) "chapter" else "novel_chapters"
+        exec("UPDATE $table SET unavailable_at = 1234 WHERE rowid = 10")
+        val database = DatabaseBindings.providesDatabase(driver)
+        shouldThrowAny {
+            database.transaction {
+                Database.Schema.migrate(driver, 121, 122).await()
+                longs("SELECT count(*) FROM chapter_dispute") shouldBe listOf(0L)
+                error("Interrupted upgrade")
+            }
+        }.message shouldBe "Interrupted upgrade"
+        longs("SELECT count(*) FROM sqlite_master WHERE name = 'chapter_dispute'") shouldBe listOf(0L)
+        migrate(from = 121).shouldBeEmpty()
+        longs("SELECT unavailable_at FROM $table WHERE rowid = 10") shouldBe listOf(1234L)
+        longs("SELECT count(*) FROM chapter_dispute") shouldBe listOf(0L)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
     fun `the availability upgrade keeps chapter identity activity and cascades`(type: Type) = runTest {
         stitchedGroup(type)
         migrate(to = 114).shouldBeEmpty()

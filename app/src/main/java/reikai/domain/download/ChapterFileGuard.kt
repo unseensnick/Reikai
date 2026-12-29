@@ -18,11 +18,22 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.novel.download.NovelDownloadProvider
 import reikai.storage.IN_FLIGHT_SUFFIX
 import reikai.storage.listOrNull
+import reikai.storage.rename
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.storage.service.StorageManager
+
+internal fun StoredType.downloadBase(path: String): String {
+    val name = path.substringAfterLast('/')
+    return if (this == StoredType.MANGA && name.endsWith(".cbz", true)) name.dropLast(4) else name
+}
+
+internal fun StoredType.downloadForms(base: String) = when (this) {
+    StoredType.MANGA -> setOf(base, "$base.cbz")
+    StoredType.NOVELS -> setOf(base)
+}
 
 internal fun Manga.downloadOwner() = DownloadOwner(id, source.toString(), title)
 
@@ -39,7 +50,25 @@ internal suspend fun ChapterFileGuard.readableDownloads(
 ): Set<Long> {
     if (found.isEmpty()) return emptySet()
     val access = inspect(type, title, found)
-    return found.mapNotNullTo(hashSetOf()) { row -> row.id.takeUnless(access::blocked) }
+    return found.mapNotNullTo(hashSetOf()) { row -> row.id.takeIf(access::readable) }
+}
+
+/** A reader may refresh a stale label. A queue or an operation on another address must never do this. */
+internal suspend fun <T> ChapterFileGuard.readerAccess(
+    type: StoredType,
+    owner: DownloadOwner,
+    cached: T,
+    release: (T) -> DownloadRelease,
+    reload: suspend (Long) -> T?,
+): Pair<T, DownloadProtection>? {
+    val previous = release(cached)
+    val access = inspect(type, owner, listOf(previous))
+    if (previous.id !in access.stale) return cached to access
+    val current = reload(previous.id) ?: return null
+    val fresh = release(current)
+    if (fresh.id != previous.id || fresh.owner != previous.owner || fresh.url != previous.url) return null
+    val checked = inspect(type, owner, listOf(fresh))
+    return if (fresh.id in checked.stale) null else current to checked
 }
 
 /** A stale release cannot use the source. A live release sharing a file can still use its own URL. */
@@ -47,8 +76,39 @@ data class DownloadProtection(
     val stale: Set<Long>,
     val occupied: Set<Long>,
     val needsListing: Set<Long> = emptySet(),
+    val destinations: Map<Long, String> = emptyMap(),
+    val copies: Map<Long, UniFile> = emptyMap(),
 ) {
     fun blocked(id: Long) = id in stale || id in occupied
+
+    fun writable(id: Long) = id !in stale && (id !in occupied || id in destinations)
+
+    fun readable(id: Long) = !blocked(id) && (id !in needsListing || id in copies)
+
+    // Sync may have written the new label already. The caller checks the row on the live side of that change.
+    internal fun renameShared(
+        context: Context,
+        id: Long,
+        previous: DownloadProtection,
+        oldFile: UniFile?,
+        newName: String,
+    ): Boolean {
+        if (id in previous.occupied || (id in occupied && id !in destinations) || id in copies) return false
+        val file = (if (id in previous.needsListing) previous.copies[id] else oldFile) ?: return false
+        val base = destinations[id] ?: newName
+        val archive = file.isFile && file.name.orEmpty().endsWith(".cbz", true)
+        val target = if (archive) "$base.cbz" else base
+        val listed = file.parentFile?.listOrNull(context) ?: return false
+        if (listed.any {
+                val name = it.name ?: return false
+                val final = DownloadIndexRules.unfinishedBase(name) ?: name
+                final.equals(base, true) || final.equals("$base.cbz", true)
+            }
+        ) {
+            return false
+        }
+        return file.rename(target)
+    }
 }
 
 /**
@@ -97,9 +157,11 @@ class DownloadOwnership internal constructor(
         return claim.chapterId == id && claim.verified && claim.root == root && claim.path == path
     }
 
+    internal fun vacant(fileName: String) = fileName !in entries && fileName !in claims
+
     fun destinationFree(id: Long, fileName: String, displacing: Long? = null): Boolean {
         val owner = targets[id] ?: return false
-        if (owner.displaced || fileName in entries || fileName in claims) return false
+        if (owner.displaced || !vacant(fileName)) return false
         if (displacing != null) {
             val target = targets[displacing] ?: return false
             if (target.id == id || target.owner != owner.owner || target.unavailableAt != null ||
@@ -108,9 +170,13 @@ class DownloadOwnership internal constructor(
                 return false
             }
         }
-        val first = candidates[fileName] ?: return true
-        if (first != id && first != displacing) return false
-        return shared[fileName].orEmpty().all { it == id || it == displacing }
+        return !reservedByOther(id, fileName, displacing)
+    }
+
+    internal fun reservedByOther(id: Long, fileName: String, displacing: Long?): Boolean {
+        val first = candidates[fileName] ?: return false
+        if (first != id && first != displacing) return true
+        return shared[fileName].orEmpty().any { it != id && it != displacing }
     }
 }
 
@@ -123,12 +189,23 @@ class ChapterFileGuard(
     private val sources: SourceManager,
     private val storage: StorageManager,
 ) {
+    internal fun titleFolder(title: String) = manga.getMangaDirName(title)
+
+    internal suspend fun owner(type: StoredType, id: Long) = store.owner(type, id)
+
     suspend fun owners(type: StoredType, owner: Long): List<DownloadRelease> = store.all(type, listOf(owner))
 
     fun primary(type: StoredType, release: DownloadRelease): String = with(release) {
         when (type) {
             StoredType.MANGA -> manga.getChapterDirName(name, scanlator, url)
             StoredType.NOVELS -> novels.chapterFileName(name, url)
+        }
+    }
+
+    internal fun hashed(type: StoredType, release: DownloadRelease): String = with(release) {
+        when (type) {
+            StoredType.MANGA -> manga.getChapterDirName(name, scanlator, url, enableChapterNameHash = true)
+            StoredType.NOVELS -> novels.chapterFileName(name, url, true)
         }
     }
 
@@ -156,10 +233,12 @@ class ChapterFileGuard(
         val rows = store.targets(type, title.id, ids).associateBy { it.id }
         val stale = chapters.filterNot { it == rows[it.id] }.mapTo(hashSetOf()) { it.id }
         val siblings = sharing(type, title, protectedOnly = true)
-        if (siblings.isEmpty()) return DownloadProtection(stale, emptySet())
+        val separated = store.separatedPaths(type)[title.id].orEmpty()
+        if (siblings.isEmpty() && separated.isEmpty()) return DownloadProtection(stale, emptySet())
         val retained = store.reserved(type, siblings)
         val reserved = sortedSetOf(String.CASE_INSENSITIVE_ORDER)
-        val claimed = sortedSetOf(String.CASE_INSENSITIVE_ORDER)
+        separated.flatMapTo(reserved) { type.downloadForms(type.downloadBase(it)) }
+        val nonRedirectable = sortedSetOf(String.CASE_INSENSITIVE_ORDER)
         val protected = hashSetOf<Long>()
         for (row in retained) {
             if (row.unavailableAt == null && row.claims.isEmpty()) continue
@@ -167,50 +246,64 @@ class ChapterFileGuard(
             for (name in names(type, row)) {
                 reserved += name
                 reserved += name + IN_FLIGHT_SUFFIX
+                if (row.owner != title.id) {
+                    nonRedirectable += name
+                    nonRedirectable += name + IN_FLIGHT_SUFFIX
+                }
             }
             for (claim in row.claims) {
                 val name = claim.path.substringAfterLast('/')
-                claimed += name
-                claimed += name + IN_FLIGHT_SUFFIX
+                if (!claim.verified) nonRedirectable += name
             }
         }
         val occupied = hashSetOf<Long>()
-        val ambiguous = mutableMapOf<Long, List<String>>()
+        val ambiguous = mutableMapOf<Long, Pair<String, Set<String>>>()
         for (row in chapters) {
-            val primary = primary(type, row)
-            if (row.id in protected || primary in reserved || primary + IN_FLIGHT_SUFFIX in reserved ||
-                (type == StoredType.MANGA && "$primary.cbz" in reserved)
+            if (row.id in protected) {
+                occupied += row.id
+                continue
+            }
+            val candidates = names(type, row)
+            val shared = candidates.filter { it in reserved || it + IN_FLIGHT_SUFFIX in reserved }
+            if (shared.isEmpty()) continue
+            val hash = hashed(type, row)
+            // A retained alias or a pending transfer cannot be bypassed with the same hash.
+            if (hash in reserved || hash + IN_FLIGHT_SUFFIX in reserved ||
+                (type == StoredType.MANGA && "$hash.cbz" in reserved) ||
+                shared.any { it in nonRedirectable || it + IN_FLIGHT_SUFFIX in nonRedirectable }
             ) {
                 occupied += row.id
                 continue
             }
-            val shared = names(type, row).filter { it in reserved || it + IN_FLIGHT_SUFFIX in reserved }
-            if (shared.any { it in claimed || it + IN_FLIGHT_SUFFIX in claimed }) {
-                occupied += row.id
-            } else if (shared.isNotEmpty()) {
-                ambiguous[row.id] = shared
+            ambiguous[row.id] = hash to candidates
+        }
+        if (ambiguous.isEmpty()) return DownloadProtection(stale, occupied)
+        val disk = files(type, title, emptyList(), strict = false)
+            ?: return DownloadProtection(stale, occupied + ambiguous.keys, ambiguous.keys)
+        val present = disk.associateByTo(sortedMapOf(String.CASE_INSENSITIVE_ORDER)) { checkNotNull(it.name) }
+        val unfinished = present.keys.mapNotNullTo(sortedSetOf(String.CASE_INSENSITIVE_ORDER)) {
+            DownloadIndexRules.unfinishedBase(it)
+        }
+        val destinations = mutableMapOf<Long, String>()
+        val copies = mutableMapOf<Long, UniFile>()
+        for ((id, choice) in ambiguous) {
+            val (hash, candidates) = choice
+            val (shared, unique) = candidates.partition { it in reserved || it + IN_FLIGHT_SUFFIX in reserved }
+            val matches = unique.mapNotNull { present[it] }.distinctBy { it.name }
+            if (shared.any { it in unfinished } || matches.size > 1) {
+                occupied += id
+                continue
+            }
+            // Even on an empty disk a new unhashed file would become ambiguous on the next open.
+            destinations[id] = hash
+            val copy = matches.singleOrNull()
+            if (copy != null) {
+                copies[id] = copy
+            } else if (shared.any { it in present }) {
+                occupied += id
             }
         }
-        // Different hash suffixes can still share an old, unhashed spelling. Only a trusted
-        // listing can tell us that no file, partial write or set-aside copy uses that spelling.
-        if (ambiguous.isNotEmpty()) {
-            val claims = retained.filter { it.owner == title.id }.flatMap { it.claims }
-            val disk = files(type, title, claims, strict = false)
-            if (disk == null) {
-                occupied += ambiguous.keys
-            } else {
-                val present = sortedSetOf(String.CASE_INSENSITIVE_ORDER)
-                for (file in disk) {
-                    val name = checkNotNull(file.name)
-                    present += name
-                    DownloadIndexRules.unfinishedBase(name)?.let { present += it }
-                }
-                for ((id, shared) in ambiguous) {
-                    if (shared.any { it in present || it + IN_FLIGHT_SUFFIX in present }) occupied += id
-                }
-            }
-        }
-        return DownloadProtection(stale, occupied, ambiguous.keys)
+        return DownloadProtection(stale, occupied, ambiguous.keys, destinations, copies)
     }
 
     internal fun novelVersion() = store.novelVersion()
@@ -221,7 +314,8 @@ class ChapterFileGuard(
         .map {
             val owners = store.owners(type, protectedOnly = true).associateBy { it.id }
             val reserved = store.reserved(type, owners.keys)
-            val sourcesById = if (type == StoredType.MANGA && reserved.isNotEmpty()) {
+            val separated = store.separatedPaths(type)
+            val sourcesById = if (type == StoredType.MANGA && (reserved.isNotEmpty() || separated.isNotEmpty())) {
                 (sources.getAll() + sources.getStubSources()).associate {
                     it.id.toString() to manga.getSourceDirName(it)
                 }
@@ -232,27 +326,32 @@ class ChapterFileGuard(
                 val source = sourcesById[owner.source] ?: sourceFolder(type, owner.source)
                 source to manga.getMangaDirName(owner.title)
             }
-            Triple(sourcesById, directories, reserved)
+            Triple(sourcesById, directories, reserved) to separated
         }
         // Page saves also invalidate the chapter table. Only regenerate names and hashes for changed inputs.
         .distinctUntilChanged()
-        .map { (sourcesById, directories, reserved) ->
+        .map { (snapshot, separated) ->
+            val (sourcesById, directories, reserved) = snapshot
             val folders = mutableMapOf<String, MutableSet<String>>()
             fun add(source: String, title: String, names: Set<String>) {
                 folders.getOrPut("$source/$title".lowercase()) {
                     sortedSetOf(String.CASE_INSENSITIVE_ORDER)
                 }.addAll(names)
             }
+            fun addPath(relative: String, names: Set<String>) {
+                val path = relative.split('/')
+                if (path.size != 3) return
+                val source = if (type == StoredType.NOVELS) path[0].substringBefore(" [") else path[0]
+                add(source, path[1], names)
+            }
             for (row in reserved) {
                 val (folder, title) = directories.getValue(row.owner)
                 val names = names(type, row)
                 add(folder, title, names)
-                for (claim in row.claims) {
-                    val path = claim.path.split('/')
-                    if (path.size != 3) continue
-                    val source = if (type == StoredType.NOVELS) path[0].substringBefore(" [") else path[0]
-                    add(source, path[1], names)
-                }
+                for (claim in row.claims) addPath(claim.path, names)
+            }
+            for (paths in separated.values) {
+                for (path in paths) addPath(path, type.downloadForms(type.downloadBase(path)))
             }
             DownloadReservations(sourcesById, folders)
         }

@@ -27,9 +27,8 @@ internal class ChapterBackupParts<E, H, B : BackupReleaseFields<*, H>>(
         write: suspend (List<Long>, Map<Long, Map<Long, ReleaseInfo>>, Set<Long>) -> Unit,
     ) {
         val owners = batch.map { id(it.first) }
-        releases.snapshot(type, owners, withHistory) { byOwner, activity ->
-            val retained = byOwner.filterValues { rows -> rows.values.any { it.unavailableAt != null } }
-            write(owners, byOwner, releases.placeholders(type, retained.keys.toList()))
+        releases.snapshot(type, owners, withHistory) { byOwner, activity, parked ->
+            write(owners, byOwner, parked)
             keptStates.chapters(batch, withHistory)
             if (withHistory) history(batch, activity)
         }

@@ -160,7 +160,7 @@ class NovelRestitchUpgradeTest {
             preferences,
             corrections,
             marks,
-            mockk<NovelSourceManager>().also { manager -> coEvery { manager.get(any()) } returns null },
+            mockk<NovelSourceManager>().also { manager -> coEvery { manager.langOf(any()) } returns "" },
         )
 
         private val counting = object : MergedGroupStitcher by stitcher {

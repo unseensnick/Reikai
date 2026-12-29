@@ -6,6 +6,45 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 
 class ChapterIdentityTest {
+    @Test
+    fun `a correction overrides an inferred extra but keeps confirmed coverage`() {
+        val corrected = ChapterIdentity("Special 8", 5.0, ChapterMatch(corrected = true))
+        corrected.compatible(ChapterIdentity("Chapter 5", 5.0, ChapterMatch.Empty)) shouldBe true
+        corrected.compatible(ChapterIdentity("Chapter 5", 5.0, ChapterMatch(coverage = "5:5:1:2"))) shouldBe false
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "Том 1. Глава 5,Глава 5,5",
+        "[S2] Ep. 5 (ch. 85),Chapter 85,85",
+        "Chapter 512: The Fight (2),Chapter 512,512",
+    )
+    fun `one numbered subtitle or local episode does not veto a chapter match`(name: String, bare: String, n: Double) {
+        val candidates = ChapterCandidates(listOf(name, bare), { n }, { it }, { ChapterMatch.Empty })
+        candidates.compatible(name, bare, title = false) shouldBe true
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "Том 1. Глава 5,Том 2. Глава 5,5",
+        "[S2] Ep. 5 (ch. 85a),Chapter 85,85",
+        "[S2] Ep. 5 (ch. 85),Chapter 5,5",
+        "Chapter 512: The Fight (1),Chapter 512: The Fight (2),512",
+        "Chapter 512: The Fight (1/2),Chapter 512,512",
+        "Chapter 512: The Fight Part 2,Chapter 512,512",
+        "Epilogue,Illustrations,6",
+    )
+    fun `different editions and installments keep their distinctions`(name: String, other: String, n: Double) {
+        val candidates = ChapterCandidates(listOf(name, other), { n }, { it }, { ChapterMatch.Empty })
+        candidates.compatible(name, other, title = false) shouldBe false
+    }
+
+    @Test
+    fun `an episode number cannot replace explicit source numbering`() {
+        val episode = ChapterIdentity("[S2] Ep. 5 (ch. 85)", 85.0, ChapterMatch(exactNumber = "5"))
+        episode.compatible(ChapterIdentity("Chapter 85", 85.0, ChapterMatch.Empty)) shouldBe false
+    }
+
     private data class Release(val volume: String?, val key: String? = null, val language: String? = null)
 
     @Test

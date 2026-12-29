@@ -39,6 +39,7 @@ import tachiyomi.data.Novels
 import tachiyomi.data.chapter.ChapterRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.domain.manga.interactor.GetMangaWithChapters
+import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
 
 /**
@@ -277,7 +278,7 @@ class MergedTrunkConformanceTest {
 
         override suspend fun storedLead(preferred: List<Long>): Long {
             val chapters = ChapterRepositoryImpl(database)
-            val sourceManager = mockk<SourceManager> { coEvery { get(any<Long>()) } returns null }
+            val sourceManager = mockk<SourceManager> { coEvery { getOrStub(any()) } returns StubSource(0L, "", "") }
             val stitcher = MangaGroupStitcher(
                 groups,
                 GetMangaWithChapters(MangaRepositoryImpl(database), chapters),
@@ -384,7 +385,7 @@ class MergedTrunkConformanceTest {
                 preferring("preferred_novel_sources", preferred.map(Long::toString)),
                 ChapterNumberOverrideRepositoryImpl(database),
                 InMemoryChapterCopyMarks(),
-                mockk<NovelSourceManager>().also { manager -> coEvery { manager.get(any()) } returns null },
+                mockk<NovelSourceManager>().also { manager -> coEvery { manager.langOf(any()) } returns "" },
             )
             return storedLead(stitcher) { chapters.getById(it)!!.novelId }
         }

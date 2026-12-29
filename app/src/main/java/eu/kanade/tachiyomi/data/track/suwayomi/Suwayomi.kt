@@ -29,7 +29,7 @@ class Suwayomi(
     EnhancedTracker,
     ChapterReporting { // RK
 
-    override val chapterFormat = ChapterFormat.FLOAT // RK
+    override fun chapterFormat(remoteUrl: String) = ChapterFormat.FLOAT // RK
 
     val api by lazy { SuwayomiApi(id, sourceManager.value, chapters.value) } // RK
 

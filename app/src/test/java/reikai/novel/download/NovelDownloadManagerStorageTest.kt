@@ -126,6 +126,18 @@ class NovelDownloadManagerStorageTest {
         read(next) shouldBe null
     }
 
+    @Test
+    fun `a renamed novel chapter opens the live row while the old reader is open`() = runTest(scheduler) {
+        val cached = chapter.copy(name = "Previous")
+        coEvery { guard.inspect(any(), any(), any()) } returnsMany listOf(
+            DownloadProtection(setOf(chapter.id), emptySet()),
+            DownloadProtection(emptySet(), emptySet()),
+        )
+        every { provider.readChapter(novel, chapter) } returns "fresh"
+
+        manager.getChapterText(novel, cached) shouldBe "fresh"
+    }
+
     // As an exported book would otherwise hold a blank chapter, and the reader show a blank page
     @Test
     fun `a downloaded chapter whose file was emptied fails to read`() = runTest(scheduler) {

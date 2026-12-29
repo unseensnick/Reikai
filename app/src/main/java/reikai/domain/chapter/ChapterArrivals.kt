@@ -81,6 +81,13 @@ fun chapterArrivals(
             ?: now
         val duplicate = chapter.allowDuplicate && stored.size + index in duplicates
         val dateFetch = now + (added.size - index).milliseconds
-        Arrival(chapter.read || duplicate, chapter.bookmark, dateFetch, dateUpload, duplicate)
+        // A plausible relisting remains visible for review, without a new-release alert or download.
+        Arrival(
+            chapter.read || duplicate,
+            chapter.bookmark,
+            dateFetch,
+            dateUpload,
+            duplicate || !chapter.allowDuplicate,
+        )
     }
 }

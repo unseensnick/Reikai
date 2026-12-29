@@ -218,10 +218,9 @@ class ChapterSyncConformanceTest {
         val bare = first.copy(name = "Ch. 1")
         val second = Listed("/b", 1.0, name = "Vol. 2 Ch. 1")
 
-        shouldThrow<ChapterRefreshDeferred> { type.sync(database, bare) }
-        shouldThrow<ChapterRefreshDeferred> { type.sync(database, bare, second) }
-
-        type.sync(database, first, second).newUrls shouldBe listOf(second.url)
+        type.sync(database, bare).newUrls shouldBe emptyList()
+        type.sync(database, bare, second).newUrls shouldBe listOf(second.url)
+        type.isRead(database, first.url) shouldBe true
         type.isRead(database, second.url) shouldBe false
     }
 
@@ -237,15 +236,15 @@ class ChapterSyncConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a repeated title does not excuse conflicting source numbers`(type: Type) = runTest {
+    fun `a stable title accepts an index shift but rejects a contradictory listing`(type: Type) = runTest {
         type.seed(driver)
         val first = Listed("/a", 1.0, name = "Opening")
         val _ = type.sync(database, first)
         type.markRead(driver, first.url)
 
-        shouldThrow<ChapterRefreshDeferred> { type.sync(database, first.copy(number = 20.0)) }
+        type.sync(database, first.copy(number = 20.0)).newUrls shouldBe emptyList()
         shouldThrow<ChapterRefreshDeferred> { type.sync(database, first, first.copy(number = 2.0)) }
-        shouldThrow<ChapterRefreshDeferred> { type.sync(database, first.copy(name = "Finale", number = 20.0)) }
+        shouldThrow<ChapterRefreshDeferred> { type.sync(database, first.copy(name = "Finale", number = 21.0)) }
         type.isRead(database, first.url) shouldBe true
     }
 
@@ -377,7 +376,8 @@ class ChapterSyncConformanceTest {
 
         val result = h.sync(copy, arriving)
 
-        result shouldBe Synced(true, listOf(arriving.url))
+        result.newUrls shouldBe emptyList()
+        h.row(arriving.url).since shouldBe null
         type.isRead(database, copy.url) shouldBe true
         type.isRead(database, arriving.url) shouldBe false
     }
@@ -397,7 +397,10 @@ class ChapterSyncConformanceTest {
 
         result shouldBe Synced(true, listOf(other.url))
         type.isRead(database, other.url) shouldBe false
-        val prior = h.row(old.url)
+        val prior = h.rows().single { it.url == old.url && it.since != null }
+        val active = h.rows().single { it.url == old.url && it.since == null }
+        active.read shouldBe false
+        active.name shouldBe changed.name
         prior.read shouldBe true
         prior.name shouldBe old.name
         (prior.since != null) shouldBe true
@@ -422,7 +425,10 @@ class ChapterSyncConformanceTest {
 
         h.sync(first.copy(name = "Chapter 5 (2)")).newUrls shouldBe emptyList()
 
-        val retained = h.row(first.url)
+        val retained = h.rows().single { it.since != null }
+        val active = h.rows().single { it.since == null }
+        active.bookmark shouldBe false
+        active.read shouldBe false
         retained.id shouldBe previous.id
         retained.name shouldBe first.name
         retained.bookmark shouldBe true
@@ -653,10 +659,11 @@ class ChapterSyncConformanceTest {
             old.copy(url = "/revised", name = "Vol. 1 Ch. 1 revised"),
             old.copy(url = "/group", scanlator = "B"),
             exact,
+            exact.copy(url = "/also-exact"),
         )
 
         val item = h.inspect(h.row(old.url))
-        item.candidates.single().url shouldBe exact.url
+        item.candidates.map { it.url }.toSet() shouldBe setOf(exact.url, "/also-exact")
         shouldThrow<IllegalStateException> { h.review.link(item, h.row("/volume")) }
         h.review.moves().first() shouldBe emptyList()
     }
@@ -779,6 +786,260 @@ class ChapterSyncConformanceTest {
         h.rows().map { it.url } shouldBe listOf(stays.url)
     }
 
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `inserting a prologue shifts list numbers without replacing the reading`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val first = Listed("/a", 1.0, name = "Opening")
+        val second = Listed("/b", 2.0, name = "Arrival")
+        val _ = type.sync(database, second, first)
+        type.markRead(driver, first.url)
+        val saved = h.row(first.url)
+        val _ = h.sync(second.copy(number = 3.0), first.copy(number = 2.0), Listed("/p", 1.0, name = "Prologue"))
+        val active = h.rows().filter { it.since == null }
+        active.size shouldBe 3
+        active.single { it.id == saved.id }.read shouldBe true
+        h.row("/p").read shouldBe false
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a subtitle containing special keeps its active release`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/a", 100.0, name = "Chapter 100")
+        val _ = type.sync(database, old)
+        type.markRead(driver, old.url)
+        val _ = h.sync(old.copy(name = "Chapter 100: Special Training"))
+        h.row(old.url).since shouldBe null
+        h.row(old.url).read shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a complete path rewrite preserves the original row and an undo survives the next listing`(
+        type: Type,
+    ) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/v1/ch5", 5.0, "A", "Vol 1 Chapter 5: Return")
+        val next = old.copy(url = "/read/chapter-five")
+        val _ = type.sync(database, old)
+        type.markRead(driver, old.url)
+        val saved = h.row(old.url)
+        h.sync(next) shouldBe Synced(false, emptyList())
+        h.row(next.url).id shouldBe saved.id
+        h.row(next.url).read shouldBe true
+        h.review.undo(h.review.moves().first().single())
+        val _ = h.sync(next)
+        h.row(old.url).read shouldBe true
+        h.review.moves().first() shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a source can reverse its own rewrite but an undo needs confirmation`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/v1/ch5", 5.0, "A", "Vol 1 Chapter 5: Return")
+        val next = old.copy(url = "/new/ch5")
+        val _ = h.sync(old)
+        type.markRead(driver, old.url)
+        val saved = h.row(old.url)
+        val _ = h.sync(next)
+        val _ = h.sync(old)
+        h.rows().single { it.since == null }.id shouldBe saved.id
+        h.row(old.url).read shouldBe true
+        h.review.undo(h.review.moves().first().maxBy { it.sequence })
+        val _ = h.sync(old)
+        val offered = h.rows().single { it.since == null }
+        offered.url shouldBe old.url
+        offered.read shouldBe false
+        val kept = h.inspect(h.rows().single { it.id == saved.id })
+        kept.candidates.single().id shouldBe offered.id
+        h.review.link(kept, offered)
+        h.rows().single { it.since == null }.read shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `an unconfirmed old row can be restored explicitly without authorizing automatic returns`(
+        type: Type,
+    ) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val first = Listed("/lost", 5.0)
+        val _ = h.sync(first)
+        type.markRead(driver, first.url)
+        val prior = h.row(first.url)
+        h.ledger.atomic { h.ledger.retain(type.contentType, prior, 1234L, confirm = false) }
+        val saved = h.row(first.url)
+        val item = h.inspect(saved)
+        h.review.link(item, saved)
+        val live = h.row(first.url)
+        live.since shouldBe null
+        live.read shouldBe true
+        live.id shouldBe prior.id
+        h.review.undo(h.review.moves().first().single())
+        val _ = h.sync(first)
+        h.row(first.url).since shouldBe saved.since
+        h.row(first.url).read shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a different volume at a confirmed missing address is visible without progress`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/a", 1.0, "Team", "Vol. 1 Ch. 1")
+        val other = Listed("/other", 3.0)
+        val next = old.copy(name = "Vol. 2 Ch. 1")
+        val _ = h.sync(old, other)
+        type.markRead(driver, old.url)
+        val saved = h.row(old.url)
+        val _ = h.sync(other)
+        val _ = RecoveryHarness(type).sync(next, other)
+        val rows = h.rows().filter { it.url == old.url }
+        rows.single { it.since == null }.read shouldBe false
+        rows.single { it.since != null }.id shouldBe saved.id
+        rows.single { it.since != null }.read shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `another volume can use a former address alongside its current owner`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/a", 1.0, "Team", "Vol. 1 Ch. 1")
+        val current = old.copy(url = "/b")
+        val next = old.copy(name = "Vol. 2 Ch. 1")
+        val _ = h.sync(old)
+        type.markRead(driver, old.url)
+        val saved = h.row(old.url)
+        val _ = h.sync(current)
+        h.row(current.url).id shouldBe saved.id
+        repeat(2) {
+            val _ = RecoveryHarness(type).sync(current, next)
+            h.rows().count { it.since == null } shouldBe 2
+            h.row(current.url).id shouldBe saved.id
+            h.row(current.url).read shouldBe true
+            h.row(next.url).read shouldBe false
+        }
+        val second = h.row(next.url)
+        type.markRead(driver, next.url)
+        val _ = h.sync(current)
+        val _ = RecoveryHarness(type).sync(current, next)
+        h.rows().count { it.since == null } shouldBe 2
+        h.row(next.url).id shouldBe second.id
+        h.row(next.url).read shouldBe true
+        h.row(current.url).id shouldBe saved.id
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a verified former link can return after a confirmed gap`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/a", 1.0, "Team", "Vol. 1 Ch. 1")
+        val other = Listed("/other", 3.0)
+        val _ = h.sync(old, other)
+        type.markRead(driver, old.url)
+        val id = h.row(old.url).id
+        val _ = h.sync(old.copy(url = "/b"), other)
+        val _ = h.sync(other)
+        val _ = RecoveryHarness(type).sync(old, other)
+        val returned = h.rows().single { it.url == old.url && it.since == null }
+        returned.id shouldBe id
+        returned.read shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a later volume returns after a gap while the earlier volume remains unavailable`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/a", 1.0, name = "Vol. 1 Ch. 1")
+        val next = old.copy(name = "Vol. 2 Ch. 1")
+        val other = Listed("/other", 3.0)
+        val _ = h.sync(old, other)
+        type.markRead(driver, old.url)
+        val _ = h.sync(next, other)
+        val id = h.rows().single { it.url == next.url && it.since == null }.id
+        val _ = h.sync(other)
+        val _ = RecoveryHarness(type).sync(next, other)
+        val returned = h.rows().single { it.url == next.url && it.since == null }
+        returned.id shouldBe id
+        returned.read shouldBe false
+        h.rows().single { it.since != null }.read shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a dispute can reverse even when the contested address temporarily disappeared`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/a", 1.0, name = "Vol. 1 Ch. 1")
+        val other = Listed("/other", 3.0)
+        val _ = h.sync(old, other)
+        type.markRead(driver, old.url)
+        val saved = h.row(old.url)
+        val _ = h.sync(old.copy(name = "Vol. 2 Ch. 1"), other)
+        val _ = h.sync(other)
+        val _ = RecoveryHarness(type).sync(old, other)
+        val active = h.rows().single { it.url == old.url && it.since == null }
+        active.id shouldBe saved.id
+        active.read shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a disputed release can return after the listing reverts`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/a", 1.0, name = "Vol. 1 Ch. 1")
+        val _ = type.sync(database, old)
+        type.markRead(driver, old.url)
+        val id = h.row(old.url).id
+        val _ = h.sync(old.copy(name = "Vol. 2 Ch. 1"))
+        h.rows().single { it.id == id }.read shouldBe true
+        val _ = RecoveryHarness(type).sync(old)
+        val active = h.rows().single { it.since == null }
+        active.id shouldBe id
+        active.read shouldBe true
+        h.review.undo(h.review.moves().first().single())
+        val _ = h.sync(old)
+        val kept = h.rows().single { it.id == id }
+        (kept.since != null) shouldBe true
+        val explicit = h.inspect(kept)
+        explicit.canRestore shouldBe true
+        h.review.link(explicit, kept)
+        h.rows().single { it.since == null }.id shouldBe id
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `duplicate conflicting labels isolate one address without losing the unrelated update`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val first = Listed("/same", 1.0, name = "Vol. 1 Ch. 1")
+        val _ = h.sync(first, first.copy(name = "Vol. 2 Ch. 1"), Listed("/clear", 2.0))
+        h.rows().single { it.url == "/clear" }.since shouldBe null
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `losing the volume label preserves the evidence and still updates the order`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val first = Listed("/one", 1.0, name = "Vol. 1 Ch. 1")
+        val _ = type.sync(database, first)
+        val old = h.row(first.url)
+        val _ = h.sync(Listed("/two", 2.0), first.copy(name = "Ch. 1"))
+        h.row(first.url).name shouldBe first.name
+        h.order(old.id) shouldBe 1L
+    }
+
     private inner class RecoveryHarness(private val type: Type, bulk: Boolean = false) {
         private val format = type.contentType
         val ledger = ReleaseLedger(database)
@@ -792,8 +1053,10 @@ class ChapterSyncConformanceTest {
                 copies[firstArg<ReleaseRow>().id]
             }
             coEvery { ensureEmpty(any(), any()) } returns Unit
+            coEvery { destination(any(), any(), any(), any()) } returns null
         }
         private val downloads = mockk<RecoveryDownloads> {
+            coEvery { withOwnerFiles<Any?>(format, OWNER, any()) } coAnswers { thirdArg<suspend () -> Any?>().invoke() }
             every { ready(format, any()) } returns true
             coEvery { awaitReady(format) } returns Unit
             coEvery { scan(format, OWNER, any()) } returns folder

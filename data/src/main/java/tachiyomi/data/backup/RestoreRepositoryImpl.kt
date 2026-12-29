@@ -104,6 +104,7 @@ class RestoreRepositoryImpl(
             entry.releases,
             entry.activity,
             entry.reportConflicts,
+            removed = entry.chapterTombstones,
             insertRetained = { index, at ->
                 with(entry.chapters[index]) {
                     database.chapterQueries.restoreRetained(
@@ -113,7 +114,11 @@ class RestoreRepositoryImpl(
                 }
             },
         ) { selection ->
-            val active = selection.active.map { (index, url) -> entry.chapters[index].copy(url = url) }
+            val numbers = selection.returningNumbers(StoredType.MANGA, manga.id, chapterNumberOverrides)
+            val active = selection.active.map { (index, url) ->
+                val chapter = entry.chapters[index]
+                chapter.copy(url = url, chapterNumber = numbers[index] ?: chapter.chapterNumber)
+            }
             restoreChapters(manga, active)
             selection.restoreEdits(StoredType.MANGA, manga.id, entry.releases, chapterNumberOverrides, copyMarks)
             restoreHistory(manga, entry.history.filter { selection.legacyActivity(it.chapterUrl) })
@@ -127,7 +132,7 @@ class RestoreRepositoryImpl(
             tombstones.restore(
                 StoredType.MANGA,
                 manga.id,
-                entry.chapterTombstones.mapNotNull(selection::tombstone),
+                selection.tombstones,
                 active.map { it.url }.filter(selection::safe),
             )
         }

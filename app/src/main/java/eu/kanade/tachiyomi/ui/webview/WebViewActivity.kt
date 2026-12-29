@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.util.view.setComposeContent
 import kotlinx.serialization.json.Json
 import mihon.core.navigation.LocalAssistUrl
 import mihon.core.navigation.WebViewRoute
+import reikai.data.recovery.RecoveryStartup
 import reikai.navigation.NovelWebTarget
 
 class WebViewActivity : BaseActivity() {
@@ -24,6 +25,14 @@ class WebViewActivity : BaseActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // RK -->
+        if (!RecoveryStartup.isReady) {
+            super.onCreate(null)
+            RecoveryStartup.redirect(this)
+            finish()
+            return
+        }
+        // RK <--
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(
                 OVERRIDE_TRANSITION_OPEN,
@@ -65,7 +74,7 @@ class WebViewActivity : BaseActivity() {
     }
 
     companion object {
-        private const val ROUTE_KEY = "route_key"
+        internal const val ROUTE_KEY = "route_key" // RK
 
         // RK -->
 

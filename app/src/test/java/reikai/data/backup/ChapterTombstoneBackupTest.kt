@@ -89,12 +89,14 @@ class ChapterTombstoneBackupTest {
     fun `a kept range survives a backup round trip without history`(type: Type) = runTest {
         type.seed(driver)
         val edit = ReleaseDecision("coverage", false, "5:6:1:1", "device", 2)
-        val gone = BackupChapterTombstone(url = "/c5", coverage = edit)
+        val gone = BackupChapterTombstone(url = "/c5", coverage = edit, releaseKey = "release")
         type.restore(database, tombstones = listOf(gone), chapters = emptyList())
 
         val backup = type.backedUp(database, ChapterTombstoneRepositoryImpl(database), history = false)
         val encoded = ProtoBuf.encodeToByteArray(BackupChapterTombstone.serializer(), backup.tombstones.single())
-        ProtoBuf.decodeFromByteArray(BackupChapterTombstone.serializer(), encoded).coverage shouldBe edit
+        val carried = ProtoBuf.decodeFromByteArray(BackupChapterTombstone.serializer(), encoded)
+        carried.coverage shouldBe edit
+        carried.releaseKey shouldBe "release"
     }
 
     @ParameterizedTest

@@ -25,19 +25,24 @@ internal fun List<Chapter>.serverNumbers(
 
 /** Most services count completed whole chapters. A different wire format must opt in. */
 interface ChapterReporting {
-    val chapterFormat: ChapterFormat
+    fun chapterFormat(remoteUrl: String): ChapterFormat
 }
 
 enum class ChapterFormat { NONE, STATUS_ONLY, WHOLE, HUNDREDTHS, FLOAT, DECIMAL }
 
+internal fun Tracker.reportingFormat(remoteUrl: String): ChapterFormat =
+    (this as? ChapterReporting)?.chapterFormat(remoteUrl) ?: ChapterFormat.WHOLE
+
 /** Binding and chapter setters require an actual chapter field on the service. */
-internal fun Tracker.canReportChapter(number: Double): Boolean =
-    (this as? ChapterReporting)?.chapterFormat != ChapterFormat.STATUS_ONLY && canTrackRead(number)
+internal fun Tracker.canReportChapter(number: Double): Boolean = reportingFormat("").canReportChapter(number)
+
+internal fun ChapterFormat.canReportChapter(number: Double): Boolean =
+    this != ChapterFormat.STATUS_ONLY && canTrackRead(number)
 
 /** A read can change status even on a service whose progress counts volumes. The number stays local. */
-internal fun Tracker.canTrackRead(number: Double): Boolean {
+internal fun ChapterFormat.canTrackRead(number: Double): Boolean {
     if (!number.isFinite() || number <= 0) return false
-    return when ((this as? ChapterReporting)?.chapterFormat ?: ChapterFormat.WHOLE) {
+    return when (this) {
         ChapterFormat.NONE -> false
         ChapterFormat.WHOLE -> number.toInt().toDouble() == number
         ChapterFormat.HUNDREDTHS -> number.toBigDecimal().stripTrailingZeros().scale() <= 2

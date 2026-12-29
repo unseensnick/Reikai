@@ -153,6 +153,81 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
     }
 
     @Test
+    fun reversingALinkAfterRestartRespectsUndoWithoutChangingTheFirstMove() = trial {
+        val recovery = withDatabase { db ->
+            val ledger = ReleaseLedger(db)
+            ledger.atomic {
+                val first = ledger.rows(type, 1).single { it.id == 1L }
+                ledger.link(type, first, "/changed", null, "one", 100, false, false, null)
+            }
+        }
+        withDatabase { db ->
+            val ledger = ReleaseLedger(db)
+            ledger.atomic {
+                val rows = ledger.rows(type, 1)
+                assertEquals("/1", ledger.formerLinks(type, 1, rows)[1L])
+                val moved = rows.single { it.id == 1L }
+                ledger.link(type, moved, "/1", null, "two", 200, false, false, null)
+            }
+        }
+        withDatabase { db ->
+            val ledger = ReleaseLedger(db)
+            ledger.atomic {
+                val row = ledger.rows(type, 1).single { it.id == 1L }
+                val record = checkNotNull(ledger.record(recovery))
+                ledger.undo(type, row, record, null)
+                ledger.forget(recovery, record.sequence)
+            }
+        }
+        withDatabase { db ->
+            val ledger = ReleaseLedger(db)
+            val rows = ledger.rows(type, 1)
+            assertNull(ledger.formerLinks(type, 1, rows)[1L])
+            assertEquals("one", ledger.record(recovery)?.batch)
+            assertEquals("/changed", rows.single { it.id == 1L }.url)
+        }
+    }
+
+    @Test
+    fun aDisputeSurvivesRestartButCannotAuthorizeAnotherReturnAfterUndo() = trial {
+        val key = withDatabase { db ->
+            val ledger = ReleaseLedger(db)
+            ledger.atomic {
+                val original = ledger.rows(type, 1).single { it.id == 1L }
+                val id = ledger.retain(type, original, 100, confirm = false)
+                ledger.recordDispute(id, original, 100, "Volume 2 Chapter 5", 5.0)
+                id
+            }
+        }
+        withDatabase { db ->
+            val ledger = ReleaseLedger(db)
+            ledger.atomic {
+                val saved = ledger.rows(type, 1).single { it.id == 1L }
+                assertEquals("Volume 2 Chapter 5", saved.disputedName)
+                assertEquals(5.0, saved.disputedNumber)
+                ledger.link(type, saved, saved.url, null, "batch", 200, false, false, null)
+            }
+        }
+        withDatabase { db ->
+            val ledger = ReleaseLedger(db)
+            ledger.atomic {
+                val live = ledger.rows(type, 1).single { it.id == 1L }
+                assertNull(live.since)
+                assertNull(live.disputedName)
+                ledger.undo(type, live, checkNotNull(ledger.record(key)), null)
+            }
+        }
+        withDatabase { db ->
+            val restored = ReleaseLedger(db).rows(type, 1).single { it.id == 1L }
+            assertNull(restored.disputedName)
+            assertNull(restored.confirmed)
+            assertEquals(100L, restored.since)
+            assertTrue(restored.read && restored.bookmark && restored.visits > 0)
+            assertEquals(if (manga) 17L else 1700L, restored.progress)
+        }
+    }
+
+    @Test
     fun splitCoverageAndUndoSurviveClosingTheDatabase() = trial {
         val part = ChapterCoverage(5, 5, 1, 2)
         file.connection().use { it.execSQL("DELETE FROM merged_group_pending") }
@@ -181,7 +256,13 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
             val before = checkNotNull(marks.coverage(type, 1, 6, "/6"))
             checkNotNull(marks.setCoverage(before, part))
         }
+        val key = withDatabase { db ->
+            val ledger = ReleaseLedger(db)
+            val _ = if (manga) ledger.queries.trackManga(1, 6) else ledger.queries.trackNovel(1, 6)
+            checkNotNull(ledger.rows(type, 1).single { it.id == 6L }.key)
+        }
         val saved = removeAndMove(6, "/6", "/moved")
+        assertEquals(key, saved.releaseKey)
         assertEquals(part.encoded, saved.coverage?.value)
         reimport(7, "/moved")
         val reset = withEditor { marks ->
@@ -191,12 +272,16 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
             checkNotNull(marks.setCoverage(returned, null))
         }
         val absent = removeAndMove(7, "/moved", "/again")
+        assertEquals(key, absent.releaseKey)
         assertTrue(absent.coverage?.cleared == true)
         withDatabase { db ->
             val old = saved.copy(url = "/again")
             ChapterTombstoneRepositoryImpl(db).restore(type, 1, listOf(old), emptyList())
         }
         reimport(8, "/again")
+        withDatabase { db ->
+            assertEquals(key, ReleaseLedger(db).rows(type, 1).single { it.id == 8L }.key)
+        }
         withEditor { marks ->
             val returned = checkNotNull(marks.coverage(type, 1, 8, "/again"))
             assertNull(returned.coverage)
@@ -207,7 +292,7 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
 
     private suspend fun removeAndMove(id: Long, from: String, to: String) = withDatabase { db ->
         val saved = ChapterTombstoneRepositoryImpl(db)
-        saved.capturing(type, 1, listOf(id), emptyList()) {
+        val _ = saved.capturing(type, 1, listOf(id), emptyList()) {
             if (manga) db.chapterQueries.removeChaptersWithIds(listOf(id)) else db.novel_chaptersQueries.delete(id)
         }
         saved.move(type, 1, from, 1, to)
@@ -244,6 +329,31 @@ class ChapterMatchDeviceTest(private val type: StoredType) {
                 }
             }
         }
+
+    @Test
+    fun aKeyStorageFailureRollsBackAndRetryPreservesBothLibraries() = runBlocking {
+        withTimeout(60_000) {
+            file.connection().use {
+                it.execSQL("CREATE TABLE novel_chapter_tombstone_key(collision INTEGER)")
+            }
+            assertTrue(runCatching { upgrade() }.isFailure)
+            file.connection().use {
+                it.checkDatabase(BASELINE)
+                it.assertReading()
+                assertEquals(
+                    0L,
+                    it.number("SELECT count(*) FROM sqlite_master WHERE name = 'manga_chapter_tombstone_key'"),
+                )
+                it.execSQL("DROP TABLE novel_chapter_tombstone_key")
+            }
+            upgrade()
+            file.connection().use {
+                it.checkDatabase(Database.Schema.version)
+                it.assertReading()
+                assertEquals(0L, it.number("SELECT count(*) FROM ${prefix}_chapter_tombstone_key"))
+            }
+        }
+    }
 
     @Test
     fun retainedLinksSurviveAFailedFlagUpgradeAndRetry() = runBlocking {

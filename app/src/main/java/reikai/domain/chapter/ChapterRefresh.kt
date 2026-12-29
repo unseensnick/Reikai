@@ -3,7 +3,7 @@ package reikai.domain.chapter
 import reikai.domain.library.StoredType
 
 /** Keep the previous listing until a refresh can account for the stored chapters. */
-class ChapterRefreshDeferred : Exception()
+class ChapterRefreshDeferred(val needsFullListing: Boolean = false) : Exception()
 
 /** Remote omissions are handled by recovery. Only verified local absences can reach the delete list. */
 internal suspend fun <T> LocalChapterTombstones.confirmLocalRemovals(
@@ -44,9 +44,10 @@ private fun labelChange(previous: String, next: String, corrected: Boolean): Lab
 internal fun <T : Any> List<T>.distinctChapters(
     url: (T) -> String,
     number: (T) -> Double?,
+    conflicts: MutableSet<String>? = null,
     name: (T) -> String,
 ): List<T> {
-    val listing = ChapterListing(number, name)
+    val listing = ChapterListing(number, name, conflicts)
     forEach { listing.add(url(it), it) }
     return listing.chapters()
 }
@@ -54,17 +55,23 @@ internal fun <T : Any> List<T>.distinctChapters(
 internal class ChapterListing<T : Any>(
     private val number: (T) -> Double?,
     private val name: (T) -> String,
+    private val conflicts: MutableSet<String>? = null,
 ) {
     private val distinct = linkedMapOf<String, T>()
 
     fun add(key: String, chapter: T) {
+        if (conflicts?.contains(key) == true) return
         val previous = distinct.putIfAbsent(key, chapter) ?: return
         // Keeping the bare label could mask a later row's conflict with the stored release.
         val incoming = number(chapter)
-        if ((incoming != null && incoming >= 0.0 && incoming != number(previous)) ||
-            labelChange(name(chapter), name(previous), corrected = false) != LabelChange.NONE
+        val stored = number(previous)
+        if ((incoming != stored && (incoming?.let { it >= 0 } == true || stored?.let { it >= 0 } == true)) ||
+            labelChange(name(chapter), name(previous), corrected = false) != LabelChange.NONE ||
+            labelChange(name(previous), name(chapter), corrected = false) != LabelChange.NONE
         ) {
-            throw ChapterRefreshDeferred()
+            if (conflicts == null) throw ChapterRefreshDeferred()
+            conflicts += key
+            distinct.remove(key)
         }
     }
 
@@ -77,12 +84,17 @@ internal class RemoteRefresh(
     private val listing: RemoteListing,
     private val plan: RemoteRefreshPlan,
     preserve: Set<String>,
+    private val incomplete: Set<String>,
 ) {
     private val skipped = preserve + plan.blocked + plan.moves.map { it.to }
 
     val changed: Boolean get() = plan.retain.isNotEmpty() || plan.moves.isNotEmpty()
 
-    fun skip(url: String): Boolean = url in skipped
+    fun skip(url: String): Boolean = url in skipped && url !in plan.replacements
+
+    fun replace(url: String) = url in plan.replacements
+
+    fun keepLabel(url: String) = url in incomplete
 
     fun keepUnread(url: String): Boolean = url in plan.keepUnread
 
@@ -116,6 +128,8 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     if (local) return null
     val disputed = mutableSetOf<String>()
     val preserve = mutableSetOf<String>()
+    val incomplete = mutableSetOf<String>()
+    val conflicts = mutableMapOf<String, ReleaseCandidate>()
     val arrivals = mutableListOf<ReleaseCandidate>()
     val absent = missing.mapTo(mutableListOf()) { SyncedChapter(id(it), url(it)) }
     val renumbered: Set<String> = if (moved.isEmpty()) emptySet() else moved.mapTo(hashSetOf()) { it.url }
@@ -155,24 +169,30 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
         }
         val corrected = key in corrections
         val change = labelChange(name(previous), name(chapter), corrected)
-        val conflict = !corrected && numbersConflict(previous, chapter)
+        // A list index is mutable. An inserted prologue can shift the whole run by one.
+        val stable = name(previous).isNotBlank() && name(previous) == name(chapter) && !creditChanged &&
+            (rawNumber?.invoke(previous) ?: number(previous)) % 1.0 == 0.0 &&
+            (rawNumber?.invoke(chapter) ?: number(chapter)) % 1.0 == 0.0
+        val conflict = !corrected && !stable && numbersConflict(previous, chapter)
         if (change == LabelChange.NONE && !conflict) continue
-        if (recovery == null) throw ChapterRefreshDeferred()
         // Missing labels on a shorter response cannot erase the last known volume or number.
         if (!conflict && change == LabelChange.INCOMPLETE) {
-            preserve += key
+            incomplete += key
             continue
         }
-        if (!complete) throw ChapterRefreshDeferred()
+        if (!complete) throw ChapterRefreshDeferred(needsFullListing = true)
+        if (recovery == null) throw ChapterRefreshDeferred()
         disputed += key
+        conflicts[key] =
+            ReleaseCandidate(key, name(chapter), number(chapter), credits, order(chapter), page?.invoke(chapter))
         absent += SyncedChapter(id(previous), key)
     }
-    if (absent.isEmpty() && arrivals.isEmpty() && preserve.isEmpty()) return null
+    if (absent.isEmpty() && arrivals.isEmpty() && preserve.isEmpty() && incomplete.isEmpty()) return null
     val writer = if (absent.isEmpty() && arrivals.isEmpty()) null else manager ?: recovery?.invoke()
     if (writer == null && absent.isNotEmpty()) throw ChapterRefreshDeferred()
-    val listing = RemoteListing(type, owner, source, titleUrl, complete, absent, arrivals, disputed)
+    val listing = RemoteListing(type, owner, source, titleUrl, complete, absent, arrivals, disputed, conflicts)
     val plan = writer?.prepare(listing) ?: RemoteRefreshPlan(emptyList(), emptyList(), emptySet())
-    return RemoteRefresh(writer, listing, plan, preserve)
+    return RemoteRefresh(writer, listing, plan, preserve, incomplete)
 }
 
 internal suspend fun <T> RemoteRefresh?.commitRefresh(write: suspend () -> T): T =

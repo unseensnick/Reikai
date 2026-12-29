@@ -15,6 +15,7 @@ import reikai.domain.chapter.ArrivingChapter
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterRecovery
+import reikai.domain.chapter.ChapterRefreshDeferred
 import reikai.domain.chapter.HiddenChapterCarry
 import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.chapter.StoredChapter
@@ -88,7 +89,8 @@ class SyncChaptersWithSource(
         val dbChaptersByUrl = dbChapters.associateBy { it.url }
         val isLocal = source.isLocal()
         val changedNumbers = mutableSetOf<String>()
-        val listed = rawSourceChapters.toSourceChapters(manga, source) { url, number ->
+        val conflicts = mutableSetOf<String>()
+        val listed = rawSourceChapters.toSourceChapters(manga, source, conflicts.takeIf { !isLocal }) { url, number ->
             val old = dbChaptersByUrl[url]
             if (!isLocal && old != null && old.chapterNumber >= 0.0 &&
                 chapterNumberKey(old.chapterNumber) != chapterNumberKey(number) && url !in overrides
@@ -105,7 +107,8 @@ class SyncChaptersWithSource(
         val sourceChapters = overridden.chapters
         val sourceUrls = sourceChapters.mapTo(mutableSetOf()) { it.url }
         // Local group members whose folder is inaccessible keep their rows.
-        val unlisted = dbChapters.filterNot { it.url in sourceUrls }
+        if (listed.isEmpty() && conflicts.isNotEmpty()) throw ChapterRefreshDeferred()
+        val unlisted = dbChapters.filterNot { it.url in sourceUrls || it.url in conflicts }
         val remote = overridden.prepareRefresh(
             isLocal, recovery, StoredType.MANGA, manga.id, manga.source.toString(), manga.url, true,
             unlisted, dbChaptersByUrl, overrides,
@@ -128,9 +131,15 @@ class SyncChaptersWithSource(
 
         for (incoming in sourceChapters) { // RK: already prepared and recognized
             if (remote?.skip(incoming.url) == true) continue // RK
-            val dbChapter = dbChaptersByUrl[incoming.url]
+            val dbChapter = dbChaptersByUrl[incoming.url]?.takeUnless { remote?.replace(incoming.url) == true }
             // RK --> Missing credits on a partial listing must not rename downloads or change exclusions.
-            val chapter = if (incoming.scanlators.isEmpty() && dbChapter?.scanlator != null) {
+            val chapter = if (dbChapter != null && remote?.keepLabel(incoming.url) == true) {
+                dbChapter.copy(
+                    sourceOrder = incoming.sourceOrder,
+                    dateUpload =
+                    incoming.dateUpload ?: dbChapter.dateUpload,
+                )
+            } else if (incoming.scanlators.isEmpty() && dbChapter?.scanlator != null) {
                 incoming.copy(scanlator = dbChapter.scanlator, scanlators = dbChapter.scanlators)
             } else {
                 incoming
@@ -219,12 +228,13 @@ class SyncChaptersWithSource(
                 )
             },
             stored = sourceChapters.mapNotNull {
-                if (remote?.skip(it.url) == true) return@mapNotNull null
+                if (remote?.skip(it.url) == true || remote?.replace(it.url) == true) return@mapNotNull null
                 val existing = dbChaptersByUrl[it.url] ?: return@mapNotNull null
+                val label = if (remote?.keepLabel(it.url) == true) existing else it
                 StoredChapter(
-                    it.chapterNumber,
+                    label.chapterNumber,
                     existing.read,
-                    name = it.name,
+                    name = label.name,
                     scanlator = it.scanlator ?: existing.scanlator,
                     mark = marks[it.url],
                     match = existing.match,
@@ -277,7 +287,8 @@ class SyncChaptersWithSource(
             arrivals = newChapters.zip(arrivals)
                 .filter { (chapter, _) ->
                     // RK: same unknown and joint groups as the chapter list
-                    !groupsExcluded(chapter.scanlators, excludedScanlators) && chapter.url !in revived.urls
+                    !groupsExcluded(chapter.scanlators, excludedScanlators) && chapter.url !in revived.urls &&
+                        remote?.keepUnread(chapter.url) != true
                 }
                 .map { (_, arrival) -> arrival },
         )

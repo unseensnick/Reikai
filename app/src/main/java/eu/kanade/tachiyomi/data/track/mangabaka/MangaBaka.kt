@@ -31,7 +31,7 @@ class MangaBaka(
     DeletableTracker,
     ChapterReporting { // RK
 
-    override val chapterFormat = ChapterFormat.DECIMAL // RK
+    override fun chapterFormat(remoteUrl: String) = ChapterFormat.DECIMAL // RK
 
     private val interceptor by lazy { MangaBakaInterceptor(this, json) }
     private val api by lazy { MangaBakaApi(id, client, interceptor, json) }

@@ -186,10 +186,11 @@ class NovelDownloadCache(
     }
 
     /** Optimistically record a just-written chapter so the UI reflects it without waiting for a scan. */
-    fun addChapter(novel: Novel, chapter: NovelChapter) {
+    fun addChapter(novel: Novel, chapter: NovelChapter) = addChapter(novel, provider.chapterFileName(chapter))
+
+    internal fun addChapter(novel: Novel, file: String) {
         val source = provider.sourceFolderKey(novel.source)
         val novelDir = provider.novelDirName(novel)
-        val file = provider.chapterFileName(chapter)
         scope.launch {
             mutex.withLock {
                 tree = tree.mutateSource(source) { novels -> novels.editNovel(novelDir, file) { it.add(file) } }

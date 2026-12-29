@@ -40,6 +40,7 @@ import reikai.domain.readinglog.sessionMoves
 import reikai.domain.translate.CarryTranslation
 import reikai.novel.download.NovelDownloadManager
 import reikai.novel.source.NovelSourceManager
+import reikai.novel.source.toLangCode
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.NoChaptersException
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -131,8 +132,10 @@ class MigrateNovelUseCase(
             if (NovelMigrationFlag.CHAPTER in flags) {
                 val currentChapters = novelChapterRepository.getByNovelId(current.id)
                 val fromLanguage =
-                    ChapterLanguage(sourceManager.get(current.source)?.lang ?: sourceManager.langOf(current.source))
-                val toLanguage = ChapterLanguage(targetSource.lang)
+                    ChapterLanguage(
+                        sourceManager.get(current.source)?.lang?.toLangCode() ?: sourceManager.langOf(current.source),
+                    )
+                val toLanguage = ChapterLanguage(targetSource.lang.toLangCode())
                 val matches = matchedSourceChapters(
                     currentChapters.map { it.forMigration(fromLanguage) },
                     targetChapters.map { it.forMigration(toLanguage) },

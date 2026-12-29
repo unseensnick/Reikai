@@ -56,7 +56,7 @@ internal fun needsSnapshot(from: Long, to: Long): Boolean = from > 0 && (112L..1
 // A damaged unique index can admit duplicate rows that VACUUM cannot copy. Only 50 and 51 know
 // how to merge those rows. Run those repairs on a private clone before accepting it as a snapshot.
 internal suspend fun SQLiteConnection.snapshotForUpgrade(file: File, destination: File, source: Long): Long {
-    if (source !in 43L..51L || isValid(source)) {
+    if (source !in 1L..51L || isValid(source)) {
         snapshot(destination, source)
         return source
     }

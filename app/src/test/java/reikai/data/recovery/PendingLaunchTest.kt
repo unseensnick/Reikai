@@ -9,6 +9,8 @@ import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.ui.setting.track.TrackerWebViewLoginActivity
+import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import io.kotest.matchers.shouldBe
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,6 +28,22 @@ import tachiyomi.domain.manga.model.Manga
 @RunWith(RobolectricTestRunner::class)
 class PendingLaunchTest {
     private val app get() = ApplicationProvider.getApplicationContext<Application>()
+
+    @Test
+    fun `a cold check keeps only the web route or tracker id`() {
+        val page = WebViewActivity.newNovelChapterIntent(app, "https://example.org/", "Book", 4, 5, "s")
+        page.putExtra(Intent.EXTRA_INTENT, Intent(Intent.ACTION_VIEW))
+        val login = TrackerWebViewLoginActivity.newIntent(app, 42)
+        login.putExtra(Intent.EXTRA_TEXT, "ignored")
+
+        val resumed = requireNotNull(pendingLaunch(app, WebViewActivity::class.java, page))
+        val tracker = requireNotNull(pendingLaunch(app, TrackerWebViewLoginActivity::class.java, login))
+
+        resumed.getStringExtra("route_key") shouldBe checkNotNull(page.getStringExtra("route_key"))
+        resumed.hasExtra(Intent.EXTRA_INTENT) shouldBe false
+        tracker.getLongExtra("tracker_id", -1L) shouldBe 42L
+        tracker.hasExtra(Intent.EXTRA_TEXT) shouldBe false
+    }
 
     @Test
     fun `a shortcut keeps its target without forwarding another activity or grants`() {

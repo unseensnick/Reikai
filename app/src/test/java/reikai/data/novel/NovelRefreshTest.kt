@@ -358,6 +358,31 @@ class NovelRefreshTest {
     }
 
     @Test
+    fun `a partial walk with no surviving link checks the skipped pages once before deferring`() = runTest {
+        val novel = storedPages(mark = 4L, last = 4)
+        val source = PagedSource(
+            listOf(chapter("/new1", 1.0)),
+            (2..4).associate { "$it" to listOf(chapter("/new$it", it.toDouble())) },
+        )
+        // This harness has no recovery service. Even a complete walk must preserve the old list.
+        shouldThrow<ChapterRefreshDeferred> { refresh(novel, source) }
+        source.fetchedPages.sorted() shouldBe listOf("2", "3", "4")
+        storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3", "/c/4")
+    }
+
+    @Test
+    fun `one surviving link cannot conceal a rewrite on the other visited page`() = runTest {
+        val novel = storedPages(mark = 4L, last = 4)
+        val source = PagedSource(
+            listOf(chapter("/c/1", 1.0)),
+            (2..4).associate { "$it" to listOf(chapter("/new$it", it.toDouble())) },
+        )
+        shouldThrow<ChapterRefreshDeferred> { refresh(novel, source) }
+        source.fetchedPages.sorted() shouldBe listOf("2", "3", "4")
+        storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3", "/c/4")
+    }
+
+    @Test
     fun `a complete paged link rewrite keeps the previous listing`() = runTest {
         val novel = storedPages(mark = 2L, last = 2)
         val before = chapters.getByNovelId(novel.id)
@@ -385,7 +410,7 @@ class NovelRefreshTest {
     }
 
     @Test
-    fun `a missing plugin number cannot erase the last explicit one before a link is reused`() = runTest {
+    fun `a missing plugin number preserves the last value until the list is renumbered`() = runTest {
         val novel = storedNovel()
         val item = chapter("/a", 1.0).copy(name = "Opening")
         val _ = refresh(novel, PagedSource(listOf(item)))
@@ -393,11 +418,13 @@ class NovelRefreshTest {
         chapters.update(old) shouldBe true
 
         val _ = refresh(novel, PagedSource(listOf(item.copy(chapterNumber = null))))
-        shouldThrow<ChapterRefreshDeferred> {
-            refresh(novel, PagedSource(listOf(item.copy(chapterNumber = 2.0))))
-        }
-
         rowsFor(novel, "/a").single() shouldBe old
+        val _ = refresh(novel, PagedSource(listOf(item.copy(chapterNumber = 2.0))))
+        val shifted = rowsFor(novel, "/a").single()
+        shifted.id shouldBe old.id
+        shifted.rawChapterNumber shouldBe 2.0
+        shifted.read shouldBe true
+        shifted.bookmark shouldBe true
     }
 
     @Test

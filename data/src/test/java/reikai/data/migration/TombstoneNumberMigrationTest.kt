@@ -3,6 +3,7 @@ package reikai.data.migration
 import app.cash.sqldelight.async.coroutines.await
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.test.runTest
@@ -83,6 +84,32 @@ class TombstoneNumberMigrationTest {
     @Test
     fun `the migration leaves every foreign key satisfied`() = runTest {
         migrate().shouldBeEmpty()
+    }
+
+    @Test
+    fun `a rolled back key migration leaves old local decisions intact and can run again`() = runTest {
+        val db = DatabaseBindings.providesDatabase(driver)
+        db.transaction { Database.Schema.migrate(driver, BEFORE, 122).await() }
+        for ((type, url) in listOf("manga" to "/c/1", "novel" to "/n/c/1")) {
+            driver.execute(
+                null,
+                "INSERT INTO ${type}_chapter_tombstone_flag VALUES (1, '$url', 'read', '1', 'writer', 3, 4)",
+                0,
+            ).await()
+        }
+        shouldThrow<IllegalStateException> {
+            db.transaction {
+                Database.Schema.migrate(driver, 122, 123).await()
+                error("Interrupted upgrade")
+            }
+        }
+        strings("SELECT name FROM sqlite_master WHERE name LIKE '%_chapter_tombstone_key'").shouldBeEmpty()
+        db.transaction { Database.Schema.migrate(driver, 122, Database.Schema.version).await() }
+        for (type in listOf("manga", "novel")) {
+            strings("SELECT release_key FROM ${type}_chapter_tombstone_key").shouldBeEmpty()
+            strings("SELECT revision FROM ${type}_chapter_tombstone_flag") shouldBe listOf("3")
+        }
+        strings("SELECT rowid FROM pragma_foreign_key_check").shouldBeEmpty()
     }
 
     /** One transaction, as the production driver migrates. Returns what the foreign-key check reports. */

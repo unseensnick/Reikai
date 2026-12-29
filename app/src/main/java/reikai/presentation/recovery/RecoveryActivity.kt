@@ -128,6 +128,10 @@ class RecoveryActivity : BaseActivity() {
                 }
                 Cancel()
             }
+            RecoveryIssue.PendingMove -> {
+                Text(stringResource(MR.strings.recovery_pending_move))
+                Cancel()
+            }
             RecoveryIssue.FileConflict -> {
                 Text(stringResource(MR.strings.recovery_file_conflict))
                 Cancel()

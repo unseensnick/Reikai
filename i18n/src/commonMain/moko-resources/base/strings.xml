@@ -1780,7 +1780,8 @@
     <string name="recovery_failure">Could not prepare the database. Check free space and try again.</string>
     <string name="recovery_bad_upgrade">This update could not safely upgrade your library. Install a corrected build to continue.</string>
     <string name="recovery_damaged">The current database cannot be read. Restore the copy and keep the damaged database until the copy expires or is deleted?</string>
-    <string name="recovery_file_conflict">Local files have moved or a move is unfinished. Resolve the moves in your current library before restoring.</string>
+    <string name="recovery_file_conflict">Cannot verify that the same files still belong to these chapters. Your current library is unchanged.</string>
+    <string name="recovery_pending_move">A file move is unfinished in the current library or the recovery copy.</string>
     <string name="recovery_replace_prompt">An earlier recovery copy is still available. Replace it before upgrading?</string>
     <string name="recovery_replace">Replace copy</string>
     <string name="recovery_skip">Continue without a new copy</string>
@@ -1982,6 +1983,9 @@
     <string name="migrationListScreen.progressDialog.cancelLabel">Cancel</string>
     <string name="migrationListScreen.matchWithoutChapterToast">No chapters found, this entry cannot be used for migration</string>
     <string name="migrationFlow.tracksNote">Tracking always carries over.</string>
+    <string name="migrationFlow.chapterPreview">%1$d matched, %2$d unresolved</string>
+    <string name="migrationFlow.partialPreview">Partial preview · %1$d matched, %2$d unresolved</string>
+    <string name="migrationFlow.previewUnavailable">Chapter preview unavailable</string>
     <string name="migrationFlow.showEntry">Show</string>
     <string name="migrationFlow.acceptAllLabel">Accept all matches</string>
     <string name="migrationFlow.commitFailed">Migration failed</string>
@@ -2659,6 +2663,8 @@
     <string name="recovery_undo_link">Undo chapter link?</string>
     <string name="recovery_undo_hint">Return to the previous address and keep later reading progress</string>
     <string name="recovery_open">Read offline</string>
+    <string name="recovery_restore_address">Restore original link</string>
+    <string name="recovery_restore_address_hint">Return %1$s to the chapter list with its saved progress? Check that the source still uses this link for the same chapter. You can undo this in Recent chapter links.</string>
     <string name="recovery_choose">Choose replacement</string>
     <string name="recovery_no_target">No available chapter can be linked safely</string>
     <string name="recovery_keep">Removal unavailable while the chapter is in use or its files cannot be verified</string>

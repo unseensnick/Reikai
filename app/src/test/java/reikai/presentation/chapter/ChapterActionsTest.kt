@@ -49,6 +49,7 @@ class ChapterActionsTest {
         row,
         listOf(target),
         deletable = true,
+        canRestore = false,
         protected = true,
         hasCopy = true,
         file = VerifiedDownload("root", "chapter.cbz", "proof"),
@@ -67,6 +68,20 @@ class ChapterActionsTest {
                 ChapterActions(ReviewDialog.Actions(current, unavailable), {}, onRemove, onLink, {})
             }
         }
+    }
+
+    @Test
+    fun restoringTheOriginalLinkRequiresConfirmation() {
+        var selected: ReleaseRow? = null
+        actions(item.copy(canRestore = true), onLink = { _, picked -> selected = picked })
+        compose.onNodeWithText("Restore original link").performScrollTo().performClick()
+        assertNull(selected)
+        compose.onNodeWithText("Check that the source", substring = true).assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        assertNull(selected)
+        compose.onNodeWithText("Restore original link").performScrollTo().performClick()
+        compose.onNodeWithText("Restore original link").assertIsEnabled().performClick()
+        assertEquals(row, selected)
     }
 
     @Test

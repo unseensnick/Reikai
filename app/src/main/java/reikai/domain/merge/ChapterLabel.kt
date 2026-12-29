@@ -1,8 +1,10 @@
 package reikai.domain.merge
 
+import reikai.domain.chapter.canonicalChapterLabel
 import reikai.domain.chapter.chapterWords
 import reikai.domain.chapter.eastAsianChapter
 import reikai.domain.chapter.foreignChapterWords
+import reikai.domain.chapter.startsNumericSubtitle
 import reikai.domain.chapter.volumeNumberIn
 
 /** Reads the label a chapter name opens with: "Chapter 12: Title", "Vol.1 Ch.14", "685 Chapter 685". */
@@ -40,8 +42,8 @@ internal object ChapterLabel {
     /** [name] with a foreign chapter label in English, or null when it opens with other foreign words, as "番外 第1章"
      *  does: [tokens] would drop them and read what follows as the label. */
     private fun inEnglish(name: String): String? {
-        val lower = name.lowercase()
-        val label = foreignLabel.find(lower) ?: return name
+        val lower = canonicalChapterLabel(name.trim().lowercase())
+        val label = foreignLabel.find(lower) ?: return lower
         if (foreignLetter.containsMatchIn(lower.substring(0, label.range.first))) return null
         return lower.replaceRange(label.range, " chapter ${label.groupValues[1]} ")
     }
@@ -61,7 +63,12 @@ internal object ChapterLabel {
                 word in chapterWords -> hasWord = true
                 plainNumber.matches(word) -> {
                     val value = word.toDouble()
-                    if (number != null && number != value) return null
+                    if (number != null && number != value) {
+                        // A numeric subtitle ("12 - 100 Days Later") is not a second chapter label.
+                        return number.takeIf {
+                            hasWord && " - " in name && startsNumericSubtitle(name.substringAfter(" - ").trim())
+                        }
+                    }
                     number = value
                 }
                 else -> return number.takeIf { hasWord && word !in partWords }

@@ -40,7 +40,6 @@ import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
-import reikai.novel.source.NovelSource
 import reikai.novel.source.NovelSourceManager
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
@@ -69,6 +68,7 @@ class MergedStitchReconcileTest {
     private lateinit var corrections: ChapterNumberOverrideRepositoryImpl
     private val marks = InMemoryChapterCopyMarks()
     private val languages = mutableMapOf<String, String>()
+    private val remembered = mutableMapOf<String, String>()
 
     @BeforeEach
     fun setUp() {
@@ -99,6 +99,10 @@ class MergedStitchReconcileTest {
         reconcile.currentStitch(type, group).map { it.unit }.distinct().size shouldBe 2
 
         languages[SECOND_SOURCE.toString()] = "ja"
+        reconcile.await()
+        units.getStitch(type, group).map { it.unit }.distinct().size shouldBe 4
+
+        remembered[SECOND_SOURCE.toString()] = languages.remove(SECOND_SOURCE.toString())!!
         reconcile.await()
         units.getStitch(type, group).map { it.unit }.distinct().size shouldBe 4
 
@@ -595,8 +599,10 @@ class MergedStitchReconcileTest {
                 }
             }
             val sourceManager = mockk<SourceManager>()
-            coEvery { sourceManager.get(any<Long>()) } answers {
-                languages[firstArg<Long>().toString()]?.let { code -> mockk<Source> { every { lang } returns code } }
+            coEvery { sourceManager.getOrStub(any()) } answers {
+                val id = firstArg<Long>().toString()
+                val code = languages[id] ?: remembered[id].orEmpty()
+                mockk<Source> { every { lang } returns code }
             }
             return MangaGroupStitcher(
                 groups,
@@ -688,8 +694,9 @@ class MergedStitchReconcileTest {
                 }
             }
             val sourceManager = mockk<NovelSourceManager>()
-            coEvery { sourceManager.get(any<String>()) } answers {
-                languages[firstArg<String>()]?.let { code -> mockk<NovelSource> { every { lang } returns code } }
+            coEvery { sourceManager.langOf(any()) } answers {
+                val id = firstArg<String>()
+                languages[id] ?: remembered[id].orEmpty()
             }
             return NovelGroupStitcher(
                 groups,

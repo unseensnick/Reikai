@@ -24,6 +24,8 @@ import reikai.data.merge.MergeGroupRepositoryImpl
 import reikai.data.merge.MergedChapterUnitRepositoryImpl
 import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.data.novel.NovelRepositoryImpl
+import reikai.domain.chapter.ChapterCopyMark
+import reikai.domain.chapter.CopyMark
 import reikai.domain.chapter.InMemoryChapterCopyMarks
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
@@ -63,6 +65,7 @@ class TrackedChapterNumberConformanceTest {
     private lateinit var driver: JdbcSqliteDriver
     private lateinit var database: Database
     private lateinit var groups: MergeGroupRepositoryImpl
+    private val marks = InMemoryChapterCopyMarks()
 
     @BeforeEach
     fun setUp() {
@@ -108,6 +111,70 @@ class TrackedChapterNumberConformanceTest {
         pairedGroup(side)
 
         side.tracked(this@TrackedChapterNumberConformanceTest, TRUNK_COPY) shouldBe side.trunkNumber(3)
+    }
+
+    @ParameterizedTest
+    @CsvSource("MANGA,true,3", "NOVELS,true,3", "MANGA,false,-1", "NOVELS,false,-1")
+    fun `only matching titles and numbers on both sides support a missing chapter`(
+        side: Side,
+        titled: Boolean,
+        expected: Double,
+    ) = runTest {
+        val titles = mapOf(2 to "The crossing", 4 to "Snow in June").filterValues { titled }
+        fun list(entry: Long, numbers: List<Int>) = plainRows(entry, numbers, 0).map { row ->
+            Row(row.id, row.name + titles[row.number.toInt()]?.let { ": $it" }.orEmpty(), row.number)
+        }
+        side.entry(this@TrackedChapterNumberConformanceTest, TRUNK, list(TRUNK, listOf(1, 2, 4, 5)))
+        side.entry(this@TrackedChapterNumberConformanceTest, SIBLING, list(SIBLING, listOf(2, 3, 4)))
+        val _ = groups.createGroup(side.type, listOf(TRUNK, SIBLING))
+
+        side.tracked(this@TrackedChapterNumberConformanceTest, SIBLING_COPY) shouldBe expected
+    }
+
+    @ParameterizedTest
+    @EnumSource(Side::class)
+    fun `matching by hand supplies evidence only after both sides of the gap agree`(side: Side) = runTest {
+        side.entry(this@TrackedChapterNumberConformanceTest, TRUNK, plainRows(TRUNK, listOf(1, 2, 4, 5), 0))
+        side.entry(this@TrackedChapterNumberConformanceTest, SIBLING, plainRows(SIBLING, 2..4, 0))
+        val _ = groups.createGroup(side.type, listOf(TRUNK, SIBLING))
+        suspend fun join(n: Int) {
+            val copies = listOf(TRUNK, SIBLING).map { owner ->
+                ChapterCopyMark(owner, "/${chapterId(owner, n)}", CopyMark.Group(n.toLong()))
+            }
+            marks.set(StoredType.valueOf(side.name), copies)
+        }
+
+        join(2)
+        side.tracked(this@TrackedChapterNumberConformanceTest, SIBLING_COPY) shouldBe -1.0
+        join(4)
+        side.tracked(this@TrackedChapterNumberConformanceTest, SIBLING_COPY) shouldBe 3.0
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "Chapter 3,8,The crossing,Snow in June",
+        "Chapter 7,3,The crossing,Snow in June",
+        "Volume 2 Chapter 3,3,The crossing,Snow in June",
+        "Chapter 3,3,Title 2,Title 4",
+        "Without a number,3,The crossing,Snow in June",
+    )
+    fun `a discontinuity or repeated label prevents borrowing a missing number`(
+        title: String,
+        number: Double,
+        before: String,
+        after: String,
+    ) = runTest {
+        fun rows(owner: Long) = listOf(
+            Row(chapterId(owner, 2), "Chapter 2: $before", 2.0),
+            Row(chapterId(owner, 4), "Chapter 4: $after", 4.0),
+        )
+        val lead = plainRows(TRUNK, listOf(1), 0) + rows(TRUNK) + plainRows(TRUNK, listOf(5), 0)
+        val sibling = rows(SIBLING).toMutableList().apply { add(1, Row(SIBLING_COPY, title, number)) }
+        Side.MANGA.entry(this@TrackedChapterNumberConformanceTest, TRUNK, lead)
+        Side.MANGA.entry(this@TrackedChapterNumberConformanceTest, SIBLING, sibling)
+        val _ = groups.createGroup(ContentType.MANGA, listOf(TRUNK, SIBLING))
+
+        Side.MANGA.tracked(this@TrackedChapterNumberConformanceTest, SIBLING_COPY) shouldBe -1.0
     }
 
     /** Two sibling editions do not by themselves establish the tracked edition's numbering. */
@@ -581,9 +648,9 @@ class TrackedChapterNumberConformanceTest {
                 groups,
                 GetMangaWithChapters(MangaRepositoryImpl(database), mangaChapters),
                 mangaMerge,
-                mockk<SourceManager> { coEvery { get(any<Long>()) } returns mockk { every { lang } returns "en" } },
+                mockk<SourceManager> { coEvery { getOrStub(any()) } returns mockk { every { lang } returns "en" } },
                 preferences,
-                InMemoryChapterCopyMarks(),
+                marks,
             ),
             NovelGroupStitcher(
                 groups,
@@ -592,11 +659,8 @@ class TrackedChapterNumberConformanceTest {
                 novelMerge,
                 preferences,
                 ChapterNumberOverrideRepositoryImpl(database),
-                InMemoryChapterCopyMarks(),
-                mockk<NovelSourceManager> {
-                    coEvery { this@mockk.get(any<String>()) } returns
-                        mockk<reikai.novel.source.NovelSource> { every { lang } returns "en" }
-                },
+                marks,
+                mockk<NovelSourceManager> { coEvery { langOf(any()) } returns "en" },
             ),
         )
         return TrackedChapterNumber(
@@ -630,7 +694,7 @@ class TrackedChapterNumberConformanceTest {
 
         fun refusingTracker(): TrackerManager {
             val tracker = mockk<BaseTracker>(moreInterfaces = arrayOf(ChapterReporting::class)) {
-                every { (this@mockk as ChapterReporting).chapterFormat } returns ChapterFormat.DECIMAL
+                every { (this@mockk as ChapterReporting).chapterFormat(any()) } returns ChapterFormat.DECIMAL
                 every { id } returns TRACKER_ID
                 every { isLoggedIn } returns true
                 every { supportsReadingDates } returns false

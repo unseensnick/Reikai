@@ -60,14 +60,15 @@ internal suspend fun DelayedTrackingStore.lowerTakenBack(
 ) {
     try {
         val rows = rowsWaitingFor(track.id!!, track.titleKey).ifEmpty { return }
-        val numbers = unread().filter(service::canTrackRead)
+        val format = service.reportingFormat(track.tracking_url)
+        val numbers = unread().filter(format::canTrackRead)
         // Two separate unreads can both reach the database before either reaches the queue.
         // Replaying one part cannot reconstruct completion then. Only count its confirmed number
         // when the queue itself shows that chapter was reached.
         val split = coverage.mapNotNull(::chapterCoverage).filter { it.total > 1 }.map { it.first.toDouble() }.toSet()
         rows.forEach { row ->
             val queued = waiting(row)?.takeIf { it.isFor(track.titleKey) }?.chapter ?: return@forEach
-            val highest = highestStillRead(stillRead(row), service::canTrackRead, { it })
+            val highest = highestStillRead(stillRead(row), format::canTrackRead, { it })
             val affected = if (queued in split) numbers + queued else numbers
             if (unreadTakesBack(affected, highest, queued)) lower(row, highest)
         }

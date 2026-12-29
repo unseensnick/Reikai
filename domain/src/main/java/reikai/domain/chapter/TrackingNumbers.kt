@@ -51,7 +51,8 @@ private fun <T> List<T>.evaluateProgress(
     return identities.mapIndexed { i, label ->
         val part = parts[i]
         val value = part?.first?.toDouble() ?: label.number
-        if (volumes.getValue(chapterNumberKey(value)).multipleVolumes) return@mapIndexed -1.0
+        val conflicts = volumes.getValue(chapterNumberKey(value))
+        if (conflicts.multipleVolumes) return@mapIndexed -1.0
         if (part != null && (part.first..part.last).any { volumes.getValue(it.toFloat()).multipleVolumes }) {
             return@mapIndexed -1.0
         }
@@ -67,8 +68,9 @@ private fun <T> List<T>.evaluateProgress(
                 }
             }
             part != null -> if (read(this[i])) part.last.toDouble() else -1.0
-            label.partial || (label.extra && !label.match.corrected) -> -1.0
             !value.isFinite() || !isRecognizedChapterNumber(value) -> -1.0
+            label.match.corrected && label.match.coverage == null && conflicts.releases == 1 -> value
+            label.extra || (label.partial && !(label.subtitlePart && conflicts.releases == 1)) -> -1.0
             label.exact == null || (label.match.exactNumber == null && label.exact.toDoubleOrNull() != null) -> value
             else -> label.exact.toDoubleOrNull()?.takeIf {
                 it.isFinite() && chapterNumberKey(it) == chapterNumberKey(value)

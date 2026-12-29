@@ -15,6 +15,8 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.domain.library.ContentType
 import reikai.domain.library.ReikaiLibraryPreferences
+import reikai.novel.source.NovelSource
+import reikai.novel.source.NovelSourceManager
 import reikai.presentation.recents.EmittingPreferenceStore
 import tachiyomi.domain.source.service.SourceManager
 
@@ -31,7 +33,10 @@ class StitchInputChangesTest {
     private val mangaSources =
         mangaStitchSources(mockk<SourceManager> { every { sources } returns installed }, delegate)
 
-    private fun source(sourceId: Long) = mockk<Source> { every { id } returns sourceId }
+    private fun source(sourceId: Long, language: String = "en") = mockk<Source> {
+        every { id } returns sourceId
+        every { lang } returns language
+    }
 
     private fun preferSources(type: ContentType, reversed: Boolean) = when (type) {
         ContentType.MANGA -> preferences.preferredMangaSources.set(if (reversed) listOf(2L, 1L) else listOf(1L, 2L))
@@ -74,6 +79,30 @@ class StitchInputChangesTest {
         }
 
         installed.value = listOf(source(1L), source(2L))
+
+        emissions shouldBe 2
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContentType::class, names = ["MANGA", "NOVELS"])
+    fun `a changed language on the same source asks for a reconcile`(type: ContentType) = runTest {
+        fun novel(language: String) = mockk<NovelSource> {
+            every { id } returns "1"
+            every { lang } returns language
+        }
+        val registered = MutableStateFlow(listOf(novel("en")))
+        val changes = when (type) {
+            ContentType.MANGA -> mangaSources
+            ContentType.NOVELS -> novelStitchSources(mockk<NovelSourceManager> { every { sources } returns registered })
+            ContentType.ALL -> error("No shared registry")
+        }
+        var emissions = 0
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            stitchInputChanges(type, repository, preferences, changes).collect { emissions++ }
+        }
+
+        installed.value = listOf(source(1L, "ja"))
+        registered.value = listOf(novel("ja"))
 
         emissions shouldBe 2
     }

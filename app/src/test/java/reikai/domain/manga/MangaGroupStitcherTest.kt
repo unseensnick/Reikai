@@ -18,6 +18,7 @@ import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetMangaWithChapters
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.service.SourceManager
 
 /** A gallery member's chapters never pair, so the reconcile must see that answer change as it sees a reorder. */
@@ -28,7 +29,11 @@ class MangaGroupStitcherTest {
     private val loaded = mutableMapOf<Long, Source>(200L to gallerySource())
     private val looked = mutableListOf<Long>()
     private val sourceManager = mockk<SourceManager> {
-        coEvery { get(any<Long>()) } answers { firstArg<Long>().also { looked += it }.let { loaded[it] } }
+        coEvery { getOrStub(any()) } answers {
+            val key = firstArg<Long>()
+            looked += key
+            loaded[key] ?: StubSource(key, "", "")
+        }
     }
     private val repository = mockk<MergeGroupRepository> {
         val members = listOf(
@@ -75,7 +80,7 @@ class MangaGroupStitcherTest {
     /** The kernel's own cases hand it gallery ids; this is the stitch finding them from the members' sources. */
     @Test
     fun `two gallery members' works numbered 1 stay apart in the stitch`() = runTest {
-        val sourceManager = mockk<SourceManager> { coEvery { get(any<Long>()) } returns gallerySource() }
+        val sourceManager = mockk<SourceManager> { coEvery { getOrStub(any()) } returns gallerySource() }
         val repository = mockk<MergeGroupRepository> {
             coEvery { getFavoriteMembers(ContentType.MANGA, GROUP) } returns listOf(1L, 2L)
         }

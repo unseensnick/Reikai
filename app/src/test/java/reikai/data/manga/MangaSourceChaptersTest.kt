@@ -32,6 +32,7 @@ class MangaSourceChaptersTest {
 
     // The source's deprecated hook, which an older extension still uses to fix a number or a url.
     private fun preparing(prepare: (SChapter) -> Unit): Source = mockk<HttpSource>(relaxed = true) {
+        every { id } returns 1L
         @Suppress("DEPRECATION")
         every { prepareNewChapter(any(), any()) } answers { prepare(firstArg()) }
     }

@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -36,6 +35,7 @@ import reikai.domain.manga.AdultContentChecker
 import reikai.domain.merge.MergeGroupRepository
 import reikai.domain.merge.MergeScope
 import reikai.domain.merge.ReconcileMergedChapters
+import reikai.domain.merge.novelStitchSources
 import reikai.domain.merge.reconcileOnStitchInputChanges
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelGroupCategories
@@ -203,8 +203,7 @@ class NovelLibraryViewModel(
                 ContentType.NOVELS,
                 mergeGroupRepository,
                 reikaiLibraryPreferences,
-                // A novel stitch ranks each member's stored source, installed or not
-                flowOf(Unit),
+                novelStitchSources(sourceManager),
             )
         }
     }

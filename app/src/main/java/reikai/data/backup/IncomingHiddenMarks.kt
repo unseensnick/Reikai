@@ -1,21 +1,36 @@
 package reikai.data.backup
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import reikai.domain.chapter.hiddenChapterKey
 import reikai.domain.library.StoredType
 import reikai.util.runCatchingCancellable
 
-// writeReleases puts every disputed address in 712. Skip the ordinary chapter lists and
-// the sessions carried by 713. PreferenceRestorerTest pins the fields against both writers.
+// A live address can carry aliases even in the ordinary chapter list. Field 16 is a scalar
+// on novels, so reading the manga projection on a novel would reject a valid backup.
+private interface HiddenReleaseFields {
+    val source: Any
+    val chapters: List<ReservedChapter>
+    val separate: List<ReservedChapter>
+    val activity: List<ReservedActivity>
+}
+
 @Serializable
-private class HiddenReleaseFields<S>(
-    @ProtoNumber(1) val source: S,
-    @ProtoNumber(712) val separate: List<ReservedChapter> = emptyList(),
-    @ProtoNumber(713) val activity: List<ReservedActivity> = emptyList(),
-)
+private class HiddenMangaFields(
+    @ProtoNumber(1) override val source: Long,
+    @ProtoNumber(16) override val chapters: List<ReservedChapter> = emptyList(),
+    @ProtoNumber(712) override val separate: List<ReservedChapter> = emptyList(),
+    @ProtoNumber(713) override val activity: List<ReservedActivity> = emptyList(),
+) : HiddenReleaseFields
+
+@Serializable
+private class HiddenNovelFields(
+    @ProtoNumber(1) override val source: String,
+    @ProtoNumber(20) override val chapters: List<ReservedChapter> = emptyList(),
+    @ProtoNumber(712) override val separate: List<ReservedChapter> = emptyList(),
+    @ProtoNumber(713) override val activity: List<ReservedActivity> = emptyList(),
+) : HiddenReleaseFields
 
 @Serializable
 private class ReservedChapter(
@@ -24,7 +39,11 @@ private class ReservedChapter(
 )
 
 @Serializable
-private class ReleaseAliases(@ProtoNumber(6) val aliases: List<String> = emptyList())
+private class ReleaseAliases(
+    @ProtoNumber(2) val unavailableAt: Long? = null,
+    @ProtoNumber(6) val aliases: List<String> = emptyList(),
+    @ProtoNumber(8) val unsafe: Boolean = false,
+)
 
 @Serializable
 private class ReservedActivity(
@@ -41,21 +60,22 @@ class IncomingHiddenMarks {
         if (addresses.keys == null) return
         val row = runCatchingCancellable {
             when (type) {
-                StoredType.MANGA -> parser.decodeFromByteArray(HiddenReleaseFields.serializer(Long.serializer()), data)
-                StoredType.NOVELS -> parser.decodeFromByteArray(
-                    HiddenReleaseFields.serializer(String.serializer()),
-                    data,
-                )
+                StoredType.MANGA -> parser.decodeFromByteArray(HiddenMangaFields.serializer(), data)
+                StoredType.NOVELS -> parser.decodeFromByteArray(HiddenNovelFields.serializer(), data)
             }
         }.getOrElse {
             addresses.keys = null
             return
         }
         val source = row.source.toString()
-        for (chapter in row.separate) {
-            addresses.add(source, chapter.url)
+        fun reserve(chapter: ReservedChapter, separate: Boolean) {
+            if (separate || chapter.release?.unsafe == true || chapter.release?.unavailableAt != null) {
+                addresses.add(source, chapter.url)
+            }
             chapter.release?.aliases?.forEach { addresses.add(source, it) }
         }
+        for (chapter in row.chapters) reserve(chapter, separate = false)
+        for (chapter in row.separate) reserve(chapter, separate = true)
         for (activity in row.activity) if (activity.unsafe) addresses.add(source, activity.url)
     }
 

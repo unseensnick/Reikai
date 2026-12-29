@@ -1,6 +1,6 @@
 -- A key belongs to a release even after another chapter takes its address.
 -- No decision row means no evidence. A set copy mark with a NULL value means Never skip.
--- Only cleared = 1 is an explicit reset. Revisions are comparable within one origin.
+-- Only cleared = 1 is an explicit reset. Revisions are comparable within one origin and release.
 CREATE TABLE manga_release_reference(
     chapter_id INTEGER NOT NULL PRIMARY KEY,
     release_key TEXT NOT NULL UNIQUE,
@@ -189,7 +189,10 @@ JOIN reading_session S ON C.id = S.chapter_id
 WHERE C.manga_id IN :owners;
 
 claimedMangaKeys:
-SELECT release_key FROM manga_release_reference WHERE release_key IN :keys;
+SELECT release_key FROM (
+    SELECT release_key FROM manga_release_reference
+    UNION ALL SELECT release_key FROM manga_chapter_tombstone_key
+) WHERE release_key IN :keys;
 
 putMangaKey:
 INSERT INTO manga_release_reference(chapter_id, release_key) VALUES (?, ?);
@@ -268,7 +271,10 @@ JOIN novel_reading_session S ON C._id = S.chapter_id
 WHERE C.novel_id IN :owners;
 
 claimedNovelKeys:
-SELECT release_key FROM novel_release_reference WHERE release_key IN :keys;
+SELECT release_key FROM (
+    SELECT release_key FROM novel_release_reference
+    UNION ALL SELECT release_key FROM novel_chapter_tombstone_key
+) WHERE release_key IN :keys;
 
 putNovelKey:
 INSERT INTO novel_release_reference(chapter_id, release_key) VALUES (?, ?);
@@ -339,21 +345,15 @@ UPDATE chapter SET page_count = :pages WHERE id = :id AND unavailable_at IS NOT 
 
 -- The generic settings restore cannot identify which release a former address represented.
 reservedMangaAddresses:
-SELECT CAST(M.source_id AS TEXT) AS source, A.address AS address FROM manga_release_alias A
+SELECT CAST(M.source_id AS TEXT) AS source, A.address, C.manga_id, C.id FROM manga_release_alias A
 JOIN chapter C ON C.id = A.chapter_id JOIN manga M ON M.id = C.manga_id
-UNION
-SELECT CAST(M.source_id AS TEXT), C.remote_url FROM chapter C JOIN manga M ON M.id = C.manga_id
-WHERE C.unavailable_at IS NOT NULL
-UNION
-SELECT CAST(M.source_id AS TEXT), C.remote_url FROM manga_release_alias A
-JOIN chapter C ON C.id = A.chapter_id JOIN manga M ON M.id = C.manga_id;
+UNION ALL
+SELECT CAST(M.source_id AS TEXT), C.remote_url, C.manga_id, C.id FROM chapter C JOIN manga M ON M.id = C.manga_id
+WHERE C.unavailable_at IS NOT NULL;
 
 reservedNovelAddresses:
-SELECT N.source AS source, A.address AS address FROM novel_release_alias A
+SELECT N.source, A.address, C.novel_id, C._id FROM novel_release_alias A
 JOIN novel_chapters C ON C._id = A.chapter_id JOIN novels N ON N._id = C.novel_id
-UNION
-SELECT N.source, C.url FROM novel_chapters C JOIN novels N ON N._id = C.novel_id
-WHERE C.unavailable_at IS NOT NULL
-UNION
-SELECT N.source, C.url FROM novel_release_alias A
-JOIN novel_chapters C ON C._id = A.chapter_id JOIN novels N ON N._id = C.novel_id;
+UNION ALL
+SELECT N.source, C.url, C.novel_id, C._id FROM novel_chapters C JOIN novels N ON N._id = C.novel_id
+WHERE C.unavailable_at IS NOT NULL;

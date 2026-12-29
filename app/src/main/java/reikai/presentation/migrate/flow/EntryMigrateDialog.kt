@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,8 +30,11 @@ import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
 import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import logcat.LogPriority
 import reikai.domain.library.ContentType
@@ -66,8 +71,8 @@ fun EntryMigrateDialog(
     }
     val state by viewModel.state.collectAsState()
 
-    val pairKey = "${entry.id}-${target.key}"
-    LaunchedEffect(pairKey) { viewModel.load(pairKey, entry) }
+    val pairKey = "${entry.id}-${target.sourceKey}-${target.key}"
+    LaunchedEffect(pairKey) { viewModel.load(pairKey, entry, target) }
 
     // Completion is state consumed exactly once, not an event: a success landing while the
     // composition is being recreated (a rotation mid-migrate) is delivered on re-entry rather than
@@ -88,8 +93,9 @@ fun EntryMigrateDialog(
         onDismissRequest = { if (!state.isMigrating) onDismissRequest() },
         title = { Text(text = stringResource(MR.strings.migrate)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 MigrationFlagChecks(
+                    preview = if (state.isMigrating) emptyFlow() else state.preview,
                     applicable = state.applicableFlags,
                     selected = state.selectedFlags,
                     onToggle = viewModel::toggleFlag,
@@ -153,22 +159,26 @@ internal class EntryMigrateDialogViewModel(
         fun create(adapter: MigrationFlowAdapter): EntryMigrateDialogViewModel
     }
 
+    private var scan: Job? = null
+
     /** Load the pair being shown. Never loads over a live commit: a rotation re-fires this for the
      *  same pair, and a host swapping arguments mid-migrate must not wipe the running commit's
      *  state either, since that would re-arm the buttons and drop the outcome of a migration that
      *  already mutated the database. */
-    fun load(pairKey: String, entry: MigrationEntry) {
+    fun load(pairKey: String, entry: MigrationEntry, target: MigrationCandidate) {
         if (state.value.isMigrating) return
+        scan?.cancel()
         state.update { State(pairKey = pairKey) }
-        viewModelScope.launchIO {
+        scan = viewModelScope.launchIO {
             adapter.prepare()
             val applicable = adapter.applicableFlags(listOf(entry))
+            val preview = adapter.chapterPreviewFlow(listOf(entry to target))
             val saved = adapter.savedFlags()
             state.update {
                 if (it.pairKey != pairKey) return@update it
                 // Seeded with the FULL saved set: only applicable flags render, so a hidden flag
                 // keeps its saved state instead of being cleared for the next migration.
-                it.copy(applicableFlags = applicable, selectedFlags = saved, loadingFlags = false)
+                it.copy(applicableFlags = applicable, selectedFlags = saved, loadingFlags = false, preview = preview)
             }
         }
     }
@@ -216,6 +226,7 @@ internal class EntryMigrateDialogViewModel(
          *  arrives migrates with an empty set the user never saw AND persists it, so the next
          *  migration silently carries nothing either. The batch confirm dialog has the same gate. */
         val loadingFlags: Boolean = true,
+        val preview: Flow<Result<MigrationChapterPreview?>> = emptyFlow(),
         val isMigrating: Boolean = false,
         val failed: Boolean = false,
         /** Set on success; consumed exactly once by the composable. */

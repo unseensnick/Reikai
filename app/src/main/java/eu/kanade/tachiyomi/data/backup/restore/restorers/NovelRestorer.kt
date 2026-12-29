@@ -183,9 +183,19 @@ class NovelRestorer(
                 inputs,
                 backupNovel.releaseActivity,
                 reportConflicts,
+                removed = backupNovel.chapterTombstones.map { it.toChapterTombstone(ChapterProgress.Percent.FULL) },
                 insertRetained = { index, at -> releases.retainNovel(decoded[index], at) },
             ) { selection ->
-                val active = selection.active.map { (index, url) -> decoded[index].copy(url = url) }
+                val numbers = selection.returningNumbers(StoredType.NOVELS, novelId, chapterNumberOverrides)
+                val active = selection.active.map { (index, url) ->
+                    val chapter = decoded[index]
+                    chapter.copy(
+                        url = url,
+                        chapterNumber = numbers[index] ?: chapter.chapterNumber,
+                        rawChapterNumber = inputs[index].info.sourceNumber?.takeIf { it.isFinite() }
+                            ?: chapter.rawChapterNumber,
+                    )
+                }
                 val restoredChapters = restoreChapters(novelId, active)
                 val byUrl = restoredChapters.associate { it.url to it.id }
                 selection.active.forEach { (index, url) ->
@@ -205,9 +215,7 @@ class NovelRestorer(
                 tombstones.restore(
                     StoredType.NOVELS,
                     novelId,
-                    backupNovel.chapterTombstones.mapNotNull {
-                        selection.tombstone(it.toChapterTombstone(ChapterProgress.Percent.FULL))
-                    },
+                    selection.tombstones,
                     active.map { it.url }.filter(selection::safe),
                 )
                 // A legacy title stamp cannot identify one of two releases at the same address.

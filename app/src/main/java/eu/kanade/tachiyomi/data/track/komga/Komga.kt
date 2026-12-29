@@ -13,6 +13,8 @@ import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.serialization.json.Json
+import reikai.domain.track.ChapterFormat
+import reikai.domain.track.ChapterReporting
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
@@ -27,7 +29,13 @@ class Komga(
     private val getManga: Lazy<GetManga>,
     private val sourceManager: Lazy<SourceManager>,
 ) : BaseTracker(6L, "Komga", dependencies),
-    EnhancedTracker {
+    EnhancedTracker, // RK
+    ChapterReporting { // RK
+
+    // RK --> A read list counts books by index. Only series progress uses the book's decimal number.
+    override fun chapterFormat(remoteUrl: String) =
+        if (remoteUrl.komgaPath()?.startsWith("/api/v1/series/") == true) ChapterFormat.DECIMAL else ChapterFormat.WHOLE
+    // RK <--
 
     companion object {
         const val UNREAD = 1L

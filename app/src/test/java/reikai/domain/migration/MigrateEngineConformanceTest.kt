@@ -405,6 +405,76 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
+    fun `a unique chapter transfers when one edition adds a subtitle`(engine: MigrateEngine) = runTest {
+        val setup = Setup(
+            sourceChapters = listOf(Ch(1, 12.0, read = true, bookmark = true, name = "Chapter 12: Home")),
+            targetChapters = listOf(Ch(10, 12.0, name = "Ch. 12")),
+        )
+        val row = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER)).targetChapters.single()
+        row.read shouldBe true
+        row.bookmark shouldBe true
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `volume labels fractions and corrections can identify the same release`(engine: MigrateEngine) = runTest {
+        val corrected = ChapterMatch(corrected = true)
+        val source = listOf(
+            Ch(1, 5.0, name = "Vol. 1 Ch. 5"),
+            Ch(2, 5.5, name = "Chapter 5.5"),
+            Ch(3, 6.5, name = "Chapter 6.5"),
+            Ch(4, 7.0, name = "Chapter 70: Home", match = corrected),
+            Ch(5, 8.0, name = "Chapter 8"),
+            Ch(6, 9.0, name = "Chapter 9: A Special Day"),
+        ).map { it.copy(read = true, bookmark = true) }
+        val target = listOf(
+            Ch(11, 5.0, name = "Volume 1 Chapter 5"),
+            Ch(12, 5.5, name = "Ch. 5.5"),
+            Ch(13, 6.5, name = "Chapter 6.5: Home"),
+            Ch(14, 7.0, name = "Ch. 7: Home"),
+            Ch(15, 8.0, name = "Chapter 80", match = corrected),
+            Ch(16, 9.0, name = "Chapter 9"),
+        )
+        val setup = Setup(sourceChapters = source, targetChapters = target)
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+        outcome.error shouldBe null
+        outcome.targetChapters.filter { it.read && it.bookmark }.map { it.id } shouldBe target.map { it.id }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a bare chapter cannot donate activity to extras or conflicting editions`(engine: MigrateEngine) = runTest {
+        val corrected = ChapterMatch(corrected = true)
+        val source = listOf(
+            Ch(1, 5.0, name = "Chapter 5"),
+            Ch(2, 6.0, name = "Chapter 6"),
+            Ch(3, 7.0, name = "Chapter 7"),
+            Ch(4, 8.5, name = "Ch. 8.5: Bridge"),
+            Ch(5, 9.0, name = "Chapter 90: Bridge", match = corrected),
+            Ch(6, 10.0, name = "Vol. 1 Ch. 100", match = corrected),
+            Ch(7, 11.0, name = "Chapter 110 Part 1", match = corrected),
+            Ch(8, 12.0, name = "Chapter 120a", match = corrected),
+        ).map { it.copy(read = true, bookmark = true) }
+        val target = listOf(
+            Ch(11, 5.0, name = "Chapter 5: Bonus Art"),
+            Ch(12, 6.0, name = "Chapter 6: 番外"),
+            Ch(13, 7.0, name = "Chapter 7: Side Story Home"),
+            Ch(14, 8.5, name = "Chapter 8.5: Home"),
+            Ch(15, 9.0, name = "Chapter 9: Home"),
+            Ch(16, 10.0, name = "Volume 2 Chapter 10"),
+            Ch(17, 11.0, name = "Chapter 11"),
+            Ch(18, 12.0, name = "Chapter 12"),
+        )
+        val setup = Setup(sourceChapters = source, targetChapters = target)
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+        outcome.error shouldBe null
+        outcome.targetChapters shouldBe target
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
     fun `a later read chapter leaves deliberate gaps and target-only releases unread`(engine: MigrateEngine) = runTest {
         val setup = Setup(
             sourceChapters = listOf(Ch(1, 1.0, read = true), Ch(2, 2.0), Ch(3, 3.0, read = true)),

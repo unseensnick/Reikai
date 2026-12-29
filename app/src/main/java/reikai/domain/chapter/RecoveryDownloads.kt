@@ -14,9 +14,13 @@ import reikai.data.chapter.ReleaseTransfers
 import reikai.domain.download.ChapterFileGuard
 import reikai.domain.download.DownloadIndexRules
 import reikai.domain.download.DownloadOwnership
+import reikai.domain.download.downloadBase
+import reikai.domain.download.downloadForms
+import reikai.domain.download.withChapterFiles
 import reikai.domain.library.StoredType
 import reikai.novel.download.NovelDownloadCache
 import reikai.novel.download.NovelDownloadManager
+import tachiyomi.data.Chapter_file_claim
 import tachiyomi.domain.storage.service.StorageManager
 
 data class OfflineRelease(
@@ -66,8 +70,16 @@ class ReleaseFiles(
         val release = releases.getValue(row.id)
         check(release.owner == row.owner && release.url == row.url && release.unavailableAt == row.since)
         val matches = matches(release)
-        if (matches.isEmpty() && release.claims.isEmpty()) return null
-        val file = matches.single()
+        if (matches.isEmpty()) {
+            check(release.claims.isEmpty())
+            return null
+        }
+        val file = if (matches.size == 1) {
+            matches.single()
+        } else {
+            val owners = ownership(row.owner)
+            matches.single { owners.exclusive(row.id, checkNotNull(it.name)) }
+        }
         val name = checkNotNull(file.name)
         check(ownership(row.owner).exclusive(row.id, name))
         val folder = checkNotNull(file.parentFile)
@@ -113,13 +125,36 @@ class ReleaseFiles(
     ): FileBinding? {
         val current = releases.getValue(row.id)
         if (displacing != null) check(releases.getValue(displacing).url == next)
-        val suffix = if (type == StoredType.MANGA && saved.path.endsWith(".cbz", true)) ".cbz" else ""
-        val name = guard.primary(type, current.copy(url = next)) + suffix
+        val owners = ownership(row.owner)
+        val target = current.copy(url = next)
+        val source = saved.path.substringAfterLast('/')
+        val sourceBase = type.downloadBase(source)
+        // An unchanged address may still need a move. Releasing a claim would let a live sibling
+        // read the shared legacy file, even if that sibling has its own hashed copy.
+        val preferred = if (current.url != next) guard.primary(type, target) else sourceBase
+        val base = if (type.downloadForms(preferred).any { owners.reservedByOther(row.id, it, displacing) }) {
+            guard.hashed(type, target)
+        } else {
+            preferred
+        }
+        val name = if (source != sourceBase) "$base.cbz" else base
         val path = saved.path.substringBeforeLast('/') + "/" + name
-        check(name !in unfinished)
-        if (ChapterFiles.pathKey(saved.path) == ChapterFiles.pathKey(path)) return null
-        check(ownership(row.owner).destinationFree(row.id, name, displacing))
-        return FileBinding(saved.root, saved.path, path, saved.proof)
+        val keeping = ChapterFiles.pathKey(saved.path) == ChapterFiles.pathKey(path)
+        for (form in type.downloadForms(base)) {
+            check(form !in unfinished)
+            if (keeping && form == name) {
+                check(!owners.reservedByOther(row.id, form, displacing))
+            } else {
+                check(owners.destinationFree(row.id, form, displacing))
+            }
+        }
+        return if (keeping) null else FileBinding(saved.root, saved.path, path, saved.proof)
+    }
+
+    internal suspend fun requireVacant(path: String) {
+        val base = type.downloadBase(path)
+        val owners = ownership(releases.values.first().owner)
+        check(type.downloadForms(base).all { it !in unfinished && owners.vacant(it) })
     }
 }
 
@@ -140,6 +175,14 @@ class RecoveryDownloads(
         StoredType.NOVELS -> storage.getNovelDownloadsDirectory()
     }
 
+    internal suspend fun <T> withOwnerFiles(type: StoredType, owner: Long, block: suspend () -> T): T {
+        val expected = checkNotNull(guard.owner(type, owner))
+        return withChapterFiles(type, guard.titleFolder(expected.title)) {
+            check(expected == guard.owner(type, owner))
+            block()
+        }
+    }
+
     suspend fun awaitReady(type: StoredType) {
         when (type) {
             StoredType.MANGA -> manga().awaitQueueRestored()
@@ -158,12 +201,45 @@ class RecoveryDownloads(
     suspend fun scan(type: StoredType, owner: Long, strict: Boolean = true): ReleaseFiles {
         val root = root(type)
         val releases = guard.owners(type, owner).associateBy { it.id }
-        val listed = guard.listing(type, owner, releases.values, strict)
+        // A claim in a former root must block its own release, not unrelated rows in the title.
+        val listed = guard.listing(type, owner, emptyList(), strict)
         val files = listed?.associateByTo(sortedMapOf(String.CASE_INSENSITIVE_ORDER)) {
             checkNotNull(it.name)
         }
         check(root?.uri == root(type)?.uri)
         return ReleaseFiles(context, root, type, guard, releases, files, transfers)
+    }
+
+    /** Called by explicit review only. A new root is never evidence that the old copy was deleted. */
+    internal suspend fun reconcileClaim(type: StoredType, row: ReleaseRow, claim: Chapter_file_claim): Boolean {
+        val id = row.recovery ?: return false
+        if (row.since == null || row.pending != 0L || claim.verified != 1L || claim.recovery_id != id) return false
+        val directory = root(type) ?: return false
+        val rootId = directory.uri.toString()
+        val disk = ChapterFiles(context, directory)
+        val path = claim.relative_path
+        val listing = guard.listing(type, row.owner, emptyList(), strict = true) ?: return false
+        val moved = claim.storage_root != rootId
+        if (moved) {
+            // Only the same bytes in the same folder can follow a storage move.
+            val file = disk.verified(path, claim.proof)
+            if (listing.none { it.uri == file.uri }) return false
+        } else if (!disk.missing(path, claim.proof)) {
+            return disk.restoreRetired(path, claim.proof)
+        } else {
+            val release = guard.owners(type, row.owner).single { it.id == row.id }
+            val names = guard.names(type, release).toSortedSet(String.CASE_INSENSITIVE_ORDER)
+            if (listing.any { checkNotNull(it.name) in names }) return false
+        }
+        check(root(type)?.uri == directory.uri)
+        ledger.atomic {
+            check(ledger.rows(type, row.owner).single { it.id == row.id } == row && ready(type, row.id))
+            check(transfers.claims(id).single() == claim)
+            transfers.release(claim)
+            if (moved) transfers.protect(id, rootId, path, claim.proof)
+        }
+        reindex(type)
+        return true
     }
 
     fun files(type: StoredType, expected: String): ChapterFiles {

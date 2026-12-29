@@ -106,6 +106,7 @@ class BackupTableCoverageTest {
             "manga_chapter_tombstone_session" to on(TOMBSTONE, 11),
             "manga_chapter_tombstone_coverage" to on(TOMBSTONE, 13),
             "manga_chapter_tombstone_flag" to on(TOMBSTONE, 14),
+            "manga_chapter_tombstone_key" to on(TOMBSTONE, 15),
             "reading_session" to on(MANGA, 701),
             "novels" to on(ROOT, 700),
             "novel_chapters" to on(NOVEL, 20),
@@ -124,6 +125,7 @@ class BackupTableCoverageTest {
             "novel_chapter_tombstone_session" to on(TOMBSTONE, 11),
             "novel_chapter_tombstone_coverage" to on(TOMBSTONE, 13),
             "novel_chapter_tombstone_flag" to on(TOMBSTONE, 14),
+            "novel_chapter_tombstone_key" to on(TOMBSTONE, 15),
             "novel_reading_session" to on(NOVEL, 28),
             "novel_chapter_words" to on(NOVEL_CHAPTER, 13),
             "local_novel_language" to on(NOVEL, 29),
@@ -154,6 +156,8 @@ class BackupTableCoverageTest {
         /** Tables a reinstall rebuilds, or that hold nothing a user set up, with why. */
         private val LEFT_OUT: Map<String, String> = mapOf(
             // Reserved storage with no writers. Enable backup alongside the first writes.
+            "chapter_return_rejection" to "undo belongs to the local move history",
+            "chapter_dispute" to "only the device that observed a conflicting address can confirm its return",
             "chapter_recovery" to "device-local identity for recovery records, distinct from portable release keys",
             "confirmed_removal" to "a restore must never authorize cleanup from another library’s evidence",
             "chapter_relink" to "undo applies to the original library and its storage bindings",

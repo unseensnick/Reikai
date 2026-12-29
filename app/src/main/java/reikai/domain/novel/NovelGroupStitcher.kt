@@ -89,13 +89,20 @@ class NovelGroupStitcher(
             group.memberRanking,
         ).firstOrNull()?.memberId
         val chapters = group.chaptersByNovel[trunk].orEmpty()
-        val corrected = NovelChapterAggregation.carriedCorrections(chapters, group.corrections)
+        val corrected = buildMap<Long, Double?> {
+            group.chaptersByNovel.values.forEach {
+                putAll(NovelChapterAggregation.carriedCorrections(it, group.corrections))
+            }
+        }
+        val marks = copyMarks.loadedMarks(StoredType.NOVELS)
         val languages = languagesOf(group.sourceIdByNovel.values)
         return trackedEdition(
             chapters,
             group.chaptersByNovel.values,
             stitch,
             NovelChapter::id,
+            NovelChapter::sourceOrder,
+            { marks[it.novelId]?.get(it.url) },
             NovelChapter::name,
             // An explicit null means another chapter took this position.
             { corrected.getOrDefault(it.id, it.chapterNumber) ?: -1.0 },
@@ -126,7 +133,7 @@ class NovelGroupStitcher(
     }
 
     private suspend fun languagesOf(ids: Collection<String>) =
-        ids.distinct().associateWith { ChapterLanguage(sourceManager.get(it)?.lang) }
+        ids.distinct().associateWith { ChapterLanguage(sourceManager.langOf(it)) }
 
     private class Inputs(
         val chaptersByNovel: Map<Long, List<NovelChapter>>,

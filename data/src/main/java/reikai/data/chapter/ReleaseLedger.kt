@@ -43,6 +43,11 @@ data class ReleaseRow(
     val moves: Long,
     val pending: Long,
     val savedSourceNumber: Double? = null,
+    val volume: String? = null,
+    val exactNumber: String? = null,
+    val language: String? = null,
+    val disputedName: String? = null,
+    val disputedNumber: Double? = null,
 ) {
     private val retainedCorrection get() = since != null && savedSourceNumber != null
     val edited get() = correction != null || marked != null || retainedCorrection
@@ -103,6 +108,25 @@ class ReleaseLedger(private val db: Database) {
     fun observeMoves() = queries.moves { manga, owner, id, title, name, pending, seq, batch ->
         RecentLink(releaseType(manga), owner, id, title.orEmpty(), name.orEmpty(), pending != null, seq, batch)
     }.asFlow().map { it.awaitAsList() }.flowOn(Dispatchers.IO)
+
+    /** Only an actual local move can vouch for a former link. Portable aliases reserve it. */
+    suspend fun formerLinks(type: StoredType, owner: Long, rows: List<ReleaseRow>): Map<Long, String> {
+        val current = rows.associateBy { it.recovery }
+        return buildMap {
+            for (move in queries.permittedMoves(owner, type == StoredType.MANGA).awaitAsList()) {
+                val row = current[move.recovery_id] ?: continue
+                if (row.moves != move.sequence || row.url != move.new_address ||
+                    (row.since != null && row.confirmed == null)
+                ) {
+                    continue
+                }
+                val expected = move.binding(false)
+                if (expected.copy(since = row.since).matches(row) && expected.displaced == null) {
+                    put(row.id, move.old_address)
+                }
+            }
+        }
+    }
 
     suspend fun displaced(type: StoredType, owner: Long) =
         queries.historyForOwner(owner, type == StoredType.MANGA).awaitAsList().mapNotNullTo(hashSetOf()) {
@@ -247,6 +271,10 @@ class ReleaseLedger(private val db: Database) {
         return recovery
     }
 
+    suspend fun recordDispute(id: Long, row: ReleaseRow, at: Long, name: String, number: Double) {
+        check(db.chapter_disputeQueries.recordDispute(id, row.owner, row.url, at, name, number) == 1L)
+    }
+
     private suspend fun moveEdits(type: StoredType, row: ReleaseRow, next: String) {
         if (row.url == next) return
         when (type) {
@@ -274,7 +302,7 @@ class ReleaseLedger(private val db: Database) {
         order: Long? = null,
         page: String? = null,
     ): Long {
-        check(row.pending == 0L && row.translated == 0L)
+        check(row.pending == 0L && (row.translated == 0L || next == row.url))
         val recovery = bind(type, row)
         if (shadow != null) {
             check(shadow.owner == row.owner && shadow.url == next && shadow.id != row.id && !shadow.protected)
@@ -301,6 +329,10 @@ class ReleaseLedger(private val db: Database) {
                 StoredType.MANGA -> references.putMangaAlias(row.id, row.url)
                 StoredType.NOVELS -> references.putNovelAlias(row.id, row.url)
             }
+            when (type) {
+                StoredType.MANGA -> queries.forgetMangaAlias(row.id, next)
+                StoredType.NOVELS -> queries.forgetNovelAlias(row.id, next)
+            }
             moveEdits(type, row, next)
         }
         address(type, row, next, null)
@@ -326,6 +358,11 @@ class ReleaseLedger(private val db: Database) {
         // Undo withdraws permission to repeat the automatic move. A previous absence remains
         // unconfirmed. For an active row, the rejected spelling is now a known former address.
         if (state.since == null && row.url != record.old_address) {
+            // On A -> B -> A -> Undo the first move is current again. It must not be
+            // treated as fresh permission to switch back to the link just rejected.
+            if (record.sequence > 1) {
+                val _ = queries.rejectReturn(record.recovery_id, record.sequence - 1, row.url)
+            }
             when (type) {
                 StoredType.MANGA -> references.putMangaAlias(row.id, row.url)
                 StoredType.NOVELS -> references.putNovelAlias(row.id, row.url)

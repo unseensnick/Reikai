@@ -68,7 +68,7 @@ class RetainedChapterQueriesTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
-    fun `settings restore reserves both addresses after a move without a displaced row`(type: StoredType) = runTest {
+    fun `settings reserve only the former address until the release disappears`(type: StoredType) = runTest {
         val source = when (type) {
             StoredType.MANGA -> NonLibrary.MANGA
             StoredType.NOVELS -> NonLibrary.NOVEL
@@ -82,6 +82,8 @@ class RetainedChapterQueriesTest {
             StoredType.MANGA -> queries.putMangaAlias(row.id, "former")
             StoredType.NOVELS -> queries.putNovelAlias(row.id, "former")
         }
+        addresses.reservedAddresses(type).map { it.second } shouldBe listOf("former")
+        val _ = retain(type, 4L, row.id)
         addresses.reservedAddresses(type).map { it.second }.toSet() shouldBe setOf("former", row.url)
     }
 

@@ -51,6 +51,29 @@ class DownloadReleases(database: Database) {
 
     fun novelVersion(): Long = novelRevision.get()
 
+    // Rows sharing a title can be read one at a time. Index only the original paths that
+    // recovery deliberately separated, and rebuild only when the journal changes.
+    private val separated = queries.separatedDownloads { manga, owner, path ->
+        Triple(if (manga != null) StoredType.MANGA else StoredType.NOVELS, owner, checkNotNull(path))
+    }
+    private val pathRevision = AtomicLong()
+
+    @Volatile
+    private var paths: Pair<Long, Map<StoredType, Map<Long, List<String>>>>? = null
+
+    init {
+        separated.addListener(Query.Listener { pathRevision.incrementAndGet() })
+    }
+
+    suspend fun separatedPaths(type: StoredType): Map<Long, List<String>> {
+        val version = pathRevision.get()
+        val saved = paths?.takeIf { it.first == version }?.second
+        val index = saved ?: separated.awaitAsList().groupBy { it.first }.mapValues { (_, rows) ->
+            rows.groupBy({ it.second }, { it.third })
+        }.also { paths = version to it }
+        return index[type].orEmpty()
+    }
+
     // An alias edit or forgetting an undo record can reserve a name without changing a chapter.
     fun watchOwners(type: StoredType) = combine(
         when (type) {

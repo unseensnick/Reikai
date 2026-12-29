@@ -24,6 +24,15 @@ class RemoteRefreshTest {
     )
 
     @Test
+    fun `revalidation reuses only identical evidence`() {
+        val first = listing.match(listOf(old))
+        first.moves.size shouldBe 1
+        (listing.match(listOf(old.copy())) === first) shouldBe true
+        listing.match(listOf(old.copy(groups = listOf("B")))).moves.shouldBeEmpty()
+        listing.match(listOf(old)).moves shouldBe first.moves
+    }
+
+    @Test
     fun `a novel move carries the page along with the new listing order`() {
         val updated = listing.copy(type = StoredType.NOVELS, arrivals = listOf(next.copy(order = 12, page = "2")))
         planRemoteRefresh(updated, listOf(old)).moves shouldBe listOf(RemoteMove(5, "/a", next.url, 12, "2"))
@@ -38,11 +47,55 @@ class RemoteRefreshTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = ["https://reader.test/b", "https://reader.test/a/"])
+    fun `a unique credited release can move to another path on the same site`(url: String) {
+        val updated = listing.copy(arrivals = listOf(next.copy(url = url)))
+        planRemoteRefresh(updated, listOf(old)).moves shouldBe listOf(RemoteMove(old.id, old.url, url))
+    }
+
+    @Test
+    fun `two distinct named chapters can corroborate a new route without printed numbers`() {
+        val before = listOf("Opening", "Arrival").mapIndexed { index, name ->
+            old.copy(id = index + 1L, url = "/old/$index", name = name, number = index + 1.0)
+        }
+        val input = listing.copy(
+            missing = before.map { SyncedChapter(it.id, it.url) },
+            arrivals = before.map { next.copy(url = "/read/${it.id}", name = it.name, number = it.number) },
+        )
+        planRemoteRefresh(input, before).moves.size shouldBe 2
+        planRemoteRefresh(
+            input.copy(missing = input.missing.take(1), arrivals = input.arrivals.take(1)),
+            before.take(1),
+        ).moves.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a volume change in the path defeats even a corroborated rewrite`() {
+        val before = (1..2).map { i ->
+            old.copy(id = i.toLong(), url = "/volume/1/chapter/$i", name = "Chapter $i", number = i.toDouble())
+        }
+        val input = listing.copy(
+            missing = before.map { SyncedChapter(it.id, it.url) },
+            arrivals = before.map { next.copy(url = "/volume/2/chapter/${it.id}", name = it.name, number = it.number) },
+        )
+        planRemoteRefresh(input, before).moves.shouldBeEmpty()
+    }
+
+    @Test
+    fun `a complete domain change needs an independent chapter on the same route`() {
+        val second = old.copy(id = 6, url = "/b", name = "V1 Ch. 6", number = 6.0)
+        val one = next.copy(url = "https://other.test/a")
+        val two = one.copy(url = "https://other.test/b", name = second.name, number = second.number)
+        val input = listing.copy(missing = listOf(missing, SyncedChapter(6, "/b")), arrivals = listOf(one, two))
+        planRemoteRefresh(input, listOf(old, second)).moves.map { it.id }.toSet() shouldBe setOf(5L, 6L)
+        val split = input.copy(arrivals = listOf(one, two.copy(url = "https://third.test/b")))
+        planRemoteRefresh(split, listOf(old, second)).moves.shouldBeEmpty()
+    }
+
+    @ParameterizedTest
     @ValueSource(
         strings = [
-            "https://reader.test/b",
             "https://other.test/a",
-            "https://reader.test/a/",
             "https://reader.test/a#part",
             "https://reader.test/a?lang=fr",
             "https://reader.test:8080/a",
@@ -51,7 +104,7 @@ class RemoteRefreshTest {
             "not a URL",
         ],
     )
-    fun `title credit and number cannot turn a different address into a move`(url: String) {
+    fun `a single label cannot prove a change of origin or selector`(url: String) {
         val plan = planRemoteRefresh(listing.copy(arrivals = listOf(next.copy(url = url))), listOf(old))
         plan.moves.shouldBeEmpty()
         plan.retain shouldBe listOf(missing)
@@ -61,7 +114,7 @@ class RemoteRefreshTest {
 
     @Test
     fun `a read duplicate cannot mark an uncertain replacement`() {
-        val incoming = next.copy(url = "/new")
+        val incoming = next.copy(url = "/new", groups = listOf("Other"))
         val plan = planRemoteRefresh(listing.copy(arrivals = listOf(incoming)), listOf(old))
         val chapter = ArrivingChapter(5.0, name = old.name, allowDuplicate = incoming.url !in plan.keepUnread)
         val arrival = chapterArrivals(

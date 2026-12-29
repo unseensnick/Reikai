@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -531,14 +533,14 @@ private fun RowTrailing(
                     text = { Text(text = stringResource(MR.strings.migrationListScreen_migrateNowActionLabel)) },
                     onClick = {
                         menuExpanded = false
-                        viewModel.commitSingle(row.entry.id, replace = true)
+                        viewModel.showConfirm(replace = true, single = row.entry.id)
                     },
                 )
                 DropdownMenuItem(
                     text = { Text(text = stringResource(MR.strings.migrationListScreen_copyNowActionLabel)) },
                     onClick = {
                         menuExpanded = false
-                        viewModel.commitSingle(row.entry.id, replace = false)
+                        viewModel.showConfirm(replace = false, single = row.entry.id)
                     },
                 )
             }
@@ -582,8 +584,9 @@ private fun ConfirmDialog(
             )
         },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 MigrationFlagChecks(
+                    preview = dialog.preview,
                     applicable = dialog.applicableFlags,
                     selected = selected,
                     onToggle = { flag ->

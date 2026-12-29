@@ -61,6 +61,7 @@ object ChapterAggregation {
             { it.name },
             { sourceLanguages[it.mangaId]?.resolve(it.match) ?: it.match },
             { it.match.coverage },
+            source = { it.mangaId },
         )
         val order = MergedChapterOrder<Chapter>(
             markOf = { marks[it.id] },

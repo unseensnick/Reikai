@@ -283,10 +283,19 @@ class LocalChapterMoveRepositoryImpl(
             // Both series hold a row here, so the arriving one becomes a kept state that the settle folds on.
             tombstones.capturing(type, fromOwner, listOf(arriving), emptyList()) { deleteChapter(type, arriving) }
         } else if (arriving != null) {
-            // A missing destination's own decision must settle onto this row even at a lower revision.
+            // A missing destination owns its decisions even at lower revisions. Keeping the
+            // arriving key would let a later backup compare revisions of unrelated releases.
             when (type) {
-                StoredType.NOVELS -> queries.yieldNovelCoverage(arriving, toOwner, toUrl)
-                StoredType.MANGA -> queries.yieldMangaCoverage(arriving, toOwner, toUrl)
+                StoredType.NOVELS -> {
+                    queries.yieldNovelKey(arriving, toOwner, toUrl)
+                    queries.yieldNovelDecisions(arriving, toOwner, toUrl)
+                    queries.adoptNovelMoveKey(arriving, toOwner, toUrl)
+                }
+                StoredType.MANGA -> {
+                    queries.yieldMangaKey(arriving, toOwner, toUrl)
+                    queries.yieldMangaDecisions(arriving, toOwner, toUrl)
+                    queries.adoptMangaMoveKey(arriving, toOwner, toUrl)
+                }
             }
         }
         when (type) {

@@ -19,8 +19,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -97,6 +99,7 @@ class EntryMigrationListViewModel(
     /** Versions the confirm dialog's flag scan so a dismissed scan cannot land on a later dialog. */
     @Volatile
     private var confirmScanId = 0
+    private var confirmJob: Job? = null
 
     /** Whether this list ever held a row, so an empty list can say whether it started that way or
      *  was worked down to nothing. Only the first tells the user anything useful. */
@@ -562,6 +565,16 @@ class EntryMigrationListViewModel(
         // The batch serializes with single commits the same way they serialize with it: two paths
         // committing at once would race on the rows and the flag preference.
         if (state.value.isBusy) return
+        val open = state.value.dialog as? Dialog.Confirm
+        if (open != null) {
+            if (open.loadingFlags) return
+            // A picker can finish while the dialog is open. Never commit a different target silently.
+            if (confirmationPairs(open.single).keysOfTargets() != open.targets) {
+                showConfirm(replace, open.single)
+                return
+            }
+            open.single?.let { return commitSingle(it, replace, flags) }
+        }
         val targets = rows.filter {
             MigrationRowRules.isCommittable(it.acceptance.value, it.commit.value)
         }
@@ -584,7 +597,7 @@ class EntryMigrationListViewModel(
             try {
                 targets.forEachIndexed { index, row ->
                     ensureActive()
-                    commitRow(row, replace, flags)
+                    commitRow(row, replace, flags, open?.targets?.get(row.entry.id))
                     state.update { it.copy(commit = CommitActivity.Batch(index + 1, targets.size)) }
                 }
                 // Only a clean run leaves: a failure keeps the screen open so the row that failed
@@ -597,14 +610,13 @@ class EntryMigrationListViewModel(
         }
     }
 
-    /** Commit one row now with the saved flags, the per-row Migrate / Copy action. */
-    fun commitSingle(id: EntryId, replace: Boolean) {
+    fun commitSingle(id: EntryId, replace: Boolean, flags: Set<MigrationDataFlag> = state.value.savedFlags) {
         // Single commits serialize with each other and with the batch: two at once would race on
         // the same rows and on the flag preference.
         if (state.value.isBusy) return
         val row = rows.firstOrNull { it.entry.id == id } ?: return
         if (!MigrationRowRules.isCommittable(row.acceptance.value, row.commit.value)) return
-        runSingleCommit(row, replace, state.value.savedFlags)
+        runSingleCommit(row, replace, flags, confirmed = true)
     }
 
     fun retry(id: EntryId) {
@@ -620,17 +632,28 @@ class EntryMigrationListViewModel(
      * A mark set inside the coroutine would leave a dispatch-sized window where a second commit
      * passes its guard against one already decided, migrating the same entry twice.
      */
-    private fun runSingleCommit(row: MigratingEntryRow, replace: Boolean, flags: Set<MigrationDataFlag>) {
-        state.update { it.copy(commit = CommitActivity.Single(row.entry.id)) }
+    private fun runSingleCommit(
+        row: MigratingEntryRow,
+        replace: Boolean,
+        flags: Set<MigrationDataFlag>,
+        confirmed: Boolean = false,
+    ) {
+        val expected = (state.value.dialog as? Dialog.Confirm)?.targets?.get(row.entry.id)
+        state.update {
+            it.copy(
+                commit = CommitActivity.Single(row.entry.id),
+                dialog = null,
+                savedFlags = if (confirmed) flags else it.savedFlags,
+            )
+        }
         // Recorded like the batch's, so [cancelCommit] reaches BOTH commit shapes. It only ever held
         // the batch job, which made the exit dialog's cancel a no-op on the per-row path: Stop fell
         // through to the pop, and the migration was cancelled by the scope teardown mid-write instead.
         commitJob = viewModelScope.launch(io) {
-            // No persistFlags here: only a confirm may move the preference. A retry re-runs with the
-            // exact set its row failed under, which is older than whatever the user has confirmed
-            // since, so writing it back reverted a choice they had already made.
             try {
-                commitRow(row, replace, flags)
+                // A retry reuses the failed row's flags without reverting newer choices.
+                if (confirmed) adapter.persistFlags(flags)
+                commitRow(row, replace, flags, expected)
                 finishIfNothingFailed()
             } finally {
                 state.update { it.copy(commit = CommitActivity.Idle) }
@@ -675,6 +698,7 @@ class EntryMigrationListViewModel(
         row: MigratingEntryRow,
         replace: Boolean,
         flags: Set<MigrationDataFlag>,
+        expected: String?,
     ) {
         // Claim the row atomically, so a double-tap on Retry (or a batch racing a single commit)
         // cannot commit the same row twice. The loser of the claim no-ops.
@@ -689,7 +713,7 @@ class EntryMigrationListViewModel(
         // before it started, so without this a row the user skipped while the batch was working
         // through the rows ahead of it would still be migrated.
         val target = row.acceptance.value.candidate
-        if (target == null || rows.none { it === row }) {
+        if (target == null || (expected != null && target.key != expected) || rows.none { it === row }) {
             row.commit.value = previous
             // Releasing the claim can put an unsearched row back in the driver's reach, and the
             // driver may already have run out of work and exited. Every other path back into
@@ -728,34 +752,62 @@ class EntryMigrationListViewModel(
 
     /** Opens immediately and fills the applicable flags behind it, so the button never looks dead
      *  while the per-entry scan (custom cover, notes, downloads) runs. */
-    fun showConfirm(replace: Boolean) {
+    fun showConfirm(replace: Boolean, single: EntryId? = null) {
         if (state.value.isBusy) return
+        val pairs = confirmationPairs(single)
+        if (pairs.isEmpty()) return dismissDialog()
+        confirmJob?.cancel()
         val scan = ++confirmScanId
         state.update {
-            it.copy(dialog = Dialog.Confirm(replace, it.committableCount, it.untouchedCount))
+            val untouched = if (single == null) it.untouchedCount else 0
+            val request = Dialog.Confirm(
+                replace,
+                pairs.size,
+                untouched,
+                single = single,
+                targets = pairs.keysOfTargets(),
+            )
+            it.copy(dialog = request)
         }
-        viewModelScope.launch(io) {
-            val targets = rows.filter {
-                MigrationRowRules.isCommittable(it.acceptance.value, it.commit.value)
-            }
-            val applicable = adapter.applicableFlags(targets.map { it.entry })
+        confirmJob = viewModelScope.launch(io) {
+            val applicable = adapter.applicableFlags(pairs.map { it.first })
+            val preview = adapter.chapterPreviewFlow(pairs)
             // The saved set is re-read rather than reused: an earlier commit in this session rewrote
             // the preference, and the seed has to match what the next migration will actually use.
             val saved = adapter.savedFlags()
             state.update {
                 val open = it.dialog
                 if (scan != confirmScanId || open !is Dialog.Confirm) return@update it
-                it.copy(dialog = open.copy(applicableFlags = applicable, savedFlags = saved, loadingFlags = false))
+                val ready = open.copy(
+                    applicableFlags = applicable,
+                    savedFlags = saved,
+                    loadingFlags = false,
+                    preview = preview,
+                )
+                it.copy(dialog = ready)
             }
         }
     }
+
+    private fun confirmationPairs(single: EntryId?) = rows.mapNotNull { row ->
+        if (single != null && row.entry.id != single) return@mapNotNull null
+        val accepted = row.acceptance.value
+        if (!MigrationRowRules.isCommittable(accepted, row.commit.value)) return@mapNotNull null
+        accepted.candidate?.let { row.entry to it }
+    }
+
+    private fun List<Pair<MigrationEntry, MigrationCandidate>>.keysOfTargets() =
+        associate { (entry, target) -> entry.id to target.key }
 
     /** Ask before leaving. Allowed mid-commit, and it cannot touch the commit cell, which is separate
      *  from the dialog so back cannot clear the busy state under a running migration. */
     fun showExitConfirm() = state.update { it.copy(dialog = Dialog.ExitConfirm) }
 
     /** Close an open dialog. Only a dialog: a commit is not something a dismissal may cancel. */
-    fun dismissDialog() = state.update { it.copy(dialog = null) }
+    fun dismissDialog() {
+        confirmJob?.cancel()
+        state.update { it.copy(dialog = null) }
+    }
 
     /**
      * What is actually running. The truth about the commit, and nothing else.
@@ -790,6 +842,9 @@ class EntryMigrationListViewModel(
              *  is hidden for this batch keeps its saved state instead of being cleared. */
             val savedFlags: Set<MigrationDataFlag> = emptySet(),
             val loadingFlags: Boolean = true,
+            val preview: Flow<Result<MigrationChapterPreview?>> = emptyFlow(),
+            val single: EntryId? = null,
+            val targets: Map<EntryId, String> = emptyMap(),
         ) : Dialog
 
         data object ExitConfirm : Dialog

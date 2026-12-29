@@ -38,6 +38,7 @@ data class ChapterTombstone(
     val removedAt: Long,
     val coverage: ReleaseDecision? = null,
     val flags: List<ReleaseDecision> = emptyList(),
+    val releaseKey: String? = null,
 )
 
 /** A local refresh listed no file for these chapters, yet the files are there: the listing was short. */

@@ -3,6 +3,8 @@ package reikai.domain.manga
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.CopyMark
 import reikai.domain.merge.MergedChapters
@@ -10,7 +12,55 @@ import tachiyomi.domain.chapter.model.Chapter
 
 class ChapterAggregationTest {
 
+    @Test
+    fun `unrelated titles cannot match just because the list inferred the same number`() {
+        val first = chapter(1, 6.0).copy(name = "Epilogue")
+        val other = chapter(2, 6.0).copy(name = "Illustrations")
+        ChapterAggregation.merge(mapOf(1L to listOf(first), 2L to listOf(other))).chapters.size shouldBe 2
+    }
+
     private var nextId = 1L
+
+    @Test
+    fun `a numbered subtitle cannot consume a bare chapter when its source lists two installments`() {
+        val first = chapter(1, 512.0).copy(name = "Chapter 512: The Fight (1)")
+        val second = chapter(1, 512.0).copy(name = "Chapter 512: The Fight (2)")
+        val bare = chapter(2, 512.0).copy(name = "Chapter 512")
+        val sources = mapOf(1L to listOf(first, second), 2L to listOf(bare))
+        ChapterAggregation.merge(sources).chapters.size shouldBe 3
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "Том 1. Глава 5,Глава 5,5",
+        "[S2] Ep. 5 (ch. 85),Chapter 85,85",
+        "Chapter 512: The Fight (2),Chapter 512,512",
+    )
+    fun `a single release can name its chapter in several ways`(title: String, bare: String, number: Double) {
+        val sources = mapOf(
+            1L to listOf(chapter(1, number).copy(name = title)),
+            2L to listOf(chapter(2, number).copy(name = bare)),
+        )
+        ChapterAggregation.merge(sources).chapters.size shouldBe 1
+    }
+
+    @Test
+    fun `words and dates in the subtitle do not split the chapter`() {
+        for (title in listOf("Chapter 12: A Special Day", "Chapter 12 - 100 Days Later")) {
+            val sources = mapOf(
+                1L to listOf(chapter(1, 12.0).copy(name = title)),
+                2L to listOf(chapter(2, 12.0).copy(name = "Chapter 12")),
+            )
+            ChapterAggregation.merge(sources).chapters.size shouldBe 1
+        }
+    }
+
+    @Test
+    fun `priority cannot attach a bare chapter to either of two numbered subtitles`() {
+        val first = chapter(1, 512.0).copy(name = "Chapter 512: The Fight (1)")
+        val second = chapter(2, 512.0).copy(name = "Chapter 512: The Fight (2)")
+        assertThreeRows(first, second, chapter(3, 512.0))
+    }
 
     @Test
     fun `an unknown folder cannot attach to either volume by source priority`() {

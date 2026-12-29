@@ -1,5 +1,6 @@
 package reikai.data.chapter
 
+import app.cash.sqldelight.async.coroutines.awaitAsOne
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
@@ -54,6 +55,10 @@ class ChapterTombstoneFoldConformanceTest {
         type.seedRow(driver, CHAPTER, URL, OLDER)
         val edit = ReleaseDecision("coverage", false, "5:5:2:3", "device", 4)
         type.saveDecision(CHAPTER, edit)
+        when (type) {
+            Type.MANGA -> database.release_referenceQueries.putMangaKey(CHAPTER, "local")
+            Type.NOVEL -> database.release_referenceQueries.putNovelKey(CHAPTER, "local")
+        }
 
         repository.capturing(type.storedType, OWNER, listOf(CHAPTER), emptyList()) {
             type.deleteRow(database, CHAPTER)
@@ -66,6 +71,12 @@ class ChapterTombstoneFoldConformanceTest {
         }
 
         type.decision(returned) shouldBe edit
+        val key = when (type) {
+            Type.MANGA -> database.release_referenceQueries.resolveMangaRelease("local", OWNER)
+            Type.NOVEL -> database.release_referenceQueries.resolveNovelRelease("local", OWNER)
+        }
+        key.awaitAsOne() shouldBe returned
+        type.count(driver, "${type.tombstoneTable}_key") shouldBe 0L
         type.count(driver, "${type.tombstoneTable}_coverage") shouldBe 0L
     }
 
@@ -75,7 +86,7 @@ class ChapterTombstoneFoldConformanceTest {
         type.seedOwner(driver)
         val prior = ReleaseDecision("coverage", false, "5:6:1:1", "device", 3)
         val reset = prior.copy(cleared = true, value = null, revision = 4)
-        val old = OLDER.tombstone(type).copy(coverage = prior)
+        val old = OLDER.tombstone(type).copy(coverage = prior, releaseKey = "same")
         val other = old.copy(coverage = prior.copy(origin = "another device", revision = 9))
         repository.restore(type.storedType, OWNER, listOf(old), emptyList())
         repository.restore(type.storedType, OWNER, listOf(old.copy(coverage = reset)), emptyList())

@@ -10,6 +10,8 @@ import androidx.core.content.IntentCompat
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.setting.track.TrackLoginActivity
+import eu.kanade.tachiyomi.ui.setting.track.TrackerWebViewLoginActivity
+import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import exh.md.MangaDexLoginActivity
 import exh.ui.intercept.InterceptActivity
 import reikai.data.notification.OpenChapterNoticeActivity
@@ -27,6 +29,14 @@ import tachiyomi.core.common.Constants
 
 /** Rebuild the original route only. Never dispatch an intent supplied by another app. */
 internal fun pendingLaunch(context: Context, target: Class<out Activity>, original: Intent): Intent? {
+    if (target == WebViewActivity::class.java) {
+        val route = original.getStringExtra(WebViewActivity.ROUTE_KEY) ?: return null
+        return Intent(context, target).putExtra(WebViewActivity.ROUTE_KEY, route)
+    }
+    if (target == TrackerWebViewLoginActivity::class.java) {
+        val tracker = original.getLongExtra(TrackerWebViewLoginActivity.TRACKER_ID, -1L)
+        return TrackerWebViewLoginActivity.newIntent(context, tracker)
+    }
     if (target != MainActivityTarget::class.java && target != ReaderActivity::class.java &&
         target != InterceptActivity::class.java && target != TrackLoginActivity::class.java &&
         target != MangaDexLoginActivity::class.java && target != OpenChapterNoticeActivity::class.java

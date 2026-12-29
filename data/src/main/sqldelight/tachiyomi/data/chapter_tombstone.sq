@@ -107,6 +107,23 @@ CREATE TABLE novel_chapter_tombstone_flag(
     FOREIGN KEY(novel_id, url) REFERENCES novel_chapter_tombstone (novel_id, url) ON DELETE CASCADE
 );
 
+-- Earlier tombstones have no evidence of the release that issued their decisions.
+CREATE TABLE manga_chapter_tombstone_key(
+    manga_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    release_key TEXT NOT NULL UNIQUE,
+    PRIMARY KEY(manga_id, url),
+    FOREIGN KEY(manga_id, url) REFERENCES manga_chapter_tombstone (manga_id, url) ON DELETE CASCADE
+);
+
+CREATE TABLE novel_chapter_tombstone_key(
+    novel_id INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    release_key TEXT NOT NULL UNIQUE,
+    PRIMARY KEY(novel_id, url),
+    FOREIGN KEY(novel_id, url) REFERENCES novel_chapter_tombstone (novel_id, url) ON DELETE CASCADE
+);
+
 captureManga:
 INSERT INTO manga_chapter_tombstone(
     manga_id, url, read, bookmark, last_page_read, page_count, date_fetch,
@@ -126,6 +143,28 @@ ON CONFLICT(manga_id, url) DO UPDATE SET
     history_read_at = MAX(COALESCE(history_read_at, excluded.history_read_at), COALESCE(excluded.history_read_at, history_read_at)),
     history_read_duration = MAX(COALESCE(history_read_duration, excluded.history_read_duration), COALESCE(excluded.history_read_duration, history_read_duration)),
     removed_at = MAX(removed_at, excluded.removed_at);
+
+captureMangaKey:
+INSERT OR IGNORE INTO manga_chapter_tombstone_key(manga_id, url, release_key)
+SELECT C.manga_id, C.remote_url, K.release_key
+FROM chapter C JOIN manga_release_reference K ON K.chapter_id = C.id
+WHERE C.id IN :ids;
+
+foldMangaKey:
+INSERT OR IGNORE INTO manga_chapter_tombstone_key(manga_id, url, release_key) VALUES (?, ?, ?);
+
+moveMangaKey:
+UPDATE OR IGNORE manga_chapter_tombstone_key SET manga_id = :toOwner, url = :toUrl
+WHERE manga_id = :fromOwner AND url = :fromUrl
+AND NOT EXISTS (SELECT 1 FROM manga_chapter_tombstone_flag WHERE manga_id = :toOwner AND url = :toUrl)
+AND NOT EXISTS (SELECT 1 FROM manga_chapter_tombstone_coverage WHERE manga_id = :toOwner AND url = :toUrl);
+
+applyMangaKey:
+INSERT OR IGNORE INTO manga_release_reference(chapter_id, release_key)
+SELECT C.id, K.release_key FROM manga_chapter_tombstone_key K
+JOIN chapter C ON C.manga_id = K.manga_id AND C.remote_url = :url AND C.unavailable_at IS NULL
+WHERE K.manga_id = :ownerId AND K.url = :tombstoneUrl
+AND NOT EXISTS (SELECT 1 FROM manga_release_decision D WHERE D.chapter_id = C.id);
 
 captureMangaSessions:
 INSERT OR IGNORE INTO manga_chapter_tombstone_session(manga_id, url, ended_at, duration)
@@ -155,6 +194,28 @@ ON CONFLICT(novel_id, url) DO UPDATE SET
     history_last_read = MAX(COALESCE(history_last_read, excluded.history_last_read), COALESCE(excluded.history_last_read, history_last_read)),
     history_time_read = MAX(COALESCE(history_time_read, excluded.history_time_read), COALESCE(excluded.history_time_read, history_time_read)),
     removed_at = MAX(removed_at, excluded.removed_at);
+
+captureNovelKey:
+INSERT OR IGNORE INTO novel_chapter_tombstone_key(novel_id, url, release_key)
+SELECT C.novel_id, C.url, K.release_key
+FROM novel_chapters C JOIN novel_release_reference K ON K.chapter_id = C._id
+WHERE C._id IN :ids;
+
+foldNovelKey:
+INSERT OR IGNORE INTO novel_chapter_tombstone_key(novel_id, url, release_key) VALUES (?, ?, ?);
+
+moveNovelKey:
+UPDATE OR IGNORE novel_chapter_tombstone_key SET novel_id = :toOwner, url = :toUrl
+WHERE novel_id = :fromOwner AND url = :fromUrl
+AND NOT EXISTS (SELECT 1 FROM novel_chapter_tombstone_flag WHERE novel_id = :toOwner AND url = :toUrl)
+AND NOT EXISTS (SELECT 1 FROM novel_chapter_tombstone_coverage WHERE novel_id = :toOwner AND url = :toUrl);
+
+applyNovelKey:
+INSERT OR IGNORE INTO novel_release_reference(chapter_id, release_key)
+SELECT C._id, K.release_key FROM novel_chapter_tombstone_key K
+JOIN novel_chapters C ON C.novel_id = K.novel_id AND C.url = :url AND C.unavailable_at IS NULL
+WHERE K.novel_id = :ownerId AND K.url = :tombstoneUrl
+AND NOT EXISTS (SELECT 1 FROM novel_release_decision D WHERE D.chapter_id = C._id);
 
 captureNovelSessions:
 INSERT OR IGNORE INTO novel_chapter_tombstone_session(novel_id, url, ended_at, duration)
@@ -237,8 +298,9 @@ WHERE novel_id = :ownerId;
 -- Whole, for a backup.
 mangaOfOwners:
 SELECT T.manga_id, T.url, T.read, T.bookmark, T.last_page_read, T.page_count, T.date_fetch,
-    T.history_read_at, T.history_read_duration, T.removed_at, D.value, D.origin, D.revision
+    T.history_read_at, T.history_read_duration, T.removed_at, D.value, D.origin, D.revision, K.release_key
 FROM manga_chapter_tombstone T
+LEFT JOIN manga_chapter_tombstone_key K ON K.manga_id = T.manga_id AND K.url = T.url
 LEFT JOIN manga_chapter_tombstone_coverage D ON D.manga_id = T.manga_id AND D.url = T.url
 WHERE T.manga_id IN :ownerIds;
 
@@ -249,8 +311,9 @@ WHERE manga_id IN :ownerIds;
 
 novelOfOwners:
 SELECT T.novel_id, T.url, T.read, T.bookmark, T.last_text_progress, T.words, T.listened_ms, T.date_fetch,
-    T.history_last_read, T.history_time_read, T.removed_at, D.value, D.origin, D.revision
+    T.history_last_read, T.history_time_read, T.removed_at, D.value, D.origin, D.revision, K.release_key
 FROM novel_chapter_tombstone T
+LEFT JOIN novel_chapter_tombstone_key K ON K.novel_id = T.novel_id AND K.url = T.url
 LEFT JOIN novel_chapter_tombstone_coverage D ON D.novel_id = T.novel_id AND D.url = T.url
 WHERE T.novel_id IN :ownerIds;
 
@@ -516,15 +579,21 @@ WHERE origin = excluded.origin AND revision < excluded.revision;
 -- Capture legacy activity before restore folds the incoming rows into it. A flag with its
 -- own revision is compared by writer instead of using the older OR/MAX values.
 unstampedMangaActivity:
-SELECT T.url, T.read, T.bookmark, T.last_page_read, R.field AS read_flag, B.field AS bookmark_flag
+SELECT T.url, T.read, T.bookmark, T.last_page_read, R.field AS read_flag, B.field AS bookmark_flag,
+    K.release_key, D.origin AS coverage_origin
 FROM manga_chapter_tombstone T
+LEFT JOIN manga_chapter_tombstone_coverage D ON D.manga_id = T.manga_id AND D.url = T.url
+LEFT JOIN manga_chapter_tombstone_key K ON K.manga_id = T.manga_id AND K.url = T.url
 LEFT JOIN manga_chapter_tombstone_flag R ON R.manga_id = T.manga_id AND R.url = T.url AND R.field = 'read'
 LEFT JOIN manga_chapter_tombstone_flag B ON B.manga_id = T.manga_id AND B.url = T.url AND B.field = 'bookmark'
 WHERE T.manga_id = :ownerId;
 
 unstampedNovelActivity:
-SELECT T.url, T.read, T.bookmark, T.last_text_progress, R.field AS read_flag, B.field AS bookmark_flag
+SELECT T.url, T.read, T.bookmark, T.last_text_progress, R.field AS read_flag, B.field AS bookmark_flag,
+    K.release_key, D.origin AS coverage_origin
 FROM novel_chapter_tombstone T
+LEFT JOIN novel_chapter_tombstone_coverage D ON D.novel_id = T.novel_id AND D.url = T.url
+LEFT JOIN novel_chapter_tombstone_key K ON K.novel_id = T.novel_id AND K.url = T.url
 LEFT JOIN novel_chapter_tombstone_flag R ON R.novel_id = T.novel_id AND R.url = T.url AND R.field = 'read'
 LEFT JOIN novel_chapter_tombstone_flag B ON B.novel_id = T.novel_id AND B.url = T.url AND B.field = 'bookmark'
 WHERE T.novel_id = :ownerId;

@@ -10,11 +10,13 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -28,6 +30,7 @@ import reikai.data.chapter.DownloadOwner
 import reikai.data.chapter.DownloadRelease
 import reikai.data.chapter.DownloadReleases
 import reikai.data.chapter.ReleaseRow
+import reikai.data.chapter.ReleaseTransfers
 import reikai.domain.chapter.RecoveryDownloads
 import reikai.domain.chapter.ReleaseFiles
 import reikai.domain.chapter.VerifiedDownload
@@ -39,6 +42,7 @@ import reikai.util.stubUniFileStatics
 import reikai.util.unstubUniFileStatics
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
+import tachiyomi.data.Chapter_file_claim
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.storage.service.StorageManager
@@ -68,7 +72,10 @@ class ChapterFileGuardTest {
     private val active = DownloadRelease(1, 2, "/live", "Chapter 1", null, null)
     private val retained = active.copy(id = 3, url = "/old", unavailableAt = 12L)
     private val other = active.copy(id = 4, url = "/other", name = "Chapter 2")
-    private val store = mockk<DownloadReleases> { coEvery { claimPaths(any()) } returns emptyList() }
+    private val store = mockk<DownloadReleases> {
+        coEvery { claimPaths(any()) } returns emptyList()
+        coEvery { separatedPaths(any()) } returns emptyMap()
+    }
     private val preferences = LibraryPreferences(InMemoryPreferenceStore())
     private val manga = DownloadProvider(mockk(), mockk(), preferences)
     private val novels =
@@ -169,6 +176,183 @@ class ChapterFileGuardTest {
         index(shadow).destinationFree(retained.id, file) shouldBe true
         index(shadow.copy(claims = listOf(claim))).destinationFree(retained.id, file) shouldBe false
         index(shadow.copy(displaced = false)).destinationFree(retained.id, file) shouldBe false
+    }
+
+    @Test
+    fun `a slow storage write only delays readers of the same title folder`() = runTest {
+        val slow = async { withChapterFiles(StoredType.MANGA, "Book") { delay(60_000) } }
+        runCurrent()
+        val same = async { withChapterFiles(StoredType.MANGA, "BOOK") { "same" } }
+        val otherTitle = async { withChapterFiles(StoredType.MANGA, "Other") { "other" } }
+        runCurrent()
+        same.isCompleted shouldBe false
+        otherTitle.isCompleted shouldBe true
+        slow.await()
+        same.await() shouldBe "same"
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a relisted chapter can download without a legacy file and use its hash beside the original`(
+        type: StoredType,
+    ) = runTest {
+        stubChapterFileUris()
+        val source = StubSource(123L, "en", "Site")
+        val live = ChapterFileGuard(
+            mockk(),
+            store,
+            manga,
+            novels,
+            mockk { coEvery { getOrStub(source.id) } returns source },
+            storage,
+        )
+        val directory = checkNotNull(UniFile.fromFile(root))
+        every { storage.getDownloadsDirectory() } returns directory
+        every { storage.getNovelDownloadsDirectory() } returns directory
+        coEvery { store.owner(type, owner.id) } returns owner
+        coEvery { store.owners(type, true) } returns listOf(owner)
+        coEvery { store.targets(type, owner.id, any()) } returns listOf(active)
+        coEvery { store.reserved(type, listOf(owner.id)) } returns listOf(retained)
+        suspend fun access() = live.inspect(type, owner, listOf(active))
+        access().blocked(active.id) shouldBe false
+
+        val (site, hashed) = when (type) {
+            StoredType.MANGA -> manga.getSourceDirName(source) to
+                manga.getChapterDirName(active.name, null, active.url, enableChapterNameHash = true)
+            StoredType.NOVELS -> owner.source to novels.chapterFileName(active.name, active.url, true)
+        }
+        val folder = File(root, "$site/${owner.title}").apply { mkdirs() }
+        val legacy = File(folder, live.primary(type, active)).apply { writeText("retained") }
+        access().blocked(active.id) shouldBe true
+        access().destinations[active.id] shouldBe hashed
+        File(folder, hashed).writeText("new")
+        access().blocked(active.id) shouldBe false
+        access().copies[active.id]?.name shouldBe hashed
+        legacy.readText() shouldBe "retained"
+    }
+
+    @Test
+    fun `an unrelated claim on this title cannot bypass another title's reserved name`() = runTest {
+        val type = StoredType.NOVELS
+        val foreign = owner.copy(id = 20)
+        every { storage.getNovelDownloadsDirectory() } returns UniFile.fromFile(root)
+        coEvery { store.owner(type, owner.id) } returns owner
+        coEvery { store.owners(type, true) } returns listOf(owner, foreign)
+        coEvery { store.targets(type, owner.id, any()) } returns listOf(active)
+        coEvery { store.reserved(type, any()) } returns listOf(
+            retained.copy(owner = foreign.id),
+            other.copy(unavailableAt = 1L),
+        )
+
+        guard.inspect(type, owner, listOf(active)).writable(active.id) shouldBe false
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `renaming a hash moves only its own copy and refuses an occupied destination`(type: StoredType) {
+        val suffix = when (type) {
+            StoredType.MANGA -> ".cbz"
+            StoredType.NOVELS -> ""
+        }
+        val legacy = File(root, "Chapter$suffix").apply { writeText("retained") }
+        val live = File(root, "Chapter_123abc$suffix").apply { writeText("current") }
+        val target = File(root, "New_123abc$suffix").apply { writeText("another") }
+        val listed = checkNotNull(UniFile.fromFile(root)).listFiles()!!.single { it.name == live.name }
+        val previous = DownloadProtection(
+            emptySet(),
+            emptySet(),
+            setOf(active.id),
+            copies = mapOf(active.id to listed),
+        )
+        val next = DownloadProtection(
+            emptySet(),
+            setOf(active.id),
+            setOf(active.id),
+            destinations = mapOf(active.id to "New_123abc"),
+        )
+        fun relocate() = next.renameShared(mockk(), active.id, previous, UniFile.fromFile(legacy), "New")
+
+        relocate() shouldBe false
+        target.readText() shouldBe "another"
+        target.delete() shouldBe true
+        relocate() shouldBe true
+        legacy.readText() shouldBe "retained"
+        target.readText() shouldBe "current"
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a reused address cannot serve a retained copy but a distinct live file still opens`(
+        type: StoredType,
+    ) = runTest {
+        stubChapterFileUris()
+        val source = StubSource(123L, "en", "Site")
+        val files = ChapterFileGuard(
+            mockk(),
+            store,
+            manga,
+            novels,
+            mockk { coEvery { getOrStub(source.id) } returns source },
+            storage,
+        )
+        val directory = checkNotNull(UniFile.fromFile(root))
+        val site = when (type) {
+            StoredType.MANGA -> manga.getSourceDirName(source)
+            StoredType.NOVELS -> owner.source
+        }
+        val path = "$site/${owner.title}/${files.primary(type, retained)}"
+        File(root, path).apply { parentFile!!.mkdirs() }.writeText("original")
+        val disk = ChapterFiles(mockk(), directory)
+        val proof = disk.proof(path)
+        val rootId = directory.uri.toString()
+        val held = retained.copy(claims = listOf(DownloadClaim(retained.id, rootId, path, true)))
+        val reused = active.copy(url = retained.url)
+        val live = reused.copy(name = "Independent chapter")
+        every { storage.getDownloadsDirectory() } returns directory
+        every { storage.getNovelDownloadsDirectory() } returns directory
+        coEvery { store.owner(type, owner.id) } returns owner
+        coEvery { store.owners(type, any()) } returns listOf(owner)
+        coEvery { store.reserved(type, any()) } returns listOf(held)
+        coEvery { store.all(type, any()) } returns listOf(held, reused)
+        coEvery { store.targets(type, owner.id, any()) } returns listOf(reused)
+        val access = files.inspect(type, owner, listOf(reused))
+        access.readable(reused.id) shouldBe false
+        access.writable(reused.id) shouldBe false
+        val transfers = mockk<ReleaseTransfers> {
+            coEvery { claims(1L) } returns
+                listOf(Chapter_file_claim(1L, rootId, ChapterFiles.pathKey(path), path, proof, 1L))
+        }
+        val downloads = RecoveryDownloads(
+            mockk(), storage, files, mockk(), transfers, { mockk() }, { mockk() }, { mockk() }, { mockk() },
+        )
+        val row = activeRow().copy(id = held.id, url = held.url, since = held.unavailableAt, recovery = 1L)
+        downloads.scan(type, owner.id).locate(row) shouldBe VerifiedDownload(rootId, path, proof)
+
+        val separate = File(root, "$site/${owner.title}/${files.primary(type, live)}")
+        separate.writeText("new")
+        coEvery { store.targets(type, owner.id, any()) } returns listOf(live)
+        files.readableDownloads(type, owner, listOf(live)) shouldBe setOf(live.id)
+        disk.read(path, proof).decodeToString() shouldBe "original"
+    }
+
+    @Test
+    fun `a claim on another root does not prevent locating an unrelated release`() = runTest {
+        stubChapterFileUris()
+        val type = StoredType.NOVELS
+        val directory = checkNotNull(UniFile.fromFile(root))
+        every { storage.getNovelDownloadsDirectory() } returns directory
+        coEvery { store.owner(type, owner.id) } returns owner
+        coEvery { store.owners(type, false) } returns listOf(owner)
+        val claim = DownloadClaim(retained.id, "old root", "123/A title/old.html", true)
+        val held = retained.copy(name = "Other", claims = listOf(claim))
+        coEvery { store.all(type, listOf(owner.id)) } returns listOf(active, held)
+        val downloads = RecoveryDownloads(
+            mockk(), storage, guard, mockk(), mockk(), { mockk() }, { mockk() }, { mockk() }, { mockk() },
+        )
+        val scan = downloads.scan(type, owner.id)
+        scan.locate(activeRow()) shouldBe null
+        val old = activeRow().copy(id = held.id, url = held.url, since = held.unavailableAt)
+        shouldThrow<IllegalStateException> { scan.locate(old) }
     }
 
     private fun activeRow() = ReleaseRow(
@@ -369,14 +553,15 @@ class ChapterFileGuardTest {
     @Test
     fun `the index and queue exclude the same retained filename after a title rename`() = runTest {
         val type = StoredType.NOVELS
-        val moved = owner.copy(title = "Elsewhere")
+        val moved = owner.copy(id = 99, title = "Elsewhere")
         val name = guard.primary(type, active)
         val claim = DownloadClaim(retained.id, "root", "123 [Site]/A title/$name", true)
         every { store.watchOwners(type) } returns flowOf(Unit)
         coEvery { store.owner(type, owner.id) } returns owner
         coEvery { store.owners(type, true) } returns listOf(moved)
         coEvery { store.targets(type, owner.id, any()) } returns listOf(active, other)
-        coEvery { store.reserved(type, any()) } returns listOf(retained.copy(claims = listOf(claim)))
+        coEvery { store.claimPaths(type) } returns listOf(moved.id to claim.path)
+        coEvery { store.reserved(type, any()) } returns listOf(retained.copy(owner = moved.id, claims = listOf(claim)))
         val index = guard.reservations(type).first()
         val reserved = index.forTitle(owner.source, owner.title)
         DownloadReservations.matches(listOf(name), setOf(name), reserved) shouldBe false

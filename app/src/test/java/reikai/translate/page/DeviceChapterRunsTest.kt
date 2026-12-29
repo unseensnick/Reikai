@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.download.DownloadProtection
+import reikai.domain.download.downloadRelease
 import reikai.domain.download.openDownloadGuard
 import reikai.translate.Consent
 import reikai.translate.TranslationCaller
@@ -99,6 +100,27 @@ class DeviceChapterRunsTest {
         pages.open(chapter, manga) shouldBe null
         shouldThrow<IllegalStateException> { earlier.getPages() }
         earlier.recycle()
+    }
+
+    @Test
+    fun `a cached chapter opens its renamed copy without losing unsaved progress`() = runTest {
+        val context = mockk<Context>()
+        val cached = chapter.copy(mangaId = manga.id, lastPageRead = 12)
+        val current = cached.copy(name = "Renamed", lastPageRead = 2)
+        val guard = openDownloadGuard()
+        coEvery { guard.inspect(any(), any(), listOf(cached.downloadRelease())) } returns
+            DownloadProtection(setOf(cached.id), emptySet())
+        val provider = mockk<DownloadProvider> {
+            coEvery { findChapterDir(current.name, any(), current.url, manga.title, any()) } returns mockk()
+        }
+        val manager = DownloadManager(
+            context, provider, mockk(), mockk(), mockk(), mockk { coEvery { await(cached.id) } returns current },
+            mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), guard,
+        )
+        val reader = ReaderChapter(cached)
+        checkNotNull(onDevicePageLoader(context, reader, manga, mockk(), manager, provider))
+        reader.chapter.name shouldBe current.name
+        reader.chapter.lastPageRead shouldBe 12
     }
 
     private fun runs(notes: Map<String, String>?) = mockk<TranslationRun> { coEvery { notesOf(any()) } returns notes }

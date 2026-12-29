@@ -72,7 +72,7 @@ fun <T> List<T>.chapterCopySets(
     return indices.groupBy(copies::find).values.map { members -> members.map { this[it] } }
 }
 
-internal const val MAX_VARIANTS = 128
+const val MAX_VARIANTS = 128
 
 private fun plainNumber(name: String, number: Double): Boolean {
     val digits = name.removePrefix("Chapter ")
@@ -81,7 +81,7 @@ private fun plainNumber(name: String, number: Double): Boolean {
 }
 
 // Prologue and epilogue are left out: sources title real chapters with them.
-private val extraWord = Regex(
+internal val extraWord = Regex(
     """\b(?:extra|bonus|omake|special|side ?story|notice|announcement|interlude|afterword|hiatus)\b|番外|外传|외전""",
 )
 
@@ -131,7 +131,6 @@ private class WrittenChapter(name: String, number: Double, origin: String?, matc
     private val origin = origin.orEmpty().trim()
     private val numbered: Boolean
     private val words: List<String>
-    private val marksExtra: Boolean
 
     init {
         val lower = name.lowercase()
@@ -146,15 +145,12 @@ private class WrittenChapter(name: String, number: Double, origin: String?, matc
                 it.isNotEmpty() && it !in markers && it !in stopWords && !isMarkerTypo(it) &&
                     !foreignWord.matches(it)
             }
-        marksExtra = isExtraChapter(text)
     }
 
     fun isCopyOf(other: WrittenChapter): Boolean {
         if (!identity.compatible(other.identity)) return false
         if (identity.match.coverage != null) return true
         if (!numbered || !other.numbered) return false
-        // Before the scanlator check: two groups each translating a side story is no reason to fold it.
-        if (marksExtra != other.marksExtra) return false
         return origin != other.origin || titlesMatch(other)
     }
 

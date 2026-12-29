@@ -2,6 +2,7 @@ package reikai.data.backup
 
 import app.cash.sqldelight.async.coroutines.awaitAsList
 import dev.zacsweers.metro.Inject
+import reikai.data.chapter.ReleaseLedger
 import reikai.data.readInChunks
 import reikai.domain.backup.ReleaseActivity
 import reikai.domain.backup.ReleaseDecision
@@ -21,6 +22,7 @@ internal data class StoredRelease(
     val state: RestoredChapterState,
     val number: Double,
     val info: ReleaseInfo,
+    val isPlaceholder: Boolean = false,
 ) {
     fun label() = ReleaseLabel(name, info.sourceNumber ?: number, info.volume, info.number, info.language)
 }
@@ -29,23 +31,28 @@ internal data class StoredRelease(
 @Inject
 class ReleaseBackupStore(internal val database: Database) {
     private val queries = database.release_referenceQueries
+    private val ledger = ReleaseLedger(database)
 
-    suspend fun reservedAddresses(type: StoredType): List<Pair<String, String>> = when (type) {
-        StoredType.MANGA -> queries.reservedMangaAddresses(::Pair)
-        StoredType.NOVELS -> queries.reservedNovelAddresses(::Pair)
-    }.awaitAsList()
+    suspend fun reservedAddresses(type: StoredType): List<Pair<String, String>> = database.transactionWithResult {
+        val reserved = when (type) {
+            StoredType.MANGA -> queries.reservedMangaAddresses(::Reserved)
+            StoredType.NOVELS -> queries.reservedNovelAddresses(::Reserved)
+        }.awaitAsList()
+        val parked = ledger.placeholders(type, reserved.map { it.owner }.distinct())
+        reserved.mapNotNull { if (it.id in parked) null else it.source to it.address }
+    }
 
-    suspend fun placeholders(type: StoredType, owners: List<Long>) =
-        reikai.data.chapter.ReleaseLedger(database).placeholders(type, owners)
+    private data class Reserved(val source: String, val address: String, val owner: Long, val id: Long)
 
     suspend fun snapshot(
         type: StoredType,
         ownerIds: List<Long>,
         withHistory: Boolean,
-        write: suspend (Map<Long, Map<Long, ReleaseInfo>>, Map<Long, List<ReleaseActivity>>) -> Unit,
+        write: suspend (Map<Long, Map<Long, ReleaseInfo>>, Map<Long, List<ReleaseActivity>>, Set<Long>) -> Unit,
     ) = database.transaction {
         val rows = rows(type, ownerIds, assignKeys = true)
-        write(rows.byOwner(), if (withHistory) activity(type, ownerIds, rows) else emptyMap())
+        val parked = rows.mapNotNullTo(hashSetOf()) { if (it.isPlaceholder) it.id else null }
+        write(rows.byOwner(), if (withHistory) activity(type, ownerIds, rows) else emptyMap(), parked)
     }
 
     private fun List<StoredRelease>.byOwner() = groupBy { it.owner }
@@ -165,17 +172,21 @@ class ReleaseBackupStore(internal val database: Database) {
                     )
                 }
             }.awaitAsList()
+            // An empty target kept for Undo has no claim on the repaired release's live address.
+            val removed = rows.mapNotNull { if (it.info.unavailableAt != null) it.owner else null }.distinct()
+            val parked = ledger.placeholders(type, removed)
             val disputed = hashSetOf<Pair<Long, String>>()
             rows.forEach { row ->
-                if (row.info.unavailableAt != null) disputed += row.owner to row.url
+                if (row.info.unavailableAt != null && row.id !in parked) disputed += row.owner to row.url
                 aliases[row.id]?.forEach { disputed += row.owner to it }
             }
-            if (disputed.isEmpty() && decisions.isEmpty()) return@readInChunks rows
+            if (disputed.isEmpty() && decisions.isEmpty() && parked.isEmpty()) return@readInChunks rows
             rows.map { row ->
                 val edits = decisions[row.id].orEmpty()
                 val former = aliases[row.id].orEmpty()
-                val unsafe = former.isNotEmpty() || row.owner to row.url in disputed
-                if (!unsafe && edits.isEmpty()) return@map row
+                if (row.id in parked) return@map row.copy(isPlaceholder = true)
+                val unsafe = row.owner to row.url in disputed
+                if (!unsafe && former.isEmpty() && edits.isEmpty()) return@map row
                 val copy = edits.firstOrNull { it.field == "copy" && !it.cleared }
                 val info = row.info.copy(
                     aliases = former,

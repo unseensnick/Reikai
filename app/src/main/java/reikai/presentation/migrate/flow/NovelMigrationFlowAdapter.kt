@@ -18,12 +18,14 @@ import reikai.domain.entry.EntryId
 import reikai.domain.entry.GetEntryCustomInfo
 import reikai.domain.library.ContentType
 import reikai.domain.library.StoredType
+import reikai.domain.migration.forMigration
 import reikai.domain.novel.NovelChapterRepository
 import reikai.domain.novel.NovelMergeManager
 import reikai.domain.novel.NovelPreferences
 import reikai.domain.novel.NovelRepository
 import reikai.domain.novel.interactor.MigrateNovelUseCase
 import reikai.domain.novel.model.Novel
+import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelMigrationFlag
 import reikai.domain.novel.model.asNovelCover
 import reikai.domain.novel.model.hasCustomCover
@@ -42,6 +44,7 @@ import reikai.novel.source.toLangCode
 import reikai.presentation.migrate.PickMember
 import reikai.util.runCatchingCancellable
 import tachiyomi.domain.library.service.LibraryPreferences
+import java.lang.ref.WeakReference
 
 /**
  * The adapter-owned novel candidate: the raw search hit, and the stored row once
@@ -52,6 +55,8 @@ import tachiyomi.domain.library.service.LibraryPreferences
 data class NovelCandidateHandle(
     val item: NovelItem,
     val stored: Novel? = null,
+    val previewId: Long? = stored?.id,
+    val listed: WeakReference<List<NovelChapter>>? = null,
 ) : MigrationHandle
 
 /** The novel half of the migration seam: the plugin sources, novel repositories and migrate engine. */
@@ -264,7 +269,7 @@ class NovelMigrationFlowAdapter(
             key = "$sourceKey:$path",
             cover = novelResultCover(stored, cover, sourceKey),
             inLibrary = stored?.favorite == true,
-            handle = NovelCandidateHandle(this),
+            handle = NovelCandidateHandle(this, previewId = stored?.id),
         )
     }
 
@@ -301,7 +306,7 @@ class NovelMigrationFlowAdapter(
             candidate = candidate.copy(
                 title = resolved.title,
                 cover = resolved.asNovelCover(),
-                handle = handle.copy(stored = resolved),
+                handle = NovelCandidateHandle(handle.item, resolved),
             ).withChapterCounts(chapters) { it.chapterNumber },
             // A refresh that stored nothing is not a sync (a soft-error page can parse as an empty
             // chapter list without throwing); claiming it would make the engine skip its
@@ -314,10 +319,11 @@ class NovelMigrationFlowAdapter(
         val handle = candidate.handle as? NovelCandidateHandle ?: return null
         // A search hit leaves the handle's stored row unset (see toCandidate), so a hit already in
         // the database is looked up here: its stored chapters answer without a network parse.
-        val stored = novelRepository.getByUrlAndSource(handle.item.path, candidate.sourceKey)
-            ?.let { chapterRepository.getByNovelId(it.id) }
-            .orEmpty()
-        if (stored.isNotEmpty()) return candidate.withChapterCounts(stored) { it.chapterNumber }
+        val id = novelRepository.getByUrlAndSource(handle.item.path, candidate.sourceKey)?.id
+        val stored = id?.let { chapterRepository.getByNovelId(it) }.orEmpty()
+        if (stored.isNotEmpty()) {
+            return candidate.copy(handle = handle.copy(previewId = id)).withChapterCounts(stored) { it.chapterNumber }
+        }
         val source = sourceManager.get(candidate.sourceKey) ?: return null
         // Every page, as manga's peek reads the whole list: a first page alone would undercount.
         val chapters = source.allChapters(handle.item.path)
@@ -325,8 +331,21 @@ class NovelMigrationFlowAdapter(
         return candidate.withCounts(handle.item, chapters)
     }
 
-    private fun MigrationCandidate.withCounts(item: NovelItem, chapters: List<ChapterItem>): MigrationCandidate =
-        withChapterCounts(chapters.toSourceChapters(novelId = -1L, novelTitle = item.name)) { it.chapterNumber }
+    private fun MigrationCandidate.withCounts(item: NovelItem, chapters: List<ChapterItem>): MigrationCandidate {
+        val rows = chapters.toSourceChapters(novelId = -1L, novelTitle = item.name, conflicts = mutableSetOf())
+        val listing = rows.takeIf { it.isNotEmpty() }?.let { WeakReference(it) }
+        val cached = (handle as NovelCandidateHandle).copy(listed = listing)
+        return copy(handle = cached).withChapterCounts(rows) { it.chapterNumber }
+    }
+
+    override suspend fun previewChapters(pairs: List<Pair<MigrationEntry, MigrationCandidate>>) =
+        pairs.migrationPreview(
+            targetId = { (it.handle as NovelCandidateHandle).previewId },
+            load = chapterRepository::getByNovelIds,
+            listed = { (it.handle as NovelCandidateHandle).listed?.get() },
+            language = sourceManager::langOf,
+            convert = NovelChapter::forMigration,
+        )
 
     override suspend fun storedCandidate(id: Long): MigrationCandidate? {
         val novel = novelRepository.getById(id) ?: return null

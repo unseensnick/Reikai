@@ -168,6 +168,30 @@ class MigrationAdapterConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
+    fun `a migration preview counts unresolved source chapters without resolving the pick`(probe: Probe) = runTest {
+        val adapter = probe.adapter(chapters = 3)
+        val current = probe.entry(probe.oldSource)
+        val target = adapter.storedCandidate(PICK_ID)!!
+
+        adapter.previewChapters(listOf(current to target)) shouldBe MigrationChapterPreview(2, 1)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
+    fun `previewing a batch skips uncached targets without fetching their chapters`(probe: Probe) = runTest {
+        val adapter = probe.adapter(listing = listOf("/uncached"), sourceChapters = listOf("/c1"))
+        val current = probe.entry(probe.oldSource)
+        val stored = adapter.storedCandidate(PICK_ID)!!
+        val fresh = adapter.candidates(current, "q", probe.target).single()
+
+        val preview = adapter.previewChapters(listOf(current to stored, current to fresh))
+
+        probe.reads.remoteLists shouldBe 0
+        preview shouldBe MigrationChapterPreview(2, 1, incomplete = true)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("probes")
     fun `a peek counts a chapter the source lists twice once`(probe: Probe) = runTest {
         val adapter = probe.adapter(listing = listOf("/t"), chapters = 0, sourceChapters = listOf("/c1", "/c1", "/c2"))
         val hit = adapter.candidates(probe.entry(onSource = probe.oldSource), "q", probe.target).single()
@@ -453,6 +477,7 @@ object MangaProbe : Probe {
         var synced = false
         val catalogue = mockk<HttpSource>(relaxed = true) {
             every { id } returns 2L
+            every { lang } returns "en"
             every { name } returns "Target"
             every { getFilterList() } returns FilterList()
             coEvery { getSearchManga(any(), any(), any()) } returns MangasPage(
@@ -465,6 +490,7 @@ object MangaProbe : Probe {
                 hasNextPage = false,
             )
             coEvery { getMangaUpdate(any(), any(), any(), any()) } answers {
+                reads.remoteLists++
                 SMangaUpdate(
                     firstArg(),
                     sourceChapters.map { url ->
@@ -500,6 +526,13 @@ object MangaProbe : Probe {
                 }
             },
             getChaptersByMangaId = mockk<GetChaptersByMangaId> {
+                coEvery { awaitMany(any()) } answers {
+                    firstArg<List<Long>>().filter { it == stored.id || it == picked.id }.associateWith { id ->
+                        List(if (id == stored.id) 3 else 2) {
+                            Chapter.create().copy(name = "Chapter ${it + 1}", chapterNumber = it + 1.0)
+                        }
+                    }
+                }
                 coEvery { await(any(), any()) } answers {
                     List(if (synced) sourceChapters.size else chapters) {
                         Chapter.create().copy(
@@ -617,10 +650,12 @@ object NovelProbe : Probe {
         var synced = false
         val targetSource = mockk<NovelSource>(relaxed = true) {
             every { id } returns "target"
+            every { lang } returns "English"
             every { name } returns "Target"
             coEvery { search(any(), any(), any()) } returns
                 NovelItemsPage(listing.map { NovelItem(it, it, null) }, CatalogueEnd.Reported(false))
             coEvery { parseNovel(any()) } answers {
+                reads.remoteLists++
                 synced = true
                 SourceNovel(
                     firstArg(),
@@ -665,6 +700,11 @@ object NovelProbe : Probe {
                 }
             },
             chapterRepository = mockk<NovelChapterRepository> {
+                coEvery { getByNovelIds(any()) } answers {
+                    firstArg<List<Long>>().filter { it == stored.id || it == picked.id }.associateWith { id ->
+                        List(if (id == stored.id) 3 else 2) { storedChapter(id, it + 1.0) }
+                    }
+                }
                 coEvery { getByNovelId(any()) } answers {
                     List(if (synced) sourceChapters.size else chapters) {
                         storedChapter(firstArg(), MigrationAdapterConformanceTest.storedNumber(it, unnumbered))
@@ -729,6 +769,7 @@ private const val SIBLING_ID = 3L
 
 /** Entry row reads and Edit info reads, counted at the repositories an adapter is built over. */
 class Reads {
+    var remoteLists = 0
     var rows = 0
     var customInfo = 0
 }

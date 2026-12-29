@@ -30,9 +30,9 @@ suspend fun onDevicePageLoader(
     downloadProvider: DownloadProvider,
     fromSource: Boolean = false,
 ): PageLoader? {
+    val access = if (source is LocalSource) null else downloadManager.readerAccess(manga, chapter)
     val dbChapter = chapter.chapter
-    val occupied = source !is LocalSource && downloadManager.conflictsWithRetained(manga, dbChapter)
-    val downloaded = !fromSource && !occupied &&
+    val downloaded = !fromSource && access?.readable(dbChapter.id) != false &&
         downloadManager.isChapterDownloadedOnDisk(
             dbChapter.name,
             dbChapter.scanlator,

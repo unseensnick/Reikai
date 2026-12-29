@@ -1,8 +1,14 @@
 package reikai.presentation.migrate.flow
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.Saver
 import dev.icerock.moko.resources.StringResource
+import kotlinx.coroutines.flow.Flow
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.i18n.stringResource
@@ -11,6 +17,7 @@ import tachiyomi.presentation.core.i18n.stringResource
  *  flags are offered: a flag no entry in this migration can use is left out, never shown disabled. */
 @Composable
 internal fun MigrationFlagChecks(
+    preview: Flow<Result<MigrationChapterPreview?>>,
     applicable: Set<MigrationDataFlag>,
     selected: Set<MigrationDataFlag>,
     onToggle: (MigrationDataFlag) -> Unit,
@@ -22,6 +29,25 @@ internal fun MigrationFlagChecks(
             checked = flag in selected,
             onCheckedChange = { onToggle(flag) },
         )
+        if (flag == MigrationDataFlag.CHAPTER && flag in selected) {
+            val result by key(preview) { preview.collectAsState(initial = null) }
+            val counts = result?.getOrNull()
+            val summary = when {
+                result == null -> return@forEach
+                counts == null -> stringResource(MR.strings.migrationFlow_previewUnavailable)
+                counts.incomplete -> stringResource(
+                    MR.strings.migrationFlow_partialPreview,
+                    counts.matched,
+                    counts.unresolved,
+                )
+                else -> stringResource(MR.strings.migrationFlow_chapterPreview, counts.matched, counts.unresolved)
+            }
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

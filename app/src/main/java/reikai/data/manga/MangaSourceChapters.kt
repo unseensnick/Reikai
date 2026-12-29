@@ -20,9 +20,10 @@ import tachiyomi.domain.manga.model.Manga
 fun List<SChapter>.toSourceChapters(
     manga: Manga,
     source: Source,
+    conflicts: MutableSet<String>? = mutableSetOf(),
     checkSuppliedNumber: (String, Double) -> Unit = { _, _ -> },
 ): List<Chapter> =
-    distinctChapters({ it.url }, { it.chapter_number.toDouble() }) {
+    distinctChapters({ it.url }, { it.chapter_number.toDouble() }, conflicts) {
         with(ChapterSanitizer) { it.name.sanitize(manga.title) }
     }
         .mapIndexed { i, sChapter ->
@@ -33,7 +34,7 @@ fun List<SChapter>.toSourceChapters(
                 .prepared(manga, source)
         }
         // The hook may rewrite a url onto another chapter's; the first one listed keeps it.
-        .distinctChapters({ it.url }, { it.chapterNumber }) { it.name }
+        .distinctChapters({ it.url }, { it.chapterNumber }, conflicts) { it.name }
         .let { chapters ->
             recognizeChapterNumbers(manga.title, chapters, { it.name }, { it.chapterNumber }) { chapter, number ->
                 // Only the prepared source row tells an explicit number from a position filled by recognition.

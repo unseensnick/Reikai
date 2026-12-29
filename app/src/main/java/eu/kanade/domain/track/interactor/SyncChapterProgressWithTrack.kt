@@ -9,6 +9,7 @@ import logcat.LogPriority
 import reikai.domain.chapter.trackingNumbers
 import reikai.domain.track.canReportChapter
 import reikai.domain.track.highestStillRead
+import reikai.domain.track.reportingFormat
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
@@ -39,13 +40,14 @@ class SyncChapterProgressWithTrack(
         // skipped chapter was read nor which of two copies earned the progress.
         val chapters = getChaptersByMangaId.await(mangaId)
         val numbers = chapters.trackingNumbers(Chapter::name, Chapter::chapterNumber, Chapter::match, Chapter::read)
+        val format = tracker.reportingFormat(remoteTrack.remoteUrl)
         val highest = highestStillRead(
             chapters.indices,
-            { chapters[it].read && tracker.canReportChapter(numbers[it]) },
+            { chapters[it].read && format.canReportChapter(numbers[it]) },
             { numbers[it] },
         )?.let(numbers::get) ?: 0.0
         val remote = remoteTrack.lastChapterRead
-        val target = if (remote > (previousProgress ?: 0.0) && remote > highest && tracker.canReportChapter(remote)) {
+        val target = if (remote > (previousProgress ?: 0.0) && remote > highest && format.canReportChapter(remote)) {
             chapters.indices.singleOrNull { numbers[it] == remote || chapters[it].chapterNumber == remote }
                 ?.takeIf { numbers[it] == remote }
                 ?.let(chapters::get)

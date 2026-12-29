@@ -63,6 +63,56 @@ class ChapterCoverageProgressTest {
         listOf(both, Release(46.0, ChapterMatch(volume = "2"))).numbers() shouldBe listOf(-1.0, -1.0)
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        "Chapter 6: An Extra Day,6",
+        "Chapter 6: A Special Gift,6",
+        "Chapter 6: Bonus Art,-1",
+        "Chapter 6: Side Story Home,-1",
+        "Chapter 6: 番外,-1",
+        "Chapter 6: 外传 第二章,-1",
+        "Chapter 6: 외전,-1",
+        "Chapter 6 part 1,-1",
+        "Extra 6,-1",
+    )
+    fun `ordinary titles track while genuine extras and parts wait for confirmation`(name: String, expected: Double) {
+        listOf(Release(6.0, ChapterMatch.Empty, name = name)).numbers() shouldBe listOf(expected)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "Chapter 6: The Fight (2),6",
+        "Chapter 6: The Fight (2/3),-1",
+        "Chapter 6: The Fight Part 2,-1",
+        "Chapter 6: The Fight (2) Part 1,-1",
+        "[S2] Ep. 5 (ch. 6a),-1",
+    )
+    fun `a lone subtitle is not proof of partial progress`(name: String, expected: Double) {
+        listOf(Release(6.0, ChapterMatch.Empty, name = name)).numbers() shouldBe listOf(expected)
+    }
+
+    @Test
+    fun `repeated subtitle installments cannot each finish a chapter`() {
+        val first = Release(6.0, ChapterMatch.Empty, name = "Chapter 6: The Fight (1)")
+        val second = first.copy(name = "Chapter 6: The Fight (2)")
+        listOf(first, second).numbers() shouldBe listOf(-1.0, -1.0)
+    }
+
+    @ParameterizedTest
+    @CsvSource("Chapter 8a", "Chapter 8 Part 1", "Special 8")
+    fun `a unique user correction supplies the tracker number`(title: String) {
+        val release = Release(6.0, ChapterMatch(corrected = true), name = title)
+        listOf(release).numbers() shouldBe listOf(6.0)
+    }
+
+    @Test
+    fun `corrections cannot collapse two parts or complete a confirmed split`() {
+        val first = Release(6.0, ChapterMatch(corrected = true), name = "Chapter 8a")
+        listOf(first, first.copy(name = "Chapter 8b")).numbers() shouldBe listOf(-1.0, -1.0)
+        val confirmed = first.copy(match = first.match.copy(coverage = "6:6:1:2"))
+        listOf(confirmed).numbers() shouldBe listOf(-1.0)
+    }
+
     @Test
     fun `a volume reset does not advance a chapter-only service`() {
         listOf(Release(1.0, ChapterMatch(volume = "1")), Release(1.0, ChapterMatch(volume = "2"))).numbers() shouldBe

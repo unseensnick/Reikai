@@ -117,7 +117,15 @@ private suspend fun syncUnlocked(
 
     val dbByUrl = dbChapters.associateBy { it.url }
     val isLocal = LocalNovelSource.isLocal(novel.source)
-    val drafts = rawSourceChapters.toDrafts(novelId, novel.title, page, if (isLocal) emptyMap() else dbByUrl)
+    val conflicts = mutableSetOf<String>()
+    val drafts = rawSourceChapters.toDrafts(
+        novelId,
+        novel.title,
+        page,
+        if (isLocal) emptyMap() else dbByUrl,
+        conflicts.takeUnless { isLocal },
+    )
+    if (drafts.isEmpty() && conflicts.isNotEmpty()) throw ChapterRefreshDeferred()
     val draftUrls = drafts.mapTo(HashSet()) { it.url }
     // A page sync numbers the novel's whole stored list with its page in place, in page then listing
     // order, so a chapter at a page edge reads as one list reads it, whichever page arrived first. Its
@@ -159,12 +167,19 @@ private suspend fun syncUnlocked(
     // A local group member's folder or book gone from the local folder could not be read, so its rows stay as they
     // are; a local book's chapter whose file is still there fails the refresh, as a local manga's does.
     val complete = page == null && !keepUnlisted
-    val unlisted = if (complete) dbChapters.filterNot { it.url in draftUrls } else emptyList()
+    val unlisted = if (complete) dbChapters.filterNot { it.url in draftUrls || it.url in conflicts } else emptyList()
     // Even a partial walk cannot safely replace every link on previously visited pages.
-    if (walkFrom != null && !complete && draftUrls.none { it in dbByUrl } &&
-        dbChapters.any { (it.page.toLongOrNull() ?: 1L).toString() in pages }
-    ) {
-        throw ChapterRefreshDeferred()
+    if (walkFrom != null && !complete && draftUrls.any { it !in dbByUrl }) {
+        val missing = dbChapters.filter { it.url !in draftUrls && (it.page.toLongOrNull() ?: 1L).toString() in pages }
+        if (missing.isNotEmpty()) {
+            val labels = missing.mapTo(hashSetOf()) { it.name }
+            val numbers = missing.mapTo(hashSetOf()) { it.chapterNumber }
+            if (draftUrls.none { it in dbByUrl } ||
+                sourceChapters.any { it.url !in dbByUrl && (it.name in labels || it.chapterNumber in numbers) }
+            ) {
+                throw ChapterRefreshDeferred(needsFullListing = true)
+            }
+        }
     }
     val remote = overridden.prepareRefresh(
         isLocal, syncRules.recovery, StoredType.NOVELS, novelId, novel.source, novel.url, complete,
@@ -195,27 +210,35 @@ private suspend fun syncUnlocked(
         if (sourceChapter.url in managedUrls || remote?.skip(sourceChapter.url) == true) continue
         managedUrls += sourceChapter.url
 
-        val dbChapter = dbByUrl[sourceChapter.url]
+        val dbChapter = dbByUrl[sourceChapter.url]?.takeUnless { remote?.replace(sourceChapter.url) == true }
         if (dbChapter == null) {
             toAdd.add(sourceChapter)
             continue
         }
         // A source that stops dating a chapter or naming its group keeps the stored value, as manga's
         // coalescing update does.
-        val updated = dbChapter.copy(
-            name = sourceChapter.name,
-            dateUpload = sourceChapter.dateUpload ?: dbChapter.dateUpload,
-            chapterNumber = sourceChapter.chapterNumber,
-            sourceOrder = sourceChapter.sourceOrder,
-            page = sourceChapter.page,
-            scanlator = sourceChapter.scanlator ?: dbChapter.scanlator,
-            scanlators = sourceChapter.scanlators.ifEmpty { dbChapter.scanlators },
-            rawChapterNumber = sourceChapter.rawChapterNumber,
-        )
+        val updated = if (remote?.keepLabel(sourceChapter.url) == true) {
+            dbChapter.copy(
+                dateUpload = sourceChapter.dateUpload ?: dbChapter.dateUpload,
+                page = sourceChapter.page,
+                sourceOrder = sourceChapter.sourceOrder,
+            )
+        } else {
+            dbChapter.copy(
+                name = sourceChapter.name,
+                dateUpload = sourceChapter.dateUpload ?: dbChapter.dateUpload,
+                chapterNumber = sourceChapter.chapterNumber,
+                sourceOrder = sourceChapter.sourceOrder,
+                page = sourceChapter.page,
+                scanlator = sourceChapter.scanlator ?: dbChapter.scanlator,
+                scanlators = sourceChapter.scanlators.ifEmpty { dbChapter.scanlators },
+                rawChapterNumber = sourceChapter.rawChapterNumber,
+            )
+        }
         if (updated != dbChapter) {
             toChange.add(updated)
             // A re-titled chapter changes its stable-name download path; queue its file rename below.
-            if (dbChapter.name != sourceChapter.name) downloadRenames += dbChapter to updated
+            if (dbChapter.name != updated.name) downloadRenames += dbChapter to updated
         }
     }
     // A chapter on another page that the page in place renumbered or moved.
@@ -258,10 +281,11 @@ private suspend fun syncUnlocked(
         stored = buildList {
             if (!markDuplicateAsRead || toAdd.isEmpty()) return@buildList
             for (row in sourceChapters) {
-                if (remote?.skip(row.url) == true) continue
+                if (remote?.skip(row.url) == true || remote?.replace(row.url) == true) continue
                 val old = dbByUrl[row.url] ?: continue
                 val credit = row.scanlator ?: old.scanlator
-                add(StoredChapter(row.chapterNumber, old.read, row.name, credit, marks[row.url], old.match))
+                val label = if (remote?.keepLabel(row.url) == true) old else row
+                add(StoredChapter(label.chapterNumber, old.read, label.name, credit, marks[row.url], old.match))
             }
             // Other pages can rule out a match, but cannot supply read state.
             if (!complete) {
@@ -351,7 +375,8 @@ private suspend fun syncUnlocked(
         foundRelease(
             dbChapters.isNotEmpty(),
             toAdd.zip(arrivals).filter { (chapter, _) ->
-                hadChapters(chapter) && chapter.url !in revived.urls && !groupsExcluded(chapter.scanlators, excluded)
+                hadChapters(chapter) && chapter.url !in revived.urls && remote?.keepUnread(chapter.url) != true &&
+                    !groupsExcluded(chapter.scanlators, excluded)
             }.map { it.second },
         ),
     )
@@ -363,8 +388,11 @@ private suspend fun syncUnlocked(
  * counts this, so its numbers match what a commit stores. [novelId] may be -1 for rows that are only
  * counted.
  */
-fun List<ChapterItem>.toSourceChapters(novelId: Long, novelTitle: String): List<NovelChapter> =
-    numbered(novelTitle, toDrafts(novelId, novelTitle, page = null))
+fun List<ChapterItem>.toSourceChapters(
+    novelId: Long,
+    novelTitle: String,
+    conflicts: MutableSet<String>? = null,
+): List<NovelChapter> = numbered(novelTitle, toDrafts(novelId, novelTitle, page = null, conflicts = conflicts))
 
 /** The rows a plugin's list becomes before numbering, each holding the number recognition starts from. */
 private fun List<ChapterItem>.toDrafts(
@@ -372,8 +400,9 @@ private fun List<ChapterItem>.toDrafts(
     novelTitle: String,
     page: String?,
     stored: Map<String, NovelChapter> = emptyMap(),
+    conflicts: MutableSet<String>? = null,
 ): List<NovelChapter> =
-    distinctChapters({ it.path }, { it.chapterNumber?.takeIf { value -> value > 0.0 } }) {
+    distinctChapters({ it.path }, { it.chapterNumber?.takeIf { value -> value > 0.0 } }, conflicts) {
         with(ChapterSanitizer) { it.name.sanitize(novelTitle) }
     }.mapIndexed { i, item ->
         val draft = item.toNovelChapter(novelId, sourceOrder = i.toLong())

@@ -61,13 +61,10 @@ internal data class DownloadReservations(
             unfinished: Set<String> = emptySet(),
         ): Boolean {
             if (reserved.isEmpty()) return candidates.any { it in disk }
-            if (candidates.first() in reserved) return false
             var found = false
             for (name in candidates) {
                 if (unfinished.isNotEmpty() && name in reserved && name.lowercase() in unfinished) return false
-                if (name !in disk) continue
-                if (name in reserved) return false
-                found = true
+                if (name in disk && name !in reserved) found = true
             }
             return found
         }

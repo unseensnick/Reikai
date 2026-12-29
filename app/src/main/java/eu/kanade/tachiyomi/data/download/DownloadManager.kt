@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter // RK
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
@@ -20,10 +21,12 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import logcat.LogPriority
 import reikai.domain.download.ChapterFileGuard // RK
+import reikai.domain.download.DownloadProtection // RK
 import reikai.domain.download.deletableDownloads // RK
 import reikai.domain.download.downloadOwner // RK
 import reikai.domain.download.downloadRelease // RK
 import reikai.domain.download.movesDownloadFolder // RK
+import reikai.domain.download.readerAccess // RK
 import reikai.domain.download.removableDownloads // RK
 import reikai.domain.download.sharesDownloadFolder // RK
 import reikai.domain.download.withChapterFiles // RK
@@ -182,16 +185,11 @@ class DownloadManager(
 
     /**
      * Builds the page list of a downloaded chapter.
-     *
-     * @param source the source of the chapter.
-     * @param manga the manga of the chapter.
-     * @param chapter the downloaded chapter.
-     * @return the list of pages from the chapter.
      */
-    suspend fun buildPageList(source: Source, manga: Manga, chapter: Chapter): List<Page> {
-        val chapterDir = provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, manga.title, source)
+    // RK: the reader has already identified the exact folder it owns
+    suspend fun buildPageList(chapterDir: UniFile): List<Page> {
         val files = withIOContext {
-            chapterDir?.listFiles().orEmpty()
+            chapterDir.listFiles().orEmpty() // RK
                 .filter { it.isFile && ImageUtil.isImage(it.name) { it.openInputStream() } }
         }
 
@@ -282,11 +280,22 @@ class DownloadManager(
     }
 
     // RK --> do not open a retained copy by name or refetch an unavailable address
-    suspend fun conflictsWithRetained(manga: Manga, chapter: Chapter): Boolean {
-        val protection = fileGuard.inspect(StoredType.MANGA, manga.downloadOwner(), listOf(chapter.downloadRelease()))
-        if (chapter.id in protection.stale) throw IOException(context.stringResource(MR.strings.chapter_not_found))
-        return chapter.id in protection.occupied
+    internal suspend fun readerAccess(manga: Manga, reader: ReaderChapter): DownloadProtection {
+        val (current, access) = fileGuard.readerAccess(
+            StoredType.MANGA,
+            manga.downloadOwner(),
+            reader.chapter,
+            Chapter::downloadRelease,
+            getChapter::await,
+        ) ?: throw IOException(context.stringResource(MR.strings.chapter_not_found))
+        if (current !== reader.chapter) {
+            reader.update { it.copy(name = current.name, scanlator = current.scanlator) }
+        }
+        return access
     }
+
+    internal suspend fun <T> withReaderFiles(manga: Manga, block: suspend () -> T): T =
+        withChapterFiles(StoredType.MANGA, fileGuard.titleFolder(manga.title), block)
 
     private suspend fun deleteFiles(chapters: List<Chapter>, manga: Manga, source: Source): UniFile? {
         if (chapters.isEmpty()) return null
@@ -297,8 +306,12 @@ class DownloadManager(
                 it.downloadRelease()
             },
         )
-        val safe = chapters.filterNot { protection.blocked(it.id) }
-        if (safe.isEmpty()) return null
+        // A broad lookup could select the retained name before the verified live hash.
+        val selected = chapters.filter { protection.readable(it.id) }.mapNotNull { protection.copies[it.id] }
+        selected.forEach { it.delete() }
+        if (selected.isNotEmpty()) cache.invalidateCache()
+        val safe = chapters.filterNot { protection.blocked(it.id) || it.id in protection.needsListing }
+        if (safe.isEmpty()) return selected.firstOrNull()?.parentFile
         val (dir, files) = provider.findChapterDirs(safe, manga, source)
         files.forEach { it.delete() }
         cache.removeChapters(safe, manga)
@@ -330,7 +343,7 @@ class DownloadManager(
             removeFromDownloadQueue(filteredChapters) // RK: upstream's dequeue, plus the rule below
 
             // RK --> recheck after dequeue, under the same lock as retention and recovery
-            withChapterFiles {
+            withChapterFiles(StoredType.MANGA) {
                 val mangaDir = deleteFiles(filteredChapters, manga, source)
                 if (mangaDir?.deleteIfEmpty(context) == true) {
                     cache.removeManga(manga)
@@ -361,7 +374,7 @@ class DownloadManager(
                 removeQueuedManga(manga) // RK
             }
             // RK --> a shared folder or a retained download must survive a title-wide delete
-            withChapterFiles {
+            withChapterFiles(StoredType.MANGA) {
                 val mangaDir = provider.findMangaDir(manga.title, source)
                 if (mangaDir != null && (
                         folderIsShared(manga, mangaDir.name.orEmpty()) ||
@@ -440,7 +453,7 @@ class DownloadManager(
     internal fun useSourceFolder(source: Source) = provider.useSourceFolder(source)
 
     suspend fun renameSource(oldSource: Source, newSource: Source): Boolean = withIOContext {
-        withChapterFiles {
+        withChapterFiles(StoredType.MANGA) {
             provider.moveSourceFolder(oldSource, newSource) { before, after ->
                 !fileGuard.protectedMangaSource(oldSource.id, before) &&
                     !fileGuard.protectedMangaSource(newSource.id, after) &&
@@ -457,7 +470,7 @@ class DownloadManager(
     @IgnorableReturnValue
     suspend fun renameManga(manga: Manga, newTitle: String, commit: suspend () -> Boolean = { true }): Boolean? =
         withIOContext {
-            withChapterFiles {
+            withChapterFiles(StoredType.MANGA) {
                 val owner = manga.downloadOwner()
                 if (fileGuard.protectedFolder(StoredType.MANGA, owner) ||
                     fileGuard.protectedFolder(StoredType.MANGA, owner.copy(title = newTitle))
@@ -508,24 +521,22 @@ class DownloadManager(
                 .mapNotNull { mangaDir.findFile(it) }
                 .firstOrNull() ?: return@withIOContext
 
-            var newName = provider.getChapterDirName(newChapter.name, newChapter.scanlator, newChapter.url)
-            if (oldDownload.isFile && oldDownload.extension == "cbz") {
-                newName += ".cbz"
-            }
-
-            if (oldDownload.name == newName) return@withIOContext
-
             // RK --> the incoming row has no database ID until sync binds it to the current row
-            withChapterFiles {
+            withChapterFiles(StoredType.MANGA, fileGuard.titleFolder(manga.title)) {
                 val owner = manga.downloadOwner()
                 val before = oldChapter.downloadRelease()
                 val after = newChapter.downloadRelease().copy(owner = owner.id, id = before.id)
-                if (before.url != after.url ||
-                    fileGuard.inspect(StoredType.MANGA, owner, listOf(before)).blocked(before.id) ||
-                    after.id in fileGuard.inspect(StoredType.MANGA, owner, listOf(after)).occupied
-                ) {
+                val previous = fileGuard.inspect(StoredType.MANGA, owner, listOf(before))
+                val next = fileGuard.inspect(StoredType.MANGA, owner, listOf(after))
+                if (before.url != after.url || !previous.readable(before.id)) return@withChapterFiles
+                var newName = provider.getChapterDirName(newChapter.name, newChapter.scanlator, newChapter.url)
+                if (before.id in previous.needsListing || after.id in next.needsListing) {
+                    if (next.renameShared(context, before.id, previous, oldDownload, newName)) cache.invalidateCache()
                     return@withChapterFiles
                 }
+                if (after.id in next.occupied) return@withChapterFiles
+                if (oldDownload.isFile && oldDownload.extension == "cbz") newName += ".cbz"
+                if (oldDownload.name == newName) return@withChapterFiles
                 // RK: judged by the name it produced, as the novel rename-on-sync is (RenameOnSyncConformanceTest)
                 if (oldDownload.rename(newName)) {
                     cache.removeChapter(oldChapter, manga)

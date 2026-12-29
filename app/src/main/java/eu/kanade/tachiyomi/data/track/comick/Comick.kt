@@ -32,7 +32,7 @@ class Comick(
     DeletableTracker,
     ChapterReporting { // RK
 
-    override val chapterFormat = ChapterFormat.HUNDREDTHS // RK
+    override fun chapterFormat(remoteUrl: String) = ChapterFormat.HUNDREDTHS // RK
 
     private val interceptor by lazy { ComickInterceptor(this, json) }
     private val api by lazy { ComickApi(id, client, interceptor, json) }

@@ -5,6 +5,34 @@ import java.io.Serializable
 import java.util.Collections
 import java.util.IdentityHashMap
 
+/** Accept additional subtitle text only when both labels identify the same chapter.
+ * A shared list index alone cannot connect two entirely different titles. */
+fun compatibleReleaseNames(previous: String, next: String, corrected: Boolean): Boolean {
+    val old = previous.trim().lowercase()
+    val new = next.trim().lowercase()
+    if (old.isBlank() || new.isBlank()) return false
+    if (old == new) return true
+    val a = WrittenLabel(old)
+    val b = WrittenLabel(new)
+    if (a.extra != b.extra || a.shape != b.shape) return false
+    if (a.volume != null && b.volume != null && a.volume != b.volume) return false
+    val first = a.number ?: return false
+    val second = b.number ?: return false
+    if (first != second && (!corrected || first.last().isLetter() || second.last().isLetter())) return false
+    val left = releaseTitle(old)
+    val right = releaseTitle(new)
+    return left.isEmpty() || right.isEmpty() || left == right
+}
+
+// Strip only the leading label. A volume or chapter mentioned in the subtitle can distinguish two releases.
+private fun releaseTitle(name: String): String {
+    val label = canonicalChapterLabel(name)
+    val volume = ChapterRecognition.volume.matchAt(label, 0)
+    val chapter = if (volume != null) label.substring(volume.range.last + 1).trim() else label
+    if (plainChapterNumber(chapter) != null || chapter.toDoubleOrNull() != null) return ""
+    return numberedTitle.matchEntire(chapter)?.groupValues?.get(2) ?: chapter
+}
+
 /** Facts that a numeric sort key cannot represent. Empty exact number means explicitly unnumbered. */
 data class ChapterMatch(
     val exactNumber: String? = null,
@@ -29,9 +57,31 @@ private fun leadingVolume(name: String): Double? = leadingNumber.find(name)
     ?.takeIf { chapterNumberAfter.containsMatchIn(name.substring(it.range.last + 1)) }
     ?.groupValues?.get(1)?.toDoubleOrNull()
 
+// The episode is local to the season. Only an explicit chapter in parentheses supplies the series number.
+private val episodeWithChapter = Regex(
+    """^(\[s\d+]\s*)?ep(?:isode)?\.?\s*#?\d+(?:\.\d+)?\s*\((ch(?:ap(?:ter)?)?\.?\s*#?\d+(?:\.\d+)?[a-z]?)\)$""",
+    RegexOption.IGNORE_CASE,
+)
+private val russianVolume = Regex("""^том\.?\s*(\d+(?:\.\d+)?)\.?\s+(?=гл(?:ава)?\.?\s*\d)""", RegexOption.IGNORE_CASE)
+
+fun canonicalChapterLabel(name: String): String = when {
+    name.startsWith("том", ignoreCase = true) -> russianVolume.replaceFirst(name, "vol. $1 ")
+    name.endsWith(')') -> episodeWithChapter.replaceFirst(name, "$1$2")
+    else -> name
+}
+
 private val partLabel =
     Regex("""\b(?:part|pt)\.?\s*(\d+|[ivx]+)(?:\s*(?:of|/)\s*(\d+))?\b|\((\d+)(?:\s*/\s*(\d+))?\)""")
 private val rangeLabel = Regex("""(\d+)\s*[-–~]\s*(\d+)\b""")
+
+// A subtitle can describe an ordinary day as special or start with a number of years.
+private val numberedTitle =
+    Regex("""^(?:(?:ch|chap|chapter|ep|episode)\.?\s*#?\s*)?(\d+(?:\.\d+)?[a-z]?)(?:\s*(?:[:：]|\s+-\s+)\s*(.+))?$""")
+private val specialTitle = Regex("""special\s+\p{L}.*""")
+private val numericSubtitle = Regex("""^\d+\s+\p{L}.*""")
+
+fun startsNumericSubtitle(title: String) = numericSubtitle.matches(title)
+
 private val fractionalExtra = Regex("""extra\.\d+\.\d+""")
 private val namedSideStory = Regex("""(?:ch|chapter)\.?\s*\d+\s*-\s*side story \d+""")
 private val decimal = Regex("""[0-9]+(?:\.[0-9]+)?""")
@@ -53,15 +103,17 @@ class WrittenLabel(name: String) {
     val number: String?
     val extra: Boolean
     val shape: String?
+    internal val subtitlePart: Boolean
 
     init {
-        val lower = name.lowercase()
+        val lower = canonicalChapterLabel(name.trim().lowercase())
         val plain = plainChapterNumber(lower)
         if (plain != null) {
             volume = null
             number = plain.toString()
             extra = false
             shape = null
+            subtitlePart = false
         } else {
             val namedVolume = volumeNumberIn(lower)
             volume = namedVolume ?: leadingVolume(lower)
@@ -73,13 +125,25 @@ class WrittenLabel(name: String) {
                 else -> lower
             }
             val part = partLabel.find(chapter)
-            number = ChapterRecognition.writtenNumber(if (part == null) chapter else partLabel.replace(chapter, " "))
+            val subtitle = if (':' in chapter || '-' in chapter || '：' in chapter) {
+                numberedTitle.matchEntire(chapter.trim())?.groups?.get(2)?.value
+            } else {
+                null
+            }
+            // "The Fight (2)" can be a title. "(2)" alone and "(2/3)" still identify parts.
+            subtitlePart = part != null && subtitle != null && part.groupValues[3].isNotEmpty() &&
+                part.groupValues[4].isEmpty() && subtitle.endsWith(part.value) &&
+                subtitle.dropLast(part.value.length).any(Char::isLetter)
+            val numberedProse = subtitle != null && startsNumericSubtitle(subtitle)
+            val label = if (numberedProse) chapter.substringBefore(" - ") else chapter
+            number = ChapterRecognition.writtenNumber(if (part == null) label else partLabel.replace(label, " "))
             shape = if (part != null) {
                 val (_, index, count, bracket, bound) = part.groupValues
                 "part:" + index.ifEmpty { bracket } + ":" + count.ifEmpty { bound }
             } else {
                 // An inferred numeric prefix alone cannot prove that "45 - 46" starts with a volume.
-                rangeLabel.find(if (namedVolume == null) lower else chapter)?.let { span ->
+                val rangeSource = if (namedVolume == null) lower else chapter
+                rangeLabel.find(rangeSource)?.takeUnless { numberedProse }?.let { span ->
                     val (start, end) = span.destructured
                     if ((end.toLongOrNull() ?: 0) > (start.toLongOrNull() ?: Long.MAX_VALUE)) {
                         "range:$start:$end"
@@ -90,7 +154,8 @@ class WrittenLabel(name: String) {
             }
             // Some sources write ordinary fractional numbers as Extra.68.5 or mention a
             // side story after an explicit chapter label.
-            extra = isExtraChapter(lower) && !fractionalExtra.matches(lower) && !namedSideStory.matches(lower)
+            extra = isExtraChapter(lower) && !fractionalExtra.matches(lower) && !namedSideStory.matches(lower) &&
+                (subtitle == null || (extraWord.matchesAt(subtitle, 0) && !specialTitle.matches(subtitle)))
         }
     }
 }
@@ -101,9 +166,11 @@ class ChapterIdentity(name: String, val number: Double, val match: ChapterMatch)
     val language = match.language?.trim()?.lowercase()?.replace('_', '-')?.takeIf { it.isNotEmpty() }
     val extra: Boolean
     val exact: String?
-    private val shape: String?
+    internal val shape: String?
     val partial get() = shape != null
+    internal val subtitlePart: Boolean
     private val suffix: Char?
+    private val unnumberedTitle: String?
 
     init {
         val label = WrittenLabel(name)
@@ -112,8 +179,9 @@ class ChapterIdentity(name: String, val number: Double, val match: ChapterMatch)
                 volumeNumberIn(it)?.toString() ?: it
             } ?: label.volume?.toString()
             )?.normalizedNumber()
-        extra = label.extra
+        extra = label.extra && !match.corrected
         shape = match.coverage ?: label.shape
+        subtitlePart = match.coverage == null && label.subtitlePart
         val written = label.number
         val source = when {
             match.exactNumber == "" -> ""
@@ -129,15 +197,27 @@ class ChapterIdentity(name: String, val number: Double, val match: ChapterMatch)
         } else {
             source?.normalizedNumber()
         }
+        unnumberedTitle = if (exact == null) name.trim().lowercase() else null
     }
 
-    fun compatible(other: ChapterIdentity, titleAnchor: Boolean = false): Boolean {
-        if (shape != other.shape || extra != other.extra) return false
+    fun compatible(
+        other: ChapterIdentity,
+        titleAnchor: Boolean = false,
+        allowSubtitlePart: Boolean = false,
+    ): Boolean {
+        if (extra != other.extra) return false
+        if (shape != other.shape &&
+            !(allowSubtitlePart && ((subtitlePart && !other.partial) || (other.subtitlePart && !partial)))
+        ) {
+            return false
+        }
         if (volume != null && other.volume != null && volume != other.volume) return false
         if (language != null && other.language != null && language != other.language) return false
         if (match.coverage != null && match.coverage == other.match.coverage) return true
         if (suffix != other.suffix) return false
         if (exact == "" || other.exact == "") return titleAnchor && exact == other.exact
+        // Two unrelated titles can occupy the same inferred slot between numbered chapters.
+        if (exact == null && other.exact == null) return titleAnchor || unnumberedTitle == other.unnumberedTitle
         if (exact == other.exact) return true
         if (suffix != null) return false
         // A legacy extension may have widened a Float even in the displayed name. Only accept
@@ -167,7 +247,11 @@ class ChapterConflicts {
         private set
     private var multipleLanguages = false
 
+    internal var releases = 0
+        private set
+
     fun include(label: ChapterIdentity) {
+        releases++
         label.volume?.let {
             if (volume != null && volume != it) multipleVolumes = true
             volume = it
@@ -189,7 +273,9 @@ class ChapterCandidates<T>(
     name: (T) -> String,
     match: (T) -> ChapterMatch,
     key: (T) -> Any? = { null },
+    source: (T) -> Long? = { null },
 ) {
+    private val standaloneSubtitles = HashMap<Float, String?>()
     private val labels = IdentityHashMap<T, ChapterIdentity>(chapters.size)
     private val ambiguous = Collections.newSetFromMap(IdentityHashMap<T, Boolean>())
 
@@ -212,14 +298,26 @@ class ChapterCandidates<T>(
                 ?: ChapterIdentity(text, value, facts).also { parsed[text] = it }
             labels[chapter] = identity
             if (isRecognizedChapterNumber(identity.number)) {
-                buckets.getOrPut(chapterNumberKey(identity.number), ::ChapterConflicts).include(identity)
+                val numeric = chapterNumberKey(identity.number)
+                if (identity.subtitlePart) standaloneSubtitles[numeric] = identity.shape
+                buckets.getOrPut(numeric, ::ChapterConflicts).include(identity)
             }
             key(chapter)?.let { buckets.getOrPut(it, ::ChapterConflicts).include(identity) }
         }
+        // One source repeating the number, or two sources naming different parts, rules out a bare match.
+        val origins = HashMap<Float, MutableSet<Long>>()
         for (chapter in chapters) {
+            val identity = labels[chapter] ?: continue
+            val numeric = chapterNumberKey(identity.number)
+            if (standaloneSubtitles.isNotEmpty() && numeric in standaloneSubtitles) {
+                val owner = source(chapter)
+                val repeated = owner != null && !origins.getOrPut(numeric, ::HashSet).add(owner)
+                if (repeated || (identity.partial && identity.shape != standaloneSubtitles[numeric])) {
+                    standaloneSubtitles.remove(numeric)
+                }
+            }
             if (chapter in ambiguous) continue
-            val identity = labels.getValue(chapter)
-            if (buckets[chapterNumberKey(identity.number)]?.ambiguous(identity) == true ||
+            if (buckets[numeric]?.ambiguous(identity) == true ||
                 key(chapter)?.let { buckets[it]?.ambiguous(identity) } == true
             ) {
                 ambiguous.add(chapter)
@@ -256,7 +354,13 @@ class ChapterCandidates<T>(
 
     fun eligible(item: T): Boolean = item !in ambiguous
 
-    fun compatible(first: T, second: T, title: Boolean): Boolean =
-        first !in ambiguous && second !in ambiguous &&
-            labels.getValue(first).compatible(labels.getValue(second), title)
+    fun compatible(first: T, second: T, title: Boolean): Boolean {
+        if (first in ambiguous || second in ambiguous) return false
+        val a = labels.getValue(first)
+        val b = labels.getValue(second)
+        val allowSubtitle = standaloneSubtitles.isNotEmpty() &&
+            chapterNumberKey(a.number) == chapterNumberKey(b.number) &&
+            chapterNumberKey(a.number) in standaloneSubtitles
+        return a.compatible(b, title, allowSubtitle)
+    }
 }

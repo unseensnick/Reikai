@@ -38,7 +38,7 @@ class MdList(
 ) : BaseTracker(TrackerManager.MDLIST, "MDList", dependencies),
     ChapterReporting {
 
-    override val chapterFormat = ChapterFormat.NONE
+    override fun chapterFormat(remoteUrl: String) = ChapterFormat.NONE
 
     companion object {
         private val SCORE_LIST = IntRange(0, 10)

@@ -104,6 +104,19 @@ internal fun ChapterActions(
     val selected = target
     val repeated = remember(item) { item.candidates.groupingBy { it.name }.eachCount().filterValues { it > 1 }.keys }
     when {
+        selected == item.row -> AlertDialog(
+            onDismissRequest = { target = null },
+            title = { Text(item.row.name) },
+            text = {
+                Text(stringResource(MR.strings.recovery_restore_address_hint, item.row.label(distinguish = true)))
+            },
+            confirmButton = {
+                TextButton(onClick = { onLink(item, item.row) }) {
+                    Text(stringResource(MR.strings.recovery_restore_address))
+                }
+            },
+            dismissButton = { CancelReview { target = null } },
+        )
         selected != null -> AlertDialog(
             onDismissRequest = { target = null },
             title = { Text(stringResource(MR.strings.recovery_confirm_link)) },
@@ -139,11 +152,16 @@ internal fun ChapterActions(
                     if (item.downloaded) {
                         TextButton(onClick = { onOpen(item) }) { Text(stringResource(MR.strings.recovery_open)) }
                     }
+                    if (item.canRestore) {
+                        TextButton(onClick = { target = item.row }) {
+                            Text(stringResource(MR.strings.recovery_restore_address))
+                        }
+                    }
                     if (item.candidates.isNotEmpty()) {
                         TextButton(onClick = { choice = ChapterChoice.PICK }) {
                             Text(stringResource(MR.strings.recovery_choose))
                         }
-                    } else {
+                    } else if (!item.canRestore) {
                         Text(stringResource(MR.strings.recovery_no_target), style = MaterialTheme.typography.bodySmall)
                     }
                     if (item.deletable) {

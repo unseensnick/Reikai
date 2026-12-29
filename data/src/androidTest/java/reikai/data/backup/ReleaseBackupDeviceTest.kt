@@ -103,10 +103,10 @@ class ReleaseBackupDeviceTest(private val type: StoredType) {
                     type, rows.getValue(30L), "/new", rows.getValue(40L), "manual", 900, false, false, null,
                 )
             }
-            assertEquals(setOf(40L), store.placeholders(type, owners))
             assertEquals(listOf(10L), UnavailableChapters(db).observe(type, owners).first().map { it.id })
-            store.snapshot(type, owners, withHistory = true) { rows, activity ->
-                val portable = rows.getValue(1L).keys - store.placeholders(type, owners)
+            store.snapshot(type, owners, withHistory = true) { rows, activity, parked ->
+                assertEquals(setOf(40L), parked)
+                val portable = rows.getValue(1L).keys - parked
                 assertEquals(setOf(10L, 20L, 30L), portable)
                 assertEquals(3, activity.getValue(1L).size)
             }

@@ -52,7 +52,7 @@ class MangaGroupStitcher(
         // True gallery sources (E-Hentai / ExHentai / nhentai / Pururin / 8Muses / HentaiFox / AsmHentai)
         // treat each chapter as a whole standalone gallery numbered 1, so exempt them from cross-source
         // number dedup: merging two keeps both instead of collapsing on "1".
-        val sources = group.sourceIdByManga.values.distinct().associateWith { sourceManager.get(it) }
+        val sources = group.sourceIdByManga.values.distinct().associateWith { sourceManager.getOrStub(it) }
         val gallerySourceMangaIds = group.sourceIdByManga
             .filterValues { sourceId -> GallerySources.isGallerySource(sourceId) { sources[sourceId] } }
             .keys
@@ -66,7 +66,7 @@ class MangaGroupStitcher(
             group.memberRanking,
             copyMarks.loadedMarks(StoredType.MANGA, group.chaptersBySource.keys)
                 .byChapterId(group.chaptersBySource.values.flatten(), { it.mangaId }, { it.url }, { it.id }),
-            sourceLanguages = group.sourceIdByManga.mapValues { ChapterLanguage(sources[it.value]?.lang) },
+            sourceLanguages = group.sourceIdByManga.mapValues { ChapterLanguage(sources.getValue(it.value).lang) },
         )
         val units = storedUnitsOf(
             chapters = group.chaptersBySource.values.flatten(),
@@ -97,13 +97,16 @@ class MangaGroupStitcher(
         ).firstOrNull()?.memberId
         val chapters = group.chaptersBySource[trunk].orEmpty()
         val languages = group.sourceIdByManga.values.distinct().associateWith {
-            ChapterLanguage(sourceManager.get(it)?.lang)
+            ChapterLanguage(sourceManager.getOrStub(it).lang)
         }
+        val marks = copyMarks.loadedMarks(StoredType.MANGA)
         return trackedEdition(
             chapters,
             group.chaptersBySource.values,
             stitch,
             Chapter::id,
+            Chapter::sourceOrder,
+            { marks[it.mangaId]?.get(it.url) },
             Chapter::name,
             Chapter::chapterNumber,
             { languages.getValue(group.sourceIdByManga.getValue(it.mangaId)).resolve(it.match) },
@@ -126,7 +129,7 @@ class MangaGroupStitcher(
         members: List<RankedMember<Long>>,
         marks: Map<Long, Map<String, CopyMark>>,
     ): Map<Long, String> {
-        val sources = members.map { it.sourceId }.distinct().associateWith { sourceManager.get(it) }
+        val sources = members.map { it.sourceId }.distinct().associateWith { sourceManager.getOrStub(it) }
         val isGallery = sources.mapValues { (id, source) -> GallerySources.isGallerySource(id) { source } }
         val galleries = members.filter { isGallery.getValue(it.sourceId) }.groupBy({ it.groupId }, { it.memberId })
         return rankingStamps(members, reikaiLibraryPreferences.preferredMangaSources.get())
@@ -134,7 +137,7 @@ class MangaGroupStitcher(
                 galleries[groupId]?.let { "$stamp|${it.sorted().joinToString(",")}" }
                     ?: stamp
             }
-            .withLanguages(members, sources.mapValues { ChapterLanguage(it.value?.lang) })
+            .withLanguages(members, sources.mapValues { ChapterLanguage(it.value.lang) })
             .withCopyMarks(members, marks)
     }
 

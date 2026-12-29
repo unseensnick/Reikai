@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.source.online.HttpSource
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
@@ -23,6 +24,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -31,6 +33,7 @@ import reikai.data.chapter.DownloadReleases
 import reikai.data.chapter.FileBinding
 import reikai.data.chapter.ReleaseLedger
 import reikai.data.chapter.ReleaseTransfers
+import reikai.data.novel.NovelChapterRepositoryImpl
 import reikai.domain.chapter.ChapterRecovery
 import reikai.domain.chapter.ChapterReview
 import reikai.domain.chapter.ChapterSyncConformanceTest.Listed
@@ -154,6 +157,183 @@ class RecoveryDownloadIndexTest {
         }
         advanceUntilIdle()
         badge() shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `two rewrites and their undos keep the live hash separate from a retained legacy file`(type: Type) = runTest {
+        withCopies(type) {
+            rewrite("/a", "https://reader.test/a")
+            rewrite("https://reader.test/a", "https://reader.test/b")
+            open("https://reader.test/b") shouldBe "live"
+            review.undo(review.moves().first().single())
+            open("https://reader.test/a") shouldBe "live"
+            review.undo(review.moves().first().single())
+            open("/a") shouldBe "live"
+            legacy.readText() shouldBe "retained"
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `restoring the old address opens both releases independently and undo recovers the original`(
+        type: Type,
+    ) = runTest {
+        withCopies(type) {
+            val old = ledger.rows(format, 1).single { it.url == "/gone" }
+            val item = review.inspect(format, 1, old.id, checkNotNull(old.since))
+            review.link(item, old)
+            open("/gone") shouldBe "retained"
+            open("/a") shouldBe "live"
+            review.undo(review.moves().first().single())
+            legacy.readText() shouldBe "retained"
+            open("/a") shouldBe "live"
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `deleting and downloading either release after restoration cannot recreate their shared name`(
+        type: Type,
+    ) = runTest {
+        withCopies(type) {
+            val old = ledger.rows(format, 1).single { it.url == "/gone" }
+            review.link(review.inspect(format, 1, old.id, checkNotNull(old.since)), old)
+            downloadAgain("/a", "replacement")
+            open("/gone") shouldBe "retained"
+            downloadAgain("/gone", "returned")
+            open("/gone") shouldBe "returned"
+            open("/a") shouldBe "replacement"
+            legacy.exists() shouldBe false
+        }
+    }
+
+    @Test
+    fun `a folder occupying the CBZ destination blocks both relocation and undo`() = runTest {
+        withCopies(Type.MANGA) {
+            val next = "https://reader.test/a"
+            val name = manga.getChapterDirName("Chapter 5", null, next, enableChapterNameHash = true)
+            val conflict = File(legacy.parentFile, name)
+            conflict.mkdir() shouldBe true
+            shouldThrow<IllegalStateException> { rewrite("/a", next) }
+            conflict.delete() shouldBe true
+            open("/a") shouldBe "live"
+
+            val old = ledger.rows(format, 1).single { it.url == "/gone" }
+            review.link(review.inspect(format, 1, old.id, checkNotNull(old.since)), old)
+            val folder = File(legacy.parentFile, legacy.nameWithoutExtension)
+            folder.mkdir() shouldBe true
+            shouldThrow<IllegalStateException> { review.undo(review.moves().first().single()) }
+            folder.delete() shouldBe true
+            open("/gone") shouldBe "retained"
+            open("/a") shouldBe "live"
+        }
+    }
+
+    private suspend fun withCopies(type: Type, check: suspend Copies.() -> Unit) {
+        names.enableChapterNameHash.set(false)
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        try {
+            Database.Schema.create(driver).await()
+            driver.execute(null, "PRAGMA foreign_keys = ON", 0).await()
+            val db = DatabaseBindings.providesDatabase(driver)
+            type.seed(driver)
+            val _ = type.sync(db, Listed("/gone", 5.0, name = "Chapter 5"), Listed("/a", 5.0, name = "Chapter 5"))
+            val copies = Copies(db, type)
+            copies.seed()
+            copies.check()
+        } finally {
+            driver.close()
+        }
+    }
+
+    private inner class Copies(private val db: Database, private val type: Type) {
+        val format = type.contentType
+        val ledger = ReleaseLedger(db)
+        private val transfers = ReleaseTransfers(ledger)
+        private val releases = DownloadReleases(db)
+        private val guard = ChapterFileGuard(context, releases, manga, novels, sources, storage)
+        private val downloads = RecoveryDownloads(
+            context, storage, guard, ledger, transfers,
+            {
+                mockk {
+                    every { isQueueRestored } returns true
+                    every { getQueuedDownloadOrNull(any()) } returns null
+                }
+            },
+            {
+                mockk {
+                    every { isQueueRestored } returns true
+                    every { queueState } returns MutableStateFlow(emptyList())
+                }
+            },
+            { mockk(relaxed = true) }, { mockk(relaxed = true) },
+        )
+        private val recovery = ChapterRecovery(ledger, transfers, downloads, noHiddenCarry(), mockk())
+        val review = ChapterReview(ledger, transfers, downloads, recovery, FakeRecoveryPurge(), mockk())
+        private val suffix = when (type) {
+            Type.MANGA -> ".cbz"
+            Type.NOVEL -> ""
+        }
+        private val folder = File(root, "src/T").apply { mkdirs() }
+        lateinit var legacy: File
+
+        suspend fun seed() {
+            val gone = ledger.rows(format, 1).single { it.url == "/gone" }
+            val live = releases.all(format, listOf(1L)).single { it.url == "/a" }
+            legacy = File(folder, guard.primary(format, live) + suffix).apply { writeText("retained") }
+            // Ordinary duplicates still obey the user's choice to share an unhashed download.
+            val normal = guard.inspect(format, checkNotNull(releases.owner(format, 1)), listOf(live))
+            normal.destinations.isEmpty() shouldBe true
+            normal.readable(live.id) shouldBe true
+            val id = ledger.retain(format, gone, at = 100, confirm = false)
+            val path = legacy.relativeTo(root).invariantSeparatorsPath
+            transfers.protect(id, directory.uri.toString(), path, ChapterFiles(context, directory).proof(path))
+            val access = guard.inspect(format, checkNotNull(releases.owner(format, 1)), listOf(live))
+            File(folder, access.destinations.getValue(live.id) + suffix).writeText("live")
+        }
+
+        suspend fun rewrite(from: String, to: String) {
+            val row = ledger.rows(format, 1).single { it.url == from }
+            val scan = downloads.scan(format, 1)
+            val file = checkNotNull(scan.destination(row, to, checkNotNull(scan.locate(row))))
+            val id = ledger.atomic {
+                val recovery = ledger.link(format, row, to, null, to, 200, false, false, file)
+                transfers.queue(recovery, row.moves + 1, file, undo = false)
+                recovery
+            }
+            downloads.finish(format, 1, id, fresh = true)
+        }
+
+        suspend fun downloadAgain(url: String, text: String) {
+            val live = releases.all(format, listOf(1L)).single { it.url == url }
+            val owner = checkNotNull(releases.owner(format, 1))
+            val name = guard.hashed(format, live) + suffix
+            val file = File(folder, name)
+            file.delete() shouldBe true
+            val access = guard.inspect(format, owner, listOf(live))
+            access.writable(live.id) shouldBe true
+            val destination = access.destinations[live.id] ?: guard.primary(format, live)
+            File(folder, destination + suffix).writeText(text)
+        }
+
+        suspend fun open(url: String): String? {
+            val live = releases.all(format, listOf(1L)).single { it.url == url && it.unavailableAt == null }
+            val access = guard.inspect(
+                format,
+                checkNotNull(releases.owner(format, 1)),
+                listOf(live.copy(aliases = emptyList())),
+            )
+            check(access.readable(live.id))
+            val file = access.copies[live.id] ?: when (type) {
+                Type.MANGA -> manga.findChapterDir(live.name, live.scanlator, url, "T", site)
+                Type.NOVEL -> novels.findChapterFile(
+                    Novel.create().copy(id = 1, title = "T", source = "src"),
+                    checkNotNull(NovelChapterRepositoryImpl(db).getById(live.id)),
+                )
+            }
+            return file?.openInputStream()?.bufferedReader()?.use { it.readText() }
+        }
     }
 
     @ParameterizedTest

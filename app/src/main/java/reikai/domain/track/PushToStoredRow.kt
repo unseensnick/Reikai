@@ -25,7 +25,7 @@ private suspend fun Tracker.queueRead(
     // Check before taking the maximum, while the queue lock still covers both reads. A failed
     // network refresh can be followed by a restart, when only the stored number survives.
     val higher = queue.waiting(id)?.takeIf { it.isFor(title) && it.chapter > chapterNumber }?.chapter
-    if (follows || (higher != null && (!canTrackRead(higher) || stale(higher)))) {
+    if (follows || (higher != null && (!reportingFormat(track.tracking_url).canTrackRead(higher) || stale(higher)))) {
         queue.replace(id, chapterNumber, title)
     } else {
         queue.add(id, chapterNumber, title)
@@ -60,22 +60,23 @@ suspend fun <T> queueThenPush(
 ): ChapterPushOutcome {
     var lower: List<Double>? = null
     var source: List<Double>? = null
-    suspend fun numberFor(service: Tracker): Double? {
+    suspend fun numberFor(service: Tracker, row: DbTrack): Double? {
+        val format = service.reportingFormat(row.tracking_url)
         if (service is EnhancedTracker && serverNumbers != null) {
             val numbers = source ?: serverNumbers().also { source = it }
-            return numbers.filter(service::canReportChapter).maxOrNull()
+            return numbers.filter(format::canReportChapter).maxOrNull()
         }
-        if (service.canTrackRead(chapterNumber)) return chapterNumber
+        if (format.canTrackRead(chapterNumber)) return chapterNumber
         // A batch may include chapter 45 and 46.5. An integer service may take 45, never 46.
         val others = lower ?: alternatives().also { lower = it }
-        return others.filter { it < chapterNumber && service.canTrackRead(it) }.maxOrNull()
+        return others.filter { it < chapterNumber && format.canTrackRead(it) }.maxOrNull()
     }
 
     // Never hold the queue lock during the prompt. A new binding while it is open has no approval.
     val approved = if (confirm != null) {
         val candidates = tracks().mapNotNull { (track, service) ->
             val row = toDbTrack(track)
-            val number = numberFor(service) ?: return@mapNotNull null
+            val number = numberFor(service, row) ?: return@mapNotNull null
             if (number.toFloat() <= row.last_chapter_read.toFloat()) return@mapNotNull null
             (row.id to row.titleKey) to (service to number)
         }.toMap()
@@ -91,7 +92,7 @@ suspend fun <T> queueThenPush(
                 val rows = tracks().filter { (track, service) ->
                     val row = toDbTrack(track)
                     val number = if (approved == null) {
-                        numberFor(service)
+                        numberFor(service, row)
                     } else {
                         approved[row.id to row.titleKey]?.second ?: return@filter false
                     }
@@ -138,16 +139,17 @@ suspend fun Tracker.pushToStoredRow(
             return@onStoredRow
         }
         val refreshed = refresh(row)
+        val format = reportingFormat(refreshed.tracking_url)
         // The refresh can have given the title another id, and may have moved what waits along with it
         val number = queue.settled {
             val queued = queue.waiting(id)
                 ?.takeIf { it.isFor(title) || it.isFor(refreshed.titleKey) }
                 ?.chapter?.takeIf { it.toFloat() > reached }
-            if (queued != null && (!canTrackRead(queued) || stale(queued))) {
+            if (queued != null && (!format.canTrackRead(queued) || stale(queued))) {
                 // A mapping can change while refresh is in flight. Recheck the latest read too
                 // before discarding it with the higher number it was waiting behind.
                 val fresh = queue.latestRead(id)?.takeIf {
-                    it < queued && it.toFloat() > reached && canTrackRead(it) && !stale(it)
+                    it < queued && it.toFloat() > reached && format.canTrackRead(it) && !stale(it)
                 }
                 queue.lower(id, fresh)
                 fresh

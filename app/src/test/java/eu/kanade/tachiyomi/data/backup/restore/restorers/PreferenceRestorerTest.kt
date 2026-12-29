@@ -211,6 +211,26 @@ class PreferenceRestorerTest {
     }
 
     @Test
+    fun `ordinary chapters reserve former addresses but restore the repaired chapter mark and time`() = runTest {
+        val manga = MangaPreferences(store).hiddenChapters()
+        val novel = novelPreferences.hiddenChapters()
+        coEvery { releases.reservedAddresses(any()) } returns emptyList()
+        val moved = ReleaseInfo("moved", aliases = listOf("old"))
+        val book = BackupManga(7L, "book", chapters = listOf(BackupChapter("new", "Chapter", release = moved)))
+        val text = BackupNovel("7", "book", chapters = listOf(BackupNovelChapter("new", "Chapter", release = moved)))
+        val value = StringSetPreferenceValue(setOf("7|old", "at:1|7|old", "7|new", "at:2|7|new"))
+        val preferences = listOf(BackupPreference(manga.key(), value), BackupPreference(novel.key(), value))
+        restoreEncoded(
+            Backup(listOf(book), backupPreferences = preferences, backupNovels = listOf(text)),
+            RestoreOptions(libraryEntries = false, categories = false, appSettings = true, sourceSettings = false),
+            preferenceRestorer = restorer,
+        )
+
+        manga.get() shouldBe setOf("7|new", "at:2|7|new")
+        novel.get() shouldBe manga.get()
+    }
+
+    @Test
     fun `an unreadable release scan skips and reports just the affected hidden setting`() = runTest {
         val manga = MangaPreferences(store).hiddenChapters()
         val novel = novelPreferences.hiddenChapters()

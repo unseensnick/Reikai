@@ -2,9 +2,13 @@ package reikai.domain.merge
 
 import reikai.domain.chapter.ChapterIdentity
 import reikai.domain.chapter.ChapterMatch
+import reikai.domain.chapter.CopyMark
+import reikai.domain.chapter.chapterCoverage
+import reikai.domain.chapter.chapterNumberKey
 import reikai.domain.chapter.contributingParts
 import reikai.domain.chapter.trackingNumbers
 import reikai.domain.library.ContentType
+import reikai.domain.novel.NovelChapterAggregation
 
 /**
  * Stitching one merge group of one content type: loading its library members' chapters and running
@@ -34,6 +38,7 @@ interface MergedGroupStitcher {
 class TrackedNumbers(
     val trunk: Map<Long, Double> = emptyMap(),
     val completed: Set<Long> = emptySet(),
+    val gaps: Map<Long, Double> = emptyMap(),
 )
 
 /** Read flags stay on their releases. Only the same confirmed part on the same mapped unit
@@ -43,14 +48,16 @@ internal fun <T> trackedEdition(
     members: Collection<List<T>>,
     stitch: List<ChapterUnit>,
     id: (T) -> Long,
+    order: (T) -> Long,
+    mark: (T) -> CopyMark?,
     name: (T) -> String,
     number: (T) -> Double,
     match: (T) -> ChapterMatch,
     read: (T) -> Boolean,
 ): TrackedNumbers {
+    val units = stitch.associate { it.chapterId to it.unit }
     val complete = mutableSetOf<Long>()
     if (chapters.any { match(it).coverage != null }) {
-        val units = stitch.associate { it.chapterId to it.unit }
         val targets = chapters.filter { match(it).coverage != null }.groupBy { units[id(it)] }
         members.forEach { source ->
             for (chapter in source.contributingParts(name, number, match, read)) {
@@ -66,7 +73,103 @@ internal fun <T> trackedEdition(
         }
     }
     val numbers = chapters.trackingNumbers(name, number, match) { read(it) || id(it) in complete }
-    return TrackedNumbers(chapters.indices.associate { id(chapters[it]) to numbers[it] }, complete)
+    val trunk = chapters.indices.associate { id(chapters[it]) to numbers[it] }
+    val gaps = alignedGaps(chapters, members, units, id, order, mark, name, number, match)
+    return TrackedNumbers(trunk, complete, gaps)
+}
+
+// A stitched number can be a coincidence, especially on a source that counts list positions.
+// Require independent matches on both sides of a continuous run in the source's own order.
+private fun <T> alignedGaps(
+    trunk: List<T>,
+    members: Collection<List<T>>,
+    units: Map<Long, Int>,
+    id: (T) -> Long,
+    order: (T) -> Long,
+    mark: (T) -> CopyMark?,
+    name: (T) -> String,
+    number: (T) -> Double,
+    match: (T) -> ChapterMatch,
+): Map<Long, Double> {
+    if (trunk.size < 2 || members.size < 2) return emptyMap()
+    fun unit(row: T) = units[id(row)]
+    val occupied = trunk.mapNotNullTo(hashSetOf(), ::unit)
+    if (units.values.all { it in occupied }) return emptyMap()
+
+    fun claims(rows: List<T>) = buildMap<Float, Int> {
+        for (row in rows) {
+            val key = chapterNumberKey(number(row))
+            put(key, (get(key) ?: 0) + 1)
+            // Even an uncompleted part or range rules out borrowing its number.
+            val coverage = chapterCoverage(match(row).coverage) ?: continue
+            for (n in coverage.first..coverage.last) put(n.toFloat(), 2)
+        }
+    }
+
+    fun ordinary(row: T, edition: ChapterIdentity): Boolean {
+        val label = ChapterIdentity(name(row), number(row), match(row))
+        if (label.extra || label.partial || label.volume != edition.volume || label.language != edition.language) {
+            return false
+        }
+        if (label.number <= 0 || label.number.toInt().toDouble() != label.number) return false
+        if (label.exact?.toDoubleOrNull() != label.number) return false
+        val written = ChapterLabel.chapterNumber(name(row))
+        return written == label.number || (written == null && label.match.exactNumber != null)
+    }
+
+    fun evidence(row: T, other: T): String? {
+        val group = mark(row) as? CopyMark.Group
+        if (group != null && (mark(other) as? CopyMark.Group)?.key == group.key) return "group:${group.key}"
+        val title = NovelChapterAggregation.normalizedTitle(name(row))
+        if (title.isEmpty() || title != NovelChapterAggregation.normalizedTitle(name(other))) return null
+        // Repeated labels like "Title 2" and "Title 4" add no evidence beyond the numbers.
+        return title.filter(Char::isLetter).ifEmpty { null }
+    }
+
+    val primary = trunk.sortedBy(order)
+    val positions = primary.indices.groupBy { unit(primary[it]) }
+    val claimed = claims(primary)
+    val result = mutableMapOf<Long, Double>()
+    for (member in members) {
+        if (member.size < 3 || member.none { unit(it) !in occupied }) continue
+        val rows = member.sortedBy(order)
+        val counts = claims(rows)
+        var from = -1
+        for (end in rows.indices) {
+            val current = unit(rows[end])
+            if (current != null && current !in occupied) continue
+            val start = from
+            from = end
+            if (start < 0 || start + 1 == end || current == null) continue
+            val first = positions[unit(rows[start]) ?: continue]?.singleOrNull() ?: continue
+            val last = positions[current]?.singleOrNull() ?: continue
+            if (last != first + 1 || order(primary[first]) == order(primary[last])) continue
+            val left = rows[start]
+            val right = rows[end]
+            val step = (number(right) - number(left)) / (end - start)
+            if (step != 1.0 && step != -1.0) continue
+            val edition = ChapterIdentity(name(left), number(left), match(left))
+            if ((start..end).any { i ->
+                    val row = rows[i]
+                    val key = chapterNumberKey(number(row))
+                    number(row) != number(left) + step * (i - start) || counts[key] != 1 ||
+                        (i > start && order(rows[i - 1]) == order(row)) || !ordinary(row, edition) ||
+                        (i != start && i != end && (key in claimed || mark(row) != null))
+                }
+            ) {
+                continue
+            }
+            fun anchor(row: T, other: T): String? {
+                if (number(row) != number(other) || claimed[chapterNumberKey(number(row))] != 1) return null
+                return if (ordinary(other, edition)) evidence(row, other) else null
+            }
+            val before = anchor(left, primary[first]) ?: continue
+            val after = anchor(right, primary[last]) ?: continue
+            if (before == after) continue
+            for (i in start + 1 until end) result[id(rows[i])] = number(rows[i])
+        }
+    }
+    return result
 }
 
 /**

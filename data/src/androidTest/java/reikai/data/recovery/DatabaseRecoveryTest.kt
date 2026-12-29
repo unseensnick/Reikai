@@ -1,5 +1,6 @@
 package reikai.data.recovery
 
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -63,8 +64,26 @@ class DatabaseRecoveryTest {
         instrumentation.context.assets.open("43.db").use { source ->
             original.outputStream().use { source.copyTo(it) }
         }
+        verifyLegacyRepair(43)
+    }
+
+    @Test
+    fun legacyOrphanAndDamagedIndexBeforeSchema43AreRepairedOnThePrivateCopy() = runBlocking {
+        original = sandbox.root.resolve("legacy.db")
+        files = RecoveryFiles(original, files.root)
+        BundledSQLiteDriver().open(original.absolutePath).use { db ->
+            instrumentation.context.assets.open("30.sql").bufferedReader().useLines { statements ->
+                statements.filterNot { it.startsWith("--") }.forEach { db.execSQL(it) }
+            }
+            db.execSQL("PRAGMA foreign_keys = OFF")
+            db.execSQL("INSERT INTO novel_history(_id, chapter_id, last_read, time_read) VALUES (1, 999, 500, 60)")
+        }
+        verifyLegacyRepair(30)
+    }
+
+    private suspend fun verifyLegacyRepair(schema: Long) {
         original.connection().use {
-            it.execSQL("PRAGMA user_version = 43")
+            it.execSQL("PRAGMA user_version = $schema")
             it.execSQL(
                 "INSERT INTO mangas(_id, source, url, title, status, favorite, initialized, viewer, chapter_flags, " +
                     "cover_last_modified, date_added) VALUES (1, 1, '/m', 'A', 0, 1, 0, 0, 0, 0, 1000)",
@@ -88,7 +107,7 @@ class DatabaseRecoveryTest {
         }
         original.connection().use {
             it.execSQL("INSERT INTO history(_id, chapter_id, last_read, time_read) VALUES (2, 10, 700, 40)")
-            assertFalse(it.isValid(43))
+            assertFalse(it.isValid(schema))
         }
         val recovery = upgraded()
         val saved = checkNotNull(recovery.point)
@@ -451,6 +470,37 @@ class DatabaseRecoveryTest {
     }
 
     @Test
+    fun independentLocalAdditionsAndRemovalsAllowRestore() = runBlocking {
+        val first = upgraded()
+        original.connection().use {
+            it.execSQL("DELETE FROM chapter WHERE id = 1")
+            it.execSQL(
+                "INSERT INTO novel_chapters(_id, novel_id, url, name, read, bookmark, chapter_number, " +
+                    "source_order, date_fetch) VALUES (2, 1, '/n/2', 'Two', 0, 0, 2, 2, 0)",
+            )
+        }
+        first.reviewOnRestart()
+        val restore = start()
+        restore.choose(RecoveryChoice.RESTORE)
+        assertNull(restore.prepare(NEW_APP))
+        restore.databaseFile().connection().use {
+            it.checkDatabase(Database.Schema.version)
+            assertEquals(6L, it.number("SELECT user_last_page_read FROM chapter WHERE id = 1"))
+            assertEquals(1L, it.number("SELECT count(*) FROM novel_chapters"))
+        }
+    }
+
+    @Test
+    fun aLocalReplacementWithANewIdAndPathStillBlocksRecovery() = runBlocking {
+        upgraded()
+        original.connection().use {
+            it.execSQL("DELETE FROM novel_chapter_words")
+            it.execSQL("UPDATE novel_chapters SET _id = 2, url = '/n/moved' WHERE _id = 1")
+        }
+        assertFileConflict()
+    }
+
+    @Test
     fun movedLocalFileBlocksRestoreAndKeepsTheCurrentGeneration() = runBlocking {
         val first = upgraded()
         original.connection().use {
@@ -498,11 +548,11 @@ class DatabaseRecoveryTest {
         }
     }
 
-    private suspend fun assertFileConflict() {
+    private suspend fun assertFileConflict(expected: RecoveryIssue = RecoveryIssue.FileConflict) {
         for (action in listOf(RecoveryChoice.RESTORE, RecoveryChoice.RESTORE_DAMAGED)) {
             val restore = start()
             restore.choose(action)
-            assertEquals(RecoveryIssue.FileConflict, restore.prepare(NEW_APP))
+            assertEquals(expected, restore.prepare(NEW_APP))
             assertEquals(original, files.selected(files.read().active))
         }
     }
@@ -550,7 +600,7 @@ class DatabaseRecoveryTest {
         prepareTransfer()
         saveCurrentGeneration()
         queueTransfer()
-        assertFileConflict()
+        assertFileConflict(RecoveryIssue.PendingMove)
     }
 
     @Test
@@ -559,7 +609,7 @@ class DatabaseRecoveryTest {
         queueTransfer()
         saveCurrentGeneration()
         original.connection().use { it.execSQL("DELETE FROM chapter_transfer") }
-        assertFileConflict()
+        assertFileConflict(RecoveryIssue.PendingMove)
     }
 
     @Test

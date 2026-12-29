@@ -4,7 +4,9 @@ import reikai.domain.chapter.ChapterConflicts
 import reikai.domain.chapter.ChapterIdentity
 import reikai.domain.chapter.ChapterLanguage
 import reikai.domain.chapter.ChapterMatch
+import reikai.domain.chapter.MAX_VARIANTS
 import reikai.domain.chapter.chapterNumberKey
+import reikai.domain.chapter.compatibleReleaseNames
 import reikai.domain.chapter.isRecognizedChapterNumber
 import reikai.domain.novel.model.NovelChapter
 import tachiyomi.domain.chapter.model.Chapter
@@ -36,38 +38,56 @@ internal class ChapterTransfer(val from: MigrationChapter, val to: MigrationChap
     val bookmark = to.bookmark || from.bookmark
 }
 
-/** A number narrows the search. The labels and credits must agree and identify one release in each list. */
+/** A number narrows the search. Each side must independently point to the other.
+ * Exact titles and credits can resolve competing translations, never a conflicting volume or part. */
 internal fun matchedSourceChapters(
     current: List<MigrationChapter>,
     target: List<MigrationChapter>,
 ): List<ChapterTransfer> {
     val conflicts = mutableMapOf<Float, ChapterConflicts>()
-    fun List<MigrationChapter>.index(): Map<Release, List<MigrationChapter>> =
+    fun List<MigrationChapter>.index() =
         filter { it.identity.number.isFinite() && isRecognizedChapterNumber(it.identity.number) }
             .groupBy {
-                val identity = it.identity
-                val bucket = chapterNumberKey(identity.number)
-                conflicts.getOrPut(bucket, ::ChapterConflicts).include(identity)
-                Release(bucket, it.name.trim().lowercase(), identity.volume, identity.language, identity.exact)
+                val bucket = chapterNumberKey(it.identity.number)
+                conflicts.getOrPut(bucket, ::ChapterConflicts).include(it.identity)
+                bucket
             }
 
     val sources = current.index()
-    return target.index().mapNotNull { (key, candidates) ->
-        val from = sources[key]?.singleOrNull() ?: return@mapNotNull null
-        val to = candidates.singleOrNull() ?: return@mapNotNull null
-        if (key.name.isEmpty() || key.exact.isNullOrEmpty() || conflicts.getValue(key.number).ambiguous(to.identity) ||
-            !from.identity.compatible(to.identity) || from.groups != to.groups
-        ) {
-            return@mapNotNull null
+    val results = mutableListOf<ChapterTransfer>()
+    for ((number, destinations) in target.index()) {
+        val origins = sources[number] ?: continue
+        val conflict = conflicts.getValue(number)
+        // A broken extension can give its entire list the same number.
+        if (origins.size > MAX_VARIANTS || destinations.size > MAX_VARIANTS) continue
+        for (to in destinations) {
+            val from = to.bestMatch(origins, conflict) ?: continue
+            if (from.bestMatch(destinations, conflict) === to) results += ChapterTransfer(from, to)
         }
-        ChapterTransfer(from, to)
     }
+    return results
 }
 
-private data class Release(
-    val number: Float,
-    val name: String,
-    val volume: String?,
-    val language: String?,
-    val exact: String?,
-)
+private fun MigrationChapter.bestMatch(
+    choices: List<MigrationChapter>,
+    conflicts: ChapterConflicts,
+): MigrationChapter? {
+    if (identity.exact.isNullOrEmpty() || conflicts.ambiguous(identity)) return null
+    var best: MigrationChapter? = null
+    var score = -1
+    for (other in choices) {
+        val corrected = identity.match.corrected || other.identity.match.corrected
+        if (other.identity.exact.isNullOrEmpty() || conflicts.ambiguous(other.identity) ||
+            !identity.compatible(other.identity) || !compatibleReleaseNames(name, other.name, corrected)
+        ) {
+            continue
+        }
+        val rank = (if (name.trim().equals(other.name.trim(), ignoreCase = true)) 2 else 0) +
+            (if (groups.isNotEmpty() && groups == other.groups) 1 else 0)
+        if (rank >= score) {
+            best = if (rank == score) null else other
+            score = rank
+        }
+    }
+    return best
+}

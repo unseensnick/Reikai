@@ -19,7 +19,7 @@ import tachiyomi.domain.chapter.repository.ChapterRepository
 /**
  * The number a chapter push sends for a chapter just read: the number of the trunk's copy of the same
  * merged chapter, because a merged series is tracked by the trunk's numbering and a sibling source
- * counts its own way. A chapter missing from the trunk has no known position there. Keep the result
+ * counts its own way. Only proven gaps can use the sibling number directly. Keep the result
  * aligned with the input even for a held push (-1), since binding pairs the answers by position.
  */
 @Inject
@@ -151,18 +151,21 @@ class TrackedChapterNumber(
         private var mapped: Map<Int, Double>? = null
 
         private var completed: Set<Long> = emptySet()
+        private var gaps: Map<Long, Double> = emptyMap()
 
         suspend fun numberOf(id: Long, local: Double): Double {
             val unit = unitOf[id] ?: return -1.0
             val numbers = mapped ?: run {
                 val edition = load()
                 completed = edition.completed
+                gaps = edition.gaps
                 val trunk = edition.trunk
                 // A manual join can span numbers. Choosing the first copy would silently choose an edition.
                 copiesOf.mapValues { (_, copies) ->
                     copies.mapNotNull { trunk[it.chapterId] }.distinct().singleOrNull() ?: -1.0
                 }.also { mapped = it }
             }
+            if (gaps[id] == local) return local
             return if (local > 0 || id in completed) numbers.getValue(unit) else -1.0
         }
     }

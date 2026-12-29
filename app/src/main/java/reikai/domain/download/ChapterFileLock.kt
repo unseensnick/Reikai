@@ -1,9 +1,12 @@
 package reikai.domain.download
 
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import reikai.data.chapter.ChapterFileLocks
+import reikai.domain.library.StoredType
 
-private val chapterFiles = Mutex()
+private val chapterFiles = StoredType.entries.associateWith { ChapterFileLocks() }
 
-/** A download may finish fetching outside this lock, but must recheck ownership before publication. */
-suspend fun <T> withChapterFiles(block: suspend () -> T): T = chapterFiles.withLock { block() }
+internal suspend fun <T> withChapterFiles(type: StoredType, folder: String, block: suspend () -> T): T =
+    chapterFiles.getValue(type).withFolder(folder, block)
+
+internal suspend fun <T> withChapterFiles(type: StoredType, block: suspend () -> T): T =
+    chapterFiles.getValue(type).withAll(block)

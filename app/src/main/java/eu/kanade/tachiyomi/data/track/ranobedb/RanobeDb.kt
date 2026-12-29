@@ -44,7 +44,7 @@ class RanobeDb(
     NovelStatusTracker,
     ChapterReporting {
 
-    override val chapterFormat = ChapterFormat.STATUS_ONLY
+    override fun chapterFormat(remoteUrl: String) = ChapterFormat.STATUS_ONLY
 
     companion object {
         const val READING = NovelTrackerStatuses.READING

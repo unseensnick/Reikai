@@ -170,8 +170,10 @@ class NovelDownloadProvider(
     }
 
     fun readChapter(novel: Novel, chapter: NovelChapter): String? =
-        (findChapterFile(novel, chapter) ?: recoveredChapterFile(novel, chapter))?.takeIf { it.exists() }
-            ?.openInputStream()?.bufferedReader()?.use { it.readText() }
+        (findChapterFile(novel, chapter) ?: recoveredChapterFile(novel, chapter))?.let(::readChapter)
+
+    internal fun readChapter(file: UniFile): String? =
+        file.takeIf { it.exists() }?.openInputStream()?.bufferedReader()?.use { it.readText() }
 
     // A chapter the index lists that a write killed between its two renames left set aside, put back; asked only on a
     // read, since a lookup for a chapter not downloaded yet would list the folder each time

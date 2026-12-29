@@ -1,0 +1,45 @@
+-- Only local evidence of an observed address conflict can reverse it. Neither a backup
+-- timestamp nor a displaced target left by Undo establishes that evidence.
+CREATE TABLE chapter_dispute (
+    recovery_id INTEGER NOT NULL PRIMARY KEY REFERENCES chapter_recovery(id) ON DELETE CASCADE,
+    owner_id INTEGER NOT NULL,
+    address TEXT NOT NULL,
+    unavailable_at INTEGER NOT NULL,
+    listed_name TEXT NOT NULL,
+    listed_number REAL NOT NULL
+);
+
+CREATE TRIGGER invalidate_manga_dispute AFTER UPDATE OF manga_id, remote_url, unavailable_at ON chapter
+WHEN old.unavailable_at IS NOT NULL AND (
+    old.manga_id != new.manga_id OR old.remote_url != new.remote_url OR old.unavailable_at IS NOT new.unavailable_at
+)
+BEGIN
+    DELETE FROM chapter_dispute WHERE recovery_id = (
+        SELECT R.id FROM manga_release_reference K JOIN chapter_recovery R ON R.manga_key = K.release_key
+        WHERE K.chapter_id = new.id
+    );
+END;
+
+CREATE TRIGGER invalidate_novel_dispute AFTER UPDATE OF novel_id, url, unavailable_at ON novel_chapters
+WHEN old.unavailable_at IS NOT NULL AND (
+    old.novel_id != new.novel_id OR old.url != new.url OR old.unavailable_at IS NOT new.unavailable_at
+)
+BEGIN
+    DELETE FROM chapter_dispute WHERE recovery_id = (
+        SELECT R.id FROM novel_release_reference K JOIN chapter_recovery R ON R.novel_key = K.release_key
+        WHERE K.chapter_id = new._id
+    );
+END;
+
+-- Reversing A -> B -> A leaves the first move in history. Its former address must
+-- no longer authorize the return that the reader just rejected.
+CREATE TABLE chapter_return_rejection (
+    recovery_id INTEGER NOT NULL,
+    sequence INTEGER NOT NULL,
+    PRIMARY KEY (recovery_id, sequence),
+    FOREIGN KEY (recovery_id, sequence) REFERENCES chapter_relink(recovery_id, sequence) ON DELETE CASCADE
+);
+
+recordDispute:
+INSERT INTO chapter_dispute(recovery_id, owner_id, address, unavailable_at, listed_name, listed_number)
+VALUES (?, ?, ?, ?, ?, ?);

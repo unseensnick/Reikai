@@ -25,22 +25,65 @@ import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.UUID
 
+// Distinct IDs can share a physical folder. A hash collision only serializes two unrelated titles.
+// Keep the locks for ownership decisions separate from those for verified I/O, since the former call the latter.
+class ChapterFileLocks {
+    private val locks = Array(64) { Mutex() }
+
+    suspend fun <T> withFolder(folder: String, block: suspend () -> T): T {
+        val key = folder.fold(0) { hash, char -> 31 * hash + char.uppercaseChar().lowercaseChar().code }
+        return locks[key.mod(locks.size)].withLock { block() }
+    }
+
+    internal suspend fun <T> withPaths(path: String, other: String?, block: suspend () -> T): T {
+        fun folder(value: String) = ChapterFiles.pathKey(value).split('/', limit = 3).takeIf { it.size == 3 }?.get(1)
+        val title = folder(path)
+        if (title == null || (other != null && folder(other) != title)) return withAll(block)
+        return withFolder(title, block)
+    }
+
+    /** A source move or an operation spanning folders acquires every lock in the same order. */
+    suspend fun <T> withAll(block: suspend () -> T): T {
+        var acquired = 0
+        try {
+            for (lock in locks) {
+                lock.lock()
+                acquired++
+            }
+            return block()
+        } finally {
+            while (acquired > 0) locks[--acquired].unlock()
+        }
+    }
+}
+
 /** Relative paths are scoped to the storage root already checked by the caller against its claim. */
 class ChapterFiles(private val context: Context, private val root: UniFile) {
 
     /** Only a complete listing of the expected parent can establish absence during replay. */
-    suspend fun present(path: String): Boolean = onDisk {
+    suspend fun present(path: String): Boolean = onDisk(path) {
         find(parent(path), segments(path).last()) != null
     }
 
-    suspend fun proof(path: String): String = onDisk { snapshot(resolve(path)).proof }
+    /** Only an explicit review can forget a missing copy. A parked or half-renamed copy still counts. */
+    suspend fun missing(path: String, proof: String): Boolean = onDisk(path) {
+        val parts = segments(path)
+        var folder = root
+        for (part in parts.dropLast(1)) {
+            if (find(folder, part + IN_FLIGHT_SUFFIX) != null) return@onDisk false
+            folder = find(folder, part) ?: return@onDisk true
+        }
+        find(folder, parts.last()) == null && find(folder, retiredName(path, proof)) == null
+    }
 
-    suspend fun verified(path: String, proof: String): UniFile = onDisk { checked(path, proof).file }
+    suspend fun proof(path: String): String = onDisk(path) { snapshot(resolve(path)).proof }
+
+    suspend fun verified(path: String, proof: String): UniFile = onDisk(path) { checked(path, proof).file }
 
     suspend fun read(path: String, proof: String, child: String? = null): ByteArray = open(path, proof).read(child)
 
     /** Keep the verified leaf digests so a turn reads one page rather than hashing the entire folder again. */
-    suspend fun open(path: String, proof: String): ChapterRead = onDisk {
+    suspend fun open(path: String, proof: String): ChapterRead = onDisk(path) {
         val chapter = checked(path, proof)
         val leaves = linkedMapOf<String, Item>()
         fun collect(item: Item, relative: String) {
@@ -53,7 +96,7 @@ class ChapterFiles(private val context: Context, private val root: UniFile) {
         collect(chapter, "")
         ChapterRead(leaves.keys.toList().takeIf { chapter.children != null }) { child, target, max ->
             val part = leaves[child ?: ""] ?: uncertain()
-            onDisk {
+            onDisk(path) {
                 if (stream(part.file, target, max) != part.proof) uncertain()
             }
         }
@@ -81,7 +124,10 @@ class ChapterFiles(private val context: Context, private val root: UniFile) {
     suspend fun resume(from: String, to: String, proof: String): UniFile =
         transfer(from, to, proof, allowExisting = true)
 
-    private suspend fun transfer(from: String, to: String, proof: String, allowExisting: Boolean): UniFile = onDisk {
+    private suspend fun transfer(from: String, to: String, proof: String, allowExisting: Boolean): UniFile = onDisk(
+        from,
+        to,
+    ) {
         val a = pathKey(from) + "/"
         val b = pathKey(to) + "/"
         if (a.startsWith(b) || b.startsWith(a)) uncertain()
@@ -120,7 +166,7 @@ class ChapterFiles(private val context: Context, private val root: UniFile) {
     }
 
     /** Publish the whole absence at once. Until the database commits the chapter can be put back intact. */
-    suspend fun retire(path: String, proof: String): Retirement = onDisk {
+    suspend fun retire(path: String, proof: String): Retirement = onDisk(path) {
         val item = checked(path, proof)
         val folder = parent(path)
         val name = retiredName(path, proof)
@@ -136,7 +182,7 @@ class ChapterFiles(private val context: Context, private val root: UniFile) {
     ) {
         suspend fun restore() = files.restoreRetired(path, proof)
 
-        suspend fun finish() = files.onDisk {
+        suspend fun finish() = files.onDisk(path) {
             val parent = files.parent(path)
             val file = files.find(parent, retiredName(path, proof)) ?: return@onDisk
             val item = files.snapshot(file)
@@ -146,7 +192,7 @@ class ChapterFiles(private val context: Context, private val root: UniFile) {
     }
 
     /** Only a surviving manual removal claim with no pending transfer authorizes rollback. */
-    suspend fun restoreRetired(path: String, proof: String): Boolean = onDisk {
+    suspend fun restoreRetired(path: String, proof: String): Boolean = onDisk(path) {
         val folder = parent(path)
         val file = find(folder, retiredName(path, proof)) ?: return@onDisk false
         if (snapshot(file).proof != proof) uncertain()
@@ -159,7 +205,11 @@ class ChapterFiles(private val context: Context, private val root: UniFile) {
     suspend fun delete(path: String, proof: String) = retire(path, proof).finish()
 
     /** On transfer replay only, the verified destination supplies the manifest of the retired folder. */
-    suspend fun finishRetired(path: String, proof: String, verifiedDestination: String) = onDisk {
+    suspend fun finishRetired(
+        path: String,
+        proof: String,
+        verifiedDestination: String,
+    ) = onDisk(path, verifiedDestination) {
         val folder = parent(path)
         if (find(folder, segments(path).last()) != null) uncertain()
         val file = find(folder, retiredName(path, proof)) ?: return@onDisk
@@ -326,9 +376,13 @@ class ChapterFiles(private val context: Context, private val root: UniFile) {
         return "f1:" + digest.digest().toHexString()
     }
 
-    private suspend fun <T> onDisk(block: suspend () -> T): T = withContext(Dispatchers.IO) {
+    private suspend fun <T> onDisk(
+        path: String,
+        other: String? = null,
+        block: suspend () -> T,
+    ): T = withContext(Dispatchers.IO) {
         try {
-            operations.withLock { block() }
+            operations.withPaths(path, other, block)
         } catch (e: SecurityException) {
             throw IOException("Storage permission unavailable", e)
         }
@@ -337,7 +391,7 @@ class ChapterFiles(private val context: Context, private val root: UniFile) {
     companion object {
         private const val MAX_DEPTH = 32
         private const val MAX_READ = 64L * 1024 * 1024
-        private val operations = Mutex()
+        private val operations = ChapterFileLocks()
 
         private val scratch = Regex(
             """\.reikai-([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}|""" +

@@ -92,7 +92,7 @@ On a [merged series](/docs/multi-source), **Share trackers across merged sources
 
 **Adding** a tracker links it to the source you opened the page on, whichever chip you select. With sharing on, the link appears on every source and counts for the library's tracker filter, score sort and status grouping.
 
-For shared progress, Reikai uses the numbering of the source that leads the merged chapter list. If your chapter has no match there or matches several different numbers, Reikai skips that update. Enhanced manga trackers follow only the chapters and numbering on their own server.
+For shared progress, Reikai uses the numbering of the source that leads the merged chapter list. If that source skips chapter 12, another source can fill the gap when chapters 11 and 13 match on both sides and the numbering is clear. Conflicting numbers block the update. Enhanced manga trackers follow only the chapters and numbering on their own server.
 
 **Merging** needs no tracker step. The moment entries are one group, a tracker bound on any member counts for all of them. If two members were already tracked with different remote entries on the same service, both bindings stay and the furthest-read one counts.
 

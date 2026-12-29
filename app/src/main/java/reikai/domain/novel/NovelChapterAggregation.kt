@@ -3,6 +3,7 @@ package reikai.domain.novel
 import reikai.domain.chapter.ChapterCandidates
 import reikai.domain.chapter.ChapterLanguage
 import reikai.domain.chapter.CopyMark
+import reikai.domain.chapter.canonicalChapterLabel
 import reikai.domain.chapter.chapterWords
 import reikai.domain.chapter.eastAsianChapter
 import reikai.domain.chapter.foreignChapterWords
@@ -94,6 +95,7 @@ object NovelChapterAggregation {
                 if (it.id in corrected) match.copy(corrected = true) else match
             },
             { names.getValue(it.id).key },
+            source = { it.novelId },
         )
         val order = MergedChapterOrder<NovelChapter>(
             candidates = candidates,
@@ -138,13 +140,14 @@ object NovelChapterAggregation {
 
     // Identical text can describe different releases. Share only facts from the text,
     // keeping stored numbers, corrections and manual coverage on each release.
-    private class ParsedName(name: String) {
-        private val plain = plainChapterNumber(name)
+    private class ParsedName(original: String) {
+        private val plain = plainChapterNumber(original)
+        private val name = if (plain != null) original else canonicalChapterLabel(original)
         val shown = plain ?: ChapterLabel.chapterNumber(name)
         val title = if (plain != null) "" else normalizedTitle(name)
         val volume = if (plain != null) null else volumeNumberIn(name)
         val fallback by lazy(LazyThreadSafetyMode.NONE) { shownNumbers(name, volume) }
-        val spelling by lazy(LazyThreadSafetyMode.NONE) { NovelTitleSpelling(name) }
+        val spelling by lazy(LazyThreadSafetyMode.NONE) { NovelTitleSpelling(original) }
     }
 
     private class ReadName(chapter: NovelChapter, private val label: ParsedName, corrected: Double?, isRead: Boolean) {

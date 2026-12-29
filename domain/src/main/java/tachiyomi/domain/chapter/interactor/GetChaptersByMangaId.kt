@@ -11,6 +11,9 @@ class GetChaptersByMangaId(
     private val chapterRepository: ChapterRepository,
 ) {
 
+    // RK: The migration preview distinguishes unavailable chapter lists from a count of zero.
+    suspend fun awaitMany(ids: List<Long>): Map<Long, List<Chapter>> = chapterRepository.getChaptersByMangaIds(ids)
+
     suspend fun await(mangaId: Long, applyScanlatorFilter: Boolean = false): List<Chapter> {
         return try {
             chapterRepository.getChapterByMangaId(mangaId, applyScanlatorFilter)

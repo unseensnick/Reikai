@@ -5,6 +5,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +52,33 @@ class MigrationListDialogsTest {
         show(State(dialog = Dialog.Confirm(replace = true, count = 3, untouched = 0)))
 
         compose.onNodeWithText("Migrate 3 entries?").assertIsDisplayed()
+    }
+
+    @Test
+    fun `confirmation shows how many source chapters have a match`() {
+        var cancelled = false
+        val dialog = Dialog.Confirm(
+            replace = true,
+            count = 2,
+            untouched = 0,
+            applicableFlags = setOf(MigrationDataFlag.CHAPTER),
+            savedFlags = setOf(MigrationDataFlag.CHAPTER),
+            loadingFlags = false,
+            preview = flow {
+                emit(Result.success(MigrationChapterPreview(7, 3)))
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled = true
+                }
+            },
+        )
+        show(State(dialog = dialog))
+
+        compose.onNodeWithText("7 matched, 3 unresolved").assertIsDisplayed()
+        compose.onNodeWithText("Chapters").performClick()
+        compose.onNodeWithText("7 matched, 3 unresolved").assertDoesNotExist()
+        compose.runOnIdle { cancelled shouldBe true }
     }
 
     @Test

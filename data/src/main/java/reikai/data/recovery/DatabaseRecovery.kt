@@ -18,6 +18,7 @@ sealed interface RecoveryIssue {
     data object Replace : RecoveryIssue
     data object Review : RecoveryIssue
     data object FileConflict : RecoveryIssue
+    data object PendingMove : RecoveryIssue
     data object Damaged : RecoveryIssue
     data class Storage(val required: Long, val canSkip: Boolean) : RecoveryIssue
 }
@@ -254,12 +255,11 @@ class DatabaseRecovery internal constructor(
         }
         candidate.connection().use { db ->
             db.checkDatabase(Database.Schema.version)
-            val same = try {
-                db.sameFiles(live, keepDamaged)
+            try {
+                db.fileIssue(live, keepDamaged)?.let { return it }
             } catch (_: android.database.SQLException) {
                 return if (state.localChange || keepDamaged) RecoveryIssue.FileConflict else RecoveryIssue.Damaged
             }
-            if (!same) return RecoveryIssue.FileConflict
         }
         // Selection and the app migration marker must change together. Never overwrite an open file
         // or reuse an old database name with an unrelated WAL.
@@ -277,15 +277,15 @@ class DatabaseRecovery internal constructor(
         return null
     }
 
-    // Never replay a half-finished physical move. A changed local path requires resolving the move
-    // in the current library before trying recovery again. No fuzzy file matching is safe here.
-    private fun SQLiteConnection.sameFiles(live: File, keepDamaged: Boolean): Boolean {
+    private fun SQLiteConnection.fileIssue(live: File, keepDamaged: Boolean): RecoveryIssue? {
         val pending = "SELECT EXISTS(SELECT 1 FROM local_file_journal) OR EXISTS(SELECT 1 FROM local_move_pending)"
-        if (number(pending) != 0L || number("SELECT EXISTS(SELECT 1 FROM chapter_transfer)") != 0L) return false
+        if (number(pending) != 0L || number("SELECT EXISTS(SELECT 1 FROM chapter_transfer)") != 0L) {
+            return RecoveryIssue.PendingMove
+        }
         val unclaimed = number(
             "SELECT NOT EXISTS(SELECT 1 FROM chapter_file_claim) AND NOT EXISTS(SELECT 1 FROM chapter_relink)",
         ) != 0L
-        if (live.length() == 0L) return !state.localChange && unclaimed
+        if (live.length() == 0L) return RecoveryIssue.FileConflict.takeUnless { !state.localChange && unclaimed }
         try {
             prepare("ATTACH DATABASE ? AS current").use {
                 it.bindText(1, live.absolutePath)
@@ -293,37 +293,61 @@ class DatabaseRecovery internal constructor(
             }
         } catch (e: android.database.SQLException) {
             // Keeping an unreadable original never grants permission to revive old file claims.
-            if (keepDamaged) return unclaimed
+            if (keepDamaged) return RecoveryIssue.FileConflict.takeUnless { unclaimed }
             throw e
         }
         val liveVersion = number("PRAGMA current.user_version")
         // An interrupted upgrade can leave the original older than either local journal.
-        if (liveVersion >= 76 && number("SELECT EXISTS(SELECT 1 FROM current.local_file_journal)") != 0L) return false
-        if (liveVersion >= 106 && number("SELECT EXISTS(SELECT 1 FROM current.local_move_pending)") != 0L) return false
-        if (liveVersion < 51 && keepDamaged) return unclaimed
+        if ((liveVersion >= 76 && number("SELECT EXISTS(SELECT 1 FROM current.local_file_journal)") != 0L) ||
+            (liveVersion >= 106 && number("SELECT EXISTS(SELECT 1 FROM current.local_move_pending)") != 0L) ||
+            (liveVersion >= 118 && number("SELECT EXISTS(SELECT 1 FROM current.chapter_transfer)") != 0L)
+        ) {
+            return RecoveryIssue.PendingMove
+        }
+        if (liveVersion < 51 && keepDamaged) return RecoveryIssue.FileConflict.takeUnless { unclaimed }
         val queries = mutableListOf(
             "SELECT id, remote_url FROM #manga WHERE source_id = 0",
             "SELECT _id, url FROM #novels WHERE source = 'local'",
-            "SELECT id, manga_id, remote_url FROM #chapter " +
-                "WHERE manga_id IN (SELECT id FROM #manga WHERE source_id = 0)",
-            "SELECT _id, novel_id, url FROM #novel_chapters " +
-                "WHERE novel_id IN (SELECT _id FROM #novels WHERE source = 'local')",
         )
         // Migration 117 introduced these tables. A recovery id alone can name different releases.
         if (liveVersion < 118L) {
-            if (!unclaimed) return false
+            if (!unclaimed) return RecoveryIssue.FileConflict
         } else {
-            if (number("SELECT EXISTS(SELECT 1 FROM current.chapter_transfer)") != 0L) return false
             for (table in listOf("chapter_file_claim", "chapter_relink")) {
                 queries += "SELECT F.*, I.* FROM #$table F " +
                     "LEFT JOIN #chapter_recovery_identity I ON I.recovery_id = F.recovery_id"
             }
         }
-        return queries.all {
-            val before = it.replace("#", "main.")
-            val current = it.replace("#", "current.")
-            number("SELECT EXISTS($before EXCEPT $current) OR EXISTS($current EXCEPT $before)") == 0L
+        for (query in queries) {
+            val before = query.replace("#", "main.")
+            val current = query.replace("#", "current.")
+            if (number("SELECT EXISTS($before EXCEPT $current) OR EXISTS($current EXCEPT $before)") != 0L) {
+                return RecoveryIssue.FileConflict
+            }
         }
+        val manga = sameLocalPaths(
+            "SELECT id, manga_id, remote_url FROM #chapter WHERE id IN local_ids",
+            "SELECT id FROM #chapter WHERE manga_id IN (SELECT id FROM #manga WHERE source_id = 0)",
+        )
+        val novels = sameLocalPaths(
+            "SELECT _id, novel_id, url FROM #novel_chapters WHERE _id IN local_ids",
+            "SELECT _id FROM #novel_chapters WHERE novel_id IN (SELECT _id FROM #novels WHERE source = 'local')",
+        )
+        return if (manga && novels) null else RecoveryIssue.FileConflict
+    }
+
+    // A pure addition or removal cannot reassign a surviving file. Include IDs that were local on
+    // either side, so ownership changes to a remote title also appear as a replacement.
+    private fun SQLiteConnection.sameLocalPaths(rows: String, ids: String): Boolean {
+        val before = rows.replace("#", "main.")
+        val current = rows.replace("#", "current.")
+        val removed = "EXISTS($before EXCEPT $current)"
+        val added = "EXISTS($current EXCEPT $before)"
+        val conflict = if (state.localChange) "$removed OR $added" else "$removed AND $added"
+        return number(
+            "WITH local_ids AS (${ids.replace("#", "main.")} UNION ${ids.replace("#", "current.")}) " +
+                "SELECT $conflict",
+        ) == 0L
     }
 
     private suspend fun markFilesChanged() {

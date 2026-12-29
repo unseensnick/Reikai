@@ -534,11 +534,17 @@ class Downloader(
     }
 
     // RK --> the release can disappear or move while a download is queued or in flight
-    private suspend fun blocked(download: Download): Boolean = fileGuard.inspect(
-        StoredType.MANGA,
-        download.manga.downloadOwner(),
-        listOf(download.chapter.downloadRelease()),
-    ).blocked(download.chapter.id)
+    private suspend fun destination(download: Download): String? {
+        val access = fileGuard.inspect(
+            StoredType.MANGA,
+            download.manga.downloadOwner(),
+            listOf(download.chapter.downloadRelease()),
+        )
+        if (!access.writable(download.chapter.id)) return null
+        return access.destinations[download.chapter.id] ?: with(download.chapter) {
+            provider.getChapterDirName(name, scanlator, url)
+        }
+    }
     // RK <--
 
     /**
@@ -550,7 +556,8 @@ class Downloader(
      */
     private suspend fun downloadChapter(download: Download, slots: Semaphore, pagesStarted: CompletableDeferred<Unit>) {
         // RK -->
-        if (blocked(download)) {
+        val chapterDirname = destination(download)
+        if (chapterDirname == null) {
             val replacement = store.retitled(download)
             if (replacement == null) {
                 fail(download, context.stringResource(MR.strings.chapter_not_found))
@@ -572,18 +579,12 @@ class Downloader(
             return
         }
 
-        val chapterDirname = provider.getChapterDirName(
-            download.chapter.name,
-            download.chapter.scanlator,
-            download.chapter.url,
-        )
-
         // Being stopped after the download is moved into place but before it's indexed leaves a finished download
         // on disk that is still queued, and downloading it again would save a second copy next to it
         if (mangaDir.findFile("$chapterDirname.cbz") != null || mangaDir.findFile(chapterDirname) != null) {
             // RK -->
-            withChapterFiles {
-                if (blocked(download)) {
+            withChapterFiles(StoredType.MANGA, fileGuard.titleFolder(download.manga.title)) {
+                if (destination(download) != chapterDirname) {
                     fail(download, context.stringResource(MR.strings.chapter_not_found))
                     return@withChapterFiles
                 }
@@ -655,8 +656,8 @@ class Downloader(
             )
 
             // RK --> never hold the file lock during a network request
-            withChapterFiles {
-                if (blocked(download)) {
+            withChapterFiles(StoredType.MANGA, fileGuard.titleFolder(download.manga.title)) {
+                if (destination(download) != chapterDirname) {
                     fail(download, context.stringResource(MR.strings.chapter_not_found))
                     return@withChapterFiles
                 }

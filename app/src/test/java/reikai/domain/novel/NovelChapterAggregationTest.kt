@@ -16,6 +16,40 @@ class NovelChapterAggregationTest {
     private var nextId = 1L
 
     @Test
+    fun `a numbered subtitle cannot consume a bare chapter when its source lists two installments`() {
+        val first = chapter(1, 512.0).copy(name = "Chapter 512: The Fight (1)")
+        val second = chapter(1, 512.0).copy(name = "Chapter 512: The Fight (2)")
+        val bare = chapter(2, 512.0).copy(name = "Chapter 512")
+        val sources = mapOf(1L to listOf(first, second), 2L to listOf(bare))
+        NovelChapterAggregation.merge(sources).chapters.size shouldBe 3
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "Том 1. Глава 5,Глава 5,5",
+        "[S2] Ep. 5 (ch. 85),Chapter 85,85",
+        "Chapter 512: The Fight (2),Chapter 512,512",
+    )
+    fun `a single release can name its chapter in several ways`(title: String, bare: String, number: Double) {
+        val sources = mapOf(
+            1L to listOf(chapter(1, number).copy(name = title)),
+            2L to listOf(chapter(2, number).copy(name = bare)),
+        )
+        NovelChapterAggregation.merge(sources).chapters.size shouldBe 1
+    }
+
+    @Test
+    fun `words and dates in the subtitle do not split the chapter`() {
+        for (title in listOf("Chapter 12: A Special Day", "Chapter 12 - 100 Days Later")) {
+            val sources = mapOf(
+                1L to listOf(chapter(1, 12.0).copy(name = title)),
+                2L to listOf(chapter(2, 12.0).copy(name = "Chapter 12")),
+            )
+            NovelChapterAggregation.merge(sources).chapters.size shouldBe 1
+        }
+    }
+
+    @Test
     fun `repeating the chapter number cannot choose between two volumes`() {
         val sources = mapOf(
             1L to listOf(chapter(1, 5.0, "Vol 2 Chapter 5")),

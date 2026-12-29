@@ -25,6 +25,7 @@ import reikai.domain.entry.GetEntryCustomInfo
 import reikai.domain.library.ContentType
 import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaMergeManager
+import reikai.domain.migration.forMigration
 import reikai.domain.source.EnabledMangaSources
 import reikai.domain.source.listedManga
 import reikai.domain.translate.CarryTranslation
@@ -32,6 +33,7 @@ import reikai.presentation.migrate.PickMember
 import reikai.util.runCatchingCancellable
 import tachiyomi.domain.chapter.interactor.GetChapterSummaryByMangaId
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
@@ -39,9 +41,10 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.domain.source.model.Source
 import tachiyomi.domain.source.service.SourceManager
+import java.lang.ref.WeakReference
 
 /** The manga candidate: a stored row from search time on, since networkToLocalManga inserts every hit. */
-data class MangaCandidateHandle(val manga: Manga) : MigrationHandle
+data class MangaCandidateHandle(val manga: Manga, val listed: WeakReference<List<Chapter>>? = null) : MigrationHandle
 
 /** The manga half of the migration seam: Mihon's smart-search engines, sources and migrate use case. */
 @Inject
@@ -247,16 +250,32 @@ class MangaMigrationFlowAdapter(
         // committed to, multiplied by the row count on a bulk accept.
         val stored = getChaptersByMangaId.await(manga.id)
         if (stored.isNotEmpty()) return candidate.withChapterCounts(stored) { it.chapterNumber }
+        val listed = listedChapters(candidate) ?: return null
+        return candidate.copy(handle = MangaCandidateHandle(manga, WeakReference(listed)))
+            .withChapterCounts(listed) { it.chapterNumber }
+    }
+
+    private suspend fun listedChapters(candidate: MigrationCandidate): List<Chapter>? {
+        val handle = candidate.handle as MangaCandidateHandle
+        handle.listed?.get()?.let { return it }
+        val manga = handle.manga
         // Nothing stored yet: read the source's chapter list and count it, without writing any of it
         // back. The commit's own resolve() still does the fetch that has to persist.
         val source = catalogueSource(candidate.sourceKey) ?: return null
         val fetched = runCatchingCancellable {
             source.getMangaUpdate(manga.toSManga(), emptyList(), fetchDetails = false, fetchChapters = true).chapters
         }.getOrNull()
-        val listed = fetched?.toSourceChapters(manga, source)
-        if (listed.isNullOrEmpty()) return null
-        return candidate.withChapterCounts(listed) { it.chapterNumber }
+        return fetched?.toSourceChapters(manga, source)?.takeIf { it.isNotEmpty() }
     }
+
+    override suspend fun previewChapters(pairs: List<Pair<MigrationEntry, MigrationCandidate>>) =
+        pairs.migrationPreview(
+            targetId = { (it.handle as MangaCandidateHandle).manga.id },
+            load = getChaptersByMangaId::awaitMany,
+            listed = { (it.handle as MangaCandidateHandle).listed?.get() },
+            language = { sourceManager.getOrStub(it.toLong()).lang },
+            convert = Chapter::forMigration,
+        )
 
     override suspend fun storedCandidate(id: Long): MigrationCandidate? {
         val manga = getManga.await(id) ?: return null

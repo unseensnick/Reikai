@@ -99,6 +99,9 @@ class FakeMigrationFlowAdapter(
         beforeStored(id)
         return entries.firstOrNull()?.takeIf { id in storedIds }?.let(::candidateFor)?.copy(key = "stored:$id")
     }
+    override suspend fun previewChapters(pairs: List<Pair<MigrationEntry, MigrationCandidate>>) =
+        MigrationChapterPreview(pairs.size, 0)
+
     override fun savedFlags(): Set<MigrationDataFlag> = emptySet()
     override fun persistFlags(flags: Set<MigrationDataFlag>) = Unit
 

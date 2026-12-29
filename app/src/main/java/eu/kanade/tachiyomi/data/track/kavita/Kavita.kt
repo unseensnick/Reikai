@@ -33,7 +33,7 @@ class Kavita(
     EnhancedTracker,
     ChapterReporting { // RK
 
-    override val chapterFormat = ChapterFormat.DECIMAL // RK
+    override fun chapterFormat(remoteUrl: String) = ChapterFormat.DECIMAL // RK
 
     companion object {
         const val UNREAD = 1L

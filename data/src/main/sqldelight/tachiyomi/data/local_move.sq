@@ -26,11 +26,25 @@ DELETE FROM local_move_pending WHERE _id IN :ids;
 -- the chapter's owner and address, so its read state, history and corrections stay with it. Rows keyed
 -- by the chapter's own id (sessions, words, a novel's history) follow the row without a write.
 
-yieldMangaCoverage:
-DELETE FROM manga_release_decision
-WHERE chapter_id = :arriving AND field = 'coverage' AND EXISTS (
-    SELECT 1 FROM manga_chapter_tombstone_coverage WHERE manga_id = :toOwner AND url = :toUrl
+yieldMangaKey:
+DELETE FROM manga_release_reference
+WHERE chapter_id = :arriving AND EXISTS (
+    SELECT 1 FROM manga_chapter_tombstone_key WHERE manga_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 1 FROM manga_chapter_tombstone_flag WHERE manga_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 1 FROM manga_chapter_tombstone_coverage WHERE manga_id = :toOwner AND url = :toUrl
 );
+
+yieldMangaDecisions:
+DELETE FROM manga_release_decision
+WHERE chapter_id = :arriving AND field IN (
+    SELECT field FROM manga_chapter_tombstone_flag WHERE manga_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 'coverage' FROM manga_chapter_tombstone_coverage WHERE manga_id = :toOwner AND url = :toUrl
+);
+
+adoptMangaMoveKey:
+INSERT OR IGNORE INTO manga_release_reference(chapter_id, release_key)
+SELECT :arriving, release_key FROM manga_chapter_tombstone_key
+WHERE manga_id = :toOwner AND url = :toUrl;
 
 moveMangaChapter:
 UPDATE chapter SET manga_id = :toOwner, remote_url = :toUrl
@@ -48,11 +62,25 @@ moveMangaCopyMark:
 UPDATE OR IGNORE manga_chapter_copy_mark SET manga_id = :toOwner, url = :toUrl
 WHERE manga_id = :fromOwner AND url = :fromUrl;
 
-yieldNovelCoverage:
-DELETE FROM novel_release_decision
-WHERE chapter_id = :arriving AND field = 'coverage' AND EXISTS (
-    SELECT 1 FROM novel_chapter_tombstone_coverage WHERE novel_id = :toOwner AND url = :toUrl
+yieldNovelKey:
+DELETE FROM novel_release_reference
+WHERE chapter_id = :arriving AND EXISTS (
+    SELECT 1 FROM novel_chapter_tombstone_key WHERE novel_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 1 FROM novel_chapter_tombstone_flag WHERE novel_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 1 FROM novel_chapter_tombstone_coverage WHERE novel_id = :toOwner AND url = :toUrl
 );
+
+yieldNovelDecisions:
+DELETE FROM novel_release_decision
+WHERE chapter_id = :arriving AND field IN (
+    SELECT field FROM novel_chapter_tombstone_flag WHERE novel_id = :toOwner AND url = :toUrl
+    UNION ALL SELECT 'coverage' FROM novel_chapter_tombstone_coverage WHERE novel_id = :toOwner AND url = :toUrl
+);
+
+adoptNovelMoveKey:
+INSERT OR IGNORE INTO novel_release_reference(chapter_id, release_key)
+SELECT :arriving, release_key FROM novel_chapter_tombstone_key
+WHERE novel_id = :toOwner AND url = :toUrl;
 
 moveNovelChapter:
 UPDATE novel_chapters SET novel_id = :toOwner, url = :toUrl
