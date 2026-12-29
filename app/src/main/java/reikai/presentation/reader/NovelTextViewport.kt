@@ -271,6 +271,7 @@ class NovelTextViewport(
 
     /** The page height the seam markers were last fitted to, in paged reading. */
     private var markedPageHeight = 0
+    private var markerRefreshPosted = false
 
     /** What the chrome covers from each edge ([setObscured]), which only read-aloud's choices read. */
     private var obscuredTopPx = 0
@@ -501,7 +502,14 @@ class NovelTextViewport(
                     markedPageHeight = page
                     // Only with a marker drawn: the refresh holds the reader still, which a reflow is settling.
                     val adapter = this@NovelTextViewport.adapter
-                    if (adapter.drawsMarkers()) post { adapter.refreshMarkers() }
+                    if (adapter.drawsMarkers() && !markerRefreshPosted) {
+                        markerRefreshPosted = true
+                        post {
+                            markerRefreshPosted = false
+                            adapter.refreshMarkers()
+                            requestSnap()
+                        }
+                    }
                     post { redrawIfPageHeightMoved() }
                 }
             }
@@ -543,6 +551,8 @@ class NovelTextViewport(
             resumeVeil.isUp
         }
         if (textSelectable) addOnAttachStateChangeListener(focusableWhileAttached)
+        // Changing whether the reader draws under the cutout can relayout the host with identical insets.
+        addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshTopInset() }
         // Passed on untouched: the recycler draws nothing from them, it only needs to know they came.
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             refreshTopInset()
@@ -1019,15 +1029,18 @@ class NovelTextViewport(
         }
     }
 
-    /** Not while a correction is pending, see [correctionPending], nor while the list holds changes its
-     *  layout has not caught up with, since a position then still names the item it used to. */
-    private fun canMeasureForCorrection() = !correctionPending && !recycler.hasPendingAdapterUpdates()
+    /** A pending page jump still shows the old item top. Holding it across a marker refresh would
+     *  undo the jump, which RecyclerView lays out without reporting a scroll distance. */
+    private fun canMeasureForCorrection() =
+        !pageJumpPending && !correctionPending && !recycler.hasPendingAdapterUpdates()
 
     /** Scrolls by what [shift] measures once the change has laid out, before that layout is drawn. */
     private fun postCorrection(shift: () -> Int) {
         correctionPending = true
         beforeNextDraw {
             correctionPending = false
+            // A turn or seek may also have replaced the measured position since we took it.
+            if (pageJumpPending) return@beforeNextDraw
             val by = shift()
             if (by != 0) scrollColumnBy(by)
         }
@@ -1998,7 +2011,9 @@ class NovelTextViewport(
         // A landing or a redraw still to come moves the column again, and the scroll it lands with asks again.
         // A page jump not yet laid out would be measured where the column still is and undone, and the scroll its
         // layout reports asks again.
-        if (pageJumpPending || redraw != null || slots.any { it.landing != null }) return
+        // A marker above the text still has its old height until the rebind. Placing a page
+        // against that height can push the held line off screen and replace it with a later one.
+        if (markerRefreshPosted || pageJumpPending || redraw != null || slots.any { it.landing != null }) return
         // A correction runs in this same pass, and may not scroll at all.
         if (correctionPending) {
             recycler.post(::requestSnap)

@@ -345,6 +345,9 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The high quality renderer's long strip now follows Animate page transitions, scrolling smoothly on a tap or volume key.**
 - **Paged novels in Native text mode no longer freeze the page number on a picture taller than the screen.**
 - **A paged novel's short last chapter is no longer marked read while the transition before it is still showing.**
+- **Turning past a chapter transition in a paged novel now reaches the next chapter on older WebViews.** A long title on a short page could send you back to the previous chapter.
+- **Changing the page margins at the start of a novel chapter no longer cuts through a line in Native text mode.** This could happen when the next chapter was already loaded.
+- **Native text now adjusts the top margin when you change whether the novel reader draws under the camera cutout.**
 - **The transition between novel chapters now always fits on one page in paged reading.** A long title or the missing-chapters warning used to split it across pages on a short screen.
 - **The missing-chapters warning between novel chapters is now readable on dark reader backgrounds in Native text mode.** Both modes now draw it the same width.
 - **The novel reader's title now follows when you tap back into the chapter before one you just opened.**

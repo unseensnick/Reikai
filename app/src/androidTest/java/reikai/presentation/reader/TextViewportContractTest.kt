@@ -1715,9 +1715,11 @@ class TextViewportContractTest(private val renderer: Renderer) {
     @Test
     fun aRuleIsDrawnAcrossTheColumn() {
         open(chapter(FIRST, "<p>$ABOVE_RULE</p><hr><p>$BELOW_RULE</p>"))
-        val from = textBox(ABOVE_RULE).bottom.roundToInt()
-        val to = textBox(BELOW_RULE).top.roundToInt()
-        val shot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        val at = IntArray(2)
+        instrumentation.runOnMainSync { view.getLocationOnScreen(at) }
+        val from = textBox(ABOVE_RULE).bottom.roundToInt() - at[1]
+        val to = textBox(BELOW_RULE).top.roundToInt() - at[1]
+        val shot = viewportPixels(view)
         val asked = android.graphics.Color.parseColor(readerTestSettings.backgroundColor)
         // As drawn, since on a screen that shifts colours every pixel would differ from the asked-for one.
         val background = checkNotNull(shot.shownColor(asked, from, to)) { "no background between y $from and $to" }
@@ -2133,6 +2135,12 @@ class TextViewportContractTest(private val renderer: Renderer) {
         deliverInsets()
         settle()
         assertEquals(inPagePixels(CUTOUT_DP), topInset(), TYPE_SLACK_PX)
+
+        // Turning off drawing under the cutout changes the host padding without a new physical inset.
+        cutout = 0
+        instrumentation.runOnMainSync { view.requestLayout() }
+        settle()
+        assertEquals(0f, topInset(), TYPE_SLACK_PX)
     }
 
     @Test
@@ -2972,12 +2980,10 @@ class TextViewportContractTest(private val renderer: Renderer) {
     }
 
     private fun paintedOrNull(): Painted? {
-        val shot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        val shot = viewportPixels(view)
         val at = IntArray(2)
         instrumentation.runOnMainSync { view.getLocationOnScreen(at) }
-        val bottom = minOf(shot.height, at[1] + view.height)
-        val right = minOf(shot.width, at[0] + view.width)
-        val color = shot.shownColor(spacedSettings.ttsHighlightColor, at[1], bottom) ?: run {
+        val color = shot.shownColor(spacedSettings.ttsHighlightColor, 0, shot.height) ?: run {
             shot.recycle()
             return null
         }
@@ -2985,13 +2991,13 @@ class TextViewportContractTest(private val renderer: Renderer) {
         val rows = mutableListOf<Int>()
         var left = Int.MAX_VALUE
         var furthest = Int.MIN_VALUE
-        for (y in maxOf(0, at[1]) until bottom) {
+        for (y in 0 until shot.height) {
             shot.getPixels(row, 0, shot.width, 0, y, shot.width, 1)
-            val hits = (maxOf(0, at[0]) until right).filter { row[it] == color }
+            val hits = row.indices.filter { row[it] == color }
             if (hits.size < PAINTED_ROW_MIN_PIXELS) continue
-            rows += y
-            left = minOf(left, hits.first())
-            furthest = maxOf(furthest, hits.last() + 1)
+            rows += at[1] + y
+            left = minOf(left, at[0] + hits.first())
+            furthest = maxOf(furthest, at[0] + hits.last() + 1)
         }
         shot.recycle()
         return if (rows.isEmpty()) null else Painted(rows, left, furthest)

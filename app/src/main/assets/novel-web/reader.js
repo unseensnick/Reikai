@@ -349,6 +349,16 @@
         offset = 0;
       }
       if (node === document.body || node === document.documentElement) return null;
+      // Older WebViews return a zoomed card's text rectangles in its own coordinates. Holding
+      // that text mistakes a page turn for a layout shift. The whole marker moves as one page.
+      if (PAGED) {
+        var element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+        var marker = element && element.closest('.rk-seam');
+        if (marker) {
+          node = marker;
+          offset = 0;
+        }
+      }
       var top = topOf(node, offset);
       return top === null ? null : { node: node, offset: offset, y: top, scrollY: scrollTop() };
     }
@@ -692,8 +702,14 @@
         card.style.zoom = '';
         var natural = card.getBoundingClientRect().height;
         var scale = natural <= page ? 1 : (page - 1) / natural;
-        if (scale < 1) card.style.zoom = String(scale);
-        var padding = Math.floor(Math.max(0, Math.min(max, (page - card.getBoundingClientRect().height) / 2)));
+        var height = natural;
+        if (scale < 1) {
+          card.style.zoom = String(scale);
+          // The unzoomed wrapper measures the card in the same pixels as the page on every WebView.
+          seam.style.paddingTop = seam.style.paddingBottom = '0px';
+          height = seam.getBoundingClientRect().height;
+        }
+        var padding = Math.floor(Math.max(0, Math.min(max, (page - height) / 2)));
         seam.style.paddingTop = padding + 'px';
         seam.style.paddingBottom = padding + 'px';
       });

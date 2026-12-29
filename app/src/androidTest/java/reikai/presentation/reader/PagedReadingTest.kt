@@ -12,6 +12,7 @@ import android.webkit.WebView
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
@@ -244,6 +245,7 @@ class PagedReadingTest(private val renderer: Renderer) {
         cutoutDp = 24
         onMain { column.requestLayout() }
         settle()
+        assertReadingTop()
         val outerLeft = NovelSpreadHost::class.java.getDeclaredField("outerLeft").apply { isAccessible = true }
         assertEquals(
             "[$renderer] the spread's outside margin",
@@ -292,6 +294,45 @@ class PagedReadingTest(private val renderer: Renderer) {
             applyAndSettle(readerTestSettings, settles = 8)
             assertEquals("[$renderer] page $page moved to ${shownPage.get()}", start, lastTopLine())
         }
+    }
+
+    @Test
+    fun shrinkingTheFirstPageWithATransitionBelowKeepsTheFirstLine() {
+        build(NovelPageLayout.PAGED_LTR)
+        open(1L, short("first"), title = LONG_TITLE)
+        append(GAP_ID, short("second"), title = LONG_TITLE)
+        applyAndSettle(shortPages())
+        assertReadingTop()
+        assertEquals("[$renderer] still at the start", 1L to 0, topLines.last())
+        forwardTap()
+        assertEquals("[$renderer] the next page", 1, shownPage.get()?.first)
+    }
+
+    @Test
+    fun changingMarginsWithATransitionAboveKeepsTheReadersLine() {
+        build(NovelPageLayout.PAGED_LTR)
+        open(1L, short("first"), title = LONG_TITLE)
+        append(GAP_ID, long("second"), title = LONG_TITLE)
+        val _ = readToTheEnd(1L)
+        repeat(2) { forwardTap() }
+        assertEquals(GAP_ID to 0, topLines.last())
+        repeat(3) {
+            val start = topLines.last()
+            applyAndSettle(shortPages())
+            assertEquals("[$renderer] shorter page", start, topLines.last())
+            applyAndSettle(readerTestSettings)
+            assertEquals("[$renderer] restored page", start, topLines.last())
+            forwardTap()
+            assertEquals(GAP_ID, topLines.last().first)
+            assertTrue(checkNotNull(lastTopLine()) > checkNotNull(start.second))
+        }
+        applyAndSettle(shortPages())
+        forwardTap()
+        val held = checkNotNull(lastTopLine())
+        applyAndSettle(readerTestSettings)
+        assertTrue(checkNotNull(lastTopLine()) <= held)
+        forwardTap()
+        assertTrue(checkNotNull(lastTopLine()) > held)
     }
 
     @Test
@@ -374,8 +415,22 @@ class PagedReadingTest(private val renderer: Renderer) {
     /** A 180 degree flip: the inset moves with no layout, and the insets dispatch is what says so. */
     private fun flipCutout(dp: Int) {
         cutoutDp = dp
-        onMain { ViewCompat.requestApplyInsets(view) }
+        // The physical insets have not changed, so a request alone may never reach the listener.
+        onMain { ViewCompat.dispatchApplyWindowInsets(column, WindowInsetsCompat.Builder().build()) }
         repeat(3) { settle() }
+        assertReadingTop()
+    }
+
+    private fun assertReadingTop() {
+        val expected = openedWith.margins.top + cutoutDp
+        when (renderer) {
+            Renderer.NATIVE -> {
+                val density = instrumentation.targetContext.resources.displayMetrics.density
+                val pixels = (openedWith.margins.top * density).toInt() + (cutoutDp * density).toInt()
+                onMain { assertEquals("native page top", pixels, column.paddingTop) }
+            }
+            Renderer.WEB -> assertEquals("web page top", expected.toFloat(), readingTop(), 0.01f)
+        }
     }
 
     @Test
@@ -529,15 +584,61 @@ class PagedReadingTest(private val renderer: Renderer) {
         val lastLine = topLines.last()
         val lastOfFirst = shownPage.get()
         forwardTap()
+        assertMarkerFits()
         assertEquals("[$renderer] the seam keeps the last page's line", lastLine, topLines.last())
         assertEquals("[$renderer] and its number", lastOfFirst, shownPage.get())
         forwardTap()
         assertEquals("[$renderer] one page past the seam is the text's first", GAP_ID to 0, topLines.last())
         assertEquals("[$renderer] the first of its own count", 0, shownPage.get()?.first)
         backTap()
+        assertMarkerFits()
         assertEquals("[$renderer] back onto the seam stays where it came from", GAP_ID to 0, progress.last())
         backTap()
         assertEquals("[$renderer] one page back past the seam is the last page", lastLine, topLines.last())
+    }
+
+    @Test
+    fun theLastChaptersMarkerFitsOneShortPageInBothDirections() {
+        build(NovelPageLayout.PAGED_LTR)
+        open(1L, short("first"), settings = shortPages(), title = LONG_TITLE, isLast = true)
+        val _ = readToTheEnd(1L)
+        assertMarkerFits()
+        val end = shownPage.get()
+        backTap()
+        val text = topLines.last()
+        assertTrue("[$renderer] back to the text", lastPercent() < 100)
+        forwardTap()
+        assertMarkerFits()
+        assertEquals(end, shownPage.get())
+        backTap()
+        assertEquals(text, topLines.last())
+    }
+
+    /** The marker moves as one block. Older WebViews measure its zoomed text in different coordinates. */
+    private fun assertMarkerFits() {
+        val (top, bottom) = when (renderer) {
+            Renderer.NATIVE -> onMain {
+                val marker = (column as RecyclerView).children.filterIsInstance<ViewGroup>()
+                    .flatMap { it.children }.filterIsInstance<NovelChapterSeamView>().single { it.isVisible }
+                val parent = (marker.parent as View).top
+                (parent + marker.top).toFloat() to (parent + marker.bottom).toFloat()
+            }
+            Renderer.WEB -> {
+                val rect = JSONArray(
+                    evalString(
+                        "(function(){var r=document.querySelector('.rk-seam').getBoundingClientRect();" +
+                            "return [r.top,r.bottom];})()",
+                    ),
+                )
+                rect.getDouble(0).toFloat() to rect.getDouble(1).toFloat()
+            }
+        }
+        val start = readingTop()
+        val end = checkNotNull(maskBottom())
+        assertTrue(
+            "[$renderer] marker $top..$bottom outside the page $start..$end",
+            bottom > top && top >= start - SLACK && bottom <= end + SLACK,
+        )
     }
 
     /** TransitionText caps its whole column at 460dp, the warning card with it, as the native seam draws it. */
@@ -1284,12 +1385,10 @@ class PagedReadingTest(private val renderer: Renderer) {
 
     /** The widest run of [borderedPng]'s picture across the screen, 0 when none shows. */
     private fun pictureWidth(): Float {
-        val at = IntArray(2)
-        instrumentation.runOnMainSync { view.getLocationOnScreen(at) }
-        val shot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
-        val height = minOf(view.height, shot.height - at[1])
+        val shot = viewportPixels(view)
+        val height = shot.height
         val pixels = IntArray(view.width * height)
-        shot.getPixels(pixels, 0, view.width, at[0], at[1], view.width, height)
+        shot.getPixels(pixels, 0, view.width, 0, 0, view.width, height)
         shot.recycle()
         val pages = if (spreadBuilt) 2 else 1
         val half = view.width / pages
@@ -1420,12 +1519,10 @@ class PagedReadingTest(private val renderer: Renderer) {
 
     /** The middle of [borderedPng]'s picture on screen, in the viewport's own coordinates; null when none shows. */
     private fun pictureCentre(): Pair<Float, Float>? {
-        val at = IntArray(2)
-        instrumentation.runOnMainSync { view.getLocationOnScreen(at) }
-        val shot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
-        val height = minOf(view.height, shot.height - at[1])
+        val shot = viewportPixels(view)
+        val height = shot.height
         val pixels = IntArray(view.width * height)
-        shot.getPixels(pixels, 0, view.width, at[0], at[1], view.width, height)
+        shot.getPixels(pixels, 0, view.width, 0, 0, view.width, height)
         shot.recycle()
         val blue = pixels.indices.filter { isPictureBlue(pixels[it]) }
         if (blue.size < MIN_PICTURE_PIXELS) return null
@@ -1450,15 +1547,13 @@ class PagedReadingTest(private val renderer: Renderer) {
      * all, true when both its top and its bottom border do, read down the middle of the picture.
      */
     private fun picturesOnPages(): List<Boolean?> {
-        val at = IntArray(2)
-        instrumentation.runOnMainSync { view.getLocationOnScreen(at) }
-        val shot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        val shot = viewportPixels(view)
         val pages = if (spreadBuilt) 2 else 1
         val width = view.width / pages
-        val height = minOf(view.height, shot.height - at[1])
+        val height = shot.height
         val result = (0 until pages).map { page ->
             val pixels = IntArray(width * height)
-            shot.getPixels(pixels, 0, width, at[0] + page * width, at[1], width, height)
+            shot.getPixels(pixels, 0, width, page * width, 0, width, height)
             val xs = pixels.indices.filter { isPictureBlue(pixels[it]) }.map { it % width }
             if (xs.size < MIN_PICTURE_PIXELS) return@map null
             val middle = (xs.min() + xs.max()) / 2
@@ -1820,13 +1915,11 @@ class PagedReadingTest(private val renderer: Renderer) {
 
     /** How many separate runs of yellow cross the first page's half, a third of the way down the picture's top. */
     private fun yellowEdgesOnFirstPage(): Int {
-        val at = IntArray(2)
-        instrumentation.runOnMainSync { view.getLocationOnScreen(at) }
-        val shot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        val shot = viewportPixels(view)
         val density = instrumentation.targetContext.resources.displayMetrics.density
-        val y = (at[1] + openedWith.margins.top * density + view.height * PICTURE_ROW).toInt()
+        val y = (openedWith.margins.top * density + view.height * PICTURE_ROW).toInt()
         val row = IntArray(view.width / 2)
-        shot.getPixels(row, 0, row.size, at[0], y, row.size, 1)
+        shot.getPixels(row, 0, row.size, 0, y, row.size, 1)
         shot.recycle()
         val yellow = row.map { Color.red(it) > 200 && Color.green(it) > 200 && Color.blue(it) < 90 }
         return yellow.indices.count { yellow[it] && (it == 0 || !yellow[it - 1]) }
@@ -1867,21 +1960,19 @@ class PagedReadingTest(private val renderer: Renderer) {
     /** Whether each half of the spread on screen draws anything but the page colour, by a screenshot. */
     private fun inkOnHalves(): Pair<Boolean, Boolean> {
         awaitTurnCopyGone()
-        val at = IntArray(2)
-        instrumentation.runOnMainSync { view.getLocationOnScreen(at) }
-        val shot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
-        val background = shot.getPixel(at[0] + 1, at[1] + view.height / 2)
+        val shot = viewportPixels(view)
+        val background = shot.getPixel(1, view.height / 2)
         fun inked(from: Int, to: Int): Boolean {
             val row = IntArray(to - from)
             // Clear of the status bar's icons and the gesture handle, which an edge-to-edge reader draws under.
-            val rows = (at[1] + view.height * INK_TOP).toInt() until (at[1] + view.height * INK_BOTTOM).toInt()
+            val rows = (view.height * INK_TOP).toInt() until (view.height * INK_BOTTOM).toInt()
             return (rows step 4).any { y ->
                 shot.getPixels(row, 0, row.size, from, y, row.size, 1)
                 row.any { colourDistance(it, background) > INK_DISTANCE }
             }
         }
-        val mid = at[0] + view.width / 2
-        val halves = inked(at[0], mid) to inked(mid, at[0] + view.width)
+        val mid = view.width / 2
+        val halves = inked(0, mid) to inked(mid, view.width)
         shot.recycle()
         return halves
     }
@@ -1998,11 +2089,12 @@ class PagedReadingTest(private val renderer: Renderer) {
         settings: NovelReaderSettings = readerTestSettings,
         share: ChapterProgress.Percent = ChapterProgress.Percent.ofWhole(percent),
         title: String = "Chapter $id",
+        isLast: Boolean = false,
     ) {
         fits.remove(id)
         endsSeen.remove(id)
         openedWith = settings
-        onMain { viewport.load(chapter(id, html, percent, topLine, share, title), settings) }
+        onMain { viewport.load(chapter(id, html, percent, topLine, share, title).copy(isLast = isLast), settings) }
         awaitWhile { !fits.containsKey(id) }
         assertTrue("[$renderer] chapter $id never rendered", fits.containsKey(id))
         awaitWhile { !pageShown() }
