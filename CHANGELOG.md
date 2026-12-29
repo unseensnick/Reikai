@@ -516,7 +516,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Changed
 
 - **An extension you trusted by hand now stays trusted through its updates while the same key signs them.** A new signing key asks again.
-- **Browse explains when an extension is incompatible before you install it (from Mihon).** Upstream: mihon 33e2bf674.
+- **Browse checks the extension version before installation, including apps that list several sources (from Mihon).** Upstream: mihon 33e2bf674.
 - **Extension settings now use the app's own look (from Mihon).** Upstream: mihon ced89e3ae.
 - **Uninstalling a private extension or a light-novel plugin now asks in a prompt showing its icon and name, from its own page too (partly from Mihon).** Upstream: mihon 994a09539.
 - **Browse -> Filter now lists manga and novel languages and sources in one order, switched-off ones last.**
@@ -524,6 +524,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **You can retry an extension install after a download fails or you cancel the Android prompt.**
 - **An enhanced manga source's all-languages and 17 other language versions now show their own titles and descriptions, and the all-languages one is no longer treated as an adult gallery.**
 - **Failed website checks now close the browser view and warn you if WebView needs updating (from Komikku and Mihon).**
 - **More manga covers and page previews load when the site changes its image server (from TachiyomiSY).**

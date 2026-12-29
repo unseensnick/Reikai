@@ -12,6 +12,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -124,6 +125,38 @@ class ExtensionsViewModelTest {
 
             pending shouldBe InstallStep.Pending
             installed shouldBe false
+            model.currentDownloads.value shouldBe emptyMap()
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource("true", "false")
+    fun `a sibling can retry once the installer reports an error or idle`(error: Boolean) = runTest(dispatcher) {
+        val first = mockk<Extension.Available> { every { pkgName } returns "test.package" }
+        val sibling = mockk<Extension.Available> { every { pkgName } returns "test.package" }
+        val state = MutableStateFlow<InstallStep>(InstallStep.Downloading)
+        val retry = MutableStateFlow<InstallStep>(InstallStep.Installing)
+        val manager = mockk<ExtensionManager>(relaxed = true) {
+            every { installExtension(first) } returns state
+            every { installExtension(sibling) } returns retry
+        }
+        val run = ExtensionUpdateRun(this, AppTaskProgress(), { emptyMap() }, testScheduler.timeSource)
+        withModel(run, manager) { model ->
+            model.installExtension(first)
+            model.installExtension(sibling)
+            runCurrent()
+            retry.subscriptionCount.value shouldBe 0
+            state.value = if (error) InstallStep.Error("failed") else InstallStep.Idle
+            runCurrent()
+            state.subscriptionCount.value shouldBe 0
+            model.currentDownloads.value[first.pkgName] shouldBe if (error) state.value else null
+
+            model.installExtension(sibling)
+            runCurrent()
+            model.currentDownloads.value[first.pkgName] shouldBe InstallStep.Installing
+            retry.value = InstallStep.Installed
+            runCurrent()
+            retry.subscriptionCount.value shouldBe 0
             model.currentDownloads.value shouldBe emptyMap()
         }
     }

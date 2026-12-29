@@ -2,6 +2,8 @@ package reikai.presentation.browse.extension
 
 import eu.kanade.domain.extension.model.Extensions
 import eu.kanade.tachiyomi.extension.model.Extension
+import eu.kanade.tachiyomi.extension.model.InstallStep
+import eu.kanade.tachiyomi.ui.browse.extension.ExtensionUiModel
 import eu.kanade.tachiyomi.ui.browse.extension.ExtensionsViewModel
 import io.kotest.matchers.shouldBe
 import io.mockk.every
@@ -44,6 +46,23 @@ class ApkExtensionsProviderTest {
 
         apkExtensionRows(extensions, emptyMap()) { ExtensionKey.Manga(it.pkgName) }!!.single().updateVersion shouldBe
             "1.6.8"
+    }
+
+    @Test
+    fun `two same-language sources from one apk have distinct rows and share install progress`() {
+        fun listing(id: Long) = mockk<Extension.Available>(relaxed = true) {
+            every { pkgName } returns "test.extension"
+            every { lang } returns "en"
+            every { sources } returns
+                listOf(Extension.Available.Source(id = id, lang = "en", name = "Demo", baseUrl = ""))
+            every { store } returns mockk(relaxed = true) { every { indexUrl } returns "repo" }
+        }
+        val extensions = Extensions(emptyList(), emptyList(), listOf(listing(1), listing(2)), emptyList())
+        val downloads = mapOf("test.extension" to InstallStep.Downloading)
+        val rows = apkExtensionRows(extensions, downloads) { ExtensionKey.Manga(it.pkgName) }!!
+
+        sectionExtensions(rows).map { it.listKey }.toSet().size shouldBe 3
+        rows.map { (it.payload as ExtensionUiModel.Item).installStep } shouldBe List(2) { InstallStep.Downloading }
     }
 
     @Test
