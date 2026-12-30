@@ -115,7 +115,7 @@ class MigrateMangaUseCase(
 
             // Update chapters read, bookmark and dateFetch
             if (MigrationFlag.CHAPTER in flags) {
-                // RK --> Include retained originals, but only history with a unique destination.
+                // RK --> Include retained originals, preferring listed copies when equally good matches tie.
                 val prevMangaChapters = chapterRepository.getChaptersByMangaIds(
                     listOf(current.id),
                     includeUnavailable = true,
@@ -125,6 +125,7 @@ class MigrateMangaUseCase(
                 val transfers = matchedSourceChapters(
                     prevMangaChapters.map { it.forMigration(fromLanguage) },
                     mangaChapters.map { it.forMigration(toLanguage) },
+                    getChaptersByMangaId.await(current.id).mapTo(hashSetOf()) { it.id },
                 )
                 val matches = transfers.filterNot { it.readOnly }
                 val period = historyRepository.activity.current
@@ -166,7 +167,7 @@ class MigrateMangaUseCase(
                     readingLog.move(ContentType.MANGA, sessionMoves(sessionSources))
                 }
                 // RK <--
-                // RK --> marks follow the same verified releases as history
+                // RK --> marks require an unambiguous match even when a tied copy receives history
                 swapEffects.carryChapterMarks(
                     EntryId.Manga(current.id),
                     EntryId.Manga(target.id),

@@ -74,9 +74,11 @@ class HiddenChapterCarry(
                 for (prior in before) {
                     val row = current[prior.id] ?: continue
                     val parked = row.parkedKey() ?: continue
-                    if (row.since == null && prior.since != null) {
+                    if (prior.since == null && row.since == null && prior.url != row.url && prior.url !in live) {
+                        put(hiddenChapterKey(prior.source, prior.url), hiddenChapterKey(row.source, row.url))
+                    } else if (row.since == null && prior.since != null) {
                         put(parked, hiddenChapterKey(row.source, row.url))
-                    } else if (row.since != null && row.url in live &&
+                    } else if (row.since != null && (row.url in live || row.confirmed == null) &&
                         (prior.since == null || owners.getValue(prior.url) == 1)
                     ) {
                         put(hiddenChapterKey(prior.source, prior.url), parked)

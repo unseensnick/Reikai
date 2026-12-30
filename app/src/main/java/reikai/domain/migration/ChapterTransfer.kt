@@ -48,6 +48,7 @@ internal class ChapterTransfer(
     val to: MigrationChapter,
     val readOnly: Boolean = false,
     alignedRead: Boolean = false,
+    val unique: Boolean = true,
 ) {
     val read = to.read || ((from.read || alignedRead) && !to.identity.match.explicitUnread)
     val bookmark = to.bookmark || (!readOnly && from.bookmark)
@@ -57,23 +58,30 @@ internal class ChapterTransfer(
 private class Candidate {
     private var rank = -1
     val compatible get() = rank >= 2
+    var unique = true
+        private set
     var choice: MigrationChapter? = null
         private set
+    private var priority = -1
 
-    fun offer(chapter: MigrationChapter, score: Int) {
+    fun offer(chapter: MigrationChapter, score: Int, listed: Boolean = true) {
         if (score < rank) return
-        choice = if (score == rank) null else chapter
+        unique = score > rank
+        val next = (if (listed) 2 else 0) + (if (chapter.read) 1 else 0)
+        if (!unique && next <= priority) return
+        choice = chapter
+        priority = next
         rank = score
     }
 }
 
 private fun List<MigrationChapter>.oneLanguage() = mapNotNullTo(hashSetOf()) { it.language }.size <= 1
 
-/** Written numbers identify a read chapter. Only a unique reciprocal choice can carry
- * activity, and only an exact unnumbered title can survive a change of list position. */
+/** Tied uploads can carry activity once. Only a unique match can carry a manual decision. */
 internal fun matchedSourceChapters(
     current: List<MigrationChapter>,
     target: List<MigrationChapter>,
+    listed: Set<Long>? = null,
 ): List<ChapterTransfer> {
     val origin = current.firstOrNull()?.sourceLanguage
     val destination = target.firstOrNull()?.sourceLanguage
@@ -123,13 +131,13 @@ internal fun matchedSourceChapters(
                 if (!printed) continue
                 val slot = chapterNumberKey(from.number)
                 if (slot == chapterNumberKey(to.number)) agreed += slot
-                if (compatible) supported += number
+                supported += number
                 val score = when {
                     from.name.trim().equals(to.name.trim(), ignoreCase = true) -> 4
                     compatible -> 2
                     else -> 0
                 } + if (from.groups.isNotEmpty() && from.groups == to.groups) 1 else 0
-                owners.getOrPut(to, ::Candidate).offer(from, score)
+                owners.getOrPut(to, ::Candidate).offer(from, score, listed == null || from.id in listed)
                 destinations.getOrPut(from, ::Candidate).offer(to, score)
             }
         }
@@ -151,7 +159,12 @@ internal fun matchedSourceChapters(
         val owner = exact ?: titles[to]?.takeIf { allowTitles }
         val donor = read[to]
         when {
-            owner != null -> ChapterTransfer(owner, to, alignedRead = donor != null)
+            owner != null -> ChapterTransfer(
+                owner,
+                to,
+                alignedRead = donor != null,
+                unique = exact == null || (candidate?.unique == true && destinations.getValue(owner).unique),
+            )
             donor != null && !to.identity.match.explicitUnread -> ChapterTransfer(donor, to, readOnly = true)
             else -> null
         }

@@ -939,6 +939,192 @@ class ChapterSyncConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
+    fun `a part in a worded subtitle does not block a new link`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/old", 45.0, "A", "Chapter 45: The Fight, Part 2")
+        val next = old.copy(url = "/new", name = "Chapter 45")
+        val _ = h.sync(old)
+        type.markRead(driver, old.url)
+        val id = h.row(old.url).id
+        val _ = h.sync(next)
+        h.row(next.url).id shouldBe id
+        h.row(next.url).read shouldBe true
+        val _ = h.sync(old)
+        h.row(old.url).id shouldBe id
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a standalone part or conflicting subtitle still identifies a different upload`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val previous = listOf(
+            Listed("/1", 1.0, "A", "Chapter 1 (2)"),
+            Listed("/2", 2.0, "A", "Chapter 2 Part 2"),
+            Listed("/3", 3.0, "A", "Chapter 3: The Fight, Part 2"),
+        )
+        val _ = h.sync(*previous.toTypedArray())
+        previous.forEach { type.markRead(driver, it.url) }
+        val _ = h.sync(
+            Listed("/new/1", 1.0, "A", "Chapter 1"),
+            Listed("/new/2", 2.0, "A", "Chapter 2"),
+            Listed("/new/3", 3.0, "A", "Chapter 3: The Fight, Part 3"),
+        )
+        h.rows().filter { it.since == null && it.read } shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a returning link survives an intermediate subtitle change`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/a", 5.0, "A", "Chapter 5")
+        val next = old.copy(url = "/b")
+        val _ = h.sync(old)
+        type.markRead(driver, old.url)
+        val id = h.row(old.url).id
+        val _ = h.sync(next)
+        val _ = h.sync(next.copy(name = "Chapter 5: Dawn"))
+        val _ = RecoveryHarness(type).sync(old)
+        h.row(old.url).id shouldBe id
+        h.row(old.url).read shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a longer address cycle can return once but undo refuses the same return`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/a", 5.0, "A", "Chapter 5")
+        val _ = h.sync(old)
+        type.markRead(driver, old.url)
+        val id = h.row(old.url).id
+        h.progress(id, 27)
+        for (url in listOf("/b", "/c", "/a")) {
+            val _ = RecoveryHarness(type).sync(old.copy(url = url))
+            h.row(url).id shouldBe id
+            h.row(url).progress shouldBe 27L
+        }
+        h.review.undo(h.review.moves().first().maxBy { it.sequence })
+        val _ = RecoveryHarness(type).sync(old)
+        h.rows().single { it.since == null }.read shouldBe false
+        h.rows().single { it.id == id }.progress shouldBe 27L
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a hidden chapter keeps its dated hide and progress through a move and undo`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/a", 5.0, "A", "Chapter 5")
+        val next = old.copy(url = "/b")
+        val _ = h.sync(old)
+        type.markRead(driver, old.url)
+        val id = h.row(old.url).id
+        h.progress(id, 27)
+        val key = "${type.source}|/a"
+        val target = "${type.source}|/b"
+        val marks = setOf(key, "at:17|$key", "other|/a")
+        h.hidden.set(marks)
+        val _ = h.sync(next)
+        h.row(next.url).id shouldBe id
+        h.row(next.url).read shouldBe true
+        h.row(next.url).progress shouldBe 27L
+        h.hidden.get() shouldBe setOf(target, "at:17|$target", "other|/a")
+        h.review.undo(h.review.moves().first().single())
+        h.row(old.url).id shouldBe id
+        h.hidden.get() shouldBe marks
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a skipped link heals after storage and the download become available`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/old", 5.0, "A", "Chapter 5")
+        val next = old.copy(url = "/new")
+        val _ = h.sync(old)
+        type.markRead(driver, old.url)
+        val id = h.row(old.url).id
+        h.progress(id, 27)
+        h.storageAvailable = false
+        val _ = h.sync(next)
+        h.row(next.url).read shouldBe false
+        h.storageAvailable = true
+        h.busy = true
+        val _ = h.sync(next)
+        h.row(next.url).read shouldBe false
+        val _ = RecoveryHarness(type).sync(next)
+        val live = h.rows().single { it.since == null }
+        live.id shouldBe id
+        live.progress shouldBe 27L
+        live.read shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `undo still blocks an equivalent spelling on the next refresh`(type: Type) = runTest {
+        type.seed(driver)
+        val title = when (type) {
+            Type.MANGA -> "manga SET remote_url"
+            Type.NOVEL -> "novels SET url"
+        }
+        driver.execute(null, "UPDATE $title = 'https://reader.test/book'", 0).await()
+        val h = RecoveryHarness(type)
+        val relative = Listed("/ch/5", 5.0)
+        val absolute = relative.copy(url = "https://reader.test/ch/5")
+        val _ = h.sync(relative)
+        type.markRead(driver, relative.url)
+        val _ = h.sync(absolute)
+        h.review.undo(h.review.moves().first().single())
+        val _ = h.sync(absolute)
+        h.row(relative.url).read shouldBe true
+        h.rows().none { it.url == absolute.url && it.read } shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a hidden chapter can be reviewed when several links change`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type, bulk = true)
+        val old = Listed("/a", 1.0, "A", "Chapter 1")
+        val other = Listed("/b", 2.0, "A", "Chapter 2")
+        val _ = h.sync(old, other)
+        type.markRead(driver, old.url)
+        val key = "${type.source}|/a"
+        h.hidden.set(setOf(key, "at:17|$key"))
+        val _ = h.sync(old.copy(url = "/x"), other.copy(url = "/y"))
+        val item = h.inspect(h.row(old.url))
+        h.review.link(item, item.candidates.single())
+        h.rows().single { it.url == "/x" && it.since == null }.read shouldBe true
+        val moved = "${type.source}|/x"
+        h.hidden.get() shouldBe setOf(moved, "at:17|$moved")
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a hidden original can wait for a busy download without losing its hide`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/old", 5.0, "A", "Chapter 5")
+        val next = old.copy(url = "/new")
+        val _ = h.sync(old)
+        type.markRead(driver, old.url)
+        val key = "${type.source}|/old"
+        h.hidden.set(setOf(key, "at:17|$key"))
+        h.busy = true
+        val _ = h.sync(next)
+        h.row(next.url).read shouldBe false
+        h.busy = false
+        val _ = h.sync(next)
+        h.rows().single { it.since == null }.read shouldBe true
+        val moved = "${type.source}|/new"
+        h.hidden.get() shouldBe setOf(moved, "at:17|$moved")
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
     fun `a source can reverse its own rewrite but an undo needs confirmation`(type: Type) = runTest {
         type.seed(driver)
         val h = RecoveryHarness(type)

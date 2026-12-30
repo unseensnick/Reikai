@@ -57,17 +57,12 @@ class ChapterRecovery(
         val type = listing.type
         if (rows.any { it.source != listing.source || it.titleUrl != listing.titleUrl }) throw ChapterRefreshDeferred()
         val aliases = ledger.aliases(type, listing.owner)
-        val former = if (aliases.isNotEmpty() && listing.complete && listing.arrivals.isNotEmpty()) {
-            // Ordinary additions after a host change need no move history.
+        val returning = aliases.isNotEmpty() && listing.complete && listing.arrivals.isNotEmpty() && run {
             val incoming = listing.arrivals.mapTo(hashSetOf()) { it.url }
-            if (aliases.values.any { urls -> urls.any { it in incoming } }) {
-                ledger.formerLinks(type, listing.owner, rows)
-            } else {
-                emptyMap()
-            }
-        } else {
-            emptyMap()
+            aliases.values.any { urls -> urls.any { it in incoming } }
         }
+        val former = if (returning) ledger.formerLinks(type, listing.owner, rows) else emptyMap()
+        val previous = if (returning) ledger.returnLinks(type, listing.owner, rows) else emptyMap()
         val parked = if (rows.any { it.since != null }) {
             ledger.placeholders(type, listOf(listing.owner))
         } else {
@@ -82,6 +77,7 @@ class ChapterRecovery(
                     ChapterMatch(it.exactNumber, it.volume, it.language),
                     former[it.id],
                     read = it.read && !it.edited && it.pending == 0L,
+                    previous = previous[it.id].orEmpty(),
                 )
             },
         )
@@ -97,7 +93,7 @@ class ChapterRecovery(
         }
         val resumed = if (resolved.moves.isEmpty()) resume(listing, rows, aliases) else emptyList()
         val combined = if (resumed.isEmpty()) resolved else resolved.copy(moves = resumed)
-        val guarded = guardMoves(listing, combined, rows, aliases, former)
+        val guarded = guardMoves(listing, combined, rows, aliases, former, previous)
         // An alias reserves the right to move progress, never the right to suppress a live URL.
         if (!listing.complete || guarded.blocked.isEmpty()) return guarded
         val occupied = rows.filter { it.since == null }.mapTo(hashSetOf()) { it.url }
@@ -259,25 +255,22 @@ class ChapterRecovery(
         rows: List<ReleaseRow>,
         aliases: Map<Long, Set<String>>,
         former: Map<Long, String>,
+        previous: Map<Long, Set<String>>,
     ): RemoteRefreshPlan {
         val type = listing.type
         if (plan.moves.isEmpty() && rows.none { it.pending != 0L }) return plan
         val byId = rows.associateBy { it.id }
         val review = plan.moves.count { it.from != it.to } > 1 && options.reviewMoves()
         val hidden = hidden(type)
-        // Hidden marks are shared by source and URL. Do not expose a second visible spelling
-        // or change another title's preferences while one of those marks is in effect.
+        // An existing hide at the destination may belong to another release.
         val (deferred, candidates) = plan.moves.partition {
             val row = byId.getValue(it.id)
-            val marked = hidden(row.source, it.from) || hidden(row.source, it.to)
-            row.pending != 0L || (it.from != it.to && marked)
+            row.pending != 0L || (it.from != it.to && hidden(row.source, it.to))
         }
         val (blocked, allowed) = candidates.partition {
-            val row = byId.getValue(it.id)
-            it.from != it.to && (
-                review ||
-                    (it.to in aliases[row.id].orEmpty() && it.to != former[row.id])
-                )
+            val reserved = it.to in aliases[it.id].orEmpty() && it.to != former[it.id] &&
+                it.to !in previous[it.id].orEmpty()
+            it.from != it.to && (review || reserved)
         }
         if (deferred.isEmpty() && blocked.isEmpty() && rows.none { it.pending != 0L }) return plan
         // A bulk review must survive the next refresh. Present the new addresses as unread
@@ -307,6 +300,7 @@ class ChapterRecovery(
                 val before = ledger.rows(type, owner)
                 if (resolve(listing, before) != plan) throw ChapterRefreshDeferred()
                 val rows = before.associateBy { it.id }
+                val hidden = hidden(type)
                 val incoming = listing.arrivals.associateBy { it.url }
                 val aliases = ledger.aliases(type, owner)
                 // Only a partial write matching this release (or its destination) makes its file ambiguous.
@@ -342,6 +336,12 @@ class ChapterRecovery(
                     } else if (move.shadow == null && (row.since != null || !move.sameAddress(listing))) {
                         skipped += move
                     }
+                }
+                // A held batch has a single proof. Keep it intact while any member is still busy.
+                val waitingForFiles = plan.moves.filter { it.shadow != null && it !in moves }
+                    .mapTo(hashSetOf()) { rows.getValue(it.id).since }
+                if (waitingForFiles.isNotEmpty()) {
+                    moves.keys.removeAll { it.shadow != null && rows.getValue(it.id).since in waitingForFiles }
                 }
                 // A blocked review target already exists. Leave it for manual review without
                 // inserting a duplicate or preventing unrelated new chapters from arriving.
@@ -396,7 +396,12 @@ class ChapterRecovery(
                         val label = incoming[move.to]?.takeIf { file == null }
                         val id = ledger.link(
                             type, row, move.to, shadow, batch, at,
-                            row.url in aliases[row.id].orEmpty(), marks.parked(type, row), file, move.order, move.page,
+                            row.url in aliases[row.id].orEmpty(),
+                            marks.parked(
+                                type,
+                                row,
+                            ) || hidden(row.source, row.url),
+                            file, move.order, move.page,
                             label?.name, label?.number, label?.rawNumber,
                         )
                         if (file != null) {
@@ -411,9 +416,11 @@ class ChapterRecovery(
                         }
                     }
                     write(unread).also {
-                        if (plan.held.isNotEmpty()) {
+                        val retry = skipped.filter { it.from != it.to && rows.getValue(it.id).since == null }
+                        val waiting = plan.held + retry
+                        if (waiting.isNotEmpty()) {
                             ledger.ensureKeys(type, owner)
-                            held = stamp(listing, ledger.rows(type, owner), plan.held, at)
+                            held = stamp(listing, ledger.rows(type, owner), waiting, at)
                         }
                     }
                 }

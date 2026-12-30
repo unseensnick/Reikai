@@ -53,7 +53,9 @@ class MigrationSwapEffects(
         val type = to.storedType
         // A reused address cannot say which release owned its mark.
         val owners = originalUrls.groupingBy { it }.eachCount()
-        val replacements = matches.filter { owners[it.from.url] == 1 }.associate { it.from.url to it.to.url }
+        val replacements = matches.filter {
+            it.unique && owners[it.from.url] == 1
+        }.associate { it.from.url to it.to.url }
         hiddenCarry.await(type, fromSource, toSource, replacements)
         if (!replace) return
         val marks = copyMarks.loadedMarks(type, from.rawId)

@@ -15,6 +15,7 @@ data class RemoteEvidence(
     val match: ChapterMatch = ChapterMatch.Empty,
     val former: String? = null,
     val read: Boolean = false,
+    val previous: Set<String> = emptySet(),
 )
 
 data class ReleaseCandidate(
@@ -92,6 +93,19 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
     if (listing.arrivals.isEmpty()) return RemoteRefreshPlan(listing.missing, emptyList(), listing.disputed)
 
     val origin = listing.origin
+    val live = known.filter { it.unavailableAt == null }
+    val byUrl = live.associateBy { it.url }
+    val arrivals = listing.arrivals.associateBy { it.url }
+    val old = live.map { ChapterPosition(it.url, it.name, it.number, it.groups, it.match) }
+    val kept = old.filter { byUrl.getValue(it.url).id !in missing }
+        .map { listing.surviving[it.url]?.position() ?: it }
+    val listed = kept + listing.arrivals.map { it.position() }
+    val pairing = matchChapters(old, listed, listing.complete, listing.titleUrl)
+    val paired = if (known.any { it.previous.isNotEmpty() }) {
+        pairing.pairs.entries.associate { (a, b) -> a.url to b.url }
+    } else {
+        emptyMap()
+    }
     val claims = mutableMapOf<String, RemoteEvidence?>()
     val destinations = listing.arrivals.groupBy { addressKey(it.url, origin) }
     for (row in known) {
@@ -102,6 +116,8 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
             // address needs a separate reservation against being reused by an unrelated release.
             val reserved = addressKey(alias, origin)
             if (reserved == key) continue
+            // Only this chapter's verified, still-permitted chain can clear its own reservation.
+            if (paired[row.url] == alias && alias in row.previous) continue
             // Only a recorded move on this device can vouch for this former address. If
             // the current address is also listed, it has priority over any earlier spelling.
             claims[reserved] = row.takeIf {
@@ -114,14 +130,7 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
     val blocked = listing.disputed.toMutableSet()
     val moves = mutableMapOf<Long, RemoteMove>()
     val readOnly = mutableSetOf<String>()
-    val live = known.filter { it.unavailableAt == null }
-    val byUrl = live.associateBy { it.url }
-    val arrivals = listing.arrivals.associateBy { it.url }
-    val old = live.map { ChapterPosition(it.url, it.name, it.number, it.groups, it.match) }
-    val kept = old.filter { byUrl.getValue(it.url).id !in missing }
-        .map { listing.surviving[it.url]?.position() ?: it }
-    val listed = kept + listing.arrivals.map { it.position() }
-    val pairing = matchChapters(old, listed, listing.complete, listing.titleUrl)
+
     for ((a, b) in pairing.pairs) {
         val prior = byUrl[a.url] ?: continue
         val next = arrivals[b.url] ?: continue

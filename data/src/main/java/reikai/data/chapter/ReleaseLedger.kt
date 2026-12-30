@@ -226,7 +226,22 @@ class ReleaseLedger(private val db: Database) {
 
     /** Older backups know only a URL. A contiguous chain of permitted local repairs
      * can vouch for it, never an imported alias or a link the reader undid. */
-    suspend fun repairHistory(type: StoredType, owner: Long, rows: List<ReleaseRow>): Map<Long, Set<String>> {
+    suspend fun repairHistory(type: StoredType, owner: Long, rows: List<ReleaseRow>) =
+        predecessors(type, owner, rows) { expected, row -> expected.matches(row) }
+
+    /** Refresh already checks the current labels. A prior subtitle is not a change of owner. */
+    suspend fun returnLinks(type: StoredType, owner: Long, rows: List<ReleaseRow>) =
+        predecessors(type, owner, rows) { expected, row ->
+            expected.id == row.id && expected.source == row.source &&
+                expected.titleUrl == row.titleUrl
+        }
+
+    private suspend fun predecessors(
+        type: StoredType,
+        owner: Long,
+        rows: List<ReleaseRow>,
+        accepts: (ReleaseBinding, ReleaseRow) -> Boolean,
+    ): Map<Long, Set<String>> {
         val moves = queries.permittedMoves(owner, type == StoredType.MANGA).awaitAsList().groupBy { it.recovery_id }
         return buildMap {
             for (row in rows) {
@@ -234,7 +249,7 @@ class ReleaseLedger(private val db: Database) {
                 val path = moves[row.recovery] ?: continue
                 val links = path.sortedByDescending { it.sequence }.mapNotNull { move ->
                     val expected = move.binding(false)
-                    if (expected.displaced != null || !expected.matches(row)) return@mapNotNull null
+                    if (expected.displaced != null || !accepts(expected, row)) return@mapNotNull null
                     VerifiedLink(move.sequence, move.old_address, move.new_address)
                 }
                 put(row.id, links.verifiedPredecessors(row.url, row.moves))
@@ -564,15 +579,22 @@ class ReleaseLedger(private val db: Database) {
             moveEdits(type, row, record.old_address, state)
         }
         val since = state.since ?: if (occupied) System.currentTimeMillis() else null
-        address(type, row, record.old_address, since)
-        // Undo withdraws permission to repeat the automatic move. A previous absence remains
-        // unconfirmed. For an active row, the rejected spelling is now a known former address.
-        if (state.since == null && row.url != record.old_address) {
-            // On A -> B -> A -> Undo the first move is current again. It must not be
-            // treated as fresh permission to switch back to the link just rejected.
-            if (record.sequence > 1) {
-                val _ = queries.rejectReturn(record.recovery_id, record.sequence - 1, row.url)
+        // Undo may close a longer cycle. Withdraw the permission that actually names
+        // the rejected destination before changing the live address used for lookup.
+        if (state.since == null && row.url != record.old_address && record.sequence > 1) {
+            val prior = db.download_releaseQueries.verifiedDownloadMoves(
+                row.id,
+                row.owner,
+                row.source,
+                type == StoredType.MANGA,
+                row.url,
+            ).awaitAsList().firstOrNull { it.old_address == row.url }
+            if (prior != null) {
+                val _ = queries.rejectReturn(record.recovery_id, prior.sequence, row.url)
             }
+        }
+        address(type, row, record.old_address, since)
+        if (state.since == null && row.url != record.old_address) {
             when (type) {
                 StoredType.MANGA -> references.putMangaAlias(row.id, row.url)
                 StoredType.NOVELS -> references.putNovelAlias(row.id, row.url)

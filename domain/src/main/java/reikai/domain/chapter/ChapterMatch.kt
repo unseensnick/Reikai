@@ -15,7 +15,8 @@ fun compatibleReleaseNames(previous: String, next: String, corrected: Boolean): 
     if (old == new) return true
     val a = WrittenLabel(old)
     val b = WrittenLabel(new)
-    if (a.extra != b.extra || a.shape != b.shape) return false
+    if (a.extra != b.extra) return false
+    if (a.shape != b.shape && !((a.inTitle && b.shape == null) || (b.inTitle && a.shape == null))) return false
     if (a.volume != null && b.volume != null && a.volume != b.volume) return false
     val first = a.number ?: return false
     val second = b.number ?: return false
@@ -111,6 +112,7 @@ class WrittenLabel(name: String) {
     val number: String?
     val extra: Boolean
     val shape: String?
+    internal val inTitle: Boolean
     internal val subtitlePart: Boolean
     internal val standaloneMarker: Boolean
 
@@ -123,6 +125,7 @@ class WrittenLabel(name: String) {
             number = plain.toString()
             extra = false
             shape = null
+            inTitle = false
             subtitlePart = false
             standaloneMarker = false
         } else {
@@ -139,7 +142,7 @@ class WrittenLabel(name: String) {
             val subtitle = numberedTitle.matchEntire(chapter.trim())?.groups?.get(2)?.value
             // "The Fight Part 2" can be a title at a stable address. A bare "Part 2"
             // or an explicit total still identifies an installment.
-            val inTitle = part != null && subtitle != null && part.groupValues[2].isEmpty() &&
+            inTitle = part != null && subtitle != null && part.groupValues[2].isEmpty() &&
                 part.groupValues[4].isEmpty() && subtitle.endsWith(part.value) &&
                 subtitle.dropLast(part.value.length).any(Char::isLetter)
             subtitlePart = inTitle && part != null && part.groupValues[3].isNotEmpty()

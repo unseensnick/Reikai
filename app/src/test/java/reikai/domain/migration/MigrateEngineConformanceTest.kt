@@ -127,6 +127,21 @@ import kotlin.time.Instant
  * The harness fakes storage in memory and reads back what landed, rather than which call was made.
  */
 class MigrateEngineConformanceTest {
+    @Test
+    fun `a listed upload wins an activity tie before a read unavailable copy`() {
+        fun upload(id: Long, read: Boolean) = MigrationChapter(
+            id, "/$id", "Chapter 1", 1.0, ChapterMatch.Empty, read, false, Instant.fromEpochMilliseconds(id),
+            emptyList(), "en",
+        )
+        val result = matchedSourceChapters(
+            listOf(upload(1, true), upload(2, false)),
+            listOf(upload(3, false)),
+            listed = setOf(2L),
+        ).single()
+        result.from.id shouldBe 2L
+        result.read shouldBe true
+        result.unique shouldBe false
+    }
 
     // Guards
 
@@ -417,6 +432,27 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
+    fun `two agreeing numbers carry activity when every caption is translated`(engine: MigrateEngine) = runTest {
+        val setup = Setup(
+            sourceChapters = listOf(
+                Ch(1, 1.0, read = true, bookmark = true, dateFetch = 123, name = "Chapter 1: Rain"),
+                Ch(2, 2.0, name = "Chapter 2: Dawn"),
+            ),
+            targetChapters = listOf(Ch(11, 1.0, name = "Capitulo 1: Lluvia"), Ch(12, 2.0, name = "Capitulo 2: Alba")),
+            sourceLanguage = "en",
+            targetLanguage = "es",
+            history = listOf(Hist(1, 200, 60)),
+        )
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+        outcome.error shouldBe null
+        outcome.targetChapters.first { it.id == 11L } shouldBe
+            setup.targetChapters.first().copy(read = true, bookmark = true, dateFetch = 123)
+        outcome.targetHistory shouldBe listOf(Hist(11, 200, 60))
+        outcome.sessionMoves shouldBe mapOf(1L to 11L, 2L to 12L)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
     fun `punctuation and translation changes on aligned chapter lists preserve activity`(engine: MigrateEngine) =
         runTest {
             val source = listOf(
@@ -458,7 +494,7 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
-    fun `two original uploads of each aligned chapter carry only read flags`(engine: MigrateEngine) = runTest {
+    fun `tied original uploads supply activity from the read copy first`(engine: MigrateEngine) = runTest {
         val source = (1L..50L).flatMap {
             val first = Ch(it, it.toDouble(), name = "Chapter $it: Morning")
             listOf(first, first.copy(id = it + 100L, read = it < 50, bookmark = true, dateFetch = 123))
@@ -476,15 +512,17 @@ class MigrateEngineConformanceTest {
         val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
 
         outcome.error shouldBe null
-        outcome.targetChapters.sortedBy { it.id } shouldBe target.map { it.copy(read = it.number < 50) }
-        outcome.targetHistory shouldBe emptyList()
-        outcome.sessionMoves shouldBe emptyMap()
+        outcome.targetChapters.sortedBy { it.id } shouldBe target.map {
+            if (it.number < 50) it.copy(read = true, bookmark = true, dateFetch = 123) else it
+        }
+        outcome.targetHistory shouldBe listOf(Hist(201, 200, 60))
+        outcome.sessionMoves shouldBe (1L..50L).associate { (if (it < 50) it + 100 else it) to it + 200 }
         outcome.hidden.filter { "2|u" in it } shouldBe emptyList()
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
-    fun `a translated list with two uploads per chapter carries only the read flag to both`(engine: MigrateEngine) =
+    fun `translated uploads share read flags but only one receives activity`(engine: MigrateEngine) =
         runTest {
             val source = (1L..50L).map {
                 Ch(it, it.toDouble(), read = true, bookmark = true, dateFetch = 123, name = "Chapter $it: Morning")
@@ -506,10 +544,12 @@ class MigrateEngineConformanceTest {
             val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
 
             outcome.error shouldBe null
-            outcome.targetChapters.sortedBy { it.id } shouldBe target.map { it.copy(read = true) }.sortedBy { it.id }
-            outcome.targetHistory shouldBe emptyList()
+            outcome.targetChapters.sortedBy { it.id } shouldBe target.map {
+                if (it.id < 200) it.copy(read = true, bookmark = true, dateFetch = 123) else it.copy(read = true)
+            }.sortedBy { it.id }
+            outcome.targetHistory shouldBe listOf(Hist(101, 200, 60))
             outcome.targetMarks shouldBe emptyMap()
-            outcome.sessionMoves shouldBe emptyMap()
+            outcome.sessionMoves shouldBe (1L..50L).associateWith { it + 100 }
             outcome.hidden.filter { "2|u" in it } shouldBe emptyList()
         }
 
@@ -778,10 +818,9 @@ class MigrateEngineConformanceTest {
             Ch(10, widened, read = true, bookmark = true, dateFetch = 1234)
     }
 
-    // One read and one unread copy are not proof that the read copy is the release that migrated.
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
-    fun `two possible source releases can share a read mark but no other activity`(engine: MigrateEngine) =
+    fun `a fractional upload tie carries the read copy's activity once`(engine: MigrateEngine) =
         runTest {
             val setup = Setup(
                 sourceChapters = listOf(Ch(1, 10.1), Ch(2, 10.1, read = true, bookmark = true, dateFetch = 123)),
@@ -790,9 +829,10 @@ class MigrateEngineConformanceTest {
             )
 
             val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
-            outcome.targetChapters.single() shouldBe Ch(10, 10.1f.toDouble(), read = true)
-            outcome.targetHistory shouldBe emptyList()
-            outcome.sessionMoves shouldBe emptyMap()
+            outcome.targetChapters.single() shouldBe
+                Ch(10, 10.1f.toDouble(), read = true, bookmark = true, dateFetch = 123)
+            outcome.targetHistory shouldBe listOf(Hist(10, 200, 10))
+            outcome.sessionMoves shouldBe mapOf(2L to 10L)
         }
 
     @ParameterizedTest(name = "{0}")
@@ -1003,18 +1043,15 @@ class MigrateEngineConformanceTest {
         engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER)).sessionMoves shouldBe mapOf(1L to 10L)
     }
 
-    /** A target listing one number twice cannot tell which release owns the activity. */
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
-    fun `an ambiguous target leaves reading sessions with the source`(
-        engine: MigrateEngine,
-    ) = runTest {
+    fun `copying to tied targets sends the sessions to the first one only`(engine: MigrateEngine) = runTest {
         val setup = Setup(
             sourceChapters = listOf(Ch(1, 1.0, read = true)),
             targetChapters = listOf(Ch(10, 1.0), Ch(11, 1.0)),
         )
 
-        engine.migrate(setup, replace = false, flags = setOf(Flag.CHAPTER)).sessionMoves shouldBe emptyMap()
+        engine.migrate(setup, replace = false, flags = setOf(Flag.CHAPTER)).sessionMoves shouldBe mapOf(1L to 10L)
     }
 
     @ParameterizedTest(name = "{0}")

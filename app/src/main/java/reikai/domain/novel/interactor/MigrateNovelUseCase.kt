@@ -142,6 +142,7 @@ class MigrateNovelUseCase(
                 val transfers = matchedSourceChapters(
                     currentChapters.map { it.forMigration(fromLanguage) },
                     targetChapters.map { it.forMigration(toLanguage) },
+                    novelChapterRepository.getByNovelId(current.id).mapTo(hashSetOf()) { it.id },
                 )
                 val carried = computeChapterMigration(transfers, targetChapters)
                 // One transaction, the twin of the manga carry's repository write, and checked: a
