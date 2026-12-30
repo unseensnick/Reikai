@@ -1010,6 +1010,23 @@ class NovelChapterAggregationTest {
         foldedInto(titles(1..5), source).keys.intersect(inVolume.toSet()) shouldBe emptySet()
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["", "Chapter %d: "])
+    fun `a shared title is one chapter though its number repeats in another volume`(prefix: String) {
+        val titles = listOf("Alpha", "Beta", "Gamma", "Delta", "Epsilon")
+        val volumes = listOf("1 Chapter 1", "1 Chapter 2", "2 Chapter 1", "2 Chapter 2", "2 Chapter 3")
+        val sources = mapOf(
+            1L to
+                titles.mapIndexed { i, it ->
+                    chapter(1, listOf(1.0, 2.0, 1.0, 2.0, 3.0)[i], "Vol. ${volumes[i]}: $it")
+                },
+            2L to titles.mapIndexed { i, it -> chapter(2, i + 1.0, prefix.format(i + 1) + it) },
+        )
+        for (ranking in listOf(listOf(1L, 2L), listOf(2L, 1L))) {
+            NovelChapterAggregation.merge(sources, memberRanking = ranking).chapters.size shouldBe 5
+        }
+    }
+
     /** Both parts are stored by list position, where "(2)" sits at the next chapter's number. */
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = ["Chapter 3 (2)", "Chapter 3 Part 2", "Book 2 Chapter 4", "Volume 4"])

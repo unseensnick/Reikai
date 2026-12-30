@@ -70,7 +70,10 @@ object ChapterAggregation {
             // Null where nothing was recognized, which matches nothing, and for a gallery chapter, whose
             // number identifies nothing: a later source's chapter 1 would otherwise be taken for a copy
             // of the gallery's work.
-            (chapter.match.coverage ?: extras[chapter.id] ?: chapterNumberKey(chapter.chapterNumber))
+            (
+                chapter.match.coverage ?: extras[chapter.id]
+                    ?: chapterNumberKey(candidates.numberOf(chapter) ?: chapter.chapterNumber)
+                )
                 .takeIf {
                     (chapter.isRecognizedNumber || chapter.match.coverage != null) &&
                         chapter.mangaId !in gallerySourceMangaIds

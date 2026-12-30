@@ -83,4 +83,44 @@ class MigrationNamesTest {
 
         carried(from, to) shouldBe listOf("null - -", "0 read -", "null - -", "1 read -")
     }
+
+    @ParameterizedTest
+    @CsvSource("false,Episode", "true,Episode", "false,Chapter", "true,Chapter")
+    fun `a first season without a label carries beside two that have one`(novel: Boolean, word: String) {
+        val names = listOf("$word 1", "$word 2", "[S2] $word 1", "[S2] $word 2", "[S3] $word 1", "[S3] $word 2")
+        val numbers = listOf(1.0, 2.0, 1.0, 2.0, 1.0, 2.0)
+        val from = list(1, "en", novel, *names.mapIndexed { i, it -> Row(it, numbers[i], true, true) }.toTypedArray())
+        val to = list(11, "en", novel, *names.mapIndexed { i, it -> Row(it, numbers[i]) }.toTypedArray())
+
+        carried(from, to) shouldBe List(6) { "$it read marked" }
+        // Only the first season is read, and the new source has both: none of it may reach the second.
+        carried(from.take(2), to.take(4)) shouldBe listOf("0 read marked", "1 read marked", "null - -", "null - -")
+    }
+
+    @ParameterizedTest
+    @CsvSource("false", "true")
+    fun `a title carries to the same title that also writes its number`(novel: Boolean) {
+        val from = list(1, "en", novel, Row("The Bridge", 5.0, read = true), Row("The Storm", 6.0, bookmark = true))
+        val to = list(11, "en", novel, Row("Chapter 5: The Bridge", 5.0), Row("Chapter 6: The storm", 6.0))
+        val shifted = list(21, "en", novel, Row("Chapter 7: The Bridge", 7.0), Row("Chapter 8: The Storm", 8.0))
+
+        carried(from, to) shouldBe listOf("0 read -", "1 - marked")
+        carried(from, shifted) shouldBe listOf("null - -", "null - -")
+    }
+
+    @ParameterizedTest
+    @CsvSource("false", "true")
+    fun `a second upload with a lock beside its title is read too`(novel: Boolean) {
+        val from = list(1, "en", novel, Row("Chapter 1: Dawn", 1.0, read = true), Row("Chapter 2: Rain", 2.0))
+        val to = list(
+            11,
+            "en",
+            novel,
+            Row("Chapter 1: Dawn", 1.0),
+            Row("Chapter 1: Dawn 🔒", 1.0),
+            Row("Chapter 2: Rain", 2.0),
+        )
+
+        carried(from, to).take(2) shouldBe listOf("0 read -", "null read -")
+    }
 }

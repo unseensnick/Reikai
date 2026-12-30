@@ -35,7 +35,14 @@ fun releaseTitle(name: String): String {
     if (plainChapterNumber(chapter) != null || chapter.toDoubleOrNull() != null) return ""
     return (numberedTitle.matchEntire(chapter)?.groupValues?.get(2) ?: chapter)
         .replace('’', '\'').replace('‘', '\'').trimEnd('.', '!', '?', '。', '！', '？')
+        .let { title ->
+            // A source adds a lock or a star to a title it already lists. A title of symbols alone keeps them.
+            if (title.lastOrNull()?.isLetterOrDigit() != false) return title
+            symbolEnd.replace(title, "").ifEmpty { title }
+        }
 }
+
+private val symbolEnd = Regex("""[\p{So}\uFE0F\s.!?。！？]+$""")
 
 /** Facts that a numeric sort key cannot represent. Empty exact number means explicitly unnumbered. */
 data class ChapterMatch(
@@ -280,9 +287,34 @@ class ChapterIdentity(name: String, val number: Double, val match: ChapterMatch)
     }
 }
 
+/**
+ * The volumes and seasons in one list that count from 1 again beside chapters naming none, as "[S2] Episode 1" beside
+ * "Episode 1". A chapter naming no volume is in none of these. One shared number alone can be the same chapter posted
+ * twice, "Ch. 4" and "Vol. 2 Ch. 4", so it proves nothing.
+ */
+fun restartedVolumes(list: Iterable<ChapterIdentity>): Set<String> {
+    var bare = false
+    val restarted = hashSetOf<String>()
+    for (label in list) {
+        val volume = label.volume
+        if (!isRecognizedChapterNumber(label.number)) continue
+        if (volume == null) {
+            bare = true
+        } else if (label.number <= 1 && !label.extra && (volume.toDoubleOrNull() ?: 0.0) > 1) {
+            restarted += volume
+        }
+    }
+    return if (bare) restarted else emptySet()
+}
+
+/** Whether one of the two names a volume the other cannot be in, by [restartedVolumes]. */
+fun ChapterIdentity.isApartFrom(other: ChapterIdentity, restarted: Set<String>): Boolean = restarted.isNotEmpty() &&
+    ((volume == null && other.volume in restarted) || (other.volume == null && volume in restarted))
+
 /** One pass over the whole candidate bucket, including unavailable-to-the-reader copies such as hidden groups. */
 class ChapterConflicts {
     private var volume: String? = null
+    private val volumes = HashSet<String>(2)
     private var language: String? = null
     var multipleVolumes = false
         private set
@@ -296,6 +328,7 @@ class ChapterConflicts {
         label.volume?.let {
             if (volume != null && volume != it) multipleVolumes = true
             volume = it
+            volumes += it
         }
         label.language?.let {
             if (language != null && language != it) multipleLanguages = true
@@ -303,8 +336,10 @@ class ChapterConflicts {
         }
     }
 
-    fun ambiguous(label: ChapterIdentity): Boolean =
-        (multipleVolumes && label.volume == null) || (multipleLanguages && label.language == null)
+    /** A chapter naming no volume could be in any listed one, unless all of them are [restarted] and so none is its. */
+    fun ambiguous(label: ChapterIdentity, restarted: Set<String> = emptySet()): Boolean =
+        (multipleVolumes && label.volume == null && !restarted.containsAll(volumes)) ||
+            (multipleLanguages && label.language == null)
 }
 
 /** Resolve unknowns against the complete source lists before the walk chooses a representative. */
@@ -319,6 +354,8 @@ class ChapterCandidates<T>(
     private val standaloneSubtitles = HashMap<Float, String?>()
     private val labels = IdentityHashMap<T, ChapterIdentity>(chapters.size)
     private val ambiguous = Collections.newSetFromMap(IdentityHashMap<T, Boolean>())
+    private val ambiguousNumber = Collections.newSetFromMap(IdentityHashMap<T, Boolean>())
+    private val restarted: Set<String>
 
     init {
         val needed = if (chapters.size > MAX_VARIANTS) rejectOversized(chapters, number, key) else emptySet()
@@ -339,17 +376,22 @@ class ChapterCandidates<T>(
                 ?: ChapterIdentity(text, value, facts).also { parsed[text] = it }
             labels[chapter] = identity
             if (isRecognizedChapterNumber(identity.number)) {
-                val numeric = chapterNumberKey(identity.number)
+                val numeric = identity.slot
                 if (identity.subtitlePart) standaloneSubtitles[numeric] = identity.shape
                 buckets.getOrPut(numeric, ::ChapterConflicts).include(identity)
             }
             key(chapter)?.let { buckets.getOrPut(it, ::ChapterConflicts).include(identity) }
         }
+        restarted = if (labels.values.none { it.volume != null }) {
+            emptySet()
+        } else {
+            chapters.groupBy(source).values.flatMapTo(hashSetOf()) { restartedVolumes(it.mapNotNull(labels::get)) }
+        }
         // One source repeating the number, or two sources naming different parts, rules out a bare match.
         val origins = HashMap<Float, MutableSet<Long>>()
         for (chapter in chapters) {
             val identity = labels[chapter] ?: continue
-            val numeric = chapterNumberKey(identity.number)
+            val numeric = identity.slot
             if (standaloneSubtitles.isNotEmpty() && numeric in standaloneSubtitles) {
                 val owner = source(chapter)
                 val repeated = owner != null && !origins.getOrPut(numeric, ::HashSet).add(owner)
@@ -358,11 +400,12 @@ class ChapterCandidates<T>(
                 }
             }
             if (chapter in ambiguous) continue
-            if (buckets[numeric]?.ambiguous(identity) == true ||
-                key(chapter)?.let { buckets[it]?.ambiguous(identity) } == true
-            ) {
-                ambiguous.add(chapter)
+            if (buckets[numeric]?.ambiguous(identity, restarted) == true) {
+                // A bare "Chapter 5" has no title to be matched by instead.
+                val titled = releaseTitle(name(chapter).lowercase()).isNotBlank()
+                (if (titled) ambiguousNumber else ambiguous).add(chapter)
             }
+            if (key(chapter)?.let { buckets[it]?.ambiguous(identity, restarted) } == true) ambiguous.add(chapter)
         }
     }
 
@@ -393,15 +436,21 @@ class ChapterCandidates<T>(
         return needed
     }
 
-    fun eligible(item: T): Boolean = item !in ambiguous
+    private val ChapterIdentity.slot get() = chapterNumberKey(trackingValue())
+
+    /** The number [item] is matched by: a "Part 2" in its title is not a fraction of it. */
+    fun numberOf(item: T): Double? = labels[item]?.trackingValue()
+
+    /** Whether [item] can be matched at all. A [title] stands whatever volumes share the number. */
+    fun eligible(item: T, title: Boolean = false): Boolean =
+        item !in ambiguous && (title || item !in ambiguousNumber)
 
     fun compatible(first: T, second: T, title: Boolean): Boolean {
-        if (first in ambiguous || second in ambiguous) return false
+        if (!eligible(first, title) || !eligible(second, title)) return false
         val a = labels.getValue(first)
         val b = labels.getValue(second)
-        val allowSubtitle = standaloneSubtitles.isNotEmpty() &&
-            chapterNumberKey(a.number) == chapterNumberKey(b.number) &&
-            chapterNumberKey(a.number) in standaloneSubtitles
+        if (!title && a.isApartFrom(b, restarted)) return false
+        val allowSubtitle = standaloneSubtitles.isNotEmpty() && a.slot == b.slot && a.slot in standaloneSubtitles
         return a.compatible(b, title, allowSubtitle)
     }
 }

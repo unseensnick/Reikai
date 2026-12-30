@@ -22,10 +22,20 @@ fun <T> List<T>.chapterCopySets(
 ): List<List<T>> {
     val marks = map(markOf)
     val copies = DisjointSet<Int>()
-    indices.groupBy { index ->
+    val byNumber = indices.groupBy { index ->
         val item = this[index]
         ownerOf(item) to (matchOf(item).coverage ?: chapterNumberKey(numberOf(item)))
-    }.values.forEach { numbered ->
+    }
+    val restarted = HashMap<Long, Set<String>>()
+
+    // The numbers a volume can start from are enough to see it restart, once a chapter here names no volume.
+    fun restartedIn(owner: Long, bare: ChapterIdentity) = restarted.getOrPut(owner) {
+        restartedVolumes(
+            listOf(bare) + listOf(0f, 1f).flatMap { byNumber[owner to it].orEmpty() }
+                .map { ChapterIdentity(nameOf(this[it]), numberOf(this[it]), matchOf(this[it])) },
+        )
+    }
+    byNumber.values.forEach { numbered ->
         val number = numberOf(this[numbered.first()])
         if (numbered.size == 1) return@forEach
         if (!isRecognizedChapterNumber(number) && matchOf(this[numbered.first()]).coverage == null) return@forEach
@@ -52,11 +62,19 @@ fun <T> List<T>.chapterCopySets(
         }
         val conflicts = ChapterConflicts()
         written.forEach { conflicts.include(it.identity) }
+        val bare = written.firstOrNull { it.identity.volume == null }?.identity
+        val apart = if (bare == null || written.all { it.identity.volume == null }) {
+            emptySet()
+        } else {
+            restartedIn(ownerOf(this[numbered.first()]), bare)
+        }
         // A chapter joins a set only as a copy of every member, or a bare "Chapter 5" would make one of two parts.
         val sets = mutableListOf<MutableList<Int>>()
         for (at in sameNumber.indices) {
-            if (marks[sameNumber[at]].isApartInSource || conflicts.ambiguous(written[at].identity)) continue
-            val set = sets.find { set -> set.all { written[at].isCopyOf(written[it]) } }
+            if (marks[sameNumber[at]].isApartInSource || conflicts.ambiguous(written[at].identity, apart)) continue
+            fun joins(other: WrittenChapter) =
+                !written[at].identity.isApartFrom(other.identity, apart) && written[at].isCopyOf(other)
+            val set = sets.find { set -> set.all { joins(written[it]) } }
             if (set == null) {
                 sets += mutableListOf(at)
             } else {

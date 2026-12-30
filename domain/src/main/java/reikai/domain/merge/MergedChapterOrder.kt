@@ -240,8 +240,8 @@ class MergedChapterOrder<T>(
      * filed a later volume's copy under the earliest and dragged the cursor back to it.
      */
     fun positionOf(item: T): Int {
-        if (markOf(item).isApart || candidates?.eligible(item) == false) return -1
         val key = identityOf(item) ?: return -1
+        if (markOf(item).isApart || candidates?.eligible(item, titled(key)) == false) return -1
         val rows = rowsByKey[key] ?: return -1
         var ahead = order.size
         var behind = -1

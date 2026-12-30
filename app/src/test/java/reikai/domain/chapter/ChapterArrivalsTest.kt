@@ -29,6 +29,23 @@ class ChapterArrivalsTest {
     }
 
     @ParameterizedTest
+    @CsvSource("[S2] Episode 1", "Season 2 Chapter 1", "Season 2 Chapter 1: Gate", "Vol.2 Chapter 1")
+    fun `a season that starts over beside the first arrives unread and announced`(name: String) {
+        val first = (1..3).map { StoredChapter(it.toDouble(), read = true, name = "Episode $it") }
+
+        val arrival = arrive(ArrivingChapter(1.0, name = name), first)
+
+        (arrival.read to arrival.isChangedOrDuplicate) shouldBe (false to false)
+    }
+
+    @Test
+    fun `a repost that adds the volume is still a copy`() {
+        val first = (1..9).map { StoredChapter(it.toDouble(), read = true, name = "Ch.$it", scanlator = "A") }
+
+        arrive(ArrivingChapter(4.0, name = "Vol.2 Ch.4", scanlator = "B"), first).read shouldBe true
+    }
+
+    @ParameterizedTest
     @CsvSource(
         "1.5a, 1.5b, false",
         "19a, 19.1, false",

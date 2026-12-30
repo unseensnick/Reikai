@@ -206,4 +206,11 @@ class ChapterIdentityTest {
             }
         }
     }
+
+    @Test
+    fun `a symbol after a title is not part of it unless the title is only symbols`() {
+        releaseTitle("chapter 1: dawn 🔒") shouldBe "dawn"
+        releaseTitle("chapter 1: dawn! ★") shouldBe "dawn"
+        releaseTitle("chapter 1: ♥") shouldBe "♥"
+    }
 }

@@ -31,7 +31,17 @@ private class Address(row: ChapterPosition, origin: String?, shared: Set<Pair<Ch
     val site = addressOrigin(row.url, origin)
     val path = absoluteAddress(row.url)?.first.orEmpty() to
         row.url.parsedAddress()?.path?.trimEnd('/')?.substringBeforeLast('/', "")
-    val edition = row.url.fixedSelectors() to row.url.editions().filterNot { it in shared }
+    val selectors = row.url.fixedSelectors()
+    val editions = row.url.editions().filterNot { it in shared }
+    private val named by lazy(LazyThreadSafetyMode.NONE) { row.name.editionsNamed() }
+
+    /** A volume or part only one link shows is no difference where both names already say it. */
+    fun sameEdition(other: Address): Boolean {
+        if (selectors != other.selectors) return false
+        if (editions == other.editions) return true
+        val confirmed = named intersect other.named
+        return editions.filterNot { it in confirmed } == other.editions.filterNot { it in confirmed }
+    }
 }
 
 /** An address still in use always keeps its owner. Pair only vacant addresses, consuming
@@ -91,7 +101,7 @@ private fun matchChapters(
     }
     fun valid(a: ChapterPosition, b: ChapterPosition) = a.sameInstallment(b) &&
         a.address().site != null && b.address().site != null &&
-        a.address().edition == b.address().edition && paths(a, b) !in parallel
+        a.address().sameEdition(b.address()) && paths(a, b) !in parallel
 
     val matched = mutableMapOf<ChapterPosition, ChapterPosition>()
     val used = hashSetOf<ChapterPosition>()
@@ -116,11 +126,13 @@ private fun matchChapters(
     pair({ it.written }) { a, b -> valid(a, b) && acceptsTitle(a, b) }
 
     val incoming = fresh.groupBy { it.written }
+    // Only what no name settled can show that a path was given to other chapters.
     val conflicting = buildSet {
         for (a in gone) {
+            if (a in matched) continue
             val number = a.written ?: continue
             for (b in incoming[number].orEmpty()) {
-                if (a.sameInstallment(b) && !acceptsTitle(a, b)) add(paths(a, b))
+                if (b !in used && a.sameInstallment(b) && !acceptsTitle(a, b)) add(paths(a, b))
             }
         }
     }
@@ -168,20 +180,20 @@ fun sameSourceNumber(a: Double, b: Double): Boolean {
 
 private fun String.sameEditionPath(other: String) = editions() == other.editions()
 
-// An edition marker shared across a series can be part of its slug, unless it
-// actually distinguishes chapters within either listing.
+// A marker most of a listing carries can be part of the series' slug, unless either listing also has another
+// of its kind or the same chapter without it, which makes it tell chapters apart.
 private fun commonEditions(old: List<ChapterPosition>, new: List<ChapterPosition>): Set<Pair<Char, String>> {
-    fun counts(
-        rows: List<ChapterPosition>,
-    ) = rows.flatMap { it.url.editions().distinct() }.groupingBy { it }.eachCount()
-    val left = counts(old)
-    val right = counts(new)
-    val a = left.filterValues { it == old.size && old.size >= 2 }.keys
-    val b = right.filterValues { it == new.size && new.size >= 2 }.keys
-    return (a + b).filterNot { marker ->
-        (marker in left && left[marker] != old.size) || (marker in right && right[marker] != new.size) ||
-            (a.any { it.first == marker.first && it !in b } && b.any { it.first == marker.first && it !in a })
-    }.toSet()
+    val lists = listOf(old, new).map { rows -> rows.associateWith { it.url.editions().toSet() } }
+    val values = lists.flatMap { it.values.flatten() }.groupBy({ it.first }, { it.second })
+    return lists.flatMapTo(hashSetOf()) { rows ->
+        rows.values.flatten().groupingBy { it }.eachCount()
+            .filterValues { it >= 2 && it * 2 > rows.size }.keys
+            .filter { marker ->
+                val with = rows.filterValues { marker in it }.keys.mapTo(hashSetOf()) { it.episode }
+                values.getValue(marker.first).distinct().size == 1 &&
+                    rows.none { (row, editions) -> marker !in editions && row.episode != null && row.episode in with }
+            }
+    }
 }
 
 // A whole title can restart at one. Host and index agreement cannot outweigh an
@@ -202,13 +214,18 @@ private fun String.fixedSelectors(): Pair<List<String>, String> {
         fragment.takeUnless(fragmentId::matches).orEmpty()
 }
 
-private fun String.editions() = edition.findAll(
-    // Decode only for edition detection. Address ownership still uses the original string.
-    parsedAddress()?.path?.replace(apiVersion, "$1api") ?: substringBefore('?').substringBefore('#'),
-).map {
+// Decode only for edition detection. Address ownership still uses the original string.
+private fun String.editions() =
+    (parsedAddress()?.path?.replace(apiVersion, "$1api") ?: substringBefore('?').substringBefore('#')).findEditions()
+
+private fun String.findEditions() = edition.findAll(this).map {
     val kind = it.groupValues[1].first().lowercaseChar()
     kind to it.groupValues[2].trimStart('0')
 }.toList()
+
+private val nameMark = Regex("""[^\p{L}\d.]+""")
+
+private fun String.editionsNamed() = nameMark.replace(this, " ").findEditions().toSet()
 
 private fun String.parsedAddress() = try {
     URI(replace(" ", "%20"))

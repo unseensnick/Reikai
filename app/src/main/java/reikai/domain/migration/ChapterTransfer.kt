@@ -6,9 +6,12 @@ import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.ChapterPosition
 import reikai.domain.chapter.MAX_VARIANTS
 import reikai.domain.chapter.compatibleReleaseNames
+import reikai.domain.chapter.isApartFrom
 import reikai.domain.chapter.isRecognizedChapterNumber
 import reikai.domain.chapter.releaseTitle
+import reikai.domain.chapter.restartedVolumes
 import reikai.domain.chapter.sameInstallment
+import reikai.domain.chapter.sameSourceNumber
 import reikai.domain.novel.model.NovelChapter
 import tachiyomi.domain.chapter.model.Chapter
 import kotlin.time.Instant
@@ -88,8 +91,10 @@ internal fun matchedSourceChapters(
     val translated = origin != null && destination != null && origin != destination &&
         current.oneLanguage() && target.oneLanguage()
 
+    val restarted = restartedVolumes(current.map { it.identity }) + restartedVolumes(target.map { it.identity })
     fun MigrationChapter.fits(other: MigrationChapter) =
-        sameInstallment(other) && identity.extra == other.identity.extra &&
+        sameInstallment(other) && !identity.isApartFrom(other.identity, restarted) &&
+            identity.extra == other.identity.extra &&
             (translated || language == null || other.language == null || language == other.language)
 
     fun MigrationChapter.key() = if (translated) confirmed else printed
@@ -111,6 +116,21 @@ internal fun matchedSourceChapters(
         }
     }
 
+    // One site writes the number and the other only the title: both must agree, since either alone is weak.
+    fun List<MigrationChapter>.byTitle(taken: Collection<MigrationChapter>) =
+        filterNot { it in taken || it.identity.unsure || it.identity.exact == "" }
+            .groupBy { releaseTitle(it.caption()) }.filterKeys(String::isNotBlank)
+    val left = current.byTitle(named.values + titles.values)
+    for ((title, rows) in target.byTitle(named.keys + titles.keys)) {
+        val from = left[title]?.singleOrNull() ?: continue
+        val to = rows.singleOrNull() ?: continue
+        if ((from.identity.exact == null) != (to.identity.exact == null) && isRecognizedChapterNumber(to.number) &&
+            sameSourceNumber(from.number, to.number) && from.fits(to)
+        ) {
+            titles[to] = from
+        }
+    }
+
     val owners = mutableMapOf<MigrationChapter, Candidate>()
     val destinations = mutableMapOf<MigrationChapter, Candidate>()
     val read = mutableMapOf<MigrationChapter, MigrationChapter>()
@@ -119,18 +139,18 @@ internal fun matchedSourceChapters(
     named.keys.mapTo(agreed) { it.printed!! }
     supported += agreed
     val claimed = named.values.toSet() + titles.values
-    val left = current.groupBy { it.key() }
+    val numbered = current.groupBy { it.key() }
     for ((number, targets) in target.groupBy { it.key() }) {
         if (number == null) continue
-        val sources = left[number] ?: continue
+        val sources = numbered[number] ?: continue
         if (sources.size > MAX_VARIANTS || targets.size > MAX_VARIANTS) continue
         val conflict = ChapterConflicts()
         sources.forEach { conflict.include(it.identity) }
         targets.forEach { conflict.include(it.identity) }
         for (to in targets) {
-            if (conflict.ambiguous(to.identity)) continue
+            if (conflict.ambiguous(to.identity, restarted)) continue
             for (from in sources) {
-                if (conflict.ambiguous(from.identity) || !from.fits(to)) continue
+                if (conflict.ambiguous(from.identity, restarted) || !from.fits(to)) continue
                 val printed = from.printed != null && to.printed != null
                 if (!printed && from.number != to.number) continue
                 val corrected = from.identity.match.corrected || to.identity.match.corrected

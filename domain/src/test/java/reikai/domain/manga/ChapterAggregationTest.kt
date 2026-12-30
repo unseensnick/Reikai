@@ -558,4 +558,27 @@ class ChapterAggregationTest {
 
         merged(trunk, listOf(chapter(2L, 4.0))).chapters.map { it.chapterNumber } shouldBe listOf(4.0, 3.0, 2.0, 1.0)
     }
+
+    @Test
+    fun `a second season only one source has stays in the list`() {
+        val both = listOf("Episode 1" to 1.0, "Episode 2" to 2.0, "[S2] Episode 1" to 1.0, "[S2] Episode 2" to 2.0)
+        val sources = mapOf(
+            1L to both.take(2).map { (name, number) -> chapter(1, number).copy(name = name) },
+            2L to both.map { (name, number) -> chapter(2, number).copy(name = name) },
+        )
+        for (ranking in listOf(listOf(1L, 2L), listOf(2L, 1L))) {
+            ChapterAggregation.merge(sources, memberRanking = ranking).chapters.map { it.name }.toSet() shouldBe
+                both.map { it.first }.toSet()
+        }
+    }
+
+    @Test
+    fun `one name is one chapter whether or not its source read the part as a decimal`() {
+        val name = "Vol.28 Ch.278 - The Final Chapter, Part 2"
+        val sources = mapOf(
+            1L to listOf(chapter(1, 278.2).copy(name = name)),
+            2L to listOf(chapter(2, 278.0).copy(name = name)),
+        )
+        ChapterAggregation.merge(sources).chapters.size shouldBe 1
+    }
 }

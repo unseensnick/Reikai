@@ -68,7 +68,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
-- **Get alerts and automatic downloads for new chapters even when a previous season used the same numbers.**
+- **Get alerts and automatic downloads for new chapters even when a previous season used the same numbers.** This includes a first season whose chapters name no season.
 - **Old chapter notifications no longer open, download or mark chapters read in another series.** If one chapter has changed, Reikai can still act on the others.
 - **Refreshing a series keeps different parts of a chapter separate even when they share a number.** Reikai also prefers an explicit chapter label over a translation group's number.
 - **Refreshing a series keeps your progress, bookmarks and number corrections when Reikai can match changed chapter links.** Likely replacements wait unread without alerts or automatic downloads while you review them.
@@ -176,6 +176,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Long merged novels rebuild their chapter lists faster.** The biggest gains come when sources use the same names or simple labels such as "Chapter 12".
 - **Reikai builds merged chapter lists faster when many volumes repeat the same chapter number.** Your manual matches still apply.
 - **A merged novel now lists each chapter once when one source shows only chapter numbers and another adds titles.** Existing merged series rebuild their chapter list once after the update.
+- **A merged manga no longer hides a second season that only one of its sources has.**
 - **A merged novel no longer hides a chapter behind the same number of another volume, or loses side chapters named in Chinese, Korean, Japanese or Russian.**
 - **A merged manga now lists side stories and extras as their own chapters instead of hiding them behind the chapter with the same number.** Two sources that number the same side stories differently show them twice.
 - **A merged series now keeps its reading mode, chapter display and rotation whichever source you open it through, and on upgrade takes the settings of the source you read most recently.** Opening it from History, Updates or another source used to drop what you had set.
