@@ -105,7 +105,6 @@ class TextViewportContractTest(private val renderer: Renderer) {
     /** Every scroll the viewport reported as the reader's finger, in pixels. */
     private val scrolls = CopyOnWriteArrayList<Int>()
 
-
     /** Every chapter the viewport told the host the reader is in. */
     private val visibleChapters = CopyOnWriteArrayList<Long>()
 

@@ -106,7 +106,12 @@ class ReleaseSelection internal constructor(
         val allowed = active.mapNotNull { (index, url) ->
             val input = inputs[index]
             if (input.info.sourceNumber == null && input.info.copyMark == null) return@mapNotNull null
-            if (input.info.differentKey(live[url]?.info?.key ?: missing[url]?.key)) return@mapNotNull null
+            // Another device's decisions are restored with their revisions. An edit from before those has none.
+            if (input.info.differentKey(live[url]?.info?.key ?: missing[url]?.key) &&
+                (url in missing || input.info.decisions.isNotEmpty())
+            ) {
+                return@mapNotNull null
+            }
             if (input.url == url) input else input.copy(url = url)
         }
         overrides.restore(

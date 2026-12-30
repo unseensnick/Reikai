@@ -658,6 +658,23 @@ class ReleaseRestoreTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
+    fun `an edit made before chapters had keys reaches a device with keys of its own`(type: StoredType) =
+        checkRestore(type) {
+            restore(listOf(Row(null)))
+            val local = export().values.single()
+            val edited = ReleaseInfo("r:0123456789abcdef0123456789abcdef", sourceNumber = 1.5, copyMark = 0L)
+
+            repeat(2) { restore(listOf(Row(edited, number = 5.0))) }
+
+            val saved = export().values.single()
+            saved.key shouldBe local.key
+            saved.sourceNumber shouldBe 1.5
+            saved.copyMark shouldBe 0L
+            conflicts shouldBe 0
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
     fun `independently backed up copies of a legacy library still restore by an undisputed address`(type: StoredType) =
         checkRestore(type) {
             restore(listOf(Row(null)))
