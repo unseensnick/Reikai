@@ -1177,6 +1177,7 @@
         webStorageUtilized: loaded.webStorageUtilized === true,
         // LNReader's optional tag lookup for filters marked `autocomplete`; most plugins lack it.
         filterSuggestions: typeof loaded.getFilterSuggestions === "function",
+        paged: typeof loaded.parsePage === "function",
       };
     } catch (e) {
       // QuickJS leaves the message out of the stack.

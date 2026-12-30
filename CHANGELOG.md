@@ -68,6 +68,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
+- **A novel whose chapter list spans several pages keeps getting new chapters when one page fails to load or one chapter is renamed.** Only the chapter in doubt waits for the next refresh.
 - **Get alerts and automatic downloads for new chapters even when a previous season used the same numbers.** This includes a first season whose chapters name no season.
 - **Old chapter notifications no longer open, download or mark chapters read in another series.** If one chapter has changed, Reikai can still act on the others.
 - **Refreshing a series keeps different parts of a chapter separate even when they share a number.** Reikai also prefers an explicit chapter label over a translation group's number.

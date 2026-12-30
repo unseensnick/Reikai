@@ -37,6 +37,7 @@ import reikai.novel.download.NovelDownloadManager
 import reikai.novel.host.ChapterItem
 import reikai.novel.host.LnPluginHost
 import reikai.novel.host.NovelItem
+import reikai.novel.host.SourceNovel
 import reikai.novel.host.SourcePage
 import reikai.novel.source.LockedSeriesSource
 import reikai.novel.source.NovelSource
@@ -1061,6 +1062,88 @@ class NovelRefreshTest {
 
     private companion object {
         const val COVER = "https://src.example/cover.jpg"
+    }
+
+    /** A plugin that sends no chapters with the details serves every page, the first included, through parsePage. */
+    private fun detailsWithoutChapters(
+        vararg pages: List<ChapterItem>,
+        failingOnce: MutableSet<String> = mutableSetOf(),
+    ) =
+        PagedSource(
+            emptyList(),
+            pages.withIndex().associate { (i, page) -> "${i + 1}" to page },
+            totalPages = pages.size,
+            failingOnce = failingOnce,
+        )
+
+    @Test
+    fun `a novel whose details list no chapters advances over its new pages`() = runTest {
+        val novel = storedPages(mark = 2L, last = 2)
+        val source = detailsWithoutChapters(oneChapter, listOf(chapter("/c/2", 2.0)), listOf(chapter("/c/3", 3.0)))
+
+        refresh(novel, source).newChapters.map { it.url } shouldBe listOf("/c/3")
+
+        novels.getById(novel.id)!!.totalPages shouldBe 3L
+    }
+
+    @Test
+    fun `a missing first page does not hold back the pages after it`() = runTest {
+        val novel = storedPages(mark = 2L, last = 2)
+        val source = detailsWithoutChapters(
+            oneChapter,
+            listOf(chapter("/c/2", 2.0)),
+            listOf(chapter("/c/3", 3.0)),
+            failingOnce = mutableSetOf("1"),
+        )
+
+        val _ = refresh(novel, source)
+
+        novels.getById(novel.id)!!.totalPages shouldBe 3L
+        storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3")
+    }
+
+    @ParameterizedTest
+    @CsvSource("/c/3, 6.0", "/moved, 3.0")
+    fun `a page that will not load holds back only the chapter in doubt`(url: String, number: Double) = runTest {
+        val novel = storedPages(mark = 3L, last = 3)
+        val before = rowsFor(novel, "/c/3").single()
+        val source = PagedSource(
+            oneChapter,
+            mapOf("2" to emptyList(), "3" to listOf(chapter(url, number), chapter("/c/2", 2.0), chapter("/c/7", 7.0))),
+        )
+
+        refresh(novel, source).newChapters.map { it.url } shouldBe listOf("/c/7")
+
+        rowsFor(novel, "/c/3").single().run { Triple(id, name, read) } shouldBe Triple(before.id, before.name, true)
+        storedUrls(novel) shouldBe listOf("/c/1", "/c/2", "/c/3", "/c/7")
+    }
+
+    @Test
+    fun `a list with a malformed entry still refreshes when a chapter is renumbered`() = runTest {
+        val novel = storedNovel()
+        storedChapter(novel, "/c/1", 1.0, read = true)
+        val listed = LnPluginHost.JSON.decodeFromString(
+            SourcePage.serializer(),
+            """{"chapters":[{"name":"Chapter 5","path":"/c/1"},{"name":"Chapter 6","path":"/c/6"},{"path":""}]}""",
+        ).chapters!!
+
+        refresh(novel, PagedSource(listed)).newChapters.map { it.url } shouldBe listOf("/c/6")
+
+        rowsFor(novel, "/c/1").single().read shouldBe true
+    }
+
+    @Test
+    fun `a source that stops using pages can confirm its one page`() = runTest {
+        val novel = storedPages(mark = 3L, last = 3)
+        val all = PagedSource((1..4).map { chapter("/c/$it", it.toDouble()) }, totalPages = 1)
+        val source = object : NovelSource by all {
+            override suspend fun parsePage(novelPath: String, page: String): SourceNovel? = null
+        }
+
+        refresh(novel, source).newChapters.map { it.url } shouldBe listOf("/c/4")
+
+        novels.getById(novel.id)!!.totalPages shouldBe 1L
+        rowsFor(novel, "/c/3").single().read shouldBe true
     }
 
     private fun chapter(path: String, number: Double) = ChapterItem(

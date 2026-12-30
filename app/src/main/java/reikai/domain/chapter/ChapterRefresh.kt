@@ -117,7 +117,7 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     rawNumber: ((T) -> Double?)? = null,
     page: ((T) -> String)? = null,
     deferIncomplete: Boolean = true,
-    recoveryPreferences: RecoveryPreferences?,
+    recoveryPreferences: (() -> RecoveryPreferences)?,
 ): RemoteRefresh? {
     if (local) return null
     val preserve = mutableSetOf<String>()
@@ -205,8 +205,7 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     }
     // Unchanged listings normally skip the recovery service entirely.
     val resume = complete && absent.isEmpty() && changes.isEmpty() && preserve.isEmpty() && incomplete.isEmpty() &&
-        recoveryPreferences != null && !recoveryPreferences.reviewMoves() &&
-        recoveryPreferences.heldMoves(type, owner).isSet()
+        recoveryPreferences?.invoke()?.let { !it.reviewMoves() && it.heldMoves(type, owner).isSet() } == true
     val needsLedger = absent.isNotEmpty() || arrivals.isNotEmpty() || changes.isNotEmpty() || resume
     if (!needsLedger && preserve.isEmpty() && incomplete.isEmpty()) return null
     val writer = if (needsLedger) manager ?: recovery?.invoke() else null

@@ -19,5 +19,6 @@ data class NovelChapterSyncRules(
     val tombstones: LocalChapterTombstones,
     val hiddenCarry: HiddenChapterCarry,
     val recovery: (() -> ChapterRecovery)? = null,
-    val recoveryPreferences: RecoveryPreferences? = null,
+    // A provider like recovery: Metro never fills a plain nullable parameter, it takes the default.
+    val recoveryPreferences: (() -> RecoveryPreferences)? = null,
 )

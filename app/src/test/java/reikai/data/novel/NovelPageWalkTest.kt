@@ -23,6 +23,8 @@ import reikai.novel.source.NovelSource
 
 class NovelPageWalkTest {
 
+    private val firstPage = listOf(ChapterItem(name = "Chapter 1", path = "/c/1"))
+
     @Test
     fun `a cancelled page stops the walk instead of moving on to the next page`() = runTest {
         val source = CancellingSource(cancelOnPage = "2")
@@ -43,6 +45,7 @@ class NovelPageWalkTest {
                     noHiddenCarry(),
                 ),
                 novelDownloadManager = mockk(relaxed = true),
+                firstPage = firstPage,
             )
         }
 
@@ -71,6 +74,7 @@ class NovelPageWalkTest {
                     noHiddenCarry(),
                 ),
                 novelDownloadManager = mockk(relaxed = true),
+                firstPage = firstPage,
             )
         }
 
@@ -82,7 +86,7 @@ class NovelPageWalkTest {
     fun `a page that lists nothing on a growth walk is walked again next time`() = runTest {
         val walk = walkNovelPages(
             novel = Novel.create().copy(id = 1L, url = "/novel", totalPages = 2L),
-            source = CancellingSource(cancelOnPage = null, emptyPages = setOf("2")),
+            source = CancellingSource(cancelOnPage = null, emptyPages = setOf("1", "2")),
             walkedThrough = 1L,
             toPage = 2L,
             novelChapterRepository = mockk(),

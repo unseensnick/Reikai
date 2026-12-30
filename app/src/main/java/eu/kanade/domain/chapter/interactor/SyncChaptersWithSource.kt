@@ -58,7 +58,7 @@ class SyncChaptersWithSource(
     private val localTombstones: LocalChapterTombstones, // RK
     private val hiddenCarry: HiddenChapterCarry, // RK
     private val recovery: (() -> ChapterRecovery)? = null, // RK
-    private val recoveryPreferences: RecoveryPreferences? = null, // RK
+    private val recoveryPreferences: (() -> RecoveryPreferences)? = null, // RK
 ) {
 
     /**

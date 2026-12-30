@@ -348,10 +348,11 @@ suspend fun syncOpenedChapters(
     )
 }
 
-/** Only a successful empty response can corroborate a shorter listing. */
+/** Only a successful empty response, or a source without pages, can corroborate a shorter listing. */
 private suspend fun NovelSource.listedChapters(novelPath: String, page: Long): List<ChapterItem>? {
-    val listed = runCatchingCancellable { parsePage(novelPath, page.toString()) }
-        .getOrNull()?.chapters ?: throw ChapterRefreshDeferred()
+    val answer = runCatchingCancellable { parsePage(novelPath, page.toString()) }
+        .getOrElse { throw ChapterRefreshDeferred() } ?: return null
+    val listed = answer.chapters ?: throw ChapterRefreshDeferred()
     if (listed.isPartialListing) throw ChapterRefreshDeferred()
     return listed.takeIf { it.isNotEmpty() }
 }

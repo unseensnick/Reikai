@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -19,6 +20,7 @@ import kotlinx.coroutines.test.runTest
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.EnumSource
@@ -2548,6 +2550,24 @@ class ChapterSyncConformanceTest {
             service
         }, recoveryPreferences = recoverySettings)
 
+        /** A sync of part of a novel's list, which cannot show that anything else is gone. */
+        suspend fun syncPart(vararg chapters: Listed) = syncChaptersWithNovelSource(
+            chapters.map { ChapterItem(it.name, it.url, chapterNumber = it.number, page = "1") },
+            NovelRepositoryImpl(database).getById(OWNER)!!,
+            NovelChapterRepositoryImpl(database),
+            NovelRepositoryImpl(database),
+            libraryPreferences(true),
+            NovelChapterSyncRules(
+                ChapterNumberOverrideRepositoryImpl(database),
+                InMemoryChapterCopyMarks(),
+                NoChapterTombstones,
+                noHiddenCarry(),
+                { service },
+            ),
+            novelDownloadManager = mockk(relaxed = true),
+            keepUnlisted = true,
+        )
+
         suspend fun rows() = ledger.rows(format, OWNER)
 
         suspend fun row(url: String) = rows().single { it.url == url }
@@ -2683,7 +2703,7 @@ class ChapterSyncConformanceTest {
                     localTombstones = NoChapterTombstones,
                     hiddenCarry = hiddenCarry,
                     recovery = recovery,
-                    recoveryPreferences = recoveryPreferences,
+                    recoveryPreferences = recoveryPreferences?.let { { it } },
                 ).await(
                     chapters.map { listed ->
                         SChapter.create().apply {
@@ -2741,7 +2761,7 @@ class ChapterSyncConformanceTest {
                         NoChapterTombstones,
                         hiddenCarry,
                         recovery,
-                        recoveryPreferences,
+                        recoveryPreferences?.let { { it } },
                     ),
                     novelDownloadManager = mockk(relaxed = true),
                 )
@@ -2773,6 +2793,39 @@ class ChapterSyncConformanceTest {
         abstract suspend fun markRead(driver: JdbcSqliteDriver, url: String)
 
         abstract suspend fun isRead(database: Database, url: String): Boolean
+    }
+
+    // Only a novel is ever synced from part of its list.
+    @Test
+    fun `part of a list brings an unavailable chapter back at its own link`() = runTest {
+        Type.NOVEL.seed(driver)
+        val h = RecoveryHarness(Type.NOVEL)
+        val (one, two) = listOf(Listed("/1", 1.0), Listed("/2", 2.0))
+        val _ = h.sync(two, one)
+        Type.NOVEL.markRead(driver, "/2")
+        val id = h.row("/2").id
+        val _ = h.sync(one)
+        h.row("/2").since shouldNotBe null
+
+        val _ = h.syncPart(two)
+
+        h.row("/2").run { id to since } shouldBe (id to null)
+        Type.NOVEL.isRead(database, "/2") shouldBe true
+    }
+
+    @Test
+    fun `part of a list shows another chapter at an unavailable link as unread`() = runTest {
+        Type.NOVEL.seed(driver)
+        val h = RecoveryHarness(Type.NOVEL)
+        val _ = h.sync(Listed("/2", 2.0), Listed("/1", 1.0))
+        Type.NOVEL.markRead(driver, "/2")
+        val old = h.row("/2").id
+        val _ = h.sync(Listed("/1", 1.0))
+
+        val _ = h.syncPart(Listed("/2", 9.0))
+
+        h.rows().single { it.url == "/2" && it.since == null }.run { (id == old) to read } shouldBe (false to false)
+        h.rows().single { it.id == old }.run { (since != null) to read } shouldBe (true to true)
     }
 
     @ParameterizedTest

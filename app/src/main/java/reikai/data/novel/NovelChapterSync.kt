@@ -40,6 +40,8 @@ import kotlin.time.Clock
 /**
  * A [page] sync re-tags chapters that moved in place. Only chapters confirmed on this page or
  * in a walk from [walkFrom] can supply read state. [keepUnlisted] also accepts partial lists.
+ * [holdChanges]: leave a relabelled chapter as stored when the list is incomplete. Without it the sync asks
+ * for the full list instead, which only a page walk can fetch.
  * [pageOpened]: the page opened since the last walk. The caller predicts the next update.
  */
 suspend fun syncChaptersWithNovelSource(
@@ -56,6 +58,7 @@ suspend fun syncChaptersWithNovelSource(
     beforeWrite: suspend () -> Unit = {},
     keepUnlisted: Boolean = false,
     unknownTotal: Boolean = false,
+    holdChanges: Boolean = true,
 ): NovelChapterSyncResult =
     // One sync of a novel at a time: each renumbers every stored page from the list it read, so a details page
     // fetch beside an update walk wrote back the order the other had already moved.
@@ -63,7 +66,7 @@ suspend fun syncChaptersWithNovelSource(
         syncUnlocked(
             rawSourceChapters, novel, novelChapterRepository, novelRepository, libraryPreferences, syncRules,
             page, pageOpened, novelDownloadManager, walkFrom, beforeWrite,
-            keepUnlisted || rawSourceChapters.isPartialListing, unknownTotal,
+            keepUnlisted || rawSourceChapters.isPartialListing, unknownTotal, holdChanges,
         )
     }
 
@@ -109,6 +112,7 @@ private suspend fun syncUnlocked(
     beforeWrite: suspend () -> Unit,
     keepUnlisted: Boolean,
     unknownTotal: Boolean,
+    holdChanges: Boolean,
 ): NovelChapterSyncResult {
     if (rawSourceChapters.isEmpty()) throw NoChaptersException()
 
@@ -172,17 +176,17 @@ private suspend fun syncUnlocked(
     val complete = page == null && !keepUnlisted
     val unlisted = if (complete) dbChapters.filterNot { it.url in draftUrls || it.url in conflicts } else emptyList()
     // Even a partial walk cannot safely replace every link on previously visited pages.
+    val doubtful = hashSetOf<String>()
     if (walkFrom != null && !complete && draftUrls.any { it !in dbByUrl }) {
         val missing = dbChapters.filter { it.url !in draftUrls && (it.page.toLongOrNull() ?: 1L).toString() in pages }
         if (missing.isNotEmpty()) {
             val labels = missing.mapTo(hashSetOf()) { it.name }
             val numbers = missing.mapTo(hashSetOf()) { it.chapterNumber }
-            if (draftUrls.none { it in dbByUrl } ||
-                (
-                    !unknownTotal &&
-                        sourceChapters.any { it.url !in dbByUrl && (it.name in labels || it.chapterNumber in numbers) }
-                    )
-            ) {
+            if (!unknownTotal) {
+                sourceChapters.filter { it.url !in dbByUrl && (it.name in labels || it.chapterNumber in numbers) }
+                    .mapTo(doubtful) { it.url }
+            }
+            if (draftUrls.none { it in dbByUrl } || (doubtful.isNotEmpty() && !holdChanges)) {
                 throw ChapterRefreshDeferred(needsFullListing = true)
             }
         }
@@ -195,7 +199,7 @@ private suspend fun syncUnlocked(
         match = { it.match },
         rawNumber = { it.rawChapterNumber },
         page = { it.page },
-        deferIncomplete = !unknownTotal,
+        deferIncomplete = !unknownTotal && !holdChanges,
         recoveryPreferences = syncRules.recoveryPreferences.takeIf { conflicts.isEmpty() },
     )
     val toDelete = tombstones.confirmLocalRemovals(
@@ -211,6 +215,7 @@ private suspend fun syncUnlocked(
     val managedUrls = mutableSetOf<String>()
     for (sourceChapter in sourceChapters) {
         if (sourceChapter.url in managedUrls || remote?.skip(sourceChapter.url) == true) continue
+        if (sourceChapter.url in doubtful) continue
         managedUrls += sourceChapter.url
 
         val dbChapter = dbByUrl[sourceChapter.url]?.takeUnless { remote?.replace(sourceChapter.url) == true }

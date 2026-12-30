@@ -144,7 +144,9 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
         if (key !in claims) continue
         val candidate = candidates.singleOrNull()
         val prior = claims[key]
-        if (candidate == null || prior == null || !listing.complete || prior.id in moves ||
+        // A return to its own address needs no proof that anything else is gone.
+        val sure = listing.complete || candidate?.url == prior?.url
+        if (candidate == null || prior == null || !sure || prior.id in moves ||
             prior.url in listing.disputed || candidate.url in listing.disputed ||
             !prior.canMoveTo(candidate, missing)
         ) {

@@ -48,6 +48,8 @@ data class LnPluginInfo(
     val webStorageUtilized: Boolean = false,
     /** The plugin defines lnreader's `getFilterSuggestions`. */
     val filterSuggestions: Boolean = false,
+    /** The plugin defines lnreader's `parsePage`. Without it every novel is a single page. */
+    val paged: Boolean = true,
 )
 
 /**
@@ -147,6 +149,10 @@ private class PartialPluginList<T>(private val items: List<T>) : AbstractList<T>
 }
 
 internal val List<ChapterItem>.isPartialListing: Boolean get() = this is PartialPluginList<*>
+
+/** `map` for a plugin's chapters, keeping [isPartialListing]. */
+internal fun List<ChapterItem>.mapListing(transform: (ChapterItem) -> ChapterItem): List<ChapterItem> =
+    map(transform).let { if (isPartialListing) PartialPluginList(it) else it }
 
 internal object NovelItemsSerializer : TolerantListSerializer<NovelItem>(NovelItem.serializer(), { _, item -> item })
 

@@ -95,7 +95,7 @@ class ChapterRecovery(
         val combined = if (resumed.isEmpty()) resolved else resolved.copy(moves = resumed)
         val guarded = guardMoves(listing, combined, rows, aliases, former, previous)
         // An alias reserves the right to move progress, never the right to suppress a live URL.
-        if (!listing.complete || guarded.blocked.isEmpty()) return guarded
+        if (guarded.blocked.isEmpty()) return guarded
         val occupied = rows.filter { it.since == null }.mapTo(hashSetOf()) { it.url }
         val offered = listing.arrivals.mapNotNull {
             it.url.takeIf { url -> url in guarded.blocked && url !in occupied }

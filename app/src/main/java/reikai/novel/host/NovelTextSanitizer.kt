@@ -33,7 +33,7 @@ object NovelTextSanitizer {
  * decode a second time, or a description or chapter title that spells `&amp;` loses it.
  */
 fun SourceNovel.withDecodedDetails(): SourceNovel = copy(
-    chapters = chapters?.map { it.withDecodedText() },
+    chapters = chapters?.mapListing { it.withDecodedText() },
     name = name?.let(NovelTextSanitizer::decodeEntities),
     author = author?.let(NovelTextSanitizer::decodeEntities),
     artist = artist?.let(NovelTextSanitizer::decodeEntities),
