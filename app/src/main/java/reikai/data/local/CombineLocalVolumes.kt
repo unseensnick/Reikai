@@ -37,6 +37,7 @@ import reikai.domain.local.LocalSeriesLocks
 import reikai.domain.local.LocalVolumeHandBack
 import reikai.domain.local.VolumeOwner
 import reikai.domain.local.VolumeRowMove
+import reikai.domain.local.isChildName
 import reikai.domain.local.localGroupKey
 import reikai.domain.local.localGroupUnit
 import reikai.domain.local.localShownVolumeKey
@@ -838,7 +839,8 @@ class CombineLocalVolumes(
             val gone = mutableListOf<String>()
             for (key in keys) {
                 val (folder, volume) = localGroupUnit(series.folder, key)
-                if (volume == VolumeOwner.LOOSE) break
+                // Neither the loose chapters nor a name that leads out of the folder is a file of its own.
+                if (!isChildName(folder) || !isChildName(volume)) break
                 val target = containerOf(type, parent, folder, volume)?.findFile(volume) ?: break
                 // A later volume can fail after an earlier one is already gone.
                 if (gone.isEmpty() && !recoveryPurge.purge()) {
@@ -1018,6 +1020,8 @@ class CombineLocalVolumes(
         val groups = LocalGroups(rows)
         val listed = listedUrls(type, series)
         val units = listed.mapNotNull { chapterVolumeUnit(type, it) }.distinct()
+        val parts = units.flatMap { (folder, volume) -> listOf(folder, volume) }.filter { it != VolumeOwner.LOOSE }
+        if (!(parts + own + target).all(::isChildName)) return null
         val multi = units.size > 1
         val wanted = names.volumes.associate { it.from to it.to }
         val loneBook = type == StoredType.NOVELS && ownEntry?.isFile == true && !multi

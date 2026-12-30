@@ -4,6 +4,7 @@ import com.hippo.unifile.UniFile
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import reikai.domain.local.isChildName // RK
 import tachiyomi.domain.storage.service.StorageManager
 
 @Inject
@@ -21,7 +22,8 @@ class LocalSourceFileSystem(
     }
 
     fun getMangaDirectory(name: String): UniFile? {
-        return getBaseDirectory()
+        // RK: a restored series address could name the folder above, where a cover or details would be written
+        return getBaseDirectory()?.takeIf { isChildName(name) }
             ?.findFile(name)
             ?.takeIf { it.isDirectory }
     }

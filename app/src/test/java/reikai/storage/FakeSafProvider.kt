@@ -132,8 +132,10 @@ class FakeSafProvider : ContentProvider() {
         }
 
         override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean {
+            // FileSystemProvider's own rule: an address that resolves to the folder itself counts as inside it.
             val parent = fileFor(parentDocumentId).canonicalPath
-            return fileFor(documentId).canonicalPath.startsWith(parent + File.separator)
+            val path = fileFor(documentId).canonicalPath
+            return path == parent || path.startsWith(parent + File.separator)
         }
 
         override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor =

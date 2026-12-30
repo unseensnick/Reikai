@@ -117,7 +117,9 @@ class LocalNovelVolumesTest {
         volumes = LocalVolumeRepositoryImpl(database, appScope)
         val locks = LocalSeriesLocks(volumes).apply { open() }
         val storage = mockk<StorageManager> {
-            every { getLocalNovelsDirectory() } answers { FakeSafProvider.picked(context, root) }
+            every { getLocalNovelsDirectory() } answers {
+                FakeSafProvider.picked(context, root.parentFile!!).findFile(root.name)
+            }
             every { getLocalSourceDirectory() } returns null
         }
         novels = NovelRepositoryImpl(database)
@@ -335,6 +337,15 @@ class LocalNovelVolumesTest {
         listOf(result is LocalMoveResult.Moved, File(root, "Kept/Kept 2.epub").exists(), books(KEPT), tombstones(KEPT))
             .shouldBe(listOf(true, false, listOf("Kept/Kept 1.epub"), emptyList<String>()))
         removed shouldBe emptyList()
+    }
+
+    @Test
+    fun `deleting a book whose name leads out of its series deletes nothing`() = runTest {
+        val before = root.walkTopDown().map { it.path }.toList()
+
+        val result = onApp { combine.deleteVolumes(StoredType.NOVELS, KEPT, listOf("..")) }
+
+        (result is LocalMoveResult.Failed) to root.walkTopDown().map { it.path }.toList() shouldBe (true to before)
     }
 
     /** Its listing would fail on an empty folder and keep every row, so the delete drops them and the series leaves. */

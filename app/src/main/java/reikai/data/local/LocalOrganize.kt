@@ -21,6 +21,7 @@ import reikai.domain.local.LocalFileJournalPlan.UrlRule
 import reikai.domain.local.LocalSeriesLocks
 import reikai.domain.local.SeriesRename
 import reikai.domain.local.VolumeOwner
+import reikai.domain.local.isChildName
 import reikai.domain.novel.NovelChapterRepository
 import reikai.novel.local.LocalNovelSource
 import reikai.source.local.localChapterFile
@@ -285,7 +286,7 @@ class LocalOrganizer(
         val name = step.path.last()
         val from = resolve(root, step.path.dropLast(1)) ?: return MoveOutcome.Stayed
         val into = resolve(root, step.into) ?: return MoveOutcome.Stayed
-        val document = from.findFile(name) ?: return MoveOutcome.Stayed
+        val document = resolve(from, listOf(name)) ?: return MoveOutcome.Stayed
         val taken = named[step.into]
             ?: into.listOrNull(context)?.mapNotNullTo(HashSet()) { it.name }?.also { named[step.into] = it }
             ?: return MoveOutcome.Stayed
@@ -328,7 +329,7 @@ class LocalOrganizer(
         resolve(root, folder)?.listOrNull(context)?.any { it.name == name }
 
     private fun resolve(root: UniFile, path: List<String>): UniFile? =
-        path.fold(root as UniFile?) { dir, name -> dir?.findFile(name) }
+        path.fold(root as UniFile?) { dir, name -> dir?.takeIf { isChildName(name) }?.findFile(name) }
 
     private fun reach(uri: String): UniFile? = UniFile.fromUri(context, Uri.parse(uri))?.takeIf { it.isDirectory }
 

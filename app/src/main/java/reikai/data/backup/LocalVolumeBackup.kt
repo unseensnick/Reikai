@@ -7,7 +7,7 @@ import reikai.domain.chapter.LocalVolumeRepository
 import reikai.domain.chapter.VolumePickRepository
 import reikai.domain.library.StoredType
 import reikai.domain.local.VolumeOwner
-import reikai.novel.local.LocalNovelSource.Companion.isChildName
+import reikai.domain.local.isChildName
 
 /**
  * Writes each local series' own volume rows (saved order and names, the volumes it lists from other folders, the
