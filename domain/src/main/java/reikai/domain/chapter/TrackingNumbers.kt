@@ -107,6 +107,7 @@ private fun <T> List<T>.evaluateProgress(
             !value.isFinite() || !isRecognizedChapterNumber(value) -> -1.0
             label.match.corrected && label.match.coverage == null && conflicts.releases == 1 -> value
             (label.extra || label.partial) && !(label.standaloneTitle && conflicts.releases == 1) -> -1.0
+            label.unsure -> -1.0
             label.exact == null || (label.match.exactNumber == null && label.exact.toDoubleOrNull() != null) -> value
             else -> label.exact.toDoubleOrNull()?.takeIf {
                 it.isFinite() && chapterNumberKey(it) == chapterNumberKey(value)
@@ -132,6 +133,7 @@ private fun ChapterIdentity.listedRange(name: String): ChapterCoverage? {
     val text = shape ?: return null
     if (match.corrected || extra || !text.startsWith("range:")) return null
     val (_, left, right) = text.split(':')
+    if (isLooseSpan(name)) return null
     val first = left.toIntOrNull() ?: return null
     val last = right.toIntOrNull() ?: return null
     if (number != first.toDouble() && number != last.toDouble() &&

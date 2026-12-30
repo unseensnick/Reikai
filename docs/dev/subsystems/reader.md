@@ -46,6 +46,7 @@ For an automatic match, every member must agree with every other member. Conflic
 - a correction, an exact number from the source, or a number written as the chapter's own, for example after a chapter word or at the start of a name
 - compatible volume labels, including leading folder numbers like "01" in "01 - Ch 001"
 - compatible part and range labels. `WrittenLabel` treats "Vol. 1 - 004" as chapter 4 in volume 1 and distinguishes "Chapter 5 (1)" from "Chapter 5 (2)" on refresh and when checking copies
+- names read once. `canonicalChapterLabel` (`ChapterName.kt`) rewrites the shapes other languages and sites use ("Tome 1 Chapitre 3", "[Season 3] Ep. 234 (ch. 649)", "1858: 4th of July") before `WrittenLabel` reads them. A name whose number may not be its chapter's ("1-2.Dream", "1.00 C") is `unsure`: it matches only the same name and sends no tracker number, until the reader corrects its number. `ChapterNameTest` holds the table of real names
 - matching extra status, so an interlude or a special stays apart from an ordinary chapter
 - different translation credits or compatible titles once the number and chapter words are dropped. One title can be empty or have all its words in the other.
 
