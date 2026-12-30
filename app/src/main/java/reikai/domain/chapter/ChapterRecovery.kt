@@ -368,7 +368,10 @@ class ChapterRecovery(
                     val reused = plan.replacements + unread
                     for (row in before) {
                         if (row.since == null) {
-                            listing.changes[row.url]?.let { ledger.rememberLabel(type, row, it.name, at) }
+                            listing.changes[row.url]?.let {
+                                ledger.rememberLabel(type, row, it.name, at)
+                                ledger.forgetLabelFacts(type, row)
+                            }
                         } else if (row.url in reused) {
                             ledger.detachMarks(type, row)
                         }
@@ -400,7 +403,8 @@ class ChapterRecovery(
                         check(downloads.ready(type, row.id))
                         val shadow = move.shadow?.let(rows::getValue)
                         if (shadow != null) check(downloads.ready(type, shadow.id))
-                        val label = incoming[move.to]?.takeIf { file == null }
+                        // A saved file is found by its title. The next refresh renames both together.
+                        val label = incoming[move.to]?.takeIf { file == null && row.id !in located }
                         val id = ledger.link(
                             type, row, move.to, shadow, batch, at,
                             row.url in aliases[row.id].orEmpty(),

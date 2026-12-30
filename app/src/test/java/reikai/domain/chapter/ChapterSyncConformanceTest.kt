@@ -17,6 +17,8 @@ import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -2658,6 +2660,7 @@ class ChapterSyncConformanceTest {
         val number: Double,
         val scanlator: String? = null,
         val name: String = "Chapter $number",
+        val memo: JsonObject = JsonObject(emptyMap()),
     )
 
     /** What a sync reports: whether it found a release, and the urls of the chapters it calls new. */
@@ -2715,6 +2718,7 @@ class ChapterSyncConformanceTest {
                             name = listed.name
                             chapter_number = listed.number.toFloat()
                             scanlator = listed.scanlator
+                            memo = listed.memo
                         }
                     },
                     MangaRepositoryImpl(database).getMangaById(OWNER),
@@ -2861,6 +2865,83 @@ class ChapterSyncConformanceTest {
         h.rows().map { it.id }.toSet() shouldBe ids
         h.row("/old/0").read shouldBe true
         h.row("/old/1").run { number to correction } shouldBe (5.5 to 5.5)
+    }
+
+    // Only a manga source keeps data of its own on a chapter.
+    @Test
+    fun `a manga chapter that moves takes the new link's memo`() = runTest {
+        Type.MANGA.seed(driver)
+        val h = RecoveryHarness(Type.MANGA)
+        val old = Listed("/old", 5.0, name = "Chapter 5: Dawn", memo = JsonObject(mapOf("id" to JsonPrimitive("1"))))
+        val next = old.copy(url = "/new", memo = JsonObject(mapOf("id" to JsonPrimitive("2"))))
+        val _ = h.sync(old)
+        val id = h.row("/old").id
+        val _ = h.sync(next)
+
+        ChapterRepositoryImpl(database).getChapterById(id)!!.run { url to memo } shouldBe (next.url to next.memo)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a downloaded chapter that moves keeps its title until its file can be renamed`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val _ = h.sync(Listed("/old", 5.0, name = "Chapter 5"))
+        val id = h.row("/old").id
+        h.copies[id] = VerifiedDownload("storage", "source/title/Chapter 5", "proof")
+        val next = Listed("/new", 5.0, name = "Chapter 5: Dawn")
+
+        val _ = h.sync(next)
+        h.row("/new").run { this.id to name } shouldBe (id to "Chapter 5")
+
+        val _ = h.sync(next)
+        h.row("/new").name shouldBe next.name
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a number a backup supplied goes when the source renumbers the chapter`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val _ = h.sync(Listed("/a", 5.0, name = "Chapter 5"), Listed("/1", 1.0))
+        val table = if (type == Type.MANGA) "manga_release_facts" else "novel_release_facts"
+        val id = h.row("/a").id
+        driver.execute(
+            null,
+            "INSERT OR REPLACE INTO $table(chapter_id, volume, exact_number, language) VALUES ($id, '1', '5', 'en')",
+            0,
+        ).await()
+
+        val _ = h.sync(Listed("/a", 6.0, name = "Chapter 6"), Listed("/1", 1.0))
+
+        h.row("/a").run { listOf(exactNumber, volume, language) } shouldBe listOf(null, null, "en")
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a hidden chapter that returns at its former link stays hidden`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val (old, other) = listOf(Listed("/a", 1.0), Listed("/other", 3.0))
+        val _ = h.sync(old, other)
+        val _ = h.sync(old.copy(url = "/b"), other)
+        val key = "${type.source}|/b"
+        h.hidden.set(setOf(key, "at:17|$key"))
+        val _ = h.sync(other)
+        val _ = h.sync(old, other)
+
+        h.row("/a").since shouldBe null
+        h.hidden.get() shouldBe setOf("${type.source}|/a", "at:17|${type.source}|/a")
+    }
+
+    @Test
+    fun `restoring settings keeps the hide of a chapter whose link was taken`() {
+        val prefs = EmittingPreferenceStore()
+        val carry = HiddenChapterCarry(MangaPreferences(prefs), NovelPreferences(prefs))
+        val parked = setOf("release:key", "at:17|release:key")
+        MangaPreferences(prefs).hiddenChapters().set(parked + "1|/shown")
+
+        carry.restoredMarks(StoredType.MANGA, setOf("1|/other"), emptySet()) shouldBe parked + "1|/other"
     }
 
     @ParameterizedTest

@@ -198,8 +198,10 @@ class NovelDownloadManager(
 
     /** The downloaded HTML for a chapter, or null when it isn't downloaded. No host involvement. */
     // An emptied file fails to read, rather than reading or exporting blank
-    suspend fun getChapterText(novel: Novel, chapter: NovelChapter, fromSource: Boolean = false): String? =
-        withChapterFiles(StoredType.NOVELS, fileGuard.titleFolder(novel.title)) {
+    suspend fun getChapterText(given: Novel, chapter: NovelChapter, fromSource: Boolean = false): String? {
+        // The reader keeps the row it opened with, whose title a refresh may have changed since.
+        val novel = given.copy(title = fileGuard.currentTitle(StoredType.NOVELS, given.downloadOwner()))
+        return withChapterFiles(StoredType.NOVELS, fileGuard.titleFolder(novel.title)) {
             val (current, access) = fileGuard.readerAccess(
                 StoredType.NOVELS,
                 novel.downloadOwner(),
@@ -210,6 +212,7 @@ class NovelDownloadManager(
             if (fromSource) return@withChapterFiles null
             readText(novel, current, access)
         }
+    }
 
     private fun readText(novel: Novel, chapter: NovelChapter, access: DownloadProtection): String? {
         if (!access.readable(chapter.id)) return null

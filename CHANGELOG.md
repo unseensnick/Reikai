@@ -69,6 +69,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **A novel whose chapter list spans several pages keeps getting new chapters when one page fails to load or one chapter is renamed.** Only the chapter in doubt waits for the next refresh.
+- **A new chapter notification still opens its chapter after the source edits the title, number or group.** If the chapter is gone, a message says so.
 - **A chapter that disappears from a source and comes back keeps your progress, even with a new subtitle or link.** Under a new link its full title has to be the only one like it.
 - **A new chapter that a source lists twice at the same link is no longer left out of the list.**
 - **Get alerts and automatic downloads for new chapters even when a previous season used the same numbers.** This includes a first season whose chapters name no season.

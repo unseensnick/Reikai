@@ -26,21 +26,13 @@ private const val NOTICE = "reikai.notice."
 private const val KEY_BYTES = 16
 private const val MAX_KEYS = 8192
 
-// A source can assign another release the same address after SQLite has recycled its id.
-private class PostedChapter(
-    val id: Long,
-    val url: String,
-    val fetched: Long,
-    val number: Double,
-    val name: String,
-    val group: String?,
-)
+// A source can assign another release the same address after SQLite has recycled its id, which the fetch date
+// tells apart. The title, number and group stay out: a source edits them on the same chapter.
+private class PostedChapter(val id: Long, val url: String, val fetched: Long)
 
-private fun Chapter.posted() =
-    PostedChapter(id, url, dateFetch.toEpochMilliseconds(), chapterNumber, name, scanlator)
+private fun Chapter.posted() = PostedChapter(id, url, dateFetch.toEpochMilliseconds())
 
-private fun NovelChapter.posted() =
-    PostedChapter(id, url, dateFetch.toEpochMilliseconds(), chapterNumber, name, scanlator)
+private fun NovelChapter.posted() = PostedChapter(id, url, dateFetch.toEpochMilliseconds())
 
 // Categories participate in PendingIntent identity. A second notice cannot rewrite the first
 // one's targets. Earlier notifications carry only the digest of the whole batch.
@@ -50,10 +42,8 @@ private fun noticeKey(entry: EntryId, source: String, seriesUrl: String, chapter
         append(':').append(source.length).append(':').append(source)
         append(':').append(seriesUrl.length).append(':').append(seriesUrl)
         for (chapter in chapters) {
-            append(':').append(chapter.id).append(':').append(chapter.fetched).append(':').append(chapter.number)
+            append(':').append(chapter.id).append(':').append(chapter.fetched)
             append(':').append(chapter.url.length).append(':').append(chapter.url)
-            append(':').append(chapter.name.length).append(':').append(chapter.name)
-            append(':').append(chapter.group?.length ?: 0).append(':').append(chapter.group.orEmpty())
         }
     }
     return NOTICE + Hash.sha256(key)

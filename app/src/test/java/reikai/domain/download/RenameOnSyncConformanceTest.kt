@@ -11,12 +11,14 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -84,6 +86,43 @@ class RenameOnSyncConformanceTest {
 
         type.renamesOnSync(database, root, "Chapter 5 Retitled", downloaded = true) shouldBe
             listOf("Chapter 5" to "Chapter 5 Retitled")
+    }
+
+    // Novels read their row again after the title is stored, so only the manga sync takes it from its caller.
+    @Test
+    fun `a manga renamed in the same refresh has its downloads looked up under the new title`() = runTest {
+        Type.MANGA.seed(database, driver)
+        val preferences = LibraryPreferences(InMemoryPreferenceStore())
+        val renamed = Manga.create().copy(id = OWNER, title = "New title", source = 1)
+        val downloads = mockk<DownloadManager>(relaxed = true) {
+            every { isChapterDownloaded(any(), any(), any(), any(), any()) } answers { arg<String>(3) == renamed.title }
+        }
+        val _ = SyncChaptersWithSource(
+            downloadManager = downloads,
+            downloadProvider = DownloadProvider(mockk(), mockk(), preferences),
+            chapterRepository = ChapterRepositoryImpl(database),
+            shouldUpdateDbChapter = ShouldUpdateDbChapter(),
+            updateManga = mockk(relaxed = true),
+            getExcludedScanlators = mockk(relaxed = true),
+            libraryPreferences = preferences,
+            chapterNumberOverrides = ChapterNumberOverrideRepositoryImpl(database),
+            chapterCopyMarks = InMemoryChapterCopyMarks(),
+            localTombstones = NoChapterTombstones,
+            hiddenCarry = noHiddenCarry(),
+        ).await(
+            listOf(
+                SChapter.create().apply {
+                    url = URL
+                    name = "Chapter 5 Retitled"
+                    chapter_number = 5f
+                },
+            ),
+            renamed.copy(title = "T"),
+            mockk<Source> { every { id } returns 1L },
+            beforeWrite = { renamed },
+        )
+
+        coVerify(exactly = 1) { downloads.renameChapter(any(), renamed, any(), any()) }
     }
 
     @ParameterizedTest

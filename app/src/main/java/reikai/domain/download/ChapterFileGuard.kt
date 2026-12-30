@@ -63,6 +63,7 @@ internal suspend fun <T> ChapterFileGuard.readerAccess(
     reload: suspend (Long) -> T?,
 ): Pair<T, DownloadProtection>? {
     val previous = release(cached)
+    val owner = owner.copy(title = currentTitle(type, owner))
     val access = inspect(type, owner, listOf(previous))
     if (previous.id !in access.stale) return cached to access
     val current = reload(previous.id) ?: return null
@@ -206,6 +207,10 @@ class ChapterFileGuard(
     }
 
     internal suspend fun owner(type: StoredType, id: Long) = store.owner(type, id)
+
+    /** The title [owner]'s folder has now, for a caller that read the series before a refresh renamed it. */
+    internal suspend fun currentTitle(type: StoredType, owner: DownloadOwner): String =
+        store.owner(type, owner.id)?.takeIf { it.source == owner.source }?.title ?: owner.title
 
     internal suspend fun verifiedMove(type: StoredType, owner: DownloadOwner, id: Long, from: String, to: String) =
         store.verifiedMove(type, owner, id, from, to)

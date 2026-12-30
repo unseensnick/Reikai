@@ -73,14 +73,17 @@ class ChapterNoticeTest(private val scenario: String) {
         series: String = "series",
         url: String = "old",
         replaced: Boolean = false,
+        name: String? = null,
     ): Long? {
         coEvery { mangas.getMangaById(1L) } returns manga.copy(source = source, url = series)
         coEvery { novels.getById(1L) } returns novel.copy(source = source.toString(), url = series)
         val later = Instant.fromEpochMilliseconds(123_456L)
         val pages = chapter.copy(mangaId = owner, url = url, dateFetch = if (replaced) later else chapter.dateFetch)
+            .let { it.copy(name = name ?: it.name) }
         val prose = text.copy(novelId = owner, url = url, dateFetch = if (replaced) later else text.dateFetch)
-        coEvery { chapters.getChapterByMangaId(1L) } returns listOf(pages, pages.copy(id = 5L, name = "Renamed"))
-        coEvery { texts.getByNovelId(1L) } returns listOf(prose, prose.copy(id = 5L, name = "Renamed"))
+            .let { it.copy(name = name ?: it.name) }
+        coEvery { chapters.getChapterByMangaId(1L) } returns listOf(pages, pages.copy(id = 5L, dateFetch = later))
+        coEvery { texts.getByNovelId(1L) } returns listOf(prose, prose.copy(id = 5L, dateFetch = later))
         return when (scenario) {
             "manga open", "novel open" -> resolver.reader(app, this)?.let {
                 it.readEntryId() shouldBe if (scenario == "manga open") EntryId.Manga(1L) else EntryId.Novel(1L)
@@ -97,6 +100,7 @@ class ChapterNoticeTest(private val scenario: String) {
         org.junit.Assume.assumeFalse(scenario.endsWith("open"))
         val posted = notice(batch = true)
         posted.resolved() shouldBe 4L
+        posted.resolved(name = "The same chapter, retitled") shouldBe 4L
         posted.resolved(replaced = true) shouldBe null
         posted.resolved(source = 12L) shouldBe null
         posted.resolved(series = "replacement") shouldBe null
@@ -110,6 +114,7 @@ class ChapterNoticeTest(private val scenario: String) {
         posted.filterEquals(notice(url = "new")) shouldBe false
 
         posted.resolved() shouldBe 4L
+        posted.resolved(name = "The same chapter, retitled") shouldBe 4L
         posted.resolved(replaced = true) shouldBe null
         posted.resolved(owner = 2L) shouldBe null
         posted.resolved(url = "new") shouldBe null

@@ -21,6 +21,7 @@ import reikai.domain.chapter.ChapterRefreshDeferred
 import reikai.domain.chapter.HiddenChapterCarry
 import reikai.domain.chapter.LocalChapterTombstones
 import reikai.domain.chapter.RecoveryPreferences
+import reikai.domain.chapter.RemoteRefresh
 import reikai.domain.chapter.StoredChapter
 import reikai.domain.chapter.SyncedChapter
 import reikai.domain.chapter.appliedTo
@@ -75,7 +76,7 @@ class SyncChaptersWithSource(
         source: Source,
         manualFetch: Boolean = false,
         fetchWindow: ClosedRange<Instant>? = null,
-        beforeWrite: suspend () -> Unit = {}, // RK: commit details only after admission
+        beforeWrite: suspend () -> Manga? = { null }, // RK: commit details only after admission, and hand back the row
     ): List<Chapter> {
         if (rawSourceChapters.isEmpty() && !source.isLocal()) {
             throw NoChaptersException()
@@ -125,7 +126,8 @@ class SyncChaptersWithSource(
             unlisted,
             sourceUrls,
         ) { it.toSyncedChapter() }
-        beforeWrite()
+        // A new series title has just moved the download folder.
+        val stored = beforeWrite() ?: manga
         val corrections = overridden.moved.filterNot { remote?.skip(it.url) == true || remote?.replace(it.url) == true }
         // RK <--
 
@@ -162,7 +164,7 @@ class SyncChaptersWithSource(
                             dbChapter.name,
                             dbChapter.scanlator,
                             dbChapter.url,
-                            manga.title,
+                            stored.title, // RK
                             manga.source,
                         )
 
@@ -290,12 +292,12 @@ class SyncChaptersWithSource(
                                 )
                             }
                         },
-                        updated = updatedChapters,
+                        updated = updatedChapters + remote.memosOfMoved(manga.id, sourceChapters, held),
                     )
                 }
             }
             hiddenCarry.revived(StoredType.MANGA, manga.source.toString(), result.origins)
-            downloadRenames.forEach { (old, next) -> downloadManager.renameChapter(source, manga, old, next) }
+            downloadRenames.forEach { (old, next) -> downloadManager.renameChapter(source, stored, old, next) }
             result
         }
         val added = revived.result
@@ -327,4 +329,28 @@ class SyncChaptersWithSource(
     }
 
     private fun Chapter.toSyncedChapter() = SyncedChapter(id, url) // RK
+
+    // RK --> a chapter moved to a new link keeps its row, but the source's own data belongs to the link
+    private suspend fun RemoteRefresh?.memosOfMoved(
+        mangaId: Long,
+        listed: List<Chapter>,
+        held: Set<String>,
+    ): List<ChapterRemoteUpdate> {
+        val moved = listed.filter { this?.moved(it.url) == true && it.url !in held }.associateBy { it.url }
+        if (moved.isEmpty()) return emptyList()
+        return chapterRepository.getChapterByMangaId(mangaId).mapNotNull { row ->
+            val memo = moved[row.url]?.memo?.takeIf { it != row.memo } ?: return@mapNotNull null
+            ChapterRemoteUpdate(
+                id = row.id,
+                name = row.name,
+                scanlator = row.scanlator,
+                chapterNumber = row.chapterNumber,
+                dateUpload = row.dateUpload,
+                sourceOrder = row.sourceOrder,
+                memo = memo,
+                scanlators = row.scanlators,
+            )
+        }
+    }
+    // RK <--
 }

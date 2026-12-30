@@ -290,6 +290,9 @@ ON CONFLICT(chapter_id) DO UPDATE SET
     language = coalesce(language, excluded.language),
     source_number = excluded.source_number;
 
+forgetMangaLabelFacts:
+UPDATE manga_release_facts SET volume = NULL, exact_number = NULL WHERE chapter_id = ?;
+
 putMangaAlias:
 INSERT OR IGNORE INTO manga_release_alias(chapter_id, address) VALUES (?, ?);
 
@@ -371,6 +374,9 @@ ON CONFLICT(chapter_id) DO UPDATE SET
     exact_number = coalesce(exact_number, excluded.exact_number),
     language = coalesce(language, excluded.language),
     source_number = excluded.source_number;
+
+forgetNovelLabelFacts:
+UPDATE novel_release_facts SET volume = NULL, exact_number = NULL WHERE chapter_id = ?;
 
 putNovelAlias:
 INSERT OR IGNORE INTO novel_release_alias(chapter_id, address) VALUES (?, ?);

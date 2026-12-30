@@ -80,7 +80,8 @@ internal class RemoteRefresh(
     preserve: Set<String>,
     private val incomplete: Set<String>,
 ) {
-    private val skipped = preserve + plan.blocked + plan.moves.map { it.to }
+    private val destinations = plan.moves.mapTo(hashSetOf()) { it.to }
+    private val skipped = preserve + plan.blocked + destinations
 
     val changed: Boolean get() = plan.retain.isNotEmpty() || plan.moves.isNotEmpty()
 
@@ -94,6 +95,9 @@ internal class RemoteRefresh(
     fun replace(url: String) = url in plan.replacements
 
     fun keepLabel(url: String) = url in incomplete
+
+    /** Whether a stored chapter moved to [url]. */
+    fun moved(url: String) = url in destinations
 
     fun keepUnread(url: String): Boolean = url in plan.keepUnread || url in plan.fresh
 

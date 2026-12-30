@@ -20,16 +20,18 @@ import tachiyomi.source.local.LocalSource
 /**
  * A loader of [chapter]'s pages on the device: downloaded (unless [fromSource] asks the source again), or a local
  * series'; null for a chapter only online. The reader's choice and translation's, which opens its own.
+ * [given] can carry the title the series had when the reader opened.
  */
 suspend fun onDevicePageLoader(
     context: Context,
     chapter: ReaderChapter,
-    manga: Manga,
+    given: Manga,
     source: Source,
     downloadManager: DownloadManager,
     downloadProvider: DownloadProvider,
     fromSource: Boolean = false,
 ): PageLoader? {
+    val manga = if (source is LocalSource) given else downloadManager.current(given)
     val access = if (source is LocalSource) null else downloadManager.readerAccess(manga, chapter)
     val dbChapter = chapter.chapter
     val downloaded = !fromSource && access?.readable(dbChapter.id) != false &&

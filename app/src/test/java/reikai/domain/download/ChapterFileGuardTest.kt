@@ -49,6 +49,7 @@ import tachiyomi.domain.storage.service.StorageManager
 import java.io.File
 
 internal fun openDownloadGuard(): ChapterFileGuard = mockk(relaxed = true) {
+    coEvery { currentTitle(any(), any()) } answers { secondArg<DownloadOwner>().title }
     coEvery { inspect(any(), any(), any()) } returns DownloadProtection(emptySet(), emptySet())
     every { reservations(any()) } returns flowOf(DownloadReservations())
 }
@@ -91,6 +92,18 @@ class ChapterFileGuardTest {
 
     @AfterEach
     fun unstub() = unstubUniFileStatics()
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a reader open while its series is renamed can still load a chapter`(type: StoredType) = runTest {
+        coEvery { store.owner(type, owner.id) } returns owner
+        coEvery { store.owners(type, true) } returns emptyList()
+        coEvery { store.targets(type, owner.id, any()) } returns listOf(active)
+        val opened = owner.copy(title = "The title before")
+
+        guard.readerAccess(type, opened, active, { it }, { null })?.second?.blocked(active.id) shouldBe false
+        guard.readerAccess(type, opened.copy(source = "9"), active, { it }, { null }) shouldBe null
+    }
 
     @Test
     fun `only the verified claimant can open a file after reuse and a move never overwrites a sibling`() = runTest {

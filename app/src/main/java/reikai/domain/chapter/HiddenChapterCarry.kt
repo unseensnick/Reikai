@@ -52,7 +52,7 @@ class HiddenChapterCarry(
 
     // A source can reuse a link. While another edition occupies it, keep the original hide and
     // its timestamp on the release. No such key can collide with a source|URL preference.
-    private fun ReleaseRow.parkedKey() = key?.let { "release:" + it.replace("%", "%25").replace("|", "%7C") }
+    private fun ReleaseRow.parkedKey() = key?.let { PARKED + it.replace("%", "%25").replace("|", "%7C") }
 
     internal fun parked(type: StoredType, row: ReleaseRow) = hidden(type).get().hasSourceMark(row.parkedKey())
 
@@ -78,6 +78,10 @@ class HiddenChapterCarry(
                         put(hiddenChapterKey(prior.source, prior.url), hiddenChapterKey(row.source, row.url))
                     } else if (row.since == null && prior.since != null) {
                         put(parked, hiddenChapterKey(row.source, row.url))
+                        // Alone at its link it was never parked, so its mark is still under that link.
+                        if (prior.url != row.url && prior.url !in live && owners.getValue(prior.url) == 1) {
+                            put(hiddenChapterKey(prior.source, prior.url), hiddenChapterKey(row.source, row.url))
+                        }
                     } else if (row.since != null && (row.url in live || row.confirmed == null) &&
                         (prior.since == null || owners.getValue(prior.url) == 1)
                     ) {
@@ -99,11 +103,13 @@ class HiddenChapterCarry(
 
     internal fun hiddenType(key: String) = StoredType.entries.firstOrNull { hidden(it).key() == key }
 
-    /** A settings backup has no release keys. Keep local marks and their timestamps at disputed addresses. */
+    /** Keep local marks and their times at disputed addresses and on parked releases, which only this device knows. */
     internal fun restoredMarks(type: StoredType, incoming: Set<String>, reserved: Set<String>): Set<String> {
-        if (reserved.isEmpty()) return incoming
         val current = hidden(type).get()
-        return incoming.unhiding(reserved) + (current - current.unhiding(reserved))
+        val parked = current.filterTo(hashSetOf()) { it.startsWith(PARKED) }
+        if (reserved.isEmpty() && parked.isEmpty()) return incoming
+        val kept = reserved + parked
+        return incoming.unhiding(kept) + (current - current.unhiding(kept))
     }
 
     internal suspend fun restoreUnavailable(type: StoredType, incoming: Set<String>, owners: Set<String>) {
@@ -111,6 +117,10 @@ class HiddenChapterCarry(
             val missing = owners - current
             current + (incoming - incoming.unhiding(missing))
         }
+    }
+
+    private companion object {
+        const val PARKED = "release:"
     }
 
     private fun hidden(type: StoredType) = when (type) {

@@ -42,7 +42,7 @@ class NovelChapterTextCacheTest {
                 store.getPageList(manga) shouldBe null
 
                 val novel = chapter(novelId = 1L)
-                store.putText("${novel.novelId}/${novel.url}", """{"text":"$marker""")
+                store.putText("${novel.novelId}/${novel.id}/${novel.url}", """{"text":"$marker""")
                 testChapterTextCache(store).get(novel) shouldBe null
             }
         }
@@ -69,6 +69,16 @@ class NovelChapterTextCacheTest {
             textCache = cache,
             readDownloaded = { _, _, _ -> null },
         )
+    }
+
+    @Test
+    fun `a new chapter at the link of one read before is fetched`() = runTest {
+        val old = chapter(novelId = 1L)
+        val _ = loader().load(own = null, chapter = old)
+        answer = "<p>the next chapter</p>"
+
+        val (html, _) = loader().load(own = null, chapter = old.copy(id = old.id + 1))
+        html shouldBe answer
     }
 
     /** A new loader, as a new reading session builds, so only the disk cache can carry the text over. */

@@ -283,6 +283,10 @@ class DownloadManager(
         removeFromDownloadQueue(downloads.map { it.chapter }) // RK: the rule below, which empties a paused queue
     }
 
+    // RK: a series renamed while a reader or a queue still holds the old row
+    internal suspend fun current(manga: Manga): Manga =
+        manga.copy(title = fileGuard.currentTitle(StoredType.MANGA, manga.downloadOwner()))
+
     // RK --> do not open a retained copy by name or refetch an unavailable address
     internal suspend fun readerAccess(manga: Manga, reader: ReaderChapter): DownloadProtection {
         val (current, access) = fileGuard.readerAccess(

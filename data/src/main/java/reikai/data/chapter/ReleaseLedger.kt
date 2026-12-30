@@ -169,6 +169,14 @@ class ReleaseLedger(private val db: Database) {
         val _ = labels.rememberLabel(key, row.url, row.name, row.originalNumber ?: row.number, raw, at)
     }
 
+    /** A volume and number a backup supplied described the name the source has just replaced. */
+    suspend fun forgetLabelFacts(type: StoredType, row: ReleaseRow) {
+        val _ = when (type) {
+            StoredType.MANGA -> references.forgetMangaLabelFacts(row.id)
+            StoredType.NOVELS -> references.forgetNovelLabelFacts(row.id)
+        }
+    }
+
     suspend fun decide(change: RecentLink, row: ReleaseRow, separate: Boolean) {
         val key = checkNotNull(row.recovery)
         val prior = labels.labelForReview(key).awaitAsOne()

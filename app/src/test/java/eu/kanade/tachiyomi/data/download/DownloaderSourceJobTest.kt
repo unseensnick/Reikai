@@ -31,6 +31,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import reikai.domain.download.ChapterSaved
 import reikai.domain.download.DownloadProtection
+import reikai.domain.download.downloadOwner
 import reikai.domain.download.downloadRelease
 import reikai.domain.manga.MangaPreferences
 import reikai.presentation.recents.EmittingPreferenceStore
@@ -222,7 +223,7 @@ class DownloaderSourceJobTest {
             context,
             mockk(),
             mockk(),
-            mockk(),
+            mockk { coEvery { await(manga.id) } returns manga },
             mockk { coEvery { await(first.id) } returns updated },
         )
         coEvery { store.retitled(any()) } coAnswers { current.retitled(firstArg()) }
@@ -245,7 +246,7 @@ class DownloaderSourceJobTest {
             context,
             mockk(),
             mockk(),
-            mockk(),
+            mockk { coEvery { await(manga.id) } returns manga },
             mockk {
                 coEvery { await(first.id) } returns updated
             },
@@ -259,6 +260,30 @@ class DownloaderSourceJobTest {
 
         downloader.queueState.value.single().chapter.name shouldBe updated.name
         fetched shouldBe listOf(updated.url)
+        downloader.pause()
+    }
+
+    @Test
+    fun `a chapter queued before its series was renamed downloads under the new title`() = runTest {
+        val downloader = downloader()
+        val _ = downloader.queueChapters(manga, listOf(first), autoStart = false)
+        val renamed = manga.copy(title = "Renamed series")
+        val current = DownloadStore(
+            context,
+            mockk(),
+            mockk(),
+            mockk { coEvery { await(manga.id) } returns renamed },
+            mockk { coEvery { await(first.id) } returns first },
+        )
+        coEvery { store.retitled(any()) } coAnswers { current.retitled(firstArg()) }
+        coEvery { guard.inspect(any(), manga.downloadOwner(), any()) } returns
+            DownloadProtection(setOf(first.id), emptySet())
+        fetch = { awaitCancellation() }
+        val _ = downloader.start()
+        testScheduler.advanceUntilIdle()
+
+        downloader.queueState.value.single().manga.title shouldBe renamed.title
+        fetched shouldBe listOf(first.url)
         downloader.pause()
     }
 

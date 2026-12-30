@@ -117,7 +117,10 @@ class UpdateMangaFromRemote(
                     source = source,
                     manualFetch = manualFetch,
                     fetchWindow = fetchWindow,
-                    beforeWrite = { if (update.chapters.isNotEmpty()) storeDetails() },
+                    beforeWrite = {
+                        if (update.chapters.isNotEmpty()) storeDetails()
+                        mangaRepository.getMangaById(manga.id)
+                    },
                 )
             } else {
                 emptyList()

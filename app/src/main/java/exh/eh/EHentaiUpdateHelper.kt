@@ -283,9 +283,11 @@ internal fun getChapterList(
                                 ChapterRemoteUpdate(
                                     id = chapter.id,
                                     name = name,
-                                    scanlator = null,
+                                    // The gallery id, part of the download folder's name.
+                                    scanlator = row.scanlator,
+                                    scanlators = row.scanlators,
                                     chapterNumber = chapterNumber,
-                                    dateUpload = null,
+                                    dateUpload = row.dateUpload,
                                     sourceOrder = sourceOrder,
                                     memo = row.memo,
                                 ),
