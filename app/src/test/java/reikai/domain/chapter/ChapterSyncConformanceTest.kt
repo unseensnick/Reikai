@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.data.chapter.ChapterFiles
@@ -2499,7 +2500,7 @@ class ChapterSyncConformanceTest {
         suspend fun applyWithOneScan(batch: ReviewBatch): Int {
             io.mockk.clearMocks(downloads, answers = false)
             val skipped = review.apply(batch)
-            io.mockk.coVerify(exactly = 1) { downloads.scan(format, OWNER, true) }
+            io.mockk.coVerify(exactly = 1) { downloads.scan(format, OWNER) }
             return skipped
         }
 
@@ -2511,7 +2512,9 @@ class ChapterSyncConformanceTest {
         var storageAvailable = true
         var collision = false
         private val folder = mockk<ReleaseFiles> {
-            coEvery { locate(any(), any()) } answers {
+            every { readable } answers { storageAvailable }
+            every { rootId } returns "storage"
+            coEvery { locate(any(), any(), any()) } answers {
                 check(storageAvailable)
                 copies[firstArg<ReleaseRow>().id]
             }
@@ -2525,7 +2528,8 @@ class ChapterSyncConformanceTest {
             coEvery { withOwnerFiles<Any?>(format, OWNER, any()) } coAnswers { thirdArg<suspend () -> Any?>().invoke() }
             every { ready(format, any()) } answers { !busy }
             coEvery { awaitReady(format) } returns Unit
-            coEvery { scan(format, OWNER, any()) } returns folder
+            coEvery { scan(format, OWNER) } returns folder
+            every { files(format, any()) } returns mockk(relaxed = true)
         }
         private val prefs = EmittingPreferenceStore()
         val hidden = when (type) {
@@ -2794,6 +2798,84 @@ class ChapterSyncConformanceTest {
 
         abstract suspend fun isRead(database: Database, url: String): Boolean
     }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a new link listed twice is in the list once and never left out`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val _ = h.sync(
+            Listed("/box", 10.0, name = "Chapter 10"),
+            Listed("/two", 1.0, name = "Vol. 1 Ch. 1"),
+            Listed("/two", 1.0, name = "Vol. 2 Ch. 1"),
+            Listed("/box", 10.0, name = "Vol. 2 Chapter 10"),
+        )
+
+        h.rows().associate { it.url to it.name } shouldBe
+            mapOf("/box" to "Vol. 2 Chapter 10", "/two" to "Vol. 1 Ch. 1")
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a correction left behind at a link gives way to the chapter that moves there`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val dawn = Listed("/b", 2.0, name = "Dawn")
+        val _ = h.sync(dawn, Listed("/one", 1.0))
+        val id = h.row("/b").id
+        val (table, owner) = when (type) {
+            Type.MANGA -> "manga_chapter_number_override" to "manga_id"
+            Type.NOVEL -> "novel_chapter_number_override" to "novel_id"
+        }
+        for ((url, number) in listOf("/a" to 8, "/b" to 9)) {
+            val columns = "$owner, url, number, source_number"
+            driver.execute(null, "INSERT INTO $table($columns) VALUES ($OWNER, '$url', $number, 2)", 0).await()
+        }
+
+        val _ = h.sync(dawn.copy(url = "/a"), Listed("/one", 1.0))
+
+        h.row("/a").run { id to correction } shouldBe (id to 9.0)
+    }
+
+    @ParameterizedTest
+    @CsvSource("MANGA,false", "NOVEL,false", "MANGA,true", "NOVEL,true")
+    fun `a chapter returning while storage is unreadable keeps its progress`(type: Type, saved: Boolean) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val (gone, stays) = listOf(Listed("/gone", 2.0), Listed("/stays", 1.0))
+        val _ = h.sync(gone, stays)
+        type.markRead(driver, "/gone")
+        val id = h.row("/gone").id
+        if (saved) h.copies[id] = VerifiedDownload("storage", "source/title/two", "proof")
+        val _ = h.sync(stays)
+        h.row("/gone").since shouldNotBe null
+
+        h.storageAvailable = false
+        val _ = h.sync(gone, stays)
+        h.rows().map { it.id }.size shouldBe 2
+        (h.row("/gone").since == null) shouldBe !saved
+        h.storageAvailable = true
+        val _ = h.sync(gone, stays)
+
+        h.row("/gone").run { Triple(this.id, since, read) } shouldBe Triple(id, null, true)
+    }
+
+    @ParameterizedTest
+    @CsvSource("storage,true,true", "storage,false,false", "elsewhere,false,true")
+    fun `only a move with no file left where it began can be given up`(root: String, gone: Boolean, given: Boolean) =
+        runTest {
+            Type.MANGA.seed(driver)
+            val h = RecoveryHarness(Type.MANGA)
+            val _ = h.sync(Listed("/old", 1.0))
+            h.queue(h.row("/old"), "/live")
+            val disk = mockk<ChapterFiles> { coEvery { missing(any(), any()) } returns gone }
+            val row = h.row("/live")
+
+            h.transfers.abandon(checkNotNull(row.recovery), root, disk) shouldBe given
+
+            h.row("/live").pending shouldBe if (given) 0L else 1L
+            h.transfers.claims(row.recovery!!).isEmpty() shouldBe given
+        }
 
     // Only a novel is ever synced from part of its list.
     @Test

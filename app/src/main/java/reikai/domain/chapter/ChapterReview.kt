@@ -423,9 +423,10 @@ class ChapterReview(
         return row
     }
 
-    suspend fun retry(move: RecentLink) = locked(move.type, move.owner) {
+    /** Startup retries on its own. Only the reader, by asking again, can [giveUp] a move that cannot finish. */
+    suspend fun retry(move: RecentLink, giveUp: Boolean = false) = locked(move.type, move.owner) {
         val row = current(move, pending = true)
-        downloads.finish(move.type, move.owner, checkNotNull(row.recovery), fresh = false)
+        downloads.finish(move.type, move.owner, checkNotNull(row.recovery), fresh = false, giveUp = giveUp)
     }
 
     suspend fun undo(move: RecentLink) = locked(move.type, move.owner) {

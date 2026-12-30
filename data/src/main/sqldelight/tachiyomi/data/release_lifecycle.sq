@@ -56,10 +56,10 @@ forgetMangaAlias:
 DELETE FROM manga_release_alias WHERE chapter_id = ? AND address = ?;
 
 markMangaAddress:
-UPDATE manga_chapter_copy_mark SET url = :next WHERE manga_id = :owner AND url = :previous;
+UPDATE OR REPLACE manga_chapter_copy_mark SET url = :next WHERE manga_id = :owner AND url = :previous;
 
 correctMangaAddress:
-UPDATE manga_chapter_number_override SET url = :next WHERE manga_id = :owner AND url = :previous;
+UPDATE OR REPLACE manga_chapter_number_override SET url = :next WHERE manga_id = :owner AND url = :previous;
 
 reviewNovel:
 SELECT C._id, C.novel_id, CAST(T.source AS TEXT) AS source_key, T.url AS title_address, T.title AS title,
@@ -119,10 +119,10 @@ forgetNovelAlias:
 DELETE FROM novel_release_alias WHERE chapter_id = ? AND address = ?;
 
 markNovelAddress:
-UPDATE novel_chapter_copy_mark SET url = :next WHERE novel_id = :owner AND url = :previous;
+UPDATE OR REPLACE novel_chapter_copy_mark SET url = :next WHERE novel_id = :owner AND url = :previous;
 
 correctNovelAddress:
-UPDATE novel_chapter_number_override SET url = :next WHERE novel_id = :owner AND url = :previous;
+UPDATE OR REPLACE novel_chapter_number_override SET url = :next WHERE novel_id = :owner AND url = :previous;
 
 confirm:
 INSERT INTO confirmed_removal(recovery_id, owner_id, address, unavailable_at) VALUES (?, ?, ?, ?);

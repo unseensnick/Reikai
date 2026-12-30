@@ -146,7 +146,7 @@ private fun <T> alignedGaps(
         // A shared unit numbered differently anywhere in this edition rules out extrapolation.
         if (rows.any { row ->
                 val shared = positions[unit(row) ?: return@any false] ?: return@any false
-                shared.size != 1 || number(row) != number(primary[shared.single()])
+                shared.any { number(row) != number(primary[it]) }
             }
         ) {
             continue

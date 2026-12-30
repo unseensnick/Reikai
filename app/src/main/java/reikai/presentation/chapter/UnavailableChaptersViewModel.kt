@@ -145,7 +145,7 @@ class UnavailableChaptersViewModel(
     internal fun select(move: RecentLink) {
         if (move.pending) {
             work {
-                review.retry(move)
+                review.retry(move, giveUp = true)
                 null
             }
         } else {

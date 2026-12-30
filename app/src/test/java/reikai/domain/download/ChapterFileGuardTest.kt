@@ -411,14 +411,29 @@ class ChapterFileGuardTest {
         val file = File(folder, live.primary(type, active) + ".cbz").apply { writeText("original") }
         File(folder, live.primary(type, other) + IN_FLIGHT_SUFFIX).mkdirs()
         val downloads = RecoveryDownloads(
-            mockk(), storage, live, mockk(), mockk(), { mockk() }, { mockk() }, { mockk() }, { mockk() },
+            mockk(), storage, live, mockk(), mockk(),
+            {
+                mockk {
+                    every { isQueueRestored } returns true
+                    every { isWriting(any()) } returns false
+                    every { getQueuedDownloadOrNull(any()) } returns null
+                }
+            },
+            { mockk() }, { mockk() }, { mockk() },
         )
         val row = activeRow()
-        suspend fun located() = downloads.scan(type, owner.id, strict = false).locate(row)
+        suspend fun located(leaving: Boolean = false) =
+            downloads.scan(type, owner.id).locate(row, leaving = leaving)
         val path = file.relativeTo(root).invariantSeparatorsPath
         located()?.proof shouldBe ChapterFiles(mockk(), directory).proof(path)
-        File(folder, live.primary(type, active) + IN_FLIGHT_SUFFIX).mkdirs()
+        val partial = File(folder, live.primary(type, active) + IN_FLIGHT_SUFFIX).apply { mkdirs() }
+        File(partial, "001.jpg").writeText("page")
         shouldThrow<IllegalStateException> { located() }
+        // Once the source drops a chapter whose only download failed, that is set aside, not deleted.
+        file.delete() shouldBe true
+        located(leaving = true) shouldBe null
+        partial.exists() shouldBe false
+        folder.listFiles()!!.count { File(it, "001.jpg").exists() } shouldBe 1
     }
 
     @ParameterizedTest

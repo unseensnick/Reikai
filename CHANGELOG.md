@@ -69,6 +69,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **A novel whose chapter list spans several pages keeps getting new chapters when one page fails to load or one chapter is renamed.** Only the chapter in doubt waits for the next refresh.
+- **A new chapter that a source lists twice at the same link is no longer left out of the list.**
 - **Get alerts and automatic downloads for new chapters even when a previous season used the same numbers.** This includes a first season whose chapters name no season.
 - **Old chapter notifications no longer open, download or mark chapters read in another series.** If one chapter has changed, Reikai can still act on the others.
 - **Refreshing a series keeps different parts of a chapter separate even when they share a number.** Reikai also prefers an explicit chapter label over a translation group's number.
@@ -172,7 +173,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Chapter numbers are now read correctly from more names, such as "Tome 1 Chapitre 3", "1858: 4th of July" and "[Season 3] Ep. 234 (ch. 649)", so read marks and trackers stop following the wrong number.** When a name does not make its number clear, the chapter stays unread and your tracker is left alone.
-- **Keep your tracker up to date when another source posts the newest chapters first.** The sources must agree on how the shared chapters are numbered.
+- **Keep your tracker up to date when another source posts the newest chapters first.** The sources must agree on how the shared chapters are numbered, and a second upload of a chapter does not count against them.
 - **When you reach a split chapter in a merged series, the reader now prefers the same translation for the next part.** A download or a part you've started still takes priority.
 - **Long merged novels rebuild their chapter lists faster.** The biggest gains come when sources use the same names or simple labels such as "Chapter 12".
 - **Reikai builds merged chapter lists faster when many volumes repeat the same chapter number.** Your manual matches still apply.

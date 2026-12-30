@@ -39,6 +39,19 @@ class ReleaseTransfers(private val ledger: ReleaseLedger) {
         check(q.queue(id, seq, direction, file.root, ChapterFiles.pathKey(file.from), dest) == 1L)
     }
 
+    /** Drop a move that can no longer finish: [root] is not where it began, or neither of its files is left. */
+    suspend fun abandon(id: Long, root: String, files: ChapterFiles): Boolean {
+        val job = q.transfer(id).awaitAsOneOrNull() ?: return false
+        val claims = claims(id)
+        if (job.storage_root == root && claims.any { !files.missing(it.relative_path, it.proof) }) return false
+        ledger.atomic {
+            check(q.finish(id, job.sequence) == 1L)
+            claims.forEach { release(it) }
+            if (job.direction == "undo") check(q.forget(id, job.sequence) == 1L)
+        }
+        return true
+    }
+
     /** A failed copy leaves both paths reserved. A verified destination survives loss of the original. */
     suspend fun finish(
         id: Long,

@@ -131,6 +131,7 @@ private suspend fun syncUnlocked(
         page,
         if (isLocal) emptyMap() else dbByUrl,
         conflicts.takeUnless { isLocal },
+        known = { isLocal || it in dbByUrl },
     )
     if (drafts.isEmpty() && conflicts.isNotEmpty()) throw ChapterRefreshDeferred()
     val draftUrls = drafts.mapTo(HashSet()) { it.url }
@@ -424,8 +425,9 @@ private fun List<ChapterItem>.toDrafts(
     page: String?,
     stored: Map<String, NovelChapter> = emptyMap(),
     conflicts: MutableSet<String>? = null,
+    known: (String) -> Boolean = { true },
 ): List<NovelChapter> =
-    distinctChapters({ it.path }, { it.chapterNumber?.takeIf { value -> value > 0.0 } }, conflicts) {
+    distinctChapters({ it.path }, { it.chapterNumber?.takeIf { value -> value > 0.0 } }, conflicts, known) {
         with(ChapterSanitizer) { it.name.sanitize(novelTitle) }
     }.mapIndexed { i, item ->
         val draft = item.toNovelChapter(novelId, sourceOrder = i.toLong())

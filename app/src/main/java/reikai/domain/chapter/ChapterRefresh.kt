@@ -22,14 +22,18 @@ internal suspend fun <T> LocalChapterTombstones.confirmLocalRemovals(
     return removed
 }
 
-/** Preserve the first listing as before, unless two different releases occupy the same address. */
+/**
+ * Keep one row per link, the one saying most about its chapter. Two different releases at one link leave a
+ * [stored] row alone; a link not stored yet takes the first, so the chapter is never left out of the list.
+ */
 internal fun <T : Any> List<T>.distinctChapters(
     url: (T) -> String,
     number: (T) -> Double?,
     conflicts: MutableSet<String>? = null,
+    stored: (String) -> Boolean = { true },
     name: (T) -> String,
 ): List<T> {
-    val listing = ChapterListing(number, name, conflicts)
+    val listing = ChapterListing(number, name, conflicts, stored)
     forEach { listing.add(url(it), it) }
     return listing.chapters()
 }
@@ -38,6 +42,7 @@ internal class ChapterListing<T : Any>(
     private val number: (T) -> Double?,
     private val name: (T) -> String,
     private val conflicts: MutableSet<String>? = null,
+    private val stored: (String) -> Boolean = { true },
 ) {
     private val distinct = linkedMapOf<String, T>()
 
@@ -45,18 +50,24 @@ internal class ChapterListing<T : Any>(
         if (conflicts?.contains(key) == true) return
         val previous = distinct.putIfAbsent(key, chapter) ?: return
         if (name(previous).isNotBlank() && name(previous) == name(chapter)) return
-        // Keeping the bare label could mask a later row's conflict with the stored release.
-        val incoming = number(chapter)
-        val stored = number(previous)
-        if ((incoming != stored && (incoming?.let { it >= 0 } == true || stored?.let { it >= 0 } == true)) ||
-            labelChange(name(chapter), name(previous)) != LabelChange.NONE ||
-            labelChange(name(previous), name(chapter)) != LabelChange.NONE
-        ) {
-            if (conflicts == null) throw ChapterRefreshDeferred()
-            conflicts += key
-            distinct.remove(key)
+        val incoming = number(chapter)?.takeIf(::isRecognizedChapterNumber)
+        val known = number(previous)?.takeIf(::isRecognizedChapterNumber)
+        val gained = labelChange(name(chapter), name(previous))
+        val lost = labelChange(name(previous), name(chapter))
+        when {
+            (incoming != null && known != null && incoming != known) || gained.differs || lost.differs -> {
+                if (!stored(key)) return
+                if (conflicts == null) throw ChapterRefreshDeferred()
+                conflicts += key
+                distinct.remove(key)
+            }
+            // Keeping the bare label could mask a later row's conflict with the stored release.
+            gained == LabelChange.INCOMPLETE || (known == null && incoming != null && lost == LabelChange.NONE) ->
+                distinct[key] = chapter
         }
     }
+
+    private val LabelChange.differs get() = this == LabelChange.NUMBER || this == LabelChange.EDITION
 
     fun chapters(): List<T> = distinct.values.toList()
 }

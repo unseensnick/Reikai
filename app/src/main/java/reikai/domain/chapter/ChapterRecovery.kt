@@ -304,12 +304,12 @@ class ChapterRecovery(
                 val incoming = listing.arrivals.associateBy { it.url }
                 val aliases = ledger.aliases(type, owner)
                 // Only a partial write matching this release (or its destination) makes its file ambiguous.
-                val folder = runCatchingCancellable { downloads.scan(type, owner, strict = false) }.getOrNull()
+                val folder = runCatchingCancellable { downloads.scan(type, owner) }.getOrNull()
                 val saved = plan.retain.associate { item ->
                     val row = rows.getValue(item.id)
                     row.id to runCatchingCancellable {
                         check(downloads.ready(type, row.id))
-                        checkNotNull(folder).locate(row)
+                        checkNotNull(folder).locate(row, leaving = true)
                     }
                 }
                 val moves = mutableMapOf<RemoteMove, FileBinding?>()
@@ -317,6 +317,12 @@ class ChapterRecovery(
                 val located = mutableMapOf<Long, VerifiedDownload>()
                 for (move in plan.moves) {
                     val row = rows.getValue(move.id)
+                    if (row.since != null && move.from == move.to && folder?.readable != true) {
+                        // Back at its own link while storage is unreadable. Without a saved file it needs none;
+                        // with one it waits, and the next refresh finds it arriving again.
+                        if (row.recovery?.let { transfers.claims(it) }.isNullOrEmpty()) moves[move] = null
+                        continue
+                    }
                     val result = runCatchingCancellable {
                         check(downloads.ready(type, row.id))
                         val download = checkNotNull(folder).locate(row, returningAt = move.to)

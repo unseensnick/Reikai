@@ -93,7 +93,12 @@ class SyncChaptersWithSource(
         val dbChaptersByUrl = dbChapters.associateBy { it.url }
         val isLocal = source.isLocal()
         val conflicts = mutableSetOf<String>()
-        val listed = rawSourceChapters.toSourceChapters(manga, source, conflicts.takeIf { !isLocal })
+        val listed = rawSourceChapters.toSourceChapters(
+            manga,
+            source,
+            conflicts.takeIf { !isLocal },
+            stored = { isLocal || it in dbChaptersByUrl },
+        )
         val overridden = overrides.appliedTo(
             listed,
             urlOf = { it.url },

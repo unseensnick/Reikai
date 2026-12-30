@@ -52,6 +52,9 @@ class ReleaseFiles(
     private val storage get() = ChapterFiles(context, checkNotNull(root))
     internal val rootId get() = checkNotNull(root).uri.toString()
     private var index: DownloadOwnership? = null
+
+    /** Whether the title's folder could be listed. Without it nothing says what a chapter has on disk. */
+    val readable get() = entries != null
     private val unfinished = entries?.keys.orEmpty().mapNotNullTo(sortedSetOf(String.CASE_INSENSITIVE_ORDER)) {
         DownloadIndexRules.unfinishedBase(it)
     }
@@ -93,11 +96,16 @@ class ReleaseFiles(
         unfinished.remove(base)
     }
 
-    /** Only a successfully enumerated parent can prove absence. A filename alone never overrides a claim. */
-    suspend fun locate(row: ReleaseRow, returningAt: String? = null): VerifiedDownload? {
+    /**
+     * Only a successfully enumerated parent can prove absence. A filename alone never overrides a claim. A
+     * chapter [leaving] the list sets its failed partial download aside, as one moving to a new link does.
+     */
+    suspend fun locate(row: ReleaseRow, returningAt: String? = null, leaving: Boolean = false): VerifiedDownload? {
         val release = releases.getValue(row.id)
         check(release.owner == row.owner && release.url == row.url && release.unavailableAt == row.since)
-        if (returningAt != null && returningAt != row.url) parkFailedPartial(row, release, returningAt)
+        if (leaving || (returningAt != null && returningAt != row.url)) {
+            parkFailedPartial(row, release, returningAt ?: row.url)
+        }
         val matches = matches(release)
         if (matches.isEmpty()) {
             if (release.claims.isNotEmpty()) {
@@ -238,11 +246,12 @@ class RecoveryDownloads(
         }
     }
 
-    suspend fun scan(type: StoredType, owner: Long, strict: Boolean = true): ReleaseFiles {
+    /** An unfinished download blocks its own chapter in [ReleaseFiles], never the others of the title. */
+    suspend fun scan(type: StoredType, owner: Long): ReleaseFiles {
         val root = root(type)
         val releases = guard.owners(type, owner).associateBy { it.id }
         // A claim in a former root must block its own release, not unrelated rows in the title.
-        val listed = guard.listing(type, owner, emptyList(), strict)
+        val listed = guard.listing(type, owner, emptyList(), strict = false)
         val files = listed?.associateByTo(sortedMapOf(String.CASE_INSENSITIVE_ORDER)) {
             checkNotNull(it.name)
         }
@@ -269,7 +278,7 @@ class RecoveryDownloads(
         val rootId = directory.uri.toString()
         val disk = ChapterFiles(context, directory)
         val path = claim.relative_path
-        val listing = guard.listing(type, row.owner, emptyList(), strict = true) ?: return false
+        val listing = guard.listing(type, row.owner, emptyList(), strict = false) ?: return false
         val moved = claim.storage_root != rootId
         if (moved) {
             // Only the same bytes in the same folder can follow a storage move.
@@ -280,7 +289,13 @@ class RecoveryDownloads(
         } else {
             val release = guard.owners(type, row.owner).single { it.id == row.id }
             val names = guard.names(type, release).toSortedSet(String.CASE_INSENSITIVE_ORDER)
-            if (listing.any { checkNotNull(it.name) in names }) return false
+            if (listing.any { file ->
+                    val name = checkNotNull(file.name)
+                    name in names || DownloadIndexRules.unfinishedBase(name)?.let { it in names } == true
+                }
+            ) {
+                return false
+            }
         }
         check(root(type)?.uri == directory.uri)
         ledger.atomic {
@@ -304,11 +319,20 @@ class RecoveryDownloads(
         StoredType.NOVELS -> novelIndex().invalidate()
     }
 
-    suspend fun finish(type: StoredType, owner: Long, recovery: Long, fresh: Boolean) {
+    suspend fun finish(type: StoredType, owner: Long, recovery: Long, fresh: Boolean, giveUp: Boolean = false) {
         withContext(NonCancellable) {
-            transfer(type, owner, recovery, fresh)
+            if (!giveUp || !abandoned(type, recovery)) transfer(type, owner, recovery, fresh)
             reindex(type)
         }
+    }
+
+    /**
+     * Whether a move was dropped because its file is gone or was left in another storage folder. Nothing on disk
+     * is touched, and the chapter still finds a surviving file through its former link.
+     */
+    private suspend fun abandoned(type: StoredType, recovery: Long): Boolean {
+        val directory = checkNotNull(root(type))
+        return transfers.abandon(recovery, directory.uri.toString(), ChapterFiles(context, directory))
     }
 
     internal suspend fun transfer(type: StoredType, owner: Long, recovery: Long, fresh: Boolean) {

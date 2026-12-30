@@ -133,6 +133,18 @@ class TrackedChapterNumberConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Side::class)
+    fun `a second upload of a shared chapter does not hold back the others`(side: Side) = runTest {
+        val upload = Row(999L, "Chapter 6", 6.0)
+        val list = plainRows(TRUNK, 1..10, 0)
+        side.entry(this@TrackedChapterNumberConformanceTest, TRUNK, list.take(6) + upload + list.drop(6))
+        side.entry(this@TrackedChapterNumberConformanceTest, SIBLING, plainRows(SIBLING, 5..12, 0))
+        val _ = groups.createGroup(side.type, listOf(TRUNK, SIBLING))
+
+        side.tracked(this@TrackedChapterNumberConformanceTest, plainRows(SIBLING, 5..12, 0).last().id) shouldBe 12.0
+    }
+
+    @ParameterizedTest
+    @EnumSource(Side::class)
     fun `matching by hand supplements aligned bare numbers`(side: Side) = runTest {
         side.entry(this@TrackedChapterNumberConformanceTest, TRUNK, plainRows(TRUNK, listOf(1, 2, 4, 5), 0))
         side.entry(this@TrackedChapterNumberConformanceTest, SIBLING, plainRows(SIBLING, 2..4, 0))

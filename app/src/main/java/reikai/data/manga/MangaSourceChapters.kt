@@ -21,8 +21,9 @@ fun List<SChapter>.toSourceChapters(
     manga: Manga,
     source: Source,
     conflicts: MutableSet<String>? = mutableSetOf(),
+    stored: (String) -> Boolean = { true },
 ): List<Chapter> =
-    distinctChapters({ it.url }, { it.chapter_number.toDouble() }, conflicts) {
+    distinctChapters({ it.url }, { it.chapter_number.toDouble() }, conflicts, stored) {
         with(ChapterSanitizer) { it.name.sanitize(manga.title) }
     }
         .mapIndexed { i, sChapter ->
@@ -33,7 +34,7 @@ fun List<SChapter>.toSourceChapters(
                 .prepared(manga, source)
         }
         // The hook may rewrite a url onto another chapter's; the first one listed keeps it.
-        .distinctChapters({ it.url }, { it.chapterNumber }, conflicts) { it.name }
+        .distinctChapters({ it.url }, { it.chapterNumber }, conflicts, stored) { it.name }
         .let { chapters ->
             recognizeChapterNumbers(manga.title, chapters, { it.name }, { it.chapterNumber }) { chapter, number ->
                 chapter.copy(chapterNumber = number)
