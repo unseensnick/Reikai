@@ -155,6 +155,22 @@ class RemoteTranslationBindingTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
+    fun `restore protects translation files and finished names in every language`(type: StoredType) = runTest {
+        val old = insert(type, "/old")
+        val files = folder()
+        val checking = folder()
+        val urls = setOf("/changed", "/old", "/finished", "/page")
+        checking.untranslatedAddresses(old.owner, urls) shouldBe urls
+        files.write(old, "fr", mapOf("key" to "paid"))
+        files.finish(old.copy(chapterUrl = "/finished"), "en", "One")
+        files.writePage(old.copy(chapterUrl = "/page"), "es", 1, "key", byteArrayOf(1)) { true }
+        checking.untranslatedAddresses(old.owner, urls) shouldBe setOf("/changed")
+        files.finish(old.copy(chapterUrl = "/changed"), "en", "Two")
+        checking.untranslatedAddresses(old.owner, urls) shouldBe emptySet()
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
     fun `a verified move keeps files and finished names while a new occupant can delete only its own`(
         type: StoredType,
     ) = runTest {

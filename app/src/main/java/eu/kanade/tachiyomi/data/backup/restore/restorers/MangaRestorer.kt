@@ -110,6 +110,8 @@ class MangaRestorer(
                         pageCount = chapter.pageCount,
                         groups = chapter.scanlators,
                     )
+                }.let {
+                    translationBackup.checkAddresses(TranslatedSeries.manga(0, backupManga.source, backupManga.url), it)
                 },
                 activity = backupManga.releaseActivity,
                 reportConflicts = reportConflicts,

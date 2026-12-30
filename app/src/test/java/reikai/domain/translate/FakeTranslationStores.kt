@@ -313,6 +313,7 @@ fun translationBackup(
     settings,
     SeriesTranslationSettings(settings, files, PassThroughTransactions),
     preferences,
+    files,
 )
 
 /**
@@ -320,6 +321,8 @@ fun translationBackup(
  * interface has no defaults, so a real folder that leaves a method out fails to compile.
  */
 abstract class TranslationFilesStub : TranslationFiles {
+    override suspend fun untranslatedAddresses(series: TranslatedSeries, urls: Set<String>) = urls
+
     override suspend fun writeNames(names: Map<TranslatedChapter, Collection<NameAnswer>>, to: String) = true
 
     override suspend fun readNames(chapters: List<TranslatedChapter>, to: String, afresh: Boolean): KeptNames? =

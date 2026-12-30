@@ -2,7 +2,7 @@ package reikai.domain.chapter
 
 enum class LabelChange { NONE, INCOMPLETE, CONFLICT }
 
-private fun WrittenLabel.installment() = shape.takeUnless { subtitlePart || standaloneMarker }
+fun WrittenLabel.installment() = shape.takeUnless { subtitlePart || standaloneMarker }
 
 fun installmentChanged(previous: String, next: String) =
     WrittenLabel(previous).let { a ->

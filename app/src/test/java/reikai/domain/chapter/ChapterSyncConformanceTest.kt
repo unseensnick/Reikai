@@ -1581,6 +1581,53 @@ class ChapterSyncConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
+    fun `a caption repeated under a different number cannot identify a latest slot`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val other = Listed("/one", 1.0, name = "Chapter 1: Dawn")
+        val old = Listed("/latest", 5.0, name = "Chapter 5: Dawn")
+        val _ = h.sync(old, other)
+        type.markRead(driver, old.url)
+        val next = old.copy(name = "Chapter 6: Dawn", number = 6.0)
+        h.sync(next, other).newUrls shouldBe listOf(next.url)
+        h.rows().single { it.since == null && it.url == next.url }.read shouldBe false
+    }
+
+    @ParameterizedTest(name = "{0} {1} {2} archive={3}")
+    @MethodSource("latestLabels")
+    fun `the newest chapter distinguishes a unique correction from a new installment`(
+        type: Type,
+        previous: String,
+        next: String,
+        archive: Boolean,
+    ) = runTest {
+        // The default series title "T" would be stripped from "The War" before matching.
+        type.seed(driver, title = "Series")
+        val h = RecoveryHarness(type)
+        val old = Listed("/latest", 5.0, name = previous)
+        val _ = h.sync(old)
+        type.markRead(driver, old.url)
+        val saved = h.row(old.url)
+        saved.name shouldBe previous
+        h.progress(saved.id, 37)
+        val latest = old.copy(number = 6.0, name = next)
+        val arriving = if (archive) arrayOf(latest, old.copy(url = "/archive")) else arrayOf(latest)
+        val result = h.sync(*arriving)
+        val live = h.rows().single { it.since == null && it.url == latest.url }
+        val correction = !archive && (next.endsWith("Dawn") || next.endsWith("The War Part 2"))
+        val expected = if (correction) emptySet() else setOf(latest.url)
+        delivered(type, result) shouldBe (expected to expected)
+        live.read shouldBe correction
+        live.progress shouldBe if (correction) 37L else 0L
+        if (correction) {
+            live.id shouldBe saved.id
+            h.review.moves().first().single().previousName shouldBe old.name
+        }
+        h.sync(*arriving).newUrls shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
     fun `a manually corrected latest slot cannot pass its edits to its successor`(type: Type) = runTest {
         type.seed(driver)
         val h = RecoveryHarness(type)
@@ -2116,15 +2163,15 @@ class ChapterSyncConformanceTest {
 
     enum class Type(val contentType: StoredType, val source: String) {
         MANGA(StoredType.MANGA, "1") {
-            override suspend fun seed(driver: JdbcSqliteDriver) {
+            override suspend fun seed(driver: JdbcSqliteDriver, title: String) {
                 driver.execute(
                     null,
                     "INSERT INTO manga(id, source_id, remote_url, remote_title, remote_status, state_initialized, " +
                         "user_reader_flags, user_chapter_flags, user_favorite_at, remote_update_strategy, " +
                         "state_chapter_fetch_interval, user_notes, remote_memo) VALUES " +
-                        "($OWNER, 1, 'u', 'T', 0, 0, 0, 0, 0, 0, 0, '', '{}')",
-                    0,
-                ).await()
+                        "($OWNER, 1, 'u', ?, 0, 0, 0, 0, 0, 0, 0, '', '{}')",
+                    1,
+                ) { bindString(0, title) }.await()
             }
 
             override suspend fun sync(
@@ -2184,13 +2231,13 @@ class ChapterSyncConformanceTest {
                 ChapterRepositoryImpl(database).getChapterByMangaId(OWNER).single { it.url == url }.read
         },
         NOVEL(StoredType.NOVELS, "src") {
-            override suspend fun seed(driver: JdbcSqliteDriver) {
+            override suspend fun seed(driver: JdbcSqliteDriver, title: String) {
                 driver.execute(
                     null,
                     "INSERT INTO novels(_id, source, url, title, status, initialized, chapter_flags, favorite_at) " +
-                        "VALUES ($OWNER, 'src', 'u', 'T', 0, 0, 0, 0)",
-                    0,
-                ).await()
+                        "VALUES ($OWNER, 'src', 'u', ?, 0, 0, 0, 0)",
+                    1,
+                ) { bindString(0, title) }.await()
             }
 
             override suspend fun sync(
@@ -2232,7 +2279,7 @@ class ChapterSyncConformanceTest {
         },
         ;
 
-        abstract suspend fun seed(driver: JdbcSqliteDriver)
+        abstract suspend fun seed(driver: JdbcSqliteDriver, title: String = "T")
 
         /** Syncs a source listing [chapters], newest first; [markDuplicates] is the "mark duplicate read" setting. */
         abstract suspend fun sync(
@@ -2251,6 +2298,19 @@ class ChapterSyncConformanceTest {
     }
 
     private companion object {
+        @JvmStatic
+        fun latestLabels() = Type.entries.flatMap { type ->
+            listOf(
+                "Dawn" to "Chapter 6: Dawn",
+                "Chapter 5: Dawn" to "Chapter 6: Dawn",
+                "The War Part 2" to "Chapter 6: The War Part 2",
+                "Chapter 5: The War Part 2" to "Chapter 6: The War Part 2",
+                "Chapter 5 Part 2" to "Chapter 6 Part 2",
+                "Chapter 5 Part 2" to "Chapter 6",
+                "Chapter 5" to "Chapter 6 Part 1",
+            ).flatMap { (old, next) -> listOf(false, true).map { Arguments.of(type, old, next, it) } }
+        }
+
         @JvmStatic
         fun listings() = Type.entries.flatMap { type -> ListingChange.entries.map { Arguments.of(type, it) } }
 

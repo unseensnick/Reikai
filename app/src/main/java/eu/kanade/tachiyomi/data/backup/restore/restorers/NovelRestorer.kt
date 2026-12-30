@@ -181,7 +181,10 @@ class NovelRestorer(
             releases.restoreReleases(
                 StoredType.NOVELS,
                 novelId,
-                inputs,
+                translationBackup.checkAddresses(
+                    TranslatedSeries.novel(novelId, restored.source, restored.url),
+                    inputs,
+                ),
                 backupNovel.releaseActivity,
                 reportConflicts,
                 removed = backupNovel.chapterTombstones.map { it.toChapterTombstone(ChapterProgress.Percent.FULL) },

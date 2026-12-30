@@ -3,6 +3,7 @@ package reikai.data.backup
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.backup.models.BackupTranslationFields
 import eu.kanade.tachiyomi.data.backup.models.toBackup
+import reikai.domain.backup.ReleaseInput
 import reikai.domain.entry.storedType
 import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
@@ -11,6 +12,7 @@ import reikai.domain.translate.GlossaryRepository
 import reikai.domain.translate.TranslationPreferences
 import reikai.translate.SeriesTranslationSettings
 import reikai.translate.TranslatedSeries
+import reikai.translate.TranslationFiles
 
 /** A series' translation glossary and its own translation settings in a backup, both content types. */
 @Inject
@@ -19,7 +21,18 @@ class TranslationBackup(
     private val settings: EntryTranslationSettingsRepository,
     private val series: SeriesTranslationSettings,
     private val preferences: TranslationPreferences,
+    private val files: TranslationFiles,
 ) {
+    // Check one folder per affected series before entering the database transaction.
+    suspend fun checkAddresses(owner: TranslatedSeries, inputs: List<ReleaseInput>): List<ReleaseInput> {
+        val moved = inputs.mapNotNullTo(mutableSetOf()) { input ->
+            input.url.takeIf { input.info.fileAddress != null && input.info.fileAddress != it }
+        }
+        if (moved.isEmpty()) return inputs
+        val free = files.untranslatedAddresses(owner, moved)
+        return inputs.map { if (it.url in free) it.copy(noLocalFiles = true) else it }
+    }
+
     /** Writes each entry's glossary and own translation settings, each read in one query for the chunk. */
     suspend fun <E, B : BackupTranslationFields> write(batch: List<Pair<E, B>>, type: StoredType, idOf: (E) -> Long) {
         val ids = batch.map { idOf(it.first) }

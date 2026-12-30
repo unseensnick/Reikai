@@ -138,6 +138,21 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     fun movedElsewhere(old: String, current: String) = complete && old != current && old.isNotBlank() &&
         visibleNames[old] == 1 && priorNames[old] == 1
 
+    // A rolling URL can also receive a numbering correction. A repeated caption or
+    // a part marker alone cannot identify its previous occupant.
+    fun title(label: String) = releaseTitle(label.trim().lowercase())
+    val priorTitles by lazy(LazyThreadSafetyMode.NONE) { stored.values.groupingBy { title(name(it)) }.eachCount() }
+    val visibleTitles by lazy(LazyThreadSafetyMode.NONE) { chapters.groupingBy { title(name(it)) }.eachCount() }
+    fun sameTitle(old: String, next: String): Boolean {
+        val caption = title(old)
+        if (caption.isBlank() || caption != title(next)) return false
+        val a = WrittenLabel(old)
+        val b = WrittenLabel(next)
+        // Only the numbered label can distinguish a prose subtitle from a bare part.
+        return a.volume == b.volume && a.shape == b.shape && b.installment() == null &&
+            priorTitles[caption] == 1 && visibleTitles[caption] == 1
+    }
+
     fun previousNumber(row: T) = corrections[url(row)]?.sourceNumber ?: number(row)
     val largest by lazy(LazyThreadSafetyMode.NONE) { stored.values.maxOf(::previousNumber) }
     var manager: ChapterRecovery? = null
@@ -179,7 +194,7 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
         if (change == LabelChange.NONE && !relocated) {
             if (name(previous) == name(chapter) || !isRecognizedChapterNumber(previousNumber(previous))) continue
             val next = WrittenLabel(name(chapter)).number?.toDoubleOrNull() ?: continue
-            if (next <= largest || releaseTitle(name(previous)) == releaseTitle(name(chapter))) continue
+            if (next <= largest) continue
         }
         if (shifted) continue
         if (change == LabelChange.INCOMPLETE && !relocated) {
@@ -202,8 +217,8 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
             val old = stored.getValue(key)
             val elsewhere = movedElsewhere(name(old), next.name)
             val written = WrittenLabel(next.name).number?.toDoubleOrNull()
-            val latest = written != null && written > largest &&
-                (reset || manager?.reversesLabel(type, owner, id(old), next.name) != true)
+            val latest = !reset && written != null && written > largest && !sameTitle(name(old), next.name) &&
+                manager?.reversesLabel(type, owner, id(old), next.name) != true
             if (!reset && !elsewhere && !latest && key !in returning) continue
             changes.remove(key)
             disputed += key

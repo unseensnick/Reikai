@@ -70,4 +70,5 @@ data class ReleaseInput(
     val name: String = "",
     val pageCount: Int = 0,
     val groups: List<String> = emptyList(),
+    val noLocalFiles: Boolean = false,
 )

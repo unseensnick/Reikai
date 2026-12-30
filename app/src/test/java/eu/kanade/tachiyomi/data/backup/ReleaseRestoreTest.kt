@@ -31,6 +31,7 @@ import reikai.data.chapter.ChapterTombstoneRepositoryImpl
 import reikai.data.chapter.ReleaseLedger
 import reikai.data.chapter.ReleaseTransfers
 import reikai.data.novel.NovelChapterRepositoryImpl
+import reikai.data.translate.TranslationCacheRepositoryImpl
 import reikai.data.translate.TranslationFileBindings
 import reikai.domain.backup.ReleaseActivity
 import reikai.domain.backup.ReleaseDecision
@@ -40,6 +41,8 @@ import reikai.domain.backup.ReleaseSession
 import reikai.domain.backup.RestoredChapterState
 import reikai.domain.chapter.ChapterCoverage
 import reikai.domain.library.StoredType
+import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.RenewedChapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import java.sql.SQLException
 
@@ -1053,6 +1056,39 @@ class ReleaseRestoreTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
+    fun `a series added before restore can recover a moved translation`(type: StoredType) =
+        checkRestore(type) {
+            restore(listOf(Row(null, url = "/changed")))
+            val moved = current.copy(aliases = listOf("c"), fileAddress = "c")
+            repeat(2) {
+                restore(listOf(Row(moved, url = "/changed")))
+                TranslationFileBindings(device.database).activeLinks(type, 1L) shouldBe mapOf("c" to "/changed")
+                conflicts shouldBe 0
+            }
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a local receipt or cached translation keeps its own address on restore`(type: StoredType) =
+        checkRestore(type) {
+            val rows = listOf(Row(null, url = "/paid"), Row(null, url = "/cached"))
+            restore(rows)
+            val cache = TranslationCacheRepositoryImpl(device.database)
+            cache.renew(listOf(RenewedChapter(type, 1, "/paid", "en")), 5)
+            val id = ReleaseLedger(device.database).rows(type, 1).single { it.url == "/cached" }.id
+            cache.put(mapOf("unit" to "local"), CachedChapter(type, 1, id))
+            restore(
+                rows.map { row ->
+                    val old = "/old" + row.url
+                    row.copy(info = ReleaseInfo(row.url, aliases = listOf(old), fileAddress = old))
+                },
+            )
+            TranslationFileBindings(device.database).addresses() shouldBe emptyMap()
+            conflicts shouldBe 2
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
     fun `a translation cannot be claimed by an unrelated or repeated backup`(type: StoredType) =
         checkRestore(type) {
             restore(listOf(Row(current)))
@@ -1084,19 +1120,23 @@ class ReleaseRestoreTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
-    fun `a clean restore keeps both translations when a new upload reuses the old link`(type: StoredType) =
-        checkRestore(type) {
-            val files = TranslationFileBindings(device.database)
-            val separate = "r:0123456789abcdef0123456789abcdef"
-            val moved = current.copy(aliases = listOf("c"), fileAddress = "c")
-            val new = ReleaseInfo("other", unsafe = true, fileAddress = separate)
-            val both = listOf(Row(moved, url = "/changed"), Row(new))
-            for (rows in listOf(both, both.reversed())) {
-                restore(rows)
-                files.activeLinks(type, 1L) shouldBe mapOf("c" to "/changed", separate to "c")
-                conflicts shouldBe 0
+    fun `restore keeps both translations when a new upload reuses the old link`(type: StoredType) {
+        for (existing in listOf(false, true)) {
+            checkRestore(type) {
+                if (existing) restore(listOf(Row(null, url = "/changed")))
+                val files = TranslationFileBindings(device.database)
+                val separate = "r:0123456789abcdef0123456789abcdef"
+                val moved = current.copy(aliases = listOf("c"), fileAddress = "c")
+                val new = ReleaseInfo("other", unsafe = true, fileAddress = separate)
+                val both = listOf(Row(moved, url = "/changed"), Row(new))
+                for (rows in listOf(both, both.reversed())) {
+                    restore(rows)
+                    files.activeLinks(type, 1L) shouldBe mapOf("c" to "/changed", separate to "c")
+                    conflicts shouldBe 0
+                }
             }
         }
+    }
 
     @ParameterizedTest
     @EnumSource(StoredType::class)

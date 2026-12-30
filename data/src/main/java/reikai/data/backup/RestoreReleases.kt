@@ -7,6 +7,7 @@ import reikai.data.MAX_SQL_IDS_PER_QUERY
 import reikai.data.chapter.ReleaseLedger
 import reikai.data.chapterNameFold
 import reikai.data.readInChunks
+import reikai.data.toDbValue
 import reikai.domain.backup.ReleaseActivity
 import reikai.domain.backup.ReleaseDecision
 import reikai.domain.backup.ReleaseInfo
@@ -542,6 +543,13 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
     val writer = ReleaseWriter(database, type, owner, imports)
     val claimed = mutableSetOf<Long>()
     val bindings = mutableMapOf<Long, String>()
+    // A new upload can reuse the old link with a fresh file key. Two existing URLs
+    // pointing at each other, on the other hand, do not authorize a swap.
+    val separateFiles by lazy(LazyThreadSafetyMode.NONE) {
+        ownership.matches.mapNotNullTo(hashSetOf()) { match ->
+            match.url.takeIf { generatedKey.matches(match.input.info.fileAddress.orEmpty()) }
+        }
+    }
     ownership.matches.forEach { match ->
         val id = match.device?.id ?: retainedIds[match.index]
         val row = if (id == null) byUrl[match.url] else byId[id]
@@ -557,10 +565,20 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
             val saved = missing[row.url]?.state?.takeIf { !match.retained && ownership.selection.safe(row.url) }
             writer.merge(match, row, saved)
             val address = info.fileAddress
-            if (match.device != null && address != null && address != (row.info.fileAddress ?: row.url)) {
-                ownership.conflicts++
-            } else if (match.device == null && address != null) {
-                if (info.key.isNotBlank() && address.isNotBlank() &&
+            if (address != null && (match.device == null || address != (row.info.fileAddress ?: row.url))) {
+                val holder = byUrl[address]
+                val available = match.device == null || (
+                    row.info.fileAddress == null && row.url == match.input.url && match.input.noLocalFiles &&
+                        (holder == null || holder.info.fileAddress != null || address in separateFiles) &&
+                        !database.release_lifecycleQueries.hasReleaseTranslation(
+                            type.toDbValue(),
+                            owner,
+                            row.url,
+                        ).awaitAsOne() &&
+                        !database.translationQueries.chapterSegments(type.toDbValue(), owner, row.id, "")
+                            .execute { it.next() }.await()
+                    )
+                if (available && info.key.isNotBlank() && address.isNotBlank() &&
                     (address == row.url || address in info.aliases || generatedKey.matches(address))
                 ) {
                     bindings[row.id] = address
@@ -640,7 +658,7 @@ private class ReleaseWriter(
         pendingKeys.clear()
     }
 
-    // Only new chapters may receive a binding. Resolve the entire set before writing, since a
+    // Resolve the entire set before writing, since a
     // moved release can still own the URL of another upload with a separate generated file key.
     suspend fun restoreBindings(rows: List<StoredRelease>, bindings: Map<Long, String>): Int {
         val duplicates = bindings.values.groupingBy { it }.eachCount().filterValues { it > 1 }.keys

@@ -45,8 +45,9 @@ internal class ChapterTransfer(
     val from: MigrationChapter,
     val to: MigrationChapter,
     val readOnly: Boolean = false,
+    alignedRead: Boolean = false,
 ) {
-    val read = to.read || (from.read && !to.identity.match.explicitUnread)
+    val read = to.read || ((from.read || alignedRead) && !to.identity.match.explicitUnread)
     val bookmark = to.bookmark || (!readOnly && from.bookmark)
     val dateFetch = if (readOnly) to.dateFetch else from.dateFetch
 }
@@ -78,21 +79,18 @@ internal fun matchedSourceChapters(
         if (origins.size > MAX_VARIANTS || destinations.size > MAX_VARIANTS) continue
         val primary = origins.singleOrNull() ?: origins.firstOrNull { it.read }
         for (to in destinations) {
-            val from = to.bestMatch(origins, conflict)
-            if (from != null && from.bestMatch(destinations, conflict) === to) {
-                results += ChapterTransfer(from, to)
-                continue
-            }
-            // An aligned list can prove the chapter was read without proving which upload
-            // owns its history. Every original must agree before one can speak for the rest.
+            val exact = to.bestMatch(origins, conflict)?.takeIf { it.bestMatch(destinations, conflict) === to }
+            // An exact match owns the history. Another upload can still prove the chapter was read.
             val identical = origins.size > 1 && origins.all { it.name == to.name }
-            if ((alignment.aligned || identical) && primary != null && to.ordinaryNumber() &&
+            val aligned = (alignment.aligned || identical) && to.ordinaryNumber() &&
                 !conflict.multipleVolumes && !conflict.ambiguous(to.identity) &&
                 origins.all {
                     it.ordinaryNumber() && it.alignedNumber == to.alignedNumber && !conflict.ambiguous(it.identity) &&
                         (translated || it.identity.language == to.identity.language)
                 }
-            ) {
+            if (exact != null) {
+                results += ChapterTransfer(exact, to, alignedRead = aligned && primary?.read == true)
+            } else if (aligned && primary != null) {
                 val readOnly = origins.size > 1 || destinations.size > 1
                 if (!readOnly || (primary.read && !to.identity.match.explicitUnread)) {
                     results += ChapterTransfer(primary, to, readOnly)

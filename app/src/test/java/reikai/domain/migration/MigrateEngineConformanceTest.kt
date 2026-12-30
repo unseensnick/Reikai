@@ -440,6 +440,24 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
+    fun `an exact unread upload keeps its own activity and the aligned read flag`(engine: MigrateEngine) = runTest {
+        val read = Ch(1, 1.0, read = true, name = "Chapter 1", groups = listOf("A"))
+        val exact = read.copy(id = 2, read = false, bookmark = true, dateFetch = 123, groups = listOf("B"))
+        val title = Ch(4, 2.0, name = "Chapter 2: Rain")
+        val setup = Setup(
+            sourceChapters = listOf(read, exact, Ch(3, 2.0, read = true, bookmark = true, name = "Chapter 2"), title),
+            targetChapters = listOf(exact.copy(id = 11, bookmark = false, dateFetch = 0), title.copy(id = 12)),
+            history = listOf(Hist(1, 500, 10), Hist(2, 600, 20)),
+        )
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+        outcome.error shouldBe null
+        outcome.targetHistory shouldBe listOf(Hist(11, 600, 20))
+        outcome.targetChapters.sortedBy { it.id }.map { Triple(it.read, it.bookmark, it.dateFetch) } shouldBe
+            listOf(Triple(true, true, 123L), Triple(true, false, 0L))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
     fun `two original uploads of each aligned chapter carry only read flags`(engine: MigrateEngine) = runTest {
         val source = (1L..50L).flatMap {
             val first = Ch(it, it.toDouble(), name = "Chapter $it: Morning")
@@ -1157,6 +1175,7 @@ data class Ch(
     val position: Long = 0,
     val name: String = "Chapter ${number.toFloat()}",
     val match: ChapterMatch = ChapterMatch.Empty,
+    val groups: List<String> = emptyList(),
 )
 
 /** One history row, keyed by its chapter; [readAt] is epoch millis on both types. */
@@ -1643,6 +1662,7 @@ class MangaEngine : MigrateEngine {
         mangaId = mangaId,
         url = "u$id",
         name = name,
+        scanlators = groups,
         match = match,
         chapterNumber = number,
         read = read,
@@ -1879,6 +1899,7 @@ class NovelEngine(private val targetSource: NovelSource? = null) : MigrateEngine
         novelId = novelId,
         url = "u$id",
         name = name,
+        scanlators = groups,
         match = match,
         read = read,
         bookmark = bookmark,

@@ -177,7 +177,8 @@ class ChapterRecovery(
             fresh = replacements.filterTo(mutableSetOf()) { url ->
                 val prior = byUrl[url]?.singleOrNull { it.since == null }
                 val next = listing.conflicts[url]
-                prior == null || next == null || !installmentChanged(prior.name, next.name)
+                prior == null || next == null || next.number > (prior.savedSourceNumber ?: prior.number) ||
+                    !installmentChanged(prior.name, next.name)
             },
         )
     }

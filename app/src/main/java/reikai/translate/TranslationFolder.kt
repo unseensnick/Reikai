@@ -358,6 +358,33 @@ class TranslationFolder internal constructor(
         return file.renameTo("$name$SET_ASIDE").also { forgetListing(dir) }
     }
 
+    override suspend fun untranslatedAddresses(series: TranslatedSeries, urls: Set<String>): Set<String> =
+        locked(series) {
+            // A folder sync can install translations while the app is already open.
+            synchronized(absent) { absent.clear() }
+            val dir = when (val found = seriesDir(series, make = false)) {
+                is Lookup.Found -> found.dir
+                Lookup.Missing -> return@locked urls
+                Lookup.Unknown -> return@locked emptySet()
+            }
+            forgetListing(dir)
+            val occupied = mutableSetOf<String>()
+            for (file in agreedFiles(dir) ?: return@locked emptySet()) {
+                val name = file.name ?: return@locked emptySet()
+                val base = name.substringBefore('.')
+                when {
+                    isFinishedFile(name) ->
+                        occupied += finishedIn(dir, languageOf(name))?.keys ?: return@locked emptySet()
+                    isNamesFile(name) -> {
+                        val held = namesFile(dir, name, afresh = true).held ?: return@locked emptySet()
+                        held.names.forEach { occupied += it.of }
+                    }
+                    isChapterFile(base, name) -> occupied += base.lowercase()
+                }
+            }
+            urls.filterTo(mutableSetOf()) { hashed(it) !in occupied }
+        }
+
     override suspend fun keepsSeries(series: TranslatedSeries): KeptSeries = locked(series) {
         when (val found = seriesDir(series, make = false)) {
             is Lookup.Found -> {
