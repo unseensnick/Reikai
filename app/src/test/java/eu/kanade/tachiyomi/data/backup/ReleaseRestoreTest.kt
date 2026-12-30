@@ -79,6 +79,34 @@ class ReleaseRestoreTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
+    fun `history follows the matched chapter when two keyed chapters exchange addresses`(type: StoredType) {
+        for (keyed in listOf(false, true)) {
+            checkRestore(type) {
+                fun key(n: Int) = ReleaseInfo("r:" + n.toString().padStart(32, '0'))
+                val rain = Row(key(1), url = "c", name = "Rain", number = 1.0)
+                val snow = Row(key(2), url = "d", name = "Snow", number = 2.0)
+                restore(listOf(rain, snow))
+                val entries = listOf(
+                    rain.copy(info = key(3), url = "d", number = 2.0),
+                    snow.copy(info = key(4), url = "c", number = 1.0, read = true, progress = 4L),
+                )
+                val log = if (keyed) listOf(ReleaseActivity(key(4).key, "c", 300, 20)) else emptyList()
+                repeat(2) {
+                    restore(entries, log, legacyHistory = true)
+                    state("c") shouldBe RestoredChapterState(false, false, 0)
+                    state("d") shouldBe RestoredChapterState(true, true, 4)
+                    val history = activity().single()
+                    history.url shouldBe "d"
+                    history.key shouldBe key(2).key
+                    history.duration shouldBe if (keyed) 20L else 50L
+                    conflicts shouldBe 0
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
     fun `a proven move follows the release while a stale alias cannot claim the new occupant`(type: StoredType) =
         checkRestore(type) {
             restore(listOf(Row(current, url = "now"), Row(ReleaseInfo("other"))))
@@ -525,6 +553,30 @@ class ReleaseRestoreTest {
             restore(listOf(partial))
             state().progress shouldBe 0L
             export().values.single().decisions.single().value shouldBe "0"
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `conflicting printed volumes cannot share an unkeyed backup address on a clean device`(type: StoredType) =
+        checkRestore(type) {
+            val first = Row(null, name = "Vol. 1 Ch. 1", number = 1.0)
+            val second = Row(null, read = true, name = "Vol. 2 Ch. 1", number = 1.0)
+            restore(listOf(first, second))
+            (conflicts > 0) shouldBe true
+            ReleaseLedger(device.database).rows(type, 1L).isEmpty() shouldBe true
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `an incomplete restore cannot assign a swapped caption to its former slot`(type: StoredType) =
+        checkRestore(type) {
+            val rain = Row(null, url = "a", number = 1.0, name = "Rain")
+            val snow = Row(null, url = "b", number = 2.0, name = "Snow")
+            restore(listOf(rain, snow))
+            val dispute = Row(ReleaseInfo(unsafe = true), url = "c")
+            restore(listOf(rain.copy(name = "Snow", read = true), snow.copy(name = "Rain"), dispute))
+            state("a").read shouldBe false
+            state("b").read shouldBe false
         }
 
     @ParameterizedTest

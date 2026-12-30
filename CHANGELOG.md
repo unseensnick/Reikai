@@ -98,6 +98,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Added
 
 - **Read a verified download even after the source removes the chapter.** Open Unavailable chapters in the title menu to read without changing your saved position.
+- **Undo chapter link swaps together and unrelated changes separately.** If one chapter moves again, Unavailable chapters shows why the earlier change can’t be undone.
 - **Review chapter link changes and undo repairs in Unavailable chapters.** You can link several chapters at once or choose another translation and keep the further reading position.
 - **Check number and volume changes in Unavailable chapters without losing your place.** If the link now opens a different chapter, mark it as new to keep your progress with the original.
 - **Choose when Reikai tells you about missing chapters.** Set alerts and cleanup in Settings -> Advanced -> Unavailable chapters, or change alerts per title.

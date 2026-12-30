@@ -152,7 +152,8 @@ DELETE FROM chapter_relink WHERE recovery_id = ? AND sequence = ?;
 
 moves:
 SELECT I.manga_key, I.owner_id, I.chapter_id, COALESCE(M.remote_title, N.title, '') AS title,
-    COALESCE(C.remote_name, V.name, '') AS chapter_name, P.recovery_id AS pending_id, L.sequence, L.batch
+    COALESCE(C.remote_name, V.name, '') AS chapter_name, P.recovery_id AS pending_id, L.sequence, L.batch,
+    CASE WHEN I.unavailable_at IS NULL AND I.address = L.new_address THEN 1 ELSE 0 END AS current_move
 FROM chapter_relink L JOIN chapter_recovery_identity I ON I.recovery_id = L.recovery_id
 LEFT JOIN chapter_transfer P ON P.recovery_id = L.recovery_id
 LEFT JOIN manga M ON I.manga_key IS NOT NULL AND M.id = I.owner_id

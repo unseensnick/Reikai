@@ -16,18 +16,19 @@ import reikai.domain.backup.ReleaseLabel
 import reikai.domain.backup.RestoredChapterState
 import reikai.domain.backup.foldBackup
 import reikai.domain.backup.restoredHistoryValues
+import reikai.domain.chapter.ChapterComparison
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterPosition
 import reikai.domain.chapter.ChapterTombstone
-import reikai.domain.chapter.WrittenLabel
+import reikai.domain.chapter.MAX_VARIANTS
 import reikai.domain.chapter.backedUpCopyMarks
 import reikai.domain.chapter.backedUpOverrides
-import reikai.domain.chapter.chapterNumberKey
-import reikai.domain.chapter.installmentChanged
-import reikai.domain.chapter.positionsShifted
-import reikai.domain.chapter.sameChapterAtAddress
+import reikai.domain.chapter.matchChapters
+import reikai.domain.chapter.matchesRecord
+import reikai.domain.chapter.sameSourceNumber
 import reikai.domain.chapter.validCoverage
 import reikai.domain.library.StoredType
 import reikai.domain.novel.model.NovelChapter
@@ -124,11 +125,6 @@ class ReleaseSelection internal constructor(
     private fun canRestore(url: String, field: String) = protected[url]?.contains(field) != true
 }
 
-private fun sameSourceNumber(a: Double, b: Double): Boolean {
-    val rounded = chapterNumberKey(a).toDouble()
-    return a == b || (rounded == chapterNumberKey(b).toDouble() && (a == rounded || b == rounded))
-}
-
 internal class MissingFile(
     val state: RestoredChapterState,
     val key: String?,
@@ -145,10 +141,10 @@ internal class MissingFile(
         }
         // Pre-upgrade records lack a label and retain the legacy keyless restore path.
         if (label == null) return incoming.key.isEmpty()
-        return label.name.isNotBlank() && label.name == input.name &&
-            sameSourceNumber(label.sourceNumber, incoming.sourceNumber ?: input.number) &&
-            label.groups.toSet() == input.groups.toSet() &&
-            !incoming.contradicts(ReleaseInfo(volume = label.volume, number = label.number, language = label.language))
+        if (incoming.contradicts(label.facts())) return false
+        val old = ChapterPosition(input.url, label.name, label.sourceNumber, label.groups.distinct().sorted())
+        val next = input.position(groups = input.groups.distinct().sorted())
+        return old.matchesRecord(next, ChapterComparison.RECEIPT)
     }
 }
 
@@ -209,36 +205,37 @@ private class Ownership(
                 incompatible || copies.any { it.info.key.isNotEmpty() } ||
                     copies.mapNotNull { it.info.number }.distinct().size > 1 ||
                     copies.mapNotNull { it.info.volume }.distinct().size > 1 ||
-                    copies.mapNotNull { it.info.language }.distinct().size > 1
+                    copies.mapNotNull { it.info.language }.distinct().size > 1 || copies.conflictingLabels()
                 )
         }.keys
-        val shifted by lazy(LazyThreadSafetyMode.NONE) {
-            val unambiguous = disputed.isEmpty() && missing.isEmpty() && removed.isEmpty() &&
-                foreignKeys.isEmpty() && claims.values.all { it == 1 } && activeClaims.size == inputs.size &&
-                rows.size == active.size && active.size >= 2 && inputs.size >= 2 &&
-                rows.none { it.info.editedLabel() } && inputs.none { input ->
-                    val current = active[input.url]?.info
-                    val key = input.info.key
-                    input.info.editedLabel() || current?.contradicts(input.info) == true ||
-                        (key.isNotEmpty() && !generatedKey.matches(key) && current?.key != key) ||
-                        (current != null && input.info.differentKey(current.key) && !generatedKey.matches(current.key))
-                }
-            if (!unambiguous) {
-                false
-            } else {
-                val device = rows.map { ChapterPosition(it.url, it.name, it.number) }
-                val backup = inputs.map { ChapterPosition(it.url, it.name, it.number) }
-                if (device.size > backup.size) positionsShifted(backup, device) else positionsShifted(device, backup)
+        // A partial or disputed backup cannot prove a positional shift or take another address.
+        val complete = disputed.isEmpty() && missing.isEmpty() && removed.isEmpty() && foreignKeys.isEmpty() &&
+            claims.values.all { it == 1 } && activeClaims.size == inputs.size && rows.size == active.size &&
+            rows.none { it.info.editedLabel() } && inputs.none { input ->
+                val current = active[input.url]?.info
+                val key = input.info.key
+                input.info.editedLabel() || current?.contradicts(input.info) == true ||
+                    (key.isNotEmpty() && !generatedKey.matches(key) && current?.key != key) ||
+                    (current != null && input.info.differentKey(current.key) && !generatedKey.matches(current.key))
             }
+        val paired by lazy(LazyThreadSafetyMode.NONE) {
+            val device = active.values.map { it.position() }
+            val backup = activeClaims.values.mapNotNull { it.singleOrNull()?.position() }
+            val result = matchChapters(device, backup, complete, ChapterComparison.RESTORE)
+            result.pairs.entries.associate { (from, to) -> to.url to active.getValue(from.url) }
         }
-        val relabelled by lazy(LazyThreadSafetyMode.NONE) { relabelledAddresses(active, activeClaims) }
         val candidates = inputs.mapIndexedNotNull { index, input ->
             val info = input.info
             val key = info.key
             val found = keyed[key]
             val repair = if (key.isEmpty() && !info.unsafe && info.unavailableAt == null) repairs[input.url] else null
-            val current = repair ?: active[input.url]
             val retained = info.unavailableAt != null
+            val pair = if (!retained && found == null && repair == null && active.isNotEmpty()) {
+                paired[input.url]
+            } else {
+                null
+            }
+            val current = repair ?: pair ?: active[input.url]
             val target = found ?: current.takeUnless { retained }
             val file = missing[input.url]
             val blocked = when {
@@ -250,8 +247,7 @@ private class Ownership(
                 retained -> key.isBlank()
                 repair != null -> activeClaims[input.url]?.size != 1 || repair.url in activeClaims ||
                     repair.url in disputed || repair.info.contradicts(info) ||
-                    !repair.name.trim().equals(input.name.trim(), ignoreCase = true) ||
-                    !repair.canAdopt("", input.name, info.sourceNumber ?: input.number, false)
+                    !repair.verifiesRepair(input)
                 // Inserting the wrong release would consume the missing file and make its
                 // replacement's title evidence for the next restore.
                 file != null && key.isEmpty() && (activeClaims[input.url]?.size != 1 || !file.accepts(input)) -> true
@@ -260,12 +256,10 @@ private class Ownership(
                 input.url in disputed && (key.isBlank() || current != null) -> true
                 current == null -> false
                 current.info.contradicts(info) -> true
-                else -> !current.canAdopt(
-                    key,
-                    input.name,
-                    info.sourceNumber ?: input.number,
-                    info.sourceNumber != null,
-                ) && !shifted && input.url !in relabelled
+                activeClaims[input.url]?.size != 1 ->
+                    !current.position().matchesRecord(input.position(), ChapterComparison.RESTORE)
+                pair == null -> true
+                else -> !current.allowsKey(key, info.sourceNumber ?: input.number, info.sourceNumber != null)
             }
             if (blocked) {
                 reject(input)
@@ -317,12 +311,16 @@ private class Ownership(
                 if (invalid) blocked += url
             }
         }
+        val keyedActivity = activity.mapTo(hashSetOf()) { it.url }
         selection = ReleaseSelection(
             selected,
             disputed,
-            activity.mapTo(mutableSetOf()) { it.url },
-            matches.filter { it.input.info.key.isEmpty() && it.url != it.input.url }
-                .associate { it.input.url to it.url },
+            keyedActivity,
+            // A keyed chapter can still carry URL-only history. Follow the accepted pair once.
+            matches.filter {
+                !it.retained && it.url != it.input.url && it.input.url !in keyedActivity &&
+                    (it.input.info.key.isEmpty() || it.input.url !in disputed)
+            }.associate { it.input.url to it.url },
             protected,
             active,
             missing,
@@ -348,85 +346,55 @@ private class Ownership(
     }
 }
 
-// A full chapter list, unlike a history record, can distinguish a mid-list correction
-// from a rolling latest link, a reset or a caption which moved to another address.
-private fun relabelledAddresses(
-    active: Map<String, StoredRelease>,
-    claims: Map<String, List<ReleaseInput>>,
-): Set<String> {
-    val incoming = claims.values.mapNotNull { it.singleOrNull() }
-    val previousMax = active.values.maxOfOrNull { it.info.sourceNumber ?: it.number } ?: return emptySet()
-    val incomingMax = incoming.maxOfOrNull { it.info.sourceNumber ?: it.number } ?: return emptySet()
-    val oldNames = active.values.groupingBy { it.name }.eachCount()
-    val newNames = incoming.groupingBy { it.name }.eachCount()
-    val result = mutableSetOf<String>()
-    val renumbered = mutableSetOf<String>()
-    for (input in incoming) {
-        val prior = active[input.url] ?: continue
-        if (prior.name == input.name || prior.info.editedLabel() || input.info.editedLabel()) continue
-        if (!prior.number.isFinite() || !input.number.isFinite()) continue
-        if (input.info.key.isNotEmpty() && !generatedKey.matches(input.info.key)) continue
-        if (input.info.key.isNotEmpty() && prior.info.key.isNotEmpty() && !generatedKey.matches(prior.info.key)) {
-            continue
-        }
-        if (prior.name.isNotBlank() && oldNames[prior.name] == 1 && newNames[prior.name] == 1) continue
-        if (input.name.isNotBlank() && newNames[input.name] == 1 && oldNames[input.name] == 1) continue
-        if (sameChapterAtAddress(prior.name, input.name)) {
-            result += input.url
-            continue
-        }
-        val old = WrittenLabel(prior.name)
-        val new = WrittenLabel(input.name)
-        if (old.volume != null && new.volume != null && old.volume != new.volume) continue
-        if (installmentChanged(prior.name, input.name)) continue
-        val from = old.number?.toDoubleOrNull() ?: continue
-        val to = new.number?.toDoubleOrNull() ?: continue
-        if (from == to || from > incomingMax || to > previousMax) continue
-        renumbered += input.url
-    }
-    val changed = incoming.count { next ->
-        active[next.url]?.let { !sameChapterAtAddress(it.name, next.name) } == true
-    }
-    if (changed <= 1 || changed <= minOf(active.size, incoming.size) / 2) result += renumbered
-    return result
+private fun List<ReleaseInput>.conflictingLabels(): Boolean {
+    val rows = distinctBy { it.name }.map { it.position() }
+    if (rows.size > MAX_VARIANTS) return true
+    return rows.any { a -> rows.any { b -> !a.matchesRecord(b, ChapterComparison.RESTORE) } }
+}
+
+private fun ReleaseLabel.facts() = ReleaseInfo(volume = volume, number = number, language = language)
+
+private fun ReleaseInput.position(groups: List<String> = this.groups) = info.position(url, name, number, groups)
+
+private fun ReleaseInfo.position(url: String, name: String, value: Double, groups: List<String>): ChapterPosition {
+    val facts = ChapterMatch(number, volume, language, corrected = sourceNumber != null)
+    return ChapterPosition(url, name, sourceNumber ?: value, groups, facts)
 }
 
 // Two devices can each back up the same pre-key library. Only locally minted keys can
 // take this path, after ruling out former addresses, reuse, competing claims and conflicting facts.
 private val generatedKey = Regex("r:[0-9a-f]{32}")
 
-private fun StoredRelease.canAdopt(
-    key: String,
-    otherName: String,
-    otherNumber: Double,
-    corrected: Boolean,
-): Boolean {
-    if (key.isNotEmpty() && info.key.isNotEmpty() && (!generatedKey.matches(info.key) || !generatedKey.matches(key))) {
-        return false
-    }
+private fun StoredRelease.verifiesRepair(input: ReleaseInput): Boolean {
+    val previous = info.position(url, name.trim().lowercase(), number, emptyList())
+    val saved = ChapterPosition(url, input.name.trim().lowercase(), input.info.sourceNumber ?: input.number)
+    return previous.matchesRecord(saved, ChapterComparison.RECEIPT)
+}
+
+private fun StoredRelease.position() = info.position(url, name, number, groups)
+
+private fun StoredRelease.allowsKey(key: String, otherNumber: Double, corrected: Boolean): Boolean {
+    val foreign = key.isNotEmpty() && !generatedKey.matches(key)
+    if (key.isNotEmpty() && info.key.isNotEmpty() && (foreign || !generatedKey.matches(info.key))) return false
     val source = info.sourceNumber ?: number
     if (!source.isFinite() || !otherNumber.isFinite()) return false
-    // A legacy or locally generated key can describe the same caption at an inferred fractional position.
-    // Foreign keys still require corroboration from the source number.
-    if (!sameSourceNumber(source, otherNumber) && !corrected && info.sourceNumber == null &&
-        (
-            name != otherName || (
-                key.isNotEmpty() && !generatedKey.matches(key) &&
-                    (source % 1.0 != 0.0 || otherNumber % 1.0 != 0.0)
-                )
-            )
+    // A foreign key alone cannot authenticate a change in fractional position.
+    if (foreign && !corrected && info.sourceNumber == null && !sameSourceNumber(source, otherNumber) &&
+        (source % 1.0 != 0.0 || otherNumber % 1.0 != 0.0)
     ) {
         return false
     }
-    return sameChapterAtAddress(name, otherName)
+    return true
 }
 
 private fun StoredRelease.acceptsActivity(key: String, label: ReleaseLabel?, known: Boolean): Boolean {
     if (label == null) return known || info.key.isEmpty()
-    if (info.contradicts(ReleaseInfo(volume = label.volume, number = label.number, language = label.language))) {
-        return false
-    }
-    return known || canAdopt(key, label.name, label.sourceNumber, label.corrected)
+    if (info.contradicts(label.facts())) return false
+    if (known) return true
+    if (!allowsKey(key, label.sourceNumber, label.corrected)) return false
+    val facts = ChapterMatch(corrected = label.corrected)
+    val record = ChapterPosition(url, label.name, label.sourceNumber, match = facts)
+    return position().matchesRecord(record, ChapterComparison.RESTORE)
 }
 
 private fun ReleaseInfo.editedLabel() = sourceNumber != null || copyMark != null ||
@@ -613,7 +581,7 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
                 if (record.key !in ownership.rejected) ownership.conflicts++
             } else {
                 if (known == null && row.canTakeKey) writer.putKey(row.id, record.key)
-                if (record.url != row.url) writer.alias(row.id, record.url)
+                if (record.url != row.url && !row.info.differentKey(record.key)) writer.alias(row.id, record.url)
                 writer.restoreActivity(row.id, record, history[row.id])
             }
         }
@@ -718,8 +686,14 @@ private class ReleaseWriter(
         val exact = local?.number ?: incoming.number
         val language = local?.language ?: incoming.language
         var source = if (match.retained) local?.sourceNumber else null
+        // A listing match across independent devices is not a verified former address.
         if (incoming.key.isNotBlank() && (incoming.aliases.isNotEmpty() || match.input.url != row.url)) {
-            val aliases = incoming.aliases + match.input.url
+            val aliases = if (incoming.differentKey(local?.key)) {
+                incoming.aliases
+            } else {
+                incoming.aliases +
+                    match.input.url
+            }
             aliases.filter { it.isNotBlank() && it != row.url }.distinct().forEach {
                 alias(id, it)
             }

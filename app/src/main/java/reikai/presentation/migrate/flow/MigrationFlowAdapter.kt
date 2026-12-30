@@ -107,7 +107,11 @@ internal suspend fun <T> List<Pair<MigrationEntry, MigrationCandidate>>.migratio
                 if (current.isEmpty()) return@runCatchingCancellable null
                 val other = targetId(target)?.let(targets::get)?.takeIf { it.isNotEmpty() } ?: listed(target)
                 if (other.isNullOrEmpty()) return@runCatchingCancellable null
-                matchedSourceChapters(chapters(current, entry.sourceKey), chapters(other, target.sourceKey))
+                matchedSourceChapters(
+                    chapters(current, entry.sourceKey),
+                    chapters(other, target.sourceKey),
+                    crossSource = entry.sourceKey != target.sourceKey,
+                )
                     .mapTo(hashSetOf()) { it.from }.size
             }.getOrNull()
             if (count == null) {

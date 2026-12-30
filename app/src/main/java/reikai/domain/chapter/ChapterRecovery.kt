@@ -32,6 +32,8 @@ class ChapterRecovery(
     suspend fun pending(type: StoredType, owner: Long) = ledger.pending()
         .filter { it.first == type && it.second == owner }.mapTo(hashSetOf()) { it.third }
 
+    internal suspend fun reordered(type: StoredType, owner: Long) = ledger.groupedRecords(type, owner).isNotEmpty()
+
     internal suspend fun reversesLabel(type: StoredType, owner: Long, id: Long, next: String): Boolean {
         val row = ledger.rows(type, owner).singleOrNull { it.id == id } ?: return false
         return ledger.reversesLabel(row, next)
@@ -103,8 +105,9 @@ class ChapterRecovery(
         // An alias reserves the right to move progress, never the right to suppress a live URL.
         if (!listing.complete || guarded.blocked.isEmpty()) return guarded
         val occupied = rows.filter { it.since == null }.mapTo(hashSetOf()) { it.url }
+        val reserved = combined.moves.filter { it.position }.mapTo(hashSetOf()) { it.to }
         val offered = listing.arrivals.mapNotNull {
-            it.url.takeIf { url -> url in guarded.blocked && url !in occupied }
+            it.url.takeIf { url -> url in guarded.blocked && url !in occupied && url !in reserved }
         }.toSet()
         val held = guarded.retain.mapTo(hashSetOf()) { it.id }
         val fresh = rows.asSequence().filter { it.since == null && it.id !in held }
@@ -125,7 +128,7 @@ class ChapterRecovery(
         aliases: Map<Long, Set<String>>,
     ): RemoteRefreshPlan {
         val byUrl = rows.filterNot { it.id in parked }.groupBy { it.url }
-        val replacements = mutableSetOf<String>()
+        val replacements = plan.replacements.toMutableSet()
         val moves = plan.moves.toMutableList()
         // A contested address can go offline between two complete listings. The retained
         // release still needs its own local receipt. A backup timestamp or Undo never suffices.
@@ -174,17 +177,12 @@ class ChapterRecovery(
             moves = moves,
             replacements = replacements,
             keepUnread = plan.keepUnread + replacements.intersect(listing.disputed),
-            fresh = replacements.filterTo(mutableSetOf()) { url ->
-                val prior = byUrl[url]?.singleOrNull { it.since == null }
-                val next = listing.conflicts[url]
-                prior == null || next == null || next.number > (prior.savedSourceNumber ?: prior.number) ||
-                    !installmentChanged(prior.name, next.name)
-            },
+            fresh = plan.fresh + replacements,
         )
     }
 
     private fun ReleaseRow.matchesListing(candidate: ReleaseCandidate) =
-        name == candidate.name && (savedSourceNumber ?: number) == candidate.number && groups == candidate.groups
+        candidate.confirms(name, savedSourceNumber ?: number, groups)
 
     // A digest identifies one batch without keeping a second list of private URLs. The
     // timestamp alone is never evidence of a hold. Undo and failed file checks use it too.
@@ -260,6 +258,20 @@ class ChapterRecovery(
         return result
     }
 
+    // Each link has at most one arrival and one departure. Walk open chains from
+    // their starts first. Any move left over belongs to a cycle.
+    private fun moveGroups(shifts: List<RemoteMove>): List<List<RemoteMove>> {
+        val remaining = shifts.associateByTo(mutableMapOf()) { it.from }
+        val arrivals = shifts.mapTo(hashSetOf()) { it.to }
+        val starts = shifts.filter { it.from !in arrivals }
+        return buildList {
+            for (start in starts + shifts) {
+                val first = remaining.remove(start.from) ?: continue
+                add(generateSequence(first) { remaining.remove(it.to) }.toList())
+            }
+        }
+    }
+
     private fun guardMoves(
         listing: RemoteListing,
         plan: RemoteRefreshPlan,
@@ -274,6 +286,28 @@ class ChapterRecovery(
         val hidden = hidden(type)
         // Hidden marks are shared by source and URL. Do not expose a second visible spelling
         // or change another title's preferences while one of those marks is in effect.
+        val positions = plan.moves.filter { it.position }
+        if (positions.isNotEmpty()) {
+            val active = rows.filter { it.since == null }.associateBy { it.url }
+            fun busy(url: String): Boolean {
+                val row = active[url] ?: return false
+                return row.pending != 0L || hidden(row.source, url) || !downloads.ready(type, row.id)
+            }
+            fun blocked(move: RemoteMove) = review || busy(move.from) || busy(move.to) ||
+                hidden(listing.source, move.to) || move.to in aliases[move.id].orEmpty()
+            val hold = moveGroups(positions).filter { it.any(::blocked) }.flatten()
+                .flatMapTo(hashSetOf()) { listOf(it.from, it.to) }
+            if (hold.isNotEmpty()) {
+                val available = plan.copy(
+                    moves = plan.moves.filterNot { it.from in hold },
+                    retain = plan.retain.filterNot { it.url in hold },
+                    blocked = plan.blocked + hold,
+                    replacements = plan.replacements - hold,
+                    fresh = plan.fresh - hold,
+                )
+                return guardMoves(listing, available, rows, aliases, former)
+            }
+        }
         val (deferred, candidates) = plan.moves.partition {
             val row = byId.getValue(it.id)
             val marked = hidden(row.source, it.from) || hidden(row.source, it.to)
@@ -316,6 +350,9 @@ class ChapterRecovery(
                 val rows = before.associateBy { it.id }
                 val incoming = listing.arrivals.associateBy { it.url }
                 val aliases = ledger.aliases(type, owner)
+                val shifts = plan.moves.filter { it.position }
+                val destinations = shifts.mapTo(hashSetOf()) { it.to }
+                val departures = plan.retain.filter { it.url in destinations }.associateBy { it.url }
                 // Only a partial write matching this release (or its destination) makes its file ambiguous.
                 val folder = runCatchingCancellable { downloads.scan(type, owner, strict = false) }.getOrNull()
                 val saved = plan.retain.associate { item ->
@@ -346,6 +383,9 @@ class ChapterRecovery(
                     }
                     if (result.isSuccess) {
                         moves[move] = result.getOrNull()
+                    } else if (move.position) {
+                        // The plan was ready before the scan. A late file conflict invalidates the whole shift.
+                        throw ChapterRefreshDeferred()
                     } else if (move.shadow == null && (row.since != null || !move.sameAddress(listing))) {
                         skipped += move
                     }
@@ -355,6 +395,12 @@ class ChapterRecovery(
                 val unread = skipped.mapTo(hashSetOf()) { it.to }
                 val at = System.currentTimeMillis()
                 val batch = UUID.randomUUID().toString()
+                val tokens = mutableMapOf<Long, String>()
+                for (group in moveGroups(shifts)) {
+                    // Even a lone positional move needs its saved slot for Undo.
+                    val token = "moves:${group.size}:$batch:${group.first().id}"
+                    for (move in group) tokens[move.id] = token
+                }
                 val pending = mutableListOf<Long>()
                 var held: String? = null
                 val result = ledger.atomic {
@@ -363,6 +409,7 @@ class ChapterRecovery(
                     ) {
                         throw ChapterRefreshDeferred()
                     }
+                    val slots = if (shifts.isEmpty()) emptyMap() else ledger.slots(type, owner)
                     // A replacement can arrive weeks after retention. The old release still
                     // owns its saved decisions even when the link now points elsewhere.
                     val reused = plan.replacements + unread
@@ -378,6 +425,13 @@ class ChapterRecovery(
                         // Do not strand an offline copy if a storage provider is down. A conflicting
                         // live address must still be isolated so it cannot serve different content.
                         val evidence = saved.getValue(row.id)
+                        if (item.url in destinations) {
+                            if (evidence.isFailure || !downloads.ready(type, row.id)) throw ChapterRefreshDeferred()
+                            val id = ledger.retain(type, row, at, confirm = false)
+                            ledger.detachMarks(type, row)
+                            evidence.getOrNull()?.let { transfers.protect(id, it.root, it.path, it.proof) }
+                            continue
+                        }
                         if (evidence.isFailure && item.url !in listing.disputed) continue
                         val id = ledger.retain(type, row, at, item.url !in listing.disputed && item.id !in plan.review)
                         listing.conflicts[item.url]?.let { candidate ->
@@ -395,28 +449,65 @@ class ChapterRecovery(
                             located[row.id]?.let { transfers.protect(id, it.root, it.path, it.proof) }
                         }
                     }
-                    for ((move, file) in moves) {
-                        val row = rows.getValue(move.id)
-                        check(downloads.ready(type, row.id))
-                        val shadow = move.shadow?.let(rows::getValue)
-                        if (shadow != null) check(downloads.ready(type, shadow.id))
-                        val id = ledger.link(
-                            type, row, move.to, shadow, batch, at,
-                            row.url in aliases[row.id].orEmpty(), marks.parked(type, row), file, move.order, move.page,
-                            incoming[move.to]?.takeIf { file == null }?.name,
-                        )
-                        if (file != null) {
-                            transfers.queue(id, row.moves + 1, file, undo = false)
-                            pending += id
-                        } else {
-                            transfers.claims(id).forEach { claim ->
-                                // The user may have changed storage while we inspected the other rows.
-                                val _ = downloads.files(type, checkNotNull(folder).rootId)
-                                transfers.release(claim)
+                    // Keep only the latest positional shift for each participant. Never truncate
+                    // a manual move or an ordinary repair needed to recognize old backups.
+                    if (shifts.isNotEmpty()) {
+                        val active = shifts.map { rows.getValue(it.id) }
+                        val current = active.associateBy { it.recovery }
+                        for (record in ledger.groupedRecords(type, owner)) {
+                            if (current[record.recovery_id]?.moves == record.sequence) {
+                                ledger.forget(record.recovery_id, record.sequence)
+                            }
+                        }
+                        ledger.stage(type, active, at)
+                    }
+                    suspend fun applyMoves(positions: Boolean) {
+                        val staged = if (!positions) emptyMap() else ledger.rows(type, owner).associateBy { it.id }
+                        val inserted = staged.values.filter {
+                            it.since == null && it.id !in rows
+                        }.associateBy { it.url }
+                        for ((move, file) in moves) {
+                            if (move.position != positions) continue
+                            val row = if (move.position) staged.getValue(move.id) else rows.getValue(move.id)
+                            check(downloads.ready(type, row.id))
+                            val shadow = move.shadow?.let(rows::getValue)
+                            if (shadow != null) check(downloads.ready(type, shadow.id))
+                            val id = ledger.link(
+                                type, row, move.to, shadow, tokens[move.id] ?: batch, at,
+                                row.url in aliases[row.id].orEmpty(),
+                                marks.parked(
+                                    type,
+                                    row,
+                                ),
+                                file, move.order, move.page,
+                                incoming[move.to]?.takeIf { file == null }?.name,
+                                if (move.position) {
+                                    slots.getValue(move.id).copy(
+                                        inserted = inserted[move.from]?.id,
+                                        removed = departures[move.to]?.id,
+                                        removedAt = at.takeIf { move.to in departures },
+                                    )
+                                } else {
+                                    null
+                                },
+                                if (move.position) incoming.getValue(move.to).number else null,
+                            )
+                            if (file != null) {
+                                transfers.queue(id, row.moves + 1, file, undo = false)
+                                pending += id
+                            } else {
+                                transfers.claims(id).forEach { claim ->
+                                    // The user may have changed storage while we inspected the other rows.
+                                    val _ = downloads.files(type, checkNotNull(folder).rootId)
+                                    transfers.release(claim)
+                                }
                             }
                         }
                     }
+                    applyMoves(positions = false)
+                    // Capture the actual inserted IDs. Undo must not park an unrelated occupant.
                     write(unread).also {
+                        if (shifts.isNotEmpty()) applyMoves(positions = true)
                         if (plan.held.isNotEmpty()) {
                             ledger.ensureKeys(type, owner)
                             held = stamp(listing, ledger.rows(type, owner), plan.held, at)

@@ -187,7 +187,7 @@ internal fun UnavailableChaptersContent(
                     UnavailableChapterItem(row, showType, onInspect)
                 }
                 for ((key, links) in completed.groupBy { it.type to it.owner }) {
-                    if (links.size > 1) {
+                    if (links.count { !it.undoBlocked } > 1) {
                         item {
                             val owner = if (key.first ==
                                 reikai.domain.library.StoredType.MANGA
@@ -239,11 +239,12 @@ private fun RecentLinkItem(move: RecentLink, showType: Boolean, onMove: (RecentL
         Column(Modifier.weight(1f)) {
             Text(move.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             Text(move.name, style = MaterialTheme.typography.titleSmall)
-            if (move.pending) {
-                Text(stringResource(MR.strings.recovery_pending), style = MaterialTheme.typography.bodySmall)
+            if (move.pending || move.undoBlocked) {
+                val reason = if (move.pending) MR.strings.recovery_pending else MR.strings.recovery_undo_blocked
+                Text(stringResource(reason), style = MaterialTheme.typography.bodySmall)
             }
         }
-        TextButton(onClick = { onMove(move) }) {
+        TextButton(onClick = { onMove(move) }, enabled = !move.undoBlocked) {
             Text(stringResource(if (move.pending) MR.strings.action_retry else MR.strings.action_undo))
         }
     }

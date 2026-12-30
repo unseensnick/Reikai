@@ -113,13 +113,13 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     groups: (T) -> List<String>,
     order: (T) -> Long,
     credit: (T) -> String?,
+    match: (T) -> ChapterMatch,
     rawNumber: ((T) -> Double?)? = null,
     page: ((T) -> String)? = null,
     deferIncomplete: Boolean = true,
     recoveryPreferences: RecoveryPreferences?,
 ): RemoteRefresh? {
     if (local) return null
-    val disputed = mutableSetOf<String>()
     val preserve = mutableSetOf<String>()
     val incomplete = mutableSetOf<String>()
     val conflicts = mutableMapOf<String, ReleaseCandidate>()
@@ -127,48 +127,28 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     val arrivals = mutableListOf<ReleaseCandidate>()
     val absent = missing.mapTo(mutableListOf()) { SyncedChapter(id(it), url(it)) }
     val updates = moved.associate { it.url to it.sourceNumber }
-    val shifted by lazy(LazyThreadSafetyMode.NONE) {
-        fun position(row: T) = ChapterPosition(url(row), name(row), number(row))
-        complete && stored.size >= 2 &&
-            chapters.none { url(it) in corrections } &&
-            positionsShifted(stored.values.map(::position), chapters.map(::position))
+    fun originalNumber(row: T) = corrections[url(row)]?.sourceNumber ?: number(row)
+    val candidates = chapters.associate { row ->
+        val key = url(row)
+        val sourceNumber = updates[key] ?: originalNumber(row)
+        key to ReleaseCandidate(key, name(row), sourceNumber, groups(row), order(row), page?.invoke(row), match(row))
     }
-    val visibleNames by lazy(LazyThreadSafetyMode.NONE) { chapters.groupingBy(name).eachCount() }
-    val priorNames by lazy(LazyThreadSafetyMode.NONE) { stored.values.groupingBy(name).eachCount() }
-    fun movedElsewhere(old: String, current: String) = complete && old != current && old.isNotBlank() &&
-        visibleNames[old] == 1 && priorNames[old] == 1
-
-    // A rolling URL can also receive a numbering correction. A repeated caption or
-    // a part marker alone cannot identify its previous occupant.
-    fun title(label: String) = releaseTitle(label.trim().lowercase())
-    val priorTitles by lazy(LazyThreadSafetyMode.NONE) { stored.values.groupingBy { title(name(it)) }.eachCount() }
-    val visibleTitles by lazy(LazyThreadSafetyMode.NONE) { chapters.groupingBy { title(name(it)) }.eachCount() }
-    fun sameTitle(old: String, next: String): Boolean {
-        val caption = title(old)
-        if (caption.isBlank() || caption != title(next)) return false
-        val a = WrittenLabel(old)
-        val b = WrittenLabel(next)
-        // Only the numbered label can distinguish a prose subtitle from a bare part.
-        return a.volume == b.volume && a.shape == b.shape && b.installment() == null &&
-            priorTitles[caption] == 1 && visibleTitles[caption] == 1
+    var reordered = false
+    val pairing by lazy(LazyThreadSafetyMode.NONE) {
+        val old = stored.values.map { ChapterPosition(url(it), name(it), originalNumber(it), groups(it), match(it)) }
+        val listed = candidates.values.map { it.position() }
+        matchChapters(old, listed, complete, titleUrl = titleUrl, reordered = reordered)
     }
-
-    fun previousNumber(row: T) = corrections[url(row)]?.sourceNumber ?: number(row)
-    val largest by lazy(LazyThreadSafetyMode.NONE) { stored.values.maxOf(::previousNumber) }
+    val matched by lazy(LazyThreadSafetyMode.NONE) { pairing.pairs.entries.associate { it.key.url to it.value.url } }
+    val destinations by lazy(LazyThreadSafetyMode.NONE) { matched.values.toHashSet() }
     var manager: ChapterRecovery? = null
     var pending = emptySet<Long>()
     for (chapter in chapters) {
         val key = url(chapter)
+        val next = candidates.getValue(key)
         val previous = stored[key]
         if (previous == null) {
-            arrivals += ReleaseCandidate(
-                key,
-                name(chapter),
-                updates[key] ?: corrections[key]?.sourceNumber ?: number(chapter),
-                groups(chapter),
-                order(chapter),
-                page?.invoke(chapter),
-            )
+            arrivals += next
             continue
         }
         // A transfer retry verifies the release and file names recorded at the move. Read the
@@ -183,47 +163,42 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
             if (manager == null) {
                 manager = recovery()
                 pending = manager.pending(type, owner)
+                reordered = complete && manager.reordered(type, owner)
             }
             if (id(previous) in pending) {
                 preserve += key
                 continue
             }
         }
-        val change = labelChange(name(previous), name(chapter))
-        val relocated = movedElsewhere(name(previous), name(chapter))
-        if (change == LabelChange.NONE && !relocated) {
-            if (name(previous) == name(chapter) || !isRecognizedChapterNumber(previousNumber(previous))) continue
-            val next = WrittenLabel(name(chapter)).number?.toDoubleOrNull() ?: continue
-            if (next <= largest) continue
-        }
-        if (shifted) continue
-        if (change == LabelChange.INCOMPLETE && !relocated) {
-            if (name(chapter).isBlank() || WrittenLabel(name(previous)).volume != null) incomplete += key
-            continue
-        }
+        if (!releaseChanged && match(previous) == match(chapter)) continue
         if (!complete) {
-            if (deferIncomplete) throw ChapterRefreshDeferred(needsFullListing = true)
-            preserve += key
+            if (matched[key] != key && deferIncomplete) throw ChapterRefreshDeferred(needsFullListing = true)
+            if (matched[key] != key || key in pairing.incomplete) preserve += key
             continue
         }
-        changes[key] =
-            ReleaseCandidate(key, name(chapter), number(chapter), credits, order(chapter), page?.invoke(chapter))
+        if (matched[key] != key) {
+            absent += SyncedChapter(id(previous), key)
+            if (key in matched || key in destinations) arrivals += next else conflicts[key] = next
+        } else if (key in pairing.corrections) {
+            changes[key] = next
+        } else if (key in pairing.incomplete) {
+            incomplete += key
+        }
+    }
+    // An explicit reversal can resolve a single disagreement. A returning edition
+    // must instead be checked against its retained row.
+    val conflict = conflicts.values.singleOrNull()
+    if (conflict != null && absent.size == 1 &&
+        manager?.reversesLabel(type, owner, absent.single().id, conflict.name) == true
+    ) {
+        absent.clear()
+        conflicts.clear()
+        changes[conflict.url] = conflict
     }
     if (changes.isNotEmpty()) {
-        // A whole run changing together is stronger evidence than one corrected chapter.
-        val reset = changes.size > 1 && changes.size > stored.size / 2
-        val returning = manager?.returning(type, owner, changes).orEmpty()
-        for ((key, next) in changes.toMap()) {
-            val old = stored.getValue(key)
-            val elsewhere = movedElsewhere(name(old), next.name)
-            val written = WrittenLabel(next.name).number?.toDoubleOrNull()
-            val latest = !reset && written != null && written > largest && !sameTitle(name(old), next.name) &&
-                manager?.reversesLabel(type, owner, id(old), next.name) != true
-            if (!reset && !elsewhere && !latest && key !in returning) continue
-            changes.remove(key)
-            disputed += key
-            conflicts[key] = next.copy(number = updates[key] ?: corrections[key]?.sourceNumber ?: next.number)
-            absent += SyncedChapter(id(old), key)
+        for (key in manager?.returning(type, owner, changes).orEmpty()) {
+            absent += SyncedChapter(id(stored.getValue(key)), key)
+            conflicts[key] = checkNotNull(changes.remove(key))
         }
     }
     // Unchanged listings normally skip the recovery service entirely.
@@ -234,15 +209,10 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     if (!needsLedger && preserve.isEmpty() && incomplete.isEmpty()) return null
     val writer = if (needsLedger) manager ?: recovery?.invoke() else null
     if (writer == null && (absent.isNotEmpty() || changes.isNotEmpty())) throw ChapterRefreshDeferred()
-    val surviving = if (resume || (complete && absent.isNotEmpty() && arrivals.isNotEmpty())) {
-        chapters.filter { url(it) in stored && url(it) !in disputed }.associate { row ->
-            url(row) to ReleaseCandidate(url(row), name(row), number(row), groups(row), order(row), page?.invoke(row))
-        }
-    } else {
-        emptyMap()
-    }
+    val surviving = candidates.filterKeys { it in stored && it !in conflicts }
     val listing = RemoteListing(
-        type, owner, source, titleUrl, complete, absent, arrivals, disputed, conflicts, changes, surviving,
+        type, owner, source, titleUrl, complete, absent, arrivals, conflicts.keys, conflicts, changes, surviving,
+        if (complete && absent.isNotEmpty() && arrivals.isNotEmpty()) pairing else null,
     )
     val plan = writer?.prepare(listing) ?: RemoteRefreshPlan(emptyList(), emptyList(), emptySet())
     return RemoteRefresh(writer, listing, plan, preserve, incomplete)

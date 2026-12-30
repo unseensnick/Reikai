@@ -110,6 +110,7 @@ class SyncChaptersWithSource(
             unlisted, dbChaptersByUrl, overrides,
             { it.id }, { it.url }, { it.name }, { it.chapterNumber }, { it.scanlators }, { it.sourceOrder },
             credit = { it.scanlator },
+            match = { it.match },
             recoveryPreferences = recoveryPreferences.takeIf { conflicts.isEmpty() },
         )
         val removedChapters = localTombstones.confirmLocalRemovals(

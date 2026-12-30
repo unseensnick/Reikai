@@ -1,15 +1,8 @@
 package reikai.domain.chapter
 
-enum class LabelChange { NONE, INCOMPLETE, CONFLICT }
+enum class LabelChange { NONE, INCOMPLETE, NUMBER, EDITION }
 
 fun WrittenLabel.installment() = shape.takeUnless { subtitlePart || standaloneMarker }
-
-fun installmentChanged(previous: String, next: String) =
-    WrittenLabel(previous).let { a ->
-        WrittenLabel(next).let { b ->
-            a.installment() != b.installment() || (a.shape != null && b.shape != null && a.shape != b.shape)
-        }
-    }
 
 fun labelChange(previous: String, next: String): LabelChange {
     if (previous == next) return LabelChange.NONE
@@ -19,28 +12,30 @@ fun labelChange(previous: String, next: String): LabelChange {
     if (old.installment() != new.installment() ||
         (old.shape != null && new.shape != null && old.shape != new.shape)
     ) {
-        return LabelChange.CONFLICT
+        return LabelChange.EDITION
     }
-    if (old.volume != null && new.volume != null && old.volume != new.volume) return LabelChange.CONFLICT
+    if (old.volume != null && new.volume != null && old.volume != new.volume) return LabelChange.EDITION
     val from = old.number
     val to = new.number
-    if (from != null && to != null && from != to) {
-        return LabelChange.CONFLICT
-    }
+    if (from != null && to != null && from != to) return LabelChange.NUMBER
     // Replacing a known label with a bare one could let a later refresh reuse the address.
     if ((old.volume != null && new.volume == null) || (from != null && to == null)) return LabelChange.INCOMPLETE
     return LabelChange.NONE
 }
 
-/** Source wording is not identity. In particular a backup can be less specific than the live list. */
-fun sameChapterAtAddress(previous: String, next: String): Boolean =
-    labelChange(previous, next) != LabelChange.CONFLICT
-
-class ChapterPosition(
+open class ChapterPosition(
     val url: String,
     val name: String,
     val number: Double,
+    val groups: List<String> = emptyList(),
+    match: ChapterMatch = ChapterMatch.Empty,
+    rawNumber: Double? = null,
 ) {
+    val identity = ChapterIdentity(name, number, match)
+
+    // A plugin-supplied number can corroborate a whole list, unlike a guessed position.
+    val alignedNumber = identity.exact ?: rawNumber?.takeIf { it == number }?.toLong()?.toString()
+
     fun index(): Int {
         val position = number.toInt()
         return if (number == position.toDouble() && name == "Chapter $position") position else 0

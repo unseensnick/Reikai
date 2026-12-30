@@ -2677,6 +2677,7 @@
     <string name="recovery_unverified">Could not open this download. Check the files and storage access.</string>
     <string name="recovery_links">Recent chapter links</string>
     <string name="recovery_pending">Download move unfinished</string>
+    <string name="recovery_undo_blocked">Can’t undo because a linked chapter changed again</string>
     <string name="recovery_action_failed">Could not finish the change. Reopen the chapter to check its current status.</string>
     <string name="recovery_undo_link">Undo chapter link?</string>
     <string name="recovery_undo_hint">Return to the previous link and keep later reading progress</string>

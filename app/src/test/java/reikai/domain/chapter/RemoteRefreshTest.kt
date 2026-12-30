@@ -66,7 +66,7 @@ class RemoteRefreshTest {
         planRemoteRefresh(
             input.copy(missing = input.missing.take(1), arrivals = input.arrivals.take(1)),
             before.take(1),
-        ).moves.shouldBeEmpty()
+        ).moves shouldBe listOf(RemoteMove(1, "/old/0", "/read/1"))
     }
 
     @Test

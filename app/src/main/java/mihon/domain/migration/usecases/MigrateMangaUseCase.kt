@@ -125,6 +125,7 @@ class MigrateMangaUseCase(
                 val transfers = matchedSourceChapters(
                     prevMangaChapters.map { it.forMigration(fromLanguage) },
                     mangaChapters.map { it.forMigration(toLanguage) },
+                    crossSource = current.source != target.source,
                 )
                 val matches = transfers.filterNot { it.readOnly }
                 val period = historyRepository.activity.current

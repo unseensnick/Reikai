@@ -543,6 +543,69 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
+    fun `a standalone oneshot carries progress`(engine: MigrateEngine) = runTest {
+        checkNamedMigration(engine, listOf(Ch(1, -1.0, name = "Oneshot")))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `unique titles survive different supplied positions`(engine: MigrateEngine) = runTest {
+        val titles = listOf(Ch(1, 1.0, name = "Rain"), Ch(2, 2.0, name = "Snow"), Ch(3, 3.0, name = "Fire"))
+        checkNamedMigration(engine, titles, titles.map { it.copy(number = it.number + 1) })
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `a clean numbered run carries its prologue and afterword`(engine: MigrateEngine) = runTest {
+        checkNamedMigration(
+            engine,
+            listOf(Ch(1, 0.0, name = "Prologue"), Ch(2, 1.0), Ch(3, 2.0), Ch(4, 3.0, name = "Afterword")),
+        )
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `missing half the list does not contradict the chapters that remain`(engine: MigrateEngine) = runTest {
+        val original = listOf(Ch(1, 1.0), Ch(2, 2.0), Ch(3, 3.0), Ch(4, 4.0, name = "Afterword"))
+        checkNamedMigration(engine, original, original.takeLast(2))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `one matching title balances one conflict but cannot outweigh two`(engine: MigrateEngine) = runTest {
+        val title = Ch(1, -1.0, name = "Afterword", read = true, bookmark = true)
+        for (count in 1..2) {
+            val chapters = (1..count).map { Ch(it + 1L, it.toDouble(), name = "Volume 1 Chapter $it") }
+            val setup = Setup(
+                sourceChapters = chapters + title,
+                targetChapters =
+                chapters.map { it.copy(id = it.id + 10, name = "Volume 2 Chapter ${it.number.toInt()}") } +
+                    title.copy(id = 11, read = false, bookmark = false),
+                history = listOf(Hist(title.id, 200, 10)),
+            )
+            val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+            outcome.error shouldBe null
+            val afterword = outcome.targetChapters.single { it.id == 11L }
+            afterword.read shouldBe (count == 1)
+            afterword.bookmark shouldBe (count == 1)
+            outcome.targetHistory shouldBe if (count == 1) listOf(Hist(11, 200, 10)) else emptyList()
+        }
+    }
+
+    private suspend fun checkNamedMigration(engine: MigrateEngine, before: List<Ch>, after: List<Ch> = before) {
+        val setup = Setup(
+            sourceChapters = before.map { it.copy(read = true, bookmark = true) },
+            targetChapters = after.map { it.copy(id = it.id + 10) },
+            history = before.map { Hist(it.id, 200, 10) },
+        )
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+        outcome.error shouldBe null
+        outcome.targetChapters.filter { it.read && it.bookmark }.map { it.id } shouldBe after.map { it.id + 10 }
+        outcome.targetHistory shouldBe after.map { Hist(it.id + 10, 200, 10) }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
     fun `an unnumbered title must identify one release on each side`(engine: MigrateEngine) = runTest {
         val source = listOf("The Glass Castle", "The Crossing", "The Crossing", "Homecoming").mapIndexed { i, name ->
             Ch(i + 1L, -1.0, name = name, read = true, bookmark = true)

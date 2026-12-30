@@ -1504,13 +1504,13 @@ class ChapterSyncConformanceTest {
             Change.SEASON_OVERLAP,
             Change.DECIMAL_VOLUME,
             Change.LANGUAGE,
-            Change.INDEX_AND_PATH,
             Change.LINK_AND_SUBTITLE,
             Change.LATEST,
             Change.REUSED_RUN,
         )
         val automatic = change in setOf(
-            Change.PATH, Change.HOST, Change.QUERY_ID, Change.FRAGMENT_ID, Change.PATH_TO_QUERY, Change.API_VERSION,
+            Change.INDEX_AND_PATH, Change.PATH, Change.HOST, Change.QUERY_ID, Change.FRAGMENT_ID,
+            Change.PATH_TO_QUERY, Change.API_VERSION,
             Change.SPACE, Change.CORRECTED, Change.MAJORITY, Change.SEASON_SLUG,
             Change.SEASON_PATH, Change.VOLUME_PATH, Change.ENCODED_SEASON,
             Change.CREDIT_AND_PATH, Change.SUBTITLE_AND_PATH,
@@ -1614,7 +1614,7 @@ class ChapterSyncConformanceTest {
         val arriving = if (archive) arrayOf(latest, old.copy(url = "/archive")) else arrayOf(latest)
         val result = h.sync(*arriving)
         val live = h.rows().single { it.since == null && it.url == latest.url }
-        val correction = !archive && (next.endsWith("Dawn") || next.endsWith("The War Part 2"))
+        val correction = !archive && previous in setOf("Dawn", "The War Part 2")
         val expected = if (correction) emptySet() else setOf(latest.url)
         delivered(type, result) shouldBe (expected to expected)
         live.read shouldBe correction
@@ -1622,6 +1622,10 @@ class ChapterSyncConformanceTest {
         if (correction) {
             live.id shouldBe saved.id
             h.review.moves().first().single().previousName shouldBe old.name
+        } else {
+            val previousRow = h.rows().single { it.id == saved.id }
+            previousRow.read shouldBe true
+            previousRow.progress shouldBe 37L
         }
         h.sync(*arriving).newUrls shouldBe emptyList()
     }
@@ -1778,6 +1782,186 @@ class ChapterSyncConformanceTest {
         h.row(first.url).number shouldBe 5.5
     }
 
+    private suspend fun RecoveryHarness.mixedMoves(): List<Listed> {
+        val old = (1..4).map { Listed("/old/$it", it.toDouble(), "A", "Chapter $it: Harbor") }
+        val _ = sync(*old.toTypedArray())
+        val moved = old.zip(listOf("/old/2", "/old/1", "/new/3", "/new/4")) { row, url -> row.copy(url = url) }
+        val _ = sync(*moved.toTypedArray())
+        return old
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a swap and two independent moves have three separate undo actions`(type: Type) = runTest {
+        type.seed(driver, title = "Series")
+        val h = RecoveryHarness(type)
+        val old = h.mixedMoves()
+        val actions = h.review.moves().first()
+        actions.size shouldBe 3
+        val swap = actions.single { it.groupCount == 2 }
+        val independent = actions.filter { it != swap }
+        val moved = h.rows().associate { it.name to it.url }
+        moved.getValue(old[0].name) shouldBe old[1].url
+        moved.getValue(old[1].name) shouldBe old[0].url
+        h.review.undo(independent.single { it.name == old[2].name })
+        h.rows().associate { it.name to it.url } shouldBe (moved + (old[2].name to old[2].url))
+        h.review.undo(swap)
+        h.review.moves().first().single().name shouldBe old[3].name
+        h.rows().associate { it.name to it.url } shouldBe old.associate {
+            it.name to if (it == old.last()) "/new/4" else it.url
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a later move keeps the blocked swap visible until the newer move is undone`(type: Type) = runTest {
+        type.seed(driver, title = "Series")
+        val h = RecoveryHarness(type)
+        val first = Listed("/one", 1.0, "A", "Chapter 1: Dawn")
+        val second = Listed("/two", 2.0, "A", "Chapter 2: Dusk")
+        val _ = h.sync(first, second)
+        val _ = h.sync(first.copy(url = second.url), second.copy(url = first.url))
+        val swap = h.review.moves().first().single()
+        val _ = h.sync(first.copy(url = "/later"), second.copy(url = first.url))
+        val actions = h.review.moves().first()
+        actions.size shouldBe 2
+        val blocked = actions.single { it.batch == swap.batch }
+        blocked.name shouldBe second.name
+        blocked.undoBlocked shouldBe true
+        val latest = actions.single { it.batch != swap.batch }
+        val preview = h.review.batch(type.contentType, OWNER, ReviewAction.UNDO)
+        preview.changes.map { it.move } shouldBe listOf(latest)
+        shouldThrow<IllegalStateException> { h.review.undo(blocked) }
+        shouldThrow<IllegalStateException> { h.review.undo(swap) }
+        h.row("/later").name shouldBe first.name
+        h.review.undo(latest)
+        val restored = h.review.moves().first().single()
+        restored.batch shouldBe swap.batch
+        h.review.undo(restored)
+        h.row(first.url).name shouldBe first.name
+        h.row(second.url).name shouldBe second.name
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `undo all restores both a swap and independent links`(type: Type) = runTest {
+        type.seed(driver, title = "Series")
+        val h = RecoveryHarness(type)
+        val old = h.mixedMoves()
+        h.review.moves().first().size shouldBe 3
+        val preview = h.review.batch(type.contentType, OWNER, ReviewAction.UNDO)
+        preview.changes.size shouldBe 4
+        h.review.apply(preview) shouldBe 0
+        h.review.moves().first() shouldBe emptyList()
+        h.rows().associate { it.name to it.url } shouldBe old.associate { it.name to it.url }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `separate chains of equal length have distinct undo actions`(type: Type) = runTest {
+        type.seed(driver, title = "Series")
+        val h = RecoveryHarness(type)
+        val old = (1..6).map { Listed("/old/$it", it.toDouble(), "A", "Chapter $it: Harbor") }
+        val _ = h.sync(*old.toTypedArray())
+        val links = listOf("/old/2", "/old/3", "/end/a", "/old/5", "/old/6", "/end/b")
+        val moved = old.zip(links) { row, link -> row.copy(url = link) }
+        val _ = h.sync(*moved.toTypedArray())
+        val actions = h.review.moves().first()
+        actions.map { it.groupCount } shouldBe listOf(3, 3)
+        val first = actions.single { action -> old.take(3).any { it.name == action.name } }
+        h.review.undo(first)
+        h.rows().associate { it.name to it.url } shouldBe (old.take(3) + moved.drop(3)).associate { it.name to it.url }
+        h.review.undo(h.review.moves().first().single())
+        h.rows().associate { it.name to it.url } shouldBe old.associate { it.name to it.url }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `undo keeps the verified download when another chapter now owns its old link`(type: Type) = runTest {
+        type.seed(driver, title = "Series")
+        val h = RecoveryHarness(type)
+        val first = Listed("/slot", 4.0, name = "Opening")
+        val _ = h.sync(first)
+        val saved = h.row(first.url)
+        val file = h.movingDownload(saved)
+        val _ = h.sync(first.copy(name = "Finale", number = 3.0), first.copy(url = "/archive"))
+        val occupant = h.row(first.url)
+        type.markRead(driver, occupant.url)
+        val action = h.review.moves().first().single()
+        action.pending shouldBe false
+        h.review.undo(action)
+        val retained = h.rows().single { it.id == saved.id }
+        retained.pending shouldBe 0L
+        (retained.since != null) shouldBe true
+        val claim = h.transfers.claims(checkNotNull(retained.recovery)).single()
+        claim.relative_path shouldBe file.to
+        claim.proof shouldBe file.proof
+        claim.verified shouldBe 1L
+        h.rows().single { it.since == null }.id shouldBe occupant.id
+        h.rows().single { it.since == null }.read shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `two overlapping swaps cannot expose a stale earlier link after undo`(type: Type) = runTest {
+        type.seed(driver, title = "Series")
+        val h = RecoveryHarness(type)
+        val a = Listed("/a", 1.0, name = "Chapter 1: Dawn")
+        val b = Listed("/b", 2.0, name = "Chapter 2: Noon")
+        val c = Listed("/c", 3.0, name = "Chapter 3: Dusk")
+        val _ = h.sync(a.copy(url = "/original"), b, c)
+        val _ = h.sync(a, b, c)
+        val earlier = h.review.moves().first().single()
+        val _ = h.sync(a.copy(url = b.url), b.copy(url = a.url), c)
+        val _ = h.sync(a.copy(url = c.url), b.copy(url = a.url), c.copy(url = b.url))
+        h.review.undo(h.review.moves().first().single { !it.undoBlocked })
+        h.row(b.url).name shouldBe a.name
+        val remaining = h.review.moves().first()
+        remaining.single { it.name == b.name }.undoBlocked shouldBe true
+        remaining.none { it.batch == earlier.batch && !it.undoBlocked } shouldBe true
+        h.review.batch(type.contentType, OWNER, ReviewAction.UNDO).changes shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a swap cannot be undone while one member is unavailable`(type: Type) = runTest {
+        type.seed(driver, title = "Series")
+        val h = RecoveryHarness(type)
+        val first = Listed("/one", 1.0, "A", "Chapter 1: Dawn")
+        val second = Listed("/two", 2.0, "A", "Chapter 2: Dusk")
+        val _ = h.sync(first, second)
+        type.markRead(driver, second.url)
+        val _ = h.sync(first.copy(url = second.url), second.copy(url = first.url))
+        val swap = h.review.moves().first().single()
+        val _ = h.sync(first.copy(url = second.url))
+        val remaining = h.review.moves().first()
+        remaining.any { it.batch == swap.batch } shouldBe true
+        remaining.all { it.undoBlocked } shouldBe true
+        h.review.batch(type.contentType, OWNER, ReviewAction.UNDO).changes shouldBe emptyList()
+        h.rows().single { it.since != null }.read shouldBe true
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `matching credits survive a swap under an unchanged caption`(type: Type) = runTest {
+        type.seed(driver, title = "Series")
+        val h = RecoveryHarness(type)
+        val first = Listed("/one", 5.0, "A", "Chapter 5: Dawn")
+        val second = first.copy(url = "/two", scanlator = "B")
+        val _ = h.sync(first, second)
+        type.markRead(driver, first.url)
+        val saved = h.row(first.url)
+        h.progress(saved.id, 37)
+        val moved = h.sync(first.copy(url = second.url), second.copy(url = first.url))
+        moved.newUrls shouldBe emptyList()
+        h.row(second.url).id shouldBe saved.id
+        h.row(second.url).progress shouldBe 37L
+        h.row(second.url).read shouldBe true
+        h.review.undo(h.review.moves().first().single())
+        h.row(first.url).id shouldBe saved.id
+        h.row(first.url).progress shouldBe 37L
+    }
+
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `equivalent links retry both ways after a busy download or storage failure`(type: Type) = runTest {
@@ -1849,23 +2033,26 @@ class ChapterSyncConformanceTest {
     }
 
     @ParameterizedTest
-    @EnumSource(Type::class)
-    fun `a moved caption reveals reuse without taking the new occupant’s edits`(type: Type) = runTest {
+    @MethodSource("archiveTitles")
+    fun `a moved caption reveals reuse without taking the new occupant’s edits`(type: Type, manual: Boolean) = runTest {
         type.seed(driver)
         val h = RecoveryHarness(type)
         val first = Listed("/slot", 4.0, name = "Opening")
         val _ = h.sync(first)
         type.markRead(driver, first.url)
-        val archive = first.copy(url = "/archive")
+        val saved = h.row(first.url)
+        // An unverified change of host still needs the reader's confirmation.
+        val archive = first.copy(url = if (manual) "https://other.test/archive" else "/archive")
         val _ = h.sync(first.copy(name = "Finale", number = 3.0), archive)
-        val saved = h.rows().single { it.since != null }
-        saved.read shouldBe true
         val format = type.contentType
         val overrides = ChapterNumberOverrideRepositoryImpl(database)
         overrides.set(format, OWNER, first.url, 33.0)
-        val item = h.inspect(h.rows().single { it.id == saved.id })
-        item.candidates.single().url shouldBe archive.url
-        h.review.link(item, item.candidates.single())
+        if (manual) {
+            val item = h.inspect(h.rows().single { it.id == saved.id })
+            item.candidates.single().url shouldBe archive.url
+            h.review.link(item, item.candidates.single())
+        }
+        h.rows().single { it.since == null && it.url == archive.url }.id shouldBe saved.id
         repeat(2) { index ->
             val occupant = h.rows().single { it.since == null && it.url == first.url }
             occupant.correction shouldBe 33.0
@@ -2105,6 +2292,30 @@ class ChapterSyncConformanceTest {
             Type.NOVEL -> NovelChapterRepositoryImpl(database).getByNovelId(OWNER).single { it.id == id }.sourceOrder
         }
 
+        fun movingDownload(row: ReleaseRow): FileBinding {
+            val file = FileBinding("storage", "source/title/slot", "source/title/archive", "proof")
+            copies[row.id] = VerifiedDownload(file.root, file.from, file.proof)
+            val disk = mockk<ChapterFiles>(relaxed = true)
+            coEvery { folder.destination(any(), "/archive", any(), any()) } returns file
+            coEvery { folder.requireVacant(file.from) } returns Unit
+            every { downloads.files(format, file.root) } returns disk
+            every { downloads.reindex(format) } returns Unit
+            coEvery { downloads.transfer(format, OWNER, any(), true) } coAnswers {
+                val id = thirdArg<Long>()
+                transfers.finish(id, file.root, disk, fresh = true) { record, undo ->
+                    ledger.checkTransfer(format, OWNER, id, record, undo) shouldBe row.id
+                }
+                copies[row.id] = VerifiedDownload(file.root, file.to, file.proof)
+            }
+            coEvery { downloads.finish(format, OWNER, any(), true) } coAnswers {
+                val id = thirdArg<Long>()
+                transfers.finish(id, file.root, disk, fresh = true) { record, undo ->
+                    ledger.checkTransfer(format, OWNER, id, record, undo) shouldBe row.id
+                }
+            }
+            return file
+        }
+
         suspend fun queue(row: ReleaseRow, next: String) {
             val file = FileBinding("storage", "source/title/original", "source/title/moved", "proof")
             val recovery = ledger.atomic {
@@ -2297,12 +2508,87 @@ class ChapterSyncConformanceTest {
         abstract suspend fun isRead(database: Database, url: String): Boolean
     }
 
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a cycle moves together and one undo restores every active owner`(type: Type) = runTest {
+        type.seed(driver, title = "Series")
+        val h = RecoveryHarness(type)
+        val original = listOf("Rain", "Snow", "Fire").mapIndexed { i, name ->
+            Listed("/$i", i + 1.0, name = name)
+        }
+        val _ = h.sync(*original.toTypedArray())
+        type.markRead(driver, "/1")
+        h.progress(h.row("/1").id, 37)
+        val before = h.rows().associateBy { it.name }
+        val shifted = original.mapIndexed { i, row -> row.copy(url = "/${(i + 1) % 3}") }
+        h.busy = true
+        h.sync(*shifted.toTypedArray()).newUrls shouldBe emptyList()
+        h.rows().associateBy { it.name } shouldBe before
+        h.busy = false
+        h.sync(*shifted.toTypedArray()).newUrls shouldBe emptyList()
+        h.row("/2").progress shouldBe 37L
+        val moves = h.review.moves().first()
+        moves.map { it.batch }.distinct().size shouldBe 1
+        RecoveryHarness(type).review.undo(moves.first())
+        val after = h.rows().associateBy { it.name }
+        after.mapValues { it.value.url } shouldBe before.mapValues { it.value.url }
+        after.mapValues { it.value.id } shouldBe before.mapValues { it.value.id }
+        after.values.all { it.since == null } shouldBe true
+        h.row("/1").progress shouldBe 37L
+        h.row("/1").read shouldBe true
+        h.review.moves().first() shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `repeated insertions use the full name before taking over a positional link`(type: Type) = runTest {
+        type.seed(driver, title = "Series")
+        val h = RecoveryHarness(type)
+        val words = listOf("Rain", "Snow", "Fire")
+        fun position(titles: List<String>) = titles.mapIndexed { index, name ->
+            Listed("/$index", index + 1.0, name = name)
+        }.toTypedArray()
+        val _ = h.sync(*position(words))
+        type.markRead(driver, "/0")
+        val rain = h.row("/0")
+        val chapters = listOf("Dawn", "Night", "Dusk", "Clouds")
+        chapters.indices.forEach { i ->
+            val result = h.sync(*position(chapters.take(i + 1).reversed() + words))
+            delivered(type, result) shouldBe (setOf("/0") to setOf("/0"))
+            val moved = h.row("/${i + 1}")
+            moved.id shouldBe rain.id
+            moved.read shouldBe true
+            moved.number shouldBe i + 2.0
+            moved.moves shouldBe 1L
+        }
+        h.ledger.aliases(type.contentType, OWNER) shouldBe emptyMap()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `inside the known range a changed number stays read and reviewable`(type: Type) = runTest {
+        type.seed(driver, title = "Series")
+        val h = RecoveryHarness(type)
+        val old = Listed("/latest", 5.0, name = "Chapter 5: Dawn")
+        val high = Listed("/high", 8.0, name = "Chapter 8")
+        val _ = h.sync(high, old)
+        type.markRead(driver, old.url)
+        val next = old.copy(number = 6.0, name = "Chapter 6: Dawn")
+        delivered(type, h.sync(high, next)) shouldBe (emptySet<String>() to emptySet<String>())
+        h.row(old.url).read shouldBe true
+        h.review.moves().first().single().previousName shouldBe old.name
+    }
+
     private companion object {
+        @JvmStatic
+        fun archiveTitles() = Type.entries.flatMap { type -> listOf(false, true).map { Arguments.of(type, it) } }
+
         @JvmStatic
         fun latestLabels() = Type.entries.flatMap { type ->
             listOf(
                 "Dawn" to "Chapter 6: Dawn",
                 "Chapter 5: Dawn" to "Chapter 6: Dawn",
+                "Chapter 5 (Raw)" to "Chapter 6 (Raw)",
                 "The War Part 2" to "Chapter 6: The War Part 2",
                 "Chapter 5: The War Part 2" to "Chapter 6: The War Part 2",
                 "Chapter 5 Part 2" to "Chapter 6 Part 2",

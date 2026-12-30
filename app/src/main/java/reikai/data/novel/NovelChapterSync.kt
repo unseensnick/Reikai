@@ -192,6 +192,7 @@ private suspend fun syncUnlocked(
         unlisted, dbByUrl, overrides,
         { it.id }, { it.url }, { it.name }, { it.chapterNumber }, { it.scanlators }, { it.sourceOrder },
         credit = { it.scanlator },
+        match = { it.match },
         rawNumber = { it.rawChapterNumber },
         page = { it.page },
         deferIncomplete = !unknownTotal,
