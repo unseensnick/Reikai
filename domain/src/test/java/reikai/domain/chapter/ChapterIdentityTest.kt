@@ -7,15 +7,18 @@ import org.junit.jupiter.params.provider.CsvSource
 
 class ChapterIdentityTest {
     @Test
-    fun `archiving the latest chapter does not prove a list insertion`() {
+    fun `an archive and its reversal leave the latest address with its original owner`() {
         val first = ChapterPosition("/1", "Chapter 1", 1.0)
         val latest = ChapterPosition("/latest", "Chapter 2", 2.0)
         val archived = ChapterPosition("/2", "Chapter 2", 2.0)
         val expanded = listOf(first, archived, ChapterPosition("/latest", "Chapter 3", 3.0))
 
-        positionsShifted(listOf(first, latest), expanded) shouldBe false
-        positionsShifted(expanded, listOf(first, latest)) shouldBe false
-        positionsShifted(listOf(first, archived, latest), expanded) shouldBe true
+        val original = listOf(first, latest)
+        val newest = expanded.last()
+        matchChapters(original, expanded).pairs shouldBe mapOf(first to first, latest to newest)
+        matchChapters(expanded, original).pairs shouldBe mapOf(first to first, newest to latest)
+        matchChapters(listOf(first, archived, latest), expanded).pairs shouldBe
+            mapOf(first to first, archived to archived, latest to newest)
     }
 
     @Test

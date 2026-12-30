@@ -29,56 +29,18 @@ open class ChapterPosition(
     val number: Double,
     val groups: List<String> = emptyList(),
     match: ChapterMatch = ChapterMatch.Empty,
-    rawNumber: Double? = null,
 ) {
     val identity = ChapterIdentity(name, number, match)
-
-    // A plugin-supplied number can corroborate a whole list, unlike a guessed position.
-    val alignedNumber = identity.exact ?: rawNumber?.takeIf { it == number }?.toLong()?.toString()
-
-    fun index(): Int {
-        val position = number.toInt()
-        return if (number == position.toDouble() && name == "Chapter $position") position else 0
-    }
+    internal val part = identity.shape.takeUnless { identity.standaloneTitle }
+    internal val season = seasonLabel.find(name)?.groupValues?.get(1)?.toIntOrNull()
 }
 
-/** Some sources number chapters by list position. Only a complete ordered run of
- * unedited labels with two shifted addresses can distinguish an insertion or removal
- * from an archive gaining a permanent link for yesterday's latest chapter. */
-fun positionsShifted(previous: List<ChapterPosition>, expanded: List<ChapterPosition>): Boolean {
-    if (expanded.size < previous.size) return positionsShifted(expanded, previous)
-    if (previous.size < 2) return false
-    val old = previous.associateBy { it.url }
-    if (old.size != previous.size) return false
-    val seen = hashSetOf<String>()
-    val positions = IntArray(expanded.size)
-    var shifted = 0
-    var first = Int.MAX_VALUE
-    for (entry in expanded) {
-        val next = entry.index()
-        if (next !in 1..positions.size || positions[next - 1] != 0 || !seen.add(entry.url)) return false
-        val prior = old[entry.url]
-        if (prior == null) {
-            positions[next - 1] = -1
-            continue
-        }
-        val before = prior.index()
-        if (before !in 1..next) return false
-        positions[next - 1] = before
-        if (before != next) {
-            shifted++
-            first = minOf(first, next)
-        }
-    }
-    // A restore adds the prologue but keeps existing download names. On replay only
-    // the already inserted prefix can repeat positions in the otherwise intact run.
-    val replay = previous.size == expanded.size
-    if (shifted == 0 || (shifted == 1 && !replay) || !seen.containsAll(old.keys)) return false
-    val start = positions[first - 1]
-    var expected = 1
-    for ((index, prior) in positions.withIndex()) {
-        if (prior == -1 || (replay && index + 1 in start until first)) continue
-        if (prior != expected++) return false
-    }
-    return true
+private val seasonLabel = Regex("""(?i)\b(?:season|s)[ ._-]*(\d+)\b""")
+
+fun ChapterPosition.sameInstallment(other: ChapterPosition): Boolean {
+    val a = identity
+    val b = other.identity
+    return (a.volume == null || b.volume == null || a.volume == b.volume) &&
+        (a.language == null || b.language == null || a.language == b.language) &&
+        (season == null || other.season == null || season == other.season) && part == other.part
 }

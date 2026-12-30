@@ -66,24 +66,7 @@ class ChapterReview(
         ledger.observeChanges(),
         ledger.observeMoves(),
     ) { changes, moves ->
-        changes + undoLinks(moves, collapse = true)
-    }
-
-    // The list shows one action per chain. The bulk preview needs every affected
-    // chapter, but must never offer a partial chain or an unfinished transfer.
-    private fun undoLinks(moves: List<RecentLink>, collapse: Boolean): List<RecentLink> {
-        val (batches, individual) = moves.partition { it.groupCount != null }
-        val groups = batches.groupBy { Triple(it.type, it.owner, it.batch) }
-        return individual + groups.values.flatMap { group ->
-            val pending = group.filter { it.pending }
-            when {
-                group.size != group.first().groupCount || group.any { it.undoBlocked } ->
-                    group.map { it.copy(undoBlocked = !it.pending) }
-                pending.isNotEmpty() -> pending
-                collapse -> listOf(group.first())
-                else -> group
-            }
-        }
+        changes + moves
     }
 
     internal suspend fun batch(type: StoredType, owner: Long, action: ReviewAction): ReviewBatch = locked(type, owner) {
@@ -95,7 +78,7 @@ class ChapterReview(
             ReviewAction.UNDO -> {
                 val byId = rows.associateBy { it.id }
                 val moves = ledger.observeMoves().first().filter { it.type == type && it.owner == owner }
-                undoLinks(moves, collapse = false).filterNot { it.pending || it.undoBlocked }
+                moves.filterNot { it.pending || it.undoBlocked }
                     .mapNotNull { move -> byId[move.id]?.let { ReviewChange(it, move = move) } }
             }
             ReviewAction.REMOVE -> {
@@ -116,7 +99,7 @@ class ChapterReview(
                 val old = pending.associateBy { it.position() }
                 val live = candidates.associateBy { it.position() }
                 val preview =
-                    matchChapters(old.keys.toList(), live.keys.toList(), comparison = ChapterComparison.PREVIEW)
+                    previewChapterLinks(old.keys.toList(), live.keys.toList(), rows.firstOrNull()?.titleUrl.orEmpty())
                 preview.pairs.mapNotNull { (a, b) ->
                     val from = old.getValue(a)
                     val to = live.getValue(b)
@@ -224,13 +207,6 @@ class ChapterReview(
     }
 
     internal suspend fun apply(batch: ReviewBatch): Int {
-        if (batch.action == ReviewAction.UNDO && batch.changes.any { it.move?.groupCount != null }) {
-            val (grouped, single) = batch.changes.partition { it.move?.groupCount != null }
-            val failed = if (single.isEmpty()) 0 else apply(batch.copy(changes = single))
-            return failed + grouped.groupBy { checkNotNull(it.move).batch }.values.sumOf { group ->
-                if (runCatchingCancellable { undo(checkNotNull(group.first().move)) }.isSuccess) 0 else group.size
-            }
-        }
         if (batch.changes.size > 1) {
             val applied = runCatchingCancellable { applyWithoutFiles(batch) }
                 .getOrElse { return batch.changes.size }
@@ -453,112 +429,59 @@ class ChapterReview(
     }
 
     suspend fun undo(move: RecentLink) = locked(move.type, move.owner) {
+        check(!move.undoBlocked)
         val type = move.type
         val owner = move.owner
-        check(!move.undoBlocked)
-        val selected = current(move, pending = false)
-        val group = move.groupCount
+        val row = current(move, pending = false)
+        val id = checkNotNull(row.recovery)
+        val record = checkNotNull(ledger.record(id))
+        val prior = record.binding(true)
         val rows = ledger.rows(type, owner)
-        val byId = rows.associateBy { it.id }
-        val records = if (group == null) {
-            listOf(checkNotNull(ledger.record(checkNotNull(selected.recovery))))
-        } else {
-            ledger.groupedRecords(type, owner, move.batch).also { check(it.size == group) }
-        }
-        val members = records.associateBy { it.binding(true).id }
-        val active = rows.filter { it.since == null }.associateBy { it.url }
-        val parked = if (group == null) ledger.placeholders(type, listOf(owner)) else emptySet()
-        val shifting = mutableListOf<ReleaseRow>()
-        val entering = mutableMapOf<ReleaseRow, VerifiedDownload?>()
-        fun staysOccupied(url: String) = active[url]?.let { it.id !in members && it !in entering } == true
-        val leaving = mutableListOf<ReleaseRow>()
-        val folder = downloads.scan(type, owner)
+        val shadow = prior.displaced?.let { other -> rows.single { it.id == other } }
         val hidden = recovery.hidden(type)
-        val files = mutableMapOf<Long, FileBinding>()
-        val retained = mutableMapOf<Long, VerifiedDownload>()
-        for ((key, record) in members) {
-            val row = byId.getValue(key)
-            val prior = record.binding(true)
-            check(row.since == null && row.recovery == record.recovery_id && row.moves == record.sequence)
-            check(record.batch == move.batch && row.pending == 0L && downloads.ready(type, key))
-            check(prior.hidden || !row.hidden(hidden))
-            check(prior.since != null || !hidden(row.source, record.old_address))
-            prior.displaced?.let { check(downloads.ready(type, it)) }
-            val slot = prior.slot
-            if (slot != null) {
-                shifting += row
-                val occupant = active[record.old_address]?.takeUnless { it.id in members }
-                check(occupant?.id == slot.inserted)
-                if (occupant != null) {
-                    check(occupant.pending == 0L && downloads.ready(type, occupant.id))
-                    if (!occupant.protected) entering[occupant] = folder.locate(occupant)
-                }
-                slot.removed?.let { id ->
-                    val old = byId.getValue(id)
-                    check(old.since == slot.removedAt && old.url == record.new_address && old.pending == 0L)
-                    check(!recovery.parkedHidden(type, old) && downloads.ready(type, id))
-                    val _ = folder.locate(old)
-                    leaving += old
-                }
-            } else if (prior.since == null && row.url != record.old_address) {
-                check(rows.none { it.id != row.id && it.id !in parked && it.url == record.old_address })
-            }
-            val saved = folder.locate(row)
-            if (record.storage_root != null) {
-                check(
-                    saved != null && saved.root == record.storage_root && saved.path == record.new_path &&
-                        saved.proof == record.proof,
-                )
-            }
-            if (saved == null) continue
-            if (staysOccupied(record.old_address)) {
-                // A protected arrival keeps its link. Keep the parked copy at its
-                // verified path instead of scheduling a transfer to that link.
-                retained[key] = saved
-            } else if (record.storage_root != null) {
+        check(row.since == null && record.sequence == move.sequence && record.batch == move.batch)
+        check(prior.hidden || !row.hidden(hidden))
+        check(prior.since != null || !hidden(row.source, record.old_address))
+        check(shadow == null || downloads.ready(type, shadow.id))
+        val holders = rows.filter { it.id != row.id && it.url == record.old_address }
+        if (row.url != record.old_address) check(holders.none { it.since != null })
+        val occupied = holders.any { it.since == null }
+        val folder = downloads.scan(type, owner)
+        val saved = folder.locate(row)
+        if (record.storage_root != null) {
+            check(
+                saved != null && saved.root == record.storage_root && saved.path == record.new_path &&
+                    saved.proof == record.proof,
+            )
+        }
+        val file = when {
+            // A newer occupant keeps the address. Protect the original's file where it is.
+            saved == null || occupied -> null
+            record.storage_root != null -> {
                 val old = checkNotNull(record.old_path)
                 folder.requireVacant(old)
                 check(!downloads.files(type, saved.root).present(old))
-                files[key] = FileBinding(saved.root, saved.path, old, saved.proof)
-            } else {
+                FileBinding(saved.root, saved.path, old, saved.proof)
+            }
+            else -> {
                 check(record.old_address == row.url || folder.destination(row, record.old_address, saved) == null)
-                if (prior.since != null) retained[key] = saved
+                null
             }
         }
         ledger.atomic {
-            check(current(move, pending = false) == selected && ledger.rows(type, owner) == rows)
-            val staged = if (shifting.isEmpty()) {
-                byId
+            check(current(move, pending = false) == row && ledger.rows(type, owner) == rows)
+            ledger.undo(type, row, record, shadow, occupied)
+            if (file != null) {
+                transfers.queue(id, record.sequence, file, undo = true)
             } else {
-                // Both ends of every move must be free before the first link returns.
-                val participants = shifting + entering.keys
-                check((participants + leaving).all { downloads.ready(type, it.id) })
-                ledger.stage(type, participants, System.currentTimeMillis())
-                ledger.rows(type, owner).associateBy { it.id }
-            }
-            for ((arrival, saved) in entering) {
-                if (saved != null) {
-                    val id = checkNotNull(staged.getValue(arrival.id).recovery)
+                if (saved != null && (prior.since != null || occupied)) {
                     transfers.protect(id, saved.root, saved.path, saved.proof)
                 }
+                ledger.forget(id, record.sequence)
             }
-            for ((key, record) in members) {
-                val row = staged.getValue(key)
-                val id = record.recovery_id
-                val shadow = record.binding(true).displaced?.let(byId::getValue)
-                ledger.undo(type, row, record, shadow, staysOccupied(record.old_address))
-                val file = files[key]
-                if (file != null) {
-                    transfers.queue(id, record.sequence, file, undo = true)
-                } else {
-                    retained[key]?.let { transfers.protect(id, it.root, it.path, it.proof) }
-                    ledger.forget(id, record.sequence)
-                }
-            }
-            for (row in leaving) ledger.reactivate(type, staged.getValue(row.id))
         }
         recovery.reconcileHidden(type, rows)
-        for (key in files.keys) downloads.finish(type, owner, members.getValue(key).recovery_id, fresh = true)
+        if (file != null) downloads.finish(type, owner, id, fresh = true)
     }
 
     suspend fun maintain() {

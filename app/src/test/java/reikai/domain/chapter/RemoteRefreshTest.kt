@@ -115,7 +115,14 @@ class RemoteRefreshTest {
     @Test
     fun `a read duplicate cannot mark an uncertain replacement`() {
         val incoming = next.copy(url = "/new", groups = listOf("Other"))
-        val plan = planRemoteRefresh(listing.copy(arrivals = listOf(incoming)), listOf(old))
+        val other = old.copy(id = 6, url = "/b")
+        val input = listing.copy(
+            missing = listOf(missing, SyncedChapter(other.id, other.url)),
+            arrivals = listOf(incoming),
+        )
+        val plan = planRemoteRefresh(input, listOf(old, other))
+        plan.moves.shouldBeEmpty()
+        plan.keepUnread shouldBe setOf(incoming.url)
         val chapter = ArrivingChapter(5.0, name = old.name, allowDuplicate = incoming.url !in plan.keepUnread)
         val arrival = chapterArrivals(
             listOf(chapter),

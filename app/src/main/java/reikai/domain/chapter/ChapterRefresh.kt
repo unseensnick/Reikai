@@ -131,16 +131,18 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     val candidates = chapters.associate { row ->
         val key = url(row)
         val sourceNumber = updates[key] ?: originalNumber(row)
-        key to ReleaseCandidate(key, name(row), sourceNumber, groups(row), order(row), page?.invoke(row), match(row))
+        key to ReleaseCandidate(
+            key,
+            name(row),
+            sourceNumber,
+            groups(row),
+            order(row),
+            page?.invoke(row),
+            match(row),
+            rawNumber?.invoke(row),
+        )
     }
-    var reordered = false
-    val pairing by lazy(LazyThreadSafetyMode.NONE) {
-        val old = stored.values.map { ChapterPosition(url(it), name(it), originalNumber(it), groups(it), match(it)) }
-        val listed = candidates.values.map { it.position() }
-        matchChapters(old, listed, complete, titleUrl = titleUrl, reordered = reordered)
-    }
-    val matched by lazy(LazyThreadSafetyMode.NONE) { pairing.pairs.entries.associate { it.key.url to it.value.url } }
-    val destinations by lazy(LazyThreadSafetyMode.NONE) { matched.values.toHashSet() }
+
     var manager: ChapterRecovery? = null
     var pending = emptySet<Long>()
     for (chapter in chapters) {
@@ -163,7 +165,6 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
             if (manager == null) {
                 manager = recovery()
                 pending = manager.pending(type, owner)
-                reordered = complete && manager.reordered(type, owner)
             }
             if (id(previous) in pending) {
                 preserve += key
@@ -171,29 +172,30 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
             }
         }
         if (!releaseChanged && match(previous) == match(chapter)) continue
+        val previousName = name(previous)
+        val change = labelChange(previousName, next.name)
         if (!complete) {
-            if (matched[key] != key && deferIncomplete) throw ChapterRefreshDeferred(needsFullListing = true)
-            if (matched[key] != key || key in pairing.incomplete) preserve += key
+            if (change == LabelChange.NUMBER || change == LabelChange.EDITION) {
+                if (deferIncomplete) throw ChapterRefreshDeferred(needsFullListing = true)
+                preserve += key
+            }
+            if (change == LabelChange.INCOMPLETE) preserve += key
             continue
         }
-        if (matched[key] != key) {
-            absent += SyncedChapter(id(previous), key)
-            if (key in matched || key in destinations) arrivals += next else conflicts[key] = next
-        } else if (key in pairing.corrections) {
-            changes[key] = next
-        } else if (key in pairing.incomplete) {
-            incomplete += key
+        when (change) {
+            LabelChange.NUMBER, LabelChange.EDITION -> changes[key] = next
+            LabelChange.INCOMPLETE -> if (next.name.isBlank() || WrittenLabel(previousName).volume != null) {
+                incomplete += key
+            }
+            LabelChange.NONE -> if (previousName != next.name && previousName.isNotBlank() &&
+                WrittenLabel(previousName).number == null
+            ) {
+                val written = WrittenLabel(next.name).number ?: continue
+                if (written.toDoubleOrNull()?.let { sameSourceNumber(originalNumber(previous), it) } != true) {
+                    changes[key] = next
+                }
+            }
         }
-    }
-    // An explicit reversal can resolve a single disagreement. A returning edition
-    // must instead be checked against its retained row.
-    val conflict = conflicts.values.singleOrNull()
-    if (conflict != null && absent.size == 1 &&
-        manager?.reversesLabel(type, owner, absent.single().id, conflict.name) == true
-    ) {
-        absent.clear()
-        conflicts.clear()
-        changes[conflict.url] = conflict
     }
     if (changes.isNotEmpty()) {
         for (key in manager?.returning(type, owner, changes).orEmpty()) {
@@ -212,7 +214,6 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     val surviving = candidates.filterKeys { it in stored && it !in conflicts }
     val listing = RemoteListing(
         type, owner, source, titleUrl, complete, absent, arrivals, conflicts.keys, conflicts, changes, surviving,
-        if (complete && absent.isNotEmpty() && arrivals.isNotEmpty()) pairing else null,
     )
     val plan = writer?.prepare(listing) ?: RemoteRefreshPlan(emptyList(), emptyList(), emptySet())
     return RemoteRefresh(writer, listing, plan, preserve, incomplete)

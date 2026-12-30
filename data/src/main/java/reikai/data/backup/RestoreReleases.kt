@@ -16,7 +16,6 @@ import reikai.domain.backup.ReleaseLabel
 import reikai.domain.backup.RestoredChapterState
 import reikai.domain.backup.foldBackup
 import reikai.domain.backup.restoredHistoryValues
-import reikai.domain.chapter.ChapterComparison
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterMatch
@@ -26,8 +25,9 @@ import reikai.domain.chapter.ChapterTombstone
 import reikai.domain.chapter.MAX_VARIANTS
 import reikai.domain.chapter.backedUpCopyMarks
 import reikai.domain.chapter.backedUpOverrides
+import reikai.domain.chapter.confirmsLabel
 import reikai.domain.chapter.matchChapters
-import reikai.domain.chapter.matchesRecord
+import reikai.domain.chapter.matchesReceipt
 import reikai.domain.chapter.sameSourceNumber
 import reikai.domain.chapter.validCoverage
 import reikai.domain.library.StoredType
@@ -144,7 +144,7 @@ internal class MissingFile(
         if (incoming.contradicts(label.facts())) return false
         val old = ChapterPosition(input.url, label.name, label.sourceNumber, label.groups.distinct().sorted())
         val next = input.position(groups = input.groups.distinct().sorted())
-        return old.matchesRecord(next, ChapterComparison.RECEIPT)
+        return old.matchesReceipt(next)
     }
 }
 
@@ -208,7 +208,7 @@ private class Ownership(
                     copies.mapNotNull { it.info.language }.distinct().size > 1 || copies.conflictingLabels()
                 )
         }.keys
-        // A partial or disputed backup cannot prove a positional shift or take another address.
+        // A partial or disputed backup cannot establish a change of address.
         val complete = disputed.isEmpty() && missing.isEmpty() && removed.isEmpty() && foreignKeys.isEmpty() &&
             claims.values.all { it == 1 } && activeClaims.size == inputs.size && rows.size == active.size &&
             rows.none { it.info.editedLabel() } && inputs.none { input ->
@@ -221,8 +221,8 @@ private class Ownership(
         val paired by lazy(LazyThreadSafetyMode.NONE) {
             val device = active.values.map { it.position() }
             val backup = activeClaims.values.mapNotNull { it.singleOrNull()?.position() }
-            val result = matchChapters(device, backup, complete, ChapterComparison.RESTORE)
-            result.pairs.entries.associate { (from, to) -> to.url to active.getValue(from.url) }
+            val result = matchChapters(backup, device, complete)
+            result.pairs.entries.associate { (from, to) -> from.url to active.getValue(to.url) }
         }
         val candidates = inputs.mapIndexedNotNull { index, input ->
             val info = input.info
@@ -257,7 +257,7 @@ private class Ownership(
                 current == null -> false
                 current.info.contradicts(info) -> true
                 activeClaims[input.url]?.size != 1 ->
-                    !current.position().matchesRecord(input.position(), ChapterComparison.RESTORE)
+                    !current.position().confirmsLabel(input.position())
                 pair == null -> true
                 else -> !current.allowsKey(key, info.sourceNumber ?: input.number, info.sourceNumber != null)
             }
@@ -349,7 +349,7 @@ private class Ownership(
 private fun List<ReleaseInput>.conflictingLabels(): Boolean {
     val rows = distinctBy { it.name }.map { it.position() }
     if (rows.size > MAX_VARIANTS) return true
-    return rows.any { a -> rows.any { b -> !a.matchesRecord(b, ChapterComparison.RESTORE) } }
+    return rows.any { a -> rows.any { b -> !a.confirmsLabel(b) } }
 }
 
 private fun ReleaseLabel.facts() = ReleaseInfo(volume = volume, number = number, language = language)
@@ -368,7 +368,7 @@ private val generatedKey = Regex("r:[0-9a-f]{32}")
 private fun StoredRelease.verifiesRepair(input: ReleaseInput): Boolean {
     val previous = info.position(url, name.trim().lowercase(), number, emptyList())
     val saved = ChapterPosition(url, input.name.trim().lowercase(), input.info.sourceNumber ?: input.number)
-    return previous.matchesRecord(saved, ChapterComparison.RECEIPT)
+    return previous.matchesReceipt(saved)
 }
 
 private fun StoredRelease.position() = info.position(url, name, number, groups)
@@ -394,7 +394,7 @@ private fun StoredRelease.acceptsActivity(key: String, label: ReleaseLabel?, kno
     if (!allowsKey(key, label.sourceNumber, label.corrected)) return false
     val facts = ChapterMatch(corrected = label.corrected)
     val record = ChapterPosition(url, label.name, label.sourceNumber, match = facts)
-    return position().matchesRecord(record, ChapterComparison.RESTORE)
+    return position().confirmsLabel(record)
 }
 
 private fun ReleaseInfo.editedLabel() = sourceNumber != null || copyMark != null ||

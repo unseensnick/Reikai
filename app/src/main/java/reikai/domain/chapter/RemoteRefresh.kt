@@ -25,6 +25,7 @@ data class ReleaseCandidate(
     val order: Long? = null,
     val page: String? = null,
     val match: ChapterMatch = ChapterMatch.Empty,
+    val rawNumber: Double? = null,
 ) {
     fun position() = ChapterPosition(url, name, number, groups, match)
 }
@@ -41,7 +42,6 @@ data class RemoteListing(
     val conflicts: Map<String, ReleaseCandidate> = emptyMap(),
     val changes: Map<String, ReleaseCandidate> = emptyMap(),
     val surviving: Map<String, ReleaseCandidate> = emptyMap(),
-    val pairing: ChapterPairing? = null,
 ) {
     internal val origin = absoluteAddress(titleUrl)?.first
 
@@ -62,7 +62,6 @@ data class RemoteMove(
     val order: Long? = null,
     val page: String? = null,
     val shadow: Long? = null,
-    val position: Boolean = false,
 )
 
 data class RemoteRefreshPlan(
@@ -118,32 +117,22 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
     val live = known.filter { it.unavailableAt == null }
     val byUrl = live.associateBy { it.url }
     val arrivals = listing.arrivals.associateBy { it.url }
-    val pairing = listing.pairing ?: run {
-        val old = live.map { ChapterPosition(it.url, it.name, it.number, it.groups, it.match) }
-        val kept = old.filter { byUrl.getValue(it.url).id !in missing }
-            .map { listing.surviving[it.url]?.position() ?: it }
-        val next = kept + listing.arrivals.map { it.position() }
-        matchChapters(old, next, listing.complete, titleUrl = listing.titleUrl)
-    }
-    val replacements = mutableSetOf<String>()
-    val positions = mutableSetOf<String>()
+    val old = live.map { ChapterPosition(it.url, it.name, it.number, it.groups, it.match) }
+    val kept = old.filter { byUrl.getValue(it.url).id !in missing }
+        .map { listing.surviving[it.url]?.position() ?: it }
+    val listed = kept + listing.arrivals.map { it.position() }
+    val pairing = matchChapters(old, listed, listing.complete, listing.titleUrl)
     for ((a, b) in pairing.pairs) {
         val prior = byUrl[a.url] ?: continue
         val next = arrivals[b.url] ?: continue
         if (a.url == b.url || prior.id !in missing || a.url in listing.disputed || b.url in listing.disputed) continue
         val key = addressKey(b.url, origin)
-        val occupied = b.url in byUrl || a.url in arrivals
-        if (destinations[key]?.size != 1 || (!occupied && key in claims)) continue
-        if (occupied) {
-            positions += b.url
-            if (a.url in arrivals) positions += a.url
-        }
-        moves[prior.id] = RemoteMove(prior.id, a.url, b.url, next.order, next.page, position = occupied)
+        if (destinations[key]?.size != 1 || key in claims) continue
+        moves[prior.id] = RemoteMove(prior.id, a.url, b.url, next.order, next.page)
     }
-    val targets = moves.values.mapTo(hashSetOf()) { it.to }
-    replacements += positions - targets
+
     for ((key, candidates) in destinations) {
-        if (key !in claims || candidates.all { it.url in positions }) continue
+        if (key !in claims) continue
         val candidate = candidates.singleOrNull()
         val prior = claims[key]
         if (candidate == null || prior == null || !listing.complete || prior.id in moves ||
@@ -156,7 +145,7 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
         moves[prior.id] = RemoteMove(prior.id, prior.url, candidate.url, candidate.order, candidate.page)
     }
     for ((next, sources) in pairing.copies) {
-        if (next.url !in positions && next.url !in blocked && addressKey(next.url, origin) !in claims &&
+        if (next.url !in blocked && addressKey(next.url, origin) !in claims &&
             sources.all { byUrl[it.url]?.read == true && it.url !in listing.disputed }
         ) {
             readOnly += next.url
@@ -166,9 +155,7 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
         listing.missing.filterNot { it.id in moves },
         moves.values.toList(),
         blocked,
-        pairing.uncertain - positions,
-        replacements = replacements,
-        fresh = replacements,
+        pairing.uncertain,
         readOnly = readOnly,
     )
 }
@@ -189,7 +176,7 @@ internal fun ReleaseCandidate.confirms(
     corrected: Boolean = false,
 ): Boolean {
     val old = ChapterPosition(url, previous, sourceNumber, credits, ChapterMatch(corrected = corrected))
-    return old.matchesRecord(position(), ChapterComparison.RECEIPT)
+    return old.matchesReceipt(position())
 }
 
 /** A busy download can keep using a link that resolves to the same address as the listing. */

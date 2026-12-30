@@ -1,15 +1,20 @@
 package reikai.domain.migration
 
-import reikai.domain.chapter.ChapterComparison
+import reikai.domain.chapter.ChapterConflicts
 import reikai.domain.chapter.ChapterLanguage
 import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.ChapterPosition
-import reikai.domain.chapter.matchChapters
+import reikai.domain.chapter.MAX_VARIANTS
+import reikai.domain.chapter.chapterNumberKey
+import reikai.domain.chapter.compatibleReleaseNames
+import reikai.domain.chapter.isRecognizedChapterNumber
+import reikai.domain.chapter.sameInstallment
 import reikai.domain.novel.model.NovelChapter
 import tachiyomi.domain.chapter.model.Chapter
 import kotlin.time.Instant
 
-/** The chapter flag asks to copy matching activity. Positions belong to a particular edition. */
+/** Keep the release language separate from the source default. A reader can migrate a
+ * series between languages, but an explicit release language still distinguishes copies. */
 internal class MigrationChapter(
     val id: Long,
     url: String,
@@ -20,15 +25,22 @@ internal class MigrationChapter(
     val bookmark: Boolean,
     val dateFetch: Instant,
     groups: List<String>,
-    rawNumber: Double?,
-) : ChapterPosition(url, name, number, groups, match, rawNumber)
+    val sourceLanguage: String?,
+    rawNumber: Double? = null,
+) : ChapterPosition(url, name, number, groups, match) {
+    val language = identity.language ?: sourceLanguage
+    val printed = identity.exact?.takeIf { it.isNotEmpty() && isRecognizedChapterNumber(number) }
+    val confirmed = printed ?: rawNumber?.takeIf {
+        identity.exact == null && it.isFinite() && it >= 0 && it == number
+    }?.toString()?.removeSuffix(".0")
+}
 
 internal fun Chapter.forMigration(language: ChapterLanguage) =
-    MigrationChapter(id, url, name, chapterNumber, language.resolve(match), read, bookmark, dateFetch, scanlators, null)
+    MigrationChapter(id, url, name, chapterNumber, match, read, bookmark, dateFetch, scanlators, language.code)
 
 internal fun NovelChapter.forMigration(language: ChapterLanguage) =
     MigrationChapter(
-        id, url, name, chapterNumber, language.resolve(match), read, bookmark, dateFetch, scanlators, rawChapterNumber,
+        id, url, name, chapterNumber, match, read, bookmark, dateFetch, scanlators, language.code, rawChapterNumber,
     )
 
 internal class ChapterTransfer(
@@ -42,23 +54,105 @@ internal class ChapterTransfer(
     val dateFetch = if (readOnly) to.dateFetch else from.dateFetch
 }
 
-/** Only one-to-one matches can carry release-specific activity. If a number has several uploads
- * on either source, an aligned list can still establish that the chapter was read. */
+private class Candidate {
+    private var rank = -1
+    val compatible get() = rank >= 2
+    var choice: MigrationChapter? = null
+        private set
+
+    fun offer(chapter: MigrationChapter, score: Int) {
+        if (score < rank) return
+        choice = if (score == rank) null else chapter
+        rank = score
+    }
+}
+
+private fun List<MigrationChapter>.oneLanguage() = mapNotNullTo(hashSetOf()) { it.language }.size <= 1
+
+/** Written numbers identify a read chapter. Only a unique reciprocal choice can carry
+ * activity, and only an exact unnumbered title can survive a change of list position. */
 internal fun matchedSourceChapters(
     current: List<MigrationChapter>,
     target: List<MigrationChapter>,
-    crossSource: Boolean = true,
 ): List<ChapterTransfer> {
-    val mode = if (crossSource) ChapterComparison.CROSS_SOURCE else ChapterComparison.MIGRATE
-    val matches = matchChapters(current, target, comparison = mode)
-    val owners = matches.pairs.entries.associate { it.value to it.key as MigrationChapter }
+    val origin = current.firstOrNull()?.sourceLanguage
+    val destination = target.firstOrNull()?.sourceLanguage
+    val translated = origin != null && destination != null && origin != destination &&
+        current.oneLanguage() && target.oneLanguage()
+
+    fun MigrationChapter.fits(other: MigrationChapter) =
+        sameInstallment(other) && identity.extra == other.identity.extra &&
+            (translated || language == null || other.language == null || language == other.language)
+
+    fun MigrationChapter.key() = if (translated) confirmed else printed
+    val oldTitles = current.groupBy { it.name }
+    val titles = mutableMapOf<MigrationChapter, MigrationChapter>()
+    for ((name, rows) in target.groupBy { it.name }) {
+        if (name.isBlank()) continue
+        val from = oldTitles[name]?.singleOrNull() ?: continue
+        val to = rows.singleOrNull() ?: continue
+        if (from.identity.exact.isNullOrEmpty() && to.identity.exact.isNullOrEmpty() && from.fits(to)) {
+            titles[to] = from
+        }
+    }
+
+    val owners = mutableMapOf<MigrationChapter, Candidate>()
+    val destinations = mutableMapOf<MigrationChapter, Candidate>()
+    val read = mutableMapOf<MigrationChapter, MigrationChapter>()
+    val supported = hashSetOf<String>()
+    val agreed = hashSetOf<Float>()
+    val left = current.groupBy { it.key() }
+    for ((number, targets) in target.groupBy { it.key() }) {
+        if (number == null) continue
+        val sources = left[number] ?: continue
+        if (sources.size > MAX_VARIANTS || targets.size > MAX_VARIANTS) continue
+        val conflict = ChapterConflicts()
+        sources.forEach { conflict.include(it.identity) }
+        targets.forEach { conflict.include(it.identity) }
+        for (to in targets) {
+            if (conflict.ambiguous(to.identity)) continue
+            for (from in sources) {
+                if (conflict.ambiguous(from.identity) || !from.fits(to)) continue
+                val printed = from.printed != null && to.printed != null
+                if (!printed && from.number != to.number) continue
+                val corrected = from.identity.match.corrected || to.identity.match.corrected
+                val compatible = compatibleReleaseNames(from.name, to.name, corrected)
+                if (!compatible && (corrected || from.identity.partial || number.toLongOrNull() == null)) continue
+                if (from.read) read[to] = from
+                // A translated caption can establish a read, never ownership from a supplied index.
+                if (!printed) continue
+                val slot = chapterNumberKey(from.number)
+                if (slot == chapterNumberKey(to.number)) agreed += slot
+                if (compatible) supported += number
+                val score = when {
+                    from.name.trim().equals(to.name.trim(), ignoreCase = true) -> 4
+                    compatible -> 2
+                    else -> 0
+                } + if (from.groups.isNotEmpty() && from.groups == to.groups) 1 else 0
+                owners.getOrPut(to, ::Candidate).offer(from, score)
+                destinations.getOrPut(from, ::Candidate).offer(to, score)
+            }
+        }
+    }
+
+    // Count each common numbered slot once, regardless of upload count. Missing numbers
+    // say nothing about whether two otherwise identical unnumbered titles correspond.
+    fun List<MigrationChapter>.numbers() = mapNotNullTo(hashSetOf()) {
+        if (it.printed == null) null else chapterNumberKey(it.number)
+    }
+    val shared = current.numbers().intersect(target.numbers())
+    val allowTitles = titles.size + agreed.size >= shared.size - agreed.size
     return target.mapNotNull { to ->
-        val group = matches.copies[to].orEmpty()
-        val read = group.firstOrNull { (it as MigrationChapter).read } as MigrationChapter?
-        val exact = owners[to]
+        // A changed caption needs a second, independent chapter to establish ownership.
+        val candidate = owners[to]
+        val exact = candidate?.choice?.takeIf { from ->
+            destinations[from]?.choice === to && (candidate.compatible || supported.any { it != to.printed })
+        }
+        val owner = exact ?: titles[to]?.takeIf { allowTitles }
+        val donor = read[to]
         when {
-            exact != null -> ChapterTransfer(exact, to, alignedRead = read != null)
-            read != null && !to.identity.match.explicitUnread -> ChapterTransfer(read, to, readOnly = true)
+            owner != null -> ChapterTransfer(owner, to, alignedRead = donor != null)
+            donor != null && !to.identity.match.explicitUnread -> ChapterTransfer(donor, to, readOnly = true)
             else -> null
         }
     }

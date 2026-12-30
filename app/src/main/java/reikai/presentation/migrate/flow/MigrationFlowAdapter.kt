@@ -110,7 +110,6 @@ internal suspend fun <T> List<Pair<MigrationEntry, MigrationCandidate>>.migratio
                 matchedSourceChapters(
                     chapters(current, entry.sourceKey),
                     chapters(other, target.sourceKey),
-                    crossSource = entry.sourceKey != target.sourceKey,
                 )
                     .mapTo(hashSetOf()) { it.from }.size
             }.getOrNull()

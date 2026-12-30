@@ -515,7 +515,7 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
-    fun `a title found at another number cannot be explained as a translation`(engine: MigrateEngine) = runTest {
+    fun `written numbers carry read marks when captions trade places`(engine: MigrateEngine) = runTest {
         val source = (1L..4L).map { Ch(it, it.toDouble(), read = true, name = "Chapter $it: Day $it") }
         val target = source.map { it.copy(id = 10 + it.id, read = false) }.toMutableList()
         target[2] = target[2].copy(name = "Chapter 3: Day 4")
@@ -523,12 +523,12 @@ class MigrateEngineConformanceTest {
         val setup = Setup(sourceChapters = source, targetChapters = target)
 
         val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
-        outcome.targetChapters.filter { it.read }.map { it.id } shouldBe listOf(11L, 12L)
+        outcome.targetChapters.filter { it.read }.map { it.id } shouldBe listOf(11L, 12L, 13L, 14L)
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
-    fun `two uploads do not obscure a swap of two captions`(engine: MigrateEngine) = runTest {
+    fun `copies share read marks by number when captions trade places`(engine: MigrateEngine) = runTest {
         val source = (1L..4L).flatMap { n ->
             val row = Ch(n, n.toDouble(), name = "Chapter $n: Day $n")
             listOf(row, row.copy(id = 100 + n, read = n <= 3))
@@ -538,7 +538,7 @@ class MigrateEngineConformanceTest {
         }
         val setup = Setup(sourceChapters = source, targetChapters = target)
         val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
-        outcome.targetChapters.filter { it.read }.map { it.id } shouldBe listOf(11L, 12L)
+        outcome.targetChapters.filter { it.read }.map { it.id } shouldBe listOf(11L, 12L, 13L)
     }
 
     @ParameterizedTest(name = "{0}")
@@ -781,15 +781,18 @@ class MigrateEngineConformanceTest {
     // One read and one unread copy are not proof that the read copy is the release that migrated.
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
-    fun `two possible source releases cannot mark one target read`(engine: MigrateEngine) =
+    fun `two possible source releases can share a read mark but no other activity`(engine: MigrateEngine) =
         runTest {
             val setup = Setup(
-                sourceChapters = listOf(Ch(1, 10.1), Ch(2, 10.1, read = true)),
+                sourceChapters = listOf(Ch(1, 10.1), Ch(2, 10.1, read = true, bookmark = true, dateFetch = 123)),
                 targetChapters = listOf(Ch(10, 10.1f.toDouble())),
+                history = listOf(Hist(2, 200, 10)),
             )
 
-            engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
-                .targetChapters.single().read shouldBe false
+            val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+            outcome.targetChapters.single() shouldBe Ch(10, 10.1f.toDouble(), read = true)
+            outcome.targetHistory shouldBe emptyList()
+            outcome.sessionMoves shouldBe emptyMap()
         }
 
     @ParameterizedTest(name = "{0}")
@@ -911,7 +914,7 @@ class MigrateEngineConformanceTest {
         val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
 
         outcome.error shouldBe null
-        outcome.targetChapters shouldBe target
+        outcome.targetChapters shouldBe target.map { if (it.id == 16L) it.copy(read = true) else it }
         outcome.targetHistory shouldBe emptyList()
         outcome.targetMarks shouldBe emptyMap()
         outcome.sessionMoves shouldBe emptyMap()

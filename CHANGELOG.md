@@ -72,6 +72,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Old chapter notifications no longer open, download or mark chapters read in another series.** If one chapter has changed, Reikai can still act on the others.
 - **Refreshing a series keeps different parts of a chapter separate even when they share a number.** Reikai also prefers an explicit chapter label over a translation group's number.
 - **Refreshing a series keeps your progress, bookmarks and number corrections when Reikai can match changed chapter links.** Likely replacements wait unread without alerts or automatic downloads while you review them.
+- **When a source changes the number or volume in the chapter name at the same link, your progress stays with the link.** If the source reused it, choose **This is a new chapter** under **Changed by the source** to keep the original in **Unavailable chapters**.
 - **Updating a paged novel no longer deletes the chapters on its later pages when the source misreports its page count.** A failed check of a later page now pauses the update.
 - **Library updates can fetch chapters while keeping your existing manga and novel details when automatic metadata updates are off (from Mihon).** Upstream: mihon 27cee4dfc.
 - **An extension that leaves a title blank no longer interrupts a refresh (from Mihon).** Upstream: mihon 73c521f71.

@@ -197,14 +197,10 @@ internal fun visibleMoves(
 ): Flow<List<RecentLink>> {
     val owners = if (entry == null) flowOf(null) else related(entry).map { it.toHashSet() }
     return combine(shown, owners, moves) { visible, group, links ->
-        val matching = links.filter {
+        links.filter {
             visible.includes(it.type.contentType) &&
                 (entry == null || (it.type == entry.storedType && group?.contains(it.owner) == true))
-        }
-        matching.sortedByDescending { it.pending }.map { move ->
-            val size = move.groupCount ?: 1
-            if (move.pending || move.undoBlocked || size == 1) move else move.copy(name = "${move.name} +${size - 1}")
-        }
+        }.sortedByDescending { it.pending }
     }
 }
 

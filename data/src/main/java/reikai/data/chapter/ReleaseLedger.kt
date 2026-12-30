@@ -64,18 +64,6 @@ data class ReleaseRow(
 
 data class FileBinding(val root: String, val from: String, val to: String, val proof: String)
 
-/** The active state before a group of occupied links was temporarily freed. */
-@Serializable
-data class PreviousSlot(
-    val order: Long,
-    val page: String? = null,
-    val raw: Double? = null,
-    val inserted: Long? = null,
-    val removed: Long? = null,
-    val removedAt: Long? = null,
-    val sourceNumber: Double? = null,
-)
-
 /** Progress and history belong to the surviving release. Undo must never write older values over them. */
 @Serializable
 data class ReleaseBinding(
@@ -92,7 +80,6 @@ data class ReleaseBinding(
     val raw: Double? = null,
     val targetCorrected: Boolean = false,
     val targetMarked: Boolean = false,
-    val slot: PreviousSlot? = null,
 ) {
     fun encode() = Json.encodeToString(serializer(), this).encodeToByteArray()
 
@@ -118,10 +105,7 @@ data class RecentLink(
     val previousName: String? = null,
     val changedAt: Long? = null,
     val undoBlocked: Boolean = false,
-) {
-    val groupCount get() = batch.takeIf { it.startsWith("moves:") }
-        ?.substringAfter(':')?.substringBefore(':')?.toIntOrNull()
-}
+)
 
 private fun releaseType(manga: String?) = if (manga == null) StoredType.NOVELS else StoredType.MANGA
 
@@ -152,8 +136,7 @@ class ReleaseLedger(private val db: Database) {
     }
 
     fun observeMoves() = queries.moves { manga, owner, id, title, name, pending, seq, batch, current ->
-        // Undo needs an active owner at the recorded destination. Older moves
-        // can resurface after overlapping swaps or a chapter can disappear.
+        // Only an active release at the recorded destination can be undone.
         RecentLink(
             releaseType(manga), owner, id, title.orEmpty(), name.orEmpty(), pending != null, seq, batch,
             undoBlocked = pending == null && current == 0L,
@@ -165,11 +148,6 @@ class ReleaseLedger(private val db: Database) {
     fun observeChanges() = labels.labelChanges { manga, owner, id, title, name, previous, at, key ->
         RecentLink(releaseType(manga), owner, id, title.orEmpty(), name.orEmpty(), false, key, "", previous, at)
     }.asFlow().map { it.awaitAsList() }.flowOn(Dispatchers.IO)
-
-    suspend fun reversesLabel(row: ReleaseRow, next: String): Boolean {
-        val key = row.recovery ?: return false
-        return labels.labelForReview(key).awaitAsOneOrNull()?.previous_name == next
-    }
 
     suspend fun rememberLabel(type: StoredType, row: ReleaseRow, next: String, at: Long) {
         val raw = if (type ==
@@ -356,13 +334,7 @@ class ReleaseLedger(private val db: Database) {
         }
     }
 
-    private suspend fun address(
-        type: StoredType,
-        row: ReleaseRow,
-        url: String,
-        at: Long?,
-        sourceNumber: Double? = null,
-    ) {
+    private suspend fun address(type: StoredType, row: ReleaseRow, url: String, at: Long?) {
         // A pre-upgrade mark belongs to the original release even if its URL is recycled.
         // Capture it while the row is still active. Never restamp an existing decision.
         if (at != null && row.marked != null && edits(type, row).none { it.first == "copy" }) {
@@ -383,15 +355,7 @@ class ReleaseLedger(private val db: Database) {
             }
         }
         if (at == null && row.since != null && (row.decisions > 0L || row.savedSourceNumber != null)) {
-            if (sourceNumber != null && row.savedSourceNumber != null && sourceNumber != row.savedSourceNumber) {
-                when (type) {
-                    StoredType.MANGA -> queries.rememberMangaSourceNumber(row.id, sourceNumber)
-                    StoredType.NOVELS -> queries.rememberNovelSourceNumber(row.id, sourceNumber)
-                }
-                projectEdits(type, row.copy(savedSourceNumber = sourceNumber), url)
-            } else {
-                projectEdits(type, row, url)
-            }
+            projectEdits(type, row, url)
         }
     }
 
@@ -483,38 +447,6 @@ class ReleaseLedger(private val db: Database) {
         check(changed == 1L)
     }
 
-    suspend fun slots(type: StoredType, owner: Long): Map<Long, PreviousSlot> = when (type) {
-        StoredType.MANGA -> db.chapterQueries.getChaptersByMangaId(owner, 0).awaitAsList()
-            .associate { it.id to PreviousSlot(it.remote_order) }
-        StoredType.NOVELS -> db.novel_chaptersQueries.getByNovelId(owner, 0).awaitAsList()
-            .associate { it._id to PreviousSlot(it.source_order, it.page, it.raw_chapter_number) }
-    }
-
-    suspend fun groupedRecords(type: StoredType, owner: Long, batch: String? = null) =
-        queries.historyForOwner(owner, type == StoredType.MANGA).awaitAsList()
-            .filter {
-                if (batch ==
-                    null
-                ) {
-                    it.batch.startsWith("moves:") && it.binding(true).slot != null
-                } else {
-                    it.batch == batch
-                }
-            }
-
-    /** Free all destinations before reattaching any URL-based edits or translations. */
-    suspend fun stage(type: StoredType, rows: Collection<ReleaseRow>, at: Long) {
-        for (row in rows) {
-            retain(type, row, at, confirm = false)
-            detachMarks(type, row)
-        }
-    }
-
-    suspend fun reactivate(type: StoredType, row: ReleaseRow) {
-        check(row.since != null && row.pending == 0L)
-        address(type, row, row.url, null)
-    }
-
     suspend fun link(
         type: StoredType,
         row: ReleaseRow,
@@ -528,8 +460,8 @@ class ReleaseLedger(private val db: Database) {
         order: Long? = null,
         page: String? = null,
         newName: String? = null,
-        slot: PreviousSlot? = null,
-        sourceNumber: Double? = null,
+        newNumber: Double? = null,
+        newRaw: Double? = null,
     ): Long {
         check(row.pending == 0L)
         val recovery = bind(type, row)
@@ -546,42 +478,36 @@ class ReleaseLedger(private val db: Database) {
             }
             check(changed == 1L)
         }
-        // Manual confirmation adopts the displayed listing too. Keep the old label in the
-        // same undo record so reopening the title cannot immediately dispute it again.
-        val replacement = shadow?.takeIf { it.name != row.name || it.number != row.number }
-        val renamed = newName != null && newName != row.name
-        suspend fun raw(release: ReleaseRow) = if (type == StoredType.NOVELS && (replacement != null || renamed)) {
+        // Persist the same source label that a second refresh will see. A manual
+        // correction stays on its owner, even when the source changes its number.
+        val name = shadow?.name ?: newName ?: row.name
+        val number = if (row.correction != null || row.savedSourceNumber != null) {
+            row.number
+        } else {
+            shadow?.number ?: newNumber ?: row.number
+        }
+        val relabelled = name != row.name || number != row.number
+        suspend fun raw(release: ReleaseRow) = if (type == StoredType.NOVELS && relabelled) {
             queries.novelRawNumber(release.id, row.owner).awaitAsOne().raw_chapter_number
         } else {
             null
         }
         val before = ReleaseBinding(
-            row.id, row.source, row.titleUrl, row.name, row.since.takeIf { slot == null },
-            row.confirmed != null, hadAlias, shadow?.id, hidden,
-            number = row.number.takeIf { slot != null || replacement != null || renamed },
-            raw = if (slot == null) raw(row) else slot.raw,
-            slot = slot?.copy(sourceNumber = row.savedSourceNumber),
+            row.id, row.source, row.titleUrl, row.name, row.since, row.confirmed != null, hadAlias, shadow?.id, hidden,
+            number = row.number.takeIf { relabelled }, raw = raw(row),
             targetCorrected = shadow?.correction != null,
             targetMarked = shadow?.marked != null,
         )
         val after = before.copy(
             since = null,
             confirmed = false,
-            name = replacement?.name ?: newName ?: row.name,
-            number = replacement?.let {
-                when {
-                    row.correction != null || row.savedSourceNumber != null -> row.number
-                    else -> it.number
-                }
-            } ?: sourceNumber?.takeIf { row.savedSourceNumber == null } ?: before.number,
-            raw = if (slot != null &&
-                type == StoredType.NOVELS
-            ) {
-                sourceNumber
-            } else {
-                replacement?.let { raw(it) } ?: before.raw
+            name = name,
+            number = number.takeIf { relabelled },
+            raw = when {
+                !relabelled -> null
+                shadow != null -> raw(shadow)
+                else -> newRaw
             },
-            slot = null,
         )
         relabel(type, row, after)
         val seq = row.moves + 1
@@ -592,12 +518,9 @@ class ReleaseLedger(private val db: Database) {
             ) == 1L,
         )
         if (row.url != next) {
-            // Positional links will immediately belong to other releases. They are not aliases.
-            if (slot == null) {
-                when (type) {
-                    StoredType.MANGA -> references.putMangaAlias(row.id, row.url)
-                    StoredType.NOVELS -> references.putNovelAlias(row.id, row.url)
-                }
+            when (type) {
+                StoredType.MANGA -> references.putMangaAlias(row.id, row.url)
+                StoredType.NOVELS -> references.putNovelAlias(row.id, row.url)
             }
             when (type) {
                 StoredType.MANGA -> queries.forgetMangaAlias(row.id, next)
@@ -605,17 +528,15 @@ class ReleaseLedger(private val db: Database) {
             }
             moveEdits(type, row, next, before)
         }
-        address(type, row, next, null, sourceNumber)
-        if (order != null) reorder(type, row, order, page)
-        return recovery
-    }
-
-    private suspend fun reorder(type: StoredType, row: ReleaseRow, order: Long, page: String?) {
-        val changed = when (type) {
-            StoredType.MANGA -> queries.moveMangaOrder(order, row.id, row.owner)
-            StoredType.NOVELS -> queries.moveNovelOrder(order, checkNotNull(page), row.id, row.owner)
+        address(type, row, next, null)
+        if (order != null) {
+            val changed = when (type) {
+                StoredType.MANGA -> queries.moveMangaOrder(order, row.id, row.owner)
+                StoredType.NOVELS -> queries.moveNovelOrder(order, checkNotNull(page), row.id, row.owner)
+            }
+            check(changed == 1L)
         }
-        check(changed == 1L)
+        return recovery
     }
 
     suspend fun undo(
@@ -625,11 +546,8 @@ class ReleaseLedger(private val db: Database) {
         shadow: ReleaseRow?,
         occupied: Boolean = false,
     ) {
-        val prior = record.binding(previous = true)
-        val state = if (occupied && prior.slot != null) prior.copy(since = checkNotNull(row.since)) else prior
-        val expected = record.binding(false).let {
-            if (state.slot != null) it.copy(since = checkNotNull(row.since)) else it
-        }
+        val state = record.binding(previous = true)
+        val expected = record.binding(false)
         val renamed = record.storage_root == null &&
             (expected.number == row.number || compatibleReleaseNames(expected.name, row.name, corrected = false))
         check((if (renamed) expected.copy(name = row.name) else expected).matches(row))
@@ -639,15 +557,14 @@ class ReleaseLedger(private val db: Database) {
             check(shadow.owner == row.owner && shadow.url == row.url && shadow.since != null)
         }
         relabel(type, row, state)
-        state.slot?.let { reorder(type, row, it.order, it.page) }
         if (occupied && row.url != record.old_address) {
-            check(state.since != null)
             val _ = labels.followLabel(record.old_address, row.id, type == StoredType.MANGA)
             if (!state.targetCorrected && !state.targetMarked) detachMarks(type, row)
         } else {
             moveEdits(type, row, record.old_address, state)
         }
-        address(type, row, record.old_address, state.since, state.slot?.sourceNumber)
+        val since = state.since ?: if (occupied) System.currentTimeMillis() else null
+        address(type, row, record.old_address, since)
         // Undo withdraws permission to repeat the automatic move. A previous absence remains
         // unconfirmed. For an active row, the rejected spelling is now a known former address.
         if (state.since == null && row.url != record.old_address) {

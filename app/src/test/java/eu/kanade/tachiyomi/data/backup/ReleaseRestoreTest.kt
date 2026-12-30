@@ -79,7 +79,7 @@ class ReleaseRestoreTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
-    fun `history follows the matched chapter when two keyed chapters exchange addresses`(type: StoredType) {
+    fun `unrelated backup keys leave history at its address when captions trade places`(type: StoredType) {
         for (keyed in listOf(false, true)) {
             checkRestore(type) {
                 fun key(n: Int) = ReleaseInfo("r:" + n.toString().padStart(32, '0'))
@@ -93,11 +93,11 @@ class ReleaseRestoreTest {
                 val log = if (keyed) listOf(ReleaseActivity(key(4).key, "c", 300, 20)) else emptyList()
                 repeat(2) {
                     restore(entries, log, legacyHistory = true)
-                    state("c") shouldBe RestoredChapterState(false, false, 0)
-                    state("d") shouldBe RestoredChapterState(true, true, 4)
+                    state("c") shouldBe RestoredChapterState(true, true, 4)
+                    state("d") shouldBe RestoredChapterState(false, false, 0)
                     val history = activity().single()
-                    history.url shouldBe "d"
-                    history.key shouldBe key(2).key
+                    history.url shouldBe "c"
+                    history.key shouldBe key(1).key
                     history.duration shouldBe if (keyed) 20L else 50L
                     conflicts shouldBe 0
                 }
@@ -991,18 +991,35 @@ class ReleaseRestoreTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
-    fun `a broken or disputed run cannot authorize a restore by list position`(type: StoredType) {
+    fun `an undisputed link keeps progress across gaps and changes of numbering`(type: StoredType) {
+        val incoming = positions(listOf("p", "a", "b"), keyed = true)
+        val (intro, first, second) = incoming
+        val cases = listOf(
+            incoming.drop(1),
+            listOf(intro, first, second.copy(number = 4.0, name = "Chapter 4")),
+            listOf(intro, first, second.copy(name = "Volume 2 Chapter 3")),
+        )
+        for (rows in cases) {
+            checkRestore(type) {
+                restore(positions(listOf("a", "b")))
+                restore(rows.map { if (it.url == "a") it.copy(progress = 9) else it })
+                state("a").progress shouldBe 9L
+                conflicts shouldBe 0
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a disputed run cannot authorize a restore by list position`(type: StoredType) {
         val incoming = positions(listOf("p", "a", "b"), keyed = true)
         val (intro, first, second) = incoming
         val label = checkNotNull(second.info)
         val cases = listOf(
-            incoming.drop(1),
             incoming + second,
-            listOf(intro, first, second.copy(number = 4.0, name = "Chapter 4")),
             listOf(intro, first, second.copy(info = label.copy(sourceNumber = 2.0))),
             listOf(intro, first, second.copy(info = label.copy(unsafe = true))),
             listOf(intro, first, second.copy(info = first.info)),
-            listOf(intro, first, second.copy(name = "Volume 2 Chapter 3")),
         )
         for (rows in cases) {
             checkRestore(type) {
@@ -1221,15 +1238,15 @@ class ReleaseRestoreTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
-    fun `a shared latest link cannot transfer progress across a new maximum`(type: StoredType) {
+    fun `a shared latest link restores progress in either numbering direction`(type: StoredType) {
         for ((phone, backup) in listOf(44 to 45, 45 to 44)) {
             checkRestore(type) {
                 restore(listOf(Row(null, name = "Chapter $phone", number = phone.toDouble())))
                 val _ = export()
                 val other = ReleaseInfo("r:0123456789abcdef0123456789abcdef")
                 restore(listOf(Row(other, true, name = "Chapter $backup", number = backup.toDouble())))
-                state().read shouldBe false
-                conflicts shouldBe 1
+                state().read shouldBe true
+                conflicts shouldBe 0
             }
         }
     }
@@ -1244,6 +1261,20 @@ class ReleaseRestoreTest {
 
             state() shouldBe RestoredChapterState(true, true, 4)
             activity().single().duration shouldBe 50L
+            conflicts shouldBe 0
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `an unavailable chapter does not prevent restoring a subtitle change at another link`(type: StoredType) =
+        checkRestore(type) {
+            val gone = Row(prior, url = "gone")
+            val original = Row(null, name = "Chapter 1.5: Morning")
+            restore(listOf(gone, original))
+            restore(listOf(original.copy(name = "Chapter 1.5: Dawn", read = true, progress = 4)))
+
+            state() shouldBe RestoredChapterState(true, true, 4)
+            export().values.single { it.key == prior.key }.unavailableAt shouldBe prior.unavailableAt
             conflicts shouldBe 0
         }
 
