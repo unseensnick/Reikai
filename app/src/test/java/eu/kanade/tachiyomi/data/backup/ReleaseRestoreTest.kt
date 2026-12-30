@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.backup.ChapterBackupParts
 import reikai.data.backup.ReleaseBackupStore
@@ -655,6 +656,59 @@ class ReleaseRestoreTest {
             restore(copies.reversed())
             state().read shouldBe false
         }
+
+    @ParameterizedTest
+    @CsvSource(
+        "MANGA,unavailable",
+        "NOVELS,unavailable",
+        "MANGA,corrected",
+        "NOVELS,corrected",
+        "MANGA,backup corrected",
+        "NOVELS,backup corrected",
+        "MANGA,backup unavailable",
+        "NOVELS,backup unavailable",
+    )
+    fun `one odd chapter holds back only itself`(type: StoredType, odd: String) = checkRestore(type) {
+        fun chapter(n: Int, at: String) =
+            Row(null, url = "/$at/$n", number = n.toDouble(), name = "Chapter $n: Title $n")
+        val extra = Row(null, url = "odd", number = 50.0, name = "Chapter 50: Odd")
+        val gone = extra.copy(info = prior.copy(key = "r:0123456789abcdef0123456789abcdef"))
+        val corrected = extra.copy(info = ReleaseInfo(sourceNumber = 50.0), number = 51.0)
+        val listed = (1..6).map { chapter(it, "new") } + Row(null, url = "same", number = 9.0, name = "Rain")
+        val saved = (1..6).map { chapter(it, "old").copy(read = true) } +
+            Row(null, read = true, url = "same", number = 10.0, name = "Chapter 10: Rain")
+        restore(
+            listed + when (odd) {
+                "unavailable" -> gone
+                "corrected" -> corrected
+                else -> extra
+            },
+        )
+
+        restore(
+            saved + when (odd) {
+                "backup corrected" -> corrected
+                "backup unavailable" -> gone.copy(url = "gone")
+                else -> extra
+            },
+        )
+
+        listed.forEach { state(it.url).read shouldBe true }
+        // The unavailable chapter is not taken for the one the backup lists at its link.
+        conflicts shouldBe if (odd == "unavailable") 1 else 0
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a moved link does not take marks an odd chapter could own`(type: StoredType) = checkRestore(type) {
+        val twin = Row(prior, url = "gone", number = 5.0, name = "Chapter 5")
+        val other = Row(null, url = "x", number = 1.0)
+        restore(listOf(twin, Row(null, url = "/new/5", number = 5.0, name = "Chapter 5"), other))
+
+        restore(listOf(Row(null, true, url = "/old/5", number = 5.0, name = "Chapter 5"), other))
+
+        state("/new/5").read shouldBe false
+    }
 
     @ParameterizedTest
     @EnumSource(StoredType::class)

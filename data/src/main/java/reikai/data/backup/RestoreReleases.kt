@@ -23,6 +23,7 @@ import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterPosition
 import reikai.domain.chapter.ChapterTombstone
 import reikai.domain.chapter.MAX_VARIANTS
+import reikai.domain.chapter.WrittenLabel
 import reikai.domain.chapter.backedUpCopyMarks
 import reikai.domain.chapter.backedUpOverrides
 import reikai.domain.chapter.confirmsLabel
@@ -213,21 +214,39 @@ private class Ownership(
                     copies.mapNotNull { it.info.language }.distinct().size > 1 || copies.conflictingLabels()
                 )
         }.keys
-        // A partial or disputed backup cannot establish a change of address.
-        val complete = disputed.isEmpty() && missing.isEmpty() && removed.isEmpty() && foreignKeys.isEmpty() &&
-            claims.values.all { it == 1 } && activeClaims.size == inputs.size && rows.size == active.size &&
-            rows.none { it.info.editedLabel() } && inputs.none { input ->
+        // A backup that contradicts itself or the device cannot establish a change of address or label anywhere.
+        val listed = inputs.filter { it.info.unavailableAt == null }
+        // An export marks a listed chapter unsafe only beside the unavailable or moved one that had its link.
+        val shared = inputs.flatMapTo(hashSetOf()) { input ->
+            input.info.aliases + listOfNotNull(input.url.takeIf { input.info.unavailableAt != null })
+        }
+        val sound = missing.isEmpty() && removed.isEmpty() && foreignKeys.isEmpty() &&
+            claims.values.all { it == 1 } && activeClaims.size == listed.size &&
+            listed.none { input ->
                 val current = active[input.url]?.info
                 val key = input.info.key
-                input.info.editedLabel() || current?.contradicts(input.info) == true ||
+                (input.info.unsafe && input.url !in shared) || input.misnumbered() ||
+                    current?.contradicts(input.info) == true ||
                     (key.isNotEmpty() && !generatedKey.matches(key) && current?.key != key) ||
                     (current != null && input.info.differentKey(current.key) && !generatedKey.matches(current.key))
             }
         val paired by lazy(LazyThreadSafetyMode.NONE) {
             val device = active.values.map { it.position() }
             val backup = activeClaims.values.mapNotNull { it.singleOrNull()?.position() }
-            val result = matchChapters(backup, device, complete)
-            result.pairs.entries.associate { (from, to) -> from.url to active.getValue(to.url) }
+            // A chapter with a past of its own needs its label confirmed. It says nothing about the others.
+            val odd = disputed + rows.filter { it.info.editedLabel() }.map { it.url } +
+                inputs.filter { it.info.editedLabel() }.map { it.url }
+            val strict = if (sound && odd.isEmpty()) emptyMap() else matchChapters(backup, device, false).pairs
+            val plain = if (sound) {
+                matchChapters(backup.filterNot { it.url in odd }, device.filterNot { it.url in odd }).pairs
+            } else {
+                emptyMap()
+            }
+            // An odd chapter can be the other owner of a moved link's name or number.
+            val rivals = rows.map { it.position() }.filter { it.url in odd } +
+                inputs.map { it.position() }.filter { it.url in odd }
+            (strict + plain.filter { (from, to) -> from.url == to.url || rivals.none { it.rivals(from) } })
+                .entries.associate { (from, to) -> from.url to active.getValue(to.url) }
         }
         val candidates = inputs.mapIndexedNotNull { index, input ->
             val info = input.info
@@ -404,6 +423,18 @@ private fun StoredRelease.acceptsActivity(key: String, label: ReleaseLabel?, kno
 
 private fun ReleaseInfo.editedLabel() = sourceNumber != null || copyMark != null ||
     decisions.any { it.field == "number" || it.field == "copy" || it.field == "coverage" }
+
+/** A correction that names a source number the chapter's own name does not show. */
+private fun ReleaseInput.misnumbered(): Boolean {
+    val source = info.sourceNumber ?: return false
+    val written = WrittenLabel(name).number?.toDoubleOrNull() ?: return false
+    return !sameSourceNumber(written, source)
+}
+
+private fun ChapterPosition.rivals(other: ChapterPosition): Boolean {
+    val written = WrittenLabel(name).number
+    return (name.isNotBlank() && name == other.name) || (written != null && written == WrittenLabel(other.name).number)
+}
 
 private fun ReleaseInfo.differentKey(local: String?) = !local.isNullOrEmpty() && key.isNotEmpty() && key != local
 
