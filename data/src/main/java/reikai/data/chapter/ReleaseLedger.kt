@@ -12,7 +12,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import reikai.data.chapterNameFold
 import reikai.data.readInChunks
-import reikai.domain.chapter.compatibleReleaseNames
 import reikai.domain.library.StoredType
 import tachiyomi.data.Chapter_relink
 import tachiyomi.data.Database
@@ -56,7 +55,7 @@ data class ReleaseRow(
     val edited get() = correction != null || marked != null || retainedCorrection
 
     // A displaced target shares its URL with the active release, including URL-based edits.
-    private val activity get() = read || bookmark || progress != 0L || visits != 0L || sessions != 0L ||
+    internal val activity get() = read || bookmark || progress != 0L || visits != 0L || sessions != 0L ||
         extra != 0L || decisions != 0L || pending != 0L || retainedCorrection
     internal val hasOwnState get() = activity || moves != 0L || translated != 0L
     val protected get() = activity || edited || translated != 0L
@@ -80,11 +79,16 @@ data class ReleaseBinding(
     val raw: Double? = null,
     val targetCorrected: Boolean = false,
     val targetMarked: Boolean = false,
+    // The displaced chapter had its own reading when it was linked, and that was merged.
+    val targetStarted: Boolean = false,
 ) {
     fun encode() = Json.encodeToString(serializer(), this).encodeToByteArray()
 
-    fun matches(row: ReleaseRow) = row.id == id && row.source == source && row.titleUrl == titleUrl &&
-        row.name == name && row.since == since && (number == null || number == row.number)
+    fun matches(row: ReleaseRow) = isFor(row) && row.name == name && (number == null || number == row.number)
+
+    /** The recorded release itself. Its title and number stay the source's and the reader's to change. */
+    fun isFor(row: ReleaseRow) =
+        row.id == id && row.source == source && row.titleUrl == titleUrl && row.since == since
 }
 
 fun Chapter_relink.binding(previous: Boolean): ReleaseBinding {
@@ -267,20 +271,21 @@ class ReleaseLedger(private val db: Database) {
             .mapNotNull { it.binding(true).displaced }
     }.toSet()
 
-    /** A displaced empty target is local undo state, never another release to match or export. */
+    /** A displaced target is local undo state, its reading merged when it was linked. */
     suspend fun placeholders(type: StoredType, owners: Collection<Long>): Set<Long> = readInChunks(owners) { ids ->
         val links = db.download_releaseQueries.downloadRelinks(ids, type == StoredType.MANGA).awaitAsList()
         val expected = links.mapNotNull { link ->
-            link.binding(true).displaced?.let { id -> link.owner_id to (id to link.new_address) }
+            val state = link.binding(true)
+            state.displaced?.let { id -> link.owner_id to (id to (link.new_address to state.targetStarted)) }
         }.groupBy({ it.first }, { it.second })
         if (expected.isEmpty()) return@readInChunks emptyList()
-        val addresses = expected.mapValues { it.value.toMap() }
-        val aliases = aliases(type, expected.keys)
+        val targets = expected.mapValues { it.value.toMap() }
         val claimed = queries.claimedRecoveries(expected.keys, type == StoredType.MANGA).awaitAsList().toSet()
         rows(type, expected.keys).mapNotNull { row ->
             row.id.takeIf {
-                row.since != null && row.url == addresses[row.owner]?.get(row.id) && row.confirmed == null &&
-                    !row.hasOwnState && row.id !in aliases && row.recovery != null && row.recovery !in claimed
+                val (address, started) = targets[row.owner]?.get(row.id) ?: return@mapNotNull null
+                row.since != null && row.url == address && row.confirmed == null && row.translated == 0L &&
+                    (started || !row.hasOwnState) && row.recovery != null && row.recovery !in claimed
             }
         }
     }.toSet()
@@ -418,14 +423,18 @@ class ReleaseLedger(private val db: Database) {
     }
 
     // Only the active release projects its stored decisions onto URL-based extension tables.
-    suspend fun detachMarks(type: StoredType, row: ReleaseRow) {
+    suspend fun detachMarks(type: StoredType, row: ReleaseRow, correction: Boolean = true, mark: Boolean = true) {
         if (!row.edited) return
-        if (type == StoredType.MANGA) {
-            val _ = db.chapter_number_overrideQueries.deleteManga(row.owner, row.url)
-            val _ = db.chapter_copy_markQueries.deleteManga(row.owner, row.url)
-        } else {
-            val _ = db.chapter_number_overrideQueries.deleteNovel(row.owner, row.url)
-            val _ = db.chapter_copy_markQueries.deleteNovel(row.owner, row.url)
+        val manga = type == StoredType.MANGA
+        if (correction) {
+            val _ = with(db.chapter_number_overrideQueries) {
+                if (manga) deleteManga(row.owner, row.url) else deleteNovel(row.owner, row.url)
+            }
+        }
+        if (mark) {
+            val _ = with(db.chapter_copy_markQueries) {
+                if (manga) deleteManga(row.owner, row.url) else deleteNovel(row.owner, row.url)
+            }
         }
     }
 
@@ -453,7 +462,7 @@ class ReleaseLedger(private val db: Database) {
     }
 
     private suspend fun relabel(type: StoredType, row: ReleaseRow, state: ReleaseBinding) {
-        val number = state.number ?: return
+        val number = if (row.correction != null) row.number else state.number ?: return
         val folded = chapterNameFold(state.name)
         val changed = when (type) {
             StoredType.MANGA -> queries.relabelManga(state.name, folded, number, row.id, row.owner)
@@ -512,6 +521,7 @@ class ReleaseLedger(private val db: Database) {
             number = row.number.takeIf { relabelled }, raw = raw(row),
             targetCorrected = shadow?.correction != null,
             targetMarked = shadow?.marked != null,
+            targetStarted = shadow != null && (shadow.activity || shadow.moves != 0L),
         )
         val after = before.copy(
             since = null,
@@ -560,21 +570,19 @@ class ReleaseLedger(private val db: Database) {
         record: Chapter_relink,
         shadow: ReleaseRow?,
         occupied: Boolean = false,
+        keepTitle: Boolean = false,
     ) {
         val state = record.binding(previous = true)
-        val expected = record.binding(false)
-        val renamed = record.storage_root == null &&
-            (expected.number == row.number || compatibleReleaseNames(expected.name, row.name, corrected = false))
-        check((if (renamed) expected.copy(name = row.name) else expected).matches(row))
+        check(record.binding(false).isFor(row))
         check(row.owner == record.owner_id && row.url == record.new_address)
         check(row.recovery == record.recovery_id && row.moves == record.sequence && state.displaced == shadow?.id)
         if (shadow != null) {
             check(shadow.owner == row.owner && shadow.url == row.url && shadow.since != null)
         }
-        relabel(type, row, state)
+        if (state.number != null && !keepTitle) relabel(type, row, state)
         if (occupied && row.url != record.old_address) {
             val _ = labels.followLabel(record.old_address, row.id, type == StoredType.MANGA)
-            if (!state.targetCorrected && !state.targetMarked) detachMarks(type, row)
+            detachMarks(type, row, correction = !state.targetCorrected, mark = !state.targetMarked)
         } else {
             moveEdits(type, row, record.old_address, state)
         }

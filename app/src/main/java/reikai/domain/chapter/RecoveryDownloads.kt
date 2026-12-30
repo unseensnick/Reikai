@@ -143,7 +143,7 @@ class ReleaseFiles(
     suspend fun ensureEmpty(target: ReleaseRow, original: VerifiedDownload?) {
         val release = releases.getValue(target.id)
         check(target.since == null && target.owner == release.owner && target.url == release.url)
-        check(release.unavailableAt == null && release.claims.isEmpty() && release.aliases.isEmpty())
+        check(release.unavailableAt == null && release.claims.isEmpty())
         val files = matches(release)
         if (files.isEmpty()) return
         val file = checkNotNull(files.singleOrNull())

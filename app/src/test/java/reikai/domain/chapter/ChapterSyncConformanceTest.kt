@@ -2838,6 +2838,163 @@ class ChapterSyncConformanceTest {
     }
 
     @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `undo goes back though the title and number changed since`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = listOf("Chapter 1: Dawn", "Chapter 2", "Rain").mapIndexed { i, name ->
+            Listed("/old/$i", i + 1.0, name = name)
+        }
+        val _ = h.sync(*old.toTypedArray())
+        type.markRead(driver, "/old/0")
+        val ids = h.rows().map { it.id }.toSet()
+        val new = listOf("Chapter 1: Dawn", "Chapter 2: Noon", "Rain").mapIndexed { i, name ->
+            Listed("/new/$i", i + 1.0, name = name)
+        }
+        val _ = h.sync(*new.toTypedArray())
+        val _ = h.sync(new[0].copy(name = "Chapter 1: Dusk"), new[1], new[2].copy(name = "Snow"))
+        ChapterNumberOverrideRepositoryImpl(database).set(type.contentType, OWNER, "/new/1", 5.5)
+
+        h.review.apply(h.review.batch(type.contentType, OWNER, ReviewAction.UNDO)) shouldBe 0
+
+        h.rows().map { it.url }.toSet() shouldBe old.map { it.url }.toSet()
+        h.rows().map { it.id }.toSet() shouldBe ids
+        h.row("/old/0").read shouldBe true
+        h.row("/old/1").run { number to correction } shouldBe (5.5 to 5.5)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `undo leaves a download fetched since the move and its title in place`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val _ = h.sync(Listed("/old", 5.0, name = "Chapter 5"))
+        val _ = h.sync(Listed("/new", 5.0, name = "Chapter 5: Dawn"))
+        val row = h.row("/new")
+        h.copies[row.id] = VerifiedDownload("storage", "source/title/Chapter 5 Dawn", "proof")
+
+        h.review.undo(h.review.moves().first().single())
+
+        h.row("/old").run { id to name } shouldBe (row.id to "Chapter 5: Dawn")
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter that returns at its own link needs only its written number`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val before = listOf(
+            Listed("/a", 91.0, "A", "Chapter 90: Rain"),
+            Listed("/b", 5.0, name = "Chapter 5"),
+            Listed("/c", 10.5, name = "Side Tale"),
+            Listed("/d", 7.0, name = "Nightfall"),
+        )
+        val stays = Listed("/stays", 1.0)
+        val _ = h.sync(*before.toTypedArray(), stays)
+        before.forEach { type.markRead(driver, it.url) }
+        val ids = before.associate { it.url to h.row(it.url).id }
+        val _ = h.sync(stays)
+
+        val _ = h.sync(
+            Listed("/a", 92.0, "A", "Chapter 90: Rain"),
+            Listed("/b", 5.0, "A", "Chapter 5: Dawn"),
+            Listed("/c", 11.5, name = "Side Tale"),
+            Listed("/d", 7.0, name = "Dusk"),
+            stays,
+        )
+
+        val live = h.rows().filter { it.since == null }.associateBy { it.url }
+        for (url in listOf("/a", "/b", "/c")) live.getValue(url).run { id to read } shouldBe (ids[url] to true)
+        // Nothing written says these two are the same, so the old one waits for the reader.
+        live.getValue("/d").run { (id == ids["/d"]) to read } shouldBe (false to false)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter missing for one refresh returns under a new link by its full name`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val (snow, other) = listOf(Listed("/a", 2.0, name = "Chapter 2: Snow"), Listed("/1", 1.0))
+        val _ = h.sync(snow, other)
+        type.markRead(driver, "/a")
+        val id = h.row("/a").id
+        val _ = h.sync(other)
+
+        h.sync(snow.copy(url = "/b"), other).newUrls shouldBe emptyList()
+
+        h.rows().filter { it.since == null }.single { it.url == "/b" }.run { this.id to read } shouldBe (id to true)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a returning name that is not the only one stays unread`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val (gone, other) = listOf(Listed("/a", 2.0, "A", "Chapter 2"), Listed("/other", 2.0, "B", "Chapter 2"))
+        val _ = h.sync(gone, other)
+        type.markRead(driver, "/a")
+        val _ = h.sync(other)
+
+        val _ = h.sync(gone.copy(url = "/b", scanlator = "C"), other)
+
+        h.row("/b").read shouldBe false
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `linking to a chapter already started leaves one owner of its files`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val _ = h.sync(Listed("/a", 5.0, "A", "Chapter 5: Rain"), Listed("/1", 1.0))
+        val _ = h.sync(Listed("/b", 5.0, "B", "Chapter 5: Hujan"), Listed("/1", 1.0))
+        val target = h.row("/b")
+        h.progress(target.id, 5)
+        val item = h.inspect(h.row("/a"))
+        h.review.link(item, h.row("/b"))
+
+        h.ledger.placeholders(type.contentType, listOf(OWNER)) shouldBe setOf(target.id)
+        h.rows().single { it.since == null && it.url == "/b" }.progress shouldBe 5L
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `after undoing a wrong match the reader can link the right chapter there`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val _ = h.sync(Listed("/a", 5.0, "A", "Chapter 5"), Listed("/b", 6.0, "A", "Chapter 6"), Listed("/1", 1.0))
+        val right = h.row("/b").id
+        type.markRead(driver, "/b")
+        val found = arrayOf(Listed("/n", 5.0, "A", "Chapter 5"), Listed("/1", 1.0))
+        val _ = h.sync(*found)
+        h.review.undo(h.review.moves().first().single())
+        val _ = h.sync(*found)
+
+        val target = h.rows().single { it.url == "/n" && it.since == null }
+        h.review.link(h.inspect(h.row("/b")), target)
+
+        h.rows().single { it.url == "/n" && it.since == null }.run { id to read } shouldBe (right to true)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `the chapter at a link the reader rejected can save its own download`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val _ = h.sync(Listed("/a", 5.0, name = "Chapter 5"), Listed("/1", 1.0))
+        type.markRead(driver, "/a")
+        val moved = arrayOf(Listed("/b", 5.0, name = "Chapter 5"), Listed("/1", 1.0))
+        val _ = h.sync(*moved)
+        h.review.undo(h.review.moves().first().single())
+        val _ = h.sync(*moved)
+
+        val old = h.row("/a")
+        h.ledger.aliases(type.contentType, OWNER)[old.id] shouldBe setOf("/b")
+        val store = DownloadReleases(database)
+        store.reserved(type.contentType, listOf(OWNER)).single { it.id == old.id }.aliases shouldBe emptyList()
+        store.all(type.contentType, listOf(OWNER)).single { it.id == old.id }.aliases shouldBe emptyList()
+    }
+
+    @ParameterizedTest
     @CsvSource("MANGA,false", "NOVEL,false", "MANGA,true", "NOVEL,true")
     fun `a chapter returning while storage is unreadable keeps its progress`(type: Type, saved: Boolean) = runTest {
         type.seed(driver)

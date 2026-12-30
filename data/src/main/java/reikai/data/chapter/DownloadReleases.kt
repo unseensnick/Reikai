@@ -184,7 +184,12 @@ class DownloadReleases(database: Database) {
             StoredType.MANGA -> queries.mangaDownloads(batch, ::mangaRelease)
             StoredType.NOVELS -> queries.novelDownloads(batch, ::release)
         }.awaitAsList()
-        attach(type, batch, rows, aliases, claims)
+        val live = rows.filter { it.unavailableAt == null }.associateBy { it.owner to it.url }
+        val own = rows.associate { row ->
+            // As reservedMangaAliases: a former link another listed chapter has now belongs to that chapter.
+            row.id to aliases[row.id].orEmpty().filter { (live[row.owner to it]?.id ?: row.id) == row.id }
+        }
+        attach(type, batch, rows, own, claims)
     }
 
     // An empty target parked solely to undo a manual link owns no download. Neither an

@@ -56,7 +56,12 @@ FROM chapter C
 WHERE C.manga_id IN :owners AND C.unavailable_at IS NOT NULL;
 
 reservedMangaAliases:
-SELECT chapter_id, address FROM manga_release_alias WHERE chapter_id IN :chapters;
+-- A former link another listed chapter has now is that chapter's to save under.
+SELECT A.chapter_id, A.address FROM manga_release_alias A JOIN chapter C ON C.id = A.chapter_id
+WHERE A.chapter_id IN :chapters AND NOT EXISTS (
+    SELECT 1 FROM chapter Live
+    WHERE Live.manga_id = C.manga_id AND Live.remote_url = A.address AND Live.unavailable_at IS NULL AND Live.id != C.id
+);
 
 mangaClaimPaths:
 SELECT I.owner_id, F.relative_path
@@ -69,7 +74,11 @@ FROM novel_chapters C
 WHERE C.novel_id IN :owners AND C.unavailable_at IS NOT NULL;
 
 reservedNovelAliases:
-SELECT chapter_id, address FROM novel_release_alias WHERE chapter_id IN :chapters;
+SELECT A.chapter_id, A.address FROM novel_release_alias A JOIN novel_chapters C ON C._id = A.chapter_id
+WHERE A.chapter_id IN :chapters AND NOT EXISTS (
+    SELECT 1 FROM novel_chapters Live
+    WHERE Live.novel_id = C.novel_id AND Live.url = A.address AND Live.unavailable_at IS NULL AND Live._id != C._id
+);
 
 novelClaimPaths:
 SELECT I.owner_id, F.relative_path

@@ -134,6 +134,7 @@ class ChapterRecovery(
             val claims = byUrl[url] ?: continue
             if (claims.any { it.since == null || it.pending != 0L }) continue
             val matching = claims.filter { it.matchesListing(candidate) }
+                .ifEmpty { claims.filter { candidate.isStill(it.name, it.groups) } }
             if (matching.isEmpty()) {
                 // A missing listing between two editions must not change the outcome.
                 // Insert the new edition unread and keep all activity on the old one.

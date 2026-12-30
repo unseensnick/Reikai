@@ -155,8 +155,33 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
         }
         moves[prior.id] = RemoteMove(prior.id, prior.url, candidate.url, candidate.order, candidate.page)
     }
+    // A chapter that went missing in an earlier refresh can also return under a new link, by its full name alone.
+    // A bare "Chapter 1" is not enough: after a gap it can be the next season's.
+    if (listing.complete) {
+        val names = (known.filter { it.id !in moves }.map { it.name } + listing.surviving.values.map { it.name })
+            .groupingBy { it }.eachCount()
+        val gone = known.filter {
+            it.unavailableAt != null && it.confirmed && it.id !in moves && names[it.name] == 1 &&
+                releaseTitle(it.name.lowercase()).isNotBlank()
+        }
+        val taken = moves.values.mapTo(hashSetOf()) { it.to }
+        val free = listing.arrivals.filter {
+            it.url !in blocked && it.url !in taken && addressKey(it.url, origin) !in claims
+        }.groupBy { it.name }.values.mapNotNull { it.singleOrNull() }.associateBy { it.position() }
+        if (gone.isNotEmpty() && free.isNotEmpty()) {
+            val byLink = gone.associateBy { ChapterPosition(it.url, it.name, it.number, it.groups, it.match) }
+            val found = matchChapters(byLink.keys.toList(), free.keys.toList(), true, listing.titleUrl).pairs
+            for ((a, b) in found) {
+                if (a.name != b.name) continue
+                val prior = byLink.getValue(a)
+                val next = free.getValue(b)
+                moves[prior.id] = RemoteMove(prior.id, prior.url, next.url, next.order, next.page)
+            }
+        }
+    }
     for ((next, sources) in pairing.copies) {
         if (next.url !in blocked && addressKey(next.url, origin) !in claims &&
+            moves.values.none { it.to == next.url } &&
             sources.all { byUrl[it.url]?.read == true && it.url !in listing.disputed }
         ) {
             readOnly += next.url
@@ -177,7 +202,21 @@ private fun RemoteEvidence.canMoveTo(candidate: ReleaseCandidate, missing: Map<L
     } else if (missing[id] != url) {
         return false
     }
-    return candidate.confirms(name, number, groups, corrected)
+    return candidate.isStill(name, groups)
+}
+
+/**
+ * Whether the chapter that left this link is the one back at it. A supplied number or a new subtitle says nothing;
+ * another written number, volume or part, or only other groups, says it is not.
+ */
+internal fun ReleaseCandidate.isStill(previous: String, credits: List<String>): Boolean {
+    if (previous.isBlank() ||
+        (credits.isNotEmpty() && groups.isNotEmpty() && credits.none { it in groups })
+    ) {
+        return false
+    }
+    return WrittenLabel(previous).volume == WrittenLabel(name).volume &&
+        ChapterPosition(url, previous, number).confirmsLabel(position())
 }
 
 internal fun ReleaseCandidate.confirms(

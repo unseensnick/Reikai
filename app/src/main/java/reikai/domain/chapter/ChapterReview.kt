@@ -391,11 +391,6 @@ class ChapterReview(
             val keys = recovery.hidden(type)
             check((!row.hidden(keys) || rows.any { it.since == null && it.url == row.url }) && !target.hidden(keys))
             val aliases = ledger.aliases(type, row.owner)
-            check(
-                aliases.none { (id, urls) ->
-                    id != row.id && id != target.id && target.url in urls
-                },
-            )
             val id = ledger.link(
                 type, row, target.url,
                 target.takeUnless {
@@ -449,29 +444,24 @@ class ChapterReview(
         val occupied = holders.any { it.since == null }
         val folder = downloads.scan(type, owner)
         val saved = folder.locate(row)
-        if (record.storage_root != null) {
-            check(
-                saved != null && saved.root == record.storage_root && saved.path == record.new_path &&
-                    saved.proof == record.proof,
-            )
-        }
+        // A file renamed, replaced or fetched since the move stays where it is.
+        val moved = saved != null && saved.root == record.storage_root && saved.path == record.new_path &&
+            saved.proof == record.proof
         val file = when {
             // A newer occupant keeps the address. Protect the original's file where it is.
             saved == null || occupied -> null
-            record.storage_root != null -> {
+            moved -> {
                 val old = checkNotNull(record.old_path)
                 folder.requireVacant(old)
                 check(!downloads.files(type, saved.root).present(old))
                 FileBinding(saved.root, saved.path, old, saved.proof)
             }
-            else -> {
-                check(record.old_address == row.url || folder.destination(row, record.old_address, saved) == null)
-                null
-            }
+            else -> null
         }
         ledger.atomic {
             check(current(move, pending = false) == row && ledger.rows(type, owner) == rows)
-            ledger.undo(type, row, record, shadow, occupied)
+            // A file left in place is found by the title it was saved under.
+            ledger.undo(type, row, record, shadow, occupied, keepTitle = saved != null && file == null)
             if (file != null) {
                 transfers.queue(id, record.sequence, file, undo = true)
             } else {
