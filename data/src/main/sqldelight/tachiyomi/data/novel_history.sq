@@ -20,7 +20,8 @@ CREATE INDEX idx_novel_history_last_read ON novel_history(last_read);
 resetById:
 UPDATE novel_history
 SET last_read = NULL
-WHERE _id = :historyId;
+WHERE _id = :historyId
+  AND EXISTS (SELECT 1 FROM novel_chapters C WHERE C._id = novel_history.chapter_id AND C.unavailable_at IS NULL);
 
 resetByNovelId:
 UPDATE novel_history
@@ -32,7 +33,7 @@ WHERE _id IN (
     ON N._id = C.novel_id
     INNER JOIN novel_history H
     ON C._id = H.chapter_id
-    WHERE N._id = :novelId
+    WHERE N._id = :novelId AND C.unavailable_at IS NULL
 );
 
 removeAll:

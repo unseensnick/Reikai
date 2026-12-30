@@ -52,3 +52,21 @@ SELECT B.file_address, C.url
 FROM translation_file_binding B JOIN novel_chapters C ON C._id = B.novel_chapter
 WHERE B.owner_id = :owner AND C.novel_id = :owner
   AND C.unavailable_at IS NULL AND C.url != B.file_address;
+
+ownerFileBindings:
+SELECT manga_chapter, novel_chapter, file_address
+FROM translation_file_binding
+WHERE owner_id IN :owners AND (manga_chapter IS NOT NULL) = :manga;
+
+-- An insert trigger can have given a freshly restored row a temporary file address.
+restoreMangaBinding:
+INSERT INTO translation_file_binding(manga_chapter, owner_id, file_address)
+VALUES (:chapter, :owner, :address)
+ON CONFLICT(manga_chapter) DO UPDATE SET file_address = excluded.file_address
+WHERE owner_id = excluded.owner_id;
+
+restoreNovelBinding:
+INSERT INTO translation_file_binding(novel_chapter, owner_id, file_address)
+VALUES (:chapter, :owner, :address)
+ON CONFLICT(novel_chapter) DO UPDATE SET file_address = excluded.file_address
+WHERE owner_id = excluded.owner_id;

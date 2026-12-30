@@ -1777,6 +1777,7 @@
     <string name="recovery_restore_warning">Restoring replaces your library. Later changes may be lost. Pending downloads, translations and exports will be set aside.</string>
     <string name="recovery_delete">Delete recovery copy?</string>
     <string name="recovery_wait">Preparing your library…</string>
+    <string name="recovery_newer_database">Your library was saved by a newer build. Install a compatible build to open it. Your data is unchanged.</string>
     <string name="recovery_failure">Could not prepare the database. Check free space and try again.</string>
     <string name="recovery_bad_upgrade">This update could not safely upgrade your library. Install a corrected build to continue.</string>
     <string name="recovery_damaged">The current database cannot be read. Restore the copy and keep the damaged database until the copy expires or is deleted?</string>
@@ -2657,7 +2658,8 @@
     <string name="recovery_review_needed">Needs review</string>
     <string name="recovery_removed">Removed by the source</string>
     <string name="recovery_file_kept">Saved download</string>
-    <string name="recovery_downloads_kept">Protected downloads stay. Manage them in Unavailable chapters.</string>
+    <string name="unprotected_downloads">Unprotected downloads</string>
+    <string name="delete_unprotected_downloads">Delete unprotected downloads</string>
     <string name="recovery_database_hint">Entries with protected downloads stay in the database</string>
     <string name="recovery_database_kept">Some entries were kept for reading progress or protected downloads</string>
     <string name="recovery_notice_skipped">Skipped chapters that changed or are no longer available</string>

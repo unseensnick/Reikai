@@ -38,6 +38,8 @@ class RecoveryOptions(
 
     fun reviewMoves() = preferences.reviewMoves()
 
+    internal fun heldMoves(type: StoredType, owner: Long) = preferences.heldMoves(type, owner)
+
     internal suspend fun read(entry: EntryId?) = withIOContext { preferences.read(entry) }
 
     internal suspend fun save(entry: EntryId?, choices: RecoveryChoices) = withIOContext {

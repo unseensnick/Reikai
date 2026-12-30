@@ -115,6 +115,25 @@ class ReleaseLedger(private val db: Database) {
 
     suspend fun <T> atomic(block: suspend () -> T): T = db.transactionWithResult { block() }
 
+    suspend fun ensureKeys(type: StoredType, owner: Long) {
+        if (type ==
+            StoredType.MANGA
+        ) {
+            references.ensureMangaKeys(listOf(owner))
+        } else {
+            references.ensureNovelKeys(listOf(owner))
+        }
+    }
+
+    suspend fun editVersions(type: StoredType, owner: Long): Map<Long, List<String>> {
+        fun revision(id: Long, field: String, cleared: Long, value: String?, origin: String, number: Long) =
+            id to "$field:$origin:$number:$cleared:$value"
+        return when (type) {
+            StoredType.MANGA -> references.mangaDecisions(listOf(owner), ::revision)
+            StoredType.NOVELS -> references.novelDecisions(listOf(owner), ::revision)
+        }.awaitAsList().groupBy({ it.first }, { it.second })
+    }
+
     fun observeMoves() = queries.moves { manga, owner, id, title, name, pending, seq, batch ->
         RecentLink(releaseType(manga), owner, id, title.orEmpty(), name.orEmpty(), pending != null, seq, batch)
     }.asFlow().map { it.awaitAsList() }.flowOn(Dispatchers.IO)
@@ -124,6 +143,11 @@ class ReleaseLedger(private val db: Database) {
     fun observeChanges() = labels.labelChanges { manga, owner, id, title, name, previous, at, key ->
         RecentLink(releaseType(manga), owner, id, title.orEmpty(), name.orEmpty(), false, key, "", previous, at)
     }.asFlow().map { it.awaitAsList() }.flowOn(Dispatchers.IO)
+
+    suspend fun reversesLabel(row: ReleaseRow, next: String): Boolean {
+        val key = row.recovery ?: return false
+        return labels.labelForReview(key).awaitAsOneOrNull()?.previous_name == next
+    }
 
     suspend fun rememberLabel(type: StoredType, row: ReleaseRow, next: String, at: Long) {
         val raw = if (type ==
@@ -311,6 +335,12 @@ class ReleaseLedger(private val db: Database) {
     }
 
     private suspend fun address(type: StoredType, row: ReleaseRow, url: String, at: Long?) {
+        // A pre-upgrade mark belongs to the original release even if its URL is recycled.
+        // Capture it while the row is still active. Never restamp an existing decision.
+        if (at != null && row.marked != null && edits(type, row).none { it.first == "copy" }) {
+            references.ensureWriter()
+            db.recordReleaseEdit(type, row.owner, row.url, "copy", row.group?.toString(), cleared = false)
+        }
         db.moveReleaseTranslation(type, row, url, at)
         val changes = when (type) {
             StoredType.MANGA -> queries.setMangaAddress(url, at, row.id, row.owner)
@@ -329,14 +359,15 @@ class ReleaseLedger(private val db: Database) {
         }
     }
 
+    private suspend fun edits(type: StoredType, row: ReleaseRow) = when (type) {
+        StoredType.MANGA -> queries.retainedMangaEdits(row.id, ::Triple)
+        StoredType.NOVELS -> queries.retainedNovelEdits(row.id, ::Triple)
+    }.awaitAsList()
+
     // A correction can predate edit revisions. Its original number still belongs to this release.
     private suspend fun projectEdits(type: StoredType, row: ReleaseRow, url: String) {
         val manga = type == StoredType.MANGA
-        val edits = if (manga) {
-            queries.retainedMangaEdits(row.id, ::Triple)
-        } else {
-            queries.retainedNovelEdits(row.id, ::Triple)
-        }.awaitAsList()
+        val edits = edits(type, row)
         val source = row.savedSourceNumber
         val reset = edits.any { (field, cleared) -> field == "number" && cleared != 0L }
         with(db.chapter_number_overrideQueries) {

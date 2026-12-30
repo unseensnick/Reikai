@@ -127,6 +127,9 @@ class ReleaseBackupStore(internal val database: Database) {
             if (assignKeys) {
                 if (manga) queries.ensureMangaKeys(ids) else queries.ensureNovelKeys(ids)
             }
+            val files = database.translation_file_bindingQueries.ownerFileBindings(ids, manga) { chapter, novel, url ->
+                (chapter ?: checkNotNull(novel)) to url
+            }.awaitAsList().toMap()
             val aliases = when (type) {
                 StoredType.MANGA -> queries.mangaAliases(ids, ::Pair)
                 StoredType.NOVELS -> queries.novelAliases(ids, ::Pair)
@@ -201,16 +204,20 @@ class ReleaseBackupStore(internal val database: Database) {
                 if (row.info.unavailableAt != null && row.id !in parked) disputed += row.owner to row.url
                 aliases[row.id]?.forEach { disputed += row.owner to it }
             }
-            if (disputed.isEmpty() && decisions.isEmpty() && parked.isEmpty()) return@readInChunks rows
+            if (disputed.isEmpty() && decisions.isEmpty() && parked.isEmpty() && files.isEmpty()) {
+                return@readInChunks rows
+            }
             rows.map { row ->
                 val edits = decisions[row.id].orEmpty()
                 val former = aliases[row.id].orEmpty()
                 if (row.id in parked) return@map row.copy(isPlaceholder = true)
                 val unsafe = row.owner to row.url in disputed
-                if (!unsafe && former.isEmpty() && edits.isEmpty()) return@map row
+                val file = files[row.id]
+                if (!unsafe && former.isEmpty() && edits.isEmpty() && file == null) return@map row
                 val copy = edits.firstOrNull { it.field == "copy" && !it.cleared }
                 val info = row.info.copy(
                     aliases = former,
+                    fileAddress = file,
                     decisions = edits,
                     unsafe = unsafe,
                     copyMark = if (row.info.unavailableAt == null) {

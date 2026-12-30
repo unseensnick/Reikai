@@ -276,8 +276,17 @@ SELECT release_key FROM manga_release_reference WHERE chapter_id = ?;
 novelTranslationKey:
 SELECT release_key FROM novel_release_reference WHERE chapter_id = ?;
 
--- The destination was vacated earlier in the same transaction. An unexpected collision
--- aborts the link instead of replacing a different edition's settings or renewal receipts.
+hasReleaseTranslation:
+SELECT EXISTS(
+    SELECT 1 FROM translation_chapter WHERE content_type = :kind AND entry_id = :owner AND chapter_url = :address
+    UNION ALL
+    SELECT 1 FROM translation_fix WHERE content_type = :kind AND entry_id = :owner AND scope = 1 AND key = :address
+    UNION ALL
+    SELECT 1 FROM translation_renewal WHERE content_type = :kind AND entry_id = :owner AND chapter_url = :address
+    UNION ALL
+    SELECT 1 FROM translation_renewed WHERE content_type = :kind AND entry_id = :owner AND chapter_url = :address
+);
+
 relocateTranslation {
     UPDATE translation_chapter SET chapter_url = :destination
     WHERE content_type = :kind AND entry_id = :owner AND chapter_url = :origin;

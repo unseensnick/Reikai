@@ -18,6 +18,7 @@ data class ReleaseInfo(
     @ProtoNumber(8) val unsafe: Boolean = false,
     @ProtoNumber(9) val sourceNumber: Double? = null,
     @ProtoNumber(10) val copyMark: Long? = null,
+    @ProtoNumber(11) val fileAddress: String? = null,
 )
 
 @Serializable

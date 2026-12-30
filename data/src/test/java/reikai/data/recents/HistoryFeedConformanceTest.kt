@@ -66,6 +66,25 @@ class HistoryFeedConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
+    fun `removing a title from history preserves a temporarily unavailable chapter`(type: Type) = runTest {
+        type.seed(driver)
+        val address = when (type) {
+            Type.MANGA -> "chapter SET unavailable_at = ? WHERE id = 2"
+            Type.NOVEL -> "novel_chapters SET unavailable_at = ? WHERE _id = 2"
+        }
+        driver.execute(null, "UPDATE $address", 1) { bindLong(0, 1000L) }.await()
+        type.feed(database, query = "") shouldBe listOf(2L to 3L, 1L to 1L)
+        type.lastReadChapter(database) shouldBe 3L
+
+        type.resetEntry(database, 1L)
+
+        type.feed(database, query = "") shouldBe listOf(2L to 3L)
+        driver.execute(null, "UPDATE $address", 1) { bindLong(0, null) }.await()
+        type.feed(database, query = "") shouldBe listOf(1L to 2L, 2L to 3L)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
     fun `reading a reset entry again brings it back`(type: Type) = runTest {
         type.seed(driver)
         type.resetEntry(database, 1L)

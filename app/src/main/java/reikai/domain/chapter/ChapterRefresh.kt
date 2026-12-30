@@ -86,6 +86,8 @@ internal class RemoteRefresh(
 
     fun keepUnread(url: String): Boolean = url in plan.keepUnread || url in plan.fresh
 
+    fun carryRead(url: String) = url in plan.readOnly
+
     fun quiet(url: String): Boolean = url in plan.keepUnread && url !in plan.fresh
 
     suspend fun <T> commit(write: suspend (Set<String>) -> T): T =
@@ -114,6 +116,7 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     rawNumber: ((T) -> Double?)? = null,
     page: ((T) -> String)? = null,
     deferIncomplete: Boolean = true,
+    recoveryPreferences: RecoveryPreferences?,
 ): RemoteRefresh? {
     if (local) return null
     val disputed = mutableSetOf<String>()
@@ -135,6 +138,8 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
     fun movedElsewhere(old: String, current: String) = complete && old != current && old.isNotBlank() &&
         visibleNames[old] == 1 && priorNames[old] == 1
 
+    fun previousNumber(row: T) = corrections[url(row)]?.sourceNumber ?: number(row)
+    val largest by lazy(LazyThreadSafetyMode.NONE) { stored.values.maxOf(::previousNumber) }
     var manager: ChapterRecovery? = null
     var pending = emptySet<Long>()
     for (chapter in chapters) {
@@ -171,9 +176,14 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
         }
         val change = labelChange(name(previous), name(chapter))
         val relocated = movedElsewhere(name(previous), name(chapter))
-        if ((change == LabelChange.NONE && !relocated) || shifted) continue
+        if (change == LabelChange.NONE && !relocated) {
+            if (name(previous) == name(chapter) || !isRecognizedChapterNumber(previousNumber(previous))) continue
+            val next = WrittenLabel(name(chapter)).number?.toDoubleOrNull() ?: continue
+            if (next <= largest || releaseTitle(name(previous)) == releaseTitle(name(chapter))) continue
+        }
+        if (shifted) continue
         if (change == LabelChange.INCOMPLETE && !relocated) {
-            incomplete += key
+            if (name(chapter).isBlank() || WrittenLabel(name(previous)).volume != null) incomplete += key
             continue
         }
         if (!complete) {
@@ -188,31 +198,30 @@ internal suspend fun <T> OverriddenChapters<T>.prepareRefresh(
         // A whole run changing together is stronger evidence than one corrected chapter.
         val reset = changes.size > 1 && changes.size > stored.size / 2
         val returning = manager?.returning(type, owner, changes).orEmpty()
-        fun previousNumber(row: T) = corrections[url(row)]?.sourceNumber ?: number(row)
-        fun sourceNumber(row: T) = updates[url(row)] ?: previousNumber(row)
-        val largest = stored.values.maxOf(::previousNumber)
-        val visibleNumbers = chapters.mapTo(hashSetOf(), ::sourceNumber)
         for ((key, next) in changes.toMap()) {
             val old = stored.getValue(key)
             val elsewhere = movedElsewhere(name(old), next.name)
             val written = WrittenLabel(next.name).number?.toDoubleOrNull()
             val latest = written != null && written > largest &&
-                WrittenLabel(name(old)).number != null && previousNumber(old) !in visibleNumbers
-            val part = installmentChanged(name(old), next.name)
-            if (!reset && !elsewhere && !latest && !part && key !in returning) continue
+                (reset || manager?.reversesLabel(type, owner, id(old), next.name) != true)
+            if (!reset && !elsewhere && !latest && key !in returning) continue
             changes.remove(key)
             disputed += key
             conflicts[key] = next.copy(number = updates[key] ?: corrections[key]?.sourceNumber ?: next.number)
             absent += SyncedChapter(id(old), key)
         }
     }
-    val needsLedger = absent.isNotEmpty() || arrivals.isNotEmpty() || changes.isNotEmpty()
+    // Unchanged listings normally skip the recovery service entirely.
+    val resume = complete && absent.isEmpty() && changes.isEmpty() && preserve.isEmpty() && incomplete.isEmpty() &&
+        recoveryPreferences != null && !recoveryPreferences.reviewMoves() &&
+        recoveryPreferences.heldMoves(type, owner).isSet()
+    val needsLedger = absent.isNotEmpty() || arrivals.isNotEmpty() || changes.isNotEmpty() || resume
     if (!needsLedger && preserve.isEmpty() && incomplete.isEmpty()) return null
     val writer = if (needsLedger) manager ?: recovery?.invoke() else null
     if (writer == null && (absent.isNotEmpty() || changes.isNotEmpty())) throw ChapterRefreshDeferred()
-    val surviving = if (complete && absent.isNotEmpty() && arrivals.isNotEmpty()) {
+    val surviving = if (resume || (complete && absent.isNotEmpty() && arrivals.isNotEmpty())) {
         chapters.filter { url(it) in stored && url(it) !in disputed }.associate { row ->
-            url(row) to ReleaseCandidate(url(row), name(row), number(row), groups(row))
+            url(row) to ReleaseCandidate(url(row), name(row), number(row), groups(row), order(row), page?.invoke(row))
         }
     } else {
         emptyMap()

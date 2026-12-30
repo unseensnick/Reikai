@@ -137,13 +137,15 @@ class WrittenLabel(name: String) {
             }
             val part = partLabel.find(chapter)
             val subtitle = numberedTitle.matchEntire(chapter.trim())?.groups?.get(2)?.value
-            // "The Fight (2)" can be a title. "(2)" alone and "(2/3)" still identify parts.
-            subtitlePart = part != null && subtitle != null && part.groupValues[3].isNotEmpty() &&
+            // "The Fight Part 2" can be a title at a stable address. A bare "Part 2"
+            // or an explicit total still identifies an installment.
+            val inTitle = part != null && subtitle != null && part.groupValues[2].isEmpty() &&
                 part.groupValues[4].isEmpty() && subtitle.endsWith(part.value) &&
                 subtitle.dropLast(part.value.length).any(Char::isLetter)
+            subtitlePart = inTitle && part != null && part.groupValues[3].isNotEmpty()
             // A lone marker can be a title, but it supplies no evidence for moving or skipping a release.
             val marker = subtitle ?: chapter.trim()
-            standaloneMarker = marker == "bonus" || marker == "extra" ||
+            standaloneMarker = inTitle || marker == "bonus" || marker == "extra" ||
                 (
                     part != null && marker == part.value && part.groupValues[3].isNotEmpty() &&
                         part.groupValues[4].isEmpty()
@@ -157,7 +159,13 @@ class WrittenLabel(name: String) {
             } else {
                 // An inferred numeric prefix alone cannot prove that "45 - 46" starts with a volume.
                 val rangeSource = if (namedVolume == null) lower else chapter
-                rangeLabel.find(rangeSource)?.takeUnless { numberedProse }?.let { span ->
+                // A score or date after prose belongs to the title, even if it starts at the chapter number.
+                rangeLabel.find(rangeSource)?.takeUnless {
+                    numberedProse || (
+                        subtitle != null && it.value in subtitle &&
+                            subtitle.substringBefore(it.value).any(Char::isLetter)
+                        )
+                }?.let { span ->
                     val (start, end) = span.destructured
                     if ((end.toLongOrNull() ?: 0) > (start.toLongOrNull() ?: Long.MAX_VALUE)) {
                         "range:$start:$end"
@@ -186,7 +194,7 @@ class ChapterIdentity(name: String, val number: Double, val match: ChapterMatch)
     val exact: String?
     internal val shape: String?
     val partial get() = shape != null
-    internal val standaloneTitle: Boolean
+    val standaloneTitle: Boolean
     internal val subtitlePart: Boolean
     private val suffix: Char?
     private val unnumberedTitle: String?

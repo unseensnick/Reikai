@@ -16,6 +16,7 @@ data class RemoteEvidence(
     val confirmed: Boolean = false,
     val match: ChapterMatch = ChapterMatch.Empty,
     val former: String? = null,
+    val read: Boolean = false,
 )
 
 data class ReleaseCandidate(
@@ -58,6 +59,7 @@ data class RemoteMove(
     val to: String,
     val order: Long? = null,
     val page: String? = null,
+    val shadow: Long? = null,
 )
 
 data class RemoteRefreshPlan(
@@ -68,6 +70,8 @@ data class RemoteRefreshPlan(
     val review: Set<Long> = emptySet(),
     val replacements: Set<String> = emptySet(),
     val fresh: Set<String> = emptySet(),
+    val held: List<RemoteMove> = emptyList(),
+    val readOnly: Set<String> = emptySet(),
 )
 
 /** Match equivalent addresses first. A changed link requires independent evidence from
@@ -112,6 +116,7 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
     val blocked = listing.disputed.toMutableSet()
     val moves = mutableMapOf<Long, RemoteMove>()
     val keepUnread = mutableSetOf<String>()
+    val readOnly = mutableSetOf<String>()
     val previousLabels = mutableMapOf<Long, ChapterIdentity>()
     fun previous(row: RemoteEvidence) = previousLabels.getOrPut(row.id) {
         ChapterIdentity(row.name, row.number, row.match)
@@ -128,11 +133,15 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
         } else {
             urls.map { it.editions().toSet() }.reduce { a, b -> a.intersect(b) }
         }
-    val shared = title + common(known.filter { it.unavailableAt == null }.map { it.url }) +
-        common(
-            listing.arrivals.map { it.url } +
-                known.filter { it.unavailableAt == null && it.id !in missing }.map { it.url },
-        )
+    val before = common(known.filter { it.unavailableAt == null }.map { it.url })
+    val after = common(
+        listing.arrivals.map { it.url } +
+            known.filter { it.unavailableAt == null && it.id !in missing }.map { it.url },
+    )
+    // A one-sided slug can be part of the title. Two distinct seasons cannot.
+    val shared = (title + before + after).filterNot { (kind, _) ->
+        before.any { it.first == kind && it !in after } && after.any { it.first == kind && it !in before }
+    }
     fun editions(url: String) = url.editions().filterNot { it in shared }
     for ((key, candidates) in destinations) {
         for (candidate in candidates) {
@@ -185,8 +194,9 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
                 choices.single()
             } else {
                 // Never choose between two indistinguishable uploads for file ownership.
-                if (group.count { it.groups == prior.groups } != 1) continue
-                choices.singleOrNull { it.groups == prior.groups } ?: continue
+                val volume = previous(prior).volume
+                if (group.count { it.groups == prior.groups && previous(it).volume == volume } != 1) continue
+                choices.singleOrNull { it.groups == prior.groups && incomingIdentity(it).volume == volume } ?: continue
             }
             val key = addressKey(next.url, origin)
             if (key in claims || destinations[key]?.size != 1 || next.url in blocked ||
@@ -204,14 +214,14 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
             }
             if (old.exact == null && (names[prior.name] != 1 || newNames[next.name] != 1)) continue
             val exact = prior.name == next.name && prior.groups == next.groups
-            if (alignment.contradicted || (!exact && !alignment.aligned)) continue
+            if (!exact && !alignment.aligned) continue
             pairs += prior to next
         }
         val routes = pairs.groupBy { (a, b) -> addressOrigin(a.url, origin) to addressOrigin(b.url, origin) }
         val proven = routes.flatMap { (route, entries) ->
             when {
                 route.first == null || route.second == null -> emptyList()
-                entries.any { it.first.number != entries.first().first.number } && alignment.aligned -> entries
+                entries.any { it.first.number != entries.first().first.number } && alignment.majority -> entries
                 route.first != route.second -> emptyList()
                 else -> entries.filter { (prior, next) ->
                     prior.name == next.name && prior.groups == next.groups && previous(prior).exact != null &&
@@ -221,10 +231,47 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
             }
         }
         val accounted = moves.keys.count { it in missing }
-        if (accounted + proven.size > from.size / 2 && alignment.sameText) {
+        var agreed = 0
+        // All copies agree on read state. Keep bookmarks, page positions and files on their owners.
+        if (alignment.aligned && alignment.sameText) {
+            for ((number, choices) in incoming) {
+                val group = byNumber[number] ?: continue
+                if (group.size !in 2..MAX_VARIANTS || choices.size !in 1..MAX_VARIANTS ||
+                    number in destinationsByNumber || group.any {
+                        !it.read || it.id !in missing || it.id in moves || it.url in listing.disputed
+                    }
+                ) {
+                    continue
+                }
+                val initial = readOnly.size
+                for (next in choices) {
+                    val key = addressKey(next.url, origin)
+                    if (next.url !in keepUnread || next.url in blocked || key in claims ||
+                        destinations[key]?.size != 1 || next.name.isBlank()
+                    ) {
+                        continue
+                    }
+                    val label = incomingIdentity(next)
+                    val route = addressOrigin(next.url, origin) ?: continue
+                    if (!label.exact.isNullOrEmpty() && group.all { prior ->
+                            prior.name == next.name && previous(prior).compatible(label) &&
+                                previous(prior).exact == label.exact && addressOrigin(prior.url, origin) == route &&
+                                prior.url.fixedSelectors() == next.url.fixedSelectors() &&
+                                editions(prior.url) == editions(next.url)
+                        }
+                    ) {
+                        readOnly += next.url
+                    }
+                }
+                agreed += minOf(group.size, readOnly.size - initial)
+            }
+        }
+        if (accounted + proven.size + agreed > from.size / 2 && alignment.sameText) {
             for ((prior, next) in proven) {
                 moves[prior.id] = RemoteMove(prior.id, prior.url, next.url, next.order, next.page)
             }
+        } else {
+            readOnly.clear()
         }
         val titles = from.filter { it.name.isNotBlank() }.associateBy { it.name }
         for (next in listing.arrivals) {
@@ -235,7 +282,23 @@ fun planRemoteRefresh(listing: RemoteListing, known: List<RemoteEvidence>): Remo
         }
         if ((keepUnread.size + accounted) * 2 < from.size) keepUnread.clear()
     }
-    return RemoteRefreshPlan(listing.missing.filterNot { it.id in moves }, moves.values.toList(), blocked, keepUnread)
+    if (listing.conflicts.isNotEmpty()) {
+        // A permanent archive of yesterday's latest is not another new release.
+        val archived = known.filter { it.id in missing && it.url in listing.conflicts }
+            .mapTo(hashSetOf()) { Triple(chapterNumberKey(it.number), it.name, it.groups) }
+        for (next in listing.arrivals) {
+            if (Triple(chapterNumberKey(next.number), next.name, next.groups) in archived) keepUnread += next.url
+        }
+    }
+    return RemoteRefreshPlan(
+        listing.missing.filterNot {
+            it.id in moves
+        },
+        moves.values.toList(),
+        blocked,
+        keepUnread,
+        readOnly = readOnly,
+    )
 }
 
 private val bareLabel = Regex("""(?i)^(?:(?:ch|chap|chapter|ep|episode)[. ]*#?)?[0-9]+(?:\.[0-9]+)?$""")

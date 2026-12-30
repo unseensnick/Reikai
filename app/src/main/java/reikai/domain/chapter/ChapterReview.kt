@@ -98,12 +98,22 @@ class ChapterReview(
                     pending.map { it.name to it.identity() },
                     candidates.map { it.name to it.identity() },
                 )
-                if (!alignment.aligned) {
+                if (!alignment.majority) {
                     emptyList()
                 } else {
-                    old.mapNotNull { (key, group) ->
-                        val from = group.singleOrNull() ?: return@mapNotNull null
-                        val to = live[key]?.singleOrNull() ?: return@mapNotNull null
+                    pending.mapNotNull { from ->
+                        val key = chapterNumberKey(from.number)
+                        val group = old.getValue(key)
+                        val choices = live[key] ?: return@mapNotNull null
+                        if (group.size > MAX_VARIANTS || choices.size > MAX_VARIANTS) return@mapNotNull null
+                        val to = if (group.size == 1 && choices.size == 1 && alignment.aligned) {
+                            choices.single()
+                        } else {
+                            fun exact(row: ReleaseRow) = row.name == from.name && row.groups == from.groups &&
+                                row.identity().volume == from.identity().volume
+                            if (from.name.isBlank() || group.count(::exact) != 1) return@mapNotNull null
+                            choices.singleOrNull(::exact) ?: return@mapNotNull null
+                        }
                         if (from.url == to.url || to.hidden(keys) || to.pending != 0L || from.local(type) ||
                             !isRecognizedChapterNumber(from.number) || !from.identity().compatible(to.identity())
                         ) {

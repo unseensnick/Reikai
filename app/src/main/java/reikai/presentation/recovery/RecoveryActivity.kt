@@ -116,6 +116,7 @@ class RecoveryActivity : BaseActivity() {
                 Button(onClick = RecoveryStartup::retry) { Text(stringResource(MR.strings.action_retry)) }
                 if (recovery.point != null) Restore()
             }
+            RecoveryIssue.NewerDatabase -> Text(stringResource(MR.strings.recovery_newer_database))
             RecoveryIssue.UpgradeFailed -> Text(stringResource(MR.strings.recovery_bad_upgrade))
             RecoveryIssue.Review -> {
                 Restore()

@@ -141,7 +141,12 @@ class ChapterCoverageProgressTest {
     @CsvSource(
         "Chapter 6: The Fight (2),6",
         "Chapter 6: The Fight (2/3),-1",
-        "Chapter 6: The Fight Part 2,-1",
+        "Chapter 6: The Fight Part 2,6",
+        "Chapter 6: Score 3-5,6",
+        "Chapter 6: Summer 2024-2025,6",
+        "Chapter 6: Score 6-9,6",
+        "Chapter 6: The Fight Part 2 of 3,-1",
+        "Chapter 6 Part 2,-1",
         "Chapter 6: The Fight (2) Part 1,-1",
         "[S2] Ep. 5 (ch. 6a),-1",
     )
@@ -154,6 +159,22 @@ class ChapterCoverageProgressTest {
     fun `a second release makes an ambiguous subtitle unsafe to count`(name: String) {
         val chapter = Release(6.0, ChapterMatch.Empty, name = "Chapter 6")
         listOf(chapter, chapter.copy(name = name)).numbers() shouldBe listOf(6.0, -1.0)
+    }
+
+    @Test
+    fun `a lone subtitle part tracks the written chapter even after an earlier split`() {
+        val early = Release(5.0, ChapterMatch.Empty, name = "Chapter 5 Part 1")
+        val subtitle = Release(6.0, ChapterMatch.Empty, name = "Chapter 6: War Part 2")
+        listOf(early, subtitle).numbers() shouldBe listOf(-1.0, 6.0)
+        listOf(subtitle.copy(number = 6.2)).numbers() shouldBe listOf(6.0)
+    }
+
+    @Test
+    fun `repeated explicit installments in subtitles still require the complete set`() {
+        val first = Release(6.1, ChapterMatch.Empty, name = "Chapter 6: War Part 1")
+        val second = Release(6.2, ChapterMatch.Empty, name = "Chapter 6: War Part 2")
+        listOf(first, second.copy(read = false)).numbers() shouldBe listOf(-1.0, -1.0)
+        listOf(first, second).numbers() shouldBe listOf(6.0, 6.0)
     }
 
     @Test

@@ -15,7 +15,7 @@ fun labelChange(previous: String, next: String): LabelChange {
     if (previous == next) return LabelChange.NONE
     val old = WrittenLabel(previous)
     val new = WrittenLabel(next)
-    // A trailing "(2)" or "Bonus" is often editorial. Explicit split listings still differ.
+    // A subtitle ending in "Part 2", "(2)" or "Bonus" is often editorial. Explicit split listings still differ.
     if (old.installment() != new.installment() ||
         (old.shape != null && new.shape != null && old.shape != new.shape)
     ) {
@@ -48,7 +48,8 @@ class ChapterPosition(
 }
 
 /** Some sources number chapters by list position. Only a complete ordered run of
- * unedited labels with at least one shifted address can establish an insertion or removal. */
+ * unedited labels with two shifted addresses can distinguish an insertion or removal
+ * from an archive gaining a permanent link for yesterday's latest chapter. */
 fun positionsShifted(previous: List<ChapterPosition>, expanded: List<ChapterPosition>): Boolean {
     if (expanded.size < previous.size) return positionsShifted(expanded, previous)
     if (previous.size < 2) return false
@@ -74,10 +75,10 @@ fun positionsShifted(previous: List<ChapterPosition>, expanded: List<ChapterPosi
             first = minOf(first, next)
         }
     }
-    if (shifted == 0 || !seen.containsAll(old.keys)) return false
     // A restore adds the prologue but keeps existing download names. On replay only
     // the already inserted prefix can repeat positions in the otherwise intact run.
     val replay = previous.size == expanded.size
+    if (shifted == 0 || (shifted == 1 && !replay) || !seen.containsAll(old.keys)) return false
     val start = positions[first - 1]
     var expected = 1
     for ((index, prior) in positions.withIndex()) {

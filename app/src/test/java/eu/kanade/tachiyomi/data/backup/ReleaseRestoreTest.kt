@@ -31,6 +31,7 @@ import reikai.data.chapter.ChapterTombstoneRepositoryImpl
 import reikai.data.chapter.ReleaseLedger
 import reikai.data.chapter.ReleaseTransfers
 import reikai.data.novel.NovelChapterRepositoryImpl
+import reikai.data.translate.TranslationFileBindings
 import reikai.domain.backup.ReleaseActivity
 import reikai.domain.backup.ReleaseDecision
 import reikai.domain.backup.ReleaseInfo
@@ -64,7 +65,8 @@ class ReleaseRestoreTest {
             restore(chapters.reversed(), listOf(oldTime))
             export() shouldBe initial
             initial.values.map { it.key }.sorted() shouldBe listOf("new", "old")
-            initial.values.single { it.key == "old" } shouldBe prior
+            val file = TranslationFileBindings(device.database).addresses().values.single()
+            initial.values.single { it.key == "old" } shouldBe prior.copy(fileAddress = file)
             activity() shouldBe listOf(oldTime)
             state() shouldBe RestoredChapterState(false, false, 0)
             restore(listOf(Row(null, true)))
@@ -1022,6 +1024,120 @@ class ReleaseRestoreTest {
                     export().values.single().key shouldBe local.key
                     conflicts shouldBe 0
                 }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a clean restore finds a moved release's translation at the first address`(type: StoredType) =
+        checkRestore(type) {
+            restore(listOf(Row(null, read = true)))
+            val ledger = ReleaseLedger(device.database)
+            val old = ledger.rows(type, 1L).single()
+            val _ = ledger.atomic { ledger.link(type, old, "/changed", null, "refresh", 10, false, false, null) }
+            TranslationFileBindings(device.database).activeLinks(type, 1L) shouldBe mapOf("c" to "/changed")
+
+            val backup = backupChapters()
+            MangaRestoreHarness.create().use { second ->
+                val copy = Device(type, second, scope)
+                val files = TranslationFileBindings(second.database)
+                repeat(2) {
+                    copy.restore(backup)
+                    copy.state("/changed") shouldBe RestoredChapterState(true, true, 4)
+                    files.activeLinks(type, 1L) shouldBe mapOf("c" to "/changed")
+                    copy.conflicts shouldBe 0
+                }
+            }
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a translation cannot be claimed by an unrelated or repeated backup`(type: StoredType) =
+        checkRestore(type) {
+            restore(listOf(Row(current)))
+            val files = TranslationFileBindings(device.database)
+            val bad = listOf(
+                Row(current.copy(fileAddress = "/changed", aliases = listOf("/changed"))),
+                Row(ReleaseInfo("other", fileAddress = "c", aliases = listOf("c")), url = "/changed"),
+                Row(ReleaseInfo("foreign", fileAddress = "/unrelated"), url = "/third"),
+            )
+            repeat(2) {
+                restore(bad)
+                files.addresses() shouldBe emptyMap()
+            }
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a different translation address is reported without changing the local binding`(type: StoredType) =
+        checkRestore(type) {
+            val local = current.copy(aliases = listOf("old"), fileAddress = "old")
+            restore(listOf(Row(local)))
+            repeat(2) {
+                val before = conflicts
+                restore(listOf(Row(local.copy(aliases = listOf("other"), fileAddress = "other"))))
+                TranslationFileBindings(device.database).activeLinks(type, 1L) shouldBe mapOf("old" to "c")
+                conflicts shouldBe before + 1
+            }
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a clean restore keeps both translations when a new upload reuses the old link`(type: StoredType) =
+        checkRestore(type) {
+            val files = TranslationFileBindings(device.database)
+            val separate = "r:0123456789abcdef0123456789abcdef"
+            val moved = current.copy(aliases = listOf("c"), fileAddress = "c")
+            val new = ReleaseInfo("other", unsafe = true, fileAddress = separate)
+            val both = listOf(Row(moved, url = "/changed"), Row(new))
+            for (rows in listOf(both, both.reversed())) {
+                restore(rows)
+                files.activeLinks(type, 1L) shouldBe mapOf("c" to "/changed", separate to "c")
+                conflicts shouldBe 0
+            }
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a stable address keeps progress across caption and numbering changes`(type: StoredType) {
+        for ((old, changed) in listOf(
+            Row(null, name = "Rain", number = 11.0) to Row(null, name = "Chapter 12: Rain", number = 12.0),
+            Row(null, name = "Opening", number = 100.5) to Row(null, name = "Opening act", number = 101.0),
+            Row(null, name = "Chapter 44", number = 44.0) to Row(null, name = "Chapter 45", number = 45.0),
+        )) {
+            for ((phone, backup) in listOf(old to changed, changed to old)) {
+                checkRestore(type) {
+                    val last = Row(null, url = "end", number = 46.0, name = "Chapter 46")
+                    restore(listOf(phone, last))
+                    val local = export().values.map { it.key }.toSet()
+                    val other = ReleaseInfo("r:0123456789abcdef0123456789abcdef")
+                    repeat(2) {
+                        restore(
+                            listOf(backup.copy(info = other, read = true, progress = 4), last),
+                            listOf(ReleaseActivity(other.key, "c", 300, 50)),
+                        )
+                        state() shouldBe RestoredChapterState(true, true, 4)
+                        activity().single().duration shouldBe 50L
+                        export().values.map { it.key }.toSet() shouldBe local
+                        conflicts shouldBe 0
+                    }
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a shared latest link cannot transfer progress across a new maximum`(type: StoredType) {
+        for ((phone, backup) in listOf(44 to 45, 45 to 44)) {
+            checkRestore(type) {
+                restore(listOf(Row(null, name = "Chapter $phone", number = phone.toDouble())))
+                val _ = export()
+                val other = ReleaseInfo("r:0123456789abcdef0123456789abcdef")
+                restore(listOf(Row(other, true, name = "Chapter $backup", number = backup.toDouble())))
+                state().read shouldBe false
+                conflicts shouldBe 1
             }
         }
     }

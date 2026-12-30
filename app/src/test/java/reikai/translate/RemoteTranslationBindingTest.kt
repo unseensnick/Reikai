@@ -110,6 +110,51 @@ class RemoteTranslationBindingTest {
 
     @ParameterizedTest
     @EnumSource(StoredType::class)
+    fun `an untranslated release does not inherit renewal receipts at its next address`(type: StoredType) =
+        runTest {
+            val _ = insert(type, "/old")
+            val cache = TranslationCacheRepositoryImpl(database)
+            val next = RenewedChapter(type, 1, "/new", "en")
+            cache.renew(listOf(next), 5)
+            cache.keepRenewed(type, 1, "/new", listOf("old-answer"))
+            val before = ledger.rows(type, 1L).single()
+            val _ = ledger.atomic { ledger.link(type, before, "/new", null, "refresh", 20, false, false, null) }
+            cache.renewedAt(next) shouldBe null
+            cache.renewedAmong(next, listOf("old-answer")) shouldBe emptySet()
+        }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `stale renewal and fix rows cannot abort a link or displace paid answers`(type: StoredType) = runTest {
+        val old = insert(type, "/old")
+        val settings = EntryTranslationSettingsRepositoryImpl(database)
+        val cache = TranslationCacheRepositoryImpl(database)
+        val next = RenewedChapter(type, 1, "/new", "en")
+        for ((url, epoch) in listOf(old.chapterUrl to "first", "/new" to "second")) {
+            settings.restore(
+                type,
+                1,
+                EntryTranslationSettings(
+                    chapterEpochs = mapOf(url to epoch),
+                    chapterFix = mapOf(url to (epoch == "first")),
+                ),
+            )
+            cache.renew(listOf(RenewedChapter(type, 1, url, "en")), if (epoch == "first") 5 else 15)
+            cache.keepRenewed(type, 1, url, listOf(epoch))
+        }
+
+        val before = ledger.rows(type, 1L).single()
+        val _ = ledger.atomic { ledger.link(type, before, "/new", null, "refresh", 20, false, false, null) }
+        val own = settings.settingsOf(type, listOf(1L)).getValue(1L)
+        own.chapterFix["/new"] shouldBe true
+        own.chapterEpochs["/new"] shouldBe "first"
+        cache.renewedAt(next) shouldBe 5L
+        cache.renewedAmong(next, listOf("first", "second")) shouldBe setOf("first")
+        own.chapterEpochs.values.toSet() shouldBe setOf("first", "second")
+    }
+
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
     fun `a verified move keeps files and finished names while a new occupant can delete only its own`(
         type: StoredType,
     ) = runTest {

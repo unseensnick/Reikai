@@ -166,6 +166,20 @@ class TrackedChapterNumberConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Side::class)
+    fun `a lone part subtitle continues the shared numbering on the second source`(side: Side) = runTest {
+        side.entry(this@TrackedChapterNumberConformanceTest, TRUNK, plainRows(TRUNK, 1..5, 0))
+        val sibling = plainRows(SIBLING, 4..7, 0).map {
+            if (it.number == 6.0) Row(it.id, "Chapter 6: War Part 2", 6.2) else it
+        }
+        side.entry(this@TrackedChapterNumberConformanceTest, SIBLING, sibling)
+        val _ = groups.createGroup(side.type, listOf(TRUNK, SIBLING))
+        for (n in 6..7) {
+            side.tracked(this@TrackedChapterNumberConformanceTest, chapterId(SIBLING, n)) shouldBe n.toDouble()
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Side::class)
     fun `a changed volume stops extrapolating even after two shared numbers`(side: Side) = runTest {
         side.entry(this@TrackedChapterNumberConformanceTest, TRUNK, plainRows(TRUNK, 1..5, 0))
         val sibling = plainRows(SIBLING, 4..5, 0) + Row(chapterId(SIBLING, 6), "Volume 2 Chapter 6", 6.0)

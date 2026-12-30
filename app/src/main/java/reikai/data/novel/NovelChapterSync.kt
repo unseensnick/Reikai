@@ -195,6 +195,7 @@ private suspend fun syncUnlocked(
         rawNumber = { it.rawChapterNumber },
         page = { it.page },
         deferIncomplete = !unknownTotal,
+        recoveryPreferences = syncRules.recoveryPreferences.takeIf { conflicts.isEmpty() },
     )
     val toDelete = tombstones.confirmLocalRemovals(
         StoredType.NOVELS,
@@ -270,7 +271,7 @@ private suspend fun syncUnlocked(
         added = toAdd.asReversed().map {
             ArrivingChapter(
                 it.chapterNumber,
-                it.read,
+                it.read || (markDuplicateAsRead && marks[it.url] == null && remote?.carryRead(it.url) == true),
                 it.bookmark,
                 it.dateUpload,
                 it.name,

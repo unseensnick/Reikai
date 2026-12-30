@@ -66,7 +66,7 @@ private fun <T> List<T>.evaluateProgress(
     val sets = mutableMapOf<PartSet, PartProgress>()
     identities.forEachIndexed { i, label ->
         val part = parts[i]
-        val key = part?.first?.toDouble() ?: label.number
+        val key = part?.first?.toDouble() ?: label.trackingValue()
         volumes.getOrPut(chapterNumberKey(key), ::ChapterConflicts).include(label)
         if (label.shape?.startsWith("part:") == true && key % 1 != 0.0) {
             volumes.getOrPut(key.toInt().toFloat(), ::ChapterConflicts).include(label)
@@ -85,7 +85,7 @@ private fun <T> List<T>.evaluateProgress(
     val listed = if (requireComplete) listedProgress(identities, volumes, sets.keys, read) else emptyMap()
     return identities.mapIndexed { i, label ->
         val part = parts[i]
-        val value = part?.first?.toDouble() ?: label.number
+        val value = part?.first?.toDouble() ?: label.trackingValue()
         val conflicts = volumes.getValue(chapterNumberKey(value))
         if (conflicts.multipleVolumes) return@mapIndexed -1.0
         if (part != null && (part.first..part.last).any { volumes.getValue(it.toFloat()).multipleVolumes }) {
@@ -114,6 +114,19 @@ private fun <T> List<T>.evaluateProgress(
         }
     }
 }
+
+// ChapterRecognition can encode the "Part 2" of a subtitle as .2. Count siblings
+// under the written number, without rounding a supplied decimal or a correction.
+fun ChapterIdentity.trackingValue(): Double {
+    if (!standaloneTitle || match.corrected || match.exactNumber != null || number % 1 == 0.0) return number
+    val chapter = exact?.toIntOrNull() ?: return number
+    val text = shape?.takeIf { it.startsWith("part:") } ?: return number
+    val part = ChapterRecognition.parsePart(text.substringAfter(':').substringBefore(':'))
+    return if (isPartNumber(chapter, part)) chapter.toDouble() else number
+}
+
+private fun ChapterIdentity.isPartNumber(chapter: Int, part: Int) = number == chapter.toDouble() ||
+    (part in 1..9 && chapterNumberKey(number) == chapterNumberKey(chapter + part / 10.0))
 
 private fun ChapterIdentity.listedRange(name: String): ChapterCoverage? {
     val text = shape ?: return null
@@ -161,13 +174,11 @@ private fun <T> List<T>.listedProgress(
         val (_, index, count) = shape.split(':')
         val part = ChapterRecognition.parsePart(index)
         val chapter = label.number.toInt()
+        if (label.standaloneTitle && volumes[chapter.toFloat()]?.releases == 1) return@forEachIndexed
         val key = PartSet(chapter, label.volume, label.language)
         if (chapter !in 1..9_999_999 || label.exact.isNullOrEmpty() || part !in 1..1000 ||
-            (
-                label.number != chapter.toDouble() &&
-                    (part >= 10 || chapterNumberKey(label.number) != chapterNumberKey(chapter + part / 10.0))
-                ) ||
-            key in confirmed || volumes[chapter.toFloat()]?.multipleVolumes == true
+            !label.isPartNumber(chapter, part) || key in confirmed ||
+            volumes[chapter.toFloat()]?.multipleVolumes == true
         ) {
             return@forEachIndexed
         }

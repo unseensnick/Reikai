@@ -183,6 +183,24 @@ class DatabaseRecoveryTest {
     }
 
     @Test
+    fun aNewerDatabaseBlocksRestoreAndTellsTheReaderToUpdate() = runBlocking {
+        val originalWorker = upgraded()
+        val saved = originalWorker.point
+        val newer = Database.Schema.version + 1
+        original.connection().use { it.execSQL("PRAGMA user_version = $newer") }
+        val worker = start()
+
+        assertEquals(RecoveryIssue.NewerDatabase, worker.prepare(NEW_APP))
+        originalWorker.reviewOnRestart()
+        assertEquals(RecoveryIssue.NewerDatabase, worker.prepare(NEW_APP))
+        worker.choose(RecoveryChoice.RESTORE)
+        assertEquals(RecoveryIssue.NewerDatabase, worker.prepare(NEW_APP))
+        assertEquals(saved, worker.point)
+        assertTrue(runCatching { worker.databaseFile() }.isFailure)
+        original.connection().use { assertEquals(newer, it.version) }
+    }
+
+    @Test
     fun workerFirstUpgradeIncludesCommittedWalAndKeepsPositions() = runBlocking {
         val worker = start()
         original.connection().use { writer ->

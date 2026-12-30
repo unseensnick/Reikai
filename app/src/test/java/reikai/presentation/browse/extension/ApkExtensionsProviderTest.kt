@@ -49,6 +49,22 @@ class ApkExtensionsProviderTest {
     }
 
     @Test
+    fun `a completed installation clears an old error without hiding a failed update`() {
+        val pending = mockk<Extension.Loaded>(relaxed = true) { every { pkgName } returns "pending" }
+        val loaded = mockk<Extension.Loaded>(relaxed = true) { every { pkgName } returns "loaded" }
+        val extensions = Extensions(listOf(pending), listOf(loaded), emptyList(), emptyList())
+        val failure = InstallStep.Error("Interrupted")
+        val downloads = mapOf("pending" to failure, "loaded" to failure)
+
+        val rows = apkExtensionRows(extensions, downloads) { ExtensionKey.Manga(it.pkgName) }!!
+
+        (rows.single { it.section == ExtensionSection.Installed }.payload as ExtensionUiModel.Item)
+            .installStep shouldBe InstallStep.Idle
+        (rows.single { it.section == ExtensionSection.Updates }.payload as ExtensionUiModel.Item)
+            .installStep shouldBe failure
+    }
+
+    @Test
     fun `two same-language sources from one apk have distinct rows and share install progress`() {
         fun listing(id: Long) = mockk<Extension.Available>(relaxed = true) {
             every { pkgName } returns "test.extension"

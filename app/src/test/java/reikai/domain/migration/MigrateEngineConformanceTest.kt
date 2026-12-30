@@ -440,6 +440,32 @@ class MigrateEngineConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("engines")
+    fun `two original uploads of each aligned chapter carry only read flags`(engine: MigrateEngine) = runTest {
+        val source = (1L..50L).flatMap {
+            val first = Ch(it, it.toDouble(), name = "Chapter $it: Morning")
+            listOf(first, first.copy(id = it + 100L, read = it < 50, bookmark = true, dateFetch = 123))
+        }
+        val target = (1L..50L).map { Ch(it + 200L, it.toDouble(), name = "Chapter $it: Matin") }
+        val setup = Setup(
+            sourceChapters = source,
+            targetChapters = target,
+            sourceLanguage = "en",
+            targetLanguage = "fr",
+            history = listOf(Hist(101, readAt = 200, duration = 60)),
+            hidden = listOf(Hide(101, at = 5)),
+        )
+
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+
+        outcome.error shouldBe null
+        outcome.targetChapters.sortedBy { it.id } shouldBe target.map { it.copy(read = it.number < 50) }
+        outcome.targetHistory shouldBe emptyList()
+        outcome.sessionMoves shouldBe emptyMap()
+        outcome.hidden.filter { "2|u" in it } shouldBe emptyList()
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
     fun `a translated list with two uploads per chapter carries only the read flag to both`(engine: MigrateEngine) =
         runTest {
             val source = (1L..50L).map {
@@ -478,6 +504,21 @@ class MigrateEngineConformanceTest {
         target[3] = target[3].copy(name = "Chapter 4: Day 3")
         val setup = Setup(sourceChapters = source, targetChapters = target)
 
+        val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
+        outcome.targetChapters.filter { it.read }.map { it.id } shouldBe listOf(11L, 12L)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("engines")
+    fun `two uploads do not obscure a swap of two captions`(engine: MigrateEngine) = runTest {
+        val source = (1L..4L).flatMap { n ->
+            val row = Ch(n, n.toDouble(), name = "Chapter $n: Day $n")
+            listOf(row, row.copy(id = 100 + n, read = n <= 3))
+        }
+        val target = (1L..4L).map { n ->
+            Ch(10 + n, n.toDouble(), name = "Chapter $n: Day ${if (n <= 2) n else 7 - n}")
+        }
+        val setup = Setup(sourceChapters = source, targetChapters = target)
         val outcome = engine.migrate(setup, replace = true, flags = setOf(Flag.CHAPTER))
         outcome.targetChapters.filter { it.read }.map { it.id } shouldBe listOf(11L, 12L)
     }

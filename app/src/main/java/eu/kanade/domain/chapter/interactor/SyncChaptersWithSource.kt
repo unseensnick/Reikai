@@ -20,6 +20,7 @@ import reikai.domain.chapter.ChapterRecovery
 import reikai.domain.chapter.ChapterRefreshDeferred
 import reikai.domain.chapter.HiddenChapterCarry
 import reikai.domain.chapter.LocalChapterTombstones
+import reikai.domain.chapter.RecoveryPreferences
 import reikai.domain.chapter.StoredChapter
 import reikai.domain.chapter.SyncedChapter
 import reikai.domain.chapter.appliedTo
@@ -57,6 +58,7 @@ class SyncChaptersWithSource(
     private val localTombstones: LocalChapterTombstones, // RK
     private val hiddenCarry: HiddenChapterCarry, // RK
     private val recovery: (() -> ChapterRecovery)? = null, // RK
+    private val recoveryPreferences: RecoveryPreferences? = null, // RK
 ) {
 
     /**
@@ -108,6 +110,7 @@ class SyncChaptersWithSource(
             unlisted, dbChaptersByUrl, overrides,
             { it.id }, { it.url }, { it.name }, { it.chapterNumber }, { it.scanlators }, { it.sourceOrder },
             credit = { it.scanlator },
+            recoveryPreferences = recoveryPreferences.takeIf { conflicts.isEmpty() },
         )
         val removedChapters = localTombstones.confirmLocalRemovals(
             StoredType.MANGA,
@@ -216,7 +219,7 @@ class SyncChaptersWithSource(
             added = newChapters.map {
                 ArrivingChapter(
                     it.chapterNumber,
-                    it.read,
+                    it.read || (markDuplicateAsRead && marks[it.url] == null && remote?.carryRead(it.url) == true),
                     it.bookmark,
                     it.dateUpload,
                     it.name,

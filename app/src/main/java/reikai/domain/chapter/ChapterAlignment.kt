@@ -5,9 +5,9 @@ internal class ChapterAlignment(
     before: List<Pair<String, ChapterIdentity>>,
     after: List<Pair<String, ChapterIdentity>>,
 ) {
-    val contradicted: Boolean
     val aligned: Boolean
     val sameText: Boolean
+    val majority: Boolean
 
     init {
         fun List<Pair<String, ChapterIdentity>>.index() = filter {
@@ -19,24 +19,27 @@ internal class ChapterAlignment(
         val shared = old.keys.intersect(new.keys)
         val names = before.groupBy({
             releaseTitle(it.first.trim().lowercase())
-        }, { chapterNumberKey(it.second.number) })
-        val shifted = after.any { (name, label) ->
+        }, { chapterNumberKey(it.second.number) }).mapValues { it.value.distinct() }
+        val shifted = mutableSetOf<String>()
+        for ((name, label) in after) {
             val title = releaseTitle(name.trim().lowercase())
-            val numbers = names[title]
-            title.isNotBlank() && numbers?.size == 1 && numbers.single() != chapterNumberKey(label.number)
+            val prior = names[title]?.singleOrNull() ?: continue
+            if (title.isNotBlank() && prior != chapterNumberKey(label.number)) shifted += title
         }
-        var unchanged = false
-        val conflict = shared.any { key ->
+        var unchanged = 0
+        var conflict = false
+        for (key in shared) {
             val left = old.getValue(key)
             val right = new.getValue(key)
-            val volumes = (left + right).mapNotNullTo(mutableSetOf()) { it.second.volume }
+            val volumes = left.mapNotNullTo(mutableSetOf()) { it.second.volume }
+            val incoming = right.mapNotNullTo(mutableSetOf()) { it.second.volume }
+            if (volumes.isNotEmpty() && incoming.isNotEmpty() && volumes != incoming) conflict = true
             val captions = left.mapTo(hashSetOf()) { it.first.trim().lowercase() }
-            if (right.any { it.first.isNotBlank() && it.first.trim().lowercase() in captions }) unchanged = true
-            volumes.size > 1
+            if (right.any { it.first.isNotBlank() && it.first.trim().lowercase() in captions }) unchanged++
         }
-        contradicted = shifted || conflict
-        aligned = !contradicted && shared.size >= 2 && shared.size * 2 > old.size &&
+        majority = shared.size >= 2 && shared.size * 2 > old.size &&
             before.count { chapterNumberKey(it.second.number) in shared } > before.size / 2
-        sameText = unchanged
+        aligned = majority && !conflict && shifted.size < 2
+        sameText = unchanged >= 2 || (unchanged > 0 && unchanged * 2 >= shared.size)
     }
 }

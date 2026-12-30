@@ -2,7 +2,6 @@ package eu.kanade.presentation.library
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,7 +33,7 @@ fun DeleteLibraryMangaDialog(
             buildList<CheckboxState.State<StringResource>> {
                 add(CheckboxState.State.None(MR.strings.manga_from_library))
                 if (!containsLocalManga) {
-                    add(CheckboxState.State.None(MR.strings.downloaded_chapters))
+                    add(CheckboxState.State.None(MR.strings.unprotected_downloads)) // RK
                 }
                 if (offersTranslations) add(CheckboxState.State.None(MR.strings.translated_chapters)) // RK
             },
@@ -58,7 +57,7 @@ fun DeleteLibraryMangaDialog(
                     onConfirm(
                         list[0].isChecked,
                         // RK: by label, since a local selection drops the downloads row and Translated chapters may follow
-                        list.any { it.value == MR.strings.downloaded_chapters && it.isChecked },
+                        list.any { it.value == MR.strings.unprotected_downloads && it.isChecked },
                         grouped.removesGrouped, // RK: remove every grouped source too
                         list.any { it.value == MR.strings.translated_chapters && it.isChecked }, // RK
                     )
@@ -87,11 +86,6 @@ fun DeleteLibraryMangaDialog(
                     )
                 }
                 GroupedSourcesCheckbox(grouped) // RK
-                // RK -->
-                if (list.any { it.value == MR.strings.downloaded_chapters && it.isChecked }) {
-                    Text(stringResource(MR.strings.recovery_downloads_kept), style = MaterialTheme.typography.bodySmall)
-                }
-                // RK <--
             }
         },
     )

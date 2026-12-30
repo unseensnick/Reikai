@@ -7,6 +7,18 @@ import org.junit.jupiter.params.provider.CsvSource
 
 class ChapterIdentityTest {
     @Test
+    fun `archiving the latest chapter does not prove a list insertion`() {
+        val first = ChapterPosition("/1", "Chapter 1", 1.0)
+        val latest = ChapterPosition("/latest", "Chapter 2", 2.0)
+        val archived = ChapterPosition("/2", "Chapter 2", 2.0)
+        val expanded = listOf(first, archived, ChapterPosition("/latest", "Chapter 3", 3.0))
+
+        positionsShifted(listOf(first, latest), expanded) shouldBe false
+        positionsShifted(expanded, listOf(first, latest)) shouldBe false
+        positionsShifted(listOf(first, archived, latest), expanded) shouldBe true
+    }
+
+    @Test
     fun `a correction overrides an inferred extra but keeps confirmed coverage`() {
         val corrected = ChapterIdentity("Special 8", 5.0, ChapterMatch(corrected = true))
         corrected.compatible(ChapterIdentity("Chapter 5", 5.0, ChapterMatch.Empty)) shouldBe true

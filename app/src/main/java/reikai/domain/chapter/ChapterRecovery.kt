@@ -1,6 +1,7 @@
 package reikai.domain.chapter
 
 import dev.zacsweers.metro.Inject
+import eu.kanade.tachiyomi.util.lang.Hash
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import reikai.data.chapter.FileBinding
@@ -30,6 +31,11 @@ class ChapterRecovery(
 
     suspend fun pending(type: StoredType, owner: Long) = ledger.pending()
         .filter { it.first == type && it.second == owner }.mapTo(hashSetOf()) { it.third }
+
+    internal suspend fun reversesLabel(type: StoredType, owner: Long, id: Long, next: String): Boolean {
+        val row = ledger.rows(type, owner).singleOrNull { it.id == id } ?: return false
+        return ledger.reversesLabel(row, next)
+    }
 
     internal suspend fun returning(type: StoredType, owner: Long, changes: Map<String, ReleaseCandidate>): Set<String> {
         if (!ledger.retained(type, owner)) return emptySet()
@@ -77,6 +83,7 @@ class ChapterRecovery(
                     aliases[it.id].orEmpty(), it.confirmed != null,
                     ChapterMatch(it.exactNumber, it.volume, it.language),
                     former[it.id],
+                    read = it.read && !it.edited && it.pending == 0L,
                 )
             },
         )
@@ -90,7 +97,9 @@ class ChapterRecovery(
         } else {
             plan
         }
-        val guarded = guardMoves(listing, resolved, rows, aliases, former)
+        val resumed = if (resolved.moves.isEmpty()) resume(listing, rows, aliases) else emptyList()
+        val combined = if (resumed.isEmpty()) resolved else resolved.copy(moves = resumed)
+        val guarded = guardMoves(listing, combined, rows, aliases, former)
         // An alias reserves the right to move progress, never the right to suppress a live URL.
         if (!listing.complete || guarded.blocked.isEmpty()) return guarded
         val occupied = rows.filter { it.since == null }.mapTo(hashSetOf()) { it.url }
@@ -176,6 +185,80 @@ class ChapterRecovery(
     private fun ReleaseRow.matchesListing(candidate: ReleaseCandidate) =
         name == candidate.name && (savedSourceNumber ?: number) == candidate.number && groups == candidate.groups
 
+    // A digest identifies one batch without keeping a second list of private URLs. The
+    // timestamp alone is never evidence of a hold. Undo and failed file checks use it too.
+    private suspend fun stamp(
+        listing: RemoteListing,
+        rows: List<ReleaseRow>,
+        moves: List<RemoteMove>,
+        at: Long,
+    ): String? {
+        if (moves.isEmpty()) return null
+        val byId = rows.associateBy { it.id }
+        val live = rows.filter { it.since == null }.associateBy { it.url }
+        val versions = ledger.editVersions(listing.type, listing.owner)
+        val evidence = buildString {
+            for (move in moves.sortedBy { it.id }) {
+                val old = byId.getValue(move.id)
+                val target = live[move.to] ?: return null
+                if (old.since != at || target.protected || target.moves != 0L) return null
+                for (row in listOf(old, target)) {
+                    appendLine(row.copy(title = ""))
+                    appendLine(versions[row.id].orEmpty().sorted())
+                }
+            }
+        }
+        return "$at:${Hash.sha256(evidence)}"
+    }
+
+    private suspend fun resume(
+        listing: RemoteListing,
+        rows: List<ReleaseRow>,
+        aliases: Map<Long, Set<String>>,
+    ): List<RemoteMove> {
+        if (!listing.complete || listing.surviving.isEmpty() || listing.missing.isNotEmpty() ||
+            listing.changes.isNotEmpty() || options.reviewMoves()
+        ) {
+            return emptyList()
+        }
+        val holds = options.heldMoves(listing.type, listing.owner).get()
+        if (holds.isEmpty()) return emptyList()
+        val reserved = aliases.values.flatten().toSet()
+        val active = rows.filter { it.since == null }.associateBy { it.url }
+        val result = mutableListOf<RemoteMove>()
+        for (hold in holds) {
+            val at = hold.substringBefore(':').toLongOrNull() ?: continue
+            val prior = rows.filter { it.since == at && it.confirmed == null && it.disputedName == null }
+            if (prior.isEmpty()) continue
+            // Re-run the ordinary matching rules against the complete current source list.
+            val replay = listing.copy(
+                missing = prior.map { SyncedChapter(it.id, it.url) },
+                arrivals = listing.surviving.values + listing.arrivals,
+                surviving = emptyMap(),
+            )
+            val moves = replay.match(
+                prior.map {
+                    RemoteEvidence(
+                        it.id, it.url, it.name, it.savedSourceNumber ?: it.number, it.groups,
+                        it.correction != null, null, aliases[it.id].orEmpty(),
+                        match = ChapterMatch(it.exactNumber, it.volume, it.language),
+                    )
+                },
+            ).moves
+            if (moves.any { move ->
+                    val target = active[move.to]
+                    val incoming = listing.surviving[move.to]
+                    target == null || incoming == null || !target.matchesListing(incoming) || move.to in reserved
+                }
+            ) {
+                continue
+            }
+            if (stamp(listing, rows, moves, at) != hold) continue
+            result += moves.map { it.copy(shadow = active.getValue(it.to).id) }
+        }
+        return result
+    }
+
     private fun guardMoves(
         listing: RemoteListing,
         plan: RemoteRefreshPlan,
@@ -213,6 +296,7 @@ class ChapterRecovery(
             blocked =
             plan.blocked + deferred.map { it.to } + blocked.filter { it.from == it.to }.map { it.to },
             review = waiting.mapTo(hashSetOf()) { it.id },
+            held = if (review) waiting.filter { it.to !in aliases[it.id].orEmpty() } else emptyList(),
             keepUnread = plan.keepUnread + blocked.map { it.to },
         )
     }
@@ -248,23 +332,30 @@ class ChapterRecovery(
                     val result = runCatchingCancellable {
                         check(downloads.ready(type, row.id))
                         val download = checkNotNull(folder).locate(row, returningAt = move.to)
+                        move.shadow?.let { id ->
+                            check(downloads.ready(type, id))
+                            folder.ensureEmpty(rows.getValue(id), download)
+                        }
                         if (download == null) {
                             null
                         } else {
                             located[row.id] = download
-                            folder.destination(row, move.to, download)
+                            folder.destination(row, move.to, download, move.shadow)
                         }
                     }
                     if (result.isSuccess) {
                         moves[move] = result.getOrNull()
-                    } else if (row.since != null || !move.sameAddress(listing)) {
+                    } else if (move.shadow == null && (row.since != null || !move.sameAddress(listing))) {
                         skipped += move
                     }
                 }
+                // A blocked review target already exists. Leave it for manual review without
+                // inserting a duplicate or preventing unrelated new chapters from arriving.
                 val unread = skipped.mapTo(hashSetOf()) { it.to }
                 val at = System.currentTimeMillis()
                 val batch = UUID.randomUUID().toString()
                 val pending = mutableListOf<Long>()
+                var held: String? = null
                 val result = ledger.atomic {
                     if (ledger.rows(type, owner) != before ||
                         resolve(listing, before) != plan
@@ -306,8 +397,10 @@ class ChapterRecovery(
                     for ((move, file) in moves) {
                         val row = rows.getValue(move.id)
                         check(downloads.ready(type, row.id))
+                        val shadow = move.shadow?.let(rows::getValue)
+                        if (shadow != null) check(downloads.ready(type, shadow.id))
                         val id = ledger.link(
-                            type, row, move.to, null, batch, at,
+                            type, row, move.to, shadow, batch, at,
                             row.url in aliases[row.id].orEmpty(), marks.parked(type, row), file, move.order, move.page,
                             incoming[move.to]?.takeIf { file == null }?.name,
                         )
@@ -322,7 +415,22 @@ class ChapterRecovery(
                             }
                         }
                     }
-                    write(unread)
+                    write(unread).also {
+                        if (plan.held.isNotEmpty()) {
+                            ledger.ensureKeys(type, owner)
+                            held = stamp(listing, ledger.rows(type, owner), plan.held, at)
+                        }
+                    }
+                }
+                val resumed = moves.keys.filter { it.shadow != null }.mapTo(hashSetOf()) { rows.getValue(it.id).since }
+                if (held != null || resumed.isNotEmpty()) {
+                    val markers = options.heldMoves(type, owner)
+                    val next = markers.get().filterNotTo(mutableSetOf()) {
+                        it.substringBefore(':').toLongOrNull() in
+                            resumed
+                    }
+                    held?.let { next.add(it) }
+                    if (next.isEmpty()) markers.delete() else markers.set(next)
                 }
                 reconcileHidden(type, before)
                 // The addresses are committed. Leaving the screen cannot abandon the remaining

@@ -19,20 +19,25 @@ class DeleteLibraryDialogTest {
     val compose = createComposeRule()
 
     @Test
-    fun `selecting downloads explains how to remove a protected copy`() {
+    fun `selecting unprotected downloads does not claim any files are protected`() {
+        val confirmed = mutableListOf<List<Boolean>>()
         compose.setContent {
             ComposeTestHost {
                 DeleteLibraryMangaDialog(
                     containsLocalManga = false,
                     onDismissRequest = {},
-                    onConfirm = { _, _, _, _ -> },
+                    onConfirm = { library, downloads, grouped, translations ->
+                        confirmed += listOf(library, downloads, grouped, translations)
+                    },
                 )
             }
         }
         val warning = compose.onNodeWithText("Unavailable chapters", substring = true)
         warning.assertDoesNotExist()
-        compose.onNodeWithText("Downloaded chapters").performClick()
-        warning.assertExists()
+        compose.onNodeWithText("Unprotected downloads").performClick()
+        warning.assertDoesNotExist()
+        compose.onNodeWithText("OK").performClick()
+        confirmed shouldBe listOf(listOf(false, true, false, false))
     }
 
     @Test

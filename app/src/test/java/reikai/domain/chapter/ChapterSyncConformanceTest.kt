@@ -71,6 +71,7 @@ class ChapterSyncConformanceTest {
 
     private lateinit var driver: JdbcSqliteDriver
     private lateinit var database: Database
+    private val recoverySettings = RecoveryPreferences(EmittingPreferenceStore())
 
     @BeforeEach
     fun setUp() = runTest {
@@ -422,7 +423,9 @@ class ChapterSyncConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a second part at the same address leaves the bookmark and download on the first`(type: Type) = runTest {
+    fun `separating a second part at the same address leaves the bookmark and download on the first`(
+        type: Type,
+    ) = runTest {
         type.seed(driver)
         val h = RecoveryHarness(type)
         val first = Listed("/same", 5.0, name = "Chapter 5 (1)")
@@ -437,6 +440,9 @@ class ChapterSyncConformanceTest {
         h.copies[previous.id] = VerifiedDownload("storage", "source/title/copy", "proof")
 
         h.sync(first.copy(name = "Chapter 5 (2)")).newUrls shouldBe emptyList()
+        val correction = h.review.moves().first().single()
+        correction.previousName shouldBe first.name
+        h.review.decide(correction, separate = true)
 
         val retained = h.rows().single { it.since != null }
         val active = h.rows().single { it.since == null }
@@ -745,6 +751,30 @@ class ChapterSyncConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
+    fun `a legacy copy mark survives address reuse and returns only on the original release`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/a", 1.0, name = "Vol. 1 Ch. 1")
+        val other = Listed("/other", 3.0)
+        val _ = type.sync(database, old, other)
+        val _ = when (type) {
+            Type.MANGA -> database.chapter_copy_markQueries.upsertManga(OWNER, old.url, null)
+            Type.NOVEL -> database.chapter_copy_markQueries.upsertNovel(OWNER, old.url, -1L)
+        }
+        val initial = h.row(old.url)
+        val _ = h.sync(old.copy(name = "Vol. 2 Ch. 1"), other)
+        h.review.decide(h.review.moves().first().single(), separate = true)
+        h.rows().single { it.url == old.url && it.since == null }.marked shouldBe null
+        val _ = h.sync(other)
+        val _ = RecoveryHarness(type).sync(old, other)
+        val returned = h.rows().single { it.url == old.url && it.since == null }
+        returned.id shouldBe initial.id
+        returned.marked shouldBe old.url
+        returned.group shouldBe initial.group
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
     fun `a second refresh cannot silently apply a bulk change awaiting review`(type: Type) = runTest {
         type.seed(driver)
         val h = RecoveryHarness(type, bulk = true)
@@ -764,9 +794,56 @@ class ChapterSyncConformanceTest {
         h.inspect(saved).candidates.any { it.url == first.url } shouldBe true
         val _ = h.sync(first, second, Listed("/next", 3.0))
 
+        h.ledger.ensureKeys(type.contentType, OWNER)
         h.row(old.url) shouldBe saved
         h.row(first.url).read shouldBe false
         h.review.moves().first() shouldBe emptyList()
+        val resumed = RecoveryHarness(type)
+        val _ = resumed.sync(Listed("/next", 3.0), first, second)
+        val active = resumed.rows().single { it.since == null && it.url == first.url }
+        active.id shouldBe saved.id
+        active.read shouldBe true
+        resumed.order(active.id) shouldBe 1L
+        resumed.review.moves().first().size shouldBe 2
+        resumed.review.undo(resumed.review.moves().first().single { it.id == saved.id })
+        val _ = RecoveryHarness(type).sync(first, second, Listed("/next", 3.0))
+        resumed.rows().single { it.since == null && it.url == first.url }.read shouldBe false
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a held link with a file collision cannot block a new chapter`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type, bulk = true)
+        val old = (1..2).map { Listed("https://reader.test:443/$it", it.toDouble()) }
+        val moved = old.map { it.copy(url = it.url.replace(":443", "")) }
+        val _ = h.sync(*old.toTypedArray())
+        type.markRead(driver, old.first().url)
+        val _ = h.sync(*moved.toTypedArray())
+        val resumed = RecoveryHarness(type)
+        resumed.collision = true
+        val next = Listed("/next", 3.0)
+        resumed.sync(next, *moved.toTypedArray()).newUrls shouldBe listOf(next.url)
+        resumed.rows().single { it.since == null && it.url == moved.first().url }.read shouldBe false
+        resumed.review.moves().first() shouldBe emptyList()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `editing a held copy leaves the batch for manual review`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type, bulk = true)
+        val old = (1..2).map { Listed("https://reader.test:443/$it", it.toDouble()) }
+        val moved = old.map { it.copy(url = it.url.replace(":443", "")) }
+        val _ = h.sync(*old.toTypedArray())
+        type.markRead(driver, old.first().url)
+        val _ = h.sync(*moved.toTypedArray())
+        type.markRead(driver, moved.last().url)
+        val resumed = RecoveryHarness(type)
+        val _ = resumed.sync(*moved.toTypedArray())
+        resumed.row(moved.first().url).read shouldBe false
+        resumed.row(moved.last().url).read shouldBe true
+        resumed.review.moves().first() shouldBe emptyList()
     }
 
     @ParameterizedTest
@@ -1101,7 +1178,152 @@ class ChapterSyncConformanceTest {
         }
     }
 
+    enum class ListingChange {
+        REPEATED_CAPTION,
+        RESTARTED_VOLUMES,
+        ODD_VOLUME,
+        RENUMBERED,
+        SEASON_CHANGE,
+        ONE_CAPTION,
+        DOUBLE_UPLOAD,
+        RENAMED_UPLOADS,
+        MIXED_UPLOADS,
+        PARTIAL_UPLOADS,
+        ARCHIVE_LATEST,
+        NAMED_LATEST,
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("listings")
+    fun `weekly source changes across a whole list`(type: Type, change: ListingChange) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val copies =
+            change in
+                setOf(
+                    ListingChange.DOUBLE_UPLOAD,
+                    ListingChange.RENAMED_UPLOADS,
+                    ListingChange.MIXED_UPLOADS,
+                    ListingChange.PARTIAL_UPLOADS,
+                )
+        val latest = change == ListingChange.ARCHIVE_LATEST || change == ListingChange.NAMED_LATEST
+        val season = change == ListingChange.SEASON_CHANGE || change == ListingChange.ONE_CAPTION
+        val original = (1..12).flatMap { i ->
+            val n = if (change == ListingChange.RESTARTED_VOLUMES) (i - 1) % 6 + 1 else i
+            val name = when (change) {
+                ListingChange.RESTARTED_VOLUMES -> "Vol. ${(i - 1) / 6 + 1} Ch. $n"
+                ListingChange.ODD_VOLUME -> "Vol. 1 Ch. $n"
+                ListingChange.REPEATED_CAPTION, ListingChange.ONE_CAPTION, ListingChange.RENUMBERED,
+                ListingChange.NAMED_LATEST,
+                -> "Chapter $n: ${if (i == 1) "Prologue" else "Return $i"}"
+                else -> "Chapter $n"
+            }
+            val path = when {
+                latest && i == 12 -> "/latest"
+                change == ListingChange.SEASON_CHANGE -> "/season-1/$i"
+                else -> "/old/$i"
+            }
+            if (copies) {
+                listOf("a", "b").map {
+                    Listed(
+                        "$path/$it",
+                        n.toDouble(),
+                        if (change ==
+                            ListingChange.RENAMED_UPLOADS
+                        ) {
+                            it
+                        } else {
+                            null
+                        },
+                        name,
+                    )
+                }
+            } else {
+                listOf(Listed(path, n.toDouble(), "Team", name))
+            }
+        }
+        val _ = h.sync(*original.toTypedArray())
+        val saved = original.map { row ->
+            if (change != ListingChange.MIXED_UPLOADS || row.url.endsWith("/a")) type.markRead(driver, row.url)
+            val before = h.row(row.url)
+            h.progress(before.id, 37)
+            before.id
+        }
+        val moved = original.mapIndexed { index, row ->
+            val i = index + 1
+            val next = row.copy(url = "/new/$i")
+            when {
+                change == ListingChange.PARTIAL_UPLOADS && i > 12 -> row
+                latest && i == 12 -> row.copy(number = 13.0, name = "Chapter 13")
+                latest -> row
+                change == ListingChange.ODD_VOLUME && i == 12 -> next.copy(name = "Vol. 2 Ch. 12")
+                change == ListingChange.RENUMBERED && i == 12 -> next.copy(
+                    number = 13.0,
+                    name = "Chapter 13: Return 12",
+                )
+                change == ListingChange.SEASON_CHANGE -> next.copy(url = "/season-2/$i")
+                change == ListingChange.ONE_CAPTION && i > 1 -> next.copy(name = "Chapter $i: Winter $i")
+                change == ListingChange.RENAMED_UPLOADS -> next.copy(scanlator = "New ${row.scanlator}")
+                else -> next
+            }
+        }
+        val incoming = when {
+            change == ListingChange.PARTIAL_UPLOADS -> moved.take(2) + moved.drop(12)
+            latest -> moved.dropLast(1) + original.last().copy(url = "/archive/12") + moved.last()
+            change == ListingChange.REPEATED_CAPTION -> moved + Listed("/new/13", 13.0, "Team", "Chapter 13: Prologue")
+            else -> moved
+        }
+        val result = h.sync(*incoming.toTypedArray())
+        val live = h.rows().filter { it.since == null }.associateBy { it.url }
+        val moves = h.review.moves().first()
+        val delivered = delivered(type, result)
+        assertSoftly {
+            live.keys shouldBe incoming.map { it.url }.toSet()
+            when {
+                latest -> {
+                    live.getValue("/latest").read shouldBe false
+                    live.getValue("/latest").progress shouldBe 0L
+                    delivered shouldBe (setOf("/latest") to setOf("/latest"))
+                    h.rows().single { it.id == saved.last() }.progress shouldBe 37L
+                }
+                season -> {
+                    live.values.count { it.read } shouldBe 0
+                    moves.size shouldBe 0
+                }
+                change == ListingChange.PARTIAL_UPLOADS -> {
+                    live.values.count { it.read } shouldBe 12
+                    live.getValue("/new/1").read shouldBe false
+                    live.getValue("/new/2").read shouldBe false
+                    moves.size shouldBe 0
+                }
+                copies -> {
+                    live.values.count { it.read } shouldBe if (change == ListingChange.MIXED_UPLOADS) 0 else moved.size
+                    live.values.count { it.progress != 0L } shouldBe 0
+                    moves.size shouldBe 0
+                    delivered shouldBe (emptySet<String>() to emptySet<String>())
+                }
+                else -> {
+                    val exact = if (change == ListingChange.ODD_VOLUME || change == ListingChange.RENUMBERED) 11 else 12
+                    moved.take(exact).map { live.getValue(it.url).id } shouldBe saved.take(exact)
+                    moved.take(exact).all {
+                        live.getValue(it.url).read && live.getValue(it.url).progress == 37L
+                    } shouldBe
+                        true
+                    moves.map { it.id }.toSet().containsAll(saved.take(exact)) shouldBe true
+                    val fresh = if (change == ListingChange.REPEATED_CAPTION) setOf("/new/13") else emptySet()
+                    delivered.first.intersect(moved.take(exact).map { it.url }.toSet()) shouldBe emptySet()
+                    if (exact == 12) delivered shouldBe (fresh to fresh)
+                }
+            }
+        }
+    }
+
     enum class Change {
+        SUBTITLE_PART,
+        SUBTITLE_SCORE,
+        SUBTITLE_YEARS,
+        RETURN_NUMBER,
+        EPILOGUE,
         UNCHANGED,
         HOST,
         PATH,
@@ -1150,6 +1372,7 @@ class ChapterSyncConformanceTest {
         type.seed(driver)
         val h = RecoveryHarness(type)
         val first = when (change) {
+            Change.RETURN_NUMBER -> "Chapter 5"
             Change.OBSERVATORY -> "3341: Observatory"
             Change.BLANK -> "第一話　勇者召喚に巻き込まれた"
             Change.STAYS_BLANK -> ""
@@ -1164,6 +1387,7 @@ class ChapterSyncConformanceTest {
         }
         val n = when (change) {
             Change.VOLUME, Change.SUBTITLE, Change.PART, Change.BONUS_TITLE -> 85.0
+            Change.RETURN_NUMBER -> 5.0
             Change.OBSERVATORY -> 3341.0
             Change.VOLUME_CORRECTION -> 100.0
             Change.LATEST -> 45.0
@@ -1204,9 +1428,17 @@ class ChapterSyncConformanceTest {
         h.progress(before.id, 37)
         val corrections = ChapterNumberOverrideRepositoryImpl(database)
         if (change == Change.CORRECTED) corrections.set(type.contentType, OWNER, old.url, 42.0)
+        if (change == Change.RETURN_NUMBER) {
+            val _ = h.sync(old.copy(name = "Chapter 4.5", number = 4.5), *original.drop(1).toTypedArray())
+        }
         val moved = original.mapIndexed { index, row ->
             val i = index + 1
             when (change) {
+                Change.SUBTITLE_PART -> if (i == 1) row.copy(name = "Chapter 1: The War Part 2") else row
+                Change.SUBTITLE_SCORE -> if (i == 1) row.copy(name = "Chapter 1: Score 3-5") else row
+                Change.SUBTITLE_YEARS -> if (i == 1) row.copy(name = "Chapter 1: Summer 2024-2025") else row
+                Change.EPILOGUE -> if (i == 1) row.copy(name = "Epilogue") else row
+                Change.RETURN_NUMBER -> row
                 Change.OBSERVATORY -> if (i == 1) row.copy(name = "3341: Observatory (2)") else row
                 Change.BLANK -> if (i == 1) row.copy(name = "") else row
                 Change.STAYS_BLANK -> row
@@ -1270,7 +1502,7 @@ class ChapterSyncConformanceTest {
         val manual = change in setOf(
             Change.HALF,
             Change.SEASON_OVERLAP,
-            Change.PART,
+            Change.DECIMAL_VOLUME,
             Change.LANGUAGE,
             Change.INDEX_AND_PATH,
             Change.LINK_AND_SUBTITLE,
@@ -1280,7 +1512,7 @@ class ChapterSyncConformanceTest {
         val automatic = change in setOf(
             Change.PATH, Change.HOST, Change.QUERY_ID, Change.FRAGMENT_ID, Change.PATH_TO_QUERY, Change.API_VERSION,
             Change.SPACE, Change.CORRECTED, Change.MAJORITY, Change.SEASON_SLUG,
-            Change.SEASON_PATH, Change.VOLUME_PATH, Change.ENCODED_SEASON, Change.DECIMAL_VOLUME,
+            Change.SEASON_PATH, Change.VOLUME_PATH, Change.ENCODED_SEASON,
             Change.CREDIT_AND_PATH, Change.SUBTITLE_AND_PATH,
         )
         val fresh = when (change) {
@@ -1288,7 +1520,7 @@ class ChapterSyncConformanceTest {
             Change.WEEKLY_REUSE, Change.WEEKLY_SEASON -> moved.take(1)
             Change.DUPLICATE_NEW -> listOf(keep)
             Change.LATEST -> moved.take(1)
-            Change.REUSED_RUN -> moved
+            Change.REUSED_RUN, Change.DECIMAL_VOLUME -> moved
             Change.INDEX_SHIFT, Change.POSITION_NAMES -> incoming.take(1)
             else -> emptyList()
         }.map { it.url }.toSet()
@@ -1311,10 +1543,16 @@ class ChapterSyncConformanceTest {
             live?.read shouldBe !retained
             live?.progress shouldBe if (retained) 0L else 37L
             moves.any { it.id == before.id && it.previousName == null } shouldBe automatic
-            val corrected = change in setOf(Change.VOLUME, Change.NUMBER, Change.VOLUME_CORRECTION)
+            if (change == Change.EPILOGUE) live?.name shouldBe next.name
+            val corrected = change in setOf(Change.PART, Change.VOLUME, Change.NUMBER, Change.VOLUME_CORRECTION)
             moves.any { it.id == before.id && it.previousName == old.name } shouldBe corrected
             if (manual) target?.candidates?.any { it.id == live?.id } shouldBe true
             if (change == Change.CORRECTED) live?.correction shouldBe 42.0
+        }
+        if (change == Change.EPILOGUE) {
+            val latest = next.copy(name = "Chapter 5", number = 5.0)
+            h.sync(latest, *incoming.drop(1).toTypedArray()).newUrls shouldBe listOf(latest.url)
+            h.rows().single { it.since == null && it.url == latest.url }.read shouldBe false
         }
         if (manual) {
             h.review.link(checkNotNull(target), checkNotNull(live))
@@ -1739,7 +1977,7 @@ class ChapterSyncConformanceTest {
 
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `one contradicted volume rules out a silent move of its neighbours`(type: Type) = runTest {
+    fun `a contradicted volume cannot block the exact moves of its neighbours`(type: Type) = runTest {
         type.seed(driver)
         val h = RecoveryHarness(type)
         val old = (1..3).map { Listed("/a/$it", it.toDouble(), "Team", if (it == 1) "Vol. 1 Ch. 1" else "Chapter $it") }
@@ -1749,8 +1987,8 @@ class ChapterSyncConformanceTest {
             row.copy(url = "/b/$index", name = if (index == 0) "Vol. 2 Ch. 1" else row.name)
         }
         val _ = h.sync(*next.toTypedArray())
-        h.rows().count { it.since == null && !it.read } shouldBe 3
-        h.review.moves().first() shouldBe emptyList()
+        h.rows().single { it.since == null && !it.read }.url shouldBe next.first().url
+        h.review.moves().first().size shouldBe 2
     }
 
     private inner class RecoveryHarness(private val type: Type, bulk: Boolean = false) {
@@ -1774,7 +2012,7 @@ class ChapterSyncConformanceTest {
                 check(storageAvailable)
                 copies[firstArg<ReleaseRow>().id]
             }
-            coEvery { ensureEmpty(any(), any()) } returns Unit
+            coEvery { ensureEmpty(any(), any()) } answers { check(!collision) }
             coEvery { destination(any(), any(), any(), any()) } answers {
                 check(!collision)
                 null
@@ -1793,6 +2031,7 @@ class ChapterSyncConformanceTest {
         }
         private val options = mockk<RecoveryOptions>(relaxUnitFun = true) {
             every { reviewMoves() } returns bulk
+            every { heldMoves(any(), any()) } answers { recoverySettings.heldMoves(firstArg(), secondArg()) }
             every { days() } returns 30
         }
         private val service = ChapterRecovery(
@@ -1804,7 +2043,9 @@ class ChapterSyncConformanceTest {
         )
         val review = ChapterReview(ledger, transfers, downloads, service, purge, options)
 
-        suspend fun sync(vararg chapters: Listed) = type.sync(database, *chapters, recovery = { service })
+        suspend fun sync(vararg chapters: Listed) = type.sync(database, *chapters, recovery = {
+            service
+        }, recoveryPreferences = recoverySettings)
 
         suspend fun rows() = ledger.rows(format, OWNER)
 
@@ -1893,6 +2134,7 @@ class ChapterSyncConformanceTest {
                 copyMarks: ChapterCopyMarkRepository,
                 hiddenCarry: HiddenChapterCarry,
                 recovery: (() -> ChapterRecovery)?,
+                recoveryPreferences: RecoveryPreferences?,
             ): Synced {
                 val found = slot<Boolean>()
                 val updateManga = mockk<UpdateManga> {
@@ -1916,6 +2158,7 @@ class ChapterSyncConformanceTest {
                     localTombstones = NoChapterTombstones,
                     hiddenCarry = hiddenCarry,
                     recovery = recovery,
+                    recoveryPreferences = recoveryPreferences,
                 ).await(
                     chapters.map { listed ->
                         SChapter.create().apply {
@@ -1957,6 +2200,7 @@ class ChapterSyncConformanceTest {
                 copyMarks: ChapterCopyMarkRepository,
                 hiddenCarry: HiddenChapterCarry,
                 recovery: (() -> ChapterRecovery)?,
+                recoveryPreferences: RecoveryPreferences?,
             ): Synced {
                 val result = syncChaptersWithNovelSource(
                     chapters.map {
@@ -1972,6 +2216,7 @@ class ChapterSyncConformanceTest {
                         NoChapterTombstones,
                         hiddenCarry,
                         recovery,
+                        recoveryPreferences,
                     ),
                     novelDownloadManager = mockk(relaxed = true),
                 )
@@ -1997,6 +2242,7 @@ class ChapterSyncConformanceTest {
             copyMarks: ChapterCopyMarkRepository = InMemoryChapterCopyMarks(),
             hiddenCarry: HiddenChapterCarry = noHiddenCarry(),
             recovery: (() -> ChapterRecovery)? = null,
+            recoveryPreferences: RecoveryPreferences? = null,
         ): Synced
 
         abstract suspend fun markRead(driver: JdbcSqliteDriver, url: String)
@@ -2005,6 +2251,9 @@ class ChapterSyncConformanceTest {
     }
 
     private companion object {
+        @JvmStatic
+        fun listings() = Type.entries.flatMap { type -> ListingChange.entries.map { Arguments.of(type, it) } }
+
         @JvmStatic
         fun changes() = Type.entries.flatMap { type -> Change.entries.map { Arguments.of(type, it) } }
 

@@ -29,9 +29,6 @@ internal fun MigrationFlagChecks(
             checked = flag in selected,
             onCheckedChange = { onToggle(flag) },
         )
-        if (flag == MigrationDataFlag.REMOVE_DOWNLOAD && flag in selected) {
-            Text(stringResource(MR.strings.recovery_downloads_kept), style = MaterialTheme.typography.bodySmall)
-        }
         if (flag == MigrationDataFlag.CHAPTER && flag in selected) {
             val result by key(preview) { preview.collectAsState(initial = null) }
             val counts = result?.getOrNull()
@@ -59,7 +56,7 @@ private fun MigrationDataFlag.label(): StringResource = when (this) {
     MigrationDataFlag.CATEGORY -> MR.strings.categories
     MigrationDataFlag.CUSTOM_COVER -> MR.strings.custom_cover
     MigrationDataFlag.NOTES -> MR.strings.migration_notes_characters
-    MigrationDataFlag.REMOVE_DOWNLOAD -> MR.strings.delete_downloaded
+    MigrationDataFlag.REMOVE_DOWNLOAD -> MR.strings.delete_unprotected_downloads
     MigrationDataFlag.CUSTOM_INFO -> MR.strings.custom_entry_info
 }
 

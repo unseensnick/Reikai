@@ -137,6 +137,7 @@ class BackupTableCoverageTest {
             "local_manga_loose" to on(MANGA, 707),
             "translation_glossary" to on(MANGA, 710) + on(NOVEL, 710),
             "translation_series" to on(MANGA, 711) + on(NOVEL, 711),
+            "translation_file_binding" to on(CHAPTER, 703) + on(NOVEL_CHAPTER, 703),
             "translation_chapter" to on(MANGA, 711) + on(NOVEL, 711),
             "translation_fix" to on(MANGA, 711) + on(NOVEL, 711),
             "manga_character" to on(MANGA, 709),
@@ -158,7 +159,6 @@ class BackupTableCoverageTest {
             // Reserved storage with no writers. Enable backup alongside the first writes.
             "chapter_return_rejection" to "undo belongs to the local move history",
             "chapter_label_change" to "pending review belongs to the device that observed the label change",
-            "translation_file_binding" to "local file locations stay with their storage folder",
             "chapter_dispute" to "only the device that observed a conflicting address can confirm its return",
             "chapter_recovery" to "device-local identity for recovery records, distinct from portable release keys",
             "confirmed_removal" to "a restore must never authorize cleanup from another library’s evidence",

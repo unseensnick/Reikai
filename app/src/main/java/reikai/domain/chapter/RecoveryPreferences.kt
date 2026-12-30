@@ -6,6 +6,7 @@ import dev.zacsweers.metro.SingleIn
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.storedType
 import reikai.domain.library.ContentType
+import reikai.domain.library.StoredType
 import reikai.domain.library.includes
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
@@ -57,6 +58,10 @@ class RecoveryPreferences(private val store: PreferenceStore) {
     // An entry id only identifies the same title in this database. Never restore it into another library.
     private fun overrideFor(entry: EntryId) = store.getStringSet(
         Preference.appStateKey("chapter_recovery_alerts_${entry.storedType}_${entry.rawId}"),
+    )
+
+    internal fun heldMoves(type: StoredType, owner: Long) = store.getStringSet(
+        Preference.appStateKey("chapter_review_holds_${type}_$owner"),
     )
 
     internal fun days() = retention.get().takeIf { it in RecoveryChoices.presets } ?: RecoveryChoices.DEFAULT_DAYS

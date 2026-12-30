@@ -52,7 +52,7 @@ internal class ChapterTransfer(
 }
 
 /** Only one-to-one matches can carry release-specific activity. If a number has several uploads
- * on the chosen source, an aligned list can still establish that the chapter was read. */
+ * on either source, an aligned list can still establish that the chapter was read. */
 internal fun matchedSourceChapters(
     current: List<MigrationChapter>,
     target: List<MigrationChapter>,
@@ -76,21 +76,24 @@ internal fun matchedSourceChapters(
         val conflict = conflicts.getValue(number)
         // A broken extension can give its entire list the same number.
         if (origins.size > MAX_VARIANTS || destinations.size > MAX_VARIANTS) continue
-        val primary = origins.singleOrNull()
+        val primary = origins.singleOrNull() ?: origins.firstOrNull { it.read }
         for (to in destinations) {
             val from = to.bestMatch(origins, conflict)
             if (from != null && from.bestMatch(destinations, conflict) === to) {
                 results += ChapterTransfer(from, to)
                 continue
             }
-            // The reader explicitly chose another source. A different language or several
-            // translators are normal, but never select one of several conflicting originals.
-            if (alignment.aligned && primary != null && primary.ordinaryNumber() && to.ordinaryNumber() &&
-                primary.alignedNumber == to.alignedNumber && !conflict.ambiguous(to.identity) &&
-                !conflict.ambiguous(primary.identity) &&
-                (translated || primary.identity.language == to.identity.language)
+            // An aligned list can prove the chapter was read without proving which upload
+            // owns its history. Every original must agree before one can speak for the rest.
+            val identical = origins.size > 1 && origins.all { it.name == to.name }
+            if ((alignment.aligned || identical) && primary != null && to.ordinaryNumber() &&
+                !conflict.multipleVolumes && !conflict.ambiguous(to.identity) &&
+                origins.all {
+                    it.ordinaryNumber() && it.alignedNumber == to.alignedNumber && !conflict.ambiguous(it.identity) &&
+                        (translated || it.identity.language == to.identity.language)
+                }
             ) {
-                val readOnly = destinations.size > 1
+                val readOnly = origins.size > 1 || destinations.size > 1
                 if (!readOnly || (primary.read && !to.identity.match.explicitUnread)) {
                     results += ChapterTransfer(primary, to, readOnly)
                 }

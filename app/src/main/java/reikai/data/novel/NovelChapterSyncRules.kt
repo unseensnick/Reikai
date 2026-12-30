@@ -6,6 +6,7 @@ import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterRecovery
 import reikai.domain.chapter.HiddenChapterCarry
 import reikai.domain.chapter.LocalChapterTombstones
+import reikai.domain.chapter.RecoveryPreferences
 
 /**
  * The rules every novel chapter sync applies beside the source's list, as one graph object, the way the
@@ -18,4 +19,5 @@ data class NovelChapterSyncRules(
     val tombstones: LocalChapterTombstones,
     val hiddenCarry: HiddenChapterCarry,
     val recovery: (() -> ChapterRecovery)? = null,
+    val recoveryPreferences: RecoveryPreferences? = null,
 )

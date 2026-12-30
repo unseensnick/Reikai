@@ -14,6 +14,7 @@ import kotlin.time.Duration.Companion.days
 
 sealed interface RecoveryIssue {
     data object Failure : RecoveryIssue
+    data object NewerDatabase : RecoveryIssue
     data object UpgradeFailed : RecoveryIssue
     data object Replace : RecoveryIssue
     data object Review : RecoveryIssue
@@ -135,11 +136,18 @@ class DatabaseRecovery internal constructor(
             if (action == RecoveryChoice.RESTORE || action == RecoveryChoice.RESTORE_DAMAGED) {
                 restore(file, action == RecoveryChoice.RESTORE_DAMAGED)?.let { return@locked it }
             } else if (state.review || (file.length() == 0L && point != null)) {
+                if (file.length() > 0L) {
+                    try {
+                        if (file.connection().use { it.version } > target) return@locked RecoveryIssue.NewerDatabase
+                    } catch (_: android.database.SQLException) {
+                        // An unreadable original still needs the separate damaged-file recovery path.
+                    }
+                }
                 return@locked RecoveryIssue.Review
             } else if (file.exists() && file.length() > 0) {
                 file.connection().use { db ->
                     val version = db.version
-                    check(version <= target)
+                    if (version > target) return@locked RecoveryIssue.NewerDatabase
                     if (needsSnapshot(version, target)) {
                         upgrade(file, db, version, oldAppVersion, action)?.let { return@locked it }
                     } else if (state.pending || state.previous != null) {
@@ -312,6 +320,8 @@ class DatabaseRecovery internal constructor(
             throw e
         }
         val liveVersion = number("PRAGMA current.user_version")
+        // A saved restore choice must not replace a library this build cannot inspect.
+        if (liveVersion > Database.Schema.version) return RecoveryIssue.NewerDatabase
         // An interrupted upgrade can leave the original older than either local journal.
         if ((liveVersion >= 76 && number("SELECT EXISTS(SELECT 1 FROM current.local_file_journal)") != 0L) ||
             (liveVersion >= 92 && number("SELECT EXISTS(SELECT 1 FROM current.local_move_pending)") != 0L) ||

@@ -7,6 +7,7 @@ import reikai.domain.chapter.chapterCoverage
 import reikai.domain.chapter.chapterNumberKey
 import reikai.domain.chapter.contributingParts
 import reikai.domain.chapter.trackingNumbers
+import reikai.domain.chapter.trackingValue
 import reikai.domain.library.ContentType
 import reikai.domain.novel.NovelChapterAggregation
 
@@ -88,10 +89,14 @@ private fun <T> alignedGaps(
     order: (T) -> Long,
     mark: (T) -> CopyMark?,
     name: (T) -> String,
-    number: (T) -> Double,
+    rawNumber: (T) -> Double,
     match: (T) -> ChapterMatch,
 ): Map<Long, Double> {
     if (trunk.size < 2 || members.size < 2) return emptyMap()
+    fun number(row: T): Double {
+        val value = rawNumber(row)
+        return if (value % 1 == 0.0) value else ChapterIdentity(name(row), value, match(row)).trackingValue()
+    }
     fun unit(row: T) = units[id(row)]
     val occupied = trunk.mapNotNullTo(hashSetOf(), ::unit)
     if (units.values.all { it in occupied }) return emptyMap()
@@ -108,7 +113,9 @@ private fun <T> alignedGaps(
 
     fun ordinary(row: T, edition: ChapterIdentity): Boolean {
         val label = ChapterIdentity(name(row), number(row), match(row))
-        if (label.extra || label.partial || label.volume != edition.volume || label.language != edition.language) {
+        if (label.extra || (label.partial && !label.standaloneTitle) || label.volume != edition.volume ||
+            label.language != edition.language
+        ) {
             return false
         }
         if (label.number <= 0 || label.number.toInt().toDouble() != label.number) return false
@@ -131,7 +138,7 @@ private fun <T> alignedGaps(
     val primary = trunk.sortedBy(order)
     val positions = primary.indices.groupBy { unit(primary[it]) }
     val claimed = claims(primary)
-    val latest = primary.maxOf(number)
+    val latest = primary.maxOf(::number)
     val result = mutableMapOf<Long, Double>()
     for (member in members) {
         if (member.size < 3 || member.none { unit(it) !in occupied }) continue

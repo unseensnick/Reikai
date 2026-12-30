@@ -20,9 +20,11 @@ import reikai.domain.chapter.ChapterCopyMarkRepository
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterPosition
 import reikai.domain.chapter.ChapterTombstone
+import reikai.domain.chapter.WrittenLabel
 import reikai.domain.chapter.backedUpCopyMarks
 import reikai.domain.chapter.backedUpOverrides
 import reikai.domain.chapter.chapterNumberKey
+import reikai.domain.chapter.installmentChanged
 import reikai.domain.chapter.positionsShifted
 import reikai.domain.chapter.sameChapterAtAddress
 import reikai.domain.chapter.validCoverage
@@ -228,6 +230,7 @@ private class Ownership(
                 if (device.size > backup.size) positionsShifted(backup, device) else positionsShifted(device, backup)
             }
         }
+        val relabelled by lazy(LazyThreadSafetyMode.NONE) { relabelledAddresses(active, activeClaims) }
         val candidates = inputs.mapIndexedNotNull { index, input ->
             val info = input.info
             val key = info.key
@@ -261,7 +264,7 @@ private class Ownership(
                     input.name,
                     info.sourceNumber ?: input.number,
                     info.sourceNumber != null,
-                ) && !shifted
+                ) && !shifted && input.url !in relabelled
             }
             if (blocked) {
                 reject(input)
@@ -342,6 +345,49 @@ private class Ownership(
         rejectedUrls += input.url
         conflicts++
     }
+}
+
+// A full chapter list, unlike a history record, can distinguish a mid-list correction
+// from a rolling latest link, a reset or a caption which moved to another address.
+private fun relabelledAddresses(
+    active: Map<String, StoredRelease>,
+    claims: Map<String, List<ReleaseInput>>,
+): Set<String> {
+    val incoming = claims.values.mapNotNull { it.singleOrNull() }
+    val previousMax = active.values.maxOfOrNull { it.info.sourceNumber ?: it.number } ?: return emptySet()
+    val incomingMax = incoming.maxOfOrNull { it.info.sourceNumber ?: it.number } ?: return emptySet()
+    val oldNames = active.values.groupingBy { it.name }.eachCount()
+    val newNames = incoming.groupingBy { it.name }.eachCount()
+    val result = mutableSetOf<String>()
+    val renumbered = mutableSetOf<String>()
+    for (input in incoming) {
+        val prior = active[input.url] ?: continue
+        if (prior.name == input.name || prior.info.editedLabel() || input.info.editedLabel()) continue
+        if (!prior.number.isFinite() || !input.number.isFinite()) continue
+        if (input.info.key.isNotEmpty() && !generatedKey.matches(input.info.key)) continue
+        if (input.info.key.isNotEmpty() && prior.info.key.isNotEmpty() && !generatedKey.matches(prior.info.key)) {
+            continue
+        }
+        if (prior.name.isNotBlank() && oldNames[prior.name] == 1 && newNames[prior.name] == 1) continue
+        if (input.name.isNotBlank() && newNames[input.name] == 1 && oldNames[input.name] == 1) continue
+        if (sameChapterAtAddress(prior.name, input.name)) {
+            result += input.url
+            continue
+        }
+        val old = WrittenLabel(prior.name)
+        val new = WrittenLabel(input.name)
+        if (old.volume != null && new.volume != null && old.volume != new.volume) continue
+        if (installmentChanged(prior.name, input.name)) continue
+        val from = old.number?.toDoubleOrNull() ?: continue
+        val to = new.number?.toDoubleOrNull() ?: continue
+        if (from == to || from > incomingMax || to > previousMax) continue
+        renumbered += input.url
+    }
+    val changed = incoming.count { next ->
+        active[next.url]?.let { !sameChapterAtAddress(it.name, next.name) } == true
+    }
+    if (changed <= 1 || changed <= minOf(active.size, incoming.size) / 2) result += renumbered
+    return result
 }
 
 // Two devices can each back up the same pre-key library. Only locally minted keys can
@@ -495,6 +541,7 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
     }.toMap()
     val writer = ReleaseWriter(database, type, owner, imports)
     val claimed = mutableSetOf<Long>()
+    val bindings = mutableMapOf<Long, String>()
     ownership.matches.forEach { match ->
         val id = match.device?.id ?: retainedIds[match.index]
         val row = if (id == null) byUrl[match.url] else byId[id]
@@ -509,8 +556,21 @@ suspend fun <T> ReleaseBackupStore.restoreReleases(
             if (info.key.isNotEmpty()) byKey[info.key] = row
             val saved = missing[row.url]?.state?.takeIf { !match.retained && ownership.selection.safe(row.url) }
             writer.merge(match, row, saved)
+            val address = info.fileAddress
+            if (match.device != null && address != null && address != (row.info.fileAddress ?: row.url)) {
+                ownership.conflicts++
+            } else if (match.device == null && address != null) {
+                if (info.key.isNotBlank() && address.isNotBlank() &&
+                    (address == row.url || address in info.aliases || generatedKey.matches(address))
+                ) {
+                    bindings[row.id] = address
+                } else {
+                    ownership.conflicts++
+                }
+            }
         }
     }
+    if (bindings.isNotEmpty()) ownership.conflicts += writer.restoreBindings(updated, bindings)
     // A local-file tombstone can settle without an accompanying chapter in the backup.
     for (prior in stored) {
         if (prior.id !in claimed && prior.info.decisions.isNotEmpty()) {
@@ -578,6 +638,34 @@ private class ReleaseWriter(
         val pairs = Json.encodeToString(pendingKeys)
         if (manga) q.putMangaKeys(pairs) else q.putNovelKeys(pairs)
         pendingKeys.clear()
+    }
+
+    // Only new chapters may receive a binding. Resolve the entire set before writing, since a
+    // moved release can still own the URL of another upload with a separate generated file key.
+    suspend fun restoreBindings(rows: List<StoredRelease>, bindings: Map<Long, String>): Int {
+        val duplicates = bindings.values.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+        val wanted = bindings.filterValues { it !in duplicates }.entries.associate { it.value to it.key }
+        val original = rows.associate { it.id to (it.info.fileAddress ?: it.url) }
+        val taken = original.filterKeys { it !in bindings || bindings.getValue(it) in duplicates }.values.toMutableSet()
+        // If a claim is blocked, its current file stays reserved too.
+        val pending = ArrayDeque(taken)
+        while (pending.isNotEmpty()) {
+            val id = wanted[pending.removeFirst()] ?: continue
+            val address = original.getValue(id)
+            if (taken.add(address)) pending.addLast(address)
+        }
+        val queries = db.translation_file_bindingQueries
+        var skipped = bindings.size
+        for ((address, id) in wanted) {
+            if (address in taken) continue
+            if (manga) {
+                queries.restoreMangaBinding(id, owner, address)
+            } else {
+                queries.restoreNovelBinding(id, owner, address)
+            }
+            skipped--
+        }
+        return skipped
     }
 
     suspend fun alias(id: Long, url: String) {
