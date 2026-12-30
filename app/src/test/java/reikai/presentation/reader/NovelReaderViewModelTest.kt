@@ -597,7 +597,7 @@ class NovelReaderViewModelTest {
     }
 
     @Test
-    fun `auto-scroll after a redirect saves the copy being read on pause`() = readTimeTest { harness, clock ->
+    fun `reading another source's copy saves that copy on pause`() = readTimeTest { harness, clock ->
         val leading = harness.novel(harness.source("alpha"))
         val other = harness.novel(harness.source("beta"))
         val named = harness.chapter(leading, 6.0, progressPercent = 30)
@@ -607,9 +607,8 @@ class NovelReaderViewModelTest {
         val model = harness.open(leading, named.id)
         model.awaitIdleOn(copy)
         model.rendererLanded(model.window.value.generation)
-        model.reportProgress(copy.id, ChapterProgress.Percent(0))
-        model.autoScrolled()
-        model.reportProgress(copy.id, ChapterProgress.Percent(125))
+        model.reportProgress(copy.id, ChapterProgress.Percent(7000))
+        model.reportProgress(copy.id, ChapterProgress.Percent(7125))
         clock.advance(1.minutes)
 
         model.flushProgress()
@@ -617,7 +616,7 @@ class NovelReaderViewModelTest {
         advanceUntilIdle()
 
         harness.progressOf(named) shouldBe 3000L
-        harness.progressOf(copy) shouldBe 125L
+        harness.progressOf(copy) shouldBe 7125L
         harness.historyOf(other) shouldBe listOf(copy.id)
     }
 
@@ -635,7 +634,6 @@ class NovelReaderViewModelTest {
         model.awaitIdleOn(previewed)
         model.rendererLanded(model.window.value.generation)
         model.reportProgress(previewed.id, ChapterProgress.Percent.ofWhole(40))
-        model.autoScrolled()
         model.reportProgress(previewed.id, ChapterProgress.Percent.ofWhole(42))
         clock.advance(10.minutes)
 

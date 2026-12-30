@@ -105,8 +105,6 @@ class TextViewportContractTest(private val renderer: Renderer) {
     /** Every scroll the viewport reported as the reader's finger, in pixels. */
     private val scrolls = CopyOnWriteArrayList<Int>()
 
-    @Volatile
-    private var autoScrolled = false
 
     /** Every chapter the viewport told the host the reader is in. */
     private val visibleChapters = CopyOnWriteArrayList<Long>()
@@ -143,7 +141,6 @@ class TextViewportContractTest(private val renderer: Renderer) {
         onChapterEndSeen = { endsSeen += it },
         onScrolled = { dy, touching -> if (touching) scrolls += dy },
         onReaderTurned = {},
-        onAutoScrolled = { autoScrolled = true },
         onPageTurned = {},
         onPageShown = { _, _ -> },
     )
@@ -683,7 +680,6 @@ class TextViewportContractTest(private val renderer: Renderer) {
         instrumentation.runOnMainSync { autoScroll.run(SLOW_AUTO_SCROLL) }
         Thread.sleep(AUTO_SCROLL_MS)
         instrumentation.runOnMainSync { autoScroll.run(0f) }
-        assertTrue("Auto-scroll must report movement without a manual turn", autoScrolled)
         val moved = scrollOffset() - before
         val cssPixels = SLOW_AUTO_SCROLL * 60 * AUTO_SCROLL_MS / 1000f
         val expected = if (renderer == Renderer.NATIVE) dp(1) * cssPixels else cssPixels

@@ -492,9 +492,6 @@ class ReaderViewModel(
      * current, so each one briefly opened at the previous chapter's page.
      */
     private var restorePending = chapterPageIndex >= 0
-
-    // A different release can have more pages or a different cut. Never land midway through it.
-    private var redirectedChapterId: Long? = null
     // RK <--
 
     /** The chapter of the page last selected, the only one that loads ahead. */
@@ -826,7 +823,6 @@ class ReaderViewModel(
                         currentChapter.requestedPage = chapterPageIndex
                         restorePending = false
                     }
-                    redirectedChapterId == currentChapter.chapter.id -> currentChapter.requestedPage = 0
                     ReaderResume.keepsPosition(
                         currentChapter.chapter.read,
                         readerPreferences.preserveReadingPosition.get(),
@@ -898,9 +894,7 @@ class ReaderViewModel(
                         pinnedId = chapterId.takeIf { launchPageIndex != null || restorePending },
                     )
                     copiesToOpen = copies
-                    val target = copies.idOf(chapterId)
-                    if (target != chapterId) redirectedChapterId = target
-                    chapterId = target
+                    chapterId = copies.idOf(chapterId)
                 }
                 loader = MergedChapterLoader(
                     context,
@@ -1317,10 +1311,7 @@ class ReaderViewModel(
         // RK: finishing the chapter is saved at once, any other page once the reader settles on it. A
         // page that failed is never saved, so it must not displace the good page held before it, as
         // upstream returns before it cancels the pending save.
-        // The initial page of an alternative copy cannot erase a position saved on that release.
-        if (page.index != 0 || selectedChapter.chapter.id != redirectedChapterId) redirectedChapterId = null
-        val landing = redirectedChapterId != null && selectedChapter.chapter.lastPageRead > 0 && pages.size > 1
-        if (!landing && page.status !is Page.State.Error) {
+        if (page.status !is Page.State.Error) {
             progressSave.report(
                 selectedChapter.chapter.id,
                 HeldPage.turnedTo(page, progressSave.heldFor(selectedChapter.chapter.id)),

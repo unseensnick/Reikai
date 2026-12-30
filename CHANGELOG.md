@@ -387,6 +387,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A chapter that fails to load while offline now says there is no Internet connection, for manga and novels.**
 - **Retry on a novel picture that failed in WebView mode now loads it again from the site.**
 - **Picking a chapter from the list in the paged manga reader now opens it where you left it.**
+- **A half-read chapter of a merged series continues where you stopped, even when the copy that opens is another source's.**
 - **Skipping ahead with After reading automatically delete on now keeps the next chapter's queued download.**
 - **Reloading a manga chapter after a failed switch now keeps the page you were on.**
 - **Turning chapters in a novel from an extension app no longer stutters.**

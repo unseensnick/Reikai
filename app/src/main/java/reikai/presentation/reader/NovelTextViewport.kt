@@ -531,7 +531,6 @@ class NovelTextViewport(
                 scrolled += dy
                 if (autoScrollFrame && !resumeVeil.isUp && dy != 0) {
                     cancelProvisional()
-                    callbacks.onAutoScrolled()
                 }
                 requestSnap()
                 callbacks.onScrolled(dy, view.scrollState == RecyclerView.SCROLL_STATE_DRAGGING)
@@ -1876,7 +1875,7 @@ class NovelTextViewport(
     private fun turnPage(forward: Boolean, byReader: Boolean = true) {
         if (resumeVeil.isUp || redraw != null) return
         cancelProvisional()
-        if (byReader) callbacks.onReaderTurned() else callbacks.onAutoScrolled()
+        if (byReader) callbacks.onReaderTurned()
         if (settings?.pageTransitions == true) {
             slide.turn(leftward = forward != pageLayout.isRtl) { turnPageNow(forward) }
         } else {

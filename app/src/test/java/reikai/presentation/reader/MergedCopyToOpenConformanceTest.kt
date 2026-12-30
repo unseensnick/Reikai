@@ -54,8 +54,8 @@ class MergedCopyToOpenConformanceTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("probes")
-    fun `a redirect starts at the beginning without erasing either saved position`(probe: MergedCopyProbe) = runTest {
-        probe.redirectKeepsBothPositions(this) shouldBe true
+    fun `another source's copy opens at the place saved on that copy`(probe: MergedCopyProbe) = runTest {
+        probe.opensAtTheCopysOwnPlace(this) shouldBe true
     }
 
     @ParameterizedTest(name = "{0}")
@@ -174,7 +174,8 @@ interface MergedCopyProbe {
     /** Chapter 6 has only the second source's copy on disk: whether opening the leading copy reads it. */
     suspend fun opensTheCopyOnDisk(scope: TestScope): Boolean
 
-    suspend fun redirectKeepsBothPositions(scope: TestScope): Boolean
+    /** Both copies of chapter 6 are half read and the second is on disk: whether it opens where it was left. */
+    suspend fun opensAtTheCopysOwnPlace(scope: TestScope): Boolean
 
     /** Chapter 7 has only the second source's copy on disk, chapter 6 none: whether the step from the
      *  leading copy of chapter 6 lands on it. */
@@ -200,7 +201,7 @@ class MangaCopyProbe : MergedCopyProbe {
 
     override fun toString() = "manga"
 
-    override suspend fun redirectKeepsBothPositions(scope: TestScope): Boolean =
+    override suspend fun opensAtTheCopysOwnPlace(scope: TestScope): Boolean =
         open(
             onDisk = setOf(22L),
             downloadedOnly = false,
@@ -212,9 +213,9 @@ class MangaCopyProbe : MergedCopyProbe {
             val opened = state.viewerChapters!!.currChapter
             scope.advanceUntilIdle()
             val firstPage = opened.requestedPage
-            model.onPageSelected(loadedPages(opened, 10)[0])
+            model.onPageSelected(loadedPages(opened, 10)[firstPage])
             scope.advanceUntilIdle()
-            opened.chapter.id == 22L && firstPage == 0 &&
+            opened.chapter.id == 22L && firstPage == 7 &&
                 stored(12L).lastPageRead == 3 && stored(22L).lastPageRead == 7
         }
 
@@ -415,7 +416,7 @@ class NovelCopyProbe : MergedCopyProbe {
 
     override fun toString() = "novel"
 
-    override suspend fun redirectKeepsBothPositions(scope: TestScope): Boolean =
+    override suspend fun opensAtTheCopysOwnPlace(scope: TestScope): Boolean =
         NovelReaderViewModelHarness.create(scope.testScheduler).use { harness ->
             val leading = harness.novel(harness.source("alpha"))
             val other = harness.novel(harness.source("beta"))
@@ -427,9 +428,9 @@ class NovelCopyProbe : MergedCopyProbe {
             scope.advanceUntilIdle()
             val opened = model.chapter.value
             model.rendererLanded(model.window.value.generation)
-            model.saveProgress(copy.id, ChapterProgress.Percent(0))
+            model.saveProgress(copy.id, ChapterProgress.Percent(7000))
             scope.advanceUntilIdle()
-            opened?.chapterId == copy.id && opened.progress == ChapterProgress.Percent(0) &&
+            opened?.chapterId == copy.id && opened.progress == ChapterProgress.Percent(7000) &&
                 harness.progressOf(named) == 3000L && harness.progressOf(copy) == 7000L
         }
 
