@@ -631,6 +631,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 - **Stopping a migration just after an entry moves no longer marks it Failed or leaves the new entry out of its categories.**
 - **Moving a series can keep your read marks even when the new translation uses different chapter titles.** When the lists agree on numbering, several copies can share a read mark.
+- **Moving a series now matches chapters with the same full name first, so a prologue no longer trades its read mark or bookmark with chapter 1.** Some sources count the prologue as chapter 1.
 - **Moving or copying a series keeps bookmarks and hidden chapters on clear individual matches.** Reikai can use the old source's saved language even after you uninstall it.
 - **A migration that cannot read or carry an entry's tracker links or reading history now shows that entry as failed, so Retry can finish it.**
 - **A migration whose database write fails now shows as failed instead of reporting success.**

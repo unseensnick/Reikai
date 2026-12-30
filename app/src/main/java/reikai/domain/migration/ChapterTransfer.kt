@@ -5,9 +5,9 @@ import reikai.domain.chapter.ChapterLanguage
 import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.ChapterPosition
 import reikai.domain.chapter.MAX_VARIANTS
-import reikai.domain.chapter.chapterNumberKey
 import reikai.domain.chapter.compatibleReleaseNames
 import reikai.domain.chapter.isRecognizedChapterNumber
+import reikai.domain.chapter.releaseTitle
 import reikai.domain.chapter.sameInstallment
 import reikai.domain.novel.model.NovelChapter
 import tachiyomi.domain.chapter.model.Chapter
@@ -93,14 +93,21 @@ internal fun matchedSourceChapters(
             (translated || language == null || other.language == null || language == other.language)
 
     fun MigrationChapter.key() = if (translated) confirmed else printed
-    val oldTitles = current.groupBy { it.name }
+    fun MigrationChapter.caption() = name.trim().lowercase()
+    val oldTitles = current.groupBy { it.caption() }
     val titles = mutableMapOf<MigrationChapter, MigrationChapter>()
-    for ((name, rows) in target.groupBy { it.name }) {
-        if (name.isBlank()) continue
+    // The same full name, once on each side, outranks a number: a source can count a prologue as 1.
+    val named = mutableMapOf<MigrationChapter, MigrationChapter>()
+    for ((name, rows) in target.groupBy { it.caption() }) {
+        if (name.isEmpty()) continue
         val from = oldTitles[name]?.singleOrNull() ?: continue
         val to = rows.singleOrNull() ?: continue
         if (from.identity.exact.isNullOrEmpty() && to.identity.exact.isNullOrEmpty() && from.fits(to)) {
             titles[to] = from
+        } else if (from.printed != null && from.printed == to.printed && releaseTitle(name).isNotBlank() &&
+            from.fits(to)
+        ) {
+            named[to] = from
         }
     }
 
@@ -108,7 +115,10 @@ internal fun matchedSourceChapters(
     val destinations = mutableMapOf<MigrationChapter, Candidate>()
     val read = mutableMapOf<MigrationChapter, MigrationChapter>()
     val supported = hashSetOf<String>()
-    val agreed = hashSetOf<Float>()
+    val agreed = hashSetOf<String>()
+    named.keys.mapTo(agreed) { it.printed!! }
+    supported += agreed
+    val claimed = named.values.toSet() + titles.values
     val left = current.groupBy { it.key() }
     for ((number, targets) in target.groupBy { it.key() }) {
         if (number == null) continue
@@ -125,13 +135,18 @@ internal fun matchedSourceChapters(
                 if (!printed && from.number != to.number) continue
                 val corrected = from.identity.match.corrected || to.identity.match.corrected
                 val compatible = compatibleReleaseNames(from.name, to.name, corrected)
-                if (!compatible && (corrected || from.identity.partial || number.toLongOrNull() == null)) continue
+                val pinned = to in named || to in titles || from in claimed
+                if (!compatible &&
+                    (pinned || corrected || from.identity.partial || number.toLongOrNull() == null)
+                ) {
+                    continue
+                }
                 if (from.read) read[to] = from
                 // A translated caption can establish a read, never ownership from a supplied index.
                 if (!printed) continue
-                val slot = chapterNumberKey(from.number)
-                if (slot == chapterNumberKey(to.number)) agreed += slot
+                agreed += number
                 supported += number
+                if (pinned) continue
                 val score = when {
                     from.name.trim().equals(to.name.trim(), ignoreCase = true) -> 4
                     compatible -> 2
@@ -145,9 +160,7 @@ internal fun matchedSourceChapters(
 
     // Count each common numbered slot once, regardless of upload count. Missing numbers
     // say nothing about whether two otherwise identical unnumbered titles correspond.
-    fun List<MigrationChapter>.numbers() = mapNotNullTo(hashSetOf()) {
-        if (it.printed == null) null else chapterNumberKey(it.number)
-    }
+    fun List<MigrationChapter>.numbers() = mapNotNullTo(hashSetOf()) { it.printed }
     val shared = current.numbers().intersect(target.numbers())
     val allowTitles = titles.size + agreed.size >= shared.size - agreed.size
     return target.mapNotNull { to ->
@@ -156,7 +169,7 @@ internal fun matchedSourceChapters(
         val exact = candidate?.choice?.takeIf { from ->
             destinations[from]?.choice === to && (candidate.compatible || supported.any { it != to.printed })
         }
-        val owner = exact ?: titles[to]?.takeIf { allowTitles }
+        val owner = named[to] ?: exact ?: titles[to]?.takeIf { allowTitles }
         val donor = read[to]
         when {
             owner != null -> ChapterTransfer(

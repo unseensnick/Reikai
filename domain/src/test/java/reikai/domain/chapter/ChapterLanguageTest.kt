@@ -26,4 +26,9 @@ class ChapterLanguageTest {
         source.resolve(release.copy(language = "all")) shouldBe release.copy(language = "pt-br")
         source.resolve(translated) shouldBe translated
     }
+
+    @Test
+    fun `both names for Japanese are one language`() {
+        ChapterLanguage("jp").code shouldBe ChapterLanguage("ja").code
+    }
 }

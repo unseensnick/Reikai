@@ -3,6 +3,8 @@ package reikai.domain.chapter
 /** One fallback per source. A multilingual catalogue supplies no evidence about an individual release. */
 class ChapterLanguage(language: String?) {
     val code = language?.trim()?.lowercase()?.replace('_', '-')?.takeUnless { it in unspecified }
+        // IReader's sources call Japanese by its country.
+        ?.let { if (it == "jp") "ja" else it }
     private val fallback = if (code == null) ChapterMatch.Empty else ChapterMatch(language = code)
 
     fun resolve(match: ChapterMatch): ChapterMatch {
