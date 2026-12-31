@@ -14,6 +14,8 @@ import reikai.data.chapter.binding
 import reikai.domain.library.StoredType
 import reikai.domain.recovery.RecoveryPurge
 import reikai.novel.local.LocalNovelSource
+import reikai.translate.TranslationLinks
+import reikai.translate.around
 import reikai.util.runCatchingCancellable
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.source.local.LocalSource
@@ -61,6 +63,7 @@ class ChapterReview(
     private val recovery: ChapterRecovery,
     private val purge: RecoveryPurge,
     private val options: RecoveryOptions,
+    private val translationLinks: (() -> TranslationLinks)? = null,
 ) {
     fun moves(): Flow<List<RecentLink>> = kotlinx.coroutines.flow.combine(
         ledger.observeChanges(),
@@ -120,7 +123,7 @@ class ChapterReview(
     private suspend fun applyWithoutFiles(batch: ReviewBatch): Boolean {
         val type = batch.type
         val owner = batch.changes.first().row.owner
-        return locked(type, owner) {
+        return changing(type, owner) {
             val rows = ledger.rows(type, owner)
             val byId = rows.associateBy { it.id }
             val counts = rows.groupingBy { it.url }.eachCount()
@@ -141,17 +144,17 @@ class ChapterReview(
                     !recovery.parkedHidden(type, row) && downloads.ready(type, row.id)
             }
             for ((row, target, move) in batch.changes) {
-                if (!ready(row) || row.id in displaced || !touched.add(row.url)) return@locked false
-                if (!runCatchingCancellable { folder.locate(row) == null }.getOrDefault(false)) return@locked false
+                if (!ready(row) || row.id in displaced || !touched.add(row.url)) return@changing false
+                if (!runCatchingCancellable { folder.locate(row) == null }.getOrDefault(false)) return@changing false
                 when (batch.action) {
                     ReviewAction.LINK -> {
                         check(row.since != null && target != null && target.since == null && move == null)
                         if (!ready(target) || counts[row.url] != 1 || counts[target.url] != 1 ||
                             target.url in reserved || !touched.add(target.url)
                         ) {
-                            return@locked false
+                            return@changing false
                         }
-                        if (runCatchingCancellable { folder.ensureEmpty(target, null) }.isFailure) return@locked false
+                        if (runCatchingCancellable { folder.ensureEmpty(target, null) }.isFailure) return@changing false
                         edits.add {
                             val _ = ledger.link(
                                 type, row, target.url, target, token, at,
@@ -173,7 +176,7 @@ class ChapterReview(
                             (shadow != null && !ready(shadow)) || record.old_address in counts ||
                             !touched.add(record.old_address)
                         ) {
-                            return@locked false
+                            return@changing false
                         }
                         edits.add {
                             check(!recovery.hidden(type)(row.source, record.old_address))
@@ -232,7 +235,7 @@ class ChapterReview(
         }
     }
 
-    suspend fun decide(change: RecentLink, separate: Boolean) = locked(change.type, change.owner) {
+    suspend fun decide(change: RecentLink, separate: Boolean) = changing(change.type, change.owner) {
         val before = ledger.rows(change.type, change.owner)
         val row = before.single { it.id == change.id }
         val file = if (separate) {
@@ -251,6 +254,10 @@ class ChapterReview(
 
     private suspend fun <T> locked(type: StoredType, owner: Long, block: suspend () -> T): T =
         withIOContext { downloads.withOwnerFiles(type, owner, block) }
+
+    // As [locked], for what changes a link or removes a row
+    private suspend fun <T> changing(type: StoredType, owner: Long, block: suspend () -> T): T =
+        translationLinks.around(type, owner) { locked(type, owner, block) }
 
     suspend fun inspect(type: StoredType, owner: Long, id: Long, since: Long): ReviewItem = locked(type, owner) {
         preview(type, owner, id, since)
@@ -338,7 +345,7 @@ class ChapterReview(
         )
     }
 
-    suspend fun remove(item: ReviewItem, files: Boolean) = locked(item.type, item.row.owner) {
+    suspend fun remove(item: ReviewItem, files: Boolean) = changing(item.type, item.row.owner) {
         check(item.deletable && files == item.downloaded)
         validate(item)
         val row = item.row
@@ -373,7 +380,7 @@ class ChapterReview(
         }
     }
 
-    suspend fun link(item: ReviewItem, target: ReleaseRow) = locked(item.type, item.row.owner) {
+    suspend fun link(item: ReviewItem, target: ReleaseRow) = changing(item.type, item.row.owner) {
         validate(item)
         val restore = target == item.row
         check(if (restore) item.canRestore else target in item.targets)
@@ -424,7 +431,7 @@ class ChapterReview(
         downloads.finish(move.type, move.owner, checkNotNull(row.recovery), fresh = false, giveUp = giveUp)
     }
 
-    suspend fun undo(move: RecentLink) = locked(move.type, move.owner) {
+    suspend fun undo(move: RecentLink) = changing(move.type, move.owner) {
         check(!move.undoBlocked)
         val type = move.type
         val owner = move.owner
@@ -495,7 +502,7 @@ class ChapterReview(
         }
     }
 
-    private suspend fun expire(type: StoredType, owner: Long, ids: Set<Long>, cutoff: Long, days: Int) = locked(
+    private suspend fun expire(type: StoredType, owner: Long, ids: Set<Long>, cutoff: Long, days: Int) = changing(
         type,
         owner,
     ) {
@@ -512,7 +519,7 @@ class ChapterReview(
                 row.id !in displaced && unique[row.url] == 1 && downloads.ready(type, row.id) &&
                 runCatchingCancellable { folder.locate(row) == null }.getOrDefault(false)
         }
-        if (expired.isEmpty()) return@locked
+        if (expired.isEmpty()) return@changing
         ledger.atomic {
             check(ledger.rows(type, owner) == rows && ledger.aliases(type, owner) == aliases && options.days() == days)
             val hidden = recovery.hidden(type)

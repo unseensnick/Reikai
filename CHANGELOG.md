@@ -633,6 +633,10 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Preview chapter matches before moving or copying a series, including chapters the old source removed.** Reikai shows counts for the lists it can check.
 - **Migration searches a series' alternative titles when its title finds nothing, and can carry its Custom entry info to the new source.** The single-entry search lists the titles as chips.
 
+#### Changed
+
+- **Moving a series now marks only the chapters that match as read, no longer every chapter below the last one you read.** Use Mark previous as read on the new series if you want the rest.
+
 #### Fixed
 
 - **Stopping a migration just after an entry moves no longer marks it Failed or leaves the new entry out of its categories.**

@@ -259,6 +259,7 @@ class App :
         scope.launchIO {
             graph.localChapterMoves.replayCarries()
             graph.chapterReview.maintain()
+            graph.translationLinks.resume()
         }
 
         // RK: restore persisted cover colors for cover-based theming

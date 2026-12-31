@@ -52,6 +52,7 @@ import reikai.domain.recovery.FakeRecoveryPurge
 import reikai.novel.download.NovelDownloadProvider
 import reikai.novel.host.ChapterItem
 import reikai.presentation.recents.EmittingPreferenceStore
+import reikai.translate.TranslationLinks
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
 import tachiyomi.data.Database
@@ -721,6 +722,38 @@ class ChapterSyncConformanceTest {
         h.row("/gone").progress shouldBe 7L
         h.row("/fresh").read shouldBe false
         h.review.moves().first() shouldBe emptyList()
+    }
+
+    // A change that skipped them would leave the storage folder's lists saying what was so before
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `every change made by hand and every cleanup settles whose translations are whose`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val _ = type.sync(database, Listed("/gone", 1.0, name = "Opening"), Listed("/old", 9.0, name = "Closing"))
+        val _ = h.sync(Listed("/fresh", 1.0, name = "Arrival"))
+        suspend fun settles(change: suspend () -> Unit) {
+            val before = h.settled.size
+            change()
+            h.settled.drop(before) shouldBe listOf(h.rows())
+        }
+
+        settles {
+            val item = h.inspect(h.row("/gone"))
+            h.review.link(item, item.candidates.single { it.url == "/fresh" })
+        }
+        settles { h.review.undo(h.review.moves().first().single()) }
+        settles { h.review.remove(h.inspect(h.row("/gone")), files = false) }
+        h.ledger.atomic {
+            val _ = driver.execute(
+                null,
+                "UPDATE ${if (type == Type.MANGA) "chapter" else "novel_chapters"} SET unavailable_at = NULL",
+                0,
+            ).await()
+            val _ = h.ledger.retain(type.contentType, h.row("/old"), 1, confirm = true)
+        }
+        settles { h.review.maintain() }
+        h.rows().map { it.url } shouldBe listOf("/fresh")
     }
 
     @ParameterizedTest
@@ -2550,7 +2583,18 @@ class ChapterSyncConformanceTest {
             HiddenChapterCarry(MangaPreferences(prefs), NovelPreferences(prefs)),
             options,
         )
-        val review = ChapterReview(ledger, transfers, downloads, service, purge, options)
+
+        // The rows each change settled whose translation files are whose for, as it left them
+        val settled = mutableListOf<List<ReleaseRow>>()
+        private val links = mockk<TranslationLinks> {
+            coEvery { around<Any?>(format, OWNER, any()) } coAnswers {
+                val before = ledger.rows(format, OWNER)
+                thirdArg<suspend () -> Any?>().invoke().also {
+                    ledger.rows(format, OWNER).let { if (it != before) settled += it }
+                }
+            }
+        }
+        val review = ChapterReview(ledger, transfers, downloads, service, purge, options, { links })
 
         suspend fun sync(vararg chapters: Listed) = type.sync(database, *chapters, recovery = {
             service
@@ -2687,6 +2731,7 @@ class ChapterSyncConformanceTest {
                 hiddenCarry: HiddenChapterCarry,
                 recovery: (() -> ChapterRecovery)?,
                 recoveryPreferences: RecoveryPreferences?,
+                translationLinks: TranslationLinks?,
             ): Synced {
                 val found = slot<Boolean>()
                 val updateManga = mockk<UpdateManga> {
@@ -2711,6 +2756,7 @@ class ChapterSyncConformanceTest {
                     hiddenCarry = hiddenCarry,
                     recovery = recovery,
                     recoveryPreferences = recoveryPreferences?.let { { it } },
+                    translationLinks = translationLinks?.let { { it } },
                 ).await(
                     chapters.map { listed ->
                         SChapter.create().apply {
@@ -2754,6 +2800,7 @@ class ChapterSyncConformanceTest {
                 hiddenCarry: HiddenChapterCarry,
                 recovery: (() -> ChapterRecovery)?,
                 recoveryPreferences: RecoveryPreferences?,
+                translationLinks: TranslationLinks?,
             ): Synced {
                 val result = syncChaptersWithNovelSource(
                     chapters.map {
@@ -2770,6 +2817,7 @@ class ChapterSyncConformanceTest {
                         hiddenCarry,
                         recovery,
                         recoveryPreferences?.let { { it } },
+                        translationLinks?.let { { it } },
                     ),
                     novelDownloadManager = mockk(relaxed = true),
                 )
@@ -2796,6 +2844,7 @@ class ChapterSyncConformanceTest {
             hiddenCarry: HiddenChapterCarry = noHiddenCarry(),
             recovery: (() -> ChapterRecovery)? = null,
             recoveryPreferences: RecoveryPreferences? = null,
+            translationLinks: TranslationLinks? = null,
         ): Synced
 
         abstract suspend fun markRead(driver: JdbcSqliteDriver, url: String)

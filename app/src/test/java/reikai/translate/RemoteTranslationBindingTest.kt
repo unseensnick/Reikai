@@ -27,6 +27,7 @@ import reikai.data.translate.TranslationFileBindings
 import reikai.domain.library.StoredType
 import reikai.domain.translate.EntryTranslationSettings
 import reikai.domain.translate.RenewedChapter
+import reikai.presentation.recents.EmittingPreferenceStore
 import reikai.util.stubUniFileStatics
 import reikai.util.unstubUniFileStatics
 import tachiyomi.data.Database
@@ -82,7 +83,12 @@ class RemoteTranslationBindingTest {
             every { getTranslationsDirectory() } returns UniFile.fromFile(root)
             every { changes } returns MutableSharedFlow()
         }
-        return TranslationFolder(mockk(), storage, TranslationFileBindings(database))
+        return TranslationFolder(
+            mockk(),
+            storage,
+            TranslationFileBindings(database),
+            TranslationLinksDue(EmittingPreferenceStore()),
+        )
     }
 
     private suspend fun insert(type: StoredType, url: String): TranslatedChapter {

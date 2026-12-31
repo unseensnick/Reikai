@@ -31,6 +31,7 @@ import reikai.novel.download.NovelDownloadManager
 import reikai.novel.host.ChapterItem
 import reikai.novel.host.isPartialListing
 import reikai.novel.local.LocalNovelSource
+import reikai.translate.around
 import tachiyomi.data.chapter.ChapterSanitizer
 import tachiyomi.domain.chapter.model.NoChaptersException
 import tachiyomi.domain.library.service.LibraryPreferences
@@ -328,30 +329,32 @@ private suspend fun syncUnlocked(
     // A local book keeps a removed chapter's reading state and gives it back when the chapter returns, in
     // the write's own transaction; a chapter that came back is not new.
     val revived = withContext(NonCancellable) {
-        val result = tombstones.around(
-            StoredType.NOVELS,
-            novelId,
-            isLocal,
-            removed = toDelete.map { it.toSyncedChapter() },
-            arriving = updatedToAdd.map { it.toSyncedChapter() },
-        ) {
-            remote.commitRefresh { held ->
-                changedOrDuplicateReadUrls += held
-                val additions = if (held.isEmpty()) {
-                    updatedToAdd
-                } else {
-                    updatedToAdd +
-                        sourceChapters.filter { it.url in held }.map {
-                            it.copy(
-                                dateFetch = now,
-                                read = false,
-                                bookmark = false,
-                                chapterNumber = remote?.sourceNumber(it.url) ?: it.chapterNumber,
-                            )
-                        }
+        val result = syncRules.translationLinks.around(StoredType.NOVELS, novelId) {
+            tombstones.around(
+                StoredType.NOVELS,
+                novelId,
+                isLocal,
+                removed = toDelete.map { it.toSyncedChapter() },
+                arriving = updatedToAdd.map { it.toSyncedChapter() },
+            ) {
+                remote.commitRefresh { held ->
+                    changedOrDuplicateReadUrls += held
+                    val additions = if (held.isEmpty()) {
+                        updatedToAdd
+                    } else {
+                        updatedToAdd +
+                            sourceChapters.filter { it.url in held }.map {
+                                it.copy(
+                                    dateFetch = now,
+                                    read = false,
+                                    bookmark = false,
+                                    chapterNumber = remote?.sourceNumber(it.url) ?: it.chapterNumber,
+                                )
+                            }
+                    }
+                    numberOverrides.updateSourceNumbers(StoredType.NOVELS, novelId, corrections)
+                    novelChapterRepository.updateFromRemote(toDelete.map { it.id }, additions, toChange)
                 }
-                numberOverrides.updateSourceNumbers(StoredType.NOVELS, novelId, corrections)
-                novelChapterRepository.updateFromRemote(toDelete.map { it.id }, additions, toChange)
             }
         }
         // Both formats commit the release ownership first. Finish immediately because another sync

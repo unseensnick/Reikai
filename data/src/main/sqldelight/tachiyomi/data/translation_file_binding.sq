@@ -70,3 +70,23 @@ INSERT INTO translation_file_binding(novel_chapter, owner_id, file_address)
 VALUES (:chapter, :owner, :address)
 ON CONFLICT(novel_chapter) DO UPDATE SET file_address = excluded.file_address
 WHERE owner_id = excluded.owner_id;
+
+-- Every release of a title beside the address its files stand under, null for its own.
+mangaPlaces:
+SELECT C.id, C.remote_url, C.remote_name, C.unavailable_at IS NULL AS live, B.file_address
+FROM chapter C LEFT JOIN translation_file_binding B ON B.manga_chapter = C.id
+WHERE C.manga_id = :owner;
+
+novelPlaces:
+SELECT C._id, C.url, C.name, C.unavailable_at IS NULL AS live, B.file_address
+FROM novel_chapters C LEFT JOIN translation_file_binding B ON B.novel_chapter = C._id
+WHERE C.novel_id = :owner;
+
+mangaSeries:
+SELECT source_id, remote_url FROM manga WHERE id = :owner;
+
+novelSeries:
+SELECT source, url FROM novels WHERE _id = :owner;
+
+boundOwners:
+SELECT DISTINCT manga_chapter IS NOT NULL AS manga, owner_id FROM translation_file_binding;

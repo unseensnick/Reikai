@@ -71,6 +71,7 @@ import reikai.presentation.widget.UnifiedUpdatesWidgetManager
 import reikai.translate.FinishedChapters
 import reikai.translate.PaidRequests
 import reikai.translate.TranslationActions
+import reikai.translate.TranslationLinks
 import reikai.translate.TranslationPlanning
 import reikai.translate.TranslationQueue
 import reikai.translate.engine.TranslationEngines
@@ -131,6 +132,7 @@ interface ReikaiGraph {
 
     /** The local move kernel, whose translation carries a start replays when a kill cut them off. */
     val chapterReview: ChapterReview
+    val translationLinks: TranslationLinks
     val localChapterMoves: LocalChapterMoveRepository
 
     // Read through Context.appGraph by companions, objects and composable bodies, none of which can

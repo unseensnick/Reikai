@@ -34,6 +34,8 @@ import reikai.domain.chapter.groupsExcluded
 import reikai.domain.chapter.prepareRefresh
 import reikai.domain.library.ReleaseInterval
 import reikai.domain.library.StoredType
+import reikai.translate.TranslationLinks
+import reikai.translate.around
 import tachiyomi.domain.chapter.interactor.ShouldUpdateDbChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterRemoteUpdate
@@ -60,6 +62,7 @@ class SyncChaptersWithSource(
     private val hiddenCarry: HiddenChapterCarry, // RK
     private val recovery: (() -> ChapterRecovery)? = null, // RK
     private val recoveryPreferences: (() -> RecoveryPreferences)? = null, // RK
+    private val translationLinks: (() -> TranslationLinks)? = null, // RK
 ) {
 
     /**
@@ -268,32 +271,34 @@ class SyncChaptersWithSource(
         // RK --> a local series keeps a removed chapter's reading state and gives it back when the chapter
         // returns, in the write's own transaction; a chapter that came back is not new, as the novel sync rules
         val revived = withContext(NonCancellable) {
-            val result = localTombstones.around(
-                StoredType.MANGA,
-                manga.id,
-                isLocal,
-                removed = removedChapters.map { it.toSyncedChapter() },
-                arriving = toAdd.map { it.toSyncedChapter() },
-            ) {
-                remote.commitRefresh { held ->
-                    changedOrDuplicateReadUrls += held
-                    chapterNumberOverrides.updateSourceNumbers(StoredType.MANGA, manga.id, corrections)
-                    chapterRepository.updateFromRemote(
-                        removedIds = removedChapters.map { it.id },
-                        added = if (held.isEmpty()) {
-                            toAdd
-                        } else {
-                            toAdd + sourceChapters.filter { it.url in held }.map {
-                                it.copy(
-                                    dateFetch = nowInstant,
-                                    read = false,
-                                    bookmark = false,
-                                    chapterNumber = remote?.sourceNumber(it.url) ?: it.chapterNumber,
-                                )
-                            }
-                        },
-                        updated = updatedChapters + remote.memosOfMoved(manga.id, sourceChapters, held),
-                    )
+            val result = translationLinks.around(StoredType.MANGA, manga.id) {
+                localTombstones.around(
+                    StoredType.MANGA,
+                    manga.id,
+                    isLocal,
+                    removed = removedChapters.map { it.toSyncedChapter() },
+                    arriving = toAdd.map { it.toSyncedChapter() },
+                ) {
+                    remote.commitRefresh { held ->
+                        changedOrDuplicateReadUrls += held
+                        chapterNumberOverrides.updateSourceNumbers(StoredType.MANGA, manga.id, corrections)
+                        chapterRepository.updateFromRemote(
+                            removedIds = removedChapters.map { it.id },
+                            added = if (held.isEmpty()) {
+                                toAdd
+                            } else {
+                                toAdd + sourceChapters.filter { it.url in held }.map {
+                                    it.copy(
+                                        dateFetch = nowInstant,
+                                        read = false,
+                                        bookmark = false,
+                                        chapterNumber = remote?.sourceNumber(it.url) ?: it.chapterNumber,
+                                    )
+                                }
+                            },
+                            updated = updatedChapters + remote.memosOfMoved(manga.id, sourceChapters, held),
+                        )
+                    }
                 }
             }
             hiddenCarry.revived(StoredType.MANGA, manga.source.toString(), result.origins)
