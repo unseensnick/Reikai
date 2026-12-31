@@ -24,6 +24,7 @@ import exh.md.dto.MangaDto
 import exh.md.handlers.ApiMangaParser
 import exh.md.handlers.FollowsHandler
 import exh.md.handlers.MangaHandler
+import exh.md.handlers.fillGaps
 import exh.md.network.MangaDexLoginHelper
 import exh.md.service.MangaDexAuthService
 import exh.md.service.MangaDexService
@@ -118,6 +119,9 @@ class MangaDex(delegate: HttpSource, val context: Context) :
         detailsRequest = { mangadexService.viewMangaRequest(MdUtil.getMangaId(it.url)) },
     ) { base, response ->
         val site = with(MdUtil.jsonParser) { response.parseAs<MangaDto>() }
+        site.data.attributes.fillGaps(base)
+        // An extension from before API 1.7 sends no rating
+        if (base.rating == null) base.rating = mangaHandler.ratingOf(site.data.id)
         parseToManga(base, site to base)
     }
 
@@ -181,7 +185,8 @@ class MangaDex(delegate: HttpSource, val context: Context) :
         // title is a non-null lateinit the parse pipeline reads via copy(); seed it so a bare input
         // doesn't crash. The extension's details replace it with the real title.
         val manga = SManga.create().apply {
-            url = trackingUrl
+            // The path its extension expects, which an older one builds its own addresses from
+            url = MdUtil.buildMangaUrl(MdUtil.getMangaId(trackingUrl))
             title = ""
         }
         return getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = false).manga()

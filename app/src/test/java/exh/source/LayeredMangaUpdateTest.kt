@@ -158,6 +158,18 @@ class LayeredMangaUpdateTest {
     }
 
     @Test
+    fun `a failed metadata fetch keeps the stored tags, which carry their groups`() = runTest {
+        val updated = refreshDetails(
+            { HentaiFox(it, mockk(relaxed = true)) },
+            "<html></html>",
+            code = 503,
+            storedGenre = "artist: someone",
+        ) { genre = "someone" }
+
+        updated.manga().genre shouldBe "artist: someone"
+    }
+
+    @Test
     fun `a gallery add still sees a failed metadata fetch, so it can retry`() = runTest {
         val _ = shouldThrow<HttpException> {
             withContext(KeepMetadataErrors) {
@@ -184,6 +196,7 @@ class LayeredMangaUpdateTest {
         fetchChapters: Boolean = false,
         storedChapters: List<SChapter> = emptyList(),
         extensionChapters: List<SChapter> = emptyList(),
+        storedGenre: String? = null,
         fromExtension: SManga.() -> Unit = { update_strategy = UpdateStrategy.ONLY_FETCH_ONCE },
     ): SMangaUpdate {
         val delegate = mockk<HttpSource>(relaxed = true) {
@@ -211,6 +224,7 @@ class LayeredMangaUpdateTest {
         val stored = SManga.create().apply {
             url = "/reader?id=$ARCHIVE_ID"
             title = "Stored"
+            genre = storedGenre
         }
         return source.getMangaUpdate(stored, storedChapters, fetchDetails, fetchChapters)
     }

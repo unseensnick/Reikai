@@ -267,8 +267,7 @@ class ChapterRepositoryImpl(
         dateUpload = remoteDateUpload,
         chapterNumber = remoteChapterNumber,
         scanlator = remoteScanlator?.ifBlank { null }, // RK: keep display and download names unchanged
-        // RK: a row stored before chapters listed their groups has only the one credit, until it is refreshed
-        scanlators = remoteScanlators.ifEmpty { chapterGroups(emptyList(), remoteScanlator) },
+        scanlators = remoteScanlators, // RK
         memo = remoteMemo,
         pageCount = pageCount, // RK: page count column
         match = mapChapterMatch(exactNumber, volume, language, coverage, readDecision, correction), // RK

@@ -118,7 +118,8 @@ class HiddenLanguageConformanceTest {
         private val credits = if (table == "chapter") "remote_scanlators" else "scanlators"
 
         private val named = listOf(
-            "UPDATE $table SET $credits = json_array('A', 'B') WHERE $key = 2",
+            "UPDATE $table SET $credits = CASE $key WHEN 1 THEN json_array('A') WHEN 2 THEN json_array('A', 'B') " +
+                "ELSE json_array('B') END",
             "INSERT INTO $facts(chapter_id, language) VALUES (1, 'fr'), (2, 'es-419')",
         )
 

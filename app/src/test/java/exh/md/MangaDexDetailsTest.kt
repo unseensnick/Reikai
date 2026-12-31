@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.source.model.SManga
 import exh.md.dto.MangaAttributesDto
 import exh.md.dto.MangaDto
 import exh.md.handlers.ApiMangaParser
+import exh.md.handlers.fillGaps
 import exh.md.utils.MdPreferredTitle
 import exh.md.utils.MdUtil
 import exh.metadata.metadata.MangaDexSearchMetadata
@@ -51,6 +52,17 @@ class MangaDexDetailsTest {
         metadata.tags.map { it.namespace to it.name } shouldBe
             listOf("Demographic" to "Shoujo", "Content Rating" to "Suggestive", "Tags" to "Action")
         listOf(metadata.anilistId, metadata.lastChapterNumber) shouldBe listOf("30", 19)
+    }
+
+    @Test
+    fun `an extension from before the new details gets them from the site, and one that sends them keeps its own`() {
+        val site = MdUtil.jsonParser.decodeFromString<MangaAttributesDto>(attributes())
+        val older = SManga.create().also(site::fillGaps)
+        val newer = SManga.create().apply { trackers = mapOf(SManga.Tracker.AniList to "own") }.also(site::fillGaps)
+
+        older.trackers shouldBe mapOf(SManga.Tracker.AniList to "30")
+        older.contentRating shouldBe SManga.ContentRating.Teen
+        newer.trackers shouldBe mapOf(SManga.Tracker.AniList to "own")
     }
 
     @ParameterizedTest

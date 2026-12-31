@@ -1,6 +1,7 @@
 package exh.md.handlers
 
 import eu.kanade.tachiyomi.source.model.SManga
+import exh.md.dto.MangaAttributesDto
 import exh.md.dto.MangaDto
 import exh.md.utils.MdConstants
 import exh.md.utils.asMdMap
@@ -60,5 +61,27 @@ class ApiMangaParser(private val lang: String) {
                 throw e
             }
         }
+    }
+}
+
+/** Gives [base] the details an extension from before API 1.7 leaves out, which auto tracking reads among others. */
+internal fun MangaAttributesDto.fillGaps(base: SManga) {
+    base.contentRating = base.contentRating ?: when (contentRating) {
+        "safe" -> SManga.ContentRating.Everyone
+        "suggestive" -> SManga.ContentRating.Teen
+        "erotica" -> SManga.ContentRating.Mature
+        "pornographic" -> SManga.ContentRating.Adults
+        else -> null
+    }
+    if (base.trackers.isEmpty()) {
+        val links = links?.asMdMap<String>().orEmpty()
+        base.trackers = listOfNotNull(
+            links["al"]?.let { SManga.Tracker.AniList to it },
+            links["mal"]?.let { SManga.Tracker.MyAnimeList to it },
+            // A slug for some series, while Kitsu's own id is the number
+            links["kt"]?.takeIf { it.toIntOrNull() != null }?.let { SManga.Tracker.Kitsu to it },
+            // Base 36 in the link, decimal in MangaUpdates' API
+            links["mu"]?.toLongOrNull(36)?.let { SManga.Tracker.MangaUpdates to it.toString() },
+        ).toMap()
     }
 }

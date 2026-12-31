@@ -218,7 +218,6 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Migrating now carries read marks and bookmarks for chapters with decimal numbers, such as 10.1, that some sources store less precisely.**
 - **Manage sources now opens on the real primary source when you hide a scan group.**
 - **Dragging a source in Manage sources and back to where it was no longer saves a manual order.**
-- **A merged manga series keeps the groups you had hidden right after updating the app.** They came back until each source was refreshed.
 
 ### Downloads
 
