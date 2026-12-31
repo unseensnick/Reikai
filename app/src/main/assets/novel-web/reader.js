@@ -1792,6 +1792,7 @@
     el.className = 'rk-chapter';
     el.setAttribute(CHAPTER_ID_ATTR, String(id));
     el.appendChild(chapterContent(html, baseUrl));
+    ownStyles(el);
     if (settings.bionic) applyBionic(el);
     return el;
   }
@@ -1818,6 +1819,51 @@
       node.removeAttribute(CHAPTER_ID_ATTR);
       if (node.id.indexOf('rk-') === 0) node.removeAttribute('id');
     });
+  }
+
+  /*
+   * Limits a chapter's own style blocks to that chapter, since several share the page. Its body rules go to the
+   * chapter's element, and its rules for the root pass on custom properties alone, as the rest styled the whole
+   * page. Rules without a block of others (an import, a font) and keyframes name nothing on the page, so they
+   * stay outside the scope. A linked stylesheet still reaches the whole page. From LNReader (28b48a4b).
+   */
+  function ownStyles(chapter) {
+    chapter.querySelectorAll('style').forEach(function (style) {
+      // Parsed on its own, as a chapter not in the page yet has no sheet, and for no medium, so it draws nothing.
+      var parsed = document.createElement('style');
+      parsed.media = 'not all';
+      parsed.textContent = style.textContent;
+      document.head.appendChild(parsed);
+      var rules = Array.from(parsed.sheet.cssRules);
+      document.head.removeChild(parsed);
+      rules.forEach(retargetRoot);
+      var free = function (rule) { return !rule.cssRules || rule instanceof CSSKeyframesRule; };
+      var text = function (rule) { return rule.cssText; };
+      style.textContent = rules.filter(free).map(text).join('\n') +
+        '\n@scope ([' + CHAPTER_ID_ATTR + '="' + chapter.getAttribute(CHAPTER_ID_ATTR) + '"]) {\n' +
+        rules.filter(function (rule) { return !free(rule); }).map(text).join('\n') + '\n}';
+    });
+  }
+
+  var ROOT_ONLY = /^(?:html|:root)(?:, (?:html|:root))*$/i;
+  var ROOT_OR_BODY = /(?<![\w.#"-])(?:(?:(?:html|:root) (?:> )?)?body(?![\w"-])|(?:html|:root)(?= ))/gi;
+  function retargetRoot(rule) {
+    if (rule.selectorText) {
+      var rootOnly = ROOT_ONLY.test(rule.selectorText);
+      rule.selectorText = rootOnly ? ':where(:scope)' : rule.selectorText.replace(ROOT_OR_BODY, ':where(:scope)');
+      var onChapter = /:where\(:scope\)(?:,|$)/.test(rule.selectorText);
+      Array.from(rule.style).forEach(function (name) {
+        if (rootOnly && name.indexOf('--') !== 0) {
+          rule.style.removeProperty(name);
+        } else if (onChapter && /^(?:overflow|(?:m(?:in|ax)-)?height|margin|padding)/.test(name)) {
+          // An important page size or clipping would beat the reader's own layout of the chapter. Empty for a
+          // shorthand written with var(), and setting that would remove it.
+          var value = rule.style.getPropertyValue(name);
+          if (value) rule.style.setProperty(name, value);
+        }
+      });
+    }
+    if (rule.cssRules) Array.from(rule.cssRules).forEach(retargetRoot);
   }
 
   /*
@@ -2148,7 +2194,10 @@
   /* What needs the chapter parsed, which this script, running in the head, is ahead of. */
   function start() {
     // The opening chapter came in with the page, past chapterContent.
-    document.querySelectorAll('#rk-chapters > ' + CHAPTER_SELECTOR).forEach(disownMarkers);
+    document.querySelectorAll('#rk-chapters > ' + CHAPTER_SELECTOR).forEach(function (chapter) {
+      disownMarkers(chapter);
+      ownStyles(chapter);
+    });
     if (PAGED) document.documentElement.classList.add('rk-paged');
     if (SPREAD) document.documentElement.classList.add('rk-spread');
     if (typeof ResizeObserver === 'function') {

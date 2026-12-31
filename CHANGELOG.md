@@ -307,6 +307,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 #### Fixed
 
 - **Reopen an illustrated novel at your saved percentage even when pictures load late.** If you scroll first, the reader keeps your new place.
+- **A novel chapter's own styling no longer changes the chapters joined above and below it in WebView rendering (from LNReader).**
 - **Keep reading when the high quality renderer can’t start or its device is lost.** Manga pages, covers and novel pictures switch to the classic viewer without changing your saved choice.
 - **The high quality renderer now recovers when Android takes its screen away, as when you leave the app while a page is drawing.**
 - **Grayscale, invert and contrast now work in Webtoon and Continuous vertical with the high quality renderer.**

@@ -439,6 +439,58 @@ class NovelWebDocumentTest {
         assertEquals("0", posing)
     }
 
+    /** Chapters joined in one scroll share the page, so a rule one carries used to restyle the others. */
+    @Test
+    fun aChaptersOwnStylesStayInThatChapter() {
+        loadDocument(
+            document(chapterHtml = "<style>p { border-top-width: 3px; border-top-style: solid }</style><p>one</p>"),
+        )
+        val added = "<style>@media all { p { border-left: 5px solid } }</style><p>two</p>"
+        val _ = eval("window.rkReader.appendChapter('99', ${JSONObject.quote(added)}, null, $SEAM)")
+        settleFrames()
+
+        val borders = evalList(
+            "Array.from(document.querySelectorAll('.rk-chapter p')).map(function (p) {" +
+                " var s = getComputedStyle(p); return s.borderTopStyle + ' ' + s.borderLeftStyle; })",
+        )
+        assertEquals(listOf("solid none", "none solid"), borders)
+    }
+
+    /** What a chapter asks of the page is its own to ask for, but not in a way that cuts its text off. */
+    @Test
+    fun aChaptersBodyRulesReachThatChapterWithoutClippingIt() {
+        loadDocument(document(chapterHtml = "<p>one</p>"))
+        val added = "<style>html { --tint: 4px } body { letter-spacing: var(--tint); " +
+            "height: 10px !important; overflow: hidden !important }</style>" + "<p>two</p>".repeat(20)
+        val _ = eval("window.rkReader.appendChapter('99', ${JSONObject.quote(added)}, null, $SEAM)")
+        settleFrames()
+
+        val shown = evalList(
+            "[document.body, document.querySelector('[data-rk-chapter-id=\"99\"]')].map(function (el) {" +
+                " var s = getComputedStyle(el);" +
+                " return s.letterSpacing + ' ' + s.overflowY + ' ' + (el.offsetHeight > 100); })",
+        )
+        assertEquals(listOf("normal", "4px visible true"), listOf(shown[0].substringBefore(' '), shown[1]))
+    }
+
+    /** A font and an animation are only named by the chapter's rules, so scoping those must not lose them. */
+    @Test
+    fun aChaptersOwnFontsAndAnimationsStillLoad() {
+        loadDocument(
+            document(
+                chapterHtml = "<style>@font-face { font-family: Own; src: local('Own') } " +
+                    "@keyframes own { from { opacity: 0 } } p { animation: own 1s }</style><p>one</p>",
+            ),
+        )
+        settleFrames()
+
+        val kept = evalList(
+            "[String(Array.from(document.fonts).some(function (f) { return f.family === 'Own'; }))," +
+                " String(document.querySelector('.rk-chapter p').getAnimations().length)]",
+        )
+        assertEquals(listOf("true", "1"), kept)
+    }
+
     /**
      * The hold only matters once a short chapter can be scrolled into, which takes a chapter below it.
      * Measured against its own height, a few pixels into one read as a negative percent.
