@@ -268,6 +268,20 @@ None of these is held for a decision. They sit below commits already ported from
 - mihon f6e731777: Match WebView's device client hints to the user agent
 - mihon b4fa1f23c: Translations update from Hosted Weblate
 
+**Above the base, read up to 762f71d4d**
+
+- mihon 762f71d4d: Search a series' other titles when migrating (needs API 1.7; Reikai already searches the ones set in Edit info)
+- mihon ccd2b451b: Count other titles in the duplicate check (needs API 1.7)
+- mihon c2cbc262c: Look a series up on trackers by the ID its source gives (needs API 1.7)
+- mihon 63a691cc9: Save more source details in ComicInfo.xml (needs API 1.7)
+- mihon 298ed7128: Read only 0 to 9 in a chapter's own number (changes a pattern that came with API 1.7)
+- mihon 4912e9477: Keep a chapters-only refresh from counting as details fetched (Reikai's path stores no details then, so it lacks the fault)
+- mihon 298efa88c: Share the status icons and names
+- mihon ee45b2efd: Simplify saving and restoring chapters
+- mihon acd97b6d7: Stop injecting the system time zone
+
+API 1.7 itself (mihon f8d0357e2) is only partly in, and extensions fill its fields in already.
+
 ## Open upstream PRs to watch
 
 Unmerged Mihon PRs that would touch code Reikai diverges on, or that a Reikai decision waits on. Take one in the sync that brings it in once it merges, or drop the row if it is closed; a sync checks each row against `gh pr view <n> --repo mihonapp/mihon`. A row marked **ported ahead** is already in Reikai under a `// RK` note naming the PR: when it merges, take upstream's version in place of ours and keep only what the row says Reikai adds; if it closes unmerged, the port stays and the note loses its PR reference.
