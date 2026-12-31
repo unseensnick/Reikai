@@ -214,10 +214,14 @@ class MangaRestoreHarness private constructor(val driver: JdbcSqliteDriver, val 
 }
 
 /** The novel restore over [database]'s novels, chapters and history, with [copyMarks] to read back. */
-internal fun novelBackupRestorer(database: Database, copyMarks: ChapterCopyMarkRepository) = NovelRestorer(
+internal fun novelBackupRestorer(
+    database: Database,
+    copyMarks: ChapterCopyMarkRepository,
+    translationBackup: TranslationBackup = noTranslationBackup(),
+) = NovelRestorer(
     tombstones = ChapterTombstoneRepositoryImpl(database),
     characters = FakeCharacterRepository(),
-    translationBackup = noTranslationBackup(),
+    translationBackup = translationBackup,
     manualOrder = FakeLibraryManualOrderRepository(),
     novelRepository = NovelRepositoryImpl(database),
     novelChapterRepository = NovelChapterRepositoryImpl(database),

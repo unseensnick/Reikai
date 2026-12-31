@@ -8,7 +8,6 @@ data class RemoteEvidence(
     val name: String,
     val number: Double,
     val groups: List<String>,
-    val corrected: Boolean,
     val unavailableAt: Long?,
     val aliases: Set<String>,
     val confirmed: Boolean = false,
@@ -219,15 +218,8 @@ internal fun ReleaseCandidate.isStill(previous: String, credits: List<String>): 
         ChapterPosition(url, previous, number).confirmsLabel(position())
 }
 
-internal fun ReleaseCandidate.confirms(
-    previous: String,
-    sourceNumber: Double,
-    credits: List<String>,
-    corrected: Boolean = false,
-): Boolean {
-    val old = ChapterPosition(url, previous, sourceNumber, credits, ChapterMatch(corrected = corrected))
-    return old.matchesReceipt(position())
-}
+internal fun ReleaseCandidate.confirms(previous: String, sourceNumber: Double, credits: List<String>): Boolean =
+    ChapterPosition(url, previous, sourceNumber, credits).matchesReceipt(position())
 
 /** A busy download can keep using a link that resolves to the same address as the listing. */
 internal fun RemoteMove.sameAddress(listing: RemoteListing) =

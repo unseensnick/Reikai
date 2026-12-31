@@ -40,7 +40,6 @@ internal class ChapterBackupParts<E, H, B : BackupReleaseFields<*, H>>(
     ) {
         val rows = activity ?: releases.activity(type, batch.map { id(it.first) })
         batch.writeRows(rows, id) { _, backup, logs -> backup.writeReleaseActivity(logs, encode) }
-        keptStates.history(batch)
     }
 }
 

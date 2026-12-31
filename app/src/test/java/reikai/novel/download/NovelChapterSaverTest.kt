@@ -87,6 +87,22 @@ class NovelChapterSaverTest {
     }
 
     @Test
+    fun `a download given a name of its own leaves the retained file with the plain name`() = runTest {
+        val alone = first.copy(name = "Held")
+        val _ = saver.write(novel, alone, "kept")
+        coEvery { guard.inspect(any(), any(), any()) } returns reikai.domain.download.DownloadProtection(
+            emptySet(),
+            setOf(alone.id),
+            destinations = mapOf(alone.id to "Held_own.html"),
+        )
+
+        saver.write(novel, alone, "new") shouldBe NovelChapterSaver.SaveResult.SAVED
+
+        root.walk().filter { it.isFile }.associate { it.name to it.readText() } shouldBe
+            mapOf("Held.html" to "kept", "Held_own.html" to "new")
+    }
+
+    @Test
     fun `a chapter sharing a downloaded chapter's name leaves that download alone`() = runTest {
         val _ = saver.save(novel, first, source, "<p>first</p>")
 

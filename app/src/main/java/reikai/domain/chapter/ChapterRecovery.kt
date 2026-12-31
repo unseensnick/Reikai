@@ -72,7 +72,7 @@ class ChapterRecovery(
             rows.filterNot { it.id in parked }.map {
                 RemoteEvidence(
                     it.id, it.url, it.name, it.originalNumber ?: it.savedSourceNumber ?: it.number,
-                    it.groups, it.correction != null, it.since,
+                    it.groups, it.since,
                     aliases[it.id].orEmpty(), it.confirmed != null,
                     ChapterMatch(it.exactNumber, it.volume, it.language),
                     former[it.id],
@@ -230,8 +230,13 @@ class ChapterRecovery(
             val moves = replay.match(
                 prior.map {
                     RemoteEvidence(
-                        it.id, it.url, it.name, it.savedSourceNumber ?: it.number, it.groups,
-                        it.correction != null, null, aliases[it.id].orEmpty(),
+                        it.id,
+                        it.url,
+                        it.name,
+                        it.savedSourceNumber ?: it.number,
+                        it.groups,
+                        null,
+                        aliases[it.id].orEmpty(),
                         match = ChapterMatch(it.exactNumber, it.volume, it.language),
                     )
                 },

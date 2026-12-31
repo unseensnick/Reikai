@@ -10,7 +10,7 @@ import reikai.domain.library.StoredType
 import kotlin.time.Instant
 
 class RemoteRefreshTest {
-    private val old = RemoteEvidence(5, "/a", "V1 Ch. 5", 5.0, listOf("A"), false, null, emptySet())
+    private val old = RemoteEvidence(5, "/a", "V1 Ch. 5", 5.0, listOf("A"), null, emptySet())
     private val missing = SyncedChapter(old.id, old.url)
     private val next = ReleaseCandidate("https://reader.test/a", old.name, old.number, old.groups)
     private val listing = RemoteListing(
@@ -211,8 +211,8 @@ class RemoteRefreshTest {
     }
 
     @Test
-    fun `an absent label cannot override a conflicting volume even after manual correction`() {
-        val plan = planRemoteRefresh(listing, listOf(old.copy(corrected = true, name = "V2 Ch. 5")))
+    fun `an absent label cannot override a conflicting volume`() {
+        val plan = planRemoteRefresh(listing, listOf(old.copy(name = "V2 Ch. 5")))
         plan.moves.shouldBeEmpty()
         plan.blocked shouldBe setOf(next.url)
     }

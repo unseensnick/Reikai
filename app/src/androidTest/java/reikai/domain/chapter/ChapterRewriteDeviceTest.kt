@@ -24,7 +24,6 @@ class ChapterRewriteDeviceTest {
                 "Chapter $id",
                 id.toDouble(),
                 emptyList(),
-                false,
                 null,
                 emptySet(),
             )

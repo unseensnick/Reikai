@@ -169,8 +169,7 @@ class ChapterTombstoneBackupTest {
             emptyList()
     }
 
-    /** The creator reads chapters and kept states in two queries; a refresh can capture a chapter between them. Without
-     *  History, which reads the kept states again and would find it whatever the order. */
+    /** The creator reads chapters and kept states in two queries; a refresh can capture a chapter between them. */
     @ParameterizedTest
     @EnumSource(Type::class)
     fun `a chapter captured between the backup's two reads is still in the backup`(type: Type) = runTest {
@@ -194,28 +193,23 @@ class ChapterTombstoneBackupTest {
         (backed.chapterUrls + backed.tombstones.map { it.url }).contains("/c5") shouldBe true
     }
 
-    /** The chapters part has read the chapter and the history part finds no history row: only its kept state has it. */
+    /** Read apart, a chapter captured between the chapters and its history would lose that history. */
     @ParameterizedTest
     @EnumSource(Type::class)
-    fun `a chapter captured between the backup's chapters and history keeps its history`(type: Type) = runTest {
+    fun `kept states are read in the one snapshot that holds the chapters and history`(type: Type) = runTest {
         type.seed(driver)
-        type.restore(database, tombstones = emptyList(), chapters = listOf("/c5"))
+        type.tombstone(driver)
         val real = ChapterTombstoneRepositoryImpl(database)
-        var captured = false
-        val capturingAfterTheChapters = object : ChapterTombstoneRepository by real {
+        val inSnapshot = mutableListOf<Boolean>()
+        val watching = object : ChapterTombstoneRepository by real {
             override suspend fun getByOwners(contentType: StoredType, ownerIds: List<Long>) =
-                real.getByOwners(contentType, ownerIds).also {
-                    if (!captured) {
-                        captured = true
-                        type.tombstone(driver)
-                        driver.exec(type.deleteChapterStatement)
-                    }
-                }
+                real.getByOwners(contentType, ownerIds).also { inSnapshot += driver.currentTransaction() != null }
         }
 
-        val backed = type.backedUp(database, capturingAfterTheChapters)
+        val backed = type.backedUp(database, watching)
 
         backed.tombstones.map { it.url to it.historyReadAt } shouldBe listOf("/c5" to 200L)
+        inSnapshot shouldBe listOf(true)
     }
 
     @ParameterizedTest
@@ -357,8 +351,8 @@ class ChapterTombstoneBackupTest {
                         volumePicks = NoVolumePicks,
                         tombstones = tombstones,
                     ).run {
-                        if (chapters) chapters(batch)
-                        if (history) history(batch)
+                        if (chapters) chapters(batch, history)
+                        if (history && !chapters) history(batch)
                     }
                 }.let { Backed(it.chapters.map { chapter -> chapter.url }, it.chapterTombstones) }
 
@@ -428,8 +422,8 @@ class ChapterTombstoneBackupTest {
                         localNovelLanguages = NoLocalNovelLanguages,
                         tombstones = tombstones,
                     ).run {
-                        if (chapters) chapters(batch)
-                        if (history) history(batch)
+                        if (chapters) chapters(batch, history)
+                        if (history && !chapters) history(batch)
                     }
                 }.let { Backed(it.chapters.map { chapter -> chapter.url }, it.chapterTombstones) }
 

@@ -132,9 +132,8 @@ class BackupDatesConformanceTest {
                     volumePicks = NoVolumePicks,
                 )
                 val batch = listOf(manga to creator.base(listOf(manga)).single())
-                creator.chapters(batch)
+                creator.chapters(batch, withHistory = true)
                 creator.tracking(batch)
-                creator.history(batch)
                 return ProtoBuf.encodeToByteArray(BackupManga.serializer(), batch.single().second)
             }
 
@@ -209,9 +208,8 @@ class BackupDatesConformanceTest {
                     localNovelLanguages = NoLocalNovelLanguages,
                 )
                 val batch = listOf(novel to creator.base(listOf(novel)).single())
-                creator.chapters(batch)
+                creator.chapters(batch, withHistory = true)
                 creator.tracking(batch)
-                creator.history(batch)
                 return ProtoBuf.encodeToByteArray(BackupNovel.serializer(), batch.single().second)
             }
 

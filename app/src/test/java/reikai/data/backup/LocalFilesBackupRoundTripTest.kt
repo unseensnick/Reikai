@@ -282,8 +282,7 @@ class LocalFilesBackupRoundTripTest {
                 )
                 // The series' own fields first, then its chapters and history, as every backup writes them.
                 val backup = creator.base(listOf(entry)).single()
-                creator.chapters(listOf(entry to backup))
-                creator.history(listOf(entry to backup))
+                creator.chapters(listOf(entry to backup), withHistory = true)
                 return ProtoBuf.encodeToByteArray(BackupManga.serializer(), backup)
             }
 
@@ -351,8 +350,7 @@ class LocalFilesBackupRoundTripTest {
                     translationBackup = noTranslationBackup(),
                 )
                 val backup = creator.base(listOf(entry)).single()
-                creator.chapters(listOf(entry to backup))
-                creator.history(listOf(entry to backup))
+                creator.chapters(listOf(entry to backup), withHistory = true)
                 return ProtoBuf.encodeToByteArray(BackupNovel.serializer(), backup)
             }
 

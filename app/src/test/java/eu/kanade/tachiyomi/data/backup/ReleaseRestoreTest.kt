@@ -43,7 +43,14 @@ import reikai.domain.backup.RestoredChapterState
 import reikai.domain.chapter.ChapterCoverage
 import reikai.domain.library.StoredType
 import reikai.domain.translate.CachedChapter
+import reikai.domain.translate.FakeEntryTranslationSettings
+import reikai.domain.translate.FakeEpochFiles
+import reikai.domain.translate.FakeGlossaryRepository
 import reikai.domain.translate.RenewedChapter
+import reikai.domain.translate.noTranslationBackup
+import reikai.domain.translate.translationBackup
+import reikai.translate.TranslatedSeries
+import reikai.translate.TranslationFiles
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import java.sql.SQLException
 
@@ -1207,6 +1214,25 @@ class ReleaseRestoreTest {
             }
         }
 
+    /** The backup says its files stand under another link, but this device's folder already has some under this one. */
+    @ParameterizedTest
+    @EnumSource(StoredType::class)
+    fun `a translation in the folder keeps its chapter when a backup names another address`(type: StoredType) =
+        checkRestore(type) {
+            restore(listOf(Row(null, url = "/changed")))
+            translations = translationBackup(
+                FakeGlossaryRepository(),
+                FakeEntryTranslationSettings(),
+                object : TranslationFiles by FakeEpochFiles() {
+                    override suspend fun untranslatedAddresses(series: TranslatedSeries, urls: Set<String>) =
+                        emptySet<String>()
+                },
+            )
+            restore(listOf(Row(current.copy(aliases = listOf("c"), fileAddress = "c"), url = "/changed")))
+            TranslationFileBindings(device.database).activeLinks(type, 1L) shouldBe emptyMap()
+            conflicts shouldBe 1
+        }
+
     @ParameterizedTest
     @EnumSource(StoredType::class)
     fun `a local receipt or cached translation keeps its own address on restore`(type: StoredType) =
@@ -1580,6 +1606,7 @@ class ReleaseRestoreTest {
         val marks = ChapterCopyMarkRepositoryImpl(database, scope)
         val store = ReleaseBackupStore(database)
         var conflicts = 0
+        var translations = noTranslationBackup()
 
         suspend fun backupChapters(): BackupReleaseFields<*, *> {
             val tombstones = ChapterTombstoneRepositoryImpl(database)
@@ -1740,13 +1767,13 @@ class ReleaseRestoreTest {
                 is BackupManga -> {
                     val wire = ProtoBuf.encodeToByteArray(BackupManga.serializer(), entry)
                     val decoded = ProtoBuf.decodeFromByteArray(BackupManga.serializer(), wire)
-                    mangaRestorer(database, copyMarks = marks)
+                    mangaRestorer(database, copyMarks = marks, translationBackup = translations)
                         .restore(listOf(decoded), emptyList(), reportConflicts = { conflicts += it })
                 }
                 is BackupNovel -> {
                     val wire = ProtoBuf.encodeToByteArray(BackupNovel.serializer(), entry)
                     val decoded = ProtoBuf.decodeFromByteArray(BackupNovel.serializer(), wire)
-                    novelBackupRestorer(database, marks)
+                    novelBackupRestorer(database, marks, translations)
                         .restore(decoded, emptyList(), reportConflicts = { conflicts += it })
                 }
                 else -> error("Unexpected backup type")
