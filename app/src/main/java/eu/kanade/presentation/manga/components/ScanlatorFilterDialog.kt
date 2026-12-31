@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -26,10 +27,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import eu.kanade.tachiyomi.util.system.LocaleHelper
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.CheckBoxOutlineBlank
 import mihon.icons.materialsymbols.roundedfilled.DisabledByDefault
+import reikai.domain.chapter.hiddenLanguage
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.HeadingItem
+import tachiyomi.presentation.core.components.LabeledCheckbox
 import tachiyomi.presentation.core.components.material.TextButton
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -45,10 +50,20 @@ fun ScanlatorFilterDialog(
     // An exclusion no chapter names on its own, like a joint credit stored whole before chapters listed their
     // scanlators, still filters chapters, so it is listed too
     val sortedAvailableScanlators = remember(availableScanlators, excludedScanlators) {
-        (availableScanlators + excludedScanlators).sortedWith(
+        // RK: languages are listed apart
+        (availableScanlators + excludedScanlators).filter { hiddenLanguage(it) == null }.sortedWith(
             compareBy<String> { it.isEmpty() }.thenComparing(String.CASE_INSENSITIVE_ORDER),
         )
     }
+    // RK --> offered only where there is a choice, or one is hidden already
+    val languages = remember(availableScanlators, excludedScanlators) {
+        (availableScanlators + excludedScanlators)
+            .mapNotNull { entry -> hiddenLanguage(entry)?.let { entry to LocaleHelper.getLocalizedDisplayName(it) } }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.second })
+            .takeIf { it.size > 1 || excludedScanlators.any { entry -> hiddenLanguage(entry) != null } }
+            .orEmpty()
+    }
+    // RK <--
     val mutableExcludedScanlators = remember(excludedScanlators) { excludedScanlators.toMutableStateList() }
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -56,12 +71,17 @@ fun ScanlatorFilterDialog(
             // RK
             Text(
                 text = stringResource(
-                    if (novel) MR.strings.exclude_translation_groups else MR.strings.exclude_scanlators,
+                    when {
+                        languages.isEmpty() ->
+                            if (novel) MR.strings.exclude_translation_groups else MR.strings.exclude_scanlators
+                        novel -> MR.strings.exclude_translation_groups_and_languages
+                        else -> MR.strings.exclude_scanlators_and_languages
+                    },
                 ),
             )
         },
         text = textFunc@{
-            if (sortedAvailableScanlators.isEmpty()) {
+            if (sortedAvailableScanlators.isEmpty() && languages.isEmpty()) { // RK: languages
                 // RK: use the label the reader saw on the filter sheet
                 val empty = if (novel) MR.strings.no_translation_groups_found else MR.strings.no_scanlators_found
                 Text(text = stringResource(empty))
@@ -70,6 +90,27 @@ fun ScanlatorFilterDialog(
             Box {
                 val state = rememberLazyListState()
                 LazyColumn(state = state) {
+                    // RK --> each language, then the groups under a heading of their own
+                    if (languages.isNotEmpty()) {
+                        item { HeadingItem(MR.strings.language) }
+                        items(languages) { (entry, name) ->
+                            LabeledCheckbox(
+                                label = name,
+                                checked = entry in mutableExcludedScanlators,
+                                onCheckedChange = { hide ->
+                                    if (hide) {
+                                        mutableExcludedScanlators.add(entry)
+                                    } else {
+                                        mutableExcludedScanlators.remove(entry)
+                                    }
+                                },
+                            )
+                        }
+                        item {
+                            HeadingItem(if (novel) MR.strings.translation_group else MR.strings.scanlator)
+                        }
+                    }
+                    // RK <--
                     sortedAvailableScanlators.forEach { scanlator ->
                         item {
                             val isExcluded = mutableExcludedScanlators.contains(scanlator)
@@ -133,14 +174,16 @@ fun ScanlatorFilterDialog(
             usePlatformDefaultWidth = true,
         ),
         confirmButton = {
-            if (sortedAvailableScanlators.isEmpty()) {
+            if (sortedAvailableScanlators.isEmpty() && languages.isEmpty()) { // RK: languages
                 TextButton(onClick = onDismissRequest) {
                     Text(text = stringResource(MR.strings.action_cancel))
                 }
             } else {
                 FlowRow {
                     if (mutableExcludedScanlators.isEmpty()) {
-                        TextButton(onClick = { mutableExcludedScanlators.addAll(availableScanlators) }) {
+                        TextButton(onClick = {
+                            mutableExcludedScanlators.addAll(sortedAvailableScanlators) /* RK: groups only */
+                        }) {
                             Text(text = stringResource(MR.strings.action_select_all))
                         }
                     } else {

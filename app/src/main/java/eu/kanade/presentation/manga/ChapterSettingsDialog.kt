@@ -50,6 +50,7 @@ fun ChapterSettingsDialog(
     onBookmarkedFilterChanged: (TriState) -> Unit,
     scanlatorFilterActive: Boolean,
     onScanlatorFilterClicked: (() -> Unit),
+    offersLanguages: Boolean, // RK
     onSortModeChanged: (Long) -> Unit,
     onDisplayModeChanged: (Long) -> Unit,
     onChapterThumbnailChanged: (Boolean) -> Unit,
@@ -74,6 +75,10 @@ fun ChapterSettingsDialog(
             ScanlatorFilterItem(
                 active = scanlatorFilterActive,
                 onClick = onScanlatorFilterClicked,
+                // RK
+                label = stringResource(
+                    if (offersLanguages) MR.strings.scanlator_and_language else MR.strings.scanlator,
+                ),
             )
         },
         sortPage = {

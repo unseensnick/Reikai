@@ -695,7 +695,8 @@ class NovelDetailsViewModel(
         if (filter.excludedById.values.all { it.isEmpty() }) return this
         return filterNot { chapter ->
             val excluded = filter.excludedById[chapter.novelId].orEmpty()
-            excluded.isNotEmpty() && groupsExcluded(chapterGroups(chapter.scanlators, chapter.scanlator), excluded)
+            val groups = chapterGroups(chapter.scanlators, chapter.scanlator)
+            excluded.isNotEmpty() && groupsExcluded(groups, chapter.match.language, excluded)
         }
     }
 

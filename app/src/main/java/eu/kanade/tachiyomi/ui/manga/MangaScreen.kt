@@ -37,6 +37,7 @@ import mihon.core.navigation.CategoryRoute
 import mihon.core.navigation.LocalAssistUrl
 import mihon.core.navigation.LocalNavigator
 import mihon.presentation.core.util.isTabletUi
+import reikai.domain.chapter.offersLanguages
 import reikai.domain.entry.EntryId
 import reikai.domain.entry.withCustomInfo // RK
 import reikai.domain.library.ContentType
@@ -309,6 +310,7 @@ fun MangaScreen(
                 onResetToDefault = viewModel::resetToDefaultSettings,
                 scanlatorFilterActive = successState.scanlatorFilterActive,
                 onScanlatorFilterClicked = { showScanlatorsDialog = true },
+                offersLanguages = offersLanguages(successState.availableScanlators), // RK
             )
             // RK -->
             is MangaViewModel.Dialog.EhRemoveFavorite -> {

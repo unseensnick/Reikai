@@ -36,4 +36,44 @@ class ScanlatorFilterDialogTest {
         compose.onNodeWithText("OK").performClick()
         chosen shouldBe setOf("")
     }
+
+    private fun show(
+        available: Set<String>,
+        excluded: Set<String> = emptySet(),
+        onConfirm: (Set<String>) -> Unit = {
+        },
+    ) =
+        compose.setContent {
+            ComposeTestHost {
+                ScanlatorFilterDialog(available, excluded, onDismissRequest = {}, onConfirm = onConfirm)
+            }
+        }
+
+    @Test
+    fun `a series in several languages can hide one, beside its groups`() {
+        var chosen: Set<String>? = null
+        show(setOf("Team", "lang:fr", "lang:es-419")) { chosen = it }
+
+        compose.onNodeWithText("Français").performClick()
+        compose.onNodeWithText("OK").performClick()
+
+        chosen shouldBe setOf("lang:fr")
+    }
+
+    @Test
+    fun `one language alone is no choice, unless it is hidden already`() {
+        show(setOf("Team", "lang:fr"))
+        compose.onNodeWithText("Français").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a hidden language can be shown again`() {
+        var chosen: Set<String>? = null
+        show(setOf("Team", "lang:fr"), setOf("lang:fr")) { chosen = it }
+
+        compose.onNodeWithText("Français").performClick()
+        compose.onNodeWithText("OK").performClick()
+
+        chosen shouldBe emptySet()
+    }
 }

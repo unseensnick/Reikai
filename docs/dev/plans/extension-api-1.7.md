@@ -42,7 +42,7 @@ Backups take Mihon's own field numbers for manga (14 to 25 on a chapter, 114 to 
 
 ## Known limits
 
-- **Groups hidden by language can come back.** A multi-language source that wrote `[es] Group` now sends the language apart, so a filter on `[es] Group` matches nothing and there is no filter by language yet. Seen on the phone: 55 of 88 chapters came back. Owner to decide on one.
+- **Groups hidden by language come back once.** A multi-language source that wrote `[es] Group` now sends the language apart, so an old filter on `[es] Group` matches nothing. The language is hidden through the same filter instead (`HIDDEN_LANGUAGE_PREFIX`); old entries are not carried over, since they name a form no source sends any more (owner, 2026-12-31).
 - **A merged series holding a multi-language source lists each language on its own**, regional tags (`es-419` beside `es`) included, by the rule two sources of those languages already follow.
 - A chapter already on the device takes no details from a backup; the next refresh brings them.
 

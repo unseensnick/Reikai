@@ -1873,7 +1873,7 @@ class NovelReaderViewModel(
             val copy = chapterRepo.getById(id) ?: return@any false
             if (!copy.bookmark || id == chapterId) return@any copy.bookmark
             val excluded = chapterRepo.getExcludedScanlators(copy.novelId)
-            !groupsExcluded(chapterGroups(copy.scanlators, copy.scanlator), excluded)
+            !groupsExcluded(chapterGroups(copy.scanlators, copy.scanlator), copy.match.language, excluded)
         }
 
     fun toggleBookmark() = setChapterBookmark(listOf(currentChapterId), !bookmarked.value)

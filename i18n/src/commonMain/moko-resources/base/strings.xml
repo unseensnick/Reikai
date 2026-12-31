@@ -1651,6 +1651,10 @@
     <string name="scanlator_unknown_summary">Chapters with no group listed</string>
     <string name="translation_group">Translation group</string>
     <string name="exclude_translation_groups">Exclude translation groups</string>
+    <string name="scanlator_and_language">Scanlator and language</string>
+    <string name="translation_group_and_language">Translation group and language</string>
+    <string name="exclude_scanlators_and_languages">Exclude scanlators and languages</string>
+    <string name="exclude_translation_groups_and_languages">Exclude translation groups and languages</string>
     <string name="no_translation_groups_found">No translation groups found</string>
     <string name="action_filter_excluded_translation_groups">Filter excluded translation groups</string>
     <string name="confirm_tracker_update">Update trackers to chapter %d?</string>
@@ -2013,7 +2017,6 @@
     <string name="page_count">Page count</string>
     <string name="alt_title">Alt Title</string>
     <string name="alt_titles">Alternative titles</string>
-    <string name="final_chapter">Final chapter</string>
     <string name="date_posted">Date posted</string>
     <string name="total_favorites">Total favorites</string>
     <string name="total_views">Total views</string>

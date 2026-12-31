@@ -11,6 +11,7 @@ import eu.kanade.presentation.manga.FilterPage
 import eu.kanade.presentation.manga.ScanlatorFilterItem
 import eu.kanade.presentation.manga.SortPage
 import eu.kanade.presentation.manga.components.ScanlatorFilterDialog
+import reikai.domain.chapter.offersLanguages
 import reikai.domain.novel.model.NovelChapterFlags.SHOW_BOOKMARKED
 import reikai.domain.novel.model.NovelChapterFlags.SHOW_DOWNLOADED
 import reikai.domain.novel.model.NovelChapterFlags.SHOW_NOT_BOOKMARKED
@@ -75,7 +76,13 @@ fun NovelChapterSettingsDialog(
             ScanlatorFilterItem(
                 active = scanlators.excluded.isNotEmpty(),
                 onClick = { showGroups = true },
-                label = stringResource(MR.strings.translation_group),
+                label = stringResource(
+                    if (offersLanguages(scanlators.available)) {
+                        MR.strings.translation_group_and_language
+                    } else {
+                        MR.strings.translation_group
+                    },
+                ),
             )
         },
         // The novel sort bits equal manga's, pinned by ReadingOrderConformanceTest.

@@ -324,7 +324,8 @@ class SyncChaptersWithSource(
             arrivals = newChapters.zip(arrivals)
                 .filter { (chapter, _) ->
                     // RK: same unknown and joint groups as the chapter list
-                    !groupsExcluded(chapter.scanlators, excludedScanlators) && chapter.url !in revived.urls &&
+                    !groupsExcluded(chapter.scanlators, chapter.match.language, excludedScanlators) &&
+                        chapter.url !in revived.urls &&
                         remote?.quiet(chapter.url) != true
                 }
                 .map { (_, arrival) -> arrival },
@@ -336,7 +337,7 @@ class SyncChaptersWithSource(
 
         return added.filterNot {
             // RK: notifications and downloads use the same rule
-            it.url in changedOrDuplicateReadUrls || groupsExcluded(it.scanlators, excludedScanlators)
+            it.url in changedOrDuplicateReadUrls || groupsExcluded(it.scanlators, it.match.language, excludedScanlators)
         }
     }
 

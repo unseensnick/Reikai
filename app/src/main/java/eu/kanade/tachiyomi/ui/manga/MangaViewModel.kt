@@ -1257,7 +1257,11 @@ class MangaViewModel(
         getMangaAndChapters.subscribe(id),
         getExcludedScanlators.subscribe(id),
     ) { (manga, stored), hidden ->
-        val visible = if (hidden.isEmpty()) stored else stored.filterNot { groupsExcluded(it.scanlators, hidden) }
+        val visible = if (hidden.isEmpty()) {
+            stored
+        } else {
+            stored.filterNot { groupsExcluded(it.scanlators, it.match.language, hidden) }
+        }
         ListedChapters(id, manga, visible, stored)
     }
 

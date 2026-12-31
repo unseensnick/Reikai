@@ -112,6 +112,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Review chapter link changes and undo repairs in Unavailable chapters.** You can link several chapters at once or choose another translation and keep the further reading position.
 - **Check number and volume changes in Unavailable chapters without losing your place.** If the link now opens a different chapter, mark it as new to keep your progress with the original.
 - **Choose when Reikai tells you about missing chapters.** Set alerts and cleanup in Settings -> Advanced -> Unavailable chapters, or change alerts per title.
+- **A series with chapters in several languages can now hide the ones you don't read.** Open the chapter filter and pick Scanlator and language, or Translation group and language for a novel. Sources that wrote the language into the group name need it hidden once more here.
 
 - **Hide manga chapters with no translation group (from Mihon) and filter novels by group too.** A joint release stays visible until you hide all its groups.
 - **Series now have a character sheet, opened from Characters in the details menu or in the reader.** Each character keeps other names, a description and links to related characters, searchable by any name.
@@ -217,6 +218,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Migrating now carries read marks and bookmarks for chapters with decimal numbers, such as 10.1, that some sources store less precisely.**
 - **Manage sources now opens on the real primary source when you hide a scan group.**
 - **Dragging a source in Manage sources and back to where it was no longer saves a manual order.**
+- **A merged manga series keeps the groups you had hidden right after updating the app.** They came back until each source was refreshed.
 
 ### Downloads
 

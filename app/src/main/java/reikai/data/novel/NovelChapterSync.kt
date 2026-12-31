@@ -407,14 +407,15 @@ private suspend fun syncUnlocked(
         insertedChapters.filterNot { chapter ->
             val opened = pageOpened || (walkFrom != null && (chapter.page.toLongOrNull() ?: 1L) > maxOf(1L, walkFrom))
             val backCatalogue = !hadChapters(chapter) && !opened && dbChapters.isNotEmpty()
-            backCatalogue || chapter.url in changedOrDuplicateReadUrls || groupsExcluded(chapter.scanlators, excluded)
+            backCatalogue || chapter.url in changedOrDuplicateReadUrls ||
+                groupsExcluded(chapter.scanlators, chapter.match.language, excluded)
         },
         changed = true,
         foundRelease(
             dbChapters.isNotEmpty(),
             toAdd.zip(arrivals).filter { (chapter, _) ->
                 hadChapters(chapter) && chapter.url !in revived.urls && remote?.quiet(chapter.url) != true &&
-                    !groupsExcluded(chapter.scanlators, excluded)
+                    !groupsExcluded(chapter.scanlators, chapter.match.language, excluded)
             }.map { it.second },
         ),
     )
