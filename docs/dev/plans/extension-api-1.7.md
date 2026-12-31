@@ -33,9 +33,16 @@ Tables of their own passed the same checks, at 69 ms and 223 to 523 ms, and read
 
 Backups take Mihon's own field numbers for manga (14 to 25 on a chapter, 114 to 127 on a series), checked free or already the same here, and their twins for novels. Older Reikai and Mihon versions skip fields they don't know.
 
+## Tried on the A22 (2026-12-31)
+
+- 0.5.2 to this build with a test library of 6,772 chapters: every row kept; an empty group name is now blank text.
+- Real sources on the debug and the minified build: languages, locks, thumbnails, rating, extra details and other titles arrive. Read marks, a bookmark and a saved page survived the first refresh.
+- A backup restored into an empty app gave the same library, the new details included.
+- Not tried: a novel source on API 1.7, adding a tracker by the source's ID (needs a login), the duplicate warning, the owner's own library.
+
 ## Known limits
 
-- **Groups hidden by language can come back.** A multi-language source that wrote `[es] Group` now sends the language apart, so a filter on `[es] Group` matches nothing and there is no filter by language yet. Owner to decide on one.
+- **Groups hidden by language can come back.** A multi-language source that wrote `[es] Group` now sends the language apart, so a filter on `[es] Group` matches nothing and there is no filter by language yet. Seen on the phone: 55 of 88 chapters came back. Owner to decide on one.
 - **A merged series holding a multi-language source lists each language on its own**, regional tags (`es-419` beside `es`) included, by the rule two sources of those languages already follow.
 - A chapter already on the device takes no details from a backup; the next refresh brings them.
 
