@@ -734,7 +734,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 
 #### Fixed
 
-- **Tracker start and finish dates no longer shift by a day when your time zone changes (from Mihon).** Dates saved in another time zone move back to their own day when you update.
+- **Tracker start and finish dates no longer shift by a day when your time zone changes (from Mihon).** Most dates saved in another time zone move back to their own day when you update.
 - **Chapters read offline are now dated the day you read them on your trackers, not the day they were sent (from Mihon).** Upstream: mihon ff6a4a8b6.
 - **Adding a tracker to a manga or novel you have already finished now dates the finish by your last read (from Mihon).** Upstream: mihon 2f782b7d4.
 - **The tracker date picker no longer offers tomorrow or leaves out today in some time zones (from Mihon).** Upstream: mihon 8aae4668f.

@@ -38,9 +38,10 @@ class TrackDatePicker(
 
     fun closestTime(date: LocalDate, time: LocalTime): LocalTime = selectableTimes(date).closestTo(time)
 
-    /** The date to store, or null for a time that is not allowed. */
+    /** The date to store, or null for one that is not allowed. */
     fun select(date: LocalDate, time: LocalTime?): TrackDate? {
-        if (time == null) return TrackDate.Day(date)
+        // A start the service holds in the future would otherwise be offered as the finish
+        if (time == null) return TrackDate.Day(date).takeIf { date <= clock.now().toLocalDate(timeZone) }
         return selectableTimes(date).select(time)?.let(TrackDate::Moment)
     }
 

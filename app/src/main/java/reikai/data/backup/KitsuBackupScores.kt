@@ -2,8 +2,6 @@ package reikai.data.backup
 
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
-import eu.kanade.tachiyomi.data.backup.models.BackupNovelTracking
-import eu.kanade.tachiyomi.data.backup.models.BackupTracking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
@@ -18,18 +16,26 @@ import reikai.domain.backup.KitsuBackupScoreScale
 private class BackupMangaTracks(
     @ProtoNumber(1) val source: Long = 0,
     @ProtoNumber(2) val url: String = "",
-    @ProtoNumber(18) val tracking: List<BackupTracking> = emptyList(),
+    @ProtoNumber(18) val tracking: List<ScannedTrack> = emptyList(),
     @ProtoNumber(106) val lastModifiedAt: Long = 0,
     @ProtoNumber(111) val initialized: Boolean = false,
     @ProtoNumber(113) val nextUpdateTime: Long = 0,
     @ProtoNumber(128) val nextUpdate: String = "",
 )
 
+// Without the dates, whose text is parsed as it is read: a damaged one would refuse the whole file here, where the
+// restore skips its entry.
+@Serializable
+private class ScannedTrack(@ProtoNumber(1) val syncId: Int = 0, @ProtoNumber(8) val score: Float = 0F)
+
+@Serializable
+private class ScannedNovelTrack(@ProtoNumber(1) val trackerId: Long = 0, @ProtoNumber(8) val score: Double = 0.0)
+
 @Serializable
 private class BackupNovelTracks(
     @ProtoNumber(1) val source: String = "",
     @ProtoNumber(2) val url: String = "",
-    @ProtoNumber(22) val tracking: List<BackupNovelTracking> = emptyList(),
+    @ProtoNumber(22) val tracking: List<ScannedNovelTrack> = emptyList(),
 )
 
 /** An encoded entry's source, address and tracker ids, as the pre-restore check reads them. */

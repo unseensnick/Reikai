@@ -15,7 +15,8 @@ private const val QUARTER_HOUR_MILLIS = 900_000L
 /**
  * The reading date an older version stored as [instant], from a backup. 96.sqm reads the library's own by the same
  * rule: a day was stored as its midnight, so one that is no midnight in [timeZone], yet falls on a quarter of an
- * hour, was stored in another time zone, and the nearest midnight in UTC is its day.
+ * hour, was stored in another time zone, and the nearest midnight in UTC is its day, except east of
+ * UTC+12, where it comes out a day early.
  */
 fun trackDateOf(instant: Instant, trackerId: Long, timeZone: TimeZone): TrackDate {
     if (trackerId in TRACKERS_KEEPING_TIMES) return TrackDate.Moment(instant)

@@ -156,7 +156,8 @@ open class DelayedTrackingStore(context: Context, name: String) {
 
     /**
      * A null [title] is an entry an older version queued, which goes to whatever the row is bound to. [firstRead]
-     * is when the first chapter still waiting was read and [lastRead] when [chapter] was, null from an older version.
+     * is when the first chapter waiting was read and [lastRead] when the highest was, which an unread that lowers
+     * [chapter] leaves; both are null from an older version.
      */
     data class Waiting(
         val chapter: Double,

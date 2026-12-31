@@ -1,7 +1,7 @@
 -- Tracker reading dates are a day, so they don't change with the time zone, except on Kitsu (3) and Hikka (10), which
 -- keep the exact time (mihon 25986cb2e, as columns beside the old ones rather than a rebuilt table). A day was stored
 -- as its midnight: one that is no midnight here, yet falls on a quarter of an hour, was stored in another time zone,
--- and the nearest midnight in UTC is its day. trackDateOf reads an old backup's dates by the same rule.
+-- and the nearest midnight in UTC is its day (a day early east of UTC+12). trackDateOf reads an old backup's dates by the same rule.
 ALTER TABLE manga_track ADD COLUMN started_on TEXT;
 ALTER TABLE manga_track ADD COLUMN finished_on TEXT;
 UPDATE manga_track
