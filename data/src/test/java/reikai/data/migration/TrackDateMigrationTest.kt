@@ -52,8 +52,8 @@ class TrackDateMigrationTest {
         rows.forEachIndexed { index, (date, trackerId) ->
             exec(
                 "INSERT INTO $table($id, $entry, $tracker, remote_id, title, last_chapter_read, total_chapters, " +
-                    "status, score, remote_url, start_date) VALUES (${index + 1}, ${index + 1}, $trackerId, 1, 't', " +
-                    "0, 0, 1, 0, 'u', ${date.toEpochMilliseconds()})",
+                    "status, score, remote_url, start_date, finish_date) VALUES (${index + 1}, ${index + 1}, " +
+                    "$trackerId, 1, 't', 0, 0, 1, 0, 'u', ${date.toEpochMilliseconds()}, 0)",
             )
         }
 
@@ -65,6 +65,7 @@ class TrackDateMigrationTest {
         texts("SELECT started_on FROM $table ORDER BY $id")
             .map { tachiyomi.domain.track.model.TrackDate.parse(it!!) } shouldBe
             rows.map { (date, trackerId) -> trackDateOf(date, trackerId, zone) }
+        // 0 is a date nobody knows, not a day in 1970
         texts("SELECT DISTINCT finished_on FROM $table") shouldBe listOf(null)
     }
 
