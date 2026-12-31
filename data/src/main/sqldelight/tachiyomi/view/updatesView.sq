@@ -18,6 +18,10 @@ SELECT
     manga.state_cover_last_modified AS coverLastModified,
     chapter.remote_date_upload AS dateUpload,
     chapter.state_date_fetch AS dateFetch,
+    -- RK --> whether the chapter is locked, which its name said before API 1.7
+    chapter.remote_content_access AS contentAccess,
+    chapter.remote_unlock_at AS unlockAt,
+    -- RK <--
     ES.excludedScanlator -- RK
 FROM manga JOIN chapter
 ON manga.id = chapter.manga_id
@@ -33,7 +37,7 @@ getRecentUpdatesWithFilters:
 SELECT
     mangaId, mangaTitle, chapterId, chapterName, scanlator, chapterUrl, read, bookmark,
     lastPageRead, pageCount, sourceId, favorite, thumbnailUrl, coverLastModified, dateUpload, dateFetch, -- RK: pageCount
-    excludedScanlator
+    contentAccess, unlockAt, excludedScanlator -- RK: contentAccess, unlockAt
 FROM updatesView
 WHERE dateUpload > :after
 AND (:read IS NULL OR read = :read)
@@ -81,7 +85,7 @@ getReadUpdates:
 SELECT
     mangaId, mangaTitle, chapterId, chapterName, scanlator, chapterUrl, read, bookmark,
     lastPageRead, pageCount, sourceId, favorite, thumbnailUrl, coverLastModified, dateUpload, dateFetch, -- RK: pageCount
-    excludedScanlator
+    contentAccess, unlockAt, excludedScanlator -- RK: contentAccess, unlockAt
 FROM updatesView
 WHERE read = 1
 AND dateUpload > :after
@@ -94,7 +98,7 @@ getUnreadUpdates:
 SELECT
     mangaId, mangaTitle, chapterId, chapterName, scanlator, chapterUrl, read, bookmark,
     lastPageRead, pageCount, sourceId, favorite, thumbnailUrl, coverLastModified, dateUpload, dateFetch, -- RK: pageCount
-    excludedScanlator
+    contentAccess, unlockAt, excludedScanlator -- RK: contentAccess, unlockAt
 FROM updatesView
 WHERE read = 0
 AND dateUpload > :after

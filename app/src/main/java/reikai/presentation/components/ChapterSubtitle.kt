@@ -2,6 +2,8 @@ package reikai.presentation.components
 
 import eu.kanade.tachiyomi.util.system.LocaleHelper
 import reikai.domain.entry.ChapterDetails
+import reikai.domain.entry.LOCKED_MARK
+import reikai.domain.entry.isLocked
 
 /**
  * The one line under a chapter's title, for both details adapters and both reader chapter sheets; null when there is
@@ -16,8 +18,8 @@ fun chapterSubtitle(
 ): String? =
     listOfNotNull(
         subtitlePart(sourceName),
-        "🔒".takeIf { details.isLocked() },
-        subtitlePart(language)?.let(LocaleHelper::getLocalizedDisplayName),
+        LOCKED_MARK.takeIf { details.contentAccess.isLocked() },
+        subtitlePart(language?.let(LocaleHelper::getLocalizedDisplayName)),
         subtitlePart(scanlator),
         subtitlePart(details.note),
         "♫".takeIf { details.hasMusic },

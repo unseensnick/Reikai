@@ -19,6 +19,7 @@ import reikai.domain.local.LocalSeriesBlockedException
 import reikai.domain.local.LocalSeriesLocks
 import reikai.domain.local.lockedAtCurrentAddress
 import reikai.domain.source.keptCover
+import reikai.domain.source.keptDescription
 import reikai.domain.source.keptDetail
 import reikai.domain.source.keptGenres
 import reikai.domain.source.keptStatus
@@ -207,7 +208,11 @@ class UpdateMangaFromRemote(
                 // RK --> a blank detail or an unknown status keeps the stored one, the rule novels follow
                 author = keptDetail(null, remoteManga.author),
                 artist = keptDetail(null, remoteManga.artist),
-                description = keptDetail(null, remoteManga.description),
+                description = keptDescription(
+                    localManga.description,
+                    remoteManga.description,
+                    remoteManga.sourceDetails(),
+                ),
                 genre = keptGenres(null, remoteManga.genres),
                 thumbnailUrl = thumbnailUrl,
                 status = keptStatus(localManga.status, remoteManga.status.toLong()),

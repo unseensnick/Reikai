@@ -9,8 +9,10 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.flow.Flow
 import reikai.data.updates.NO_ROW_LIMIT
 import reikai.data.updates.subscribeToWholeDays
+import reikai.domain.entry.isLocked
 import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.data.Database
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.updates.model.UpdatesWithRelations
 import tachiyomi.domain.updates.repository.UpdatesRepository
@@ -115,6 +117,10 @@ class UpdatesRepositoryImpl(
         coverLastModified: Instant?,
         dateUpload: Instant?,
         dateFetch: Instant,
+        // RK -->
+        contentAccess: Int,
+        unlockAt: Instant?,
+        // RK <--
         excludedScanlator: String?,
     ): UpdatesWithRelations = UpdatesWithRelations(
         mangaId = mangaId,
@@ -136,5 +142,6 @@ class UpdatesRepositoryImpl(
             url = thumbnailUrl,
             lastModified = coverLastModified,
         ),
+        locked = ContentAccess.of(contentAccess, unlockAt).isLocked(), // RK
     )
 }

@@ -2,6 +2,7 @@ package reikai.domain.entry
 
 import androidx.compose.runtime.Immutable
 import eu.kanade.tachiyomi.source.model.SChapter
+import reikai.domain.chapter.ChapterLanguage
 import tachiyomi.domain.chapter.model.ChapterStats
 import tachiyomi.domain.chapter.model.ChapterThumbnail
 import tachiyomi.domain.chapter.model.ContentAccess
@@ -25,13 +26,6 @@ data class ChapterDetails(
 
     /** Whether a refresh has something to store. Counts move on every visit, so they wait for another change. */
     fun differsFrom(stored: ChapterDetails): Boolean = copy(stats = stored.stats) != stored
-
-    /** Whether it cannot be read yet: one set to open does so by itself, with no refresh to say it. */
-    fun isLocked(now: Instant = Clock.System.now()): Boolean = when (val access = contentAccess) {
-        ContentAccess.Locked -> true
-        is ContentAccess.Scheduled -> access.unlockAt > now
-        ContentAccess.Open, ContentAccess.Unlocked -> false
-    }
 
     @Throws(ObjectStreamException::class)
     private fun writeReplace(): Any = Saved(
@@ -71,6 +65,19 @@ data class ChapterDetails(
     }
 }
 
+/** The mark sources put on a locked chapter before the app could tell. */
+const val LOCKED_MARK = "🔒"
+
+/** A chapter's [name] where its row has no other line for the lock, as in Updates. */
+fun nameWithLock(name: String, locked: Boolean): String = if (locked) "$LOCKED_MARK $name" else name
+
+/** Whether it cannot be read yet: one set to open does so by itself, with no refresh to say it. */
+fun ContentAccess.isLocked(now: Instant = Clock.System.now()): Boolean = when (this) {
+    ContentAccess.Locked -> true
+    is ContentAccess.Scheduled -> unlockAt > now
+    ContentAccess.Open, ContentAccess.Unlocked -> false
+}
+
 /** What this source tells of the chapter beyond the older fields. */
 fun SChapter.chapterDetails() = ChapterDetails(
     contentAccess = when (val access = contentAccess) {
@@ -87,9 +94,9 @@ fun SChapter.chapterDetails() = ChapterDetails(
     hasMusic = hasMusic,
 )
 
-/** The language the source names for the chapter, as the app stores one. */
+/** The language the source names for the chapter, as the app stores one; none for "several" or "unknown". */
 val SChapter.namedLanguage: String?
-    get() = language?.ifBlank { null }?.lowercase()
+    get() = ChapterLanguage(language).code
 
 /** Hands a stored chapter's [details] and [language] back to its source, which may read them for its pages. */
 fun SChapter.putDetails(details: ChapterDetails, language: String?) {

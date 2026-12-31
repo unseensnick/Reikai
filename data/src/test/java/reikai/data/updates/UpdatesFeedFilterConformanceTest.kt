@@ -63,6 +63,19 @@ class UpdatesFeedFilterConformanceTest {
         type.chapterIds(database, Case.NONE) shouldBe listOf(1L, 2L, 3L, 6L)
     }
 
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter that cannot be read yet is marked locked`(type: Type) = runTest {
+        val (table, key) = if (type == Type.MANGA) "chapter" to "id" else "novel_chapters" to "_id"
+        fun access(id: Long, code: Int, unlockAt: Long?) =
+            "UPDATE $table SET remote_content_access = $code, remote_unlock_at = $unlockAt WHERE $key = $id"
+        // Locked, set to open in the past, set to open far ahead, bought
+        val told = listOf(access(1, 2, null), access(2, 3, 1_000), access(3, 3, 99_999_999_999_999), access(4, 1, null))
+        type.seed(driver, type.statements + told)
+
+        type.rows(database, Case.NONE).filter { it.second }.map { it.first }.sorted() shouldBe listOf(1L, 3L)
+    }
+
     /** Entries 3 and 4 are one merged series and only entry 3 is hidden, so the library hides both while merging is on. */
     @ParameterizedTest
     @MethodSource("mergedHideCases")
@@ -226,7 +239,7 @@ class UpdatesFeedFilterConformanceTest {
             flood = mangaChapter(id = 100, mangaId = 1, at = 3000) +
                 (101L..699L).joinToString("") { ", " + mangaChapterValues(it, 1, 3000 + it) },
         ) {
-            override suspend fun query(database: Database, case: Case, seriesMerging: Boolean) =
+            override suspend fun rows(database: Database, case: Case, seriesMerging: Boolean) =
                 UpdatesRepositoryImpl(database)
                     .subscribeAll(
                         after = AFTER,
@@ -239,7 +252,7 @@ class UpdatesFeedFilterConformanceTest {
                         seriesMerging = seriesMerging,
                     )
                     .first()
-                    .map { it.chapterId }
+                    .map { it.chapterId to it.locked }
 
             override suspend fun readStateFeed(database: Database, read: Boolean, seriesMerging: Boolean) =
                 UpdatesRepositoryImpl(database)
@@ -293,7 +306,7 @@ class UpdatesFeedFilterConformanceTest {
             flood = novelChapter(id = 100, novelId = 1, at = 3000) +
                 (101L..699L).joinToString("") { ", " + novelChapterValues(it, 1, 3000 + it) },
         ) {
-            override suspend fun query(database: Database, case: Case, seriesMerging: Boolean) =
+            override suspend fun rows(database: Database, case: Case, seriesMerging: Boolean) =
                 NovelRepositoryImpl(database)
                     .getFilteredNovelUpdatesAsFlow(
                         after = AFTER,
@@ -306,19 +319,22 @@ class UpdatesFeedFilterConformanceTest {
                         seriesMerging = seriesMerging,
                     )
                     .first()
-                    .map { it.chapterId }
+                    .map { it.chapterId to it.locked }
 
             override suspend fun readStateFeed(database: Database, read: Boolean, seriesMerging: Boolean) =
                 query(database, if (read) Case.READ else Case.UNREAD, seriesMerging)
         },
         ;
 
-        /** In the order the feed returns them. */
-        abstract suspend fun query(
+        /** Each chapter and whether it reads as locked, in the order the feed returns them. */
+        abstract suspend fun rows(
             database: Database,
             case: Case,
             seriesMerging: Boolean = true,
-        ): List<Long>
+        ): List<Pair<Long, Boolean>>
+
+        suspend fun query(database: Database, case: Case, seriesMerging: Boolean = true) =
+            rows(database, case, seriesMerging).map { it.first }
 
         /** The feed by read state: Mihon's read-state queries on manga (the widgets read unread, unifiedWidgetUpdates),
          *  the read filter on novels. */

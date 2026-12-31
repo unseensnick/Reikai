@@ -378,7 +378,7 @@ internal fun mangaRowUi(item: RecentsItem): RecentsRowUi = when (val payload = i
         title = payload.update.mangaTitle,
         // updatesView is favorite-gated, so a row on this lane is always in the library.
         isFavorite = true,
-        chapter = RecentsChapterUi.Named(payload.update.chapterName),
+        chapter = RecentsChapterUi.Named(payload.update.shownChapterName),
         state = chapterState(
             read = payload.update.read,
             bookmark = payload.update.bookmark,

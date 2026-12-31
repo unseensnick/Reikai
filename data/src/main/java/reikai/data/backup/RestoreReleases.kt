@@ -19,6 +19,7 @@ import reikai.domain.backup.foldBackup
 import reikai.domain.backup.restoredHistoryValues
 import reikai.domain.chapter.ChapterCopyMark
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.ChapterLanguage
 import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterPosition
@@ -442,7 +443,14 @@ private fun ReleaseInfo.differentKey(local: String?) = !local.isNullOrEmpty() &&
 private fun ReleaseInfo.contradicts(other: ReleaseInfo) =
     (volume != null && other.volume != null && volume != other.volume) ||
         (number != null && other.number != null && number != other.number) ||
-        (language != null && other.language != null && language != other.language)
+        otherLanguage(language, other.language)
+
+// A refresh may name the region a backup did not, or the other way round
+private fun otherLanguage(a: String?, b: String?): Boolean {
+    val one = ChapterLanguage(a).code ?: return false
+    val two = ChapterLanguage(b).code ?: return false
+    return one != two && !one.startsWith("$two-") && !two.startsWith("$one-")
+}
 
 suspend fun <T> ReleaseBackupStore.restoreReleases(
     type: StoredType,

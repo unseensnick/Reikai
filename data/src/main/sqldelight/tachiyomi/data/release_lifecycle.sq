@@ -225,14 +225,28 @@ WHERE _id = ? AND novel_id = ?;
 novelRawNumber:
 SELECT raw_chapter_number FROM novel_chapters WHERE _id = ? AND novel_id = ?;
 
+-- What the source tells of a chapter comes with its place, since both belong to the link
 copyMangaPosition:
-UPDATE chapter SET remote_order = (SELECT remote_order FROM chapter WHERE id = :target AND manga_id = :owner)
+UPDATE chapter SET
+    remote_order = (SELECT remote_order FROM chapter WHERE id = :target AND manga_id = :owner),
+    remote_content_access = (SELECT remote_content_access FROM chapter WHERE id = :target AND manga_id = :owner),
+    remote_unlock_at = (SELECT remote_unlock_at FROM chapter WHERE id = :target AND manga_id = :owner),
+    remote_note = (SELECT remote_note FROM chapter WHERE id = :target AND manga_id = :owner),
+    remote_thumbnail = (SELECT remote_thumbnail FROM chapter WHERE id = :target AND manga_id = :owner),
+    remote_stats = (SELECT remote_stats FROM chapter WHERE id = :target AND manga_id = :owner),
+    remote_has_music = (SELECT remote_has_music FROM chapter WHERE id = :target AND manga_id = :owner)
 WHERE id = :id AND manga_id = :owner;
 
 copyNovelPosition:
 UPDATE novel_chapters
 SET source_order = (SELECT source_order FROM novel_chapters WHERE _id = :target AND novel_id = :owner),
-    page = (SELECT page FROM novel_chapters WHERE _id = :target AND novel_id = :owner)
+    page = (SELECT page FROM novel_chapters WHERE _id = :target AND novel_id = :owner),
+    remote_content_access = (SELECT remote_content_access FROM novel_chapters WHERE _id = :target AND novel_id = :owner),
+    remote_unlock_at = (SELECT remote_unlock_at FROM novel_chapters WHERE _id = :target AND novel_id = :owner),
+    remote_note = (SELECT remote_note FROM novel_chapters WHERE _id = :target AND novel_id = :owner),
+    remote_thumbnail = (SELECT remote_thumbnail FROM novel_chapters WHERE _id = :target AND novel_id = :owner),
+    remote_stats = (SELECT remote_stats FROM novel_chapters WHERE _id = :target AND novel_id = :owner),
+    remote_has_music = (SELECT remote_has_music FROM novel_chapters WHERE _id = :target AND novel_id = :owner)
 WHERE _id = :id AND novel_id = :owner;
 
 moveMangaOrder:

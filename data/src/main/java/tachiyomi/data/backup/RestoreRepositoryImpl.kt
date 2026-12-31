@@ -26,6 +26,7 @@ import reikai.domain.backup.foldHistoryCopies
 import reikai.domain.backup.restoredFavoriteAt
 import reikai.domain.backup.restoredHistoryValues
 import reikai.domain.chapter.ChapterCopyMarkRepository
+import reikai.domain.chapter.ChapterMatch
 import reikai.domain.chapter.ChapterNumberOverrideRepository
 import reikai.domain.chapter.ChapterTombstoneRepository
 import reikai.domain.chapter.chapterGroups
@@ -319,11 +320,11 @@ class RestoreRepositoryImpl(
         }
     }
 
-    // RK: pageCount and the source's details are excluded because neither is user state. Comparing them would
+    // RK: pageCount, what matching reads and the source's details are excluded because none is user state. Comparing them would
     // make every restore from a backup predating them rewrite the whole chapter list to no effect.
     private fun Chapter.forComparison() =
         this.copy(id = 0L, mangaId = 0L, dateFetch = Instant.DISTANT_PAST, dateUpload = null, pageCount = 0)
-            .copy(details = ChapterDetails.NONE)
+            .copy(match = ChapterMatch.Empty, details = ChapterDetails.NONE)
 
     private suspend fun restoreHistory(manga: Manga, restoredHistory: List<RestoredHistory>) {
         if (restoredHistory.isEmpty()) return

@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSearchMetadata
 import eu.kanade.tachiyomi.data.backup.models.customInfo
 import eu.kanade.tachiyomi.data.backup.models.evidence
 import eu.kanade.tachiyomi.data.backup.models.toUrlReadingSession
+import eu.kanade.tachiyomi.data.backup.models.withoutFallbackLanguage
 import exh.metadata.metadata.base.FlatMetadata
 import exh.metadata.sql.models.SearchMetadata
 import exh.metadata.sql.models.SearchTag
@@ -83,7 +84,7 @@ class MangaRestorer(
 
         val entries = backupMangas.map { backupManga ->
             // RK --> preserve positions until we know which addresses are still safe
-            val encoded = backupManga.chapters + backupManga.separateChapters
+            val encoded = (backupManga.chapters + backupManga.separateChapters).withoutFallbackLanguage()
             val chapters = encoded.map { it.toChapterImpl() }
             // RK <--
             RestoredManga(

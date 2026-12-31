@@ -43,6 +43,8 @@ import reikai.data.novel.NovelRepositoryImpl
 import reikai.data.novel.syncChaptersWithNovelSource
 import reikai.domain.download.ChapterFileGuard
 import reikai.domain.download.downloadRelease
+import reikai.domain.entry.ChapterDetails
+import reikai.domain.entry.putDetails
 import reikai.domain.library.StoredType
 import reikai.domain.manga.MangaPreferences
 import reikai.domain.merge.ReconcileMergedChapters
@@ -61,6 +63,7 @@ import tachiyomi.data.chapter.ChapterRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.ShouldUpdateDbChapter
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
@@ -2705,6 +2708,8 @@ class ChapterSyncConformanceTest {
         val scanlator: String? = null,
         val name: String = "Chapter $number",
         val memo: JsonObject = JsonObject(emptyMap()),
+        val language: String? = null,
+        val details: ChapterDetails = ChapterDetails.NONE,
     )
 
     /** What a sync reports: whether it found a release, and the urls of the chapters it calls new. */
@@ -2765,6 +2770,7 @@ class ChapterSyncConformanceTest {
                             chapter_number = listed.number.toFloat()
                             scanlator = listed.scanlator
                             memo = listed.memo
+                            putDetails(listed.details, listed.language)
                         }
                     },
                     MangaRepositoryImpl(database).getMangaById(OWNER),
@@ -2781,6 +2787,10 @@ class ChapterSyncConformanceTest {
 
             override suspend fun isRead(database: Database, url: String) =
                 ChapterRepositoryImpl(database).getChapterByMangaId(OWNER).single { it.url == url }.read
+
+            override suspend fun told(database: Database, url: String) =
+                ChapterRepositoryImpl(database).getChapterByMangaId(OWNER).single { it.url == url }
+                    .run { match.language to details }
         },
         NOVEL(StoredType.NOVELS, "src") {
             override suspend fun seed(driver: JdbcSqliteDriver, title: String) {
@@ -2804,7 +2814,14 @@ class ChapterSyncConformanceTest {
             ): Synced {
                 val result = syncChaptersWithNovelSource(
                     chapters.map {
-                        ChapterItem(it.name, it.url, chapterNumber = it.number, scanlator = it.scanlator)
+                        ChapterItem(
+                            it.name,
+                            it.url,
+                            chapterNumber = it.number,
+                            scanlator = it.scanlator,
+                            language = it.language,
+                            details = it.details,
+                        )
                     },
                     NovelRepositoryImpl(database).getById(OWNER)!!,
                     NovelChapterRepositoryImpl(database),
@@ -2830,6 +2847,10 @@ class ChapterSyncConformanceTest {
 
             override suspend fun isRead(database: Database, url: String) =
                 NovelChapterRepositoryImpl(database).getByNovelId(OWNER).single { it.url == url }.read
+
+            override suspend fun told(database: Database, url: String) =
+                NovelChapterRepositoryImpl(database).getByNovelId(OWNER).single { it.url == url }
+                    .run { match.language to details }
         },
         ;
 
@@ -2850,6 +2871,9 @@ class ChapterSyncConformanceTest {
         abstract suspend fun markRead(driver: JdbcSqliteDriver, url: String)
 
         abstract suspend fun isRead(database: Database, url: String): Boolean
+
+        /** The language and details stored for the chapter at [url]. */
+        abstract suspend fun told(database: Database, url: String): Pair<String?, ChapterDetails>
     }
 
     @ParameterizedTest
@@ -2914,6 +2938,35 @@ class ChapterSyncConformanceTest {
         h.rows().map { it.id }.toSet() shouldBe ids
         h.row("/old/0").read shouldBe true
         h.row("/old/1").run { number to correction } shouldBe (5.5 to 5.5)
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter that moves takes what the source tells at its new link`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val old = Listed("/early", 5.0, name = "Chapter 5: Dawn", details = LOCKED)
+        val _ = h.sync(old)
+        val id = h.row(old.url).id
+
+        val _ = h.sync(old.copy(url = "/open", language = "fr", details = ChapterDetails(note = "Now open")))
+
+        h.row("/open").id shouldBe id
+        type.told(database, "/open") shouldBe ("fr" to ChapterDetails(note = "Now open"))
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a chapter linked by hand takes what the source tells at its new link`(type: Type) = runTest {
+        type.seed(driver)
+        val h = RecoveryHarness(type)
+        val _ = type.sync(database, Listed("/gone", 1.0, name = "Opening", details = LOCKED))
+        val _ = h.sync(Listed("/fresh", 1.0, name = "Arrival", details = ChapterDetails(note = "Now open")))
+        val item = h.inspect(h.row("/gone"))
+
+        h.review.link(item, item.candidates.single())
+
+        type.told(database, "/fresh").second shouldBe ChapterDetails(note = "Now open")
     }
 
     // Only a manga source keeps data of its own on a chapter.
@@ -3296,6 +3349,7 @@ class ChapterSyncConformanceTest {
         fun changes() = Type.entries.flatMap { type -> Change.entries.map { Arguments.of(type, it) } }
 
         const val OWNER = 1L
+        val LOCKED = ChapterDetails(ContentAccess.Locked, "Early access")
         const val EXCLUDED = "Excluded group"
 
         // The default turns both duplicate modes on; a write to the in-memory store is silent, so off is seeded.

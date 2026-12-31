@@ -1,6 +1,7 @@
 package reikai.domain.novel.model
 
 import androidx.compose.runtime.Immutable
+import reikai.domain.entry.nameWithLock
 import kotlin.time.Instant
 
 /**
@@ -23,4 +24,7 @@ data class NovelUpdateWithRelations(
     val dateFetch: Instant,
     val coverData: NovelCover,
     val novelUrl: String,
-)
+    val locked: Boolean = false,
+) {
+    val shownChapterName: String get() = nameWithLock(chapterName, locked)
+}

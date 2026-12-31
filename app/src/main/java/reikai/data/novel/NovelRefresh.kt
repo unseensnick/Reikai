@@ -13,6 +13,7 @@ import reikai.domain.novel.model.NovelChapter
 import reikai.domain.novel.model.NovelUpdate
 import reikai.domain.novel.model.hasCustomCover
 import reikai.domain.source.keptCover
+import reikai.domain.source.keptDescription
 import reikai.domain.source.keptDetail
 import reikai.domain.source.keptGenres
 import reikai.domain.source.keptStatus
@@ -56,7 +57,7 @@ private fun mergeRefreshedNovel(existing: Novel, parsed: Novel, updateTitles: Bo
         title = refreshedTitle(parsed.sentTitle, existing.favorite, updateTitles) ?: existing.title,
         author = keptDetail(kept.author, parsed.author),
         artist = keptDetail(kept.artist, parsed.artist),
-        description = keptDetail(kept.description, parsed.description),
+        description = keptDescription(kept.description, parsed.description, parsed.details),
         genre = keptGenres(kept.genre, parsed.genre),
         status = keptStatus(kept.status, parsed.status),
         thumbnailUrl = keptCover(kept.thumbnailUrl, parsed.thumbnailUrl),

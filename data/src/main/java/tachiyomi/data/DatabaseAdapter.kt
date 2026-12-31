@@ -60,7 +60,7 @@ object IntColumnAdapter : ColumnAdapter<Int, Long> {
     override fun encode(value: Int): Long = value.toLong()
 }
 
-// Mihon's adapters for API 1.7 (mihon f8d0357e2)
+// Mihon's adapters for API 1.7 (mihon f8d0357e2). Most rows hold no details, so an empty value is never parsed.
 private val json = Json { ignoreUnknownKeys = true }
 
 object ContentRatingColumnAdapter : ColumnAdapter<ContentRating, Long> {
@@ -71,26 +71,36 @@ object ContentRatingColumnAdapter : ColumnAdapter<ContentRating, Long> {
 }
 
 object ExternalLinksColumnAdapter : ColumnAdapter<List<ExternalLink>, String> {
-    override fun decode(databaseValue: String): List<ExternalLink> = json.decodeFromString(databaseValue)
+    override fun decode(databaseValue: String): List<ExternalLink> =
+        if (databaseValue == "[]") emptyList() else json.decodeFromString(databaseValue)
     override fun encode(value: List<ExternalLink>): String = json.encodeToString(value)
 }
 
 object ExtraInfoColumnAdapter : ColumnAdapter<List<ExtraInfo>, String> {
-    override fun decode(databaseValue: String): List<ExtraInfo> = json.decodeFromString(databaseValue)
+    override fun decode(databaseValue: String): List<ExtraInfo> =
+        if (databaseValue == "[]") emptyList() else json.decodeFromString(databaseValue)
     override fun encode(value: List<ExtraInfo>): String = json.encodeToString(value)
 }
 
 object MangaTrackersColumnAdapter : ColumnAdapter<Map<MangaTracker, String>, String> {
     override fun decode(databaseValue: String): Map<MangaTracker, String> =
-        json.decodeFromString<Map<String, String>>(databaseValue)
-            .mapNotNull { (key, id) -> MangaTracker.fromKey(key)?.let { it to id } }
-            .toMap()
+        if (databaseValue == "{}") {
+            emptyMap()
+        } else {
+            json.decodeFromString<Map<String, String>>(databaseValue)
+                .mapNotNull { (key, id) -> MangaTracker.fromKey(key)?.let { it to id } }
+                .toMap()
+        }
 
     override fun encode(value: Map<MangaTracker, String>): String = json.encodeToString(value.mapKeys { it.key.key })
 }
 
 object MangaStatsColumnAdapter : ColumnAdapter<MangaStats, String> {
-    override fun decode(databaseValue: String): MangaStats = json.decodeFromString(databaseValue)
+    private val none = MangaStats()
+
+    override fun decode(databaseValue: String): MangaStats =
+        if (databaseValue == "{}") none else json.decodeFromString(databaseValue)
+
     override fun encode(value: MangaStats): String = json.encodeToString(value)
 }
 
@@ -100,7 +110,11 @@ object MangaRatingColumnAdapter : ColumnAdapter<MangaRating, String> {
 }
 
 object ChapterStatsColumnAdapter : ColumnAdapter<ChapterStats, String> {
-    override fun decode(databaseValue: String): ChapterStats = json.decodeFromString(databaseValue)
+    private val none = ChapterStats()
+
+    override fun decode(databaseValue: String): ChapterStats =
+        if (databaseValue == "{}") none else json.decodeFromString(databaseValue)
+
     override fun encode(value: ChapterStats): String = json.encodeToString(value)
 }
 

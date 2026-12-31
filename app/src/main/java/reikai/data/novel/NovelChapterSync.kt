@@ -245,9 +245,9 @@ private suspend fun syncUnlocked(
                 scanlators = sourceChapter.scanlators.ifEmpty { dbChapter.scanlators },
                 rawChapterNumber = sourceChapter.rawChapterNumber,
             )
-        }.withRefreshedDetails(sourceChapter)
-        if (updated != dbChapter) {
-            toChange.add(updated)
+        }.withLanguageOf(sourceChapter)
+        if (updated != dbChapter || sourceChapter.details.differsFrom(dbChapter.details)) {
+            toChange.add(updated.copy(details = sourceChapter.details))
             // A re-titled chapter changes its stable-name download path; queue its file rename below.
             if (dbChapter.name != updated.name) downloadRenames += dbChapter to updated
         }
@@ -353,7 +353,18 @@ private suspend fun syncUnlocked(
                             }
                     }
                     numberOverrides.updateSourceNumbers(StoredType.NOVELS, novelId, corrections)
-                    novelChapterRepository.updateFromRemote(toDelete.map { it.id }, additions, toChange)
+                    // A chapter moved to a new link keeps its row, but what the source tells of it belongs to the link
+                    val moved = sourceChapters.filter { remote?.moved(it.url) == true && it.url !in held }
+                        .associateBy { it.url }
+                    val retold = if (moved.isEmpty()) {
+                        emptyList()
+                    } else {
+                        novelChapterRepository.getByNovelId(novelId).mapNotNull { row ->
+                            val told = moved[row.url]?.let { row.withLanguageOf(it).copy(details = it.details) }
+                            told?.takeIf { it != row }
+                        }
+                    }
+                    novelChapterRepository.updateFromRemote(toDelete.map { it.id }, additions, toChange + retold)
                 }
             }
         }
@@ -458,8 +469,6 @@ private fun numbered(novelTitle: String, chapters: List<NovelChapter>): List<Nov
 
 private fun NovelChapter.toSyncedChapter() = SyncedChapter(id, url)
 
-/** The stored chapter with what [source] now tells of it, by the rule `ShouldUpdateDbChapter` follows for manga. */
-private fun NovelChapter.withRefreshedDetails(source: NovelChapter) = copy(
-    match = match.copy(language = source.match.language ?: match.language),
-    details = if (source.details.differsFrom(details)) source.details else details,
-)
+/** This stored chapter in the language [source] names, the stored one where it names none. */
+private fun NovelChapter.withLanguageOf(source: NovelChapter) =
+    copy(match = match.copy(language = source.match.language ?: match.language))

@@ -17,7 +17,9 @@ SELECT
     novels.thumbnail_url AS thumbnailUrl,
     novels.cover_last_modified AS coverLastModified,
     novel_chapters.date_fetch AS dateFetch,
-    novels.url AS novelUrl
+    novels.url AS novelUrl,
+    novel_chapters.remote_content_access AS contentAccess,
+    novel_chapters.remote_unlock_at AS unlockAt
 FROM novels JOIN novel_chapters
 ON novels._id = novel_chapters.novel_id
 WHERE novels.favorite_at IS NOT NULL

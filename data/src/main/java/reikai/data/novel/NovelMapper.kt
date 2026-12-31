@@ -5,6 +5,7 @@ import reikai.data.chapter.mapChapterMatch
 import reikai.data.entry.mapChapterDetails
 import reikai.data.entry.mapSourceDetails
 import reikai.domain.chapter.chapterGroups
+import reikai.domain.entry.isLocked
 import reikai.domain.novel.model.LibraryNovel
 import reikai.domain.novel.model.Novel
 import reikai.domain.novel.model.NovelChapter
@@ -14,6 +15,7 @@ import reikai.domain.novel.model.NovelUpdateWithRelations
 import reikai.domain.novel.model.NovelWithChapterCount
 import tachiyomi.domain.chapter.model.ChapterStats
 import tachiyomi.domain.chapter.model.ChapterThumbnail
+import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.manga.model.ContentRating
 import tachiyomi.domain.manga.model.ExternalLink
 import tachiyomi.domain.manga.model.ExtraInfo
@@ -287,6 +289,8 @@ fun mapNovelUpdate(
     coverLastModified: Instant?,
     dateFetch: Instant,
     novelUrl: String,
+    contentAccess: Int,
+    unlockAt: Instant?,
 ): NovelUpdateWithRelations = NovelUpdateWithRelations(
     novelId = novelId,
     novelTitle = novelTitle,
@@ -299,6 +303,7 @@ fun mapNovelUpdate(
     source = source,
     dateFetch = dateFetch,
     novelUrl = novelUrl,
+    locked = ContentAccess.of(contentAccess, unlockAt).isLocked(),
     coverData = NovelCover(
         url = thumbnailUrl,
         sourceId = source,

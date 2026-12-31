@@ -30,3 +30,12 @@ internal fun BackupReleaseChapter.evidence(separate: Boolean = false) = (release
         copyMark = copyMark ?: it.copyMark,
     )
 }
+
+/**
+ * These chapters of one series without a language Mihon filled in. It writes its series' or source's language on every
+ * chapter whose source names none, which would read as the source naming it. Reikai's own rows carry a [ReleaseInfo].
+ */
+internal fun <C : BackupReleaseChapter> List<C>.withoutFallbackLanguage(): List<C> {
+    val sameForAll = all { it.release == null && it.language == first().language }
+    return if (sameForAll) onEach { it.language = null } else this
+}

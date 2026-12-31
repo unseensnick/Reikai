@@ -33,11 +33,17 @@ Tables of their own passed the same checks, at 69 ms and 223 to 523 ms, and read
 
 Backups take Mihon's own field numbers for manga (14 to 25 on a chapter, 114 to 127 on a series), checked free or already the same here, and their twins for novels. Older Reikai and Mihon versions skip fields they don't know.
 
+## Known limits
+
+- **Groups hidden by language can come back.** A multi-language source that wrote `[es] Group` now sends the language apart, so a filter on `[es] Group` matches nothing and there is no filter by language yet. Owner to decide on one.
+- **A merged series holding a multi-language source lists each language on its own**, regional tags (`es-419` beside `es`) included, by the rule two sources of those languages already follow.
+- A chapter already on the device takes no details from a backup; the next refresh brings them.
+
 ## Steps
 
 1. Done: the trial above.
-2. Done: step 95 and the API classes, stored and backed up for both types. Step 96 lands with the date commits (6). Fresh skeptics on the migration, backup and restore are still owed.
-3. What readers see: the chapter's language and a locked mark where the group name used to carry them, on both types. -> verify: a source that writes `[en]` today still shows its language. Done on the details page and in the reader's chapter list, with the rating, counts, extra details and links that extensions stop writing into the description. Updates and History still show no locked mark, where the chapter name used to carry one.
+2. Done: step 95 and the API classes, stored and backed up for both types. Step 96 lands with the date commits (6). Three fresh skeptics went over the update, backup and restore, and refresh; what they found is fixed, apart from the two points under "Known limits".
+3. What readers see: the chapter's language and a locked mark where the group name used to carry them, on both types. -> verify: a source that writes `[en]` today still shows its language. Done on the details page and in the reader's chapter list, with the rating, counts, extra details and links that extensions stop writing into the description. Updates marks a locked chapter too; History shows only numbers.
 4. Chapter thumbnails and the highest content rating setting (mihon 2cf5477dd).
 5. Other titles and tracker IDs in search, migration and the duplicate check (mihon 762f71d4d, ccd2b451b, c2cbc262c), ComicInfo (mihon 63a691cc9), ASCII chapter numbers (mihon 298ed7128).
 6. The tracker date commits listed in [upstream-sync.md](../upstream-sync.md) "Not yet ported", in their order.

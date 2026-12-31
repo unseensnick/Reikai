@@ -6,6 +6,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.entry.ChapterDetails
+import reikai.domain.entry.isLocked
 import tachiyomi.domain.chapter.model.ContentAccess
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
@@ -51,9 +52,9 @@ class ChapterSubtitleTest {
     @Test
     fun `a chapter set to open is locked until then, and only then`() {
         val opens = Instant.fromEpochMilliseconds(1_000)
-        val details = ChapterDetails(ContentAccess.Scheduled(opens))
+        val access = ContentAccess.Scheduled(opens)
 
-        listOf(details.isLocked(opens - 1.milliseconds), details.isLocked(opens)) shouldBe listOf(true, false)
+        listOf(access.isLocked(opens - 1.milliseconds), access.isLocked(opens)) shouldBe listOf(true, false)
     }
 
     companion object {

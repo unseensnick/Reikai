@@ -18,7 +18,8 @@ class SChapterImpl : SChapter {
     @Deprecated("Provide SChapter.number instead")
     override var chapter_number: Float
         get() {
-            val numberString = number?.ifEmpty { null } ?: return -1f
+            val named = number ?: return -2f // RK: explicitly unnumbered, so none is guessed from the name
+            val numberString = named.ifEmpty { null } ?: return -1f
             val letter = numberString.last().takeIf { it.isLetter() }
             val value = numberString.removeSuffix(letter?.toString().orEmpty()).toFloatOrNull() ?: return -1f
             val tenths = letter?.let { it - 'a' + 1 }

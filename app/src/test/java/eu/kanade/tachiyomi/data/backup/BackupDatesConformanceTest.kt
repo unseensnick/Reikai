@@ -3,15 +3,18 @@ package eu.kanade.tachiyomi.data.backup
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
 import eu.kanade.tachiyomi.data.backup.create.creators.NovelBackupCreator
+import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
 import eu.kanade.tachiyomi.data.backup.models.putDetails
+import eu.kanade.tachiyomi.data.backup.models.withoutFallbackLanguage
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.protobuf.ProtoBuf
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import reikai.data.backup.ReleaseBackupStore
@@ -91,6 +94,30 @@ class BackupDatesConformanceTest {
         val wire = type.backUp(KNOWN)
 
         type.restoredDetails(listOf(wire, type.withoutDetails(wire))) shouldBe Triple(DETAILS, CHAPTER_DETAILS, "fr")
+    }
+
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a language named more closely since the backup still restores its read mark`(type: Type) = runTest {
+        MangaRestoreHarness.create().use { device ->
+            val wire = type.write(KNOWN, device)
+            type.nameLanguage(device, "fr-ca")
+
+            type.restoreRead(device, wire) shouldBe true
+        }
+    }
+
+    @Test
+    fun `the one language Mihon writes on every chapter is not taken as the source's`() = runTest {
+        fun chapter(
+            url: String,
+            language: String,
+        ) = BackupChapter(url = url, name = url).also { it.language = language }
+
+        listOf(chapter("a", "en"), chapter("b", "en")).withoutFallbackLanguage().map { it.language } shouldBe
+            listOf(null, null)
+        listOf(chapter("a", "en"), chapter("b", "fr")).withoutFallbackLanguage().map { it.language } shouldBe
+            listOf("en", "fr")
     }
 
     /** The dates a backup carries; [readAtOnWire] is the history time as written, which a restore merges. */
@@ -327,7 +354,29 @@ class BackupDatesConformanceTest {
 
         suspend fun backUp(dates: Dates) = MangaRestoreHarness.create().use { write(dates, it) }
 
-        protected abstract suspend fun write(dates: Dates, device: MangaRestoreHarness): ByteArray
+        abstract suspend fun write(dates: Dates, device: MangaRestoreHarness): ByteArray
+
+        /** Stores [language] as the chapter's, as a refresh does. */
+        suspend fun nameLanguage(device: MangaRestoreHarness, language: String) = when (this) {
+            MANGA -> device.database.chapterQueries.setLanguage(CHAPTER_ID, language)
+            NOVEL -> device.database.novel_chaptersQueries.setLanguage(CHAPTER_ID, language)
+        }
+
+        /** Whether the chapter reads as read once [wire], with it read, is restored over [device]. */
+        suspend fun restoreRead(device: MangaRestoreHarness, wire: ByteArray): Boolean = when (this) {
+            MANGA -> {
+                val backup = ProtoBuf.decodeFromByteArray(BackupManga.serializer(), wire)
+                backup.chapters.single().read = true
+                device.restorer().restore(listOf(backup), emptyList())
+                device.chapters.getChapterByMangaId(ID).single().read
+            }
+            NOVEL -> {
+                val backup = ProtoBuf.decodeFromByteArray(BackupNovel.serializer(), wire)
+                backup.chapters.single().read = true
+                novelBackupRestorer(device.database, InMemoryChapterCopyMarks()).restore(backup, emptyList())
+                NovelChapterRepositoryImpl(device.database).getByNovelId(ID).single().read
+            }
+        }
 
         abstract fun restore(wire: ByteArray): Dates
 
@@ -343,7 +392,7 @@ class BackupDatesConformanceTest {
 
     private companion object {
         const val ID = 1L
-        const val CHAPTER_ID = 10L
+        const val CHAPTER_ID = 1L
         const val CHAPTER_URL = "/c/1"
         const val KNOWN_READ_AT = 6_000L
 

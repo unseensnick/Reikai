@@ -37,6 +37,7 @@ import reikai.domain.library.StoredType
 import reikai.translate.TranslationLinks
 import reikai.translate.around
 import tachiyomi.domain.chapter.interactor.ShouldUpdateDbChapter
+import tachiyomi.domain.chapter.interactor.tellsMoreThan // RK
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterRemoteUpdate
 import tachiyomi.domain.chapter.model.NoChaptersException
@@ -302,7 +303,7 @@ class SyncChaptersWithSource(
                                     )
                                 }
                             },
-                            updated = updatedChapters + remote.memosOfMoved(manga.id, sourceChapters, held),
+                            updated = updatedChapters + remote.sourceDataOfMoved(manga.id, sourceChapters, held),
                         )
                     }
                 }
@@ -342,7 +343,7 @@ class SyncChaptersWithSource(
     private fun Chapter.toSyncedChapter() = SyncedChapter(id, url) // RK
 
     // RK --> a chapter moved to a new link keeps its row, but the source's own data belongs to the link
-    private suspend fun RemoteRefresh?.memosOfMoved(
+    private suspend fun RemoteRefresh?.sourceDataOfMoved(
         mangaId: Long,
         listed: List<Chapter>,
         held: Set<String>,
@@ -350,7 +351,8 @@ class SyncChaptersWithSource(
         val moved = listed.filter { this?.moved(it.url) == true && it.url !in held }.associateBy { it.url }
         if (moved.isEmpty()) return emptyList()
         return chapterRepository.getChapterByMangaId(mangaId).mapNotNull { row ->
-            val memo = moved[row.url]?.memo?.takeIf { it != row.memo } ?: return@mapNotNull null
+            val listing = moved[row.url]?.takeIf { it.memo != row.memo || it.tellsMoreThan(row) }
+                ?: return@mapNotNull null
             ChapterRemoteUpdate(
                 id = row.id,
                 name = row.name,
@@ -358,8 +360,10 @@ class SyncChaptersWithSource(
                 chapterNumber = row.chapterNumber,
                 dateUpload = row.dateUpload,
                 sourceOrder = row.sourceOrder,
-                memo = memo,
+                memo = listing.memo,
                 scanlators = row.scanlators,
+                details = listing.details,
+                language = listing.match.language,
             )
         }
     }
