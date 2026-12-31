@@ -1,0 +1,14 @@
+{
+  "name": "several environment references together are not flagged",
+  "stdin": {
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "a.json",
+      "content": "{\n  \"apiKey\": \"${API_KEY}\",\n  \"password\": \"process.env.DB_PASSWORD\"\n}"
+    }
+  },
+  "expect_exit": 0,
+  "expect_stdout_not_contains": [
+    "ask"
+  ]
+}

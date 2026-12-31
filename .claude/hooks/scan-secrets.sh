@@ -59,9 +59,10 @@ fi
 
 # Generic password/secret/token assignments with literal string values
 # Matches: password = "actual_value", SECRET_KEY: 'actual_value', api_token="actual_value"
-# Excludes: env var references like process.env.*, os.environ.*, ${...}, getenv(...)
-if echo "$CONTENT" | grep -qiE '(password|secret|token|api_key|apikey|api_secret)["'\'']?[[:space:]]*[=:][[:space:]]*["'\''][^"'\'']{8,}["'\'']' && \
-   ! echo "$CONTENT" | grep -qiE '(password|secret|token|api_key|apikey|api_secret)["'\'']?[[:space:]]*[=:][[:space:]]*["'\'']?(process\.env|os\.environ|getenv|\$\{|ENV\[|env\()'; then
+# Each assignment is judged on its own, so an env var reference (process.env.*, os.environ.*, ${...},
+# getenv(...)) is skipped without hiding a real value beside it.
+if echo "$CONTENT" | grep -oiE '(password|secret|token|api_key|apikey|api_secret)["'\'']?[[:space:]]*[=:][[:space:]]*["'\''][^"'\'']{8,}["'\'']' | \
+   grep -qviE '^[^=:]*[=:][[:space:]]*["'\''](process\.env|os\.environ|getenv|\$\{|ENV\[|env\()'; then
   MATCHES="$MATCHES hardcoded credential;"
 fi
 

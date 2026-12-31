@@ -1,0 +1,14 @@
+{
+  "name": "a lookup of a named environment variable is not flagged",
+  "stdin": {
+    "tool_name": "Write",
+    "tool_input": {
+      "file_path": "a.json",
+      "content": "password = os.getenv(\"DB_PASSWORD\")\ntoken = env(\"SERVICE_TOKEN\")"
+    }
+  },
+  "expect_exit": 0,
+  "expect_stdout_not_contains": [
+    "ask"
+  ]
+}
