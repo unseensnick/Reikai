@@ -51,6 +51,9 @@ data class SourceDetails(
         stats = if (stats == NONE.stats) stored.stats else stats,
     )
 
+    /** The series' id on [trackerId], one of the app's trackers. */
+    fun idOn(trackerId: Long): String? = trackers.entries.find { it.key.trackerId == trackerId }?.value
+
     @Throws(ObjectStreamException::class)
     private fun writeReplace(): Any = Saved(Json.encodeToString(this))
 

@@ -146,32 +146,57 @@ AND (
     )
 );
 
--- Novel twin of manga.sq getDuplicateLibraryManga: favorited novels whose title contains :title or
--- that are tracked to the same remote entry, each with its chapter count. A remote id of 0 is a tracker
--- that never set one, so it matches nothing. DuplicateTrackMatchConformanceTest pins both halves.
+-- Novel twin of manga.sq getDuplicateLibraryManga: favorited novels whose title contains :title, that share
+-- any whole title at their source or that are the same remote entry by a track or by the ids their source gives,
+-- each with its chapter count. A remote id of 0 is a tracker that never set one, so it matches nothing. DuplicateTrackMatchConformanceTest pins both halves.
 getDuplicateLibraryNovel:
 WITH
+-- Trackers whose stored id is the one sources give (mihon c2cbc262c)
+trackers(id, name) AS (
+    VALUES (1, 'myanimelist'), (2, 'anilist'), (3, 'kitsu'), (4, 'shikimori'), (5, 'bangumi'), (7, 'mangaupdates'),
+        (11, 'mangabaka')
+),
+tracker_ids AS (
+    SELECT novel_id AS entry_id, sync_id AS tracker_id, CAST(remote_id AS TEXT) AS remote_id
+    FROM novel_tracks
+    WHERE remote_id != 0
+    UNION ALL
+    SELECT novels._id, coalesce(trackers.id, T.key), T.value
+    FROM novels, json_each(novels.remote_trackers) T
+    LEFT JOIN trackers ON trackers.name = T.key
+    WHERE novels.favorite_at IS NOT NULL OR novels._id = :id
+),
 track_dupes AS (
-    SELECT DISTINCT T2.novel_id
-    FROM novel_tracks T1
-    INNER JOIN novel_tracks T2
-    ON T1.sync_id = T2.sync_id
+    SELECT T2.entry_id
+    FROM tracker_ids T1
+    JOIN tracker_ids T2
+    ON T1.tracker_id = T2.tracker_id
     AND T1.remote_id = T2.remote_id
-    AND T1.remote_id != 0
-    AND T1.novel_id != T2.novel_id
-    WHERE T1.novel_id = :id
+    WHERE T1.entry_id = :id
+),
+-- Every title an entry has at its source, matched whole (mihon ccd2b451b)
+titles AS (
+    SELECT lower(T.value) AS title
+    FROM novels, json_each(json_insert(novels.remote_alt_titles, '$[#]', novels.title)) T
+    WHERE novels._id = :id
+    AND trim(T.value) != ''
+),
+title_dupes AS (
+    SELECT novels._id AS entry_id
+    FROM novels, json_each(json_insert(novels.remote_alt_titles, '$[#]', novels.title)) T
+    WHERE novels.favorite_at IS NOT NULL
+    AND lower(T.value) IN (SELECT title FROM titles)
 ),
 duplicates AS (
     SELECT N.*
     FROM novels N
-    LEFT JOIN track_dupes D
-    ON D.novel_id = N._id
     WHERE N.favorite_at IS NOT NULL
     AND N._id != :id
     -- A blank title would match every title
     AND (
         (trim(:title) != '' AND lower(N.title) LIKE '%' || lower(:title) || '%')
-        OR D.novel_id IS NOT NULL
+        OR N._id IN (SELECT entry_id FROM title_dupes)
+        OR N._id IN (SELECT entry_id FROM track_dupes)
     )
 ),
 chapter_counts AS (

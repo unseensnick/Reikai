@@ -535,6 +535,8 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **A light-novel plugin repo can now give its own name, website and icon for the Repos screen.** Browse -> Extensions shows the name too. The repo publishes them in a `repo.json` beside its plugin list.
 - **A light-novel plugin's page now has Clear cookies in its ⋮ menu and its own Incognito mode switch, as an extension's page does.**
 - **The Repos screen now shows a store's own icon when the store provides one (from Mihon).** Upstream: mihonapp/mihon#4368.
+- **The duplicate warning now also spots a series by its other titles and by the tracker entry its source names (from Mihon).**
+- **Settings -> Browse -> Highest content rating for extensions tells extensions that ask how far to go (from Mihon).** Raising it asks for your screen lock.
 
 #### Changed
 
@@ -723,6 +725,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **Track progress on chapters published in parts or combined into one release.** You can confirm the parts or range in the duplicate editor.
 - **Syncing progress from a manga server now marks only the matching chapter read in Reikai.** If the server reports chapter 12, skipped chapters 1 through 11 stay unread.
 - **Searching a tracker for a series not yet tracked there now starts from the title the details page shows, Edit info included.**
+- **Adding a tracker now goes straight to the right entry when the source gives its ID (from Mihon).** It searches by title otherwise.
 
 #### Fixed
 

@@ -239,11 +239,8 @@ None of these is held for a decision. They sit below commits already ported from
 
 **Above the base, read up to 762f71d4d**
 
-- mihon 762f71d4d: Search a series' other titles when migrating (needs API 1.7; Reikai already searches the ones set in Edit info)
-- mihon ccd2b451b: Count other titles in the duplicate check (needs API 1.7)
-- mihon c2cbc262c: Look a series up on trackers by the ID its source gives (needs API 1.7)
 - mihon 63a691cc9: Save more source details in ComicInfo.xml (needs API 1.7)
-- mihon 298ed7128: Read only 0 to 9 in a chapter's own number (changes a pattern that came with API 1.7)
+- mihon 298ed7128: Read only 0 to 9 in a chapter's own number (skipped: it changes a pattern of the text number column Reikai does not have)
 - mihon 4912e9477: Keep a chapters-only refresh from counting as details fetched (Reikai's path stores no details then, so it lacks the fault)
 - mihon ee45b2efd: Simplify saving and restoring chapters (skipped: it simplifies upstream's chapter save and restore, which Reikai's release records replaced)
 

@@ -50,6 +50,22 @@ class DuplicateTitleMatchConformanceTest {
         type.duplicatesOfFirst(database).map { it.second } shouldBe listOf(2L)
     }
 
+    @ParameterizedTest
+    @EnumSource(Type::class)
+    fun `a library entry sharing another title at its source is a duplicate, whatever the case`(type: Type) = runTest {
+        type.seed(driver)
+        val (table, key) = if (type == Type.MANGA) "manga" to "id" else "novels" to "_id"
+        listOf(1L to "Gamma, the first", 4L to "GAMMA, the first").forEach { (id, title) ->
+            driver.execute(
+                null,
+                "UPDATE $table SET remote_alt_titles = json_array('$title', '') WHERE $key = $id",
+                0,
+            ).await()
+        }
+
+        type.duplicatesOfFirst(database).map { it.first }.sorted() shouldBe listOf(2L, 4L)
+    }
+
     /**
      * Entry 1 "Alpha" is being added; 2 "The ALPHA Saga" is in the library with two chapters, 3 "alpha"
      * is not in the library, and 4 "Beta" is in it under an unrelated title.

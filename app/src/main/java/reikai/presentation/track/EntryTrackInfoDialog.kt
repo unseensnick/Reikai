@@ -878,11 +878,15 @@ data class EntryTrackerSearchRoute(
                     else -> prefill.also(query::setTextAndPlaceCursorAtEnd)
                 }
                 // Run search on first launch
-                if (initialQuery.isNotBlank()) trackingSearch(initialQuery)
+                if (initialQuery.isNotBlank()) {
+                    // The user's own query, or an entry already bound, is not looked up by the source's id
+                    val sourceId = if (track == null && restored.isEmpty()) port.idFromSource(trackerId) else null
+                    trackingSearch(initialQuery, sourceId)
+                }
             }
         }
 
-        fun trackingSearch(query: String) {
+        fun trackingSearch(query: String, remoteId: String? = null) {
             // A late result from an earlier search would replace this one's
             searchJob?.cancel()
             searchJob = viewModelScope.launch {
@@ -892,7 +896,8 @@ data class EntryTrackerSearchRoute(
                 val result = withIOContext {
                     try {
                         // One row per tracker entry, so the result list's keys stay unique
-                        Result.success(port.search(tracker, query).distinctBy { it.remote_id })
+                        val results = remoteId?.let { findById(it) }.orEmpty().ifEmpty { port.search(tracker, query) }
+                        Result.success(results.distinctBy { it.remote_id })
                     } catch (e: Throwable) {
                         if (e is CancellationException) throw e
                         Result.failure(e)
@@ -906,6 +911,11 @@ data class EntryTrackerSearchRoute(
                 }
             }
         }
+
+        private suspend fun findById(remoteId: String): List<TrackSearch> =
+            runCatchingCancellable { port.search(tracker, "id:$remoteId") }
+                .onFailure { logcat(LogPriority.ERROR, it) { "No result for the id the source gives" } }
+                .getOrDefault(emptyList())
 
         fun registerTracking(item: TrackSearch) {
             appScope.launch {
