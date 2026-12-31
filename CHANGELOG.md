@@ -714,7 +714,7 @@ Reikai uses its own [Semantic Versioning](https://semver.org/) from the Mihon-ba
 - **The NovelUpdates bookmark now moves to the last part you read when a chapter is released in parts.**
 - **Syncing a later chapter to Suwayomi with server deletion enabled now leaves skipped downloads alone.**
 - **Changing a tracker's status, score or dates no longer sends an older reading progress back to the tracker.**
-- **Opening the score picker on a CMK score like 7.5 and tapping OK no longer changes it to 5.**
+- **Opening the score picker on a CMK score like 7.5, or a MangaBaka score between your rating steps, and tapping OK no longer changes it.**
 - **Adding a series to your MangaUpdates wish list no longer counts chapter 1 as read (from Mihon).** Upstream: mihon 5d37d5bea.
 - **Kavita tracking now tries to log in again after a failed login, without restarting the app (from Mihon).** Upstream: mihon 26358d517.
 - **CMK tracking keeps fractional scores when you sync progress (from Mihon).** Upstream: mihonapp/mihon#4404.

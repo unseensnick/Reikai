@@ -163,7 +163,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
                         }
 
                         override fun onImageLoadError(e: Exception) {
-                            this@ReaderPageImageView.onImageLoadError(e)
+                            this@ReaderPageImageView.onImageLoadError(e) // RK: qualified, or it calls itself
                         }
                     },
                 )

@@ -182,11 +182,15 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
         val open = page.get() ?: return Answer.Error("page not created")
         try {
             val proxy = open.awaitReady() ?: return Answer.Error("page not ready")
-            main.post { if (!open.dead) proxy.postMessage(message.toString()) }
+            main.post {
+                if (!open.dead && !webViewStep { proxy.postMessage(message.toString()) }) inbox.offer(PAGE_CLOSED)
+            }
             try {
                 return collect(chain, request, id, inbox)
             } catch (e: IOException) {
-                main.post { if (!open.dead) proxy.postMessage(buildJsonObject { put("abort", id) }.toString()) }
+                main.post {
+                    if (!open.dead) webViewStep { proxy.postMessage(buildJsonObject { put("abort", id) }.toString()) }
+                }
                 if (e is RepositoryIndexTooLargeException) throw e
                 return Answer.Error(e.message ?: "aborted")
             }
@@ -267,8 +271,8 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
     @SuppressLint("SetJavaScriptEnabled")
     private fun openPage(origin: String, userAgent: String?): Page? {
         pages[origin]?.takeUnless { it.dead }?.let { page ->
-            main.removeCallbacksAndMessages(page)
             page.webView.useRequestUserAgent(userAgent)
+            main.removeCallbacksAndMessages(page)
             return page
         }
         pages.remove(origin)?.destroy()
@@ -277,12 +281,11 @@ class WebViewFetcher(private val context: Context, private val verboseLogging: (
             val idle = pages.entries.firstOrNull { !it.value.busy } ?: break
             pages.remove(idle.key)?.destroy()
         }
-        val webView = WebView(context).apply {
-            setDefaultSettings()
-            useRequestUserAgent(userAgent)
-        }
+        val webView = WebView(context)
         val page = Page(origin, webView)
         val opened = webViewStep {
+            webView.setDefaultSettings()
+            webView.useRequestUserAgent(userAgent)
             WebViewCompat.addWebMessageListener(webView, BRIDGE, setOf(origin)) { _, message, source, isMain, proxy ->
                 if (!isMain || source != Uri.parse(origin) || page.dead) return@addWebMessageListener
                 val data = message.data ?: return@addWebMessageListener

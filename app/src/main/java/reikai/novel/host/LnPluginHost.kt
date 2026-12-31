@@ -578,7 +578,11 @@ class LnPluginHost(
             slot.lastUsedMs = System.currentTimeMillis()
             val result = JSON.decodeFromString(LnCallResult.serializer(), resultJson)
             if (!result.ok) {
-                throw LnPluginException(result.error ?: "$method failed without message", failure.get())
+                throw LnPluginException(
+                    result.error ?: "$method failed without message",
+                    failure.get(),
+                    frames = pluginFrames(result.stack),
+                )
             }
             failure.get()?.let { currentCoroutineContext()[FetchFailures]?.record(it) }
             result.value ?: JsonNull
@@ -664,8 +668,13 @@ internal class EngineStorage(private val bridge: LnHostBridge, @Volatile var id:
     }
 }
 
-class LnPluginException(message: String, cause: Throwable? = null, internal val timedOut: Boolean = false) :
-    Exception(message, cause)
+class LnPluginException(
+    message: String,
+    cause: Throwable? = null,
+    internal val timedOut: Boolean = false,
+    /** Where in the plugin it failed, safe to log ([pluginFrames]). */
+    internal val frames: String = "",
+) : Exception(message, cause)
 
 internal enum class PluginPhase { LOOKUP, WAIT, LOAD, CALL, DECODE }
 
@@ -685,7 +694,8 @@ internal suspend inline fun <T> Any.pluginOperation(
         logFailure(error) {
             val timeout = if (error is LnPluginException && error.timedOut) " timeout" else ""
             val stage = if (error === fetches?.last) "fetch" else phase().name.lowercase()
-            "Novel plugin=$pluginId method=$method phase=$stage$timeout"
+            val frames = (error as? LnPluginException)?.frames.orEmpty()
+            "Novel plugin=$pluginId method=$method phase=$stage$timeout$frames"
         }
     }
     // Only the source can tell whether an empty answer is a failed fetch or the end of a listing.

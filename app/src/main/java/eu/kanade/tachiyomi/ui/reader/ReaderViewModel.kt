@@ -290,6 +290,7 @@ class ReaderViewModel(
         chapterTranslation::isSettled,
         devicePages,
         { gpuActive == true },
+        { basePreferences.highQualityRenderer.get() },
     )
 
     init {

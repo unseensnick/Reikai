@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Reikai's own forks come from GitHub release assets, which can be replaced after a release, so their files are
+     pinned here. Everything else is trusted as before. A version bump needs the new files' sha256. -->
+<verification-metadata xmlns="https://schema.gradle.org/dependency-verification" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.3.xsd">
+   <configuration>
+      <verify-metadata>true</verify-metadata>
+      <verify-signatures>false</verify-signatures>
+      <trusted-artifacts>
+         <trust group="^(?!ca\.mpreg$).*$" regex="true"/>
+      </trusted-artifacts>
+   </configuration>
+   <components>
+      <component group="ca.mpreg" name="imagedecoder" version="19.1.0">
+         <artifact name="imagedecoder-19.1.0.aar">
+            <sha256 value="048336533eef8ea2bdf680960e7e3fc310f5b46f415b7ca71cf73833d31eed4a" origin="release asset"/>
+         </artifact>
+         <artifact name="ivy-19.1.0.xml">
+            <sha256 value="5687095b599c154c6379f5f6d05348640c7b511e8393156f7852ee869969fab0" origin="release asset"/>
+         </artifact>
+      </component>
+      <component group="ca.mpreg" name="webgpuviewer" version="61.1.0">
+         <artifact name="ivy-61.1.0.xml">
+            <sha256 value="3463aad6d3dd3c42158f940f1490d108d80b1f295d020653696f86ed004e66f8" origin="release asset"/>
+         </artifact>
+         <artifact name="webgpuviewer-61.1.0.aar">
+            <sha256 value="21ca10a22b2a659c13b164f2cc780fb95491f476dd193f5f5b862b108a673b8d" origin="release asset"/>
+         </artifact>
+      </component>
+   </components>
+</verification-metadata>

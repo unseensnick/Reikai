@@ -878,7 +878,7 @@ internal fun skippedState(status: TranslationStatus): QueueState? = when (status
         // A run's own ends, and the reader's own renderer rule, never a queue plan's; taken off, since queued again it
         // would plan the same and loop
         TranslationStatus.Reason.STOPPED, TranslationStatus.Reason.NOT_ASKED, TranslationStatus.Reason.CHECKING,
-        TranslationStatus.Reason.CLASSIC_RENDERER,
+        TranslationStatus.Reason.CLASSIC_RENDERER, TranslationStatus.Reason.RENDERER_FAILED,
         -> null
     }
 }

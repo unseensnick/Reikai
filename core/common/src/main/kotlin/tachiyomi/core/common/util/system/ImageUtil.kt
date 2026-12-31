@@ -50,7 +50,7 @@ object ImageUtil {
 
     fun findImageType(stream: InputStream): ImageType? {
         return try {
-            val format = openHeader(stream.source().buffer()).use { dec -> dec.format }
+            val format = openHeader(stream.source().buffer()).use { dec -> dec.format } // RK: the header alone
             when (format) {
                 ImageDecoder.Format.JPEG -> ImageType.JPEG
                 ImageDecoder.Format.PNG -> ImageType.PNG
@@ -75,7 +75,7 @@ object ImageUtil {
 
     fun isAnimatedAndSupported(source: BufferedSource): Boolean {
         return try {
-            val format = openHeader(source).use { it.format }
+            val format = openHeader(source).use { it.format } // RK: the header alone
             when (format) {
                 ImageDecoder.Format.GIF -> true
                 ImageDecoder.Format.WEBP, ImageDecoder.Format.HEIF -> {

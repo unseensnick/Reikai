@@ -267,6 +267,7 @@ class MangaReaderPagesTest {
 
     // Whether the high quality renderer draws the pages
     private var highQuality = true
+    private var rendererOn = false
 
     // An engine that started charging after its chapter was planned, as a key typed meanwhile makes it
     private var chargingNow = false
@@ -443,6 +444,7 @@ class MangaReaderPagesTest {
             { recordedWhole },
             devicePages,
             { highQuality },
+            { rendererOn },
             StandardTestDispatcher(testScheduler),
         )
     }
@@ -1417,6 +1419,20 @@ class MangaReaderPagesTest {
 
         (translation.statusOf(7).first() to partsMade) shouldBe
             (TranslationStatus.Original(TranslationStatus.Reason.CLASSIC_RENDERER) to emptyList<Int>())
+        scope.cancel()
+    }
+
+    @Test
+    fun `a high quality renderer that is on but not working is not named as one to turn on`() = runTest {
+        val scope = CoroutineScope(coroutineContext + Job())
+        highQuality = false
+        rendererOn = true
+        val translation = pages(translator(), scope)
+
+        translation.follow(listOf(chapter(pages = 2))) { Manga.create() }
+        advanceUntilIdle()
+
+        translation.statusOf(7).first() shouldBe TranslationStatus.Original(TranslationStatus.Reason.RENDERER_FAILED)
         scope.cancel()
     }
 

@@ -60,7 +60,7 @@ Tapping the Recents icon again while you are on it opens your most recently read
 Tap **Filter** in the toolbar. The icon is highlighted while a filter is on. The sheet has three tabs:
 
 * **General**: tick **Categories** and tap **Edit** to pick the categories to include or exclude. Unticking it keeps your picks but ignores them. The row is hidden if you have no categories. **Show caught-up series** is here too, and only changes Recents' Grouped and Feed modes.
-* **Chapters**: **Downloaded**, **Unread**, **Started** and **Bookmarked**, each of which can include or exclude, plus **Filter excluded scanlators** for manga. These apply to Grouped, Feed and Updates, not to History.
+* **Chapters**: **Downloaded**, **Unread**, **Started** and **Bookmarked**, each of which can include or exclude, plus **Filter excluded scanlators** for manga and novels. These apply to Grouped, Feed and Updates, not to History.
 * **Updates**: **Group by series** folds a series' new chapters from the same day into one row you can expand.
 
 Updates, History and Recents each keep their own category selection, so filtering History does not change Updates. The **All** / **Manga** / **Novels** chip in the **Edit** dialog only narrows which categories it lists.

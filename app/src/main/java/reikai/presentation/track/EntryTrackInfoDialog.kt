@@ -125,6 +125,7 @@ import tachiyomi.presentation.core.components.material.AlertDialogContent
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
+import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.Instant
 import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
@@ -549,8 +550,11 @@ data class EntryTrackScoreSelectorRoute(
             companion object {
                 fun of(score: String, scores: List<String>): State {
                     if (score in scores) return State(score)
-                    val whole = score.substringBefore('.')
-                    return State(whole, rounded = whole)
+                    val value = score.toDoubleOrNull() ?: return State(score)
+                    // Never the row for no score, which the wheel opens as its middle one
+                    val nearest = scores.filter { (it.toDoubleOrNull() ?: 0.0) > 0 }
+                        .minByOrNull { abs(it.toDouble() - value) } ?: return State(score)
+                    return State(nearest, rounded = nearest)
                 }
             }
         }

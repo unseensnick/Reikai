@@ -19,6 +19,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import reikai.domain.entry.EntryId
 import reikai.domain.track.EntryTrackPort
@@ -132,6 +133,16 @@ class EntryTrackSelectorModelTest {
         model.setSelection("8")
         model.setScore()
         scores shouldBe listOf("8")
+    }
+
+    /** MangaBaka rates in steps, and a step of 10 opened a stored 75 on 50. */
+    @ParameterizedTest
+    @CsvSource("75,70", "0.4,10", "99,100")
+    fun `a score between two steps opens on the nearest one that is a score`(score: String, row: String) {
+        val steps = (0..100 step 10).map(Int::toString)
+
+        EntryTrackScoreSelectorRoute.Model.State.of(score, steps) shouldBe
+            EntryTrackScoreSelectorRoute.Model.State(row, rounded = row)
     }
 
     private fun TestScope.chapterModel() =

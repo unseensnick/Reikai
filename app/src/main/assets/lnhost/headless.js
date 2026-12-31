@@ -588,7 +588,7 @@
             fn();
           } catch (e) {
             // Runs inside a plugin call, so its message can quote what the call read.
-            log("error", "setTimeout callback failed: " + ((e && e.name) || typeof e));
+            log("error", "setTimeout callback failed: " + (e instanceof Error && /^\w{1,40}$/.test(e.name) ? e.name : typeof e));
           }
         }
       });
@@ -1093,7 +1093,8 @@
       if (name === "@libs/storage") return storageModule();
       var pkg = packages[name];
       if (pkg === undefined) {
-        log("warn", 'require: unknown module "' + name + '"');
+        // Only a module's shape: a plugin can pass any text it read.
+        log("warn", "require: unknown module " + (/^[@\w./-]{1,60}$/.test(name) ? name : "(not a module name)"));
         return undefined;
       }
       return pkg;
@@ -1207,7 +1208,8 @@
     } catch (e) {
       var msg = e && e.message ? e.message : String(e);
       // The host logs the failure after checking for an expected end of listing.
-      return JSON.stringify({ ok: false, error: msg });
+      // The host keeps only this one's frames, since a plugin can write anything into it.
+      return JSON.stringify({ ok: false, error: msg, stack: String((e && e.stack) || "") });
     }
   }
 

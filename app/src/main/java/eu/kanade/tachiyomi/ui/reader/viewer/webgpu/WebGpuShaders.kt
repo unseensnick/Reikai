@@ -30,7 +30,7 @@ object WebGpuShaders {
     /** Held while files and the preferences naming them change together. */
     private val lock = Any()
 
-    // UI edits take only this lock. A slow import or directory scan must never block a drag.
+    // RK --> UI edits take only this lock, here and below. A slow import or directory scan must never block a drag.
     private val entries = Any()
 
     fun reorder(pref: Preference<List<WebGpuShader>>, moved: List<WebGpuShader>) {
@@ -40,6 +40,7 @@ object WebGpuShaders {
             pref.set(ordered + current.values)
         }
     }
+    // RK <--
 
     private fun dir(context: Context) = File(context.filesDir, "webgpu_shaders")
 
@@ -56,7 +57,7 @@ object WebGpuShaders {
             val values = fields.getOrNull(2).orEmpty().split(';').mapNotNull { entry ->
                 val (name, value) = entry.split('=', limit = 2).takeIf { it.size == 2 && it[0].isNotEmpty() }
                     ?: return@mapNotNull null
-                value.toFloatOrNull()?.takeIf { it.isFinite() }?.let { name to it }
+                value.toFloatOrNull()?.takeIf { it.isFinite() }?.let { name to it } // RK: no NaN
             }.toMap()
             WebGpuShader(fields[0], fields[1], values)
         }
@@ -106,12 +107,13 @@ object WebGpuShaders {
             val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
             } ?: uri.lastPathSegment ?: "shader"
-            // Some document providers advertise WGSL as generic binary or supply no type.
+            // RK --> Some document providers advertise WGSL as generic binary or supply no type.
             val type = resolver.getType(uri)?.substringBefore(';')?.lowercase()
             require(
                 type == null || type.startsWith("text/") || type == "application/octet-stream" ||
                     type == "application/wgsl" || type == "application/x-wgsl",
             ) { "Unsupported shader file type" }
+            // RK <--
             val source = resolver.openInputStream(uri)?.use { input ->
                 val buffer = ByteArray(MAX_BYTES + 1)
                 var size = 0

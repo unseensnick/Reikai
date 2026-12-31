@@ -61,7 +61,19 @@ data class LnCallResult(
     val ok: Boolean,
     val value: JsonElement? = null,
     val error: String? = null,
+    val stack: String? = null,
 )
+
+/**
+ * The frames of a plugin error's [stack] for the log, so two bugs in one plugin can be told apart. QuickJS leaves
+ * the message out of a stack, but a plugin can write its own, so a line without a frame's shape is dropped. ASCII
+ * only, since Android's \w takes any script and so a novel's title.
+ */
+internal fun pluginFrames(stack: String?): String =
+    stack.orEmpty().lineSequence().filter(FRAME::matches).take(MAX_FRAMES).joinToString("") { "\n\t" + it.trim() }
+
+private val FRAME = Regex("""\s*at [A-Za-z0-9_$.<>]{1,60}( \((native|[A-Za-z0-9_./<>-]{1,60}(:\d+){1,2})\))?""")
+private const val MAX_FRAMES = 12
 
 /**
  * The values of a plugin's `getFilterSuggestions` answer, the first [FILTER_SUGGESTION_LIMIT] usable ones. The
